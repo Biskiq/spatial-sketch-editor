@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	archProfileTopAt,
 	compileWallFirstLayoutGeometry,
+	deriveChainSpans,
 	type CompiledLayoutGeometry,
 	type CompiledPhysicalWall,
 	type LayoutVec2,
@@ -19,6 +20,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	planSetWallTop,
 	planWallChain,
+	wallCubicChain,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	WALL_AUTHORING_DEFAULT_HEIGHT,
 	type LayoutDocumentWallFirst,
@@ -37,6 +39,7 @@ import {
 	type SectionVec2,
 } from '@portfolio/layout-core/world';
 import type { SectionEdge, SectionFace } from '../src/plan/section/types';
+import type { Vec3 } from '../src/kernel/types';
 import { legJoinsByWall } from '../src/wall/junction/joins';
 import { compiledWallStrip } from '../src/room/region/wall-strip';
 import { wallBandsAt, wallTopAtStation } from '../src/plan/section/wall-bands';
@@ -45,7 +48,13 @@ import {
 	buildOccluders,
 	classifySectionEdges,
 	clipSectionFace,
+	featureEdges,
+	suppressedFaceSegments,
 } from '../src/plan/section/visibility';
+import { pieceOf, subtractOverlaps } from '../src/plan/section/visibility-occlusion';
+import { wallSectionGeometry } from '../src/plan/section/wall-section';
+import { wallBandBreaks } from '../src/plan/section/wall-bands';
+import type { WorkObserver } from '../src/kernel/work-observer';
 import {
 	createSectionFrame,
 	lineIntervalsInRing,
@@ -871,27 +880,26 @@ describe('SL3b F23/F24/F25 — determinism and rigid motion', () => {
 			normal: rotateVector([1, 0]),
 		});
 		expect(rigid.fragments.length).toBe(baseSection.fragments.length);
-		for (let index = 0; index < baseSection.fragments.length; index += 1) {
-			const left = baseSection.fragments[index]!;
-			const right = rigid.fragments[index]!;
-			expect(right.ref.sourceId).toBe(left.ref.sourceId);
-			const leftPoints =
-				left.geometry.kind === 'span'
-					? [left.geometry.start, left.geometry.end]
-					: left.geometry.kind === 'polyline'
-						? left.geometry.polyline
-						: left.geometry.polygon;
-			const rightPoints =
-				right.geometry.kind === 'span'
-					? [right.geometry.start, right.geometry.end]
-					: right.geometry.kind === 'polyline'
-						? right.geometry.polyline
-						: right.geometry.polygon;
-			for (let point = 0; point < leftPoints.length; point += 1) {
-				expect(rightPoints[point]![0]).toBeCloseTo(leftPoints[point]![0], 9);
-				expect(rightPoints[point]![1]).toBeCloseTo(leftPoints[point]![1], 9);
-			}
-		}
+		// A rigid motion must not depend on a loop's starting vertex, so each
+		// fragment's point set is compared, not its vertex order.
+		const canonicalPoints = (fragment: SectionFragment): string[] => {
+			const points =
+				fragment.geometry.kind === 'span'
+					? [fragment.geometry.start, fragment.geometry.end]
+					: fragment.geometry.kind === 'polyline'
+						? fragment.geometry.polyline
+						: fragment.geometry.polygon;
+			return points
+				.map(([u, v]) => `${u.toFixed(9)},${v.toFixed(9)}`)
+				.sort();
+		};
+		const signature = (fragment: SectionFragment): string =>
+			`${fragment.ref.sourceId}|${fragment.ref.stream}|${fragment.role}|${fragment.geometry.kind}|${canonicalPoints(fragment).join(';')}`;
+		// Fragment order is derived from the first vertex, which a rigid motion may
+		// rotate; the set of measured fragments is what N10 fixes.
+		expect(rigid.fragments.map(signature).sort()).toEqual(
+			baseSection.fragments.map(signature).sort(),
+		);
 	});
 });
 
@@ -1069,43 +1077,101 @@ describe('SL3b F17 — open-side Spaces', () => {
 });
 
 describe('SL3b F25/N11 — Flip', () => {
-	it('mirrors u and keeps v at the same L_ε', () => {
-		const base = rectangleDocument();
-		const mirrored = {
-			...base,
-			junctions: base.junctions.map((junction) => ({
-				...junction,
-				point: [4 - junction.point[0], junction.point[1]] as LayoutVec2,
-			})),
-		};
-		const original = evaluated(compile(base), {
-			origin: [2, 0],
-			along: [0, 1],
-			normal: [1, 0],
+	const asymmetric = () =>
+		documentWithWalls([
+			{ id: 'cut', from: [1, -1], to: [1, 1] },
+			{ id: 'behind', from: [2, -1], to: [4, -1] },
+		]);
+	const pointsOf = (ring: SectionVec2List): string[] =>
+		ring.map(([u, v]) => `${u.toFixed(9)},${v.toFixed(9)}`).sort();
+
+	it('N11: at the shifted origin the cut mirrors and membership is independent', () => {
+		const compiled = compile(asymmetric());
+		const original = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 5,
 		});
-		const flipped = evaluated(compile(mirrored), {
-			origin: [2, 0],
-			along: [0, -1],
-			normal: [-1, 0],
+		const flipped = evaluated(compiled, {
+			origin: [0, -2 * SECTION_CONTACT_METERS],
+			along: [-1, 0],
+			normal: [0, -1],
+			halfLength: 3,
+			depthMeters: 5,
 		});
-		const canonical = (fragment: SectionFragment, negateU: boolean): string => {
-			const points =
-				fragment.geometry.kind === 'span'
-					? [fragment.geometry.start, fragment.geometry.end]
-					: fragment.geometry.kind === 'polyline'
-						? fragment.geometry.polyline
-						: fragment.geometry.polygon;
-			const rounded = points
-				.map(([u, v]) => [Math.round((negateU ? -u : u) * 1e7) / 1e7, Math.round(v * 1e7) / 1e7])
-				.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
-			return `${fragment.ref.sourceId}|${fragment.ref.stream}|${fragment.role}|${fragment.geometry.kind}|${rounded
-				.map(([u, v]) => `${u},${v}`)
-				.join(';')}`;
-		};
-		expect(flipped.fragments.length).toBe(original.fragments.length);
-		const leftKeys = original.fragments.map((fragment) => canonical(fragment, false)).sort();
-		const rightKeys = flipped.fragments.map((fragment) => canonical(fragment, true)).sort();
-		expect(rightKeys).toEqual(leftKeys);
+		const originalCut = polygonsOf(original, 'cut');
+		const flippedCut = polygonsOf(flipped, 'cut');
+		expect(flippedCut).toHaveLength(originalCut.length);
+		for (const [index, ring] of flippedCut.entries()) {
+			const mirrored = originalCut[index]!.map(([u, v]) => [-u, v] as const);
+			expect(pointsOf(ring)).toEqual(pointsOf(mirrored));
+		}
+		// The two slabs are different bodies: the same L_ε retains the cut, and
+		// membership is decided independently for each slab.
+		expect(membership(original, 'behind')?.reason).toBe('included');
+		expect(membership(flipped, 'behind')?.reason).toBe('outside-depth');
+	});
+
+	it('N11: the pill keeps the origin and moves the sheet by exactly 2ε', () => {
+		const compiled = compile(asymmetric());
+		const original = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 5,
+		});
+		const pill = evaluated(compiled, {
+			origin: [0, 0],
+			along: [-1, 0],
+			normal: [0, -1],
+			halfLength: 3,
+			depthMeters: 5,
+		});
+		expect(2 * SECTION_CONTACT_METERS).toBeCloseTo(0.0002, 12);
+		const originalRing = polygonsOf(original, 'cut')[0]!;
+		const pillRing = polygonsOf(pill, 'cut')[0]!;
+		expect(pillRing).toHaveLength(originalRing.length);
+		// Corresponding vertices stay within the declared 2ε·g gradient bound; the
+		// transverse crossing has g = 1, so the u error is at most 2ε.
+		for (const [u, v] of pillRing) {
+			const nearest = Math.min(
+				...originalRing.map(([ou, ov]) => Math.hypot(u + ou, v - ov)),
+			);
+			expect(nearest).toBeLessThanOrEqual(2 * SECTION_CONTACT_METERS + 1e-12);
+		}
+	});
+
+	it('N11: an exact coincident face keeps one-sided admission', () => {
+		const compiled = compile(
+			documentWithWalls([
+				{
+					id: 'contact',
+					from: [0, -0.1 - SECTION_CONTACT_METERS],
+					to: [4, -0.1 - SECTION_CONTACT_METERS],
+				},
+			]),
+		);
+		const original = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 2,
+		});
+		const flipped = evaluated(compiled, {
+			origin: [0, -2 * SECTION_CONTACT_METERS],
+			along: [-1, 0],
+			normal: [0, -1],
+			halfLength: 3,
+			depthMeters: 2,
+		});
+		expect(polygonsOf(original, 'contact').length).toBeGreaterThan(0);
+		expect(polygonsOf(flipped, 'contact')).toHaveLength(0);
+		expect(membership(original, 'contact')?.reason).toBe('included');
+		expect(membership(flipped, 'contact')?.reason).toBe('outside-depth');
 	});
 });
 
@@ -1373,5 +1439,843 @@ describe('SL3b F11 — an Opening touching a Junction', () => {
 				expect(band.bottomY).toBeGreaterThanOrEqual(2 - 1e-9);
 			}
 		}
+	});
+});
+
+type Vec3Tuple = Vec3;
+
+function cross3(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+	return [
+		a[1] * b[2] - a[2] * b[1],
+		a[2] * b[0] - a[0] * b[2],
+		a[0] * b[1] - a[1] * b[0],
+	];
+}
+
+function dot3(a: Vec3Tuple, b: Vec3Tuple): number {
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/** Ray–plane depth at `(u, v)` from the physical vertices, independent of the stored normal. */
+function physicalDepth(vertices: readonly Vec3Tuple[], u: number, v: number): number {
+	const a = vertices[0]!;
+	const b = vertices[1]!;
+	const c = vertices[2]!;
+	const m = cross3(
+		[b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+		[c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+	);
+	return dot3(m, [u - a[0], v - a[1], -a[2]]) / m[2];
+}
+
+describe('SL3b C.5 — signed ray–plane depth', () => {
+	const frame = createSectionFrame(
+		parameters({ origin: [0, 0], along: [1, 0], normal: [0, 1], halfLength: 10, depthMeters: 10 }),
+	);
+	const planarFace = (
+		id: string,
+		vertices: readonly Vec3Tuple[],
+		normal: Vec3Tuple,
+	): SectionFace => ({
+		sourceId: id,
+		sourceKind: 'region',
+		role: 'body',
+		subRef: null,
+		vertices,
+		normal,
+		seam: id,
+		convex: true,
+	});
+	const probe = (u: number, depth: number, v: number): SectionEdge => ({
+		sourceId: 'probe',
+		sourceKind: 'wall',
+		role: 'body',
+		subRef: null,
+		seam: 'probe',
+		a: [u - 0.01, v, -depth],
+		b: [u + 0.01, v, -depth],
+	});
+
+	const cases: Array<{
+		readonly name: string;
+		readonly vertices: Vec3Tuple[];
+		readonly normal: Vec3Tuple;
+		readonly at: SectionVec2;
+		readonly edgeDepth: number;
+	}> = [
+		{
+			name: 'aligned',
+			vertices: [
+				[0, 0, -2],
+				[2, 0, -2],
+				[2, 3, -2],
+				[0, 3, -2],
+			],
+			normal: [0, 0, 1],
+			at: [1, 1],
+			edgeDepth: 2,
+		},
+		{
+			name: 'oblique',
+			vertices: [
+				[0, 0, -1],
+				[2, 0, -3],
+				[2, 3, -3],
+				[0, 3, -1],
+			],
+			normal: [Math.SQRT1_2, 0, Math.SQRT1_2],
+			at: [1, 1],
+			edgeDepth: 1.7,
+		},
+		{
+			name: 'shed',
+			vertices: [
+				[0, 0, -1],
+				[2, 0, -1],
+				[2, 2, -3],
+				[0, 2, -3],
+			],
+			normal: [0, Math.SQRT1_2, Math.SQRT1_2],
+			at: [1, 1],
+			edgeDepth: 2.5,
+		},
+	];
+
+	for (const entry of cases) {
+		it(`${entry.name}: both normal signs read the same physical depth`, () => {
+			const expected = physicalDepth(entry.vertices, entry.at[0], entry.at[1]);
+			for (const sign of [1, -1]) {
+				const normal = entry.normal.map((value) => value * sign) as unknown as Vec3Tuple;
+				const occluder = buildOccluders(
+					clipSectionFace(planarFace(entry.name, entry.vertices, normal), frame),
+					[],
+					frame,
+				)[0]!;
+				const actual =
+					occluder.depth.du * entry.at[0] +
+					occluder.depth.dv * entry.at[1] +
+					occluder.depth.c;
+				expect(actual).toBeCloseTo(expected, 9);
+				const classified = classifySectionEdges(
+					[probe(entry.at[0], entry.edgeDepth, entry.at[1])],
+					[occluder],
+					frame,
+				);
+				expect(classified.hidden.length > 0).toBe(expected < entry.edgeDepth);
+			}
+		});
+	}
+
+	it('an edge-on face is not an occluder', () => {
+		const edgeOn = planarFace(
+			'edge-on',
+			[
+				[2, 0, -2],
+				[2, 0, 0],
+				[2, 3, 0],
+				[2, 3, -2],
+			],
+			[1, 0, 0],
+		);
+		expect(buildOccluders(clipSectionFace(edgeOn, frame), [], frame)).toHaveLength(0);
+	});
+
+	it('a compiled curved back face uses its own chord plane', () => {
+		const base: LayoutDocumentWallFirst = documentWithWalls([
+			{ id: 'bow', from: [0, 0], to: [8, 0] },
+		]);
+		base.walls[0] = {
+			...base.walls[0]!,
+			centerline: wallCubicChain(
+				[{ id: 'mid', point: [4, 3] }],
+				deriveChainSpans([
+					[0, 0],
+					[4, 3],
+					[8, 0],
+				]),
+			),
+		};
+		const wall = compile(base).walls[0]!;
+		const broad = createSectionFrame(
+			parameters({ origin: [4, 4], along: [1, 0], normal: [0, 1], halfLength: 6, depthMeters: 6 }),
+		);
+		const geometry = wallSectionGeometry({
+			wall,
+			ends: undefined,
+			floorElevation: 0,
+			frame: broad,
+			generationId: GEN.generationId,
+		});
+		const backFace = geometry[0]!.faces.find(
+			(face) => face.seam.endsWith(':back') && face.vertices.every((point) => point[0] > 6),
+		)!;
+		const centroid = backFace.vertices
+			.reduce((acc, point) => [acc[0] + point[0], acc[1] + point[1], acc[2] + point[2]] as Vec3Tuple, [0, 0, 0] as Vec3Tuple)
+			.map((value) => value / backFace.vertices.length) as unknown as Vec3Tuple;
+		const [u, v] = broad.sectionPoint(centroid);
+		const expected = broad.depth(centroid);
+		const occluder = buildOccluders(clipSectionFace(backFace, broad), [], broad)[0]!;
+		const actual = occluder.depth.du * u + occluder.depth.dv * v + occluder.depth.c;
+		expect(actual).toBeCloseTo(expected, 9);
+		for (const offset of [-0.05, 0.05]) {
+			const depth = expected + offset;
+			const edge: SectionEdge = {
+				sourceId: 'probe',
+				sourceKind: 'wall',
+				role: 'body',
+				subRef: null,
+				seam: 'probe',
+				a: broad.pointAt(u - 1e-5, depth, v),
+				b: broad.pointAt(u + 1e-5, depth, v),
+			};
+			const classified = classifySectionEdges([edge], [occluder], broad);
+			expect(classified.hidden.length > 0).toBe(expected < depth);
+		}
+	});
+});
+
+describe('SL3b C.8/N12 — canonical source identity', () => {
+	it('cross-source strokes survive one another in full', () => {
+		const a: SectionEdge = {
+			sourceId: 'a',
+			sourceKind: 'wall',
+			role: 'body',
+			subRef: null,
+			seam: 'a',
+			a: [0, 1, -1],
+			b: [3, 1, -1],
+		};
+		const b: SectionEdge = {
+			sourceId: 'b',
+			sourceKind: 'wall',
+			role: 'body',
+			subRef: null,
+			seam: 'b',
+			a: [1, 1, -2],
+			b: [4, 1, -2],
+		};
+		const unique = subtractOverlaps(
+			[pieceOf(a, [0, 1], [3, 1], 1, 1), pieceOf(b, [1, 1], [4, 1], 2, 2)],
+			[],
+		);
+		const keptA = unique.find((piece) => piece.edge.sourceId === 'a')!;
+		const keptB = unique.find((piece) => piece.edge.sourceId === 'b')!;
+		expect([keptA.start[0], keptA.end[0]]).toEqual([0, 3]);
+		expect([keptB.start[0], keptB.end[0]]).toEqual([1, 4]);
+	});
+
+	it('two compiled Walls with identical outlines both stay selectable', () => {
+		const compiled = compile(
+			documentWithWalls([
+				{ id: 'a', from: [0, -1], to: [4, -1] },
+				{ id: 'b', from: [0, -2], to: [4, -2] },
+			]),
+		);
+		const section = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 10,
+		});
+		expect(membership(section, 'a')?.reason).toBe('included');
+		expect(membership(section, 'b')?.reason).toBe('included');
+		expect(sourceFragments(section, 'b', 'projected').length).toBeGreaterThan(0);
+	});
+
+	it('N12: a revealed source has no coincident or reversed duplicate spans', () => {
+		const compiled = compile(
+			documentWithWalls([
+				{ id: 'a', from: [0, -1], to: [4, -1] },
+				{ id: 'b', from: [0, -2], to: [4, -2] },
+			]),
+		);
+		const section = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 1.5,
+			reveal: ['b'],
+		});
+		expect(membership(section, 'b')?.reason).toBe('outside-depth');
+		const revealed = section.fragments.filter(
+			(fragment) => fragment.revealed && fragment.ref.sourceId === 'b',
+		);
+		expect(revealed.length).toBeGreaterThan(0);
+		for (let left = 0; left < revealed.length; left += 1) {
+			for (let right = left + 1; right < revealed.length; right += 1) {
+				expect(collinearOverlap(revealed[left]!, revealed[right]!)).toBe(false);
+			}
+		}
+	});
+
+	it('raw suppression keeps a different source’s coincident edge', () => {
+		const frame = createSectionFrame(
+			parameters({ origin: [0, 0], along: [1, 0], normal: [0, 1], halfLength: 10, depthMeters: 10 }),
+		);
+		const face = (id: string, vertices: Vec3Tuple[], normal: Vec3Tuple): SectionFace => ({
+			sourceId: id,
+			sourceKind: 'wall',
+			role: 'body',
+			subRef: null,
+			vertices,
+			normal,
+			seam: id,
+			convex: true,
+		});
+		const a1 = face(
+			'a',
+			[
+				[0, 0, -1],
+				[1, 0, -1],
+				[1, 1, -1],
+				[0, 1, -1],
+			],
+			[0, 0, 1],
+		);
+		const a2 = face(
+			'a',
+			[
+				[1, 0, -1],
+				[2, 0, -1],
+				[2, 1, -1],
+				[1, 1, -1],
+			],
+			[0, 0, 1],
+		);
+		const b = face(
+			'b',
+			[
+				[1, 0, -1],
+				[1, 0, -2],
+				[1, 1, -2],
+				[1, 1, -1],
+			],
+			[1, 0, 0],
+		);
+		const edgesOf = (faces: SectionFace[]) =>
+			featureEdges(
+				faces.flatMap((entry) => clipSectionFace(entry, frame)),
+				suppressedFaceSegments(faces, frame),
+			);
+		const hasBEdge = (edges: SectionEdge[]) =>
+			edges.some((edge) => edge.sourceId === 'b' && edge.a[2] === -1 && edge.b[2] === -1);
+		expect(hasBEdge(edgesOf([b]))).toBe(true);
+		expect(hasBEdge(edgesOf([a1, a2, b]))).toBe(true);
+	});
+
+	it('a continuous Wall covers its own internal tessellation seam', () => {
+		const compiled = compile(
+			documentWithWalls([
+				{ id: 'mask', from: [0, -1], to: [4, -1] },
+				{ id: 'rear', from: [1, -2], to: [2.1, -2] },
+			]),
+		);
+		const section = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 10,
+		});
+		const vertical = section.fragments.filter(
+			(fragment) =>
+				fragment.ref.sourceId === 'rear' &&
+				fragment.geometry.kind === 'span' &&
+				Math.abs(fragment.geometry.start[0] - fragment.geometry.end[0]) <= 1e-12,
+		);
+		const at = (u: number) =>
+			vertical.filter(
+				(fragment) =>
+					fragment.geometry.kind === 'span' &&
+					Math.abs(fragment.geometry.start[0] - u) <= 1e-12,
+			);
+		expect(at(1).some((fragment) => fragment.ref.stream === 'hidden')).toBe(true);
+		expect(at(2.1).some((fragment) => fragment.ref.stream === 'hidden')).toBe(true);
+	});
+});
+
+describe('SL3b N9/F8 — exact bands and top material', () => {
+	it('F8: two exact head roots inside one lintel span are both breaks', () => {
+		const base = documentWithWalls([{ id: 'w', from: [0, 0], to: [4, 0] }]);
+		const host = compile({
+			...base,
+			openings: [
+				{ id: 'door', wallId: 'w', kind: 'door', offset: 1, width: 1, height: 2.2, sillHeight: 0, profile: 'rectangular' },
+			],
+		}).walls[0]!;
+		const synthetic: CompiledPhysicalWall = {
+			...host,
+			topProfile: [
+				{ distance: 0, topY: 1.5 },
+				{ distance: 1.0625, topY: 2.2001 },
+				{ distance: 4, topY: 1.5 },
+			],
+		};
+		const slopeLeft = 0.7001 / 1.0625;
+		const slopeRight = 0.7001 / 2.9375;
+		const expected = [1.0625 - 0.0001 / slopeLeft, 1.0625 + 0.0001 / slopeRight];
+		const breaks = wallBandBreaks(synthetic, 1, 2);
+		// The top knot is a slope break of its own; the two T = H roots are solved
+		// on the affine pieces either side of it instead of being sampled past.
+		for (const root of expected) {
+			expect(breaks.some((station) => Math.abs(station - root) <= 1e-9)).toBe(true);
+		}
+		expect(breaks.some((station) => Math.abs(station - 1.0625) <= 1e-9)).toBe(true);
+	});
+
+	it('an admitted flush-head Opening emits no Wall top over the void', () => {
+		const base = documentWithWalls([{ id: 'flush', from: [0, 0], to: [4, 0] }]);
+		const document: LayoutDocumentWallFirst = {
+			...base,
+			openings: [
+				{ id: 'window', wallId: 'flush', kind: 'window', offset: 1, width: 1, height: 2, sillHeight: 1, profile: 'rectangular' },
+			],
+		};
+		const wall = compile(document).walls[0]!;
+		expect(wallBandsAt(wall, 1.5)).toEqual([{ bottom: 0, top: 1 }]);
+		const geometry = wallSectionGeometry({
+			wall,
+			ends: undefined,
+			floorElevation: 0,
+			frame: createSectionFrame(
+				parameters({ origin: [0, 0], along: [1, 0], normal: [0, 1], halfLength: 4, depthMeters: 4 }),
+			),
+			generationId: GEN.generationId,
+		});
+		const unsupported = geometry[0]!.faces.filter(
+			(face) =>
+				face.seam.endsWith(':top') &&
+				face.vertices.every(([x, y]) => x >= 1 - 1e-9 && x <= 2 + 1e-9 && Math.abs(y - 3) <= 1e-9),
+		);
+		expect(unsupported).toHaveLength(0);
+	});
+});
+
+describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => {
+	const bowedBase = () => {
+		const base: LayoutDocumentWallFirst = documentWithWalls([
+			{ id: 'bow', from: [0, 0], to: [8, 0] },
+		]);
+		base.walls[0] = {
+			...base.walls[0]!,
+			centerline: wallCubicChain(
+				[{ id: 'mid', point: [4, 3] }],
+				deriveChainSpans([
+					[0, 0],
+					[4, 3],
+					[8, 0],
+				]),
+			),
+		};
+		return base;
+	};
+
+	it('a bowed Wall Opening is admitted where its compiled strip crosses the slab', () => {
+		const base = bowedBase();
+		const initial = compile(base).walls[0]!;
+		const document: LayoutDocumentWallFirst = {
+			...base,
+			openings: [
+				{
+					id: 'arch',
+					wallId: 'bow',
+					kind: 'window',
+					offset: 0.8,
+					width: initial.length - 1.6,
+					height: 1.8,
+					sillHeight: 0.7,
+					profile: 'rectangular',
+				},
+			],
+		};
+		const compiled = compile(document);
+		const section = evaluated(compiled, {
+			origin: [4, 3.2],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 0.35,
+			depthMeters: 0.55,
+		});
+		expect(membership(section, 'arch')?.reason).toBe('included');
+		expect(sourceFragments(section, 'arch', 'projected').length).toBeGreaterThan(0);
+	});
+
+	it('a compiled rounded head is planar, the far jamb uses its own plane, and a window has a sill', () => {
+		const base = bowedBase();
+		const initial = compile(base).walls[0]!;
+		const document: LayoutDocumentWallFirst = {
+			...base,
+			openings: [
+				{
+					id: 'arch',
+					wallId: 'bow',
+					kind: 'window',
+					offset: initial.length / 2 - 1.5,
+					width: 3,
+					height: 1.8,
+					sillHeight: 0.7,
+					profile: 'rounded',
+				},
+			],
+		};
+		const compiled = compile(document);
+		const wall = compiled.walls[0]!;
+		expect(wall.openings[0]!.profileShape?.topBoundary.length).toBe(17);
+		const broad = createSectionFrame(
+			parameters({ origin: [4, 4], along: [1, 0], normal: [0, 1], halfLength: 6, depthMeters: 6 }),
+		);
+		const geometry = wallSectionGeometry({
+			wall,
+			ends: undefined,
+			floorElevation: 0,
+			frame: broad,
+			generationId: GEN.generationId,
+		});
+		const openingRecord = geometry[1]!;
+		const heads = openingRecord.faces.filter((face) => face.role === 'head');
+		expect(heads.length).toBeGreaterThan(0);
+		for (const face of heads) {
+			expect(face.vertices).toHaveLength(3);
+			const a = face.vertices[0]!;
+			const b = face.vertices[1]!;
+			const c = face.vertices[2]!;
+			const normal = cross3(
+				[b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+				[c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+			);
+			expect(Math.hypot(normal[0], normal[1], normal[2])).toBeGreaterThan(0);
+			expect(face.normal[1]).toBeLessThanOrEqual(1e-12);
+		}
+		const jambs = openingRecord.faces.filter((face) => face.role === 'jamb');
+		expect(jambs.length).toBeGreaterThanOrEqual(2);
+		for (const face of jambs) {
+			const a = face.vertices[0]!;
+			const b = face.vertices[1]!;
+			const residual =
+				Math.abs(dot3(face.normal as Vec3Tuple, [b[0] - a[0], b[1] - a[1], b[2] - a[2]])) /
+				Math.hypot(face.normal[0], face.normal[1], face.normal[2]);
+			expect(residual).toBeLessThanOrEqual(1e-9);
+		}
+		expect(openingRecord.faces.some((face) => face.role === 'sill')).toBe(true);
+	});
+
+	it('a straight window owns its sill and head strokes', () => {
+		const base = documentWithWalls([{ id: 'w', from: [0, 0], to: [4, 0] }]);
+		const document: LayoutDocumentWallFirst = {
+			...base,
+			openings: [
+				{ id: 'window', wallId: 'w', kind: 'window', offset: 1, width: 1, height: 1.2, sillHeight: 1, profile: 'rectangular' },
+			],
+		};
+		const section = evaluated(compile(document), {
+			origin: [0, 1],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 3,
+		});
+		const windowSpans = sourceFragments(section, 'window', 'projected');
+		expect(windowSpans.length).toBeGreaterThan(0);
+		expect(windowSpans.some((fragment) => fragment.role === 'sill')).toBe(true);
+		expect(windowSpans.some((fragment) => fragment.role === 'head')).toBe(true);
+		for (const fragment of sourceFragments(section, 'w', 'projected')) {
+			const [start, end] = pointSpan(fragment);
+			const onSill = start[1] === 1 && end[1] === 1;
+			const insideWindow = Math.min(start[0], end[0]) >= 1 - 1e-9 && Math.max(start[0], end[0]) <= 2 + 1e-9;
+			expect(onSill && insideWindow).toBe(false);
+		}
+	});
+
+	it('a wrapped Opening on a closed host keeps its body and its void', () => {
+		const created = planCreateCircularRoom({
+			baseline: createEmptyWallFirstLayoutDocument(),
+			center: [0, 0],
+			rim: [5, 0],
+			capture: CAPTURE,
+			levelId: 'floor',
+			roomNamePrefix: 'Room',
+		});
+		if (created.kind !== 'success') throw new Error(JSON.stringify(created.rejection));
+		const circle = compile(created.document).walls[0]!;
+		const document = {
+			...created.document,
+			openings: [
+				{
+					id: 'wrap',
+					wallId: circle.wallId,
+					kind: 'window' as const,
+					offset: circle.length - 0.5,
+					width: 1,
+					height: 1,
+					sillHeight: 1,
+					profile: 'rectangular' as const,
+				},
+			],
+		} as LayoutDocumentWallFirst;
+		const compiled = compile(document);
+		const wall = compiled.walls[0]!;
+		const opening = wall.openings.find((entry) => entry.openingId === 'wrap')!;
+		expect(opening.offset + opening.width).toBeGreaterThan(wall.length);
+		const section = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 12,
+			depthMeters: 16,
+		});
+		expect(membership(section, 'wrap')?.reason).toBe('included');
+		expect(sourceFragments(section, 'wrap', 'symbol').length).toBeGreaterThan(0);
+	});
+});
+
+describe('SL3b C.6/B.10 — mixed depth and crop', () => {
+	it('an outside-crop source reports its in-strip depth and reveals nothing', () => {
+		const compiled = compile(documentWithWalls([{ id: 'diagonal', from: [0, 1], to: [4, -1] }]));
+		const section = evaluated(compiled, {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 0.5,
+			depthMeters: 10,
+			reveal: ['diagonal'],
+		});
+		const row = membership(section, 'diagonal')!;
+		expect(row.reason).toBe('outside-crop');
+		expect(row.cropOverhangMeters).toBe(0);
+		// The removed-side material inside the strip is measured; the strip is not
+		// called empty just because the in-depth material is wholly outside it.
+		expect(row.depthRange).not.toBeNull();
+		expect(row.depthRange!.far).toBeLessThanOrEqual(SECTION_CONTACT_METERS);
+		expect(row.revealed).toBe(true);
+		expect(section.fragments.filter((fragment) => fragment.revealed)).toHaveLength(0);
+	});
+});
+
+describe('SL3b N3/N4 — curved crop stations', () => {
+	it('a crop vertex inside a curved sloping cell is exact', () => {
+		const base: LayoutDocumentWallFirst = documentWithWalls([
+			{ id: 'bow', from: [0, 0], to: [8, 0] },
+		]);
+		base.walls[0] = {
+			...base.walls[0]!,
+			top: { kind: 'slope', startRise: 0, endRise: 1.5 },
+			centerline: wallCubicChain(
+				[{ id: 'mid', point: [4, 3] }],
+				deriveChainSpans([
+					[0, 0],
+					[4, 3],
+					[8, 0],
+				]),
+			),
+		};
+		const compiled = compile(base);
+		const wall = compiled.walls[0]!;
+		const cells = compiledWallStrip(wall, undefined, 0).filter((piece) => piece.kind === 'cell');
+		const rangesAt = (lineZ: number) =>
+			cells.flatMap((cell) => {
+				const ring = [cell.fa, cell.fb, cell.bb, cell.ba];
+				const hits = ring
+					.flatMap((a, index) => {
+						const b = ring[(index + 1) % ring.length]!;
+						if ((a[1] - lineZ) * (b[1] - lineZ) >= 0) return [];
+						return [a[0] + ((b[0] - a[0]) * (lineZ - a[1])) / (b[1] - a[1])];
+					})
+					.sort((left, right) => left - right);
+				return hits.length === 2 ? [{ cell, lo: hits[0]!, hi: hits[1]! }] : [];
+			});
+		const z = 2.7;
+		const errors: Array<{ cropX: number; actual: number; expected: number; error: number }> = [];
+		for (const range of rangesAt(z)) {
+			const cropX = (range.lo + range.hi) / 2;
+			const section = evaluated(compiled, {
+				origin: [cropX - 0.5, z + SECTION_CONTACT_METERS],
+				along: [1, 0],
+				normal: [0, 1],
+				halfLength: 0.5,
+				depthMeters: 10,
+			});
+			const atCrop = section.streams.cut.flatMap((fragment) =>
+				fragment.geometry.kind === 'polygon'
+					? fragment.geometry.polygon.filter(([u]) => Math.abs(u - 0.5) <= 1e-9)
+					: [],
+			);
+			if (atCrop.length === 0) continue;
+			const actual = Math.max(...atCrop.map(([, v]) => v));
+			const residual = (amount: number): number => {
+				const a = [
+					range.cell.fa[0] + (range.cell.fb[0] - range.cell.fa[0]) * amount,
+					range.cell.fa[1] + (range.cell.fb[1] - range.cell.fa[1]) * amount,
+				];
+				const b = [
+					range.cell.ba[0] + (range.cell.bb[0] - range.cell.ba[0]) * amount,
+					range.cell.ba[1] + (range.cell.bb[1] - range.cell.ba[1]) * amount,
+				];
+				return (cropX - a[0]!) * (b[1]! - a[1]!) - (z - a[1]!) * (b[0]! - a[0]!);
+			};
+			let low = 0;
+			let high = 1;
+			const sign = Math.sign(residual(low));
+			for (let iteration = 0; iteration < 80; iteration += 1) {
+				const mid = (low + high) / 2;
+				if (Math.sign(residual(mid)) === sign) low = mid;
+				else high = mid;
+			}
+			const station =
+				range.cell.stationA + (range.cell.stationB - range.cell.stationA) * ((low + high) / 2);
+			const expected = 3 + (1.5 * station) / wall.length;
+			errors.push({ cropX, actual, expected, error: Math.abs(actual - expected) });
+		}
+		expect(errors.length).toBeGreaterThan(0);
+		for (const entry of errors) expect(entry.error).toBeLessThanOrEqual(1e-9);
+	});
+});
+
+describe('SL3b F30/N15 — a pinch keeps three simple components', () => {
+	it('three loops touch only at the pinch vertex', () => {
+		const ring: LayoutVec2[] = [
+			[0, -1],
+			[8, -1],
+			[8, 2],
+			[6, 2],
+			[6, -0.5],
+			[4, -0.5],
+			[4, 2],
+			[3, 2],
+			[2, 0],
+			[1, 2],
+			[0, 2],
+		];
+		const fields: ClipField[] = [
+			{ a: 0, b: -1, c: 0, tag: 'near' },
+			{ a: 0, b: 1, c: -1, tag: 'far' },
+		];
+		const loops = clipConcave2(ring, fields);
+		expect(loops).toHaveLength(3);
+		const areas = loops.map((loop) => area(loop)).sort((left, right) => left - right);
+		expect(areas[0]).toBeCloseTo(1.75, 9);
+		expect(areas[1]).toBeCloseTo(1.75, 9);
+		expect(areas[2]).toBeCloseTo(2, 9);
+		for (const loop of loops) {
+			expect(new Set(loop.map((point) => point.join(','))).size).toBe(loop.length);
+		}
+		expect(loops.filter((loop) => loop.some(([x, y]) => x === 2 && y === 0))).toHaveLength(2);
+	});
+
+	it('F31: an original edge on a clip line keeps its provenance', () => {
+		const original: LayoutVec2[] = [
+			[0, 0],
+			[2, 0],
+			[2, 2],
+			[0, 2],
+		];
+		const fields: ClipField[] = [
+			{ a: 0, b: -1, c: 0, tag: 'near' },
+			{ a: 0, b: 1, c: -1, tag: 'far' },
+		];
+		const clipped = clipConcave2(original, fields)[0]!;
+		const provenance = markClipEdges(clipped, original, fields);
+		for (const [index, point] of clipped.entries()) {
+			const next = clipped[(index + 1) % clipped.length]!;
+			if (point[1] === next[1]) {
+				expect(provenance[index]).toBe(point[1] === 1);
+			}
+		}
+	});
+});
+
+describe('SL3b §F — per-call work census', () => {
+	it('counts candidates, edges and pairs deterministically within 8 × edges', () => {
+		const compiled = compile(
+			documentWithWalls(
+				Array.from({ length: 48 }, (_, index) => ({
+					id: `w${index}`,
+					from: [4 * index, -2] as LayoutVec2,
+					to: [4 * index + 2, -2] as LayoutVec2,
+				})),
+			),
+		);
+		const parametersFor = parameters({
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 200,
+			depthMeters: 10,
+		});
+		const tally = () => {
+			const counts: Record<string, number> = {};
+			const observer: WorkObserver = {
+				span() {},
+				count(name, amount) {
+					counts[name] = (counts[name] ?? 0) + amount;
+				},
+			};
+			return { counts, observer };
+		};
+		const first = tally();
+		const firstResult = evaluateLayoutSection(compiled, parametersFor, GEN, first.observer);
+		expect(firstResult.kind).toBe('evaluated');
+		if (firstResult.kind !== 'evaluated') return;
+		const second = tally();
+		const secondResult = evaluateLayoutSection(
+			{ ...compiled, walls: [...compiled.walls].reverse() },
+			parametersFor,
+			GEN,
+			second.observer,
+		);
+		expect(secondResult.kind).toBe('evaluated');
+		if (secondResult.kind !== 'evaluated') return;
+		expect(secondResult.section).toEqual(firstResult.section);
+		expect(second.counts).toEqual(first.counts);
+		expect(first.counts['section:source']).toBe(48);
+		expect(first.counts['section:source-candidate']).toBe(48);
+		expect(first.counts['section:edge']).toBeGreaterThan(0);
+		expect(first.counts['section:overlap-compare']).toBeGreaterThan(0);
+		expect(first.counts['section:occlusion-pair']).toBeGreaterThan(0);
+		expect(first.counts['section:occlusion-pair']).toBeLessThanOrEqual(
+			8 * first.counts['section:edge']!,
+		);
+		// The pair count is the brute-force box census on the same faces.
+		const frame = createSectionFrame(parametersFor);
+		const faces = [...compiled.walls]
+			.sort((left, right) => (left.wallId < right.wallId ? -1 : left.wallId > right.wallId ? 1 : 0))
+			.flatMap(
+				(wall) =>
+					wallSectionGeometry({
+						wall,
+						ends: undefined,
+						floorElevation: 0,
+						frame,
+						generationId: GEN.generationId,
+					})[0]!.faces,
+			);
+		const clipped = faces.flatMap((face) => clipSectionFace(face, frame));
+		const occluders = buildOccluders(clipped, [], frame);
+		const edges = featureEdges(clipped, suppressedFaceSegments(faces, frame));
+		let pairs = 0;
+		for (const edge of edges) {
+			const a = frame.sectionPoint(edge.a);
+			const b = frame.sectionPoint(edge.b);
+			if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 1e-12) continue;
+			pairs += occluders.filter(
+				({ box }) =>
+					box.minU <= Math.max(a[0], b[0]) &&
+					box.maxU >= Math.min(a[0], b[0]) &&
+					box.minV <= Math.max(a[1], b[1]) &&
+					box.maxV >= Math.min(a[1], b[1]),
+			).length;
+		}
+		expect(first.counts['section:occlusion-pair']).toBe(pairs);
+		const narrow = tally();
+		const narrowResult = evaluateLayoutSection(
+			compiled,
+			{ ...parametersFor, halfLength: 1 },
+			GEN,
+			narrow.observer,
+		);
+		expect(narrowResult.kind).toBe('evaluated');
+		expect(narrow.counts['section:source-candidate']).toBe(1);
+		expect(narrow.counts['section:wall']).toBe(1);
 	});
 });

@@ -41,6 +41,7 @@ import {
 	suppressedFaceSegments,
 	type SectionEdgePiece,
 } from './visibility';
+import { subtractOverlaps } from './visibility-occlusion';
 
 type MeasuredSource = {
 	readonly source: SectionSource;
@@ -312,7 +313,7 @@ export function evaluateLayoutSection(
 	const sources = collectSources(compiled, frame);
 	const measured: MeasuredSource[] = sources.map((source) => {
 		count('section:source');
-		const base = measureSectionSource(source, frame);
+		const base = measureSectionSource(source, frame, count);
 		const filtered = filter !== null && !filter.has(source.sourceKind);
 		const outside =
 			!filtered && (base.reason === 'outside-depth' || base.reason === 'outside-crop');
@@ -373,7 +374,7 @@ export function evaluateLayoutSection(
 			.filter((fragment) => fragment.role !== 'space'),
 	);
 	const occluders = buildOccluders(clipped, cutPolygons, frame);
-	const classified = classifySectionEdges(edges, occluders, frame);
+	const classified = classifySectionEdges(edges, occluders, frame, observer);
 	for (const piece of classified.projected) {
 		fragments.push(edgeFragment(piece, context.generationId, 'projected', 'included', false));
 	}
@@ -381,15 +382,20 @@ export function evaluateLayoutSection(
 		fragments.push(edgeFragment(piece, context.generationId, 'hidden', 'included', false));
 	}
 
+	const revealedPieces: SectionEdgePiece[] = [];
 	for (const record of revealedRecords) {
 		const entry = byId.get(record.sourceId)!;
 		if (!entry.revealed || entry.reason !== 'outside-depth') continue;
 		const ownSuppressed = suppressedFaceSegments(record.faces, frame);
 		const ownClipped = record.faces.flatMap((face) => clipSectionFace(face, frame, 'crop'));
 		const ownEdges = featureEdges(ownClipped, ownSuppressed);
-		for (const piece of revealedEdgePieces(ownEdges, frame)) {
-			fragments.push(edgeFragment(piece, context.generationId, 'hidden', entry.reason, true));
-		}
+		revealedPieces.push(...revealedEdgePieces(ownEdges, frame));
+	}
+	// N12 applies to x-ray ink too: reveal is not an exemption from the
+	// same-source, same-stream uniqueness and hidden/projected exclusion.
+	for (const piece of subtractOverlaps(revealedPieces, [], count)) {
+		const entry = byId.get(piece.edge.sourceId)!;
+		fragments.push(edgeFragment(piece, context.generationId, 'hidden', entry.reason, true));
 	}
 
 	const deduped = dedupeFragments(fragments);

@@ -61,6 +61,57 @@ function cellUAtStation(cell: WallStripCell, station: number, frame: SectionFram
 	return hit === null ? null : hit.u;
 }
 
+export type OpeningStationRun = {
+	readonly start: number;
+	readonly end: number;
+	/** Offset from `station − start` into the Opening's own arch coordinate. */
+	readonly localBase: number;
+};
+
+function wallIsClosed(wall: CompiledPhysicalWall): boolean {
+	const samples = wall.samples;
+	if (samples.length < 3) return false;
+	const first = samples[0]!;
+	const last = samples[samples.length - 1]!;
+	if (Math.hypot(first.point[0] - last.point[0], first.point[1] - last.point[1]) > 1e-6)
+		return false;
+	return first.tangent[0] * last.tangent[0] + first.tangent[1] * last.tangent[1] >= 1 - 1e-6;
+}
+
+/**
+ * The Opening's station interval, split at a closed host's seam.
+ *
+ * A wrapped Opening is one authored interval that crosses `station = length`:
+ * the second run is the piece on the far side of the seam, in host stations, and
+ * `localBase` maps it back into the Opening's own arch coordinate.
+ */
+export function openingStationRuns(
+	wall: CompiledPhysicalWall,
+	opening: CompiledOpening,
+): OpeningStationRun[] {
+	const length = wall.length;
+	const start = Math.max(0, Math.min(opening.offset, length));
+	const end = opening.offset + opening.width;
+	if (end <= length + EPS) return [{ start, end: Math.min(end, length), localBase: 0 }];
+	if (!wallIsClosed(wall)) return [{ start, end: length, localBase: 0 }];
+	const runs: OpeningStationRun[] = [];
+	if (length - start > EPS) runs.push({ start, end: length, localBase: 0 });
+	const wrapped = end - length;
+	if (wrapped > EPS)
+		runs.push({ start: 0, end: Math.min(wrapped, length), localBase: length - opening.offset });
+	return runs;
+}
+
+/** The head height inside one run, in world metres above the Opening's sill. */
+export function openingHeadForRun(
+	opening: CompiledOpening,
+	run: OpeningStationRun,
+	station: number,
+): number {
+	if (opening.profileShape === undefined) return opening.height;
+	return archProfileTopAt(opening.profileShape, station - run.start + run.localBase);
+}
+
 /** The two points where `L_ε` crosses one cell's plan quad, ordered by station. */
 function cellCrossing(cell: WallStripCell, frame: SectionFrame): CellCrossing | null {
 	const points = [cell.fa, cell.fb, cell.bb, cell.ba];
@@ -178,6 +229,81 @@ function bandPolygon(
 	];
 }
 
+type CropInsertion = { readonly station: number; readonly u: number };
+
+/**
+ * The stations where the crop edge falls inside one cell's crossing.
+ *
+ * A cell's `u(s)` is a projective map, so a crop vertex may not sit on the chord
+ * between two band evaluations. The crop boundary is inserted into the station
+ * run instead, and its height is evaluated exactly at the solved station. The
+ * chain keeps its class C meaning between class E vertices, and the crop vertex
+ * itself is class E.
+ */
+function cropInsertions(
+	cell: WallStripCell,
+	frame: SectionFrame,
+	from: number,
+	to: number,
+	uFrom: number,
+	uTo: number,
+): CropInsertion[] {
+	if (!(to - from > SECTION_STATION_EPSILON)) return [];
+	const boundary = frame.parameters.halfLength;
+	const low = Math.min(uFrom, uTo);
+	const high = Math.max(uFrom, uTo);
+	const insertions: CropInsertion[] = [];
+	for (const target of [-boundary, boundary]) {
+		if (!(target > low + 1e-9 && target < high - 1e-9)) continue;
+		let previous = from;
+		let previousU = cellUAtStation(cell, from, frame);
+		let found: number | null = null;
+		for (let index = 1; index <= 64 && found === null; index += 1) {
+			const station = from + ((to - from) * index) / 64;
+			const u = cellUAtStation(cell, station, frame);
+			if (u === null) {
+				previous = station;
+				previousU = null;
+				continue;
+			}
+			if (previousU !== null) {
+				const before = previousU - target;
+				const after = u - target;
+				if (before < 0 !== after < 0 || Math.abs(after) <= 1e-12) {
+					let a = previous;
+					let b = station;
+					let valueA = before;
+					for (let iteration = 0; iteration < 80; iteration += 1) {
+						const mid = (a + b) / 2;
+						const midU = cellUAtStation(cell, mid, frame);
+						if (midU === null) break;
+						const value = midU - target;
+						if (Math.abs(value) <= 1e-15) {
+							a = mid;
+							b = mid;
+							break;
+						}
+						if (valueA < 0 === value < 0) {
+							a = mid;
+							valueA = value;
+						} else b = mid;
+					}
+					found = (a + b) / 2;
+				}
+			}
+			previous = station;
+			previousU = u;
+		}
+		if (found !== null) insertions.push({ station: found, u: target });
+	}
+	insertions.sort((left, right) => left.station - right.station);
+	return insertions;
+}
+
+function sortedStations(stations: readonly number[]): number[] {
+	return [...stations].sort((left, right) => left - right);
+}
+
 /** The cut polygons of one cell, already split at every band break and clipped. */
 export function cellCutFragments(
 	wall: CompiledPhysicalWall,
@@ -216,13 +342,24 @@ export function cellCutFragments(
 	}
 	const low = crossing.stationA;
 	const high = crossing.stationB;
-	const stations = [low, ...wallBandBreaks(wall, low, high), high];
+	const insertions = cropInsertions(cell, frame, low, high, crossing.uA, crossing.uB);
+	const stations = sortedStations([
+		low,
+		...wallBandBreaks(wall, low, high),
+		...insertions.map((entry) => entry.station),
+		high,
+	]);
+	const uAt = (station: number, fallback: number | null): number | null => {
+		const insertion = insertions.find((entry) => Math.abs(entry.station - station) <= 1e-12);
+		if (insertion !== undefined) return insertion.u;
+		return cellUAtStation(cell, station, frame) ?? fallback;
+	};
 	for (let index = 0; index + 1 < stations.length; index += 1) {
 		const stationStart = stations[index]!;
 		const stationEnd = stations[index + 1]!;
-		const uStart = index === 0 ? crossing.uA : cellUAtStation(cell, stationStart, frame);
-		const uEnd =
-			index + 2 === stations.length ? crossing.uB : cellUAtStation(cell, stationEnd, frame);
+		if (!(stationEnd - stationStart > 1e-12)) continue;
+		const uStart = index === 0 ? crossing.uA : uAt(stationStart, null);
+		const uEnd = index + 2 === stations.length ? crossing.uB : uAt(stationEnd, null);
 		if (uStart === null || uEnd === null) continue;
 		const mid = (stationStart + stationEnd) / 2;
 		for (const section of wallBandSectionsAt(wall, mid)) {
@@ -248,6 +385,7 @@ export function openingHead(opening: CompiledOpening, station: number): number {
 
 /** One Opening's void outline over the crossing, following the compiled arch knots. */
 export function openingCutFragments(
+	wall: CompiledPhysicalWall,
 	opening: CompiledOpening,
 	pieces: readonly WallStripPiece[],
 	frame: SectionFrame,
@@ -255,81 +393,93 @@ export function openingCutFragments(
 	generationId: string,
 ): SectionFragment[] {
 	const fragments: SectionFragment[] = [];
-	const openingStart = opening.offset;
-	const openingEnd = opening.offset + opening.width;
-	if (!(openingEnd - openingStart > EPS)) return fragments;
-	for (const piece of pieces) {
-		if (piece.kind !== 'cell') continue;
-		const crossing = cellCrossing(piece, frame);
-		if (crossing === null) continue;
-		const low = crossing.stationA;
-		const high = crossing.stationB;
-		// A cut perpendicular to the Wall crosses an Opening at one station: the
-		// void is its cross-section there, not a zero-length station interval.
-		if (Math.abs(high - low) <= SECTION_STATION_EPSILON) {
-			const station = (low + high) / 2;
-			if (
-				station < openingStart - SECTION_STATION_EPSILON ||
-				station > openingEnd + SECTION_STATION_EPSILON
-			) {
+	const runs = openingStationRuns(wall, opening);
+	if (runs.length === 0) return fragments;
+	const sill = floorElevation + opening.sillHeight;
+	for (const run of runs) {
+		for (const piece of pieces) {
+			if (piece.kind !== 'cell') continue;
+			const crossing = cellCrossing(piece, frame);
+			if (crossing === null) continue;
+			const low = crossing.stationA;
+			const high = crossing.stationB;
+			// A cut perpendicular to the Wall crosses an Opening at one station: the
+			// void is its cross-section there, not a zero-length station interval.
+			if (Math.abs(high - low) <= SECTION_STATION_EPSILON) {
+				const station = (low + high) / 2;
+				if (
+					station < run.start - SECTION_STATION_EPSILON ||
+					station > run.end + SECTION_STATION_EPSILON
+				) {
+					continue;
+				}
+				const head = sill + openingHeadForRun(opening, run, station);
+				const clipped = clipToCrop(
+					[
+						[crossing.uA, frame.v(sill)],
+						[crossing.uB, frame.v(sill)],
+						[crossing.uB, frame.v(head)],
+						[crossing.uA, frame.v(head)],
+					],
+					frame.parameters.halfLength,
+				);
+				if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
 				continue;
 			}
-			const head = floorElevation + opening.sillHeight + openingHead(opening, station);
-			const sill = floorElevation + opening.sillHeight;
-			const clipped = clipToCrop(
-				[
-					[crossing.uA, frame.v(sill)],
-					[crossing.uB, frame.v(sill)],
-					[crossing.uB, frame.v(head)],
-					[crossing.uA, frame.v(head)],
-				],
-				frame.parameters.halfLength,
-			);
-			if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
-			continue;
-		}
-		const overlapStart = Math.max(low, openingStart);
-		const overlapEnd = Math.min(high, openingEnd);
-		if (!(overlapEnd - overlapStart > SECTION_STATION_EPSILON)) continue;
-		const uAtStart =
-			Math.abs(overlapStart - low) <= SECTION_STATION_EPSILON
-				? crossing.uA
-				: cellUAtStation(piece, overlapStart, frame);
-		const uAtEnd =
-			Math.abs(overlapEnd - high) <= SECTION_STATION_EPSILON
-				? crossing.uB
-				: cellUAtStation(piece, overlapEnd, frame);
-		if (uAtStart === null || uAtEnd === null) continue;
-		const knots: number[] = [];
-		if (opening.profileShape !== undefined) {
-			for (const point of opening.profileShape.topBoundary.slice(1, -1)) {
-				const station = openingStart + point[0];
-				if (
-					station > overlapStart + SECTION_STATION_EPSILON &&
-					station < overlapEnd - SECTION_STATION_EPSILON
-				) {
-					knots.push(station);
+			const overlapStart = Math.max(low, run.start);
+			const overlapEnd = Math.min(high, run.end);
+			if (!(overlapEnd - overlapStart > SECTION_STATION_EPSILON)) continue;
+			const uAtStart =
+				Math.abs(overlapStart - low) <= SECTION_STATION_EPSILON
+					? crossing.uA
+					: cellUAtStation(piece, overlapStart, frame);
+			const uAtEnd =
+				Math.abs(overlapEnd - high) <= SECTION_STATION_EPSILON
+					? crossing.uB
+					: cellUAtStation(piece, overlapEnd, frame);
+			if (uAtStart === null || uAtEnd === null) continue;
+			const insertions = cropInsertions(piece, frame, overlapStart, overlapEnd, uAtStart, uAtEnd);
+			const knots: number[] = [];
+			if (opening.profileShape !== undefined) {
+				for (const point of opening.profileShape.topBoundary.slice(1, -1)) {
+					const station = run.start - run.localBase + point[0];
+					if (
+						station > overlapStart + SECTION_STATION_EPSILON &&
+						station < overlapEnd - SECTION_STATION_EPSILON
+					) {
+						knots.push(station);
+					}
 				}
 			}
+			const stations = sortedStations([
+				overlapStart,
+				...knots,
+				...insertions.map((entry) => entry.station),
+				overlapEnd,
+			]);
+			const uAt = (station: number, index: number): number | null => {
+				if (Math.abs(station - overlapStart) <= 1e-12) return uAtStart;
+				if (Math.abs(station - overlapEnd) <= 1e-12) return uAtEnd;
+				const insertion = insertions.find((entry) => Math.abs(entry.station - station) <= 1e-12);
+				if (insertion !== undefined) return insertion.u;
+				if (Math.abs(station - low) <= SECTION_STATION_EPSILON && index === 0) return crossing.uA;
+				if (Math.abs(station - high) <= SECTION_STATION_EPSILON && index === stations.length - 1)
+					return crossing.uB;
+				return cellUAtStation(piece, station, frame);
+			};
+			const lower: SectionVec2[] = [];
+			const upper: SectionVec2[] = [];
+			for (const [index, station] of stations.entries()) {
+				if (index > 0 && !(station - stations[index - 1]! > 1e-12)) continue;
+				const u = uAt(station, index);
+				if (u === null) continue;
+				lower.push([u, frame.v(sill)]);
+				upper.push([u, frame.v(sill + openingHeadForRun(opening, run, station))]);
+			}
+			if (lower.length < 2) continue;
+			const clipped = clipToCrop([...lower, ...upper.reverse()], frame.parameters.halfLength);
+			if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
 		}
-		const stations = [overlapStart, ...knots, overlapEnd];
-		const lower: SectionVec2[] = [];
-		const upper: SectionVec2[] = [];
-		const sill = floorElevation + opening.sillHeight;
-		for (const [index, station] of stations.entries()) {
-			const u =
-				index === 0
-					? uAtStart
-					: index === stations.length - 1
-						? uAtEnd
-						: cellUAtStation(piece, station, frame);
-			if (u === null) continue;
-			lower.push([u, frame.v(sill)]);
-			upper.push([u, frame.v(sill + openingHead(opening, station))]);
-		}
-		if (lower.length < 2) continue;
-		const clipped = clipToCrop([...lower, ...upper.reverse()], frame.parameters.halfLength);
-		if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
 	}
 	return fragments;
 }

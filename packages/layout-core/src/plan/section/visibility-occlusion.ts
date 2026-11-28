@@ -3,8 +3,13 @@
  *
  * The visibility pass asks two purely planar questions: which parameter stretches
  * of a projected feature edge lie inside an occluder's polygon, and which
- * collinear pieces of one source/stream overlap. Both are solved in the Section
- * frame with sorted boundary parameters; nothing is rasterized.
+ * collinear pieces of one canonical source and stream overlap. Both are solved in
+ * the Section frame with sorted boundary parameters; nothing is rasterized.
+ *
+ * Containment is strict about real boundaries, so a silhouette or a gap stays
+ * open. An **interior seam** — a boundary edge shared by two coplanar faces of the
+ * same source and side — is material, not boundary: a stroke that runs exactly on
+ * it is covered instead of leaking through the tessellation.
  */
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { pointInPolygon } from '../../geometry/objects';
@@ -12,6 +17,25 @@ import type { SectionEdge, SectionVec2 } from './types';
 
 const EPS = 1e-9;
 const COINCIDENT_EPS = 1e-6;
+const INTERIOR_EPS = 1e-9;
+
+export type InteriorSegment = readonly [SectionVec2, SectionVec2];
+export type SectionWorkCount = (name: string) => void;
+
+function onInterior(point: SectionVec2, segments: readonly InteriorSegment[]): boolean {
+	for (const [a, b] of segments) {
+		const dx = b[0] - a[0];
+		const dz = b[1] - a[1];
+		const squared = dx * dx + dz * dz;
+		if (!(squared > 0)) continue;
+		const amount = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dz) / squared;
+		if (amount < -1e-9 || amount > 1 + 1e-9) continue;
+		const x = a[0] + dx * amount;
+		const z = a[1] + dz * amount;
+		if (Math.hypot(point[0] - x, point[1] - z) <= INTERIOR_EPS) return true;
+	}
+	return false;
+}
 
 function strictlyInside(point: SectionVec2, polygon: readonly SectionVec2[]): boolean {
 	if (!pointInPolygon(point as LayoutVec2, polygon as readonly LayoutVec2[])) return false;
@@ -80,6 +104,7 @@ export function insideIntervals(
 	start: SectionVec2,
 	end: SectionVec2,
 	polygon: readonly SectionVec2[],
+	interior: readonly InteriorSegment[] = [],
 ): Array<{ start: number; end: number }> {
 	const values = boundaryParameters(start, end, polygon);
 	const intervals: Array<{ start: number; end: number }> = [];
@@ -92,7 +117,7 @@ export function insideIntervals(
 			start[0] + (end[0] - start[0]) * mid,
 			start[1] + (end[1] - start[1]) * mid,
 		];
-		if (!strictlyInside(point, polygon)) continue;
+		if (!onInterior(point, interior) && !strictlyInside(point, polygon)) continue;
 		const last = intervals[intervals.length - 1];
 		if (last !== undefined && Math.abs(last.end - a) <= 1e-9)
 			intervals[intervals.length - 1] = { start: last.start, end: b };
@@ -205,21 +230,17 @@ function subPiece(piece: SectionEdgePiece, from: number, to: number): SectionEdg
 	};
 }
 
-/**
- * N12: one source and stream never overlap collinearly. Pieces are visited
- * nearest first; later pieces lose the covered parameters. `covers` removes
- * same-source `hidden` pieces that coincide with a `projected` piece, including
- * partial coincidence.
- */
-export function subtractOverlaps(
+function subtractWithinSource(
 	pieces: readonly SectionEdgePiece[],
 	covers: readonly SectionEdgePiece[],
+	count?: SectionWorkCount,
 ): SectionEdgePiece[] {
 	const sorted = [...pieces].sort(comparePieces);
 	const kept: SectionEdgePiece[] = [];
 	for (const piece of sorted) {
 		const intervals: Array<{ start: number; end: number }> = [];
 		for (const other of [...kept, ...covers]) {
+			count?.('section:overlap-compare');
 			if (!collinearPieces(piece, other)) continue;
 			const a = parameterOn(piece, other.start);
 			const b = parameterOn(piece, other.end);
@@ -243,6 +264,45 @@ export function subtractOverlaps(
 			cursor = Math.max(cursor, interval.end);
 		}
 		if (1 - cursor > 1e-9) kept.push(subPiece(piece, cursor, 1));
+	}
+	return kept;
+}
+
+/**
+ * N12: one **canonical source** and stream never overlaps collinearly, and a
+ * `hidden` piece never coincides with the same source's `projected` piece.
+ *
+ * Source identity is part of every comparison: pieces of two different sources
+ * that coincide on the sheet both survive, because each names its own selectable
+ * compiled body (C.8). `covers` therefore only ever removes pieces of the same
+ * source, including partial coincidence and reversed spans.
+ */
+export function subtractOverlaps(
+	pieces: readonly SectionEdgePiece[],
+	covers: readonly SectionEdgePiece[],
+	count?: SectionWorkCount,
+): SectionEdgePiece[] {
+	const piecesBySource = new Map<string, SectionEdgePiece[]>();
+	const coversBySource = new Map<string, SectionEdgePiece[]>();
+	for (const piece of pieces) {
+		const group = piecesBySource.get(piece.edge.sourceId);
+		if (group === undefined) piecesBySource.set(piece.edge.sourceId, [piece]);
+		else group.push(piece);
+	}
+	for (const cover of covers) {
+		const group = coversBySource.get(cover.edge.sourceId);
+		if (group === undefined) coversBySource.set(cover.edge.sourceId, [cover]);
+		else group.push(cover);
+	}
+	const kept: SectionEdgePiece[] = [];
+	for (const sourceId of [...piecesBySource.keys()].sort()) {
+		kept.push(
+			...subtractWithinSource(
+				piecesBySource.get(sourceId)!,
+				coversBySource.get(sourceId) ?? [],
+				count,
+			),
+		);
 	}
 	return kept;
 }

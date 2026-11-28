@@ -184,10 +184,15 @@ export type SectionEdge = {
 	readonly b: Vec3;
 };
 
-/** An occluder projected onto the Section plane: a simple polygon plus affine depth. */
+/**
+ * An occluder projected onto the Section plane: a simple polygon, the signed
+ * ray–plane depth of its own verified face, and the boundary stretches that are
+ * interior to the same source's coplanar face union.
+ */
 export type SectionOccluder = {
+	readonly sourceId: string;
 	readonly polygon: readonly SectionVec2[];
-	/** `w(u, v) = du * u + dv * v + c`. */
+	/** `w(u, v) = du * u + dv * v + c`, from `m · (P − P₀) = 0` with `m · N` signed. */
 	readonly depth: { readonly du: number; readonly dv: number; readonly c: number };
 	readonly box: {
 		readonly minU: number;
@@ -195,6 +200,11 @@ export type SectionOccluder = {
 		readonly minV: number;
 		readonly maxV: number;
 	};
+	/**
+	 * Boundary edges shared with another coplanar face of the same source and
+	 * side. Material is continuous across them, so a stroke on one is covered.
+	 */
+	readonly interior: readonly (readonly [SectionVec2, SectionVec2])[];
 };
 
 /** One compiled source of an admitted kind, before its membership is decided. */

@@ -29,8 +29,10 @@ import {
 	crossSectionAt,
 	intervalRef,
 	openingCutFragments,
-	openingHead,
+	openingHeadForRun,
+	openingStationRuns,
 	patchCutFragments,
+	type OpeningStationRun,
 } from './wall-cut';
 import {
 	type SectionFace,
@@ -149,6 +151,14 @@ function cellFaces(
 				}),
 			);
 		}
+		// A top face exists only where material reaches the nominal top. A
+		// flush-head Opening leaves no lintel, so its cell has no top there.
+		const nominalTop = wallTopAtStation(wall, mid);
+		const reachesTop = wallBandSectionsAt(wall, mid).some((section) => {
+			const band = wallBandForSection(wall, section, mid);
+			return band.top >= nominalTop - EPS;
+		});
+		if (!reachesTop) continue;
 		const topA = floorElevation + wallTopAtStation(wall, stationA);
 		const topB = floorElevation + wallTopAtStation(wall, stationB);
 		const topFrontA: Vec3 = [startSection.front[0], topA, startSection.front[1]];
@@ -178,6 +188,23 @@ function cellFaces(
 	return faces;
 }
 
+type OpeningOverlap = {
+	readonly cell: WallStripCell;
+	readonly start: number;
+	readonly end: number;
+	readonly run: OpeningStationRun;
+};
+
+/**
+ * Every planar piece of one Opening's reveal surface, over the compiled strip.
+ *
+ * The Opening is one interval per host cell (plus the wrapped piece of a closed
+ * host), never a chord between its end cross-sections. Heads are triangles, so
+ * each is exactly planar even on a curved host; jamb planes come from their own
+ * cross-section, so a reused start tangent cannot tilt the far jamb. A window also
+ * gets its sill. Every face names the host Wall so suppression can hand the shared
+ * stroke to the Opening.
+ */
 function openingFaces(
 	wall: CompiledPhysicalWall,
 	opening: CompiledOpening,
@@ -190,22 +217,37 @@ function openingFaces(
 		start: opening.offset,
 		end: opening.offset + opening.width,
 	};
-	const sectionAt = (station: number): { front: LayoutVec2; back: LayoutVec2 } | null => {
+	const runs = openingStationRuns(wall, opening);
+	const sill = floorElevation + opening.sillHeight;
+	const seamOf = (part: string): string => `opening:${opening.openingId}:${part}`;
+	const overlaps: OpeningOverlap[] = [];
+	for (const run of runs) {
 		for (const piece of pieces) {
 			if (piece.kind !== 'cell') continue;
-			if (station < Math.min(piece.stationA, piece.stationB) - EPS) continue;
-			if (station > Math.max(piece.stationA, piece.stationB) + EPS) continue;
-			return crossSectionAt(piece, station);
+			const low = Math.min(piece.stationA, piece.stationB);
+			const high = Math.max(piece.stationA, piece.stationB);
+			const start = Math.max(low, run.start);
+			const end = Math.min(high, run.end);
+			if (end - start > EPS) overlaps.push({ cell: piece, start, end, run });
 		}
-		return null;
-	};
-	const tangent = wallStationTangent(wall, opening.offset);
-	const jamb = (station: number, sign: 1 | -1): void => {
-		const section = sectionAt(station);
+	}
+	const connected = runs.length > 1;
+	const jamb = (run: OpeningStationRun, atEnd: boolean): void => {
+		const station = atEnd ? run.end : run.start;
+		if (connected && atEnd && Math.abs(station - wall.length) <= EPS) return;
+		if (connected && !atEnd && station <= EPS) return;
+		const section = wallStripCrossSection(pieces, station);
 		if (section === null) return;
-		const bottom = floorElevation + opening.sillHeight;
-		const top = bottom + openingHead(opening, station);
-		const normal: Vec3 = [sign * tangent[0], 0, sign * tangent[1]];
+		const bottom = sill;
+		const top = bottom + openingHeadForRun(opening, run, station);
+		const edgeX = section.back[0] - section.front[0];
+		const edgeZ = section.back[1] - section.front[1];
+		const edgeLength = Math.hypot(edgeX, edgeZ);
+		if (!(edgeLength > EPS)) return;
+		let normal: Vec3 = [-edgeZ / edgeLength, 0, edgeX / edgeLength];
+		const tangent = wallStationTangent(wall, Math.min(station, wall.length));
+		const desired: Vec3 = atEnd ? [-tangent[0], 0, -tangent[1]] : [tangent[0], 0, tangent[1]];
+		if (normal[0] * desired[0] + normal[2] * desired[2] < 0) normal = [-normal[0], 0, -normal[2]];
 		const vertices: Vec3[] = [
 			[section.front[0], bottom, section.front[1]],
 			[section.back[0], bottom, section.back[1]],
@@ -220,49 +262,81 @@ function openingFaces(
 				subRef,
 				vertices: orientTowards(vertices, normal),
 				normal,
-				seam: `opening:${opening.openingId}:jamb:${sign === 1 ? 'start' : 'end'}`,
+				seam: seamOf(`jamb:${atEnd ? 'end' : 'start'}`),
 				hostWallId: wall.wallId,
 			}),
 		);
 	};
-	jamb(opening.offset, 1);
-	jamb(opening.offset + opening.width, -1);
-	const knots: number[] = [];
-	if (opening.profileShape !== undefined) {
-		for (const point of opening.profileShape.topBoundary.slice(1, -1)) {
-			knots.push(opening.offset + point[0]);
-		}
+	for (const run of runs) {
+		jamb(run, false);
+		jamb(run, true);
 	}
-	const stations = [opening.offset, ...knots, opening.offset + opening.width];
-	for (let index = 0; index + 1 < stations.length; index += 1) {
-		const stationA = stations[index]!;
-		const stationB = stations[index + 1]!;
-		if (!(Math.abs(stationB - stationA) > 1e-9)) continue;
-		const sectionA = sectionAt(stationA);
-		const sectionB = sectionAt(stationB);
-		if (sectionA === null || sectionB === null) continue;
-		const heightA = floorElevation + opening.sillHeight + openingHead(opening, stationA);
-		const heightB = floorElevation + opening.sillHeight + openingHead(opening, stationB);
-		const quad: Vec3[] = [
-			[sectionA.front[0], heightA, sectionA.front[1]],
-			[sectionA.back[0], heightA, sectionA.back[1]],
-			[sectionB.back[0], heightB, sectionB.back[1]],
-			[sectionB.front[0], heightB, sectionB.front[1]],
-		];
-		const quadNormal = polygonNormal(quad);
-		const oriented = quadNormal[1] <= 0 ? quad : [...quad].reverse();
-		faces.push(
-			faceOf({
-				sourceId: opening.openingId,
-				sourceKind: 'opening',
-				role: 'head',
-				subRef,
-				vertices: oriented,
-				normal: polygonNormal(oriented),
-				seam: `opening:${opening.openingId}:head`,
-				hostWallId: wall.wallId,
-			}),
-		);
+	for (const overlap of overlaps) {
+		const knots: number[] = [];
+		if (opening.profileShape !== undefined) {
+			for (const point of opening.profileShape.topBoundary.slice(1, -1)) {
+				const station = overlap.run.start - overlap.run.localBase + point[0];
+				if (station > overlap.start + EPS && station < overlap.end - EPS) {
+					knots.push(station);
+				}
+			}
+		}
+		const stations = [overlap.start, ...knots, overlap.end];
+		for (let index = 0; index + 1 < stations.length; index += 1) {
+			const stationA = stations[index]!;
+			const stationB = stations[index + 1]!;
+			if (!(stationB - stationA > 1e-9)) continue;
+			const sectionA = crossSectionAt(overlap.cell, stationA);
+			const sectionB = crossSectionAt(overlap.cell, stationB);
+			const heightA = sill + openingHeadForRun(opening, overlap.run, stationA);
+			const heightB = sill + openingHeadForRun(opening, overlap.run, stationB);
+			const frontA: Vec3 = [sectionA.front[0], heightA, sectionA.front[1]];
+			const backA: Vec3 = [sectionA.back[0], heightA, sectionA.back[1]];
+			const frontB: Vec3 = [sectionB.front[0], heightB, sectionB.front[1]];
+			const backB: Vec3 = [sectionB.back[0], heightB, sectionB.back[1]];
+			for (const triangle of [
+				[frontA, backA, backB],
+				[frontA, backB, frontB],
+			]) {
+				const normal = polygonNormal(triangle);
+				if (Math.hypot(normal[0], normal[1], normal[2]) <= EPS) continue;
+				const oriented = normal[1] <= 0 ? triangle : [...triangle].reverse();
+				faces.push(
+					faceOf({
+						sourceId: opening.openingId,
+						sourceKind: 'opening',
+						role: 'head',
+						subRef,
+						vertices: oriented,
+						normal: polygonNormal(oriented),
+						seam: seamOf('head'),
+						hostWallId: wall.wallId,
+					}),
+				);
+			}
+		}
+		if (opening.sillHeight > EPS) {
+			const sectionA = crossSectionAt(overlap.cell, overlap.start);
+			const sectionB = crossSectionAt(overlap.cell, overlap.end);
+			const quad: Vec3[] = [
+				[sectionA.front[0], sill, sectionA.front[1]],
+				[sectionA.back[0], sill, sectionA.back[1]],
+				[sectionB.back[0], sill, sectionB.back[1]],
+				[sectionB.front[0], sill, sectionB.front[1]],
+			];
+			faces.push(
+				faceOf({
+					sourceId: opening.openingId,
+					sourceKind: 'opening',
+					role: 'sill',
+					subRef,
+					vertices: orientTowards(quad, [0, 1, 0]),
+					normal: [0, 1, 0],
+					seam: seamOf('sill'),
+					hostWallId: wall.wallId,
+				}),
+			);
+		}
 	}
 	return faces;
 }
@@ -382,7 +456,7 @@ export function wallSectionGeometry(input: {
 		sourceId: opening.openingId,
 		sourceKind: 'opening',
 		cut: [],
-		symbol: openingCutFragments(opening, pieces, frame, floorElevation, generationId),
+		symbol: openingCutFragments(wall, opening, pieces, frame, floorElevation, generationId),
 		faces: openingFaces(wall, opening, pieces, floorElevation),
 	}));
 	return [{ sourceId: wall.wallId, sourceKind: 'wall', cut, symbol: [], faces }, ...openingRecords];
@@ -402,7 +476,13 @@ export function wallBody(
 	return body;
 }
 
-/** One Opening's plan body: the host strip over its own station interval. */
+/**
+ * One Opening's plan body: the host strip over its own station interval.
+ *
+ * The body follows every host cell (and the wrapped piece of a closed host), so
+ * a bowed Wall's Opening crosses the slab where its compiled strip does instead
+ * of being replaced by one chord between its two end cross-sections.
+ */
 export function openingBody(
 	wall: CompiledPhysicalWall,
 	opening: CompiledOpening,
@@ -410,8 +490,19 @@ export function openingBody(
 	floorElevation: number,
 ): LayoutVec2[][] {
 	const pieces = compiledWallStrip(wall, ends, floorElevation);
-	const start = wallStripCrossSection(pieces, opening.offset);
-	const end = wallStripCrossSection(pieces, opening.offset + opening.width);
-	if (start === null || end === null) return [];
-	return [[start.front, end.front, end.back, start.back]];
+	const body: LayoutVec2[][] = [];
+	for (const run of openingStationRuns(wall, opening)) {
+		for (const piece of pieces) {
+			if (piece.kind !== 'cell') continue;
+			const low = Math.min(piece.stationA, piece.stationB);
+			const high = Math.max(piece.stationA, piece.stationB);
+			const start = Math.max(low, run.start);
+			const end = Math.min(high, run.end);
+			if (!(end - start > EPS)) continue;
+			const atStart = crossSectionAt(piece, start);
+			const atEnd = crossSectionAt(piece, end);
+			body.push([atStart.front, atEnd.front, atEnd.back, atStart.back]);
+		}
+	}
+	return body;
 }

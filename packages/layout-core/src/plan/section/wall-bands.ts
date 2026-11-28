@@ -131,43 +131,28 @@ export function wallBandsAt(wall: WallBandWall, station: number): WallBand[] {
 	return wallBandsForSections(wall, wallBandSectionsAt(wall, station), station, false);
 }
 
-function bisectStation(
-	wall: WallBandWall,
-	section: CompiledWallSection,
-	from: number,
-	to: number,
-): number {
-	let low = from;
-	let high = to;
-	let lowValue = wallTopAtStation(wall, low) - headAt(wall, section, low);
-	for (let index = 0; index < 80; index += 1) {
-		const mid = (low + high) / 2;
-		const midValue = wallTopAtStation(wall, mid) - headAt(wall, section, mid);
-		if (midValue === 0) return mid;
-		if (lowValue < 0 === midValue < 0) {
-			low = mid;
-			lowValue = midValue;
-		} else {
-			high = mid;
-		}
-	}
-	return (low + high) / 2;
-}
-
 /**
  * Every station strictly inside `(from, to)` where the band set or a band's slope
  * can change: section boundaries, Opening edges, arch knots and Wall-top knots.
  *
- * A lintel also gains the root of `T(s) = H(s)`: that is where the band becomes
+ * A lintel also gains every root of `T(s) = H(s)`: that is where the band becomes
  * empty (a Wall top dipping under a head), and a quad must not be emitted across
  * it with an inverted bottom and top.
+ *
+ * `T` and `H` are each affine between consecutive knots of the compiled top and
+ * the compiled arch polyline, so `T − H` is affine there too. Every root is
+ * solved on those intervals in closed form. A fixed scan misses a pair of roots
+ * that both fall inside one sample step without changing the sample's sign; the
+ * knot partition cannot.
  */
 export function wallBandBreaks(wall: WallBandWall, from: number, to: number): number[] {
 	const low = Math.min(from, to);
 	const high = Math.max(from, to);
 	const breaks: number[] = [];
 	const add = (station: number): void => {
-		if (station > low + 1e-9 && station < high - 1e-9) breaks.push(station);
+		if (!(station > low + 1e-9 && station < high - 1e-9)) return;
+		if (breaks.some((existing) => Math.abs(existing - station) <= 1e-9)) return;
+		breaks.push(station);
 	};
 	for (const section of wall.sections) {
 		add(section.startDistance);
@@ -183,19 +168,32 @@ export function wallBandBreaks(wall: WallBandWall, from: number, to: number): nu
 		add(opening.offset + opening.width);
 	}
 	for (const knot of compiledWallTopKnots(wall.topProfile)) add(knot);
+	const knots = [
+		low,
+		...breaks.filter((station) => station > low && station < high).sort((a, b) => a - b),
+		high,
+	];
 	for (const section of wall.sections) {
 		if (section.kind !== 'lintel') continue;
 		const start = Math.max(low, section.startDistance);
 		const end = Math.min(high, section.endDistance);
 		if (!(end - start > 1e-9)) continue;
-		let previous = start;
-		let previousValue = wallTopAtStation(wall, previous) - headAt(wall, section, previous);
-		for (let index = 1; index <= 8; index += 1) {
-			const station = start + ((end - start) * index) / 8;
-			const value = wallTopAtStation(wall, station) - headAt(wall, section, station);
-			if (previousValue < 0 !== value < 0) add(bisectStation(wall, section, previous, station));
-			previous = station;
-			previousValue = value;
+		const partition = [
+			start,
+			...knots.filter((station) => station > start + 1e-9 && station < end - 1e-9),
+			end,
+		];
+		for (let index = 0; index + 1 < partition.length; index += 1) {
+			const a = partition[index]!;
+			const b = partition[index + 1]!;
+			if (!(b - a > 1e-9)) continue;
+			const valueA = wallTopAtStation(wall, a) - headAt(wall, section, a);
+			const valueB = wallTopAtStation(wall, b) - headAt(wall, section, b);
+			if (valueA === 0) add(a);
+			if (valueB === 0) add(b);
+			if (valueA < 0 !== valueB < 0) {
+				add(a + ((b - a) * valueA) / (valueA - valueB));
+			}
 		}
 	}
 	breaks.sort((left, right) => left - right);
