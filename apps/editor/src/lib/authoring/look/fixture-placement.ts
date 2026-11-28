@@ -26,6 +26,11 @@ function projectId(services: StageAdapterServices): string {
 /** Arm one qualified fixture's template with the origin its mount requires. */
 export function armCuratedFixture(services: StageAdapterServices, fixture: CuratedFixture): void {
 	const project = projectId(services);
+	// A fixture is a no-task tool. Close any contributed task still holding the
+	// pointer (Point/Spot's light task, Scene Place or another placement task), so
+	// its stale owner cannot intercept the fixture's next press. The arm store
+	// owns arms, not tasks, so this is the one place the tool change can end it.
+	if (services.stage.session.task() !== null) services.stage.closeTask();
 	retireCompetingArms(services, project);
 	clearArmedLight();
 	armGroupCopy(project, {

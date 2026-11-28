@@ -875,7 +875,7 @@ export function createStageFacade(input: {
 				const noSelectionOwner = claimNoSelectionPress(adapters, intent, handle.context);
 				if (noSelectionOwner !== null) {
 					pointerOwner = noSelectionOwner;
-					return { claimed: true, adapterId: noSelectionOwner };
+					return { claimed: true, adapterId: noSelectionOwner, surfaceTool: true };
 				}
 				const admittedMark =
 					intent.handleId === undefined

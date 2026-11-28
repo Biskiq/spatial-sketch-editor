@@ -25,6 +25,7 @@ import { describe, expect, it } from 'vitest';
 import { VIEWPORT_READING_TRANSITION_SECONDS, createViewportCameraState, evaluateViewport, requestViewingIntent } from '@portfolio/camera-core/viewport';
 import type { ViewportRect } from '@portfolio/camera-core/viewport';
 import {
+	clickClaim,
 	STAGE_CLICK_TOLERANCE_CSS_PX,
 	createStagePressTracker,
 	isStageDrag,
@@ -197,6 +198,16 @@ describe('Stage input policy', () => {
 		press.begin({ x: 100, y: 100 }, 1);
 		press.end(1);
 		expect(press.decide({ x: 100, y: 100 }, 1)).toBe(true);
+	});
+
+	it('claims a release only for a task, an admitted mark or an armed surface tool', () => {
+		// D8d's armed placement must own its release click; an ordinary no-task
+		// direct-manipulation press must still let the following click select.
+		expect(clickClaim(false, false, true)).toBe(true);
+		expect(clickClaim(false, false, false)).toBe(false);
+		// The established mark and task claims are unchanged.
+		expect(clickClaim(false, true, false)).toBe(true);
+		expect(clickClaim(true, false, false)).toBe(true);
 	});
 
 	it('hands an adapter press to its tool, so an armed tool\u2019s tap never selects', () => {

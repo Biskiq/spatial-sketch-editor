@@ -226,7 +226,11 @@ describe('S03 no-task press routing', () => {
 			pointerIntent: scene,
 		});
 		const down = { phase: 'down' as const, css: [0, 0] as const, evaluationId: id };
-		expect(facade.pointerIntent(down)).toEqual({ claimed: true, adapterId: 'scene' });
+		expect(facade.pointerIntent(down)).toEqual({
+			claimed: true,
+			adapterId: 'scene',
+			surfaceTool: true,
+		});
 		expect(scene).toHaveBeenCalledOnce();
 		expect(layout).not.toHaveBeenCalled();
 	});
@@ -261,7 +265,11 @@ describe('S03 no-task press routing', () => {
 		facade.registerStageAdapter({ id: 'scene', pressWhenNoTask: true, pointerIntent: sceneClaim });
 		const reference = sceneEntityReference('selected-box', facade.snapshot().domain.unitRevisions.scene);
 		expect(facade.setSelection({ ordered: [{ reference }], primary: reference }).kind).toBe('selected');
-		expect(facade.pointerIntent({ phase: 'down', css: [0, 0], evaluationId: id })).toEqual({ claimed: true, adapterId: 'scene' });
+		const direct = facade.pointerIntent({ phase: 'down', css: [0, 0], evaluationId: id });
+		expect(direct).toEqual({ claimed: true, adapterId: 'scene' });
+		// An ordinary selection press is not an armed surface tool: its release
+		// click still belongs to selection, exactly as before D8d.
+		expect(direct).not.toHaveProperty('surfaceTool');
 		expect(layout).not.toHaveBeenCalled();
 		expect(sceneClaim).toHaveBeenCalledOnce();
 	});

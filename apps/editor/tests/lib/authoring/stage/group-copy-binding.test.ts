@@ -22,6 +22,7 @@ import type { GroupTemplate } from '@portfolio/project-model/scene-planning';
 import type { ScenePrimitiveEntity, Vec3 } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
+import { planCreateRegion } from '@portfolio/layout-core/room';
 import { createAdapter } from '$lib/authoring/adapters/scene.adapter';
 import {
 	armGroupCopy,
@@ -96,7 +97,7 @@ function template(name: string, size: number): GroupTemplate {
 	};
 }
 
-async function projectSource(): Promise<ProjectEnvelope> {
+async function projectSource(layout?: ProjectEnvelope['units']['layout']['data']): Promise<ProjectEnvelope> {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline,
@@ -114,7 +115,7 @@ async function projectSource(): Promise<ProjectEnvelope> {
 	return createUnitProject({
 		id: PROJECT_ID,
 		name: 'D8p binding',
-		layout: planned.document,
+		layout: layout ?? planned.document,
 		scene: {
 			formatVersion: 1,
 			textures: [],
@@ -126,8 +127,28 @@ async function projectSource(): Promise<ProjectEnvelope> {
 	});
 }
 
-async function mounted() {
-	const source = await projectSource();
+function openFloorLayout(): ProjectEnvelope['units']['layout']['data'] {
+	const planned = planCreateRegion({
+		baseline: createEmptyWallFirstLayoutDocument(),
+		capture: freshCapture(),
+		intent: {
+			role: 'floor',
+			footprint: [
+				[0, 0],
+				[8, 0],
+				[8, 8],
+				[0, 8],
+			],
+			elevation: 0,
+			thickness: 0.2,
+		},
+	});
+	if (planned.kind !== 'success') throw new Error('the open-floor fixture was refused');
+	return planned.document;
+}
+
+async function mounted(layout?: ProjectEnvelope['units']['layout']['data']) {
+	const source = await projectSource(layout);
 	const admitted = await admitSource(source, {
 		sessionEpoch: 'session-d8p-binding',
 		acceptedRevision: { projectId: source.id, revisionId: 'revision-boot' },
@@ -404,5 +425,39 @@ describe('group-copy binding — arm store and pointer routing', () => {
 		});
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(mountedSurface.intents).toHaveLength(0);
+	});
+
+	it('shows the approved open-overhead refusal and stays armed after release', async () => {
+		const mountedSurface = await mounted(openFloorLayout());
+		const armed: ArmedGroupCopy = {
+			template: template('Hanging', 1),
+			name: 'Hanging',
+			origin: 'overhead',
+		};
+		arm(mountedSurface, armed);
+		move(mountedSurface, [4, 0, 4]);
+		const css = cssAt(mountedSurface.facade, [4, 0, 4]);
+		const evaluationId = liveEvaluationId(mountedSurface);
+		const down = mountedSurface.facade.pointerIntent({ phase: 'down', css, evaluationId });
+		expect(down).toMatchObject({ claimed: true, adapterId: 'scene', surfaceTool: true });
+		mountedSurface.facade.pointerIntent({ phase: 'up', css, evaluationId });
+
+		const labels = mountedSurface.facade
+			.candidatePreviews()
+			.flatMap((preview) => preview.labels.map((label) => label.text));
+		expect(labels).toContain('Nothing overhead to hang from here');
+		expect(peekArmedGroupCopy(PROJECT_ID)).toBe(armed);
+		expect(mountedSurface.intents).toHaveLength(0);
+
+		// Recover on the visible floor through the same armed session.
+		arm(mountedSurface, {
+			template: template('Recovered', 1),
+			name: 'Recovered',
+			origin: 'support',
+		});
+		move(mountedSurface, [5, 0, 4]);
+		press(mountedSurface, [5, 0, 4]);
+		await eventually(() => mountedSurface.intents.length === 1);
+		expect(mountedSurface.intents[0]!.payload).toMatchObject({ name: 'Recovered' });
 	});
 });

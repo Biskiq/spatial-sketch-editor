@@ -9,7 +9,7 @@
  * the other placement sources, so no shape, model or older group arm can win a
  * later click.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	armGroupCopy,
@@ -34,6 +34,8 @@ function services(projectId = PROJECT): StageAdapterServices {
 			snapshot: () => ({ acceptedRevision: { projectId } }),
 			evaluation: () => null,
 			notifySurfaceChange: () => {},
+			session: { task: () => null },
+			closeTask: () => false,
 		},
 	} as unknown as StageAdapterServices;
 }
@@ -98,6 +100,25 @@ describe('arming a curated fixture', () => {
 
 		expect(armedTile(PROJECT)).toBeNull();
 		expect(armedLightKind(PROJECT)).toBeNull();
+		expect(peekArmedGroupCopy(PROJECT)?.name).toBe(CURATED_FIXTURES[0]!.label);
+	});
+
+	it('closes an open contributed placement task before taking the pointer', () => {
+		let task: { readonly kind: string } | null = { kind: 'light-place' };
+		const closeTask = vi.fn(() => {
+			task = null;
+			return true;
+		});
+		const stage = services();
+		(stage.stage as unknown as { session: { task: () => typeof task }; closeTask: typeof closeTask }).session = {
+			task: () => task,
+		};
+		(stage.stage as unknown as { closeTask: typeof closeTask }).closeTask = closeTask;
+
+		armCuratedFixture(stage, CURATED_FIXTURES[0]!);
+
+		expect(closeTask).toHaveBeenCalledOnce();
+		expect(task).toBeNull();
 		expect(peekArmedGroupCopy(PROJECT)?.name).toBe(CURATED_FIXTURES[0]!.label);
 	});
 });
