@@ -3,9 +3,11 @@
  *
  * Temporary **session** state, not a document: one reading at a time, replaced when
  * the creator arms Slice again or draws a second segment, ended by Put back, Escape,
- * a replaced project, a route teardown or the lens leaving World. It survives tool
- * changes, selection, Plan ↔ 3D, a Preview round trip, Lift and Undo/Redo — because
- * none of those are the reading's owner.
+ * a replaced project, a route teardown, the lens leaving World and Preview covering
+ * the Stage. It survives tool changes, selection, Plan ↔ 3D, Lift and Undo/Redo —
+ * because none of those are the reading's owner. Preview is not one of them: it is
+ * the visitor's as-built world, so it ends the reading (and its Face standpoint)
+ * rather than carrying either through.
  *
  * It is never serialized, creates no history entry and is never read by visitor or
  * release code: the module lives under `authoring/`, which the visitor boundary tests

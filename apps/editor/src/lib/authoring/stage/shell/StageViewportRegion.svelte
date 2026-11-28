@@ -141,6 +141,8 @@
 			onDepth: (item: SlicePillItem) => void;
 			/** Drawn only: reverse which side is removed. */
 			onFlip?: () => void;
+			/** Drawn only: square the Camera to the cut. */
+			onFace?: () => void;
 			onPutBack: () => void;
 		} | null;
 		readonly pendingViewWrite?: { readonly alsoIn: readonly string[] } | null;
@@ -533,7 +535,7 @@
 	}
 	.stage-note {
 		position: absolute;
-		left: 1rem;
+		left: calc(1rem + var(--index-cover, 0px)); /* clear the open Index, like every other Stage notice */
 		bottom: 6rem;
 		/* A notice is information, never a control surface: it must not swallow a
 		   click meant for a panel or a button underneath it. */
