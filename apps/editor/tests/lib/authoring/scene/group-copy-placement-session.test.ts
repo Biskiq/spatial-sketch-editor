@@ -28,8 +28,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+	canonicalGroupLibraryBytes,
+	groupLibraryContentId,
 	groupLibraryPayloadFromTemplate,
 	groupLibraryTemplate,
+	readGroupLibraryBytes,
 } from '@portfolio/project-model/library';
 import {
 	createScenePlanners,
@@ -90,9 +93,9 @@ const ASSET_ID = 'paris-salon-chair';
 const REVISION: AcceptedRevision = { projectId: PROJECT_ID, revisionId: 'revision-1' };
 const SESSION = 'session-d8p';
 
-function supportedLayout(): LayoutDocumentWallFirst {
+function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 	const empty = createEmptyWallFirstLayoutDocument();
-	const baseline = { ...empty, floor: { ...empty.floor, elevation: 0 } };
+	const baseline = { ...empty, floor: { ...empty.floor, elevation } };
 	const planned = planWallChain({
 		baseline,
 		points: [
@@ -281,16 +284,21 @@ async function boot(input: {
 	readonly chair?: boolean;
 	readonly fixtureId?: string;
 	readonly dependencyLock?: ProjectEnvelope['dependencyLock'];
+	/** A second project in the same run: its own coordinator and its own arm. */
+	readonly projectId?: string;
 }): Promise<Harness> {
+	const projectId = input.projectId ?? PROJECT_ID;
+	// A second project in the same run carries its own revision identity.
+	const revision: AcceptedRevision = { projectId, revisionId: REVISION.revisionId };
 	const project = await createUnitProject({
-		id: PROJECT_ID,
+		id: projectId,
 		name: 'D8p session harness',
-		acceptedRevision: REVISION,
+		acceptedRevision: revision,
 		...(input.layout === undefined ? {} : { layout: input.layout }),
 		...(input.scene === undefined ? {} : { scene: input.scene }),
 		...(input.dependencyLock === undefined ? {} : { dependencyLock: input.dependencyLock }),
 	});
-	const admitted = await admitUnitProject(project, REVISION);
+	const admitted = await admitUnitProject(project, revision);
 	if (admitted.kind !== 'admitted') throw new Error(JSON.stringify(admitted.issues));
 	const fixtureDefinition =
 		input.fixtureId === undefined ? null : await curatedFixtureDefinition(input.fixtureId);
@@ -394,8 +402,8 @@ async function boot(input: {
 		origin: GroupCopyOriginMode,
 	): ArmedGroupCopy {
 		const copy: ArmedGroupCopy = { template, name, origin };
-		armGroupCopy(PROJECT_ID, copy);
-		session.arm(peekArmedGroupCopy(PROJECT_ID));
+		armGroupCopy(projectId, copy);
+		session.arm(peekArmedGroupCopy(projectId));
 		return copy;
 	}
 
@@ -407,7 +415,7 @@ async function boot(input: {
 		armFromCluster,
 		armTemplate,
 		escape: () => {
-			clearArmedGroupCopy(PROJECT_ID);
+			clearArmedGroupCopy(projectId);
 			session.cancel();
 		},
 		hold: (owner) => {
@@ -756,30 +764,82 @@ describe('group-copy placement session — overhead origin', () => {
 		});
 	});
 
-	it('inserts a saved pendant group on the floor with its emitter offset and its grant', async () => {
+	it('saves a placed pendant and inserts it on another floor at its own height', async () => {
 		const fixture = CURATED_FIXTURES[0]!;
-		const harness = await boot({ layout: overheadLayout('Soffit'), fixtureId: fixture.id });
-		// Exactly the bytes Save posts, read back the way Place copy reads them.
-		const saved = groupLibraryTemplate(groupLibraryPayloadFromTemplate(fixture.template));
-		const armed = harness.armTemplate(saved, fixture.template.name, 'overhead');
-		const begun = harness.session.begin(armed, pointerAt(3, 3), 'eval-1');
-		expect(begun.kind).toBe('candidate');
-		const candidate = harness.session.candidate()!;
-		expect((await harness.session.commit()).kind).toBe('committed');
+		const definition = await curatedFixtureDefinition(fixture.id);
+		if (definition === null) throw new Error('the fixture has no admitted definition');
+		// 1. Place the curated fixture on a soffit: the pendant this project holds.
+		const source = await boot({ layout: overheadLayout('Soffit'), fixtureId: fixture.id });
+		const placed = source.armTemplate(fixture.template, fixture.template.name, 'overhead');
+		expect(source.session.begin(placed, pointerAt(3, 3), 'eval-1').kind).toBe('candidate');
+		expect((await source.session.commit()).kind).toBe('committed');
 
-		const envelope = harness.coordinator.current().source;
+		// 2. Save reads the accepted cluster, exactly as the Card does.
+		const clusterId = source.selections.at(-1);
+		if (clusterId === undefined) throw new Error('the placement selected no group');
+		const extracted = groupTemplateFromCluster({
+			scene: source.scene(),
+			layout: source.coordinator.current().source.units.layout.data,
+			sourceContentId: source.sourceContentId(),
+			clusterId,
+			definitions: [definition],
+		});
+		if (extracted.kind !== 'template') throw new Error(JSON.stringify(extracted));
+		const sourceBody = extracted.template.members.find((member) => member.kind === 'model');
+		const sourceEmitter = extracted.template.members.find((member) => member.kind === 'light');
+		if (sourceBody?.kind !== 'model' || sourceEmitter?.kind !== 'light') {
+			throw new Error('the saved pendant is not a body and an emitter');
+		}
+		// The saved template is the placed pendant's own frame, not the catalogue's.
+		expect(sourceBody.position[1]).toBeCloseTo(2.2, 9);
+		expect(sourceEmitter.position[1]).toBeCloseTo(2.2 - 1.07433720549196, 9);
+
+		// 3. The canonical Library bytes, read back through the strict codec.
+		const payload = groupLibraryPayloadFromTemplate(extracted.template);
+		const contentId = await groupLibraryContentId(payload);
+		const parsed = await readGroupLibraryBytes(canonicalGroupLibraryBytes(payload), { contentId });
+		if (!parsed.success) throw new Error(JSON.stringify(parsed.issues));
+		const saved = groupLibraryTemplate(parsed.payload);
+		expect(saved.members).toEqual(extracted.template.members);
+
+		// 4. Insert into another project: a raised floor, and nothing overhead to hang from.
+		const target = await boot({
+			layout: supportedLayout(0.4),
+			fixtureId: fixture.id,
+			projectId: 'project-d8p-target',
+		});
+		const armed = target.armTemplate(saved, saved.name, 'support');
+		expect(
+			target.session.begin(armed, supportPointer(4, 3, target.sourceContentId(), 0.4), 'eval-1')
+				.kind,
+		).toBe('candidate');
+		const candidate = target.session.candidate()!;
+		expect((await target.session.commit()).kind).toBe('committed');
+
+		const envelope = target.coordinator.current().source;
 		const [body, emitter] = installed(envelope.units.scene.data, candidate.entityIds);
-		// The recorded height: the body hangs at the mount datum, its drop measured.
-		expect(body?.position).toEqual([3, 2.2, 3]);
-		expect(candidate.contacts[0]).toBeCloseTo(-1.3553501134738326, 9);
+		// 5. The body keeps the height it stood at above the source floor.
+		expect(body?.kind).toBe('model');
+		expect(body!.position[1] - 0.4).toBeCloseTo(sourceBody.position[1], 9);
+		// 2.2 m above the source floor, so 2.6 m above this one — not on it.
+		expect(body!.position[1]).toBeCloseTo(2.6, 6);
+		expect(emitter?.position[1]).toBeCloseTo(2.6 - 1.07433720549196, 6);
 		expect(emitter?.kind).toBe('light');
 		if (emitter?.kind !== 'light') return;
-		// The emitter offset is the fixture's own anchor, carried through the save.
-		expect(emitter.position[0] - body!.position[0]).toBeCloseTo(0, 9);
-		expect(emitter.position[1] - body!.position[1]).toBeCloseTo(-1.07433720549196, 9);
-		expect(emitter.position[2] - body!.position[2]).toBeCloseTo(0, 9);
+		// The emitter keeps its pose relative to the body, and every setting.
+		for (const axis of [0, 1, 2] as const) {
+			expect(emitter.position[axis] - body!.position[axis]).toBeCloseTo(
+				sourceEmitter.position[axis] - sourceBody.position[axis],
+				9,
+			);
+		}
+		expect(emitter.light).toBe('point');
+		expect(emitter.color).toBe(sourceEmitter.color);
+		expect(emitter.intensity).toBeCloseTo(sourceEmitter.intensity, 9);
+		expect(emitter.range).toBe(sourceEmitter.range);
+		expect(emitter.castShadow).toBe(false);
 
-		// The immutable grant: the shipped pin decides the revision, not the template.
+		// 6. The insert installs the immutable grant the fixture is pinned to.
 		const asset = envelope.units.resources.data.resources.find(
 			(resource) => resource.kind === 'asset' && resource.id === fixture.id,
 		);
