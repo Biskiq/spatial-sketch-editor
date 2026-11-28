@@ -8,7 +8,7 @@
  * Every variant starts from the retained `probe-stripped.glb` (P2: no baked
  * emission) and changes only the named material; sources are never modified and
  * nothing is written to git. `extract` writes the lantern glass textures for an
- * offline alpha merge (done with PIL in the work dir); `build` writes
+ * alpha merge (`merge-glass.mjs` in the work dir); `build` writes
  * `<serve-root>/<slug>/probe-<variant>.glb` plus `variants.json` (recipe + sha256),
  * and links the retained `probe-source.glb` / `probe-stripped.glb` beside them so
  * one `D8C_RETENTION=<serve-root>` serves every variant.

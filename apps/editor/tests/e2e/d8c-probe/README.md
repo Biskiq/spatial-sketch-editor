@@ -29,12 +29,12 @@ The requalification variants start from it:
 cd apps/editor
 R=/Users/tony/Documents/Biskiq/fixture-retention
 node tests/e2e/d8c-probe/requal/derive-variants.mjs extract $R/acquisition $R/requal-derive
-python3 -I tests/e2e/d8c-probe/requal/merge-glass.py $R/requal-derive
+node tests/e2e/d8c-probe/requal/merge-glass.mjs $R/requal-derive
 node tests/e2e/d8c-probe/requal/derive-variants.mjs build $R/acquisition $R/requal-derive $R/requal-serve
 ```
 
-`merge-glass.py` needs Pillow. It is an offline tool for this probe, not a repository dependency.
-D8c.2 ingestion must re-express the Lantern merge in the admitted toolchain. The build output
+`merge-glass.mjs` uses `sharp`, a declared editor dev dependency (the image library
+`@gltf-transform/cli` already uses for WebP). D8c.2 ingestion can call the same step. The build output
 must match [`evidence/requal/derivatives.json`](./evidence/requal/derivatives.json) byte for byte.
 
 `blend-graph.py` prints the material node graphs of a `.blend`. It verified the Lantern alpha

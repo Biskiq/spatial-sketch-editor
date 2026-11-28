@@ -83,7 +83,7 @@ How to read the envelope tables:
 - set its base colour to an RGBA texture: the authored glass diffuse RGB, with alpha from `glass_alpha` per the recipe below;
 - set `alphaMode: BLEND`.
 
-Other materials are untouched. The hashes are in [`derivatives.json`](./evidence/requal/derivatives.json).
+Other materials are untouched. The merge is `requal/merge-glass.mjs` (sharp). Its textures are pixel-identical to the Pillow merge used in Stages A–P, and 16 re-captures of the rebuilt `graph` GLB are bit-identical to Stage P on both backends; only the PNG byte encoding, and so the GLB hashes, changed. The hashes are in [`derivatives.json`](./evidence/requal/derivatives.json).
 
 **Alpha polarity, verified against the source.** The original `lantern_chandelier_01_1k.blend`
 (MD5 `3f3ed6b9…`, matching Poly Haven's files API) builds the glass as follows:
@@ -252,6 +252,6 @@ The geometry report's anchors are the first probe's. The emitter coordinates abo
 ## D8c.2 handoff (after final review only)
 
 1. **Hanging Industrial:** ingest as supplied (P2 stripped), with the emitter above.
-2. **Lantern Chandelier 01:** apply the `graph` glass recipe in the admitted toolchain, reproduce the derivative hash chain, and use the emitter above at ×0.5.
+2. **Lantern Chandelier 01:** apply the `graph` glass recipe with `requal/merge-glass.mjs` (sharp, a declared dev dependency), then continue the normal recipe. Use the emitter above at ×0.5.
 3. **Sconce and Modern:** ingest neither. Each waits on its §14 follow-up.
 4. **D8d:** there is no qualified wall fixture, so the wall acceptance follows E17.

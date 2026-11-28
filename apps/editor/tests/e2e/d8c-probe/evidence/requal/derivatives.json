@@ -3,21 +3,21 @@
     "slug": "lantern_chandelier_01",
     "variant": "alpha",
     "recipe": "glass: no transmission; base RGBA = diff RGB + glass_alpha as alpha; BLEND",
-    "sha256": "a5cc1998161a30d11a40b0bee62d626b897af1d7d77b0c411e66de1fc361e258",
+    "sha256": "5f12719f376c8d31544a183b7d4a2eb1903b429401259a09ad45011e4361022f",
     "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
   },
   {
     "slug": "lantern_chandelier_01",
     "variant": "alphainv",
     "recipe": "glass: no transmission; base RGBA = diff RGB + (1 − glass_alpha) as alpha; BLEND (sensitivity)",
-    "sha256": "0c8d27cec365cf560326d9029c7f611b4e4bca14ce2adfb74ad3853d5a76a6dd",
+    "sha256": "d9dc9ea28167e3a8d77e0332d9d7bec1c3322bcf17abfcd3fd96c5f4b0a1c3a4",
     "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
   },
   {
     "slug": "lantern_chandelier_01",
     "variant": "graph",
     "recipe": "glass: no transmission; base RGBA = diff RGB + α = 1 − [0.5417 + (1 − 2·0.5417)·lin(glass_alpha)] (source Blender graph); BLEND",
-    "sha256": "65f999a349e40ebd2ea2b4b1c6890cea937bba36b91ed24522a967309066daa8",
+    "sha256": "8dd0c521207ed253e5fa513c5100afa1f12212d33d109edead3e9aa87069e9ac",
     "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
   },
   {

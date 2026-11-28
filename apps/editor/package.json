@@ -45,6 +45,7 @@
     "@sveltejs/vite-plugin-svelte": "^5.1.0",
     "@types/three": "^0.187.0",
     "jsdom": "^30.1.3",
+    "sharp": "0.34.5",
     "svelte": "5.57.0",
     "svelte-check": "^4.2.0",
     "typescript": "^5.8.0",
