@@ -6,6 +6,13 @@
  * reading change resumes the tool instead of silently disarming it. This is
  * session state, never authored data: nothing here reaches the Scene, history
  * or Save.
+ *
+ * An arm also has an identity. The surface that armed it claims **that** arm and
+ * no other, so a fixture D8d armed, or a group re-armed by another tile, can
+ * never light up a tile that no longer owns the placement. Every change advances
+ * the project's generation: a read still loading compares the generation it
+ * started under, so choosing any competing placement source while it is in
+ * flight leaves it unable to arm on completion.
  */
 import type { GroupTemplate } from '@portfolio/project-model/scene-planning';
 
@@ -21,12 +28,46 @@ export type ArmedGroupCopy = {
 	readonly origin: GroupCopyOriginMode;
 };
 
+let nextArmId = 1;
 const armedByProject = new Map<string, ArmedGroupCopy>();
+/** The identity of each project's current arm; absent when nothing is armed. */
+const armIds = new Map<string, number>();
+const generations = new Map<string, number>();
 
-/** Arm one project's group copy; `null` clears it. */
-export function armGroupCopy(projectId: string, copy: ArmedGroupCopy | null): void {
-	if (copy === null) armedByProject.delete(projectId);
-	else armedByProject.set(projectId, copy);
+function advance(projectId: string): void {
+	generations.set(projectId, (generations.get(projectId) ?? 0) + 1);
+}
+
+/**
+ * The project's arm generation, as a read in flight must still see it.
+ *
+ * A caller captures this before an asynchronous read and compares it before
+ * arming; any arm or clear in between means another source was chosen first.
+ */
+export function groupCopyArmGeneration(projectId: string): number {
+	return generations.get(projectId) ?? 0;
+}
+
+/**
+ * Arm one project's group copy; `null` clears it.
+ *
+ * Returns the identity of the arm just stored, which the arming surface keeps so
+ * its readiness and its cancellation name this arm rather than any arm. The copy
+ * itself is stored as given: the binding compares the stored arm with the one
+ * its session holds by identity.
+ */
+export function armGroupCopy(projectId: string, copy: ArmedGroupCopy | null): number | null {
+	advance(projectId);
+	if (copy === null) {
+		armedByProject.delete(projectId);
+		armIds.delete(projectId);
+		return null;
+	}
+	const armId = nextArmId;
+	nextArmId += 1;
+	armedByProject.set(projectId, copy);
+	armIds.set(projectId, armId);
+	return armId;
 }
 
 /** The project's armed group copy, or `null`. */
@@ -34,7 +75,14 @@ export function peekArmedGroupCopy(projectId: string): ArmedGroupCopy | null {
 	return armedByProject.get(projectId) ?? null;
 }
 
+/** The identity of the project's armed group copy, or `null` when unarmed. */
+export function peekArmedGroupCopyId(projectId: string): number | null {
+	return armIds.get(projectId) ?? null;
+}
+
 /** Clear one project's armed group copy. */
 export function clearArmedGroupCopy(projectId: string): void {
+	advance(projectId);
 	armedByProject.delete(projectId);
+	armIds.delete(projectId);
 }

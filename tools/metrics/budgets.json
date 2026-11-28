@@ -197,7 +197,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/SceneTransformInstrument.svelte",
-			"lines": 793,
+			"lines": 792,
 			"reason": "The Scene instrument: place, compose and import tasks share one selected object, draft and accepted write path."
 		},
 		{

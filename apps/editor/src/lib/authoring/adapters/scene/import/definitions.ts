@@ -18,6 +18,8 @@
  */
 import type { NormalizedPlacementDefinition } from '@portfolio/project-model/scene-planning';
 
+import { clearArmedGroupCopy } from '../group-copy-arm';
+
 import type { NativePlacementPrimitive } from '../../../scene/object-definition-policy';
 import type { ArmedModelPlacement } from '../placement';
 
@@ -103,5 +105,9 @@ export function choosePrimitive(
 	// The explicit choice consumes the arm even if the task's session is briefly
 	// absent; the next Place open must not resurrect the replaced model.
 	clearArmedModel(projectId);
+	// A saved group is an arm like a model, and the group binding claims the
+	// pointer first: without this, choosing a shape would leave the group armed
+	// and the next floor click would insert the group instead of the shape.
+	clearArmedGroupCopy(projectId);
 	session?.setPlacePrimitive(primitive);
 }

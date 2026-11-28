@@ -35,18 +35,15 @@ import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/sta
 import { createProfileRevisionBinding, publishProfileRevision } from './scene/profile-revision';
 import {
 	NATIVE_PLACEMENT_PRIMITIVES,
-	admittedCatalogueModelAssets,
-	catalogueModelDefinition,
+	admittedPlacementDefinitions,
 	nativePlacementDefinition,
 } from '$lib/authoring/scene/object-definition-policy';
-import { curatedFixtureDefinition } from '$lib/authoring/scene/fixture-definitions';
 import {
 	createFinishPlanners,
 	createScenePlanners,
 	createArtworkPlanners,
 	type NormalizedPlacementDefinition,
 } from '@portfolio/project-model/scene-planning';
-import { CURATED_FIXTURES } from '$lib/content/fixtures';
 import { getMaterial, materialById } from '$lib/content/materials';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import type { MaterialId } from '$lib/types/materials';
@@ -90,22 +87,15 @@ function groupCopyOutline(
 	return sceneCandidatePaperPreview(member, context.snapshot.domain.datumMeters, undefined, role);
 }
 
-/** Capture the asynchronous native and catalogue definitions once per mount. */
+/** Capture the asynchronous native and admitted definitions once per mount. */
 function primePlacementDefinitions(admitted: NormalizedPlacementDefinition[]): void {
-	void Promise.all([
-		...NATIVE_PLACEMENT_PRIMITIVES.map((primitive) => nativePlacementDefinition(primitive)),
-		...admittedCatalogueModelAssets().map((asset) => catalogueModelDefinition(asset.id)),
-		// Qualified fixtures are placeable only through their curated template's
-		// `place-group-copy` operation; these definitions make that operation
-		// visible to the same planner/preview authority as every other object.
-		...CURATED_FIXTURES.map((fixture) => curatedFixtureDefinition(fixture.id)),
-	]).then((definitions) => {
-		admitted.push(
-			...definitions.filter(
-				(definition): definition is NormalizedPlacementDefinition => definition !== null,
-			),
-		);
-	});
+	void Promise.all(
+		NATIVE_PLACEMENT_PRIMITIVES.map((primitive) => nativePlacementDefinition(primitive)),
+	).then((natives) => admitted.push(...natives));
+	// The one admission: floor catalogue models and the qualified fixtures that
+	// are placeable only as a group member, so Save and the planner read the same
+	// set and no fixture contact is kept in a second list.
+	void admittedPlacementDefinitions().then((definitions) => admitted.push(...definitions));
 }
 
 export const createAdapter: StageAdapterFactory = (services: StageAdapterServices) => {

@@ -31,10 +31,19 @@ import { modelDefinitionKey } from './object-definition-policy';
  * datum), and the footprint is the measured local X/Z polygon, not a symmetric
  * guess around the pivot.
  */
-export async function curatedFixtureDefinition(
+/**
+ * The recorded contact of one qualified fixture, or `null` when it is not
+ * admitted for a group copy.
+ *
+ * Synchronous on purpose: the Card asks Save eligibility on every accepted
+ * revision change, and a fixture's verified facts are shipped constants. This
+ * never makes a fixture a standalone floor model — its admission names only
+ * `place-group-copy`.
+ */
+export function curatedFixtureContactMinY(
 	assetId: string,
 	manifest: readonly Asset[] = assets,
-): Promise<NormalizedPlacementDefinition | null> {
+): number | null {
 	const record = curatedFixtureVerification(assetId);
 	const asset = manifest.find((candidate) => candidate.id === assetId);
 	if (record === undefined || asset === undefined) return null;
@@ -56,6 +65,17 @@ export async function curatedFixtureDefinition(
 	) {
 		return null;
 	}
+	return record.contactMinY;
+}
+
+export async function curatedFixtureDefinition(
+	assetId: string,
+	manifest: readonly Asset[] = assets,
+): Promise<NormalizedPlacementDefinition | null> {
+	const contactMinY = curatedFixtureContactMinY(assetId, manifest);
+	const record = curatedFixtureVerification(assetId);
+	const asset = manifest.find((candidate) => candidate.id === assetId);
+	if (contactMinY === null || record === undefined || asset === undefined) return null;
 	const facts = {
 		definitionKey: modelDefinitionKey(asset.id),
 		admission: {
@@ -66,7 +86,7 @@ export async function curatedFixtureDefinition(
 			exclusions: [],
 		} satisfies ObjectDefinitionAdmission,
 		footprintMeters: record.footprint.outline.map(([x, z]) => [x, z] as LayoutVec2),
-		contactMinY: record.contactMinY,
+		contactMinY,
 		creationDefaults: {
 			kind: 'model' as const,
 			name: asset.name,

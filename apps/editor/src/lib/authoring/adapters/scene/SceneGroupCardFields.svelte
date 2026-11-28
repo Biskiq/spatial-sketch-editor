@@ -15,6 +15,7 @@
 		sceneClusterMembers,
 		sceneEntityTargetReference,
 	} from '../../scene/selection-target';
+	import GroupSaveRow from './library/GroupSaveRow.svelte';
 
 	let { services, footer, secondary }: {
 		services: StageAdapterServices;
@@ -64,6 +65,10 @@
 			{/each}
 		</div>
 	</div>
+	{@const current = cluster()}
+	{#if current !== null}
+		<GroupSaveRow {services} clusterId={current.id} />
+	{/if}
 	{#if footer}{@render footer(false)}{/if}
 	{#if secondary}{@render secondary()}{/if}
 {/if}

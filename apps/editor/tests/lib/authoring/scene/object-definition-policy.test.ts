@@ -19,6 +19,7 @@ import { buildPlanSceneFootprintProjection } from '$lib/authoring/scene/plan-sce
 import {
 	CATALOGUE_MODEL_CONTACT_RECORDS,
 	admittedCatalogueModelAssets,
+	admittedPlacementDefinitions,
 	NATIVE_PLACEMENT_PRIMITIVES,
 	admittedDefinitionKeys,
 	catalogueModelContactMinY,
@@ -234,5 +235,23 @@ describe('normalization is applied exactly once', () => {
 		// instance carries scale 1 — the footprint is the declared one.
 		expect(definition.renderNormalization.defaultScale).toBe(1);
 		expect(JSON.stringify(result.candidate.entity)).not.toContain('0.032');
+	});
+});
+
+describe('the one admission carries the qualified fixtures', () => {
+	it('resolves a fixture for a group copy and keeps it off the floor catalogue', async () => {
+		const fixtureKey = modelDefinitionKey('fixture-hanging-industrial');
+		const definitions = await admittedPlacementDefinitions();
+		const fixture = definitions.find((entry) => entry.definitionKey === fixtureKey);
+
+		expect(fixture?.admission.operations).toEqual(['place-group-copy']);
+		expect(fixture?.admission.supportedSurfaces).toEqual(['ceiling']);
+		expect(fixture?.contactMinY).toBeLessThan(0);
+		// Save resolves a member from this set; the floor catalogue and the Objects
+		// shelf never offer a fixture alone.
+		expect(admittedDefinitionKeys()).not.toContain(fixtureKey);
+		expect(admittedCatalogueModelAssets().map((asset) => asset.id)).not.toContain(
+			'fixture-hanging-industrial',
+		);
 	});
 });

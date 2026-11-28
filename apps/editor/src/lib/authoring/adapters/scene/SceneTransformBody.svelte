@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { ShellIcon } from '$lib/authoring/stage/stage-adapter-host';
+	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import type { ArmedFormCopy } from './placement';
 	import MyObjectsSectionLazy from './library/MyObjectsSectionLazy.svelte';
+	import GroupObjectsSectionLazy from './library/GroupObjectsSectionLazy.svelte';
 	import { SHAPE_KINDS } from './shape/outline';
 	import type { ObjectTile } from './shape/armed-tile';
 
@@ -47,8 +49,11 @@
 		x = $bindable(),
 		z = $bindable(),
 		place,
-		message
+		message,
+		services
 	}: {
+		/** The Scene adapter's services: the saved-groups section arms through them. */
+		services: StageAdapterServices;
 		composeTask: boolean;
 		composeActive: boolean;
 		composeSubjectId: string | null;
@@ -186,6 +191,7 @@
 					onArm={armFormCopy}
 					onClear={clearFormCopy}
 				/>
+				<GroupObjectsSectionLazy {services} />
 				<button type="button" onclick={openImport}>Import model…</button>
 			{/if}
 			{#if precisionOpen}

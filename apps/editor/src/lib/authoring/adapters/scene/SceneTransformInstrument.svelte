@@ -1,18 +1,12 @@
 <script lang="ts">
-	/**
-	 * The Scene editing instrument, mounted by `StageInstrumentHost` for this
-	 * adapter's tasks and given only the public `StageAdapterServices`.
-	 *
-	 * The Card writes Position, Yaw and Size; this panel keeps Place and Compose.
-	 * It shows the planner's captured candidate and never commits on blur; Esc,
-	 * Close and unmount run the session's one `cancel`.
-	 */
+	/** Place and Compose on one captured candidate; Esc and Close cancel the session. */
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import type { StageAdapterServices } from '../../stage/stage-adapter-host';
-	import { stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
-	import { draftingSnapIncrementMeters } from '$lib/authoring/stage/stage-adapter-host';
+	import { draftingSnapIncrementMeters, stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
 	import { choosePrimitive, clearArmedModel, rememberArmedModel, peekArmedModel } from './import/definitions';
+	import { clearArmedGroupCopy, groupCopyArmGeneration } from './group-copy-arm';
+	import { catalogueArmStillCurrent } from './placement-source';
 	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
 	import {
 		armTile,
@@ -93,6 +87,7 @@
 		placementChoice = `native:${tile === 'sphere' ? 'sphere' : 'box'}`;
 		primitive = tile === 'sphere' ? 'sphere' : 'box';
 		choosePrimitive(projectIdNow(), session, primitive);
+		services.stage.notifySurfaceChange();
 		armedFormCopy = session?.armedFormCopy() ?? null;
 		armedModelPresent = false;
 		readyMessage = null;
@@ -107,6 +102,8 @@
 		const request = ++catalogueArmRequest;
 		placementChoice = `catalogue:${assetId}`;
 		armTile(projectIdNow(), null);
+		// Choosing a model retires a saved group now: the binding claims the next click.
+		clearArmedGroupCopy(projectIdNow());
 		setCompact(true);
 		void armCatalogueModel(assetId, request);
 	}
@@ -550,9 +547,11 @@
 	/** Arm one verified built-in catalogue model through the same model placer. */
 	async function armCatalogueModel(assetId: string, request: number): Promise<void> {
 		const projectId = services.stage.snapshot().acceptedRevision.projectId;
+		const generation = groupCopyArmGeneration(projectId);
 		const definition = await catalogueModelDefinition(assetId);
 		if (
 			request !== catalogueArmRequest || placementChoice !== `catalogue:${assetId}` ||
+			!catalogueArmStillCurrent(projectId, generation) ||
 			services.stage.session?.task?.()?.kind !== 'place-object' ||
 			services.stage.snapshot().acceptedRevision.projectId !== projectId
 		) return;
@@ -563,8 +562,7 @@
 		const current = ensureSession();
 		if (current === null) return;
 		const model = { definition, resource: null };
-		// The pending arm survives reading/session replacement until Place commits
-		// or an explicit primitive replaces it, just as an approved creator model does.
+		// The arm survives a session replacement until Place commits or a primitive replaces it.
 		rememberArmedModel(projectId, model);
 		current.setArmedModel(model);
 		armedFormCopy = null;
@@ -586,6 +584,8 @@
 		if (current === null) return false;
 		catalogueArmRequest += 1;
 		placementChoice = `native:${primitive}`;
+		clearArmedGroupCopy(services.stage.snapshot().acceptedRevision.projectId);
+		services.stage.notifySurfaceChange();
 		clearArmedModel(services.stage.snapshot().acceptedRevision.projectId);
 		objectDrawSession()?.cancel();
 		armTile(projectIdNow(), null);
@@ -752,8 +752,7 @@
 	});
 </script>
 
-<SceneTransformBody
-	{composeTask}
+<SceneTransformBody {services} {composeTask}
 	{composeActive}
 	{composeSubjectId}
 	{composeSubject}
