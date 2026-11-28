@@ -1,0 +1,58 @@
+[
+  {
+    "slug": "lantern_chandelier_01",
+    "variant": "alpha",
+    "recipe": "glass: no transmission; base RGBA = diff RGB + glass_alpha as alpha; BLEND",
+    "sha256": "5f12719f376c8d31544a183b7d4a2eb1903b429401259a09ad45011e4361022f",
+    "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
+  },
+  {
+    "slug": "lantern_chandelier_01",
+    "variant": "alphainv",
+    "recipe": "glass: no transmission; base RGBA = diff RGB + (1 − glass_alpha) as alpha; BLEND (sensitivity)",
+    "sha256": "d9dc9ea28167e3a8d77e0332d9d7bec1c3322bcf17abfcd3fd96c5f4b0a1c3a4",
+    "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
+  },
+  {
+    "slug": "lantern_chandelier_01",
+    "variant": "graph",
+    "recipe": "glass: no transmission; base RGBA = diff RGB + α = 1 − [0.5417 + (1 − 2·0.5417)·lin(glass_alpha)] (source Blender graph); BLEND",
+    "sha256": "8dd0c521207ed253e5fa513c5100afa1f12212d33d109edead3e9aa87069e9ac",
+    "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
+  },
+  {
+    "slug": "lantern_chandelier_01",
+    "variant": "transwhite",
+    "recipe": "glass: transmission kept (glass_alpha map); base texture removed, base factor white (engine transmission diagnostic)",
+    "sha256": "731f61ecdd8c416811664331c9ab7caa924aac96441bf8c3890705610e5e8a23",
+    "base": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002"
+  },
+  {
+    "slug": "modern_ceiling_lamp_01",
+    "variant": "trans50",
+    "recipe": "globe: KHR_materials_transmission 0.5, authored roughness",
+    "sha256": "27bc1211764fa56ca2e4f1e74a011c1d3e6a2c323bdb8d309b40ca6114d3f201",
+    "base": "4bef3f52594924441d4b92dc070ee5430c8bbca6a9b2620adcdf5adddb2badff"
+  },
+  {
+    "slug": "modern_ceiling_lamp_01",
+    "variant": "trans100",
+    "recipe": "globe: KHR_materials_transmission 1, authored roughness",
+    "sha256": "27bf2a0568caa7c883d221edf1a86cac087fac57fb5f12b41f141bc6029aeb62",
+    "base": "4bef3f52594924441d4b92dc070ee5430c8bbca6a9b2620adcdf5adddb2badff"
+  },
+  {
+    "slug": "modern_ceiling_lamp_01",
+    "variant": "trans100r9",
+    "recipe": "globe: KHR_materials_transmission 1, MR texture removed, metal 0, rough 0.9",
+    "sha256": "7c355e54f3d7e0319e3ec6b93490cecbc9e1fcbf3f7073ffadd34eb01b66acb0",
+    "base": "4bef3f52594924441d4b92dc070ee5430c8bbca6a9b2620adcdf5adddb2badff"
+  },
+  {
+    "slug": "modern_ceiling_lamp_01",
+    "variant": "mrflat",
+    "recipe": "globe: opaque; MR texture removed; metal 0.005, rough 0.274 (sampled means; diagnostic)",
+    "sha256": "0e0757ad9cb8fdfb782f8ebbd89d33ff1f5d5302435b9650c6b74f1154ca6135",
+    "base": "4bef3f52594924441d4b92dc070ee5430c8bbca6a9b2620adcdf5adddb2badff"
+  }
+]

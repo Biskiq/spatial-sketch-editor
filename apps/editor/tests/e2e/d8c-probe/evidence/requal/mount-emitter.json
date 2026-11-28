@@ -1,0 +1,960 @@
+[
+ {
+  "finalist": "hanging",
+  "world": "salon",
+  "variant": "stripped",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+   "hitPoint": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     3.2252,
+     1.8446,
+     -1.2748
+    ],
+    "max": [
+     3.7748,
+     3.2,
+     -0.7252
+    ]
+   },
+   "contactDepth": 0,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3.5,
+    2.12566,
+    -1
+   ],
+   "expectedWorld": [
+    3.5,
+    2.12566,
+    -1
+   ],
+   "bodyLocal": [
+    0,
+    -1.059,
+    0
+   ],
+   "expectedLocal": [
+    0,
+    -1.059,
+    0
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "hanging",
+  "world": "gallery",
+  "variant": "stripped",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face26:wall-chain-1.d8c-gallery-F26:wall-chain-2.d8c-gallery-F26:wall-chain-3.d8c-gallery-F26:wall-chain-4.d8c-gallery-F.d8c-gallery",
+   "hitPoint": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     2.7252,
+     2.8446,
+     -3.7748
+    ],
+    "max": [
+     3.2748,
+     4.2,
+     -3.2252
+    ]
+   },
+   "contactDepth": 0,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3,
+    3.12566,
+    -3.5
+   ],
+   "expectedWorld": [
+    3,
+    3.12566,
+    -3.5
+   ],
+   "bodyLocal": [
+    0,
+    -1.059,
+    0
+   ],
+   "expectedLocal": [
+    0,
+    -1.059,
+    0
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "lantern",
+  "world": "salon",
+  "variant": "alpha",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 1.570796,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+   "hitPoint": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     3.2135,
+     2.3224,
+     -1.2958
+    ],
+    "max": [
+     3.7926,
+     3.2,
+     -0.7212
+    ]
+   },
+   "contactDepth": 0,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 1.570796,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3.49983,
+    2.67167,
+    -1.00952
+   ],
+   "expectedWorld": [
+    3.4998282,
+    2.67167076,
+    -1.00952132
+   ],
+   "bodyLocal": [
+    0.001,
+    -0.516,
+    -0.001
+   ],
+   "expectedLocal": [
+    0.001,
+    -0.516,
+    -0.001
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "lantern",
+  "world": "gallery",
+  "variant": "alpha",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 1.570796,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face26:wall-chain-1.d8c-gallery-F26:wall-chain-2.d8c-gallery-F26:wall-chain-3.d8c-gallery-F26:wall-chain-4.d8c-gallery-F.d8c-gallery",
+   "hitPoint": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     2.7135,
+     3.3224,
+     -3.7958
+    ],
+    "max": [
+     3.2926,
+     4.2,
+     -3.2212
+    ]
+   },
+   "contactDepth": 0,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 1.570796,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    2.99983,
+    3.67167,
+    -3.50952
+   ],
+   "expectedWorld": [
+    2.9998282,
+    3.6716707600000005,
+    -3.5095213199999997
+   ],
+   "bodyLocal": [
+    0.001,
+    -0.516,
+    -0.001
+   ],
+   "expectedLocal": [
+    0.001,
+    -0.516,
+    -0.001
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "sconce",
+  "world": "salon",
+  "variant": "stripped",
+  "light": {
+   "kind": "spot",
+   "anchor": "bulb",
+   "angle": "45",
+   "penumbra": "0.5",
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "wall",
+   "datum": [
+    6.9,
+    1.6,
+    -1
+   ],
+   "hitObject": "VisitorPhysicalWall:wall-chain-2.d8c-salon",
+   "hitPoint": [
+    6.9,
+    1.6,
+    -1
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     6.6485,
+     1.4291,
+     -1.0752
+    ],
+    "max": [
+     6.9,
+     1.7709,
+     -0.9248
+    ]
+   },
+   "contactDepth": 0.00003,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "SpotLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": 0.7853981633974483,
+   "penumbra": 0.5,
+   "castShadow": false,
+   "world": [
+    6.7155,
+    1.5556,
+    -1.0015
+   ],
+   "expectedWorld": [
+    6.7155000000000005,
+    1.5556,
+    -1.0015
+   ],
+   "bodyLocal": [
+    0,
+    0.107,
+    0.1915
+   ],
+   "expectedLocal": [
+    0,
+    0.107,
+    0.1915
+   ],
+   "error": 0,
+   "aim": [
+    0,
+    -1,
+    0
+   ]
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "sconce",
+  "world": "gallery",
+  "variant": "stripped",
+  "light": {
+   "kind": "spot",
+   "anchor": "bulb",
+   "angle": "45",
+   "penumbra": "0.5",
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "wall",
+   "datum": [
+    3,
+    1.7,
+    -6.9
+   ],
+   "hitObject": "VisitorPhysicalWall:wall-chain-1.d8c-gallery",
+   "hitPoint": [
+    3,
+    1.7,
+    -6.9
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     2.9248,
+     1.5291,
+     -6.9
+    ],
+    "max": [
+     3.0752,
+     1.8709,
+     -6.6485
+    ]
+   },
+   "contactDepth": 0.00003,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "SpotLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": 0.7853981633974483,
+   "penumbra": 0.5,
+   "castShadow": false,
+   "world": [
+    2.9985,
+    1.6556,
+    -6.7155
+   ],
+   "expectedWorld": [
+    2.9985,
+    1.6556,
+    -6.7155000000000005
+   ],
+   "bodyLocal": [
+    0,
+    0.107,
+    0.1915
+   ],
+   "expectedLocal": [
+    0,
+    0.107,
+    0.1915
+   ],
+   "error": 0,
+   "aim": [
+    0,
+    -1,
+    0
+   ]
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "modern",
+  "world": "salon",
+  "variant": "trans100r9",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+   "hitPoint": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     3.2842,
+     2.2485,
+     -1.2143
+    ],
+    "max": [
+     3.7159,
+     3.2,
+     -0.7827
+    ]
+   },
+   "contactDepth": 0.00004,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3.5,
+    2.4474,
+    -0.998
+   ],
+   "expectedWorld": [
+    3.5,
+    2.4474,
+    -0.998
+   ],
+   "bodyLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "expectedLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "modern",
+  "world": "gallery",
+  "variant": "trans100r9",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face26:wall-chain-1.d8c-gallery-F26:wall-chain-2.d8c-gallery-F26:wall-chain-3.d8c-gallery-F26:wall-chain-4.d8c-gallery-F.d8c-gallery",
+   "hitPoint": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     2.7842,
+     3.2485,
+     -3.7143
+    ],
+    "max": [
+     3.2159,
+     4.2,
+     -3.2827
+    ]
+   },
+   "contactDepth": 0.00004,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3,
+    3.4474,
+    -3.498
+   ],
+   "expectedWorld": [
+    3,
+    3.4474,
+    -3.498
+   ],
+   "bodyLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "expectedLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "modernsrc",
+  "world": "salon",
+  "variant": "stripped",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+   "hitPoint": [
+    3.5,
+    3.2,
+    -1
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     3.2842,
+     2.2485,
+     -1.2143
+    ],
+    "max": [
+     3.7159,
+     3.2,
+     -0.7827
+    ]
+   },
+   "contactDepth": 0.00004,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3.5,
+    2.4474,
+    -0.998
+   ],
+   "expectedWorld": [
+    3.5,
+    2.4474,
+    -0.998
+   ],
+   "bodyLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "expectedLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ },
+ {
+  "finalist": "modernsrc",
+  "world": "gallery",
+  "variant": "stripped",
+  "light": {
+   "kind": "point",
+   "anchor": "bulb",
+   "angle": null,
+   "penumbra": null,
+   "intensity": 3.141593,
+   "range": 6
+  },
+  "mount": {
+   "mount": "ceiling",
+   "datum": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "hitObject": "VisitorCeiling:room.5:4:face26:wall-chain-1.d8c-gallery-F26:wall-chain-2.d8c-gallery-F26:wall-chain-3.d8c-gallery-F26:wall-chain-4.d8c-gallery-F.d8c-gallery",
+   "hitPoint": [
+    3,
+    4.2,
+    -3.5
+   ],
+   "datumMinusSurface": 0,
+   "fixtureBounds": {
+    "min": [
+     2.7842,
+     3.2485,
+     -3.7143
+    ],
+    "max": [
+     3.2159,
+     4.2,
+     -3.2827
+    ]
+   },
+   "contactDepth": 0.00004,
+   "presentation": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "quaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "emitter": {
+   "type": "PointLight",
+   "intensity": 3.141593,
+   "distance": 6,
+   "decay": 2,
+   "angle": null,
+   "penumbra": null,
+   "castShadow": false,
+   "world": [
+    3,
+    3.4474,
+    -3.498
+   ],
+   "expectedWorld": [
+    3,
+    3.4474,
+    -3.498
+   ],
+   "bodyLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "expectedLocal": [
+    0,
+    0.42,
+    0.002
+   ],
+   "error": 0,
+   "aim": null
+  },
+  "backends": [
+   "webgpu",
+   "webgl2"
+  ],
+  "mismatch": false
+ }
+]

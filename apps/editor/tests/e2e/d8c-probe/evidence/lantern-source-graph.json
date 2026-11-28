@@ -1,0 +1,15 @@
+{
+  "blend": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/lantern_chandelier_01/lantern_chandelier_01_1k.blend",
+    "size": 350616,
+    "md5Published": "3f3ed6b9a3c171d64b8b24aaa0240dea",
+    "md5Actual": "3f3ed6b9a3c171d64b8b24aaa0240dea",
+    "sha256": "3e7bca9c07863e6859e75789058df95bbca69798ae774f1422fa15aa00f88974"
+  },
+  "reference": {
+    "url": "https://cdn.polyhaven.com/asset_img/primary/lantern_chandelier_01.png?height=780",
+    "size": 487640,
+    "sha256": "182bde9d6a8707a198f10165d5d4d9841e6a6076d6aa7d267160b187042feb31",
+    "note": "no published MD5; the CDN may re-render"
+  }
+}
