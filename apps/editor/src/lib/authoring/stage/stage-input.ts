@@ -222,6 +222,17 @@ export function slicePressRefusal(sliceToolArmed: boolean): string | null {
 	return sliceToolArmed ? SLICE_PRESS_REFUSAL : null;
 }
 
+/**
+ * Whether an adapter-owned release is its own command rather than a selection.
+ *
+ * A task's tap and an admitted mark own their click, and so does an armed
+ * no-task surface tool. Ordinary direct manipulation does not: its click still
+ * selects, exactly as it did before the no-task placement tool existed.
+ */
+export function clickClaim(taskOpen: boolean, markPress: boolean, surfaceTool: boolean): boolean {
+	return taskOpen || markPress || surfaceTool;
+}
+
 /** Whether this pointer got the press, or must be ignored because another one owns it. */
 export type StagePressOwnership = 'owned' | 'refused';
 

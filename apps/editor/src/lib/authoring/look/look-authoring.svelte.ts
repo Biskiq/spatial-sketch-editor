@@ -57,7 +57,9 @@ import type {
 	StageCardWriterRecord,
 } from '../stage/stage-facade';
 import type { StageMarkView } from '../stage/stage-handles';
-import { armLight, type ArmedLightKind } from './light-tool.svelte';
+import { CURATED_FIXTURES, getCuratedFixture, type CuratedFixture } from '$lib/content/fixtures';
+import { armCuratedFixture, armShelfLight } from './fixture-placement';
+import type { ArmedLightKind } from './light-tool.svelte';
 
 /** The exact Library feedback the material shelf has always given. */
 export const LOOK_MATERIAL_PICK_NOTICE =
@@ -78,6 +80,8 @@ export type LookLibraryEntry = {
 	readonly id: string;
 	readonly label: string;
 	readonly summary?: string;
+	/** A named row inside the shelf; D8d's qualified fixtures sit under Fixtures. */
+	readonly group?: string;
 };
 
 /** The Library shelf later Finishes, Lights and Looks fill. Empty in P0. */
@@ -88,14 +92,69 @@ export type LookLibraryShelf = {
 
 const EMPTY_CARD_STRATUM: LookCardStratum = { facts: [], writer: null, actions: [] };
 const EMPTY_STAGE_MARKS: readonly StageMarkView[] = [];
-/** The two physical light kinds (Directional is retired; the Sky owns the Sun). S7's recipes are not shelf entries. */
-const LIGHT_SHELF: LookLibraryShelf = {
-	label: 'Lights',
-	entries: [
+
+/**
+ * The Lights shelf: the two physical kinds, then the qualified fixtures.
+ *
+ * A fixture entry arms the same group-copy session as a saved group. D18 forbids
+ * an empty Fixtures row, so an empty inventory contributes no entries and the
+ * shelf stays Point and Spot alone.
+ */
+export function lightShelf(
+	fixtures: readonly CuratedFixture[] = CURATED_FIXTURES,
+): LookLibraryShelf {
+	const entries: LookLibraryEntry[] = [
 		{ id: 'light:point', label: 'Point', summary: 'A light with no direction or beam.' },
 		{ id: 'light:spot', label: 'Spot', summary: 'A cone aimed at a surface.' },
-	],
-};
+	];
+	for (const fixture of fixtures) {
+		entries.push({
+			id: `fixture:${fixture.id}`,
+			label: fixture.label,
+			summary: fixture.summary,
+			group: 'Fixtures',
+		});
+	}
+	return { label: 'Lights', entries };
+}
+
+/** The shelf D8d publishes. */
+const LIGHT_SHELF: LookLibraryShelf = lightShelf();
+
+/**
+ * A Lights shelf pick. Point and Spot arm the one light task; a qualified fixture
+ * arms the one group-copy session with the origin its mount requires. Neither
+ * writes a source until the Stage accepts the one gesture.
+ */
+function pickShelfEntry(entryId: string, host: LookAuthoringHost): void {
+	if (entryId.startsWith('fixture:')) {
+		const fixture = getCuratedFixture(entryId.slice('fixture:'.length));
+		if (fixture === undefined) return;
+		const services = host.services();
+		if (services === null) {
+			host.onNotice('The Stage is still opening; try the fixture again in a moment.');
+			return;
+		}
+		armCuratedFixture(services, fixture);
+		host.onNotice(
+			fixture.mount === 'ceiling'
+				? `Placing ${fixture.label}: click where it hangs. Esc cancels.`
+				: `Placing ${fixture.label}: click a wall. Esc cancels.`,
+		);
+		return;
+	}
+	if (!entryId.startsWith('light:')) return;
+	const kind = entryId.slice('light:'.length) as ArmedLightKind;
+	if (kind !== 'point' && kind !== 'spot') return;
+	const services = host.services();
+	if (services === null) {
+		host.onNotice('The Stage is still opening; try the light again in a moment.');
+		return;
+	}
+	armShelfLight(services, kind);
+	const opened = services.stage.openContributedTask('light-place', 'light');
+	if (opened.kind === 'refused') host.onNotice(opened.message);
+}
 
 /** One environment captured for Previous, tied to the project epoch it came from. */
 type CapturedEnvironment = {
@@ -308,24 +367,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		return EMPTY_CARD_STRATUM;
 	}
 
-	/**
-	 * A Look shelf pick. Point and Spot arm the one light task. No source is
-	 * written until the one acceptance host says so.
-	 */
-	function pickLibraryEntry(entryId: string): void {
-		if (!entryId.startsWith('light:')) return;
-		const kind = entryId.slice('light:'.length) as ArmedLightKind;
-		if (kind !== 'point' && kind !== 'spot') return;
-		const services = host.services();
-		if (services === null) {
-			host.onNotice('The Stage is still opening; try the light again in a moment.');
-			return;
-		}
-		armLight(services.stage.snapshot().acceptedRevision.projectId, kind);
-		const opened = services.stage.openContributedTask('light-place', 'light');
-		if (opened.kind === 'refused') host.onNotice(opened.message);
-	}
-
 	return {
 		get scene() {
 			return scene;
@@ -427,7 +468,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			}
 		},
 		pickMaterial,
-		pickLibraryEntry,
+		pickLibraryEntry: (entryId: string) => pickShelfEntry(entryId, host),
 	};
 }
 

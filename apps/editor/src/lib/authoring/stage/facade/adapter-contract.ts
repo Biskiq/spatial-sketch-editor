@@ -664,12 +664,12 @@ export type StageAdapterBinding = {
 	 * Whether this binding offers a pointer press **while no contributed task is
 	 * open** (direct manipulation of the current selection).
 	 *
-	 * Additive and off by default: an adapter that does not declare it is only
-	 * asked for a press through its own open task, exactly as before. When no task
-	 * is open the host asks the declaring bindings in deterministic (registration)
-	 * order and the first claim wins.
+	 * Additive and off by default: a non-declaring adapter is only asked through
+	 * its open task; declaring bindings are otherwise asked in registration order.
 	 */
 	readonly pressWhenNoTask?: boolean;
+	/** Whether a no-task tool owns the press before ordinary selection routing. */
+	readonly pointerWhenNoSelection?: () => boolean;
 	readonly findEntries?: readonly StageFindEntry[];
 	/** The instrument this adapter's invoked task shows, or `null` for none. */
 	readonly instrument?: (task: {

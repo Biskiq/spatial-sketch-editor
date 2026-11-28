@@ -339,7 +339,10 @@
 					<div class="lb-empty"><strong>No lights match.</strong><span>Clear the search to see every light.</span><button type="button" onclick={onClearSearch}>Clear search</button></div>
 				{:else}
 					<div class="lb-grid">
-						{#each filteredLooks as entry (entry.id)}
+						{#each filteredLooks as entry, index (entry.id)}
+							{#if entry.group !== undefined && entry.group !== filteredLooks[index - 1]?.group}
+								<h3 class="lb-g">{entry.group}<span>{filteredLooks.filter((candidate) => candidate.group === entry.group).length}</span></h3>
+							{/if}
 							<article class="mc simple">
 								<button type="button" class="choose" data-library-simple data-library-look={entry.id} onclick={() => onLook(entry.id)}>
 									<span class="th glyph light" aria-hidden="true">☼</span>

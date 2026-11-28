@@ -11,6 +11,7 @@ import type { StageReadSnapshot } from './accepted-read';
 import { createCameraSession, evaluationIdOf } from './camera-session';
 import { createAdapterBindings, SKIP_REBIND_CONTROL } from './facade/adapter-bindings';
 import { createContributionView } from './facade/contribution-view';
+import { claimNoSelectionPress } from './facade/no-selection-press';
 import { createPlanView } from './facade/plan-view';
 import { adapterForSelection, createSelectionPick } from './facade/selection-pick';
 import type { StageSubject } from './facade/adapter-contract';
@@ -819,10 +820,8 @@ export function createStageFacade(input: {
 					message: `Return to the ${lens} lens before invoking ${entry.label}.`,
 				};
 			}
-			// Opening a task ends the no-task surface too: a direct-manipulation gesture
-			// (a size ray) must not outlive the task that now owns the pointer. A
-			// replacement also closes its previous contributed task through the same
-			// taskClosed path as Esc, so no lease survives into the new task.
+			// Opening a task ends any no-task surface gesture, so no lease outlives
+			// the task that now owns the pointer.
 			if (
 				contributedTaskOwner === null ||
 				contributedTaskOwner.adapterId !== entry.adapterId ||
@@ -859,8 +858,7 @@ export function createStageFacade(input: {
 			const handle = adapterContext();
 			if (handle === null) return { claimed: false, adapterId: null };
 			if (intent.phase === 'down') {
-				// Only the binding whose task owns the surface may claim the press: a
-				// different adapter's pointer hook cannot take another task's gesture.
+				// Only the task's own binding may claim its press.
 				const taskOwner = contributedTaskOwner;
 				if (taskOwner !== null) {
 					const entry = adapters.get(taskOwner.adapterId);
@@ -871,12 +869,14 @@ export function createStageFacade(input: {
 							pointerOwner = taskOwner.adapterId;
 							return { claimed: true, adapterId: taskOwner.adapterId };
 						}
-					} catch {
-						// A throwing claim is a refusal, not a stolen press.
-					}
+					} catch {}
 					return { claimed: false, adapterId: null };
 				}
-				// Direct manipulation belongs only to the primary selection's domain.
+				const noSelectionOwner = claimNoSelectionPress(adapters, intent, handle.context);
+				if (noSelectionOwner !== null) {
+					pointerOwner = noSelectionOwner;
+					return { claimed: true, adapterId: noSelectionOwner, surfaceTool: true };
+				}
 				const admittedMark =
 					intent.handleId === undefined
 						? undefined
@@ -907,9 +907,7 @@ export function createStageFacade(input: {
 							}
 							return { claimed: true, adapterId: adapterId! };
 						}
-					} catch {
-						// A throwing claim is a refusal, not a stolen press.
-					}
+					} catch {}
 				}
 				return { claimed: false, adapterId: null };
 			}

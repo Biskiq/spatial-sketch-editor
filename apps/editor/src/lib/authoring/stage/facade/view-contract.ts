@@ -393,6 +393,8 @@ export type StageFacade = {
 	pointerIntent(intent: StagePointerIntent): {
 		readonly claimed: boolean;
 		readonly adapterId: string | null;
+		/** True when an armed no-task surface tool owns the release click. */
+		readonly surfaceTool?: boolean;
 	};
 	hoverIntent(intent: StagePointerIntent): boolean;
 	/**

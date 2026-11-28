@@ -153,10 +153,10 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 
 			return {
 				...contributions,
-				// The pointer claim is offered before the host's navigation gesture and
-				// only while this adapter's task owns the press (or a mark is live).
-				// A refused clamp or a missing selection refuses the claim rather than
-				// starting a drag.
+				pointerWhenNoSelection: () => groupCopy.armed(),
+				// The pointer claim is offered before host navigation and only while this
+				// adapter's task owns the press (or a mark is live). A refused clamp or a
+				// missing selection refuses the claim rather than starting a drag.
 				pointerIntent(intent, adapterContext) {
 					if (profile.active()) return profile.pointer(intent, adapterContext);
 					// An armed group copy owns the pointer outright: its preview, refusal

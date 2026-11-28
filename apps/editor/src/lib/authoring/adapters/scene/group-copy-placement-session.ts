@@ -506,15 +506,34 @@ function previewsOf(
 ): readonly StageCandidatePreview[] {
 	const outline = state.ports.outline;
 	const members = drawnMembers(state);
-	if (outline === undefined || members.length === 0) return [];
-	if (context.evaluation.renderedReading !== 'plan') return [];
+	if (outline === undefined) return [];
+	// A refusal is words even when the composed member set is empty (an open
+	// overhead) and in 3D as well as Plan. Publish it through the Stage's existing
+	// candidate-label surface: task markers are deliberately hidden whenever a
+	// selection or candidate is present, so an overlay marker would be invisible
+	// exactly when the refusal must be read. The words and the arm are the
+	// session's own; this adds no second refusal authority.
+	const refusal =
+		state.refusal === null || state.refusal.at === null
+			? null
+			: {
+					id: 'scene-group-copy-refusal',
+					role: 'refused' as const,
+					polygons: [],
+					segments: [],
+					labels: [{ world: state.refusal.at, text: state.refusal.message }],
+				};
+	if (context.evaluation.renderedReading !== 'plan' || members.length === 0) {
+		return refusal === null ? [] : [refusal];
+	}
 	const role = state.refusal === null ? 'subject' : 'refused';
-	return members.flatMap((member): readonly StageCandidatePreview[] => {
+	const outlines = members.flatMap((member): readonly StageCandidatePreview[] => {
 		const preview = outline(context, member, role);
 		return preview === null
 			? []
 			: [{ ...preview, id: `scene-group-copy-outline:${member.id}`, role }];
 	});
+	return refusal === null ? outlines : [refusal, ...outlines];
 }
 
 export function createGroupCopyPlacementSession(

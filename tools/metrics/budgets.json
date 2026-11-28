@@ -42,7 +42,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1068,
+			"lines": 1066,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -132,7 +132,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-input.svelte.ts",
-			"lines": 887,
+			"lines": 886,
 			"reason": "The Stage input arbiter: pointer, click, wheel, hover and interruption share one precedence and press tracker."
 		},
 		{
@@ -672,7 +672,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-input.svelte.ts",
 			"name": "createStageInputArbiter",
 			"line": 97,
-			"lines": 784,
+			"lines": 783,
 			"reason": "The one mounted Stage dispatcher: press, move, release, hover and interruption share a single precedence order and press tracker; extracting a phase would duplicate the ordering contract."
 		},
 		{
@@ -1028,8 +1028,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
 			"name": "createLookAuthoring",
-			"line": 129,
-			"lines": 304,
+			"line": 188,
+			"lines": 286,
 			"reason": "The Look authoring root over one accepted Look and its writers."
 		},
 		{

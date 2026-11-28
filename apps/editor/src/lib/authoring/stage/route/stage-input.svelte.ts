@@ -44,7 +44,7 @@ import type { StageEraserController } from '../stage-eraser';
 import type { StagePaintController } from '../stage-painter';
 import type { SliceDrawController } from '../slice/slice-draw.svelte';
 import { type StageSelectionEntry } from '../semantic-selection';
-import { isStageDrag, slicePressRefusal, type StagePressTracker } from '../stage-input';
+import { clickClaim, isStageDrag, slicePressRefusal, type StagePressTracker } from '../stage-input';
 import { stageWheelZoom } from '../stage-wheel-zoom';
 import type { StageInterruptionReason } from '../stage-interruption';
 import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
@@ -112,8 +112,8 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		dragging: () => drag !== null,
 		hostDragging: () => drag?.mode === 'host',
 	});
-
-	let adapterMarkPress = false;
+	let adapterMarkPress = false,
+		adapterSurfacePress = false;
 	let disclosurePress: { readonly id: string; readonly x: number; readonly y: number } | null =
 		null;
 	/**
@@ -156,7 +156,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 	function endGesture(): void {
 		drag = null;
 		adapterEvaluationId = null;
-		adapterMarkPress = false;
+		adapterMarkPress = adapterSurfacePress = false;
 		disclosurePress = null;
 		input.session.gesture()?.release();
 	}
@@ -365,7 +365,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 			const claimAdapterPress = (handleId?: string, handleAdapterId?: string): boolean => {
 				if (additive || (input.adapterTapOnly?.() && (event.button !== 0 || event.shiftKey)))
 					return false;
-				const claimed = stage.pointerIntent({
+				const result = stage.pointerIntent({
 					phase: 'down',
 					css,
 					evaluationId: pointerEvaluationId,
@@ -376,8 +376,8 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 					coarse,
 					...(handleId === undefined ? {} : { handleId }),
 					...(handleAdapterId === undefined ? {} : { handleAdapterId }),
-				}).claimed;
-				if (!claimed) return false;
+				});
+				if (!result.claimed) return false;
 				const captured = input.capturePointer(event.currentTarget as HTMLElement, event.pointerId);
 				const began = captured
 					? input.press.begin({ x: event.clientX, y: event.clientY }, event.pointerId)
@@ -394,6 +394,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 				}
 				adapterEvaluationId = pointerEvaluationId;
 				adapterMarkPress = handleId !== undefined;
+				adapterSurfacePress = result.surfaceTool === true;
 				drag = { x: event.clientX, y: event.clientY, mode: 'adapter' };
 				return true;
 			};
@@ -694,19 +695,17 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 			return;
 		}
 		if (drag?.mode === 'adapter') {
-			// A task's tap is its own command (place a point, split a Wall, or a
-			// refusal) and never a selection, so it claims the click. Direct
-			// manipulation with no task is different: a release within tolerance
-			// produces no request, so the ordinary click still runs and keeps the
-			// selection; a real drag is longer than the click tolerance and the
-			// click's own distance check discards it.
-			if (input.task() !== null || adapterMarkPress) input.press.claim(event.pointerId);
+			// A task's tap and an armed surface tool's release are their own
+			// commands, so they claim the click. Other direct manipulation keeps the
+			// ordinary click, and a real drag is discarded by its distance check.
+			if (clickClaim(input.task() !== null, adapterMarkPress, adapterSurfacePress))
+				input.press.claim(event.pointerId);
 			const stage = input.facade();
 			const id = adapterEvaluationId ?? stage?.evaluationId() ?? null;
 			const chip = disclosurePress;
 			drag = null;
 			adapterEvaluationId = null;
-			adapterMarkPress = false;
+			adapterMarkPress = adapterSurfacePress = false;
 			disclosurePress = null;
 			if (stage !== null && id !== null) {
 				// After a reading change the lease is already gone: the press is cancelled
@@ -875,7 +874,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		reset(): void {
 			drag = null;
 			adapterEvaluationId = null;
-			adapterMarkPress = false;
+			adapterMarkPress = adapterSurfacePress = false;
 			disclosurePress = null;
 			hover.clearSelection();
 			input.press.abort();
