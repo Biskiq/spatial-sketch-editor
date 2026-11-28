@@ -55,6 +55,19 @@ export type WallFaceOutcome =
 	| { readonly kind: 'restored' }
 	| { readonly kind: 'refused'; readonly reason: 'no-camera' | 'camera-refused' | 'not-facing' };
 
+/**
+ * The reading's operations, for a sibling reading that faces a subject of its own
+ * (the drawn Slice's cut). A6's host owns the store and hands this port down, so
+ * the one Face reading keeps one owner and one lifetime.
+ */
+export type WallFaceReadingPort = {
+	isActive(wallId: string | null | undefined): boolean;
+	face(input: { readonly wallId: string; readonly frame: WallFaceFrame }): WallFaceOutcome;
+	reframe(input: { readonly frame: WallFaceFrame }): WallFaceOutcome;
+	putBack(wallId?: string): WallFaceOutcome;
+	clear(): void;
+};
+
 class WallFaceStore {
 	#reading: WallFaceReading | null = null;
 	#port: WallFaceCameraPort | null = null;

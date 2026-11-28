@@ -29,7 +29,10 @@ const slice = read('src/lib/authoring/stage/readings/slice-host.svelte.ts');
 describe('the reading ends with the project and with the lens', () => {
 	it('clears the reading wherever Lift is cleared', () => {
 		expect(lift).toContain('clear: () => interiorLift.clear()');
-		expect(slice).toMatch(/function clear\(\): void \{\s*sliceDraw\.disarm\(\);\s*sliceReading\.clear\(\);\s*setResolvedSlice\(null\);/);
+		// SL3a: the Slice's Face reading ends with it, without a Camera move.
+		expect(slice).toMatch(
+			/function clear\(\): void \{[\s\S]{0,400}?if \(input\.face\.isActive\(SLICE_FACE_KEY\)\) input\.face\.clear\(\);[\s\S]{0,120}?sliceReading\.clear\(\);[\s\S]{0,120}?setResolvedSlice\(null\);/,
+		);
 		expect(lifetime).toMatch(/function clearReadings\(\): void \{\s*input\.clearLift\(\);\s*input\.clearSlice\(\);\s*input\.resetCutaway\(\);/);
 		expect(lifetime).toMatch(/function reset\(\): void \{\s*input\.clearFace\(\);\s*clearReadings\(\);/);
 		expect(readings).toContain('clearLift: lift.clear');
@@ -43,12 +46,18 @@ describe('the reading ends with the project and with the lens', () => {
 		expect(LIFECYCLE_ORDER.leaveProject).toContain('layout-readings:clear-readings');
 	});
 
+	it('ends the Face reading and the cut when Preview covers the Stage', () => {
+		const at = slice.indexOf('if (!input.previewing()) return;');
+		expect(at).toBeGreaterThan(0);
+		expect(slice.slice(at, at + 200)).toMatch(/if \(!sliceReading\.isActive\(\)\) return;\s*clear\(\);/);
+	});
+
 	it('ends the reading when the lens leaves World', () => {
 		const at = slice.indexOf("if (input.lens() === 'world') return;");
 		expect(at).toBeGreaterThan(0);
 		const window = slice.slice(at, at + 500);
 		expect(window).toMatch(/if \(!sliceReading\.isActive\(\)\) return;\s*clear\(\);/);
-		expect(slice).toMatch(/function clear\(\): void \{[\s\S]{0,140}setResolvedSlice\(null\);/);
+		expect(slice).toMatch(/function clear\(\): void \{[\s\S]{0,400}setResolvedSlice\(null\);/);
 		// The Slice owner installs its own lens-leave teardown during construction.
 		expect(slice).toContain('attachTeardown();');
 	});

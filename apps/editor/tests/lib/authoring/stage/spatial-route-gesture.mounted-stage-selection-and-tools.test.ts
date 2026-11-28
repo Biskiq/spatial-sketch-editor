@@ -73,6 +73,7 @@ import {
 /** The starter keeps its fixed captured identity across every boot. */
 const STARTER_WALL_2 = layoutCapturedId(STARTER_TEMPLATE_ID_CAPTURE, 'wall-chain-2');
 import { sliceReading } from '$lib/authoring/stage/slice/slice-reading.svelte';
+import { resolvedSliceNow } from '$lib/authoring/stage/slice/slice-resolved';
 import Page from '../../../../src/routes/project/[projectId]/spatial/+page.svelte';
 const RECT = { left: 352, top: 73, width: 928, height: 720, right: 1280, bottom: 793, x: 352, y: 73, toJSON() { } };
 let component: ReturnType<typeof mount>;
@@ -164,6 +165,38 @@ function worldKey(label: string): HTMLButtonElement {
 	if (key === undefined) throw new Error(`Missing World key ${label}`);
 	return key;
 }
+/** Two azimuths name the same heading, over the ±π wrap. */
+function expectAzimuth(actual: number, expected: number): void {
+	expect(Math.atan2(Math.sin(actual - expected), Math.cos(actual - expected))).toBeCloseTo(0, 6);
+}
+
+/**
+ * Arm Build › Slice › Drawn cut and commit one horizontal segment in Plan,
+ * exactly as the first contract in this file does. The real route, Camera,
+ * facade and Layout adapter are all in play.
+ */
+async function drawDrawnCut(): Promise<void> {
+	worldKey('Build').click();
+	await settled();
+	const sliceTool = [...target.querySelectorAll<HTMLButtonElement>('[data-world-toolbar] .tier .sub')].find(
+		(node) => node.textContent?.trim() === 'Slice'
+	);
+	if (sliceTool === undefined) throw new Error('the Build family offers no Slice tool');
+	sliceTool.click();
+	await settled();
+	button('Drawn cut').click();
+	await settled();
+	const start = projected([0, 0, -4]);
+	const end = projected([4, 0, -4]);
+	pointer('pointerdown', start);
+	await frame();
+	pointer('pointermove', end);
+	await frame();
+	pointer('pointerup', end);
+	await settled();
+	if (sliceReading.reading?.kind !== 'drawn') throw new Error('the drawn gesture did not commit');
+}
+
 async function mountRoute(
 	layout = buildStarterEnclosureLayout(),
 	scene?: CameraFreeSceneDocument
@@ -276,6 +309,66 @@ describe('mounted stage selection and tools', () => {
 		target.querySelector<HTMLButtonElement>('[data-slice-put-back]')!.click();
 		await settled();
 		expect(sliceReading.reading).toBeNull();
+	});
+
+	it('squares to the drawn cut, re-faces on Flip, and puts back the exact entry standpoint', async () => {
+		await drawDrawnCut();
+		const entry = facade().camera.state();
+		const face = target.querySelector<HTMLButtonElement>('[data-slice-face]');
+		expect(face).not.toBeNull();
+		// PLATE's order: depth · Flip · Face · Put back.
+		expect(face!.previousElementSibling?.matches('[data-slice-flip]')).toBe(true);
+		expect(face!.nextElementSibling?.matches('[data-slice-put-back]')).toBe(true);
+
+		face!.click();
+		await settled();
+		const facedCut = resolvedSliceNow();
+		if (facedCut?.kind !== 'drawn') throw new Error('the cut is not resolved');
+		const faced = facade().camera.state();
+		expect(faced.reading).toBe('3d');
+		// The Camera looks into the slab, horizontally, through the cut's centre.
+		// The pose's direction is target → eye, so it points out along the removed
+		// side's normal.
+		expectAzimuth(
+			faced.pose.azimuthRadians,
+			Math.atan2(facedCut.hiddenNormal[0], facedCut.hiddenNormal[2])
+		);
+		expect(faced.pose.elevationRadians).toBeCloseTo(0, 6);
+		expect(faced.pose.target[0]).toBeCloseTo(facedCut.origin[0], 6);
+		expect(faced.pose.target[2]).toBeCloseTo(facedCut.origin[2], 6);
+
+		button('Flip').click();
+		await settled();
+		const flippedCut = resolvedSliceNow();
+		if (flippedCut?.kind !== 'drawn') throw new Error('Flip ended the drawn reading');
+		expect(flippedCut.hidden).not.toBe(facedCut.hidden);
+		const refaced = facade().camera.state();
+		expectAzimuth(
+			refaced.pose.azimuthRadians,
+			Math.atan2(flippedCut.hiddenNormal[0], flippedCut.hiddenNormal[2])
+		);
+
+		target.querySelector<HTMLButtonElement>('[data-slice-put-back]')!.click();
+		await settled();
+		expect(facade().camera.state()).toEqual(entry);
+		expect(sliceReading.reading).toBeNull();
+	});
+
+	it('puts the faced cut back on Escape with the same entry standpoint', async () => {
+		await drawDrawnCut();
+		const entry = facade().camera.state();
+		target.querySelector<HTMLButtonElement>('[data-slice-face]')!.click();
+		await settled();
+		expect(facade().camera.state().reading).toBe('3d');
+
+		// The ladder is … selection → Lift → Slice, and the armed tool before it, so
+		// the earlier rungs are walked here exactly as a creator would.
+		for (let step = 0; step < 4 && sliceReading.reading !== null; step += 1) {
+			key('Escape');
+			await settled();
+		}
+		expect(sliceReading.reading).toBeNull();
+		expect(facade().camera.state()).toEqual(entry);
 	});
 
 	it('moves every registered task entry to Find or the dock and leaves the Index a locator', () => {

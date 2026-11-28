@@ -141,6 +141,8 @@
 			onDepth: (item: SlicePillItem) => void;
 			/** Drawn only: reverse which side is removed. */
 			onFlip?: () => void;
+			/** Drawn only: square the Camera to the cut. */
+			onFace?: () => void;
 			onPutBack: () => void;
 		} | null;
 		readonly pendingViewWrite?: { readonly alsoIn: readonly string[] } | null;

@@ -126,7 +126,7 @@
 		"arrows": 0
 	},
 	"src/lib/authoring/stage/readings/layout-readings-feature.svelte.ts": {
-		"lines": 94,
+		"lines": 98,
 		"imports": 7,
 		"state": 0,
 		"derived": 0,
@@ -189,13 +189,13 @@
 		"arrows": 10
 	},
 	"src/lib/authoring/stage/shell/StageViewportRegion.svelte": {
-		"lines": 561,
+		"lines": 563,
 		"imports": 14,
 		"state": 2,
 		"derived": 0,
 		"effects": 2,
 		"functions": 0,
-		"arrows": 51
+		"arrows": 52
 	},
 	"src/lib/authoring/stage/shell/StageCanvas.svelte": {
 		"lines": 698,
