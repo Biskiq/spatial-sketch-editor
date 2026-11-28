@@ -752,8 +752,7 @@
 	});
 </script>
 
-<SceneTransformBody
-	{composeTask}
+<SceneTransformBody {services} {composeTask}
 	{composeActive}
 	{composeSubjectId}
 	{composeSubject}
