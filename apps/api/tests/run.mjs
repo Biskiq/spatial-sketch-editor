@@ -12,6 +12,7 @@ import './save.test.mjs';
 import './save-units.test.mjs';
 import './model-resources.test.mjs';
 import './form-library.test.mjs';
+import './group-library.test.mjs';
 import './material-library.test.mjs';
 import './assets.test.mjs';
 import './asset-repair.test.mjs';

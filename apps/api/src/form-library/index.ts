@@ -11,6 +11,7 @@ export type { LibraryItemSummary, LibraryKind, LibraryListKind } from './shared'
 
 export { listLibraryItems, readLibraryItem, removeFormLibraryItem } from './items';
 export { listFormLibraryItems, readFormLibraryItem, saveFormLibraryItem } from './form';
+export { saveGroupLibraryItem } from './group';
 export { saveMaterialLibraryItem } from './material';
 export type { MaterialLibrarySaveBody } from './material';
 export { readMaterialLibraryThumbnail, saveMaterialLibraryThumbnail } from './thumbnails';
