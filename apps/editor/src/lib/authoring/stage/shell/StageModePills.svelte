@@ -29,6 +29,7 @@
 			readonly items: readonly SlicePillItem[];
 			onDepth: (item: SlicePillItem) => void;
 			onFlip?: () => void;
+			onFace?: () => void;
 			onPutBack: () => void;
 		} | null;
 		lookThroughActive: boolean;
@@ -124,6 +125,9 @@
 			</span>
 			<button type="button" data-slice-flip title="Reverse which side is removed" onclick={() => slice.onFlip?.()}>
 				Flip
+			</button>
+			<button type="button" data-slice-face title="Square the view to the cut" onclick={() => slice.onFace?.()}>
+				Face
 			</button>
 		{:else}
 			<button

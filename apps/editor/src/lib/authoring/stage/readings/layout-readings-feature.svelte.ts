@@ -8,7 +8,7 @@ import { createWallFaceHost } from './wall-face-host.svelte';
 
 export type LayoutReadingsDependencies = {
 	readonly unfold: Parameters<typeof createUnfoldHost>[0];
-	readonly slice: Parameters<typeof createSliceHost>[0];
+	readonly slice: Omit<Parameters<typeof createSliceHost>[0], 'previewing' | 'face'>;
 	readonly lift: Parameters<typeof createLiftHost>[0];
 	readonly cutaway: Parameters<typeof createCutawayHost>[0];
 	readonly wallFace: Parameters<typeof createWallFaceHost>[0];
@@ -16,10 +16,14 @@ export type LayoutReadingsDependencies = {
 
 export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 	const unfold = createUnfoldHost(deps.unfold);
-	const slice = createSliceHost(deps.slice);
 	const lift = createLiftHost(deps.lift);
 	const cutaway = createCutawayHost(deps.cutaway);
 	const wallFace = createWallFaceHost(deps.wallFace);
+	const slice = createSliceHost({
+		...deps.slice,
+		previewing: deps.cutaway.previewing,
+		face: wallFace.reading,
+	});
 	const plan = createReadingPlanParameters({
 		facade: deps.cutaway.facade,
 		resolvedSlice: slice.resolved,

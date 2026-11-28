@@ -1,12 +1,20 @@
 import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+import type { WallFaceFrame } from '$lib/layout/wall-face';
+import type { WallFaceReadingPort } from '../../layout/wall-face-store';
 import { contribution } from '../../workspace/region-ownership';
 import type { StageReadSnapshot } from '../accepted-read';
 import type { StageLens } from '../stage-session';
 import type { StageShellState } from '../route/stage-shell-state.svelte';
 import { resolveSlice, sliceDepthItems, type ResolvedSlice } from '../slice/slice-cut';
 import { createSliceDraw } from '../slice/slice-draw.svelte';
+import { SLICE_FACE_KEY, sliceFaceFrame, sliceVerticalRange } from '../slice/slice-face';
 import { sliceReading } from '../slice/slice-reading.svelte';
 import { setResolvedSlice } from '../slice/slice-resolved';
+
+/** Face's one refusal: the cut has nothing the Camera can square to. */
+const SLICE_FACE_REFUSAL = "This cut can't be faced from here.";
+/** Put back's refusal: the Slice still ends, and says so. */
+const SLICE_PUT_BACK_REFUSAL = 'The view could not return. The Slice is put away.';
 
 export function createSliceHost(input: {
 	readonly draw: Parameters<typeof createSliceDraw>[0];
@@ -16,8 +24,13 @@ export function createSliceHost(input: {
 	>;
 	readonly snapshot: () => StageReadSnapshot | null;
 	readonly lens: () => StageLens;
+	readonly previewing: () => boolean;
+	/** A6's one Face reading, owned by its host; the Slice faces through this port. */
+	readonly face: WallFaceReadingPort;
 	readonly evaluation: () => ViewportEvaluation | null;
 }) {
+	// The Slice's refusals go back through the same Stage notice the gesture uses.
+	const notice = input.draw.notice;
 	const { shell } = input;
 	const sliceDraw = createSliceDraw(input.draw);
 	/**
@@ -66,7 +79,8 @@ export function createSliceHost(input: {
 				depthLabel: `${reading.depthMeters.toFixed(2)} m`,
 				items: [],
 				onDepth: () => {},
-				onFlip: () => sliceDraw.flip(),
+				onFlip: () => flipSlice(),
+				onFace: () => faceSlice(),
 				onPutBack: () => putBackSlice(),
 			};
 		}
@@ -105,8 +119,61 @@ export function createSliceHost(input: {
 		};
 	});
 
+	/**
+	 * The drawn cut's own Face frame: the cut's extent and the direction into the
+	 * slab, over the compiled Layout's vertical range. It never reads the eye, so
+	 * the same cut frames identically before and after an orbit or a Flip.
+	 */
+	function faceFrame(): WallFaceFrame | null {
+		const resolved = resolvedSlice;
+		if (resolved === null || resolved.kind !== 'drawn') return null;
+		const geometry = input.snapshot()?.domain.geometry ?? null;
+		return sliceFaceFrame(resolved, sliceVerticalRange(geometry, resolved.origin[1]));
+	}
+
+	/**
+	 * Face squares the one Camera to the cut. The first press captures the entry
+	 * standpoint; every later press **reframes**, so repeated Face, an orbit, Flip
+	 * and a replaced cut all still Put back to where Face first started.
+	 */
+	function faceSlice(): void {
+		const frame = faceFrame();
+		if (frame === null) {
+			notice(SLICE_FACE_REFUSAL);
+			return;
+		}
+		const outcome = input.face.isActive(SLICE_FACE_KEY)
+			? input.face.reframe({ frame })
+			: input.face.face({ wallId: SLICE_FACE_KEY, frame });
+		if (outcome.kind === 'refused') {
+			notice(SLICE_FACE_REFUSAL);
+			return;
+		}
+		notice('');
+	}
+
+	/** Flip reverses the removed side, and re-faces when the cut is faced. */
+	function flipSlice(): void {
+		sliceDraw.flip();
+		if (!input.face.isActive(SLICE_FACE_KEY)) return;
+		const frame = faceFrame();
+		if (frame === null) return;
+		if (input.face.reframe({ frame }).kind === 'refused') notice(SLICE_FACE_REFUSAL);
+	}
+
+	/**
+	 * Put back restores the exact entry standpoint, then ends the Slice. A refused
+	 * return still ends it: the reading is dropped without moving the Camera, and
+	 * the notice says so.
+	 */
 	function putBackSlice(): void {
 		sliceDraw.disarm();
+		if (input.face.isActive(SLICE_FACE_KEY)) {
+			if (input.face.putBack(SLICE_FACE_KEY).kind === 'refused') {
+				input.face.clear();
+				notice(SLICE_PUT_BACK_REFUSAL);
+			}
+		}
 		sliceReading.putBack();
 		shell.setActiveWorldTool('select');
 	}
@@ -136,12 +203,23 @@ export function createSliceHost(input: {
 
 	function clear(): void {
 		sliceDraw.disarm();
+		// The Slice's Face reading ends with the Slice, without a Camera move. A
+		// Wall, floor or Region Section that replaced it belongs to its own owner
+		// and is left alone.
+		if (input.face.isActive(SLICE_FACE_KEY)) input.face.clear();
 		sliceReading.clear();
 		setResolvedSlice(null);
 	}
 
 	function level(): void {
 		sliceDraw.disarm();
+		// Level replaces the drawn reading, and the Face standpoint belonged to the cut
+		// that owned it: it ends here, without a Camera move, so Level's Put back can
+		// never return to a cut that is no longer there. A Wall, floor or Region
+		// Section that replaced the reading keeps its own standpoint.
+		if (sliceReading.reading?.kind === 'drawn' && input.face.isActive(SLICE_FACE_KEY)) {
+			input.face.clear();
+		}
 		sliceReading.level();
 	}
 
@@ -162,6 +240,13 @@ export function createSliceHost(input: {
 			// Changing the World row away from Slice ends the drawn gesture; the cut
 			// itself stays and is edited after Put back or under Select as usual.
 			if (shell.activeWorldTool !== 'slice' && sliceDraw.armed) sliceDraw.disarm();
+		});
+		$effect(() => {
+			// Preview is the visitor's as-built world: it never receives a cut or its
+			// Face reading, so opening it ends both without moving the Camera.
+			if (!input.previewing()) return;
+			if (!sliceReading.isActive()) return;
+			clear();
 		});
 	}
 

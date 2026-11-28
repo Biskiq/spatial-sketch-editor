@@ -40,17 +40,26 @@ export async function listLibraryItems(
 						 ORDER BY created_at DESC, id DESC`,
 						[ownerId],
 					)
-				: await queryRows<LibraryRow>(
-						pool,
-						`SELECT id, name, kind, format_version AS "formatVersion", content_id AS "contentId",
+				: kind === 'group'
+					? await queryRows<LibraryRow>(
+							pool,
+							`SELECT ${SUMMARY_COLUMNS}
+						 FROM form_library_items
+						 WHERE owner_id = $1 AND kind = 'group'
+						 ORDER BY created_at DESC, id DESC`,
+							[ownerId],
+						)
+					: await queryRows<LibraryRow>(
+							pool,
+							`SELECT id, name, kind, format_version AS "formatVersion", content_id AS "contentId",
 						 created_at AS "createdAt", recipe_hash AS "recipeHash",
 						 (SELECT count(*)::int FROM material_library_images i WHERE i.item_id = form_library_items.id) AS "imageCount",
 						 (thumbnail_key IS NOT NULL) AS "hasThumbnail"
 						 FROM form_library_items
 						 WHERE owner_id = $1
 						 ORDER BY created_at DESC, id DESC`,
-						[ownerId],
-					);
+							[ownerId],
+						);
 	return rows.map(summaryOf);
 }
 

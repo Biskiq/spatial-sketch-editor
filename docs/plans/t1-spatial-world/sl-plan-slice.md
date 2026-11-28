@@ -223,7 +223,8 @@ stays Layout's and is consumed, never re-derived. Capability id `layout.slice` (
 
 - `sliceReading.set(reading)` replaces any live reading (one Slice at a time). `putBack()` and
   `clear()` (project replaced, route teardown, lens leaves World) end it.
-- Survives: tool changes, selection, Plan ↔ 3D, Preview round trip, Lift on/off, Undo/Redo.
+- Survives: tool changes, selection, Plan ↔ 3D, Lift on/off, Undo/Redo. **Not** a Preview round
+  trip: SL3 ends the reading when Preview covers the Stage (§B.6 of `sl3-plan-section.md`).
 - Never: serialized, in history, passed to `VisitorPreviewSurface`, read by visitor/release code
   (the store is under `authoring/`, which the visitor boundary tests already exclude).
 - Pill and reading activate together (PLATE): the pill shows iff a reading exists and Preview is not
@@ -459,7 +460,7 @@ at runtime). X2 stubs keep paper + ink edge; yellow stays Slice's.
 | Lift | Both readings live, both pills shown (Lift's first, as in X1). A lifted lid above the cut is clipped anyway; its outline is clipped (§2.4). |
 | Unroll, A6 Face this wall | Unaffected: Unroll's sheet and Face are overlay/Camera; they are not clipped. |
 | Plan ↔ 3D | Slice survives; in Plan only the pill and the depth narrowing apply. |
-| Preview | Separate Canvas and store: as built. Pill hides while Preview covers; the reading survives. |
+| Preview | Separate Canvas and store: as built. Pill hides while Preview covers; the reading ends there (SL3 §B.6), because Preview is the visitor's as-built world. |
 | Undo / Redo | Never touch the reading. An edit that changes geometry rebuilds caps (§6 budget). |
 | Eraser, Measure, Ink | Use the same pick, so they never target a removed part. |
 | Focus height | Under Focus the Sheet's plane becomes an outline (PLATE); the Slice plane follows that rule. |

@@ -1,5 +1,5 @@
 import type { ViewportRect } from '@portfolio/camera-core/viewport';
-import { wallFace, type WallFaceFit } from '../../layout/wall-face-store';
+import { wallFace, type WallFaceFit, type WallFaceReadingPort } from '../../layout/wall-face-store';
 import {
 	faceBoundsOf,
 	faceScreenAxes,
@@ -95,5 +95,16 @@ export function createWallFaceHost(input: {
 	}
 
 	attachCameraPort();
-	return { attachCameraPort, clear: () => wallFace.clear() };
+	/**
+	 * The one reading, handed to the Slice so a drawn cut faces through A6's own
+	 * store and its one Camera port instead of importing it.
+	 */
+	const reading: WallFaceReadingPort = {
+		isActive: (wallId) => wallFace.isActive(wallId),
+		face: (input) => wallFace.face(input),
+		reframe: (input) => wallFace.reframe(input),
+		putBack: (wallId) => wallFace.putBack(wallId),
+		clear: () => wallFace.clear(),
+	};
+	return { attachCameraPort, clear: () => wallFace.clear(), reading };
 }

@@ -300,6 +300,9 @@ spans.
 - Teardown, project replacement, the lens leaving World and Preview covering the Stage all clear
   the Slice. Each does `wallFace.clear()` **only if** the reading is the slice key, without a
   Camera move.
+- A **Level** reading replacing a drawn one does the same before it writes: the drawn standpoint
+  ends with the cut it belonged to, so Level's Put back never returns to a cut that is gone. A
+  Wall, floor or Region Section reading is never touched.
 - **Section on/off** is a session flag beside the reading.
   - `sliceReading.setSection(on)` sets it, and the flag clears with the reading.
   - A replaced drawn reading keeps it. A Level reading has none.
