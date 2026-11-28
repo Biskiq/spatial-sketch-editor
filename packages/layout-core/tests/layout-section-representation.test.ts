@@ -1794,6 +1794,57 @@ describe('SL3b C.8/N12 — canonical source identity', () => {
 		expect(at(1).some((fragment) => fragment.ref.stream === 'hidden')).toBe(true);
 		expect(at(2.1).some((fragment) => fragment.ref.stream === 'hidden')).toBe(true);
 	});
+
+	it.each([1, 1.13])('keeps only the jamb stroke and masks solid spans at u = %s', (offset) => {
+		const document = documentWithWalls([
+			{ id: 'host', from: [0, -1], to: [4, -1] },
+			{ id: 'rear', from: [offset, -2], to: [3.1, -2] },
+		]);
+		document.walls[1] = { ...document.walls[1]!, height: 2.8 };
+		const section = evaluated(
+			compile({
+				...document,
+				openings: [
+					{
+						id: 'window',
+						wallId: 'host',
+						kind: 'window',
+						offset,
+						width: 1,
+						height: 1.2,
+						sillHeight: 1,
+						profile: 'rectangular',
+					},
+				],
+			}),
+			{ origin: [0, 0], along: [1, 0], normal: [0, 1], halfLength: 5, depthMeters: 10 },
+		);
+		const expectVerticalSpans = (
+			sourceId: string,
+			stream: 'hidden' | 'projected',
+			u: number,
+			expected: readonly SectionVec2[],
+		) => {
+			const spans = sourceFragments(section, sourceId, stream)
+				.map(pointSpan)
+				.filter(([a, b]) => Math.abs(a[0] - u) <= 1e-9 && Math.abs(b[0] - u) <= 1e-9)
+				.map(([a, b]): SectionVec2 => [Math.min(a[1], b[1]), Math.max(a[1], b[1])])
+				.sort((a, b) => a[0] - b[0]);
+			expect(spans).toHaveLength(expected.length);
+			for (const [index, [bottom, top]] of expected.entries()) {
+				expect(spans[index]![0]).toBeCloseTo(bottom, 10);
+				expect(spans[index]![1]).toBeCloseTo(top, 10);
+			}
+		};
+		for (const jamb of [offset, offset + 1]) {
+			expectVerticalSpans('window', 'projected', jamb, [[1, 2.2]]);
+			expectVerticalSpans('host', 'projected', jamb, []);
+			expectVerticalSpans('host', 'hidden', jamb, []);
+		}
+		expectVerticalSpans('rear', 'hidden', offset, [[0, 1], [2.2, 2.8]]);
+		expectVerticalSpans('rear', 'projected', offset, [[1, 2.2]]);
+		expectVerticalSpans('rear', 'hidden', 3.1, [[0, 2.8]]);
+	});
 });
 
 describe('SL3b N9/F8 — exact bands and top material', () => {

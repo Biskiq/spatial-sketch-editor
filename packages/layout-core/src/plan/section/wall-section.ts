@@ -23,7 +23,7 @@ import {
 	type WallStripPatch,
 	type WallStripPiece,
 } from '../../room/region/wall-strip';
-import { signedArea, type SectionFrame } from './frame';
+import { SECTION_STATION_EPSILON, signedArea, type SectionFrame } from './frame';
 import {
 	cellCutFragments,
 	crossSectionAt,
@@ -46,6 +46,7 @@ import {
 	wallBandForSection,
 	wallBandSectionsAt,
 	wallStationTangent,
+	type WallBand,
 	wallTopAtStation,
 } from './wall-bands';
 
@@ -94,16 +95,86 @@ function faceOf(input: {
 	};
 }
 
+type OpeningJamb = {
+	readonly station: number;
+	readonly sill: number;
+	readonly head: number;
+	readonly atEnd: boolean;
+};
+
+function openingJambs(
+	opening: CompiledOpening,
+	runs: readonly OpeningStationRun[],
+	floorElevation: number,
+): OpeningJamb[] {
+	const first = runs[0];
+	const last = runs.at(-1);
+	if (first === undefined || last === undefined) return [];
+	const sill = floorElevation + opening.sillHeight;
+	// A wrapped Opening has no jamb at the host's seam.
+	return [
+		{
+			station: first.start,
+			sill,
+			head: sill + openingHeadForRun(opening, first, first.start),
+			atEnd: false,
+		},
+		{
+			station: last.end,
+			sill,
+			head: sill + openingHeadForRun(opening, last, last.end),
+			atEnd: true,
+		},
+	];
+}
+
+function bandEdgeHeights(
+	band: WallBand,
+	elevation: number,
+	jambHeights: readonly number[],
+): number[] {
+	const bottom = elevation + band.bottom;
+	const top = elevation + band.top;
+	const interior = jambHeights.filter(
+		(height) => height > bottom + SECTION_STATION_EPSILON && height < top - SECTION_STATION_EPSILON,
+	);
+	return [bottom, ...interior, top];
+}
+
+function sideVertices(
+	start: LayoutVec2,
+	end: LayoutVec2,
+	startHeights: readonly number[],
+	endHeights: readonly number[],
+): Vec3[] {
+	return [
+		[start[0], startHeights[0]!, start[1]],
+		...endHeights.map((height): Vec3 => [end[0], height, end[1]]),
+		...startHeights
+			.slice(1)
+			.reverse()
+			.map((height): Vec3 => [start[0], height, start[1]]),
+	];
+}
+
 function cellFaces(
 	wall: CompiledPhysicalWall,
 	cell: WallStripCell,
-	_frame: SectionFrame,
+	jambs: readonly OpeningJamb[],
 	floorElevation: number,
 ): SectionFace[] {
 	const faces: SectionFace[] = [];
 	const low = Math.min(cell.stationA, cell.stationB);
 	const high = Math.max(cell.stationA, cell.stationB);
 	const stations = [low, ...wallBandBreaks(wall, low, high), high];
+	// Split the long edge beside a void into the same spans as its neighbors.
+	// The sill and lintel spans are material seams, while the jamb span belongs to the Opening.
+	const jambHeights = stations.map((station) => {
+		const heights = jambs
+			.filter((jamb) => Math.abs(jamb.station - station) <= SECTION_STATION_EPSILON)
+			.flatMap(({ sill, head }) => [sill, head]);
+		return [...new Set(heights)].sort((a, b) => a - b);
+	});
 	for (let index = 0; index + 1 < stations.length; index += 1) {
 		const stationA = stations[index]!;
 		const stationB = stations[index + 1]!;
@@ -117,18 +188,10 @@ function cellFaces(
 			if (middle.top - middle.bottom <= EPS) continue;
 			const start = wallBandForSection(wall, section, stationA);
 			const end = wallBandForSection(wall, section, stationB);
-			const front: Vec3[] = [
-				[startSection.front[0], floorElevation + start.bottom, startSection.front[1]],
-				[endSection.front[0], floorElevation + end.bottom, endSection.front[1]],
-				[endSection.front[0], floorElevation + end.top, endSection.front[1]],
-				[startSection.front[0], floorElevation + start.top, startSection.front[1]],
-			];
-			const back: Vec3[] = [
-				[startSection.back[0], floorElevation + start.bottom, startSection.back[1]],
-				[endSection.back[0], floorElevation + end.bottom, endSection.back[1]],
-				[endSection.back[0], floorElevation + end.top, endSection.back[1]],
-				[startSection.back[0], floorElevation + start.top, startSection.back[1]],
-			];
+			const startHeights = bandEdgeHeights(start, floorElevation, jambHeights[index]!);
+			const endHeights = bandEdgeHeights(end, floorElevation, jambHeights[index + 1]!);
+			const front = sideVertices(startSection.front, endSection.front, startHeights, endHeights);
+			const back = sideVertices(startSection.back, endSection.back, startHeights, endHeights);
 			const negative: Vec3 = [-outward[0], 0, -outward[2]];
 			faces.push(
 				faceOf({
@@ -231,19 +294,17 @@ function openingFaces(
 			if (end - start > EPS) overlaps.push({ cell: piece, start, end, run });
 		}
 	}
-	const connected = runs.length > 1;
-	const jamb = (run: OpeningStationRun, atEnd: boolean): void => {
-		const station = atEnd ? run.end : run.start;
-		if (connected && atEnd && Math.abs(station - wall.length) <= EPS) return;
-		if (connected && !atEnd && station <= EPS) return;
+	for (const { station, sill: bottom, head: top, atEnd } of openingJambs(
+		opening,
+		runs,
+		floorElevation,
+	)) {
 		const section = wallStripCrossSection(pieces, station);
-		if (section === null) return;
-		const bottom = sill;
-		const top = bottom + openingHeadForRun(opening, run, station);
+		if (section === null) continue;
 		const edgeX = section.back[0] - section.front[0];
 		const edgeZ = section.back[1] - section.front[1];
 		const edgeLength = Math.hypot(edgeX, edgeZ);
-		if (!(edgeLength > EPS)) return;
+		if (!(edgeLength > EPS)) continue;
 		let normal: Vec3 = [-edgeZ / edgeLength, 0, edgeX / edgeLength];
 		const tangent = wallStationTangent(wall, Math.min(station, wall.length));
 		const desired: Vec3 = atEnd ? [-tangent[0], 0, -tangent[1]] : [tangent[0], 0, tangent[1]];
@@ -266,10 +327,6 @@ function openingFaces(
 				hostWallId: wall.wallId,
 			}),
 		);
-	};
-	for (const run of runs) {
-		jamb(run, false);
-		jamb(run, true);
 	}
 	for (const overlap of overlaps) {
 		const knots: number[] = [];
@@ -439,12 +496,15 @@ export function wallSectionGeometry(input: {
 }): SectionSourceGeometry[] {
 	const { wall, ends, floorElevation, frame, generationId } = input;
 	const pieces = compiledWallStrip(wall, ends, floorElevation);
+	const jambs = wall.openings.flatMap((opening) =>
+		openingJambs(opening, openingStationRuns(wall, opening), floorElevation),
+	);
 	const cut: SectionFragment[] = [];
 	const faces: SectionFace[] = [];
 	for (const piece of pieces) {
 		if (piece.kind === 'cell') {
 			cut.push(...cellCutFragments(wall, piece, frame, floorElevation, generationId));
-			faces.push(...cellFaces(wall, piece, frame, floorElevation));
+			faces.push(...cellFaces(wall, piece, jambs, floorElevation));
 		} else {
 			cut.push(...patchCutFragments(wall, piece, frame, generationId));
 			faces.push(...patchFaces(wall, piece));
