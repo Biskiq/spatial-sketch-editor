@@ -20,6 +20,7 @@ const allowed = new Map<string, Record<string, readonly string[]>>([
 		'./camera-session': ['createCameraSession', 'evaluationIdOf'],
 		'./facade/adapter-bindings': ['createAdapterBindings', 'HOST_STAGE_CAPABILITIES', 'SKIP_REBIND_CONTROL'],
 		'./facade/contribution-view': ['createContributionView'],
+		'./facade/no-selection-press': ['claimNoSelectionPress'],
 		'./facade/plan-view': ['createPlanView'],
 		'./facade/selection-pick': ['adapterForSelection', 'createSelectionPick', 'datumWorkingPlane'],
 		'./plan-parameters': ['PLAN_DEFAULT_CUT_HEIGHT_METERS'],

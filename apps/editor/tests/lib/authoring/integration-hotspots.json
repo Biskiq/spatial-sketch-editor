@@ -441,7 +441,7 @@
 		"arrows": 1
 	},
 	"src/lib/authoring/stage/route/stage-input.svelte.ts": {
-		"lines": 888,
+		"lines": 887,
 		"imports": 19,
 		"state": 1,
 		"derived": 0,
