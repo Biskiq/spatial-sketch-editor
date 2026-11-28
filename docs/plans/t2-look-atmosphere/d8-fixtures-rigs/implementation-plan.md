@@ -740,7 +740,8 @@ Any member failure refuses the whole write. Nothing is partly placed.
   - The template light pose equals the recorded anchor and axis.
   - The pin test passes.
   - The API publication validator knows each asset id.
-  - The visitor cold runtime loads each by id.
+  - The visitor cold runtime loads each by id: release-reference validation plus the recorded cold
+    browser load (D8c.2 evidence).
 - **Stop if** a candidate needs a new dependency, its rights fall below A, or its look depends on an
   unadmitted material family.
 - **Step 2 result (D8c.2, 2026-11-28): implemented.**
@@ -765,7 +766,19 @@ Any member failure refuses the whole write. Nothing is partly placed.
     `apps/editor/tests/e2e/d8c-probe/evidence/requal/production-verification.json`. Stage Q rendered
     128 captures (both Worlds, both backends, four views, ±1 stop) and paired 96 On captures with
     Stage C/P: surface white Δ 0, receiver ΔL ≤ 0.0001, fixture L Δ ≤ 0.00213, mount/contact and
-    emitter error 0. Meshopt/WebP changes edge and glass-blend pixels only; the verdict is retained.
+    emitter error 0.
+  - The gate is `requal/production-verdict.mjs`. It hard-codes the fixed Stage Q matrix and fails
+    closed on incomplete coverage, missing comparisons, absent mount/emitter audits and non-finite
+    verdict-bearing measurements. Sixteen focused tests cover the pass and failure paths in
+    `tests/e2e/d8c2-production-verdict.test.js`.
+  - Pixel differences are informational. The worst pair (Lantern under, 44.63% WebGPU / 44.62%
+    WebGL2) is retained in `lantern-under-production-vs-reference.jpg` and decomposed in
+    `lantern-under-diff.json`: 89.7% of differing pixels are the ceiling's zero-mean ≤5/255 field,
+    10.2% are fixture and edges. The ceiling field is not attributed to delivery compression.
+  - Cold load is covered by two distinct checks: `visitor-cold-runtime.arch.case.ts` validates
+    release references only; `requal/cold-load.mjs` loads both shipped GLBs by id on WebGPU and
+    WebGL2 through the visitor entity renderer (HTTP 200, pinned size/SHA-256, expected materials),
+    recorded in `cold-browser-load.json`.
   - F1–F4 are retained in the T2-owned
     [renderer follow-ups register](../renderer-follow-ups.md), not only in this plan.
 

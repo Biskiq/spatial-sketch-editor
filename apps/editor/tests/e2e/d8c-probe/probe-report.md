@@ -213,11 +213,57 @@ and the visual comparison is
 | Hanging Industrial | 0 | 0.0001 | 0.00213 | 0 m / 0 m | 0 m |
 | Lantern Chandelier 01 | 0 | 0.0001 | 0.0015 | 0 m / 0 m | 0 m |
 
-The production recipe changes no verdict-bearing quantity. The only measurable delivery effect is
-pixel-level: 3–6% of pixels for the Hanging and up to 45% in the Lantern's `under` view, where the
-camera sees mostly blended glass; Meshopt/WebP changes edge and alpha-blend pixels without moving
-the light. The comparison sheet shows the pairs at nominal exposure. Stage Q therefore passes; the
-production GLBs preserve the qualified look, mount and emitter.
+The production recipe changes no verdict-bearing quantity: surface white Δ 0, receiver ΔL ≤ 0.0001,
+fixture L Δ ≤ 0.00213, mount datum/contact and emitter error 0. The gate is
+`requal/production-verdict.mjs`, which fails closed when a capture, a comparison, either generated
+audit or any verdict-bearing measurement is absent or non-finite. Sixteen focused tests cover the
+pass and failure paths in `tests/e2e/d8c2-production-verdict.test.js`.
+
+### Worst-case pixel difference (Lantern under view)
+
+The largest per-pixel difference is the Lantern at ×1 in the Salon under view on both backends:
+44.63% (WebGPU) and 44.62% (WebGL2) of pixels differ by more than 2/255. That is a count of pixels,
+not a share of visible content. Decomposing the retained pair
+(`Q-lantern-production-x1-salon-under` against `P-graph-x1-salon-under`) gives:
+
+- **Where:** 89.7% of the differing pixels are ceiling, 10.2% are fixture and 0.1% are antialiased
+  edges.
+- **How much:** among differing pixels the median maximum-channel difference is 5/255; 82.9% are
+  ≤ 8/255 and 96.4% are ≤ 16/255. The 1.0% above 64/255 are on the lantern's silhouette and bright
+  edges.
+- **Sign:** the ceiling's mean signed difference is +0.012/+0.011/+0.008 per RGB channel
+  (reference − production), and its mean luma differs by 0.011/255 (137.478 against 137.489). This
+  is a zero-mean, sub-1% shading field, not an exposure or light-position shift.
+- **Alignment:** a ±4 px integer search does not explain it. The best shift is +1 px in x and still
+  leaves 33.3% of pixels differing.
+- **Attribution:** the fixture and edge pixels are the part attributable to the differing asset
+  bytes. The ceiling field is on a surface whose geometry and material are identical in both
+  captures, so it cannot be attributed to the asset; this evidence does not attribute it to
+  Meshopt/WebP delivery, and its cause is not established here.
+
+The retained comparison
+[`lantern-under-production-vs-reference.jpg`](./evidence/requal/lantern-under-production-vs-reference.jpg)
+shows production, reference and `|Δ| × 16`; the two frames appear visually indistinguishable in
+that comparison at nominal viewing. The statistics are in
+[`lantern-under-diff.json`](./evidence/requal/lantern-under-diff.json).
+
+### Cold-release validation and cold browser loading
+
+Two different checks are often both called "cold load":
+
+- **Cold-release reference validation.** `visitor-cold-runtime.arch.case.ts` composes and validates
+  the release graph, asset ids, registry entries, pins and texture references without fetching model
+  bytes. It proves the visitor reader resolves each fixture id; it does not prove a GLB loads.
+- **Cold browser model loading.** `requal/cold-load.mjs` opens the probe with `source=shipped`,
+  resolves each catalogue id through `getShippedModelByAssetId`, fetches the checked-in
+  `/models/fixtures/*.glb` URL and loads it through the product visitor entity renderer with no
+  editor session. All four runs (two fixtures × WebGPU/WebGL2) reached ready, drew the model,
+  reported the expected 2/3 materials and returned HTTP 200 as `model/gltf-binary`. The
+  browser-fetched bytes matched the pinned size and SHA-256: `6c189036…` (Hanging) and `6bdbd824…`
+  (Lantern). Evidence: [`cold-browser-load.json`](./evidence/requal/cold-browser-load.json).
+
+The D8c acceptance "visitor cold runtime loads each by id" is met by the pair, with the distinction
+stated rather than the reference test standing in for a browser load.
 
 ## System findings
 
@@ -252,6 +298,7 @@ separates what was demonstrated from what is inferred and survives the D8 plan's
   - polarity summary;
   - derivative hashes;
   - mount and emitter audit;
+  - the D8c.2 production verification, its cold browser load and the worst-pair decomposition;
   - toolchain (`environment.json`);
   - representative contact sheets (JPEG, rebuilt by `requal/sheets.mjs`).
 - the Lantern source material graph (`lantern-source-graph.json`).

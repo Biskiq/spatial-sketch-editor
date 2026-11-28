@@ -1,0 +1,141 @@
+{
+ "formatVersion": 1,
+ "pair": {
+  "id": "Q-lantern-production-x1-salon-under",
+  "reference": "P-graph-x1-salon-under",
+  "backend": "webgpu",
+  "world": "salon",
+  "view": "under",
+  "stop": "1",
+  "pixelFraction": 0.4462890625,
+  "receiverDeltaL": null,
+  "fixtureLDelta": 0.00020000000000000573
+ },
+ "frame": {
+  "width": 1280,
+  "height": 720,
+  "pixels": 921600,
+  "threshold": 2
+ },
+ "difference": {
+  "pixels": 411300,
+  "fraction": 0.4462890625,
+  "meanAbsoluteChannelDelta": 4.021387803819445,
+  "maxChannelDelta": 255,
+  "medianMaxChannelDelta": 5,
+  "percentiles": {
+   "p50": 5,
+   "p75": 7,
+   "p90": 11,
+   "p95": 14,
+   "p99": 65
+  },
+  "bands": {
+   "threeToFour": {
+    "pixels": 194628,
+    "share": 0.47320204230488694
+   },
+   "fiveToEight": {
+    "pixels": 146195,
+    "share": 0.35544614636518357
+   },
+   "nineToSixteen": {
+    "pixels": 55531,
+    "share": 0.1350133722343788
+   },
+   "seventeenToThirtyTwo": {
+    "pixels": 8174,
+    "share": 0.01987357160223681
+   },
+   "thirtyThreeToSixtyFour": {
+    "pixels": 2606,
+    "share": 0.006336007780209093
+   },
+   "sixtyFiveAndAbove": {
+    "pixels": 4166,
+    "share": 0.01012885971310479
+   }
+  }
+ },
+ "byRegion": {
+  "ceiling": {
+   "pixels": 822255,
+   "shareOfFrame": 0.8922037760416667,
+   "differing": 368852,
+   "shareOfRegionDiffering": 0.4485859009674614,
+   "shareOfAllDifferences": 0.8967955263797714,
+   "meanAbsoluteDelta": 3.3370511580957247,
+   "signedMeanRgb": [
+    0.01184547372773653,
+    0.010876188043855008,
+    0.00779928367720476
+   ],
+   "meanLuma": {
+    "q": 137.4776888997091,
+    "reference": 137.48854900539675
+   }
+  },
+  "antialias": {
+   "pixels": 980,
+   "shareOfFrame": 0.0010633680555555555,
+   "differing": 400,
+   "shareOfRegionDiffering": 0.40816326530612246,
+   "shareOfAllDifferences": 0.0009725261366399222,
+   "meanAbsoluteDelta": 4.568367346938776,
+   "signedMeanRgb": [
+    0.3306122448979592,
+    0.4530612244897959,
+    0.34591836734693876
+   ],
+   "meanLuma": {
+    "q": 135.0645569387757,
+    "reference": 135.4838497959183
+   }
+  },
+  "fixture": {
+   "pixels": 91424,
+   "shareOfFrame": 0.0992013888888889,
+   "differing": 41825,
+   "shareOfRegionDiffering": 0.45748381169058455,
+   "shareOfAllDifferences": 0.10168976416241186,
+   "meanAbsoluteDelta": 10.398702747637381,
+   "signedMeanRgb": [
+    0.012392807140357018,
+    -0.01846342317115856,
+    0.07596473573678685
+   ],
+   "meanLuma": {
+    "q": 116.94927913023518,
+    "reference": 116.94419345470713
+   }
+  },
+  "wall": {
+   "pixels": 6941,
+   "shareOfFrame": 0.007531467013888889,
+   "differing": 223,
+   "shareOfRegionDiffering": 0.03212793545598617,
+   "shareOfAllDifferences": 0.0005421833211767566,
+   "meanAbsoluteDelta": 1.013686788647169,
+   "signedMeanRgb": [
+    0.0337127215098689,
+    0.027085434375450225,
+    0.014263074484944533
+   ],
+   "meanLuma": {
+    "q": 72.3466836767016,
+    "reference": 72.37425229793774
+   }
+  }
+ },
+ "alignment": {
+  "unshiftedFraction": 0.4462890625,
+  "bestIntegerShift": {
+   "dx": 1,
+   "dy": 0,
+   "fraction": 0.33302927634436624
+  },
+  "searchRadius": 4
+ },
+ "amplification": 16,
+ "mask": "webgpu__hanging-production__salon__under______1__production.png"
+}

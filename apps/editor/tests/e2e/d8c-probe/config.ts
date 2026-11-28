@@ -31,6 +31,7 @@ export type ProbeCandidateId =
 	| 'hanging-production'
 	| 'lantern-production';
 export type ProbeWorldId = 'salon' | 'gallery';
+export type ProbeSource = 'retained' | 'shipped';
 export type ProbeState = 'on' | 'off';
 export type ProbeView = 'room' | 'close' | 'range' | 'under';
 export type ProbeCeiling = 'panel' | 'lid';
@@ -54,6 +55,8 @@ export type Candidate = {
 	readonly slug: string;
 	readonly label: string;
 	readonly mount: 'ceiling' | 'wall';
+	/** Catalogue asset id for a production candidate; `source=shipped` resolves its static URL. */
+	readonly shippedAssetId?: 'fixture-hanging-industrial' | 'fixture-lantern-chandelier-01';
 	/** The mount datum in the source frame: canopy top centre, or back-plate back face centre. */
 	readonly mountLocal: Vec3;
 	/** Named emitter anchors in the source frame. */
@@ -115,6 +118,7 @@ export const CANDIDATES: Record<ProbeCandidateId, Candidate> = {
 		slug: 'hanging_industrial_lamp',
 		label: 'Hanging Industrial Lamp (production)',
 		mount: 'ceiling',
+		shippedAssetId: 'fixture-hanging-industrial',
 		mountLocal: [0, 0, 0],
 		anchors: {
 			bulb: [0, -1.07433720549196, 0],
@@ -128,6 +132,7 @@ export const CANDIDATES: Record<ProbeCandidateId, Candidate> = {
 		slug: 'lantern_chandelier_01',
 		label: 'Lantern Chandelier 01 (production)',
 		mount: 'ceiling',
+		shippedAssetId: 'fixture-lantern-chandelier-01',
 		mountLocal: [0, 0, 0],
 		anchors: {
 			bulb: [-0.000171796309850642, -0.5283292379478954, -0.009521324392462536],
@@ -335,6 +340,8 @@ export type Scenario = {
 	readonly world: World;
 	/** The probe GLB variant served from the retention store (`probe-<variant>.glb`). */
 	readonly variant: string;
+	/** `shipped` resolves a production candidate through the visitor static registry. */
+	readonly source: ProbeSource;
 	readonly state: ProbeState;
 	readonly view: ProbeView;
 	readonly anchorName: string;
@@ -385,6 +392,7 @@ export function readScenario(search: URLSearchParams): Scenario {
 		candidate,
 		world,
 		variant: search.get('variant') ?? 'stripped',
+		source: search.get('source') === 'shipped' ? 'shipped' : 'retained',
 		state: (search.get('state') ?? 'on') as ProbeState,
 		view: (search.get('view') ?? 'close') as ProbeView,
 		anchorName,

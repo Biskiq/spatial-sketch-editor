@@ -627,7 +627,10 @@ describe('P22.1 cold runtime + asset seam', () => {
 		}
 	});
 
-	it('resolves both D8c.2 fixture models in a cold release', () => {
+	it('validates both D8c.2 fixture ids in a cold release (references only)', () => {
+		// This validates the cold reader's reference set: ids, registry entries and
+		// pins. It does not fetch or decode GLB bytes. Actual cold browser model
+		// loading is recorded separately by tests/e2e/d8c-probe/requal/cold-load.mjs.
 		// Fixtures are catalogue-only: their ids and bytes enter through the same
 		// frozen registry a visitor release validates against. No live catalogue
 		// or creator resource is involved.

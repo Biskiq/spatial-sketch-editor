@@ -1,0 +1,121 @@
+{
+ "formatVersion": 1,
+ "stage": "D8c.2 cold browser model load",
+ "base": "http://127.0.0.1:5322",
+ "counts": {
+  "fixtures": 2,
+  "runs": 4,
+  "passed": 4
+ },
+ "runs": [
+  {
+   "backend": "webgpu",
+   "assetId": "fixture-hanging-industrial",
+   "candidate": "hanging-production",
+   "url": "http://127.0.0.1:5322/tests/e2e/d8c-probe/index-fixture.html?candidate=hanging-production&world=salon&variant=production&source=shipped&view=close&state=on&paint=1&anchor=bulb&kind=point&intensity=3.141593&range=6&hud=0",
+   "productionFile": "/models/fixtures/fixture-hanging-industrial.glb",
+   "http": {
+    "status": 200,
+    "contentType": "model/gltf-binary",
+    "contentLength": "229496"
+   },
+   "bodyBytes": 229496,
+   "sha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+   "ready": "ready",
+   "modelDrawn": true,
+   "observedBackend": "webgpu",
+   "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+   "source": "shipped",
+   "materials": 2,
+   "expectedMaterials": 2,
+   "expectedSha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+   "expectedByteSize": 229496,
+   "pageErrors": [],
+   "consoleErrors": [],
+   "error": null,
+   "passed": true
+  },
+  {
+   "backend": "webgpu",
+   "assetId": "fixture-lantern-chandelier-01",
+   "candidate": "lantern-production",
+   "url": "http://127.0.0.1:5322/tests/e2e/d8c-probe/index-fixture.html?candidate=lantern-production&world=salon&variant=production&source=shipped&view=close&state=on&paint=1&anchor=bulb&kind=point&intensity=1.570796&range=6&hud=0",
+   "productionFile": "/models/fixtures/fixture-lantern-chandelier-01.glb",
+   "http": {
+    "status": 200,
+    "contentType": "model/gltf-binary",
+    "contentLength": "336152"
+   },
+   "bodyBytes": 336152,
+   "sha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+   "ready": "ready",
+   "modelDrawn": true,
+   "observedBackend": "webgpu",
+   "modelUrl": "/models/fixtures/fixture-lantern-chandelier-01.glb",
+   "source": "shipped",
+   "materials": 3,
+   "expectedMaterials": 3,
+   "expectedSha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+   "expectedByteSize": 336152,
+   "pageErrors": [],
+   "consoleErrors": [],
+   "error": null,
+   "passed": true
+  },
+  {
+   "backend": "webgl2",
+   "assetId": "fixture-hanging-industrial",
+   "candidate": "hanging-production",
+   "url": "http://127.0.0.1:5322/tests/e2e/d8c-probe/index-fixture.html?candidate=hanging-production&world=salon&variant=production&source=shipped&view=close&state=on&paint=1&anchor=bulb&kind=point&intensity=3.141593&range=6&hud=0",
+   "productionFile": "/models/fixtures/fixture-hanging-industrial.glb",
+   "http": {
+    "status": 200,
+    "contentType": "model/gltf-binary",
+    "contentLength": "229496"
+   },
+   "bodyBytes": 229496,
+   "sha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+   "ready": "ready",
+   "modelDrawn": true,
+   "observedBackend": "webgl2",
+   "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+   "source": "shipped",
+   "materials": 2,
+   "expectedMaterials": 2,
+   "expectedSha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+   "expectedByteSize": 229496,
+   "pageErrors": [],
+   "consoleErrors": [],
+   "error": null,
+   "passed": true
+  },
+  {
+   "backend": "webgl2",
+   "assetId": "fixture-lantern-chandelier-01",
+   "candidate": "lantern-production",
+   "url": "http://127.0.0.1:5322/tests/e2e/d8c-probe/index-fixture.html?candidate=lantern-production&world=salon&variant=production&source=shipped&view=close&state=on&paint=1&anchor=bulb&kind=point&intensity=1.570796&range=6&hud=0",
+   "productionFile": "/models/fixtures/fixture-lantern-chandelier-01.glb",
+   "http": {
+    "status": 200,
+    "contentType": "model/gltf-binary",
+    "contentLength": "336152"
+   },
+   "bodyBytes": 336152,
+   "sha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+   "ready": "ready",
+   "modelDrawn": true,
+   "observedBackend": "webgl2",
+   "modelUrl": "/models/fixtures/fixture-lantern-chandelier-01.glb",
+   "source": "shipped",
+   "materials": 3,
+   "expectedMaterials": 3,
+   "expectedSha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+   "expectedByteSize": 336152,
+   "pageErrors": [],
+   "consoleErrors": [],
+   "error": null,
+   "passed": true
+  }
+ ],
+ "passed": true
+}

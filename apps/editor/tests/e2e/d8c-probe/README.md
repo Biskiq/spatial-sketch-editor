@@ -117,12 +117,42 @@ node $P/requal/analyze.mjs $Q
 node $P/requal/production.mjs $Q $E/stage-c $E/stage-p
 ```
 
-`production.mjs` writes `production-verification.json` and exits non-zero on a failed verdict:
-no surface-white change, receiver ΔL within 0.01, fixture L within 0.01, mount datum/contact and
-emitter error at zero. It reports the pixel-difference fraction separately; Meshopt/WebP delivery
-legitimately changes edge and glass-blend pixels without changing the measured light. The
-committed summary is [`evidence/requal/production-verification.json`](./evidence/requal/production-verification.json),
+`production.mjs` calls `requal/production-verdict.mjs`, writes `production-verification.json` and
+exits non-zero unless the fixed Stage Q matrix is complete: every expected capture, every
+production/reference comparison, both generated audits and all verdict-bearing measurements must be
+present and finite. The criteria are no surface-white change, receiver ΔL within 0.01, fixture L
+within 0.01, and mount datum/contact and emitter error at zero. The committed summary, including all
+96 pair records, is
+[`evidence/requal/production-verification.json`](./evidence/requal/production-verification.json),
 with the comparison sheet [`d8c2-production.jpg`](./evidence/requal/d8c2-production.jpg).
+
+The pixel-difference fraction is reported for inspection, not used as a pass line. Retain and
+decompose the worst pair (the Lantern under view):
+
+```sh
+node $P/requal/under-view-diff.mjs $Q $E/stage-p \
+  $P/evidence/requal/lantern-under-production-vs-reference.jpg \
+  $P/evidence/requal/lantern-under-diff.json
+```
+
+Its region, amplitude, sign and alignment statistics are in
+[`lantern-under-diff.json`](./evidence/requal/lantern-under-diff.json); the report explains why the
+44.6% count is not a 44.6% visible change and does not attribute the ceiling field to compression.
+
+**6. Cold browser load.** This is separate from Stage Q, which renders a retained copy of the same
+bytes. With the probe server still running:
+
+```sh
+D8C_PROBE_BASE=http://127.0.0.1:5321 node $P/requal/cold-load.mjs
+```
+
+It opens the probe with `source=shipped`, resolves each catalogue id through
+`getShippedModelByAssetId`, fetches the checked-in `/models/fixtures/*.glb` URL and loads it through
+the product visitor entity renderer with no editor session. Four runs (two fixtures × WebGPU and
+WebGL2) must reach ready, draw the model, report the expected material count, and return the pinned
+byte size and SHA-256. It writes
+[`evidence/requal/cold-browser-load.json`](./evidence/requal/cold-browser-load.json). The
+`visitor-cold-runtime.arch.case.ts` check validates release references only; it does not load bytes.
 
 `mount-emitter.json` and the variant/stop structure of the summaries must match the committed copies.
 Pixel metrics should fall within the uncertainty in the report (§Uncertainty) on the recorded
@@ -152,6 +182,7 @@ the scripts already set.
 | `candidate` | `hanging-industrial`, `lantern`, `modern-ceiling`, `wall-sconce`; D8c.2 production: `hanging-production`, `lantern-production` |
 | `world` | `salon`, `gallery` |
 | `variant` | `source`, `stripped`, a derivative from `variants.json`, or `production` (the shipped GLB) |
+| `source` | `retained` (default): `probe-models/<slug>/probe-<variant>.glb` from `D8C_RETENTION`; `shipped`: a production candidate's checked-in `/models/fixtures/*.glb` via the static registry |
 | `view` | `close`, `room`, `range`, `under` |
 | `state` | `on`, `off` (Off realizes no Scene light) |
 | `anchor` / `nudge` | a named emitter anchor (`bulb`, `glass`, `mouth`); `x,y,z` metres |
