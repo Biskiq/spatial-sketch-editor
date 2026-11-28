@@ -24,7 +24,7 @@ function probeModels(): Plugin {
 					return;
 				}
 				const pathname = decodeURIComponent((request.url ?? '').split('?')[0] ?? '');
-				if (!/^\/[a-z0-9_]+\/probe-(source|stripped)\.glb$/.test(pathname)) {
+				if (!/^\/[a-z0-9_]+\/probe-[a-z0-9-]+\.glb$/.test(pathname)) {
 					response.statusCode = 404;
 					response.end('not a probe model');
 					return;

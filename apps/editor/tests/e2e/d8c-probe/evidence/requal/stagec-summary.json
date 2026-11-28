@@ -1,0 +1,6900 @@
+{
+ "failures": [],
+ "unstable": [],
+ "count": {
+  "total": 548,
+  "ready": 548
+ },
+ "envelope": [
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1223,
+      "wall": 0.0173,
+      "ceiling": 0.0329,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.2184,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09608
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1856,
+      "wall": 0.0067,
+      "ceiling": 0.0239,
+      "receiver": 0.0084,
+      "floor": 0
+     },
+     "fixtureL": 0.26466,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07905
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0064,
+      "wall": 0.0104,
+      "ceiling": null,
+      "receiver": 0.0075,
+      "floor": 0.0018
+     },
+     "fixtureL": 0.14349,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13713
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5525,
+      "wall": 0.0226,
+      "ceiling": 0.0639,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.57856,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.02609
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2009,
+      "wall": 0.0345,
+      "ceiling": 0.0658,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.29698,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09608
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.3005,
+      "wall": 0.0134,
+      "ceiling": 0.0477,
+      "receiver": 0.0169,
+      "floor": 0
+     },
+     "fixtureL": 0.37954,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07905
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0127,
+      "wall": 0.0208,
+      "ceiling": null,
+      "receiver": 0.0149,
+      "floor": 0.0036
+     },
+     "fixtureL": 0.14985,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13713
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.6791,
+      "wall": 0.0452,
+      "ceiling": 0.1279,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.70516,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.02609
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2858,
+      "wall": 0.0691,
+      "ceiling": 0.1315,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.38192,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09608
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.4117,
+      "wall": 0.0268,
+      "ceiling": 0.0935,
+      "receiver": 0.0338,
+      "floor": 0
+     },
+     "fixtureL": 0.49073,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07905
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0248,
+      "wall": 0.0416,
+      "ceiling": null,
+      "receiver": 0.0299,
+      "floor": 0.0071
+     },
+     "fixtureL": 0.16193,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13713
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.7619,
+      "wall": 0.0905,
+      "ceiling": 0.2457,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.78801,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.02609
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1224,
+      "wall": 0.0173,
+      "ceiling": 0.0329,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.21854,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09614
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1858,
+      "wall": 0.0067,
+      "ceiling": 0.0239,
+      "receiver": 0.0085,
+      "floor": 0
+     },
+     "fixtureL": 0.26479,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07895
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0063,
+      "wall": 0.0104,
+      "ceiling": null,
+      "receiver": 0.0075,
+      "floor": 0.0018
+     },
+     "fixtureL": 0.14351,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13726
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5525,
+      "wall": 0.0226,
+      "ceiling": 0.0639,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.5786,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.0261
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2009,
+      "wall": 0.0345,
+      "ceiling": 0.0658,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.29707,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09614
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.3009,
+      "wall": 0.0134,
+      "ceiling": 0.0478,
+      "receiver": 0.0169,
+      "floor": 0
+     },
+     "fixtureL": 0.37988,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07895
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0125,
+      "wall": 0.0209,
+      "ceiling": null,
+      "receiver": 0.0149,
+      "floor": 0.0036
+     },
+     "fixtureL": 0.14975,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13726
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.6792,
+      "wall": 0.0453,
+      "ceiling": 0.1279,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.70525,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.0261
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2859,
+      "wall": 0.0691,
+      "ceiling": 0.1316,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.382,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.09614
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.4119,
+      "wall": 0.0268,
+      "ceiling": 0.0936,
+      "receiver": 0.0338,
+      "floor": 0
+     },
+     "fixtureL": 0.49084,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.07895
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0243,
+      "wall": 0.0417,
+      "ceiling": null,
+      "receiver": 0.0299,
+      "floor": 0.0071
+     },
+     "fixtureL": 0.1616,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.13726
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.7621,
+      "wall": 0.0905,
+      "ceiling": 0.2457,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.78816,
+     "fixtureCrushed": 0,
+     "fixtureOffL": 0.0261
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1004,
+      "wall": 0.0172,
+      "ceiling": 0.0267,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11179,
+     "fixtureCrushed": 0.00906,
+     "fixtureOffL": 0.0114
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0616,
+      "wall": 0.0165,
+      "ceiling": 0.0576,
+      "receiver": 0.0067,
+      "floor": 0.0013
+     },
+     "fixtureL": 0.07343,
+     "fixtureCrushed": 0.01159,
+     "fixtureOffL": 0.01186
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.004,
+      "wall": 0.0133,
+      "ceiling": null,
+      "receiver": 0.005,
+      "floor": 0.0068
+     },
+     "fixtureL": 0.01844,
+     "fixtureCrushed": 0.01676,
+     "fixtureOffL": 0.01446
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5373,
+      "wall": 0.0233,
+      "ceiling": 0.0649,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.54097,
+     "fixtureCrushed": 0.03233,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1666,
+      "wall": 0.0345,
+      "ceiling": 0.0534,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.17802,
+     "fixtureCrushed": 0.00905,
+     "fixtureOffL": 0.0114
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1066,
+      "wall": 0.0329,
+      "ceiling": 0.1152,
+      "receiver": 0.0135,
+      "floor": 0.0026
+     },
+     "fixtureL": 0.11843,
+     "fixtureCrushed": 0.01033,
+     "fixtureOffL": 0.01186
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.008,
+      "wall": 0.0265,
+      "ceiling": null,
+      "receiver": 0.01,
+      "floor": 0.0137
+     },
+     "fixtureL": 0.02243,
+     "fixtureCrushed": 0.01525,
+     "fixtureOffL": 0.01446
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.6733,
+      "wall": 0.0467,
+      "ceiling": 0.1299,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.6769,
+     "fixtureCrushed": 0.03232,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2445,
+      "wall": 0.0689,
+      "ceiling": 0.1068,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.25586,
+     "fixtureCrushed": 0.00904,
+     "fixtureOffL": 0.0114
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1733,
+      "wall": 0.0659,
+      "ceiling": 0.2266,
+      "receiver": 0.027,
+      "floor": 0.0051
+     },
+     "fixtureL": 0.18515,
+     "fixtureCrushed": 0.00981,
+     "fixtureOffL": 0.01186
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0156,
+      "wall": 0.0531,
+      "ceiling": null,
+      "receiver": 0.0199,
+      "floor": 0.0274
+     },
+     "fixtureL": 0.03008,
+     "fixtureCrushed": 0.01449,
+     "fixtureOffL": 0.01446
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.7649,
+      "wall": 0.0934,
+      "ceiling": 0.2567,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.76851,
+     "fixtureCrushed": 0.03232,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1004,
+      "wall": 0.0172,
+      "ceiling": 0.0267,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11186,
+     "fixtureCrushed": 0.00897,
+     "fixtureOffL": 0.01141
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0613,
+      "wall": 0.0165,
+      "ceiling": 0.0577,
+      "receiver": 0.0068,
+      "floor": 0.0013
+     },
+     "fixtureL": 0.07321,
+     "fixtureCrushed": 0.01188,
+     "fixtureOffL": 0.01187
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.004,
+      "wall": 0.0133,
+      "ceiling": null,
+      "receiver": 0.005,
+      "floor": 0.0069
+     },
+     "fixtureL": 0.01844,
+     "fixtureCrushed": 0.01668,
+     "fixtureOffL": 0.01448
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5375,
+      "wall": 0.0233,
+      "ceiling": 0.0649,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.54115,
+     "fixtureCrushed": 0.03239,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1667,
+      "wall": 0.0345,
+      "ceiling": 0.0534,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.17808,
+     "fixtureCrushed": 0.00896,
+     "fixtureOffL": 0.01141
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1062,
+      "wall": 0.033,
+      "ceiling": 0.1153,
+      "receiver": 0.0135,
+      "floor": 0.0025
+     },
+     "fixtureL": 0.1181,
+     "fixtureCrushed": 0.01077,
+     "fixtureOffL": 0.01187
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0079,
+      "wall": 0.0266,
+      "ceiling": null,
+      "receiver": 0.01,
+      "floor": 0.0137
+     },
+     "fixtureL": 0.0224,
+     "fixtureCrushed": 0.01517,
+     "fixtureOffL": 0.01448
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.6735,
+      "wall": 0.0467,
+      "ceiling": 0.1299,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.67715,
+     "fixtureCrushed": 0.03238,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "hanging",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2445,
+      "wall": 0.0689,
+      "ceiling": 0.1069,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.2559,
+     "fixtureCrushed": 0.00895,
+     "fixtureOffL": 0.01141
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1729,
+      "wall": 0.066,
+      "ceiling": 0.2268,
+      "receiver": 0.0271,
+      "floor": 0.0051
+     },
+     "fixtureL": 0.18479,
+     "fixtureCrushed": 0.01025,
+     "fixtureOffL": 0.01187
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0155,
+      "wall": 0.0531,
+      "ceiling": null,
+      "receiver": 0.02,
+      "floor": 0.0274
+     },
+     "fixtureL": 0.02997,
+     "fixtureCrushed": 0.01483,
+     "fixtureOffL": 0.01448
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.7651,
+      "wall": 0.0934,
+      "ceiling": 0.2567,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.76871,
+     "fixtureCrushed": 0.03238,
+     "fixtureOffL": 0.00363
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 0.25,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0233,
+      "wall": 0.0087,
+      "ceiling": 0.0712,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.06637,
+     "fixtureCrushed": 0.10937,
+     "fixtureOffL": 0.0431
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.03,
+      "wall": 0.003,
+      "ceiling": 0.0103,
+      "receiver": 0.0031,
+      "floor": 0
+     },
+     "fixtureL": 0.09849,
+     "fixtureCrushed": 0.01326,
+     "fixtureOffL": 0.06852
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.028,
+      "wall": 0.0044,
+      "ceiling": null,
+      "receiver": 0.0026,
+      "floor": 0.0006
+     },
+     "fixtureL": 0.13782,
+     "fixtureCrushed": 0.00562,
+     "fixtureOffL": 0.10979
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0876,
+      "wall": null,
+      "ceiling": 0.0683,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.15623,
+     "fixtureCrushed": 0.07661,
+     "fixtureOffL": 0.06868
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0419,
+      "wall": 0.0174,
+      "ceiling": 0.1377,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.08502,
+     "fixtureCrushed": 0.10881,
+     "fixtureOffL": 0.0431
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0572,
+      "wall": 0.006,
+      "ceiling": 0.0206,
+      "receiver": 0.0062,
+      "floor": 0
+     },
+     "fixtureL": 0.12577,
+     "fixtureCrushed": 0.01326,
+     "fixtureOffL": 0.06852
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.055,
+      "wall": 0.0088,
+      "ceiling": null,
+      "receiver": 0.0051,
+      "floor": 0.0011
+     },
+     "fixtureL": 0.16481,
+     "fixtureCrushed": 0.00562,
+     "fixtureOffL": 0.10979
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1657,
+      "wall": null,
+      "ceiling": 0.1351,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.23435,
+     "fixtureCrushed": 0.07656,
+     "fixtureOffL": 0.06868
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00551,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00551,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0713,
+      "wall": 0.0348,
+      "ceiling": 0.2303,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11444,
+     "fixtureCrushed": 0.10843,
+     "fixtureOffL": 0.0431
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1065,
+      "wall": 0.012,
+      "ceiling": 0.0397,
+      "receiver": 0.0124,
+      "floor": 0
+     },
+     "fixtureL": 0.17505,
+     "fixtureCrushed": 0.01326,
+     "fixtureOffL": 0.06852
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1051,
+      "wall": 0.0175,
+      "ceiling": null,
+      "receiver": 0.0102,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.21484,
+     "fixtureCrushed": 0.00562,
+     "fixtureOffL": 0.10979
+    },
+    "under": {
+     "maxWhite": 0.00028,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00028,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2376,
+      "wall": null,
+      "ceiling": 0.2427,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.30632,
+     "fixtureCrushed": 0.07653,
+     "fixtureOffL": 0.06868
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 0.25,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0233,
+      "wall": 0.0087,
+      "ceiling": 0.0713,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.06638,
+     "fixtureCrushed": 0.10886,
+     "fixtureOffL": 0.04311
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0301,
+      "wall": 0.003,
+      "ceiling": 0.0103,
+      "receiver": 0.0031,
+      "floor": 0
+     },
+     "fixtureL": 0.09842,
+     "fixtureCrushed": 0.01286,
+     "fixtureOffL": 0.0683
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0284,
+      "wall": 0.0044,
+      "ceiling": null,
+      "receiver": 0.0025,
+      "floor": 0.0006
+     },
+     "fixtureL": 0.13797,
+     "fixtureCrushed": 0.00561,
+     "fixtureOffL": 0.10955
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0874,
+      "wall": null,
+      "ceiling": 0.0683,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.15605,
+     "fixtureCrushed": 0.07542,
+     "fixtureOffL": 0.06867
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0419,
+      "wall": 0.0174,
+      "ceiling": 0.1377,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.08504,
+     "fixtureCrushed": 0.10835,
+     "fixtureOffL": 0.04311
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0575,
+      "wall": 0.006,
+      "ceiling": 0.0206,
+      "receiver": 0.0062,
+      "floor": 0
+     },
+     "fixtureL": 0.12585,
+     "fixtureCrushed": 0.01286,
+     "fixtureOffL": 0.0683
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0554,
+      "wall": 0.0088,
+      "ceiling": null,
+      "receiver": 0.0051,
+      "floor": 0.0012
+     },
+     "fixtureL": 0.16497,
+     "fixtureCrushed": 0.00561,
+     "fixtureOffL": 0.10955
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1655,
+      "wall": null,
+      "ceiling": 0.135,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.23413,
+     "fixtureCrushed": 0.07539,
+     "fixtureOffL": 0.06867
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00552,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00552,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0714,
+      "wall": 0.0348,
+      "ceiling": 0.2303,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11453,
+     "fixtureCrushed": 0.10798,
+     "fixtureOffL": 0.04311
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1069,
+      "wall": 0.012,
+      "ceiling": 0.0397,
+      "receiver": 0.0124,
+      "floor": 0
+     },
+     "fixtureL": 0.17519,
+     "fixtureCrushed": 0.01286,
+     "fixtureOffL": 0.0683
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1056,
+      "wall": 0.0176,
+      "ceiling": null,
+      "receiver": 0.0102,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.21516,
+     "fixtureCrushed": 0.00561,
+     "fixtureOffL": 0.10955
+    },
+    "under": {
+     "maxWhite": 0.00028,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00028,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2376,
+      "wall": null,
+      "ceiling": 0.2427,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.30626,
+     "fixtureCrushed": 0.07535,
+     "fixtureOffL": 0.06867
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 0.25,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0223,
+      "wall": 0.0087,
+      "ceiling": 0.0655,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.02799,
+     "fixtureCrushed": 0.56721,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0194,
+      "wall": 0.0074,
+      "ceiling": 0.0461,
+      "receiver": 0.0022,
+      "floor": 0.0005
+     },
+     "fixtureL": 0.02499,
+     "fixtureCrushed": 0.53979,
+     "fixtureOffL": 0.00561
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0284,
+      "wall": 0.006,
+      "ceiling": null,
+      "receiver": 0.0017,
+      "floor": 0.0024
+     },
+     "fixtureL": 0.03513,
+     "fixtureCrushed": 0.55266,
+     "fixtureOffL": 0.00676
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0885,
+      "wall": null,
+      "ceiling": 0.0717,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.09809,
+     "fixtureCrushed": 0.58506,
+     "fixtureOffL": 0.00954
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.04,
+      "wall": 0.0173,
+      "ceiling": 0.1305,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.04565,
+     "fixtureCrushed": 0.56201,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0378,
+      "wall": 0.0148,
+      "ceiling": 0.0913,
+      "receiver": 0.0043,
+      "floor": 0.0011
+     },
+     "fixtureL": 0.04344,
+     "fixtureCrushed": 0.53507,
+     "fixtureOffL": 0.00561
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0537,
+      "wall": 0.012,
+      "ceiling": null,
+      "receiver": 0.0033,
+      "floor": 0.0048
+     },
+     "fixtureL": 0.06051,
+     "fixtureCrushed": 0.54753,
+     "fixtureOffL": 0.00676
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1731,
+      "wall": null,
+      "ceiling": 0.1432,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.18263,
+     "fixtureCrushed": 0.58415,
+     "fixtureOffL": 0.00954
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0678,
+      "wall": 0.0346,
+      "ceiling": 0.2411,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0734,
+     "fixtureCrushed": 0.55954,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0.00002,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00002,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0706,
+      "wall": 0.0297,
+      "ceiling": 0.1618,
+      "receiver": 0.0087,
+      "floor": 0.0021
+     },
+     "fixtureL": 0.07622,
+     "fixtureCrushed": 0.53378,
+     "fixtureOffL": 0.00561
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0971,
+      "wall": 0.0239,
+      "ceiling": null,
+      "receiver": 0.0066,
+      "floor": 0.0096
+     },
+     "fixtureL": 0.10386,
+     "fixtureCrushed": 0.54595,
+     "fixtureOffL": 0.00676
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2733,
+      "wall": null,
+      "ceiling": 0.2707,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.2828,
+     "fixtureCrushed": 0.58393,
+     "fixtureOffL": 0.00954
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 0.25,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0224,
+      "wall": 0.0087,
+      "ceiling": 0.0655,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.02806,
+     "fixtureCrushed": 0.56713,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0193,
+      "wall": 0.0074,
+      "ceiling": 0.0462,
+      "receiver": 0.0022,
+      "floor": 0.0005
+     },
+     "fixtureL": 0.02492,
+     "fixtureCrushed": 0.53917,
+     "fixtureOffL": 0.00562
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0284,
+      "wall": 0.006,
+      "ceiling": null,
+      "receiver": 0.0017,
+      "floor": 0.0024
+     },
+     "fixtureL": 0.03518,
+     "fixtureCrushed": 0.55183,
+     "fixtureOffL": 0.00675
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0885,
+      "wall": null,
+      "ceiling": 0.0717,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.09802,
+     "fixtureCrushed": 0.58494,
+     "fixtureOffL": 0.00953
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0401,
+      "wall": 0.0173,
+      "ceiling": 0.1306,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.04575,
+     "fixtureCrushed": 0.56193,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0377,
+      "wall": 0.0149,
+      "ceiling": 0.0914,
+      "receiver": 0.0044,
+      "floor": 0.0011
+     },
+     "fixtureL": 0.04331,
+     "fixtureCrushed": 0.53437,
+     "fixtureOffL": 0.00562
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.054,
+      "wall": 0.012,
+      "ceiling": null,
+      "receiver": 0.0033,
+      "floor": 0.0048
+     },
+     "fixtureL": 0.06079,
+     "fixtureCrushed": 0.54752,
+     "fixtureOffL": 0.00675
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1729,
+      "wall": null,
+      "ceiling": 0.1432,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.18246,
+     "fixtureCrushed": 0.5842,
+     "fixtureOffL": 0.00953
+    }
+   }
+  },
+  {
+   "tag": "lantern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0678,
+      "wall": 0.0347,
+      "ceiling": 0.2412,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0735,
+     "fixtureCrushed": 0.55944,
+     "fixtureOffL": 0.00565
+    },
+    "room": {
+     "maxWhite": 0.00003,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00003,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0705,
+      "wall": 0.0297,
+      "ceiling": 0.1619,
+      "receiver": 0.0087,
+      "floor": 0.0021
+     },
+     "fixtureL": 0.07612,
+     "fixtureCrushed": 0.53361,
+     "fixtureOffL": 0.00562
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0977,
+      "wall": 0.024,
+      "ceiling": null,
+      "receiver": 0.0067,
+      "floor": 0.0096
+     },
+     "fixtureL": 0.10447,
+     "fixtureCrushed": 0.54636,
+     "fixtureOffL": 0.00675
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.2732,
+      "wall": null,
+      "ceiling": 0.2707,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.28269,
+     "fixtureCrushed": 0.58393,
+     "fixtureOffL": 0.00953
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.039,
+      "wall": 0.0171,
+      "ceiling": 0.0774,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.25162,
+     "fixtureCrushed": 0.00823,
+     "fixtureOffL": 0.21262
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0374,
+      "wall": 0.0063,
+      "ceiling": 0.0255,
+      "receiver": 0.0071,
+      "floor": 0
+     },
+     "fixtureL": 0.26181,
+     "fixtureCrushed": 0.00396,
+     "fixtureOffL": 0.2244
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0032,
+      "wall": 0.0095,
+      "ceiling": null,
+      "receiver": 0.006,
+      "floor": 0.0014
+     },
+     "fixtureL": 0.18553,
+     "fixtureCrushed": 0.0129,
+     "fixtureOffL": 0.1823
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.196,
+      "wall": null,
+      "ceiling": 0.1067,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.34862,
+     "fixtureCrushed": 0.00443,
+     "fixtureOffL": 0.15258
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.078,
+      "wall": 0.0342,
+      "ceiling": 0.1533,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.29065,
+     "fixtureCrushed": 0.00821,
+     "fixtureOffL": 0.21262
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0747,
+      "wall": 0.0126,
+      "ceiling": 0.0505,
+      "receiver": 0.0142,
+      "floor": 0
+     },
+     "fixtureL": 0.29913,
+     "fixtureCrushed": 0.00396,
+     "fixtureOffL": 0.2244
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0062,
+      "wall": 0.0189,
+      "ceiling": null,
+      "receiver": 0.012,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.18849,
+     "fixtureCrushed": 0.0129,
+     "fixtureOffL": 0.1823
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.3345,
+      "wall": null,
+      "ceiling": 0.206,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.4871,
+     "fixtureCrushed": 0.00439,
+     "fixtureOffL": 0.15258
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1542,
+      "wall": 0.0685,
+      "ceiling": 0.2737,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.36687,
+     "fixtureCrushed": 0.00819,
+     "fixtureOffL": 0.21262
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1483,
+      "wall": 0.0252,
+      "ceiling": 0.0916,
+      "receiver": 0.0283,
+      "floor": 0
+     },
+     "fixtureL": 0.37272,
+     "fixtureCrushed": 0.00396,
+     "fixtureOffL": 0.2244
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0116,
+      "wall": 0.0379,
+      "ceiling": null,
+      "receiver": 0.024,
+      "floor": 0.0055
+     },
+     "fixtureL": 0.19385,
+     "fixtureCrushed": 0.0129,
+     "fixtureOffL": 0.1823
+    },
+    "under": {
+     "maxWhite": 0.00886,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00886,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5634,
+      "wall": null,
+      "ceiling": 0.342,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.71596,
+     "fixtureCrushed": 0.00435,
+     "fixtureOffL": 0.15258
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.039,
+      "wall": 0.0171,
+      "ceiling": 0.0774,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.25187,
+     "fixtureCrushed": 0.0082,
+     "fixtureOffL": 0.21286
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0374,
+      "wall": 0.0063,
+      "ceiling": 0.0256,
+      "receiver": 0.0071,
+      "floor": 0
+     },
+     "fixtureL": 0.26242,
+     "fixtureCrushed": 0.00384,
+     "fixtureOffL": 0.22498
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0032,
+      "wall": 0.0095,
+      "ceiling": null,
+      "receiver": 0.006,
+      "floor": 0.0014
+     },
+     "fixtureL": 0.1862,
+     "fixtureCrushed": 0.01289,
+     "fixtureOffL": 0.183
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1962,
+      "wall": null,
+      "ceiling": 0.1067,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.34892,
+     "fixtureCrushed": 0.00443,
+     "fixtureOffL": 0.15277
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.078,
+      "wall": 0.0343,
+      "ceiling": 0.1533,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.29085,
+     "fixtureCrushed": 0.00818,
+     "fixtureOffL": 0.21286
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0747,
+      "wall": 0.0126,
+      "ceiling": 0.0506,
+      "receiver": 0.0142,
+      "floor": 0
+     },
+     "fixtureL": 0.29971,
+     "fixtureCrushed": 0.00384,
+     "fixtureOffL": 0.22498
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.006,
+      "wall": 0.019,
+      "ceiling": null,
+      "receiver": 0.012,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.18901,
+     "fixtureCrushed": 0.01289,
+     "fixtureOffL": 0.183
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.3346,
+      "wall": null,
+      "ceiling": 0.206,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.48738,
+     "fixtureCrushed": 0.00437,
+     "fixtureOffL": 0.15277
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1543,
+      "wall": 0.0685,
+      "ceiling": 0.2738,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.36716,
+     "fixtureCrushed": 0.00814,
+     "fixtureOffL": 0.21286
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1484,
+      "wall": 0.0252,
+      "ceiling": 0.0916,
+      "receiver": 0.0284,
+      "floor": 0
+     },
+     "fixtureL": 0.37335,
+     "fixtureCrushed": 0.00384,
+     "fixtureOffL": 0.22498
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0115,
+      "wall": 0.0379,
+      "ceiling": null,
+      "receiver": 0.024,
+      "floor": 0.0056
+     },
+     "fixtureL": 0.19445,
+     "fixtureCrushed": 0.01289,
+     "fixtureOffL": 0.183
+    },
+    "under": {
+     "maxWhite": 0.00885,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00885,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5635,
+      "wall": null,
+      "ceiling": 0.342,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.71632,
+     "fixtureCrushed": 0.00437,
+     "fixtureOffL": 0.15277
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0294,
+      "wall": 0.017,
+      "ceiling": 0.0667,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.05679,
+     "fixtureCrushed": 0.03663,
+     "fixtureOffL": 0.02738
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0307,
+      "wall": 0.0155,
+      "ceiling": 0.0762,
+      "receiver": 0.0052,
+      "floor": 0.0012
+     },
+     "fixtureL": 0.05656,
+     "fixtureCrushed": 0.03768,
+     "fixtureOffL": 0.02583
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0061,
+      "wall": 0.0127,
+      "ceiling": null,
+      "receiver": 0.0039,
+      "floor": 0.0056
+     },
+     "fixtureL": 0.02144,
+     "fixtureCrushed": 0.14989,
+     "fixtureOffL": 0.01539
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1921,
+      "wall": null,
+      "ceiling": 0.1109,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.21597,
+     "fixtureCrushed": 0.00493,
+     "fixtureOffL": 0.02391
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0587,
+      "wall": 0.034,
+      "ceiling": 0.1333,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.08609,
+     "fixtureCrushed": 0.03617,
+     "fixtureOffL": 0.02738
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.061,
+      "wall": 0.0311,
+      "ceiling": 0.1503,
+      "receiver": 0.0103,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.08685,
+     "fixtureCrushed": 0.0369,
+     "fixtureOffL": 0.02583
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.011,
+      "wall": 0.0253,
+      "ceiling": null,
+      "receiver": 0.0078,
+      "floor": 0.0112
+     },
+     "fixtureL": 0.02639,
+     "fixtureCrushed": 0.14956,
+     "fixtureOffL": 0.01539
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.3351,
+      "wall": null,
+      "ceiling": 0.2196,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.35904,
+     "fixtureCrushed": 0.00486,
+     "fixtureOffL": 0.02391
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1174,
+      "wall": 0.068,
+      "ceiling": 0.2604,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.14474,
+     "fixtureCrushed": 0.03588,
+     "fixtureOffL": 0.02738
+    },
+    "room": {
+     "maxWhite": 0.00003,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00003,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1195,
+      "wall": 0.0621,
+      "ceiling": 0.2592,
+      "receiver": 0.0207,
+      "floor": 0.0046
+     },
+     "fixtureL": 0.1453,
+     "fixtureCrushed": 0.03601,
+     "fixtureOffL": 0.02583
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0194,
+      "wall": 0.0507,
+      "ceiling": null,
+      "receiver": 0.0156,
+      "floor": 0.0223
+     },
+     "fixtureL": 0.03477,
+     "fixtureCrushed": 0.14956,
+     "fixtureOffL": 0.01539
+    },
+    "under": {
+     "maxWhite": 0.00019,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00019,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5844,
+      "wall": null,
+      "ceiling": 0.3879,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.60831,
+     "fixtureCrushed": 0.00483,
+     "fixtureOffL": 0.02391
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0294,
+      "wall": 0.017,
+      "ceiling": 0.0667,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.05683,
+     "fixtureCrushed": 0.03667,
+     "fixtureOffL": 0.0274
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0307,
+      "wall": 0.0156,
+      "ceiling": 0.0763,
+      "receiver": 0.0052,
+      "floor": 0.0011
+     },
+     "fixtureL": 0.05665,
+     "fixtureCrushed": 0.03792,
+     "fixtureOffL": 0.0259
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0058,
+      "wall": 0.0127,
+      "ceiling": null,
+      "receiver": 0.0039,
+      "floor": 0.0056
+     },
+     "fixtureL": 0.0213,
+     "fixtureCrushed": 0.14948,
+     "fixtureOffL": 0.01545
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1921,
+      "wall": null,
+      "ceiling": 0.1109,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.21599,
+     "fixtureCrushed": 0.00501,
+     "fixtureOffL": 0.02392
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0588,
+      "wall": 0.034,
+      "ceiling": 0.1333,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.08616,
+     "fixtureCrushed": 0.03618,
+     "fixtureOffL": 0.0274
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.061,
+      "wall": 0.0311,
+      "ceiling": 0.1505,
+      "receiver": 0.0104,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.08688,
+     "fixtureCrushed": 0.03703,
+     "fixtureOffL": 0.0259
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0107,
+      "wall": 0.0254,
+      "ceiling": null,
+      "receiver": 0.0078,
+      "floor": 0.0112
+     },
+     "fixtureL": 0.02614,
+     "fixtureCrushed": 0.14937,
+     "fixtureOffL": 0.01545
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.3352,
+      "wall": null,
+      "ceiling": 0.2196,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.35909,
+     "fixtureCrushed": 0.00496,
+     "fixtureOffL": 0.02392
+    }
+   }
+  },
+  {
+   "tag": "modern",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.1175,
+      "wall": 0.068,
+      "ceiling": 0.2605,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.14486,
+     "fixtureCrushed": 0.03594,
+     "fixtureOffL": 0.0274
+    },
+    "room": {
+     "maxWhite": 0.00003,
+     "white": {
+      "wall": 0,
+      "ceiling": 0.00003,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1195,
+      "wall": 0.0622,
+      "ceiling": 0.2594,
+      "receiver": 0.0208,
+      "floor": 0.0046
+     },
+     "fixtureL": 0.14538,
+     "fixtureCrushed": 0.03625,
+     "fixtureOffL": 0.0259
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0191,
+      "wall": 0.0507,
+      "ceiling": null,
+      "receiver": 0.0156,
+      "floor": 0.0223
+     },
+     "fixtureL": 0.03456,
+     "fixtureCrushed": 0.14937,
+     "fixtureOffL": 0.01545
+    },
+    "under": {
+     "maxWhite": 0.00019,
+     "white": {
+      "wall": null,
+      "ceiling": 0.00019,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5845,
+      "wall": null,
+      "ceiling": 0.3879,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.60844,
+     "fixtureCrushed": 0.00493,
+     "fixtureOffL": 0.02392
+    }
+   }
+  },
+  {
+   "tag": "modernsrc",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0652,
+      "wall": 0.0342,
+      "ceiling": 0.1533,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.396,
+     "fixtureCrushed": 0.00821,
+     "fixtureOffL": 0.33084
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1642,
+      "wall": 0.0126,
+      "ceiling": 0.0505,
+      "receiver": 0.0142,
+      "floor": 0
+     },
+     "fixtureL": 0.49771,
+     "fixtureCrushed": 0.00396,
+     "fixtureOffL": 0.33353
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0007,
+      "wall": 0.0189,
+      "ceiling": null,
+      "receiver": 0.012,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.30328,
+     "fixtureCrushed": 0.0129,
+     "fixtureOffL": 0.30262
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.4219,
+      "wall": null,
+      "ceiling": 0.206,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.66668,
+     "fixtureCrushed": 0.00439,
+     "fixtureOffL": 0.24479
+    }
+   }
+  },
+  {
+   "tag": "modernsrc",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0651,
+      "wall": 0.0343,
+      "ceiling": 0.1533,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.39606,
+     "fixtureCrushed": 0.00818,
+     "fixtureOffL": 0.33092
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.164,
+      "wall": 0.0126,
+      "ceiling": 0.0506,
+      "receiver": 0.0142,
+      "floor": 0
+     },
+     "fixtureL": 0.49793,
+     "fixtureCrushed": 0.00384,
+     "fixtureOffL": 0.33395
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0007,
+      "wall": 0.019,
+      "ceiling": null,
+      "receiver": 0.012,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.304,
+     "fixtureCrushed": 0.01289,
+     "fixtureOffL": 0.30334
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.4219,
+      "wall": null,
+      "ceiling": 0.206,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.66676,
+     "fixtureCrushed": 0.00437,
+     "fixtureOffL": 0.2449
+    }
+   }
+  },
+  {
+   "tag": "modernsrc",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0746,
+      "wall": 0.034,
+      "ceiling": 0.1333,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11405,
+     "fixtureCrushed": 0.03617,
+     "fixtureOffL": 0.0394
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1281,
+      "wall": 0.0311,
+      "ceiling": 0.1503,
+      "receiver": 0.0103,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.16615,
+     "fixtureCrushed": 0.0369,
+     "fixtureOffL": 0.03801
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.003,
+      "wall": 0.0253,
+      "ceiling": null,
+      "receiver": 0.0078,
+      "floor": 0.0112
+     },
+     "fixtureL": 0.03486,
+     "fixtureCrushed": 0.14956,
+     "fixtureOffL": 0.03183
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5008,
+      "wall": null,
+      "ceiling": 0.2196,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.5346,
+     "fixtureCrushed": 0.00486,
+     "fixtureOffL": 0.03382
+    }
+   }
+  },
+  {
+   "tag": "modernsrc",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.0746,
+      "wall": 0.034,
+      "ceiling": 0.1333,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.11405,
+     "fixtureCrushed": 0.03617,
+     "fixtureOffL": 0.03941
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.1278,
+      "wall": 0.0311,
+      "ceiling": 0.1505,
+      "receiver": 0.0104,
+      "floor": 0.0023
+     },
+     "fixtureL": 0.16593,
+     "fixtureCrushed": 0.03703,
+     "fixtureOffL": 0.03808
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0.0027,
+      "wall": 0.0254,
+      "ceiling": null,
+      "receiver": 0.0078,
+      "floor": 0.0112
+     },
+     "fixtureL": 0.0346,
+     "fixtureCrushed": 0.14937,
+     "fixtureOffL": 0.0319
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": null,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0.5006,
+      "wall": null,
+      "ceiling": 0.2196,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.53448,
+     "fixtureCrushed": 0.00496,
+     "fixtureOffL": 0.03384
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0127,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.006,
+     "fixtureCrushed": 0.63811,
+     "fixtureOffL": 0.006
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0093,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0048
+     },
+     "fixtureL": 0.00988,
+     "fixtureCrushed": 0.32201,
+     "fixtureOffL": 0.00988
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0036,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0009
+     },
+     "fixtureL": 0.01128,
+     "fixtureCrushed": 0.11667,
+     "fixtureOffL": 0.01128
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0266,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02155,
+     "fixtureCrushed": 0.55162,
+     "fixtureOffL": 0.02155
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00671,
+     "white": {
+      "wall": 0.00671,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0169,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.006,
+     "fixtureCrushed": 0.63811,
+     "fixtureOffL": 0.006
+    },
+    "room": {
+     "maxWhite": 0.00096,
+     "white": {
+      "wall": 0.00096,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0163,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0096
+     },
+     "fixtureL": 0.00988,
+     "fixtureCrushed": 0.32201,
+     "fixtureOffL": 0.00988
+    },
+    "range": {
+     "maxWhite": 0.0004,
+     "white": {
+      "wall": 0.0004,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0063,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0018
+     },
+     "fixtureL": 0.01128,
+     "fixtureCrushed": 0.11667,
+     "fixtureOffL": 0.01128
+    },
+    "under": {
+     "maxWhite": 0.01317,
+     "white": {
+      "wall": 0.01317,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0353,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02155,
+     "fixtureCrushed": 0.55162,
+     "fixtureOffL": 0.02155
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0.01913,
+     "white": {
+      "wall": 0.01913,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0196,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.006,
+     "fixtureCrushed": 0.63811,
+     "fixtureOffL": 0.006
+    },
+    "room": {
+     "maxWhite": 0.00548,
+     "white": {
+      "wall": 0.00548,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0263,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0193
+     },
+     "fixtureL": 0.00988,
+     "fixtureCrushed": 0.32201,
+     "fixtureOffL": 0.00988
+    },
+    "range": {
+     "maxWhite": 0.00228,
+     "white": {
+      "wall": 0.00228,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0101,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0035
+     },
+     "fixtureL": 0.01128,
+     "fixtureCrushed": 0.11667,
+     "fixtureOffL": 0.01128
+    },
+    "under": {
+     "maxWhite": 0.03911,
+     "white": {
+      "wall": 0.03911,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0413,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02155,
+     "fixtureCrushed": 0.55162,
+     "fixtureOffL": 0.02155
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0127,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.00602,
+     "fixtureCrushed": 0.6358,
+     "fixtureOffL": 0.00602
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0093,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0048
+     },
+     "fixtureL": 0.01,
+     "fixtureCrushed": 0.2978,
+     "fixtureOffL": 0.01
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0036,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0009
+     },
+     "fixtureL": 0.01143,
+     "fixtureCrushed": 0.00625,
+     "fixtureOffL": 0.01143
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0266,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02161,
+     "fixtureCrushed": 0.54679,
+     "fixtureOffL": 0.02161
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00671,
+     "white": {
+      "wall": 0.00671,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0169,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.00602,
+     "fixtureCrushed": 0.6358,
+     "fixtureOffL": 0.00602
+    },
+    "room": {
+     "maxWhite": 0.00096,
+     "white": {
+      "wall": 0.00096,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0163,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0097
+     },
+     "fixtureL": 0.01,
+     "fixtureCrushed": 0.2978,
+     "fixtureOffL": 0.01
+    },
+    "range": {
+     "maxWhite": 0.0004,
+     "white": {
+      "wall": 0.0004,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0063,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0018
+     },
+     "fixtureL": 0.01143,
+     "fixtureCrushed": 0.00625,
+     "fixtureOffL": 0.01143
+    },
+    "under": {
+     "maxWhite": 0.01317,
+     "white": {
+      "wall": 0.01317,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0353,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02161,
+     "fixtureCrushed": 0.54679,
+     "fixtureOffL": 0.02161
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "gallery",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0.01913,
+     "white": {
+      "wall": 0.01913,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0196,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.00602,
+     "fixtureCrushed": 0.6358,
+     "fixtureOffL": 0.00602
+    },
+    "room": {
+     "maxWhite": 0.00547,
+     "white": {
+      "wall": 0.00547,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0263,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0193
+     },
+     "fixtureL": 0.01,
+     "fixtureCrushed": 0.2978,
+     "fixtureOffL": 0.01
+    },
+    "range": {
+     "maxWhite": 0.00228,
+     "white": {
+      "wall": 0.00228,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0102,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0.0035
+     },
+     "fixtureL": 0.01143,
+     "fixtureCrushed": 0.00625,
+     "fixtureOffL": 0.01143
+    },
+    "under": {
+     "maxWhite": 0.03911,
+     "white": {
+      "wall": 0.03911,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0413,
+      "ceiling": 0,
+      "receiver": 0,
+      "floor": null
+     },
+     "fixtureL": 0.02161,
+     "fixtureCrushed": 0.54679,
+     "fixtureOffL": 0.02161
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0133,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91524,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0063,
+      "ceiling": null,
+      "receiver": 0.0068,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.00076,
+     "fixtureCrushed": 0.93056,
+     "fixtureOffL": 0.00076
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0038,
+      "ceiling": null,
+      "receiver": 0.0052,
+      "floor": 0.0014
+     },
+     "fixtureL": 0.00095,
+     "fixtureCrushed": 0.88523,
+     "fixtureOffL": 0.00095
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0306,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0029,
+     "fixtureCrushed": 0.84677,
+     "fixtureOffL": 0.0029
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00013,
+     "white": {
+      "wall": 0.00013,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.021,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91524,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0116,
+      "ceiling": null,
+      "receiver": 0.0136,
+      "floor": 0.0056
+     },
+     "fixtureL": 0.00076,
+     "fixtureCrushed": 0.93056,
+     "fixtureOffL": 0.00076
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.007,
+      "ceiling": null,
+      "receiver": 0.0103,
+      "floor": 0.0027
+     },
+     "fixtureL": 0.00095,
+     "fixtureCrushed": 0.88523,
+     "fixtureOffL": 0.00095
+    },
+    "under": {
+     "maxWhite": 0.00026,
+     "white": {
+      "wall": 0.00026,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0486,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0029,
+     "fixtureCrushed": 0.84677,
+     "fixtureOffL": 0.0029
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgl2",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0.01259,
+     "white": {
+      "wall": 0.01259,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0263,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91524,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0.00262,
+     "white": {
+      "wall": 0.00262,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0183,
+      "ceiling": null,
+      "receiver": 0.0271,
+      "floor": 0.0113
+     },
+     "fixtureL": 0.00076,
+     "fixtureCrushed": 0.93056,
+     "fixtureOffL": 0.00076
+    },
+    "range": {
+     "maxWhite": 0.00164,
+     "white": {
+      "wall": 0.00164,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0109,
+      "ceiling": null,
+      "receiver": 0.0206,
+      "floor": 0.0054
+     },
+     "fixtureL": 0.00095,
+     "fixtureCrushed": 0.88523,
+     "fixtureOffL": 0.00095
+    },
+    "under": {
+     "maxWhite": 0.02865,
+     "white": {
+      "wall": 0.02865,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0609,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0029,
+     "fixtureCrushed": 0.84677,
+     "fixtureOffL": 0.0029
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 0.5,
+   "views": {
+    "close": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0133,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91512,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0063,
+      "ceiling": null,
+      "receiver": 0.0068,
+      "floor": 0.0028
+     },
+     "fixtureL": 0.00078,
+     "fixtureCrushed": 0.92902,
+     "fixtureOffL": 0.00078
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0038,
+      "ceiling": null,
+      "receiver": 0.0052,
+      "floor": 0.0014
+     },
+     "fixtureL": 0.00098,
+     "fixtureCrushed": 0.8845,
+     "fixtureOffL": 0.00098
+    },
+    "under": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0306,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.00291,
+     "fixtureCrushed": 0.8469,
+     "fixtureOffL": 0.00291
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 1,
+   "views": {
+    "close": {
+     "maxWhite": 0.00013,
+     "white": {
+      "wall": 0.00013,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.021,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91512,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0116,
+      "ceiling": null,
+      "receiver": 0.0136,
+      "floor": 0.0056
+     },
+     "fixtureL": 0.00078,
+     "fixtureCrushed": 0.92902,
+     "fixtureOffL": 0.00078
+    },
+    "range": {
+     "maxWhite": 0,
+     "white": {
+      "wall": 0,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.007,
+      "ceiling": null,
+      "receiver": 0.0104,
+      "floor": 0.0027
+     },
+     "fixtureL": 0.00098,
+     "fixtureCrushed": 0.8845,
+     "fixtureOffL": 0.00098
+    },
+    "under": {
+     "maxWhite": 0.00026,
+     "white": {
+      "wall": 0.00026,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0486,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.00291,
+     "fixtureCrushed": 0.8469,
+     "fixtureOffL": 0.00291
+    }
+   }
+  },
+  {
+   "tag": "sconce",
+   "world": "salon",
+   "backend": "webgpu",
+   "stop": 2,
+   "views": {
+    "close": {
+     "maxWhite": 0.01259,
+     "white": {
+      "wall": 0.01259,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0263,
+      "ceiling": null,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.0007,
+     "fixtureCrushed": 0.91512,
+     "fixtureOffL": 0.0007
+    },
+    "room": {
+     "maxWhite": 0.00262,
+     "white": {
+      "wall": 0.00262,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0184,
+      "ceiling": null,
+      "receiver": 0.0272,
+      "floor": 0.0113
+     },
+     "fixtureL": 0.00078,
+     "fixtureCrushed": 0.92902,
+     "fixtureOffL": 0.00078
+    },
+    "range": {
+     "maxWhite": 0.00164,
+     "white": {
+      "wall": 0.00164,
+      "ceiling": null,
+      "receiver": 0,
+      "floor": 0
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.011,
+      "ceiling": null,
+      "receiver": 0.0207,
+      "floor": 0.0054
+     },
+     "fixtureL": 0.00098,
+     "fixtureCrushed": 0.8845,
+     "fixtureOffL": 0.00098
+    },
+    "under": {
+     "maxWhite": 0.02865,
+     "white": {
+      "wall": 0.02865,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "delta": {
+      "fixture": 0,
+      "wall": 0.0609,
+      "ceiling": 0,
+      "receiver": null,
+      "floor": null
+     },
+     "fixtureL": 0.00291,
+     "fixtureCrushed": 0.8469,
+     "fixtureOffL": 0.00291
+    }
+   }
+  }
+ ],
+ "variants": [
+  {
+   "id": "C-near-hanging-default-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1667,
+    "wall": 0.0345,
+    "ceiling": 0.0534,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.17808,
+   "fixtureOffL": 0.01141
+  },
+  {
+   "id": "C-near-hanging-default-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1057,
+    "wall": 0.0329,
+    "ceiling": 0.1153,
+    "receiver": 0.0135,
+    "floor": 0.0025
+   },
+   "fixtureL": 0.11761,
+   "fixtureOffL": 0.01187
+  },
+  {
+   "id": "C-near-hanging-0.02-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": 0.0534,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.01141,
+   "fixtureOffL": 0.01141
+  },
+  {
+   "id": "C-near-hanging-0.02-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": 0.1153,
+    "receiver": 0,
+    "floor": 0.0025
+   },
+   "fixtureL": 0.01187,
+   "fixtureOffL": 0.01187
+  },
+  {
+   "id": "C-near-sconce-pt-default-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0.0769,
+   "delta": {
+    "fixture": 0.1493,
+    "wall": 0.45,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.15002,
+   "fixtureOffL": 0.0007
+  },
+  {
+   "id": "C-near-sconce-pt-default-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0.00591,
+   "delta": {
+    "fixture": 0.1607,
+    "wall": 0.0694,
+    "ceiling": null,
+    "receiver": 0.0112,
+    "floor": 0.006
+   },
+   "fixtureL": 0.16152,
+   "fixtureOffL": 0.00078
+  },
+  {
+   "id": "C-near-sconce-pt-0.02-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.0007,
+   "fixtureOffL": 0.0007
+  },
+  {
+   "id": "C-near-sconce-pt-0.02-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.006
+   },
+   "fixtureL": 0.00078,
+   "fixtureOffL": 0.00078
+  },
+  {
+   "id": "C-near-hanging-0.02-shadeonly-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": 0.0534,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.01141,
+   "fixtureOffL": 0.01141
+  },
+  {
+   "id": "C-near-hanging-0.02-shadeonly-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0,
+    "ceiling": 0.1153,
+    "receiver": 0,
+    "floor": 0.0025
+   },
+   "fixtureL": 0.01187,
+   "fixtureOffL": 0.01187
+  },
+  {
+   "id": "C-near-sconce-pt-0.02-shadeonly-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00729,
+   "delta": {
+    "fixture": 0.0001,
+    "wall": 0.042,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.00085,
+   "fixtureOffL": 0.0007
+  },
+  {
+   "id": "C-near-sconce-pt-0.02-shadeonly-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0.00056,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0115,
+    "ceiling": null,
+    "receiver": 0.0078,
+    "floor": 0.006
+   },
+   "fixtureL": 0.00078,
+   "fixtureOffL": 0.00078
+  },
+  {
+   "id": "C-hanging-r3-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0065,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0039,
+    "floor": 0.0039
+   },
+   "fixtureL": 0.02094,
+   "fixtureOffL": 0.01448
+  },
+  {
+   "id": "C-hanging-r10-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0082,
+    "wall": 0.0343,
+    "ceiling": null,
+    "receiver": 0.0113,
+    "floor": 0.0147
+   },
+   "fixtureL": 0.02264,
+   "fixtureOffL": 0.01448
+  },
+  {
+   "id": "C-hanging-shadow-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1057,
+    "wall": 0.0329,
+    "ceiling": 0.1153,
+    "receiver": 0.0135,
+    "floor": 0.0025
+   },
+   "fixtureL": 0.11761,
+   "fixtureOffL": 0.01187
+  },
+  {
+   "id": "C-hanging-shadow-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0078,
+    "wall": 0.0265,
+    "ceiling": null,
+    "receiver": 0.01,
+    "floor": 0.0105
+   },
+   "fixtureL": 0.02228,
+   "fixtureOffL": 0.01448
+  },
+  {
+   "id": "C-hanging-sky-studio-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.167,
+    "wall": 0.0345,
+    "ceiling": 0.0534,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.16698,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-hanging-sky-studio-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1064,
+    "wall": 0.033,
+    "ceiling": 0.1153,
+    "receiver": 0.0135,
+    "floor": 0.0036
+   },
+   "fixtureL": 0.1064,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-hanging-sky-moonlit-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1666,
+    "wall": 0.0345,
+    "ceiling": 0.0534,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.18156,
+   "fixtureOffL": 0.01497
+  },
+  {
+   "id": "C-hanging-sky-moonlit-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1062,
+    "wall": 0.033,
+    "ceiling": 0.1153,
+    "receiver": 0.0135,
+    "floor": 0.0033
+   },
+   "fixtureL": 0.12558,
+   "fixtureOffL": 0.01939
+  },
+  {
+   "id": "C-hanging-unpainted-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1667,
+    "wall": 0.0349,
+    "ceiling": 0.0017,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.20829,
+   "fixtureOffL": 0.04156
+  },
+  {
+   "id": "C-hanging-unpainted-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1063,
+    "wall": 0.0332,
+    "ceiling": 0.0037,
+    "receiver": 0.0135,
+    "floor": 0
+   },
+   "fixtureL": 0.14725,
+   "fixtureOffL": 0.04099
+  },
+  {
+   "id": "C-hanging-r3-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0102,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0001,
+    "floor": 0
+   },
+   "fixtureL": 0.14744,
+   "fixtureOffL": 0.13726
+  },
+  {
+   "id": "C-hanging-r10-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0131,
+    "wall": 0.0278,
+    "ceiling": null,
+    "receiver": 0.0195,
+    "floor": 0.0049
+   },
+   "fixtureL": 0.15032,
+   "fixtureOffL": 0.13726
+  },
+  {
+   "id": "C-hanging-shadow-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.3008,
+    "wall": 0.0134,
+    "ceiling": 0.0478,
+    "receiver": 0.0169,
+    "floor": 0
+   },
+   "fixtureL": 0.37975,
+   "fixtureOffL": 0.07895
+  },
+  {
+   "id": "C-hanging-shadow-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0125,
+    "wall": 0.0208,
+    "ceiling": null,
+    "receiver": 0.0149,
+    "floor": 0.0035
+   },
+   "fixtureL": 0.14975,
+   "fixtureOffL": 0.13726
+  },
+  {
+   "id": "C-hanging-sky-studio-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.2036,
+    "wall": 0.0347,
+    "ceiling": 0.0659,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.20363,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-hanging-sky-studio-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.307,
+    "wall": 0.0135,
+    "ceiling": 0.0479,
+    "receiver": 0.017,
+    "floor": 0
+   },
+   "fixtureL": 0.30702,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-hanging-sky-moonlit-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.2032,
+    "wall": 0.0347,
+    "ceiling": 0.0659,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.21664,
+   "fixtureOffL": 0.01347
+  },
+  {
+   "id": "C-hanging-sky-moonlit-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.3061,
+    "wall": 0.0135,
+    "ceiling": 0.0479,
+    "receiver": 0.017,
+    "floor": 0
+   },
+   "fixtureL": 0.31807,
+   "fixtureOffL": 0.01197
+  },
+  {
+   "id": "C-hanging-unpainted-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.201,
+    "wall": 0.0318,
+    "ceiling": 0.0021,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.32435,
+   "fixtureOffL": 0.12338
+  },
+  {
+   "id": "C-hanging-unpainted-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.3017,
+    "wall": 0.0135,
+    "ceiling": 0.0015,
+    "receiver": 0.0169,
+    "floor": 0
+   },
+   "fixtureL": 0.373,
+   "fixtureOffL": 0.07128
+  },
+  {
+   "id": "C-lantern-r3-x0.5-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.051,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0008,
+    "floor": 0.0001
+   },
+   "fixtureL": 0.05778,
+   "fixtureOffL": 0.00675
+  },
+  {
+   "id": "C-lantern-r10-x0.5-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0544,
+    "wall": 0.0159,
+    "ceiling": null,
+    "receiver": 0.0041,
+    "floor": 0.0055
+   },
+   "fixtureL": 0.06112,
+   "fixtureOffL": 0.00675
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0368,
+    "wall": 0.0148,
+    "ceiling": 0.0914,
+    "receiver": 0.0044,
+    "floor": 0.0011
+   },
+   "fixtureL": 0.04242,
+   "fixtureOffL": 0.00562
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.054,
+    "wall": 0.012,
+    "ceiling": null,
+    "receiver": 0.0033,
+    "floor": 0.0042
+   },
+   "fixtureL": 0.06079,
+   "fixtureOffL": 0.00675
+  },
+  {
+   "id": "C-lantern-sky-studio-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0401,
+    "wall": 0.0173,
+    "ceiling": 0.1307,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.04011,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-lantern-sky-studio-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0377,
+    "wall": 0.0149,
+    "ceiling": 0.0916,
+    "receiver": 0.0044,
+    "floor": 0.0015
+   },
+   "fixtureL": 0.03769,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-lantern-sky-moonlit-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0401,
+    "wall": 0.0173,
+    "ceiling": 0.1305,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.04899,
+   "fixtureOffL": 0.00892
+  },
+  {
+   "id": "C-lantern-sky-moonlit-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0377,
+    "wall": 0.0149,
+    "ceiling": 0.0913,
+    "receiver": 0.0044,
+    "floor": 0.0014
+   },
+   "fixtureL": 0.04629,
+   "fixtureOffL": 0.00861
+  },
+  {
+   "id": "C-lantern-unpainted-x0.5-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0387,
+    "wall": 0.0167,
+    "ceiling": 0.0041,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.04245,
+   "fixtureOffL": 0.0037
+  },
+  {
+   "id": "C-lantern-unpainted-x0.5-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.035,
+    "wall": 0.0142,
+    "ceiling": 0.0032,
+    "receiver": 0.0044,
+    "floor": 0
+   },
+   "fixtureL": 0.03711,
+   "fixtureOffL": 0.00211
+  },
+  {
+   "id": "C-lantern-r3-x0.5-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0509,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.16047,
+   "fixtureOffL": 0.10955
+  },
+  {
+   "id": "C-lantern-r10-x0.5-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0563,
+    "wall": 0.0123,
+    "ceiling": null,
+    "receiver": 0.0076,
+    "floor": 0.002
+   },
+   "fixtureL": 0.1659,
+   "fixtureOffL": 0.10955
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0575,
+    "wall": 0.006,
+    "ceiling": 0.0206,
+    "receiver": 0.0062,
+    "floor": 0
+   },
+   "fixtureL": 0.12585,
+   "fixtureOffL": 0.0683
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0554,
+    "wall": 0.0088,
+    "ceiling": null,
+    "receiver": 0.0051,
+    "floor": 0.0012
+   },
+   "fixtureL": 0.16497,
+   "fixtureOffL": 0.10955
+  },
+  {
+   "id": "C-lantern-sky-studio-x0.5-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0421,
+    "wall": 0.0175,
+    "ceiling": 0.1418,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.04214,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-lantern-sky-studio-x0.5-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0579,
+    "wall": 0.006,
+    "ceiling": 0.0207,
+    "receiver": 0.0063,
+    "floor": 0
+   },
+   "fixtureL": 0.0579,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-lantern-sky-moonlit-x0.5-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0421,
+    "wall": 0.0175,
+    "ceiling": 0.1414,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.05078,
+   "fixtureOffL": 0.00869
+  },
+  {
+   "id": "C-lantern-sky-moonlit-x0.5-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0579,
+    "wall": 0.006,
+    "ceiling": 0.0207,
+    "receiver": 0.0062,
+    "floor": 0
+   },
+   "fixtureL": 0.06972,
+   "fixtureOffL": 0.01183
+  },
+  {
+   "id": "C-lantern-unpainted-x0.5-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0386,
+    "wall": 0.0173,
+    "ceiling": 0.0044,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.05107,
+   "fixtureOffL": 0.01247
+  },
+  {
+   "id": "C-lantern-unpainted-x0.5-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0308,
+    "wall": 0.0057,
+    "ceiling": 0.0007,
+    "receiver": 0.0062,
+    "floor": 0
+   },
+   "fixtureL": 0.05923,
+   "fixtureOffL": 0.02838
+  },
+  {
+   "id": "C-sconce-r3-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0069,
+    "ceiling": null,
+    "receiver": 0.0103,
+    "floor": 0.0021
+   },
+   "fixtureL": 0.00098,
+   "fixtureOffL": 0.00098
+  },
+  {
+   "id": "C-sconce-r10-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.007,
+    "ceiling": null,
+    "receiver": 0.0104,
+    "floor": 0.0028
+   },
+   "fixtureL": 0.00098,
+   "fixtureOffL": 0.00098
+  },
+  {
+   "id": "C-sconce-shadow-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0111,
+    "ceiling": null,
+    "receiver": 0.0136,
+    "floor": 0.0056
+   },
+   "fixtureL": 0.00078,
+   "fixtureOffL": 0.00078
+  },
+  {
+   "id": "C-sconce-shadow-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0068,
+    "ceiling": null,
+    "receiver": 0.0104,
+    "floor": 0.0027
+   },
+   "fixtureL": 0.00098,
+   "fixtureOffL": 0.00098
+  },
+  {
+   "id": "C-sconce-sky-studio-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0216,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-sconce-sky-studio-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0117,
+    "ceiling": null,
+    "receiver": 0.0136,
+    "floor": 0.008
+   },
+   "fixtureL": 0,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-sconce-sky-moonlit-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00067,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0202,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.00268,
+   "fixtureOffL": 0.00268
+  },
+  {
+   "id": "C-sconce-sky-moonlit-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0114,
+    "ceiling": null,
+    "receiver": 0.0136,
+    "floor": 0.008
+   },
+   "fixtureL": 0.00291,
+   "fixtureOffL": 0.00291
+  },
+  {
+   "id": "C-sconce-unpainted-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00527,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0146,
+    "ceiling": null,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.0007,
+   "fixtureOffL": 0.0007
+  },
+  {
+   "id": "C-sconce-unpainted-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0.00062,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0098,
+    "ceiling": null,
+    "receiver": 0.0136,
+    "floor": 0
+   },
+   "fixtureL": 0.00078,
+   "fixtureOffL": 0.00078
+  },
+  {
+   "id": "C-sconce-r3-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0062,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0013
+   },
+   "fixtureL": 0.01143,
+   "fixtureOffL": 0.01143
+  },
+  {
+   "id": "C-sconce-r10-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0064,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0018
+   },
+   "fixtureL": 0.01143,
+   "fixtureOffL": 0.01143
+  },
+  {
+   "id": "C-sconce-shadow-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0.00096,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0162,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0097
+   },
+   "fixtureL": 0.01,
+   "fixtureOffL": 0.01
+  },
+  {
+   "id": "C-sconce-shadow-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0063,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0018
+   },
+   "fixtureL": 0.01143,
+   "fixtureOffL": 0.01143
+  },
+  {
+   "id": "C-sconce-sky-studio-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00017,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0236,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": null
+   },
+   "fixtureL": 0,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-sconce-sky-studio-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0182,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0138
+   },
+   "fixtureL": 0,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-sconce-sky-moonlit-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0.00049,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0229,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": null
+   },
+   "fixtureL": 0.00082,
+   "fixtureOffL": 0.00082
+  },
+  {
+   "id": "C-sconce-sky-moonlit-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.018,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0097
+   },
+   "fixtureL": 0.00122,
+   "fixtureOffL": 0.00122
+  },
+  {
+   "id": "C-sconce-unpainted-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0.01626,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0059,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": null
+   },
+   "fixtureL": 0.00602,
+   "fixtureOffL": 0.00602
+  },
+  {
+   "id": "C-sconce-unpainted-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0.0039,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0101,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.01,
+   "fixtureOffL": 0.01
+  },
+  {
+   "id": "C-modern-r3-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0029,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0023,
+    "floor": 0.0012
+   },
+   "fixtureL": 0.01835,
+   "fixtureOffL": 0.01545
+  },
+  {
+   "id": "C-modern-r10-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0129,
+    "wall": 0.0331,
+    "ceiling": null,
+    "receiver": 0.0092,
+    "floor": 0.0124
+   },
+   "fixtureL": 0.02839,
+   "fixtureOffL": 0.01545
+  },
+  {
+   "id": "C-modern-shadow-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0586,
+    "wall": 0.031,
+    "ceiling": 0.1505,
+    "receiver": 0.0104,
+    "floor": 0.0023
+   },
+   "fixtureL": 0.08449,
+   "fixtureOffL": 0.0259
+  },
+  {
+   "id": "C-modern-shadow-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0104,
+    "wall": 0.0254,
+    "ceiling": null,
+    "receiver": 0.0078,
+    "floor": 0.0093
+   },
+   "fixtureL": 0.02586,
+   "fixtureOffL": 0.01545
+  },
+  {
+   "id": "C-modern-sky-studio-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0588,
+    "wall": 0.034,
+    "ceiling": 0.1333,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.05877,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modern-sky-studio-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.061,
+    "wall": 0.0311,
+    "ceiling": 0.151,
+    "receiver": 0.0104,
+    "floor": 0.0033
+   },
+   "fixtureL": 0.06102,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modern-sky-moonlit-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0588,
+    "wall": 0.034,
+    "ceiling": 0.1333,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.0922,
+   "fixtureOffL": 0.03342
+  },
+  {
+   "id": "C-modern-sky-moonlit-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.061,
+    "wall": 0.0311,
+    "ceiling": 0.1503,
+    "receiver": 0.0104,
+    "floor": 0.003
+   },
+   "fixtureL": 0.10139,
+   "fixtureOffL": 0.04038
+  },
+  {
+   "id": "C-modern-unpainted-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0291,
+    "wall": 0.0344,
+    "ceiling": 0.0043,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.16373,
+   "fixtureOffL": 0.13465
+  },
+  {
+   "id": "C-modern-unpainted-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0464,
+    "wall": 0.0312,
+    "ceiling": 0.005,
+    "receiver": 0.0104,
+    "floor": 0
+   },
+   "fixtureL": 0.19704,
+   "fixtureOffL": 0.15063
+  },
+  {
+   "id": "C-modern-r3-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0008,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.18376,
+   "fixtureOffL": 0.183
+  },
+  {
+   "id": "C-modern-r10-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0087,
+    "wall": 0.026,
+    "ceiling": null,
+    "receiver": 0.0168,
+    "floor": 0.0043
+   },
+   "fixtureL": 0.19169,
+   "fixtureOffL": 0.183
+  },
+  {
+   "id": "C-modern-shadow-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0747,
+    "wall": 0.0126,
+    "ceiling": 0.0506,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.29971,
+   "fixtureOffL": 0.22498
+  },
+  {
+   "id": "C-modern-shadow-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.006,
+    "wall": 0.019,
+    "ceiling": null,
+    "receiver": 0.012,
+    "floor": 0.0028
+   },
+   "fixtureL": 0.18901,
+   "fixtureOffL": 0.183
+  },
+  {
+   "id": "C-modern-sky-studio-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0782,
+    "wall": 0.0344,
+    "ceiling": 0.155,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.07817,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modern-sky-studio-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.075,
+    "wall": 0.0127,
+    "ceiling": 0.0513,
+    "receiver": 0.0143,
+    "floor": 0
+   },
+   "fixtureL": 0.075,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modern-sky-moonlit-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0781,
+    "wall": 0.0344,
+    "ceiling": 0.1549,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.11199,
+   "fixtureOffL": 0.03388
+  },
+  {
+   "id": "C-modern-sky-moonlit-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0749,
+    "wall": 0.0127,
+    "ceiling": 0.0512,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.1109,
+   "fixtureOffL": 0.03595
+  },
+  {
+   "id": "C-modern-unpainted-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0377,
+    "wall": 0.0315,
+    "ceiling": 0.0048,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.30039,
+   "fixtureOffL": 0.26273
+  },
+  {
+   "id": "C-modern-unpainted-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0682,
+    "wall": 0.0127,
+    "ceiling": 0.0016,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.37635,
+   "fixtureOffL": 0.30819
+  },
+  {
+   "id": "C-modernsrc-r3-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0027,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0023,
+    "floor": 0.0012
+   },
+   "fixtureL": 0.0346,
+   "fixtureOffL": 0.0319
+  },
+  {
+   "id": "C-modernsrc-r10-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0027,
+    "wall": 0.0331,
+    "ceiling": null,
+    "receiver": 0.0092,
+    "floor": 0.0124
+   },
+   "fixtureL": 0.0346,
+   "fixtureOffL": 0.0319
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1255,
+    "wall": 0.031,
+    "ceiling": 0.1505,
+    "receiver": 0.0104,
+    "floor": 0.0023
+   },
+   "fixtureL": 0.16353,
+   "fixtureOffL": 0.03808
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-salon-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0027,
+    "wall": 0.0254,
+    "ceiling": null,
+    "receiver": 0.0078,
+    "floor": 0.0093
+   },
+   "fixtureL": 0.0346,
+   "fixtureOffL": 0.0319
+  },
+  {
+   "id": "C-modernsrc-sky-studio-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0786,
+    "wall": 0.034,
+    "ceiling": 0.1333,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.07861,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modernsrc-sky-studio-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.134,
+    "wall": 0.0311,
+    "ceiling": 0.151,
+    "receiver": 0.0104,
+    "floor": 0.0033
+   },
+   "fixtureL": 0.13397,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modernsrc-sky-moonlit-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0743,
+    "wall": 0.034,
+    "ceiling": 0.1333,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.1233,
+   "fixtureOffL": 0.04899
+  },
+  {
+   "id": "C-modernsrc-sky-moonlit-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1273,
+    "wall": 0.0311,
+    "ceiling": 0.1503,
+    "receiver": 0.0104,
+    "floor": 0.003
+   },
+   "fixtureL": 0.18806,
+   "fixtureOffL": 0.06077
+  },
+  {
+   "id": "C-modernsrc-unpainted-x1-salon-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0746,
+    "wall": 0.0344,
+    "ceiling": 0.0043,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.11405,
+   "fixtureOffL": 0.03941
+  },
+  {
+   "id": "C-modernsrc-unpainted-x1-salon-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1278,
+    "wall": 0.0312,
+    "ceiling": 0.005,
+    "receiver": 0.0104,
+    "floor": 0
+   },
+   "fixtureL": 0.16593,
+   "fixtureOffL": 0.03808
+  },
+  {
+   "id": "C-modernsrc-r3-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.304,
+   "fixtureOffL": 0.30334
+  },
+  {
+   "id": "C-modernsrc-r10-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0.026,
+    "ceiling": null,
+    "receiver": 0.0168,
+    "floor": 0.0043
+   },
+   "fixtureL": 0.304,
+   "fixtureOffL": 0.30334
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.164,
+    "wall": 0.0126,
+    "ceiling": 0.0506,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.49793,
+   "fixtureOffL": 0.33395
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-gallery-range",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0.019,
+    "ceiling": null,
+    "receiver": 0.012,
+    "floor": 0.0028
+   },
+   "fixtureL": 0.304,
+   "fixtureOffL": 0.30334
+  },
+  {
+   "id": "C-modernsrc-sky-studio-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1143,
+    "wall": 0.0344,
+    "ceiling": 0.155,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.11425,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modernsrc-sky-studio-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.2565,
+    "wall": 0.0127,
+    "ceiling": 0.0513,
+    "receiver": 0.0143,
+    "floor": 0
+   },
+   "fixtureL": 0.2565,
+   "fixtureOffL": 0
+  },
+  {
+   "id": "C-modernsrc-sky-moonlit-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1081,
+    "wall": 0.0344,
+    "ceiling": 0.1549,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.15656,
+   "fixtureOffL": 0.04844
+  },
+  {
+   "id": "C-modernsrc-sky-moonlit-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.244,
+    "wall": 0.0127,
+    "ceiling": 0.0512,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.29697,
+   "fixtureOffL": 0.05294
+  },
+  {
+   "id": "C-modernsrc-unpainted-x1-gallery-close",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0651,
+    "wall": 0.0315,
+    "ceiling": 0.0048,
+    "receiver": null,
+    "floor": null
+   },
+   "fixtureL": 0.39606,
+   "fixtureOffL": 0.33092
+  },
+  {
+   "id": "C-modernsrc-unpainted-x1-gallery-room",
+   "backend": "webgpu",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.164,
+    "wall": 0.0127,
+    "ceiling": 0.0016,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.49793,
+   "fixtureOffL": 0.33395
+  },
+  {
+   "id": "C-hanging-r3-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0065,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0039,
+    "floor": 0.0039
+   },
+   "fixtureL": 0.02097,
+   "fixtureOffL": 0.01446
+  },
+  {
+   "id": "C-hanging-r10-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0082,
+    "wall": 0.0342,
+    "ceiling": null,
+    "receiver": 0.0113,
+    "floor": 0.0147
+   },
+   "fixtureL": 0.02267,
+   "fixtureOffL": 0.01446
+  },
+  {
+   "id": "C-hanging-shadow-x1-salon-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1061,
+    "wall": 0.0328,
+    "ceiling": 0.1152,
+    "receiver": 0.0135,
+    "floor": 0.0026
+   },
+   "fixtureL": 0.11796,
+   "fixtureOffL": 0.01186
+  },
+  {
+   "id": "C-hanging-shadow-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0078,
+    "wall": 0.0265,
+    "ceiling": null,
+    "receiver": 0.01,
+    "floor": 0.0105
+   },
+   "fixtureL": 0.02231,
+   "fixtureOffL": 0.01446
+  },
+  {
+   "id": "C-hanging-r3-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0104,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0001,
+    "floor": 0
+   },
+   "fixtureL": 0.14754,
+   "fixtureOffL": 0.13713
+  },
+  {
+   "id": "C-hanging-r10-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0133,
+    "wall": 0.0278,
+    "ceiling": null,
+    "receiver": 0.0195,
+    "floor": 0.0049
+   },
+   "fixtureL": 0.15041,
+   "fixtureOffL": 0.13713
+  },
+  {
+   "id": "C-hanging-shadow-x1-gallery-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.3004,
+    "wall": 0.0134,
+    "ceiling": 0.0477,
+    "receiver": 0.0169,
+    "floor": 0
+   },
+   "fixtureL": 0.3794,
+   "fixtureOffL": 0.07905
+  },
+  {
+   "id": "C-hanging-shadow-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0127,
+    "wall": 0.0208,
+    "ceiling": null,
+    "receiver": 0.0149,
+    "floor": 0.0035
+   },
+   "fixtureL": 0.14984,
+   "fixtureOffL": 0.13713
+  },
+  {
+   "id": "C-lantern-r3-x0.5-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0507,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0008,
+    "floor": 0.0001
+   },
+   "fixtureL": 0.0575,
+   "fixtureOffL": 0.00676
+  },
+  {
+   "id": "C-lantern-r10-x0.5-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0541,
+    "wall": 0.0159,
+    "ceiling": null,
+    "receiver": 0.004,
+    "floor": 0.0055
+   },
+   "fixtureL": 0.06084,
+   "fixtureOffL": 0.00676
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-salon-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0369,
+    "wall": 0.0148,
+    "ceiling": 0.0913,
+    "receiver": 0.0043,
+    "floor": 0.0011
+   },
+   "fixtureL": 0.04254,
+   "fixtureOffL": 0.00561
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0537,
+    "wall": 0.012,
+    "ceiling": null,
+    "receiver": 0.0033,
+    "floor": 0.0041
+   },
+   "fixtureL": 0.06051,
+   "fixtureOffL": 0.00676
+  },
+  {
+   "id": "C-lantern-r3-x0.5-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0505,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.16032,
+   "fixtureOffL": 0.10979
+  },
+  {
+   "id": "C-lantern-r10-x0.5-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0559,
+    "wall": 0.0123,
+    "ceiling": null,
+    "receiver": 0.0076,
+    "floor": 0.002
+   },
+   "fixtureL": 0.16574,
+   "fixtureOffL": 0.10979
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-gallery-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0572,
+    "wall": 0.006,
+    "ceiling": 0.0206,
+    "receiver": 0.0062,
+    "floor": 0
+   },
+   "fixtureL": 0.12577,
+   "fixtureOffL": 0.06852
+  },
+  {
+   "id": "C-lantern-shadow-x0.5-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.055,
+    "wall": 0.0088,
+    "ceiling": null,
+    "receiver": 0.0051,
+    "floor": 0.0011
+   },
+   "fixtureL": 0.16481,
+   "fixtureOffL": 0.10979
+  },
+  {
+   "id": "C-sconce-r3-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0069,
+    "ceiling": null,
+    "receiver": 0.0102,
+    "floor": 0.0021
+   },
+   "fixtureL": 0.00095,
+   "fixtureOffL": 0.00095
+  },
+  {
+   "id": "C-sconce-r10-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.007,
+    "ceiling": null,
+    "receiver": 0.0103,
+    "floor": 0.0027
+   },
+   "fixtureL": 0.00095,
+   "fixtureOffL": 0.00095
+  },
+  {
+   "id": "C-sconce-shadow-x1-salon-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0111,
+    "ceiling": null,
+    "receiver": 0.0136,
+    "floor": 0.0056
+   },
+   "fixtureL": 0.00076,
+   "fixtureOffL": 0.00076
+  },
+  {
+   "id": "C-sconce-shadow-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0068,
+    "ceiling": null,
+    "receiver": 0.0103,
+    "floor": 0.0027
+   },
+   "fixtureL": 0.00095,
+   "fixtureOffL": 0.00095
+  },
+  {
+   "id": "C-sconce-r3-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0062,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0013
+   },
+   "fixtureL": 0.01128,
+   "fixtureOffL": 0.01128
+  },
+  {
+   "id": "C-sconce-r10-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0064,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0018
+   },
+   "fixtureL": 0.01128,
+   "fixtureOffL": 0.01128
+  },
+  {
+   "id": "C-sconce-shadow-x1-gallery-room",
+   "backend": "webgl2",
+   "maxWhite": 0.00096,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0162,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0096
+   },
+   "fixtureL": 0.00988,
+   "fixtureOffL": 0.00988
+  },
+  {
+   "id": "C-sconce-shadow-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0.0004,
+   "delta": {
+    "fixture": 0,
+    "wall": 0.0063,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0.0018
+   },
+   "fixtureL": 0.01128,
+   "fixtureOffL": 0.01128
+  },
+  {
+   "id": "C-modern-r3-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0033,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0023,
+    "floor": 0.0012
+   },
+   "fixtureL": 0.01864,
+   "fixtureOffL": 0.01539
+  },
+  {
+   "id": "C-modern-r10-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0132,
+    "wall": 0.0331,
+    "ceiling": null,
+    "receiver": 0.0092,
+    "floor": 0.0124
+   },
+   "fixtureL": 0.02863,
+   "fixtureOffL": 0.01539
+  },
+  {
+   "id": "C-modern-shadow-x1-salon-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0586,
+    "wall": 0.031,
+    "ceiling": 0.1503,
+    "receiver": 0.0103,
+    "floor": 0.0023
+   },
+   "fixtureL": 0.08444,
+   "fixtureOffL": 0.02583
+  },
+  {
+   "id": "C-modern-shadow-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0107,
+    "wall": 0.0253,
+    "ceiling": null,
+    "receiver": 0.0078,
+    "floor": 0.0093
+   },
+   "fixtureL": 0.02613,
+   "fixtureOffL": 0.01539
+  },
+  {
+   "id": "C-modern-r3-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0008,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.18307,
+   "fixtureOffL": 0.1823
+  },
+  {
+   "id": "C-modern-r10-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0088,
+    "wall": 0.026,
+    "ceiling": null,
+    "receiver": 0.0168,
+    "floor": 0.0043
+   },
+   "fixtureL": 0.19108,
+   "fixtureOffL": 0.1823
+  },
+  {
+   "id": "C-modern-shadow-x1-gallery-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0747,
+    "wall": 0.0126,
+    "ceiling": 0.0505,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.29913,
+   "fixtureOffL": 0.2244
+  },
+  {
+   "id": "C-modern-shadow-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0061,
+    "wall": 0.0189,
+    "ceiling": null,
+    "receiver": 0.012,
+    "floor": 0.0028
+   },
+   "fixtureL": 0.18842,
+   "fixtureOffL": 0.1823
+  },
+  {
+   "id": "C-modernsrc-r3-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.003,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0.0023,
+    "floor": 0.0012
+   },
+   "fixtureL": 0.03486,
+   "fixtureOffL": 0.03183
+  },
+  {
+   "id": "C-modernsrc-r10-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.003,
+    "wall": 0.0331,
+    "ceiling": null,
+    "receiver": 0.0092,
+    "floor": 0.0124
+   },
+   "fixtureL": 0.03486,
+   "fixtureOffL": 0.03183
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-salon-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1257,
+    "wall": 0.031,
+    "ceiling": 0.1503,
+    "receiver": 0.0103,
+    "floor": 0.0023
+   },
+   "fixtureL": 0.16375,
+   "fixtureOffL": 0.03801
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-salon-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.003,
+    "wall": 0.0253,
+    "ceiling": null,
+    "receiver": 0.0078,
+    "floor": 0.0093
+   },
+   "fixtureL": 0.03486,
+   "fixtureOffL": 0.03183
+  },
+  {
+   "id": "C-modernsrc-r3-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0,
+    "ceiling": null,
+    "receiver": 0,
+    "floor": 0
+   },
+   "fixtureL": 0.30328,
+   "fixtureOffL": 0.30262
+  },
+  {
+   "id": "C-modernsrc-r10-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0.026,
+    "ceiling": null,
+    "receiver": 0.0168,
+    "floor": 0.0043
+   },
+   "fixtureL": 0.30328,
+   "fixtureOffL": 0.30262
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-gallery-room",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.1642,
+    "wall": 0.0126,
+    "ceiling": 0.0505,
+    "receiver": 0.0142,
+    "floor": 0
+   },
+   "fixtureL": 0.49771,
+   "fixtureOffL": 0.33353
+  },
+  {
+   "id": "C-modernsrc-shadow-x1-gallery-range",
+   "backend": "webgl2",
+   "maxWhite": 0,
+   "delta": {
+    "fixture": 0.0007,
+    "wall": 0.0189,
+    "ceiling": null,
+    "receiver": 0.012,
+    "floor": 0.0028
+   },
+   "fixtureL": 0.30328,
+   "fixtureOffL": 0.30262
+  }
+ ],
+ "parity": {
+  "pairs": 204,
+  "maxRegionDelta": 0.00072,
+  "maxFraction": 0.008544921875,
+  "medianFraction": 0.0013226996527777777,
+  "whiteFlips": [],
+  "worst": [
+   {
+    "id": "C-lantern-base-x1-gallery-close",
+    "regions": {
+     "fixture": 0.00009,
+     "wall": 0.00005,
+     "ceiling": 0.00005
+    },
+    "maxRegion": 0.00009,
+    "whiteFlip": false,
+    "fraction": 0.008544921875,
+    "maxDelta": 222
+   },
+   {
+    "id": "C-lantern-base-x0.5-gallery-close",
+    "regions": {
+     "fixture": 0.00002,
+     "wall": 0.00005,
+     "ceiling": 0.00003
+    },
+    "maxRegion": 0.00005,
+    "whiteFlip": false,
+    "fraction": 0.008198784722222222,
+    "maxDelta": 160
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-gallery-close",
+    "regions": {
+     "fixture": 0.00002,
+     "wall": 0.00005,
+     "ceiling": 0.00003
+    },
+    "maxRegion": 0.00005,
+    "whiteFlip": false,
+    "fraction": 0.008198784722222222,
+    "maxDelta": 160
+   },
+   {
+    "id": "C-lantern-rep3-x0.5-gallery-close",
+    "regions": {
+     "fixture": 0.00002,
+     "wall": 0.00005,
+     "ceiling": 0.00003
+    },
+    "maxRegion": 0.00005,
+    "whiteFlip": false,
+    "fraction": 0.008198784722222222,
+    "maxDelta": 160
+   },
+   {
+    "id": "C-lantern-base-x0.25-gallery-close",
+    "regions": {
+     "fixture": 0.00001,
+     "wall": 0.00004,
+     "ceiling": 0.00002
+    },
+    "maxRegion": 0.00004,
+    "whiteFlip": false,
+    "fraction": 0.007757161458333333,
+    "maxDelta": 160
+   },
+   {
+    "id": "C-lantern-base-x1-salon-close",
+    "regions": {
+     "fixture": 0.0001,
+     "wall": 0.00001,
+     "ceiling": 0.00007
+    },
+    "maxRegion": 0.0001,
+    "whiteFlip": false,
+    "fraction": 0.007586805555555556,
+    "maxDelta": 254
+   },
+   {
+    "id": "C-lantern-base-x0.5-salon-close",
+    "regions": {
+     "fixture": 0.0001,
+     "wall": 0.00001,
+     "ceiling": 0.00003
+    },
+    "maxRegion": 0.0001,
+    "whiteFlip": false,
+    "fraction": 0.007264539930555556,
+    "maxDelta": 206
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-salon-close",
+    "regions": {
+     "fixture": 0.0001,
+     "wall": 0.00001,
+     "ceiling": 0.00003
+    },
+    "maxRegion": 0.0001,
+    "whiteFlip": false,
+    "fraction": 0.007264539930555556,
+    "maxDelta": 206
+   }
+  ]
+ },
+ "repeatability": {
+  "pairs": 40,
+  "maxFraction": 0,
+  "maxDelta": 0,
+  "rows": [
+   {
+    "id": "C-hanging-rep2-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep3-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep2-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep3-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep3-x0.5-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep3-x0.5-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep2-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep3-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep2-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep3-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep2-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep3-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep2-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep3-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep2-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep3-x1-salon-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep2-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep3-x1-gallery-close",
+    "backend": "webgpu",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep2-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep3-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep2-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-hanging-rep3-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep3-x0.5-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep2-x0.5-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-lantern-rep3-x0.5-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep2-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep3-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep2-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-sconce-rep3-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep2-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep3-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep2-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modern-rep3-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep2-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep3-x1-salon-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep2-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   },
+   {
+    "id": "C-modernsrc-rep3-x1-gallery-close",
+    "backend": "webgl2",
+    "fraction": 0,
+    "maxDelta": 0,
+    "fixtureDelta": 0
+   }
+  ]
+ }
+}

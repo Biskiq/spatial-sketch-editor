@@ -1,198 +1,257 @@
-# T2 D8c.1 — fixture qualification and visual probing
+# T2 D8c.1: fixture qualification (requalified)
 
-Status: **complete — one qualified fixture, three rejected**.
+Status: **requalified, with owner review recommendations recorded (2026-11-28). Awaiting final
+review. No production ingestion.**
 
-Scope: acquire and qualify the four approved Poly Haven candidates against the real Biskiq
-runtime in the Salon and Gallery reference Worlds, on WebGPU and WebGL2, using ordinary Scene
-lights and the accepted decision to strip baked emission (P2). No production GLB is ingested,
-no shipped asset is registered, no fixture is added to the Library, and D8d is not implemented.
+This report supersedes the first D8c.1 verdicts, which qualified Hanging only and rejected the
+other three. That probe's methodology had defects, listed below. Every candidate was retested
+against criteria fixed before any sweep ([`evidence/requal/criteria.md`](./evidence/requal/criteria.md)),
+using ordinary Scene lights only. No renderer behaviour, material family or baked emission was
+changed. Commands are in [`README.md`](./README.md).
 
-## Verdict
+## Outcome
 
-| Candidate | Glass under Model's own | Lit from inside | Self-overexposure | Range clipping | Stripped emission | Verdict |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Hanging Industrial Lamp** | `MeshPhysicalMaterial`, metalness 0, roughness 0.1, transmission 1 — reads as frosted glass | **Pass** with a point at the bulb: warm, diffused shade on both backends | 1.3% of centre clipped (bulb/glass highlight); ceiling and canopy retain detail | None visible at 6 m | Off is dark; On glows. P2 holds | **Qualified** |
-| Lantern Chandelier 01 | `MeshPhysicalMaterial` authored metalness 1, roughness 1, transmission 1 — renders black, effectively opaque | **Fail** at bulb and at mouth | Point at bulb clips 10.0% (Salon) / 13.8% (Gallery) of the frame on the ceiling | n/a | Baked bulb sliver only; panels stay black | **Rejected** |
-| Modern Ceiling Lamp 01 | `MeshStandardMaterial`, no transmission or alpha — opaque globe | **Fail**; a point inside lights only the bottom opening | Point at globe clips the ceiling above the canopy | n/a | Baked globe does not read as lit | **Rejected at the P1 condition** |
-| Industrial Wall Sconce | No glass; metal shade and bare bulb | **Fail**; mouth spot leaves the shade and bulb black | Point at bulb clips **73.2% of the centre** and 39.8% of the frame | Wall pool clips before useful range | No baked emission at all | **Rejected** |
-
-**Qualified shortlist for D8c.2: Hanging Industrial Lamp only**, with the emitter override below.
-P2 does **not** need to be returned to the owner: this fixture reads as a lit diffuser without
-baked emission. The other three fail on authored material data, anchor geometry or wall distance,
-not because baked emission was stripped.
-
-## Recommended emitter
-
-The plan's default for a downward shade is a 25° spot at the mouth. The probe tested that first;
-it leaves the hanging lamp's glass milky and unlit, and it leaves the lantern and sconce black.
-For the qualified fixture the working ordinary Scene emitter is:
-
-| Setting | Value |
-| --- | --- |
-| Kind | Point |
-| Anchor | bulb, local `(0, -1.183, 0)` — the centre of the glass cylinder |
-| Intensity | `π` cd (3.14159) |
-| Range | 6 m |
-| Colour | warm stop (`#ffd6a5`) |
-| Shadow | off, as in the D8 defaults |
-| Body | `castShadow: false` |
-| Mount | ceiling datum, node top at the ceiling plane; yaw 0 |
-
-Point rather than spot is deliberate and physical: the diffuser is a glass cylinder around the
-bulb, open at the bottom, so the bulb is the emitter and the glass is the shade. The point is
-still an ordinary Scene light; no new light kind, material family or renderer path is introduced.
-At π cd the table pool is bright, the glass is visibly lit from inside, and only 1.3% of the
-centre is clipped (the bulb/core highlight). No higher intensity was needed for the qualification,
-so π remains the calibration.
-
-The intensity, range and anchor are the recommendation for D8c.2. They are not yet production
-asset metadata.
-
-## Evidence
-
-### The qualified configuration
-
-Salon, stripped emission, point at the bulb, π cd. WebGPU and WebGL2 are visually equivalent:
-
-| WebGPU | WebGL2 |
-| --- | --- |
-| ![Hanging lamp, Salon, WebGPU](evidence/hanging-industrial-salon-webgpu-close-stripped-on-bulb-point.jpg) | ![Hanging lamp, Salon, WebGL2](evidence/hanging-industrial-salon-webgl2-close-stripped-on-bulb-point.jpg) |
-
-Gallery, same configuration, both backends:
-
-| WebGPU | WebGL2 |
-| --- | --- |
-| ![Hanging lamp, Gallery, WebGPU](evidence/hanging-industrial-gallery-webgpu-close-stripped-on-bulb-point.jpg) | ![Hanging lamp, Gallery, WebGL2](evidence/hanging-industrial-gallery-webgl2-close-stripped-on-bulb-point.jpg) |
-
-Off and On, stripped emission, same anchor and intensity. The bulb and glass are dark when Off,
-so the fixture's state is truthful:
-
-| On | Off |
-| --- | --- |
-| ![Hanging lamp on](evidence/hanging-industrial-salon-webgpu-close-stripped-on-bulb-point.jpg) | ![Hanging lamp off](evidence/hanging-industrial-salon-webgpu-close-stripped-off-bulb-point.jpg) |
-
-Baked emission, for comparison. With the source GLB and the emitter off, the baked bulb still
-glows — exactly the untruthful Off state P2 removes:
-
-![Hanging lamp with baked emission, emitter off](evidence/hanging-industrial-salon-webgpu-close-source-off.jpg)
-
-Range check at 6 m. The pool reaches the table and floor without a visible cutoff; the far wall
-is outside the useful falloff but not visibly clipped:
-
-![Hanging lamp range](evidence/hanging-industrial-salon-webgpu-range-stripped-on-bulb-point.jpg)
-
-### The rejected candidates
-
-Lantern Chandelier 01, stripped, point at the bulb. The ceiling clips over 10% of the frame and
-the panels read black; its mouth spot removes the ceiling clip but leaves the whole fixture
-black, so there is no usable middle:
-
-| Point at bulb | Spot at mouth |
-| --- | --- |
-| ![Lantern, point at bulb](evidence/lantern-salon-webgpu-close-stripped-on.jpg) | ![Lantern, spot at mouth](evidence/lantern-salon-webgpu-close-stripped-on-mouth-spot.jpg) |
-
-Modern Ceiling Lamp 01. The globe is opaque; a point inside lights the bottom opening and the
-ceiling above the canopy, not the globe:
-
-![Modern ceiling lamp](evidence/modern-ceiling-salon-webgpu-close-stripped-on.jpg)
-
-Industrial Wall Sconce. A point at the bulb blows out the wall behind it:
-
-| Point at bulb | Spot at mouth |
-| --- | --- |
-| ![Sconce, point at bulb](evidence/wall-sconce-salon-webgpu-close-stripped-on.jpg) | ![Sconce, spot at mouth](evidence/wall-sconce-salon-webgpu-close-stripped-on-mouth-spot.jpg) |
-
-## Measurements
-
-Clipped fraction is the share of pixels with every channel above 250, measured on the 1280×720
-close captures (`evidence/exposure-metrics.json`). The centre region is the middle 50% of the
-frame. WebGPU and WebGL2 agree within 0.03 percentage points in every pair.
-
-| Capture | Full frame | Centre | Reading |
+| Candidate | Classification | Owner recommendation | Configuration |
 | --- | --- | --- | --- |
-| Hanging, Salon, point at bulb, On | 0.33% | 1.30% | Small highlight only |
-| Hanging, Salon, point at bulb, Off | 0.00% | 0.00% | Truthful Off |
-| Hanging, Gallery, point at bulb, On | 0.44% | 1.75% | Bright room, glass intact |
-| Hanging, baked emission, emitter Off | 0.37% | 0.67% | Bulb glows when it should not |
-| Lantern, point at bulb | 10.00% | 0.06% | Ceiling clipped |
-| Lantern, Gallery, point at bulb | 13.79% | 3.23% | Ceiling clipped |
-| Modern, point at globe | 0.77% | 2.88% | Opening and ceiling clip, globe opaque |
-| Sconce, point at bulb | 39.80% | 73.15% | Wall blown out |
-| Sconce, spot at mouth | 0.29% | 0.00% | No clip, but fixture black |
+| **Hanging Industrial Lamp** | Qualified as supplied, with ordinary emitter calibration | **Qualified** | `stripped`; point at the bulb, π cd (×1), 6 m, Shadow off |
+| **Lantern Chandelier 01** | Qualified after bounded asset preprocessing | **Qualified conditionally**: the alpha recipe is fixed from the source graph (below) | `graph` derivative; point at the bulb, ×0.5 (π/2 cd), 6 m |
+| Industrial Wall Sconce | Not qualified within the tested parameter envelope | **Deferred** pending World reflections and fixture shadow handling (plan §14 F1, F2) | best: `stripped`; spot 45°, penumbra 0.5, at the bulb, aimed down, ×0.5 |
+| Modern Ceiling Lamp 01 | Blocked by a demonstrated engine limitation | **Deferred**: a non-glowing frosted globe does not meet the intended fidelity (plan §14 F4) | best: `trans100r9`; point at the bulb, ×1 |
 
-Runtime counts from the real renderer: 24,843 triangles in the Gallery close view
-(9,530 for the fixture itself), 1,572 draw calls. The fixture is 0.550 × 1.355 × 0.550 m.
+![First probe vs requalification](evidence/requal/sheets/pr-vs-requal.jpg)
+
+## Methodology corrections to the first probe
+
+| First probe | Effect | Correction |
+| --- | --- | --- |
+| A fixed 9 s wait, then a JPEG screenshot | Readiness was assumed; compression blurred clipping | Readiness is earned: model drawn, textures decoded, `compileAsync`, WebGPU queue drained, 30 frames. Then lossless PNGs repeat until two agree |
+| Unpainted Worlds | An unpainted Wall is 50% self-lit, the floor is an unlit `basic` surface and the lid is `#111018`. Walls glowed without the fixture and the ceiling could not show light | The product Paint path (plaster Walls and lid, oak floor) is the primary context; unpainted captures are kept as a control |
+| A test-owned ceiling box | Not the product lid | The real Painted lid (`ceiling=lid`) |
+| Whole-frame and centre clipping | Mixed fixture highlights with surface blowout | Per-region metrics from a flat-colour mask render: fixture, wall, ceiling, receiver, floor. Contribution is `L_on − L_off` against a matched Off |
+| Sconce mounted on the wall centreline | The backplate was buried half a wall thickness deep | Mounted on the inner wall face. Ray-measured datum − surface is 0, contact depth ≤ 4e-5 m |
+| Anchors: Hanging at `(0, −1.183, 0)` (glass centre), Sconce at the shade mouth | The Hanging glass anchor made a hot spot; the mouth anchor put the light outside the shade | Anchors at the measured bulb (table below), verified in world space with error 0 |
+| Lantern "metalness 1" diagnosis | Wrong cause | The export routes the pane mask to transmission, tinted by a near-black diffuse. The `transwhite` diagnostic shows the engine transmits correctly |
+
+## Mount and emitter coordinates
+
+From [`evidence/requal/mount-emitter.json`](./evidence/requal/mount-emitter.json): the probe's
+ray-measured mount audit and realized-light audit, identical on WebGPU and WebGL2.
+
+| Fixture | Mount datum | Emitter body-local (m) | Kind | Aim | Emitter world error |
+| --- | --- | --- | --- | --- | --- |
+| Hanging Industrial | ceiling plane, node top, yaw 0 | `(0, −1.059, 0)` | point | — | 0 |
+| Lantern Chandelier 01 | ceiling plane, node top, yaw 0 | `(0.001, −0.516, −0.001)` | point | — | 0 |
+| Wall Sconce (deferred) | inner wall face, backplate on Z = 0 | `(0, 0.107, 0.1915)` | spot 45°, penumbra 0.5 | `(0, −1, 0)` | 0 |
+| Modern Ceiling (deferred) | ceiling plane | `(0, 0.42, 0.002)` | point | — | 0 |
+
+## Measured envelopes (Stage C)
+
+548 of 548 captures were ready and stable. Repeat loads were bit-identical (40 pairs).
+
+Backend parity covered 204 WebGPU/WebGL2 pairs:
+- the largest region difference in mean luminance was 0.00072;
+- the share of pixels differing by more than 2/255 had a median of 0.13% and a maximum of 0.85% (Lantern blended glass);
+- no pair disagreed on whether a surface was blown white.
+
+Full tables are in [`stagec-table.txt`](./evidence/requal/stagec-table.txt) and
+[`stagec-summary.json`](./evidence/requal/stagec-summary.json).
+
+How to read the envelope tables:
+- **Clean stops** are the Brightness stops (×π cd) with no blown-white surface pixels (M2 = 0) in the close, room, range and under views.
+- **ΔL** is the contribution in the range view: mean linear luminance On minus Off.
+- **Fixture L** is from the close view, shown as On / Off.
+
+### Hanging Industrial Lamp
+
+| World | Clean stops | ΔL floor / receiver / wall at ×1 | Fixture L at ×1 |
+| --- | --- | --- | --- |
+| Salon | ×0.5–×2 (Stage B: ×0.125–×4) | 0.014 / 0.010 / 0.027 | 0.178 / 0.011 |
+| Gallery | ×0.5–×2 | 0.004 / 0.015 / 0.021 | 0.297 / 0.096 |
+
+- **Off truthfulness (M3):** the source GLB's Off fixture luminance is 0.027, against 0.011 stripped, so P2 stripping is required.
+- **Range:** 3 m removes the wall contribution entirely (0); 6 m is the calibration.
+- **Rejected alternatives:**
+  - the glass-centre anchor (hot spot);
+  - spots of 45°, 60° and 75° (11–22% of fixture pixels crushed).
+
+![Hanging Stage C](evidence/requal/sheets/c-hanging.jpg)
+
+### Lantern Chandelier 01
+
+**Preprocessing.** This is a bounded, reversible correction applied offline to `probe-stripped.glb`:
+- remove the glass material's `KHR_materials_transmission`;
+- set its base colour to an RGBA texture: the authored glass diffuse RGB, with alpha from `glass_alpha` per the recipe below;
+- set `alphaMode: BLEND`.
+
+Other materials are untouched. The hashes are in [`derivatives.json`](./evidence/requal/derivatives.json).
+
+**Alpha polarity, verified against the source.** The original `lantern_chandelier_01_1k.blend`
+(MD5 `3f3ed6b9…`, matching Poly Haven's files API) builds the glass as follows:
+
+- The glass material is an **Add Shader** of a Principled BSDF and a full-strength **Transparent BSDF**, with blend mode `BLEND`.
+- Principled **Transmission Weight** = **Invert (fac 0.5417)** of `lantern_chandelier_glass_01_alpha.png`.
+  - The image is decoded as sRGB, so T = 0.5417 + (1 − 2·0.5417)·a_lin = 0.5417 − 0.0833·a_lin.
+  - The mask therefore barely modulates the glass: T falls between 0.46 and 0.54.
+  - A higher mask value means less transmission, so more coverage. That is the direction of the Stage C `alpha` variant; `alphainv` is reversed.
+- The glTF export dropped the Invert and the added Transparent BSDF. It wrote the raw mask as `transmissionTexture`, which is the authoring fault found earlier.
+
+The Stage C finalist `alpha` used the raw mask as coverage, so its alpha ran from 0 to 0.66. That
+is the right direction but too strong and too variable. The final recipe, **`graph`**, uses the
+source graph's coverage:
+
+> α = 1 − [0.5417 + (1 − 2·0.5417)·lin(glass_alpha)], which gives bytes 117–125.
+
+The added Transparent BSDF passes the background at full strength on top of that. Standard alpha
+blending cannot express this, so `graph` is the closest admitted approximation: it is slightly more
+opaque than the source.
+
+The Poly Haven reference render shows clear, patterned panes with the interior and bulb visible
+through them. That matches the near-uniform coverage of `graph`.
+
+**Polarity stage.** The stage compared `alpha`, `graph` and `alphainv` with a point at the bulb:
+- Worlds and backends: Salon and Gallery, on WebGPU and WebGL2.
+- Views: close, room, range and under, each with a matched Off.
+- Brightness: ×0.25, ×0.5 and ×1.
+
+192 of 192 captures were ready and stable; the data is in [`polarity-summary.json`](./evidence/requal/polarity-summary.json).
+
+| Variant | Salon fixture L ×0.5 (Off) | Gallery fixture L ×0.5 (Off) | Clean stops |
+| --- | --- | --- | --- |
+| `alpha` | 0.046 (0.006) | 0.085 (0.043) | Salon ×0.25–×1; Gallery ×0.25–×0.5 |
+| **`graph`** | **0.043 (0.004)** | **0.072 (0.032)** | **Salon ×0.25–×1; Gallery ×0.25–×0.5** |
+| `alphainv` | 0.035 (0.002) | 0.054 (0.020) | same |
+
+- **Polarity does not change the envelope.** The receiver contributions match to three decimals in all three variants.
+- **The one blown pixel area is not caused by the glass.** At Gallery ×1, 0.6% of the ceiling is white in the close view, in every variant.
+- **`graph` and `alpha` look alike.** Both show the patterned panes, with the interior and bulb visible through them, as in the reference.
+- **`alphainv` darkens the panes.**
+- **`graph` is the final recipe**, at nominal ×0.5. Backend parity is unchanged.
+
+![Lantern polarity](evidence/requal/sheets/p-polarity.jpg)
+
+![Lantern reference vs graph](evidence/requal/sheets/p-reference.jpg)
+
+![Lantern Stage C](evidence/requal/sheets/c-lantern.jpg)
+
+![Lantern original vs corrected](evidence/requal/sheets/original-vs-corrected.jpg)
+
+### Industrial Wall Sconce (deferred)
+
+**Illumination passes** with a spot of 45° and penumbra 0.5 at the bulb, aimed down:
+
+| World | Clean stops | Max surface white at ×1 / ×2 |
+| --- | --- | --- |
+| Salon | ×0.125–×1 | 0 / 2.9% (under view) |
+| Gallery | ×0.125–×0.5 | 1.3% (under) / 3.9% (under) |
+
+Spot variants: penumbra 0.8 is clean at ×1, penumbra 0.2 shows 1.5% white, and 50° shows 0.6% at ×1.
+
+**Fidelity fails:**
+- **Polished metal renders black.** The body has metalness median 0.93 and roughness 0.23. Its fixture luminance is 0.001–0.006 in every World, sky and Brightness.
+- **The shade interior stays dark** in the under view.
+
+**A point light clips.** Shadows cannot self-occlude:
+- point at the bulb: 1.3% white at ×0.25, 7.7% at ×0.5;
+- point at the mouth with Shadow on: 2.8% at ×0.25, 20.7% at ×1.
+
+**Attribution:** Biskiq's configuration (plan §14 F1, F2). It is neither the asset nor a missing three capability.
+
+![Sconce Stage C](evidence/requal/sheets/c-sconce.jpg)
+
+### Modern Ceiling Lamp 01 (deferred)
+
+Poly Haven describes it as a "frosted glass globe", but the glTF globe is opaque. The admitted
+correction `trans100r9` sets:
+- specular transmission 1;
+- metalness 0 and roughness 0.9;
+- no metallic-roughness texture.
+
+It reads as frosted and illuminates cleanly from ×0.5 to ×1 (Salon to ×2).
+
+**The globe never glows:**
+- Salon ×1: globe 0.086 against the ceiling's 0.176.
+- Gallery: the globe is only 0.078 brighter On than Off.
+
+Specular transmission shows what is behind the globe, not light scattered inside it. Opal glass
+needs diffuse transmission. three r187 has no `KHR_materials_diffuse_transmission` (verified in
+source), and P2 excludes baked emission.
+
+Rejected alternatives:
+- `trans50` and `trans100` (authored roughness): clear rather than frosted;
+- `mrflat` (opaque): a diagnostic, not a correction;
+- a 40° spot: lights only the opening.
+
+![Modern Stage C](evidence/requal/sheets/c-modern.jpg)
+
+### Shadow near-plane diagnostic
+
+These captures use diagnostic parameters only (`shadowNear`, `noCast`). No product setting was
+changed.
+
+| Capture | Wall / ceiling ΔL | Fixture L (Off) | Reading |
+| --- | --- | --- | --- |
+| Hanging, Shadow on, near 0.5 (default) | 0.035 / 0.053 | 0.178 (0.011) | The shade does not occlude its own light |
+| Hanging, near 0.02 | 0.000 / 0.053 | 0.011 (0.011) | Fully occluded. **The ceiling still gains light**: the lid does not receive shadows (F3) |
+| Sconce point ×0.5, default | 0.450 (7.7% white) | 0.150 (0.001) | Wall blown |
+| Sconce point ×0.5, near 0.02 | 0.000 | 0.001 | The glass and bulb block everything |
+| Sconce point ×0.5, near 0.02, `_glass,_bulb` not casting | 0.042 (0.7% white) | 0.001 | A shade-bounded pool |
+
+![Near-plane diagnostic](evidence/requal/sheets/c-near.jpg)
+
+## System findings
+
+These are recorded as T2 follow-ups F1–F4 in the D8 plan §14, which separates what was demonstrated
+from what is inferred.
+
+- **Sky presets change only the baseline.** Contributions are identical under the default, studio and moonlit skies.
+- **The studio sky leaves the interior unlit** (Off fixture L 0.000).
+- **The unpainted lid shows no light at all.** The painted lid shows light but does not receive shadows.
+
+## Uncertainty
+
+- Judgments of material fidelity are visual, made against Poly Haven's reference renders. M4 (fixture luminance and crushed share) is the objective proxy, not a perceptual study.
+- The Sconce and Modern remedies in §14 are inferred and untested, because testing them needs renderer changes.
+- The Lantern `graph` recipe approximates an energy non-conserving Blender graph (transparent plus transmission) with alpha blending. Its residual difference is that the panes are slightly more opaque than in Blender.
+- Stage A screened in unpainted Salon on WebGPU only; its rejections were rechecked in Stages B and C only for the survivors.
+- Capture totals:
+  - Stage A: 345
+  - Stage B: 174
+  - Stage C: 548
+  - Lantern polarity stage: 192
+  - Total: 1,259
+
+## Retained evidence
+
+**In git**, under `evidence/`:
+- acquisition and geometry reports;
+- the licence snapshot;
+- `requal/`:
+  - criteria;
+  - Stage C summary and table;
+  - polarity summary;
+  - derivative hashes;
+  - mount and emitter audit;
+  - representative contact sheets (JPEG).
+
+**Outside git**, in the retention store:
+- all lossless captures and masks;
+- the per-stage `results.jsonl` and `analysis.json`;
+- the source downloads and the `.blend`;
+- the derivative GLBs.
 
 ## Acquisition and licence
 
-All four 1K glTF sets were downloaded from Poly Haven on 2026-11-27 and retained outside git at
-`/Users/tony/Documents/Biskiq/fixture-retention/acquisition/`. Every published MD5 and byte size
-matches; the full URL list, MD5, SHA-256, content type, ETag, Last-Modified, reported dimensions
-and polycount are in `evidence/acquisition-report.json`. Geometry, primitive bounds, glass
-bounds and emitter anchors are in `evidence/geometry-report.json`.
+The acquisition record is unchanged from the first probe:
+- **Downloads:** all four 1K glTF sets were downloaded from Poly Haven on 2026-11-27. Every MD5 and byte size matches the files API ([`acquisition-report.json`](./evidence/acquisition-report.json)).
+- **Licence:** CC0 1.0, snapshot [`polyhaven-license.html`](./evidence/polyhaven-license.html), SHA-256 `d6eb4c64…8db7`.
+- **Hanging `.bin` anomaly:** every resolution points at the 4K path. The delivered bin matches its advertised MD5 `7148574f…`.
+- **Budget trials:** after meshopt plus WebP 512, every candidate is within 1 MiB: Hanging 217,028 B; Lantern 323,568 B; Modern 83,616 B; Sconce 126,992 B.
 
-| Asset | Creator | Polycount | Source bytes | Files hash |
-| --- | --- | ---: | ---: | --- |
-| Hanging Industrial Lamp | Kuutti Siitonen | 9,530 | 3,243,654 | `93bdeee8…` |
-| Lantern Chandelier 01 | Kirill Sannikov | 5,971 | 1,480,125 | `9fa2671b…` |
-| Modern Ceiling Lamp 01 | James Ray Cock | 5,602 | 436,065 | `d324ea2a…` |
-| Industrial Wall Sconce | Ulan Cabanilla | 9,826 | 1,841,451 | `aa185f8f…` |
+The geometry report's anchors are the first probe's. The emitter coordinates above supersede them.
 
-Licence is CC0 1.0, effectively public domain. The captured licence page is
-`evidence/polyhaven-license.html`, 63,199 bytes, SHA-256
-`d6eb4c64b847ee38970cc6ae43923ef39449bd320d69ef647550a2d1c8398db7`. The page states that
-Poly Haven assets are "all licensed as CC0, which is effectively Public Domain even in
-jurisdictions that do not support the Public Domain."
+## D8c.2 handoff (after final review only)
 
-### Hanging Industrial Lamp download anomaly
-
-Poly Haven's file listing points every resolution of the glTF set at
-`/Models/gltf/4k/hanging_industrial_lamp/hanging_industrial_lamp.bin`, not at a 1K, 2K or 8K
-path. The advertised bin is 344,252 bytes, MD5 `7148574f0db05abe68f7e51565abe2ce`; the downloaded
-bin matches that hash and size, and the 1K glTF plus that bin parse and render correctly (all
-9,530 triangles and the transmission glass appear in the probe). There is no glTF ZIP to compare
-against. The listing is anomalous but the delivered bin is consistent; the qualification stands.
-
-All four source sets are within the approved 1 MiB production budget after meshopt + WebP 512
-treatment: Hanging 217,028 B, Lantern 323,568 B, Modern 83,616 B, Sconce 126,992 B. The retained
-trials are `budget-trial.glb` beside each source set.
-
-## Method and limitations
-
-- Reference Worlds were built through the real Layout planner and rendered through the real
-  `CanvasHost`, `WorldEnvironment`, `VisitorLayoutShell`, `VisitorEntityGroups`, material,
-  geometry and light stores, and `sceneModelSupport`. Only scenario data is test-owned.
-- Salon is 7 × 6 m at 3.2 m, `dusk`; Gallery is 12 × 7 m at 4.2 m, `overcast`.
-- The generated room lid is an upward-facing plane, invisible from inside. A test-owned 0.04 m
-  ceiling box using the existing `plaster-painted` material was added to each World's scenario
-  context so ceiling exposure could be judged. This is not a renderer change.
-- The probe serves candidate GLBs from the retention store through a Vite middleware
-  (`D8C_RETENTION`); candidate bytes are not in git.
-- Headless WebGPU requires `--enable-unsafe-webgpu --enable-features=Metal --use-angle=metal`.
-  Polling `page.evaluate` during renderer initialization starves Dawn and loses the device, so
-  captures wait 9 s, read the probe record once, and screenshot. No GPU adapter/device
-  instrumentation is installed.
-- Shadows are off, as in the D8 defaults, so the point is not occluded by the metal cone. The
-  qualified look relies on the diffuser surrounding the bulb and on the bulb's distance from the
-  ceiling; no large-area clipping or implausible shadowless pool was observed. If D8c.2 enables
-  shadows for fixtures, re-check this anchor.
-- This is visual qualification with screenshots and pixel metrics, not a perceptual user study.
-  The mirror/runtime appearance of the rejected fixtures was not explored beyond the documented
-  emitters, because new light kinds and material workarounds are out of scope.
-- The test-owned ceiling panel slightly changes ceiling luminance compared with the generated
-  lid; comparisons between candidates are made under the same panel.
-
-## D8c.2 handoff
-
-1. Ingest only Hanging Industrial Lamp, with the emitter settings above.
-2. Keep baked emission stripped; do not restore the bulb emissive for Off.
-3. Carry the lantern, modern and sconce rejections as evidence, not as backlog items. The lantern
-   would need its glass material reauthored (metalness 1) and its bulb moved away from the
-   ceiling; the modern globe has no transmission; the sconce cannot light its wall without
-   clipping at a useful intensity.
-4. Do not add a new material family, light kind or renderer workaround for any of the three.
-
-## Reproducing
-
-See `README.md` in this directory for the server, capture and exposure commands and the exact
-query parameters. The full 51-capture set and JSON reports are in `evidence/`.
+1. **Hanging Industrial:** ingest as supplied (P2 stripped), with the emitter above.
+2. **Lantern Chandelier 01:** apply the `graph` glass recipe in the admitted toolchain, reproduce the derivative hash chain, and use the emitter above at ×0.5.
+3. **Sconce and Modern:** ingest neither. Each waits on its §14 follow-up.
+4. **D8d:** there is no qualified wall fixture, so the wall acceptance follows E17.

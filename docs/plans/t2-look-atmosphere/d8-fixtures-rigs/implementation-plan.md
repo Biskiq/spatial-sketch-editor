@@ -813,6 +813,7 @@ now ─┬─ D8a closure ─▶ D8b template + planner ─▶ D8p placement ses
 | O1 | Duplicate offset for a wall fixture (D8s §8) | **Accepted: +0.5 m along the group's own X for every group.** Owning slice is group Duplicate (G1), not D8p: D8p stores no frame and this slice does not change landed G1. |
 | O2 | Moving a wall fixture (D8s §8) | **Accepted as a D8 limitation.** G1 Move stays floor-plane and D8 stores no wall relation; D8d records it in its notes. |
 | O3 | A saved fixture keeps its height (D8s §8) | **Accepted.** A saved group inserts with a `support` origin and keeps its height above the floor; D8p's support origin is that behaviour. |
+| P7 | D8c.1 qualification outcome | **Owner review (2026-11-28) of the independent requalification** (`apps/editor/tests/e2e/d8c-probe/probe-report.md`, which supersedes the first verdicts): **Hanging Industrial Lamp qualified** as supplied with ordinary emitter calibration. **Lantern Chandelier 01 qualified conditionally** after the bounded offline glass correction, with the alpha recipe taken from the source Blender graph. **Industrial Wall Sconce deferred** until World reflections and fixture shadow handling improve (§14 F1, F2). **Modern Ceiling Lamp 01 deferred**: a non-glowing frosted globe does not meet the intended fidelity (§14 F4). D8 therefore has no qualified wall fixture; under E17 the wall gates wait for one and no asset is ingested to cover them. |
 
 ### 12.2 Engineering decisions resolved here
 
@@ -856,3 +857,18 @@ now ─┬─ D8a closure ─▶ D8b template + planner ─▶ D8p placement ses
     resolution outside T1's overhead query;
   - a dependency is needed beyond the admitted `@gltf-transform` toolchain;
   - a candidate's rights are below A.
+
+## 14. T2 renderer follow-ups from D8c.1
+
+The D8c.1 requalification found four renderer limits that decide which fixtures can qualify. Each
+is a separate T2 item. None is implemented by D8, and none blocks the qualified Hanging and Lantern
+fixtures. *Demonstrated* means measured in the probe on the real renderer, or read in source.
+*Inferred* means a cause or remedy that the probe did not test, because doing so needs a renderer
+change.
+
+| # | Finding | Demonstrated | Inferred | Unblocks |
+| --- | --- | --- | --- | --- |
+| F1 | **World environment reflections** | The World lights Scene materials with hemisphere and ambient light only, with no environment map. The Sconce body (metalness median 0.93, roughness 0.23) has fixture luminance 0.001–0.006 in every World, sky preset and Brightness tested, so it reads as a black silhouette. The Lantern's brass is darker than the reference (56% of its pixels crushed at ×1). | Polished metal reads black because it has nothing to reflect. A World-derived environment (for example a prefiltered sky or room probe) would restore it. Untested. | Sconce fidelity; Lantern and Hanging brass |
+| F2 | **Shadow near plane and per-mesh casting** | three r187 Point and Spot shadow cameras use near = 0.5 m, and the product never overrides it. With Shadow on and the body casting, a fixture's own shade, closer than 0.5 m to its light, does not occlude it: Sconce point at the bulb clips 7.7% of surface pixels at ×0.5. A diagnostic near of 0.02 m restores self-occlusion. With every mesh casting, the glass and bulb then block the light completely (fixture luminance falls to its Off value). Excluding only `_glass` and `_bulb` from casting gives a shade-bounded pool (0.7% white). | Fixtures need a near plane scaled to the fixture, plus a per-mesh cast policy (the shade casts; glass and bulb do not). E9's whole-body `castShadow: false` would then be revisited. Not tested in product code. | Sconce point emitter; shadowed pendants |
+| F3 | **Painted-ceiling shadow reception** | With the light fully occluded (near 0.02 m, Hanging), the Wall and receiver contributions fall to 0 but the painted lid's stays the same (ΔL 0.053 close, 0.115 room). In source, the `VisitorCeiling` mesh in `layout-room-representation.ts` never sets `receiveShadow`, while the floor has a dedicated shadow receiver. | Setting lid reception would make ceiling pools respect shades. The shadow-acne and cost impact are unmeasured. | Truthful ceiling pools for every pendant |
+| F4 | **Diffuse transmission or emitter-linked Glow** | Poly Haven describes Modern Ceiling Lamp 01 as a frosted glass globe; the export is opaque. The best admitted correction (specular transmission 1, roughness 0.9) reads as frosted but never glows: Salon ×1 globe luminance 0.086 against the ceiling's 0.176, and in Gallery the globe is only 0.078 brighter On than Off. three r187 has no `KHR_materials_diffuse_transmission` (verified in source), and P2 excludes baked emission. | Either diffuse transmission or the planned Glow family (emission linked to the emitter's Brightness and Off) would let an opal globe glow truthfully. Not tested. | Modern Ceiling Lamp 01; opal shades generally |
