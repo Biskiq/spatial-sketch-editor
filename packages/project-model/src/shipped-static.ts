@@ -340,6 +340,20 @@ export const SHIPPED_MODELS: readonly ShippedModelEntry[] = [
 		fallbackOnly: false,
 		pin: SHIPPED_MODEL_PINS['paris-grandfather-clock'],
 	},
+	// D8c.2 qualified ceiling fixtures. Their mount datum is the production
+	// pivot, so the pin covers the exact admitted bytes and nothing else.
+	{
+		assetId: 'fixture-hanging-industrial',
+		productionFile: '/models/fixtures/fixture-hanging-industrial.glb',
+		fallbackOnly: false,
+		pin: SHIPPED_MODEL_PINS['fixture-hanging-industrial'],
+	},
+	{
+		assetId: 'fixture-lantern-chandelier-01',
+		productionFile: '/models/fixtures/fixture-lantern-chandelier-01.glb',
+		fallbackOnly: false,
+		pin: SHIPPED_MODEL_PINS['fixture-lantern-chandelier-01'],
+	},
 	{ assetId: 'paris-writing-desk', productionFile: null, fallbackOnly: true, pin: null },
 	{ assetId: 'paris-portrait-frame', productionFile: null, fallbackOnly: true, pin: null },
 	{ assetId: 'paris-book', productionFile: null, fallbackOnly: true, pin: null },

@@ -1,0 +1,8717 @@
+{
+ "formatVersion": 2,
+ "stage": "D8c.2 production derivatives",
+ "counts": {
+  "captures": 128,
+  "expectedCaptures": 128,
+  "presentCaptures": 128,
+  "ready": 128,
+  "stable": 128,
+  "pairs": 96,
+  "expectedPairs": 96
+ },
+ "coverage": {
+  "expectedCaptures": 128,
+  "presentCaptures": 128,
+  "missingCaptures": [],
+  "missingMeasurements": [],
+  "duplicateCaptures": [],
+  "expectedPairs": 96,
+  "presentPairs": 96,
+  "missingComparisons": [],
+  "unexpectedCaptures": [],
+  "unexpectedMeasurements": []
+ },
+ "failures": [],
+ "unstable": [],
+ "missing": [],
+ "audits": {
+  "missing": []
+ },
+ "nonFinite": [],
+ "pixelErrors": [],
+ "maxima": {
+  "whiteShareDelta": 0,
+  "receiverDeltaL": 0.0001,
+  "fixtureLDelta": 0.00213,
+  "pixelFraction": 0.446289
+ },
+ "mount": {
+  "maxDatumMinusSurface": 0,
+  "maxContactDepth": 0
+ },
+ "emitter": {
+  "maxError": 0
+ },
+ "criteria": {
+  "whiteShareDelta": 0.001,
+  "receiverDeltaL": 0.01,
+  "fixtureLDelta": 0.01,
+  "mountDatum": 0.000001,
+  "contactDepth": 0.001,
+  "emitterError": 0.001
+ },
+ "overCriteria": [],
+ "pixelDifference": {
+  "informational": true,
+  "note": "Per-pixel differences are reported for inspection, not used as a pass line. See the probe report for the worst-pair decomposition; the light, mount and emitter metrics are the verdict."
+ },
+ "byFixture": [
+  {
+   "fixture": "hanging-production",
+   "pairs": 48,
+   "expectedPairs": 48,
+   "complete": true,
+   "worlds": [
+    "salon",
+    "gallery"
+   ],
+   "views": [
+    "close",
+    "room",
+    "range",
+    "under"
+   ],
+   "backends": [
+    "webgpu",
+    "webgl2"
+   ],
+   "stops": [
+    "0.5",
+    "1",
+    "2"
+   ],
+   "maxima": {
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.0001,
+    "fixtureLDelta": 0.00213,
+    "pixelFraction": 0.064149,
+    "emitterError": 0
+   }
+  },
+  {
+   "fixture": "lantern-production",
+   "pairs": 48,
+   "expectedPairs": 48,
+   "complete": true,
+   "worlds": [
+    "salon",
+    "gallery"
+   ],
+   "views": [
+    "close",
+    "room",
+    "range",
+    "under"
+   ],
+   "backends": [
+    "webgpu",
+    "webgl2"
+   ],
+   "stops": [
+    "0.25",
+    "0.5",
+    "1"
+   ],
+   "maxima": {
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.0001,
+    "fixtureLDelta": 0.0015,
+    "pixelFraction": 0.446289,
+    "emitterError": 0
+   }
+  }
+ ],
+ "worst": {
+  "white": [
+   {
+    "id": "Q-hanging-production-x0.5-salon-close",
+    "reference": "C-hanging-base-x0.5-salon-close",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0005099999999999966,
+    "pixelFraction": 0.03316623263888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x1-salon-close",
+    "reference": "C-hanging-base-x1-salon-close",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0012700000000000211,
+    "pixelFraction": 0.03814778645833333,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x2-salon-close",
+    "reference": "C-hanging-base-x2-salon-close",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "2",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0019199999999999773,
+    "pixelFraction": 0.037353515625,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x0.5-salon-close",
+    "reference": "C-hanging-base-x0.5-salon-close",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0005199999999999927,
+    "pixelFraction": 0.033123914930555554,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x1-salon-close",
+    "reference": "C-hanging-base-x1-salon-close",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0013199999999999878,
+    "pixelFraction": 0.038204210069444446,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x2-salon-close",
+    "reference": "C-hanging-base-x2-salon-close",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "2",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.0020300000000000318,
+    "pixelFraction": 0.037333984375,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   }
+  ],
+  "receiver": [
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.0002700000000000202,
+    "pixelFraction": 0.34350260416666667,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.00031999999999998696,
+    "pixelFraction": 0.3434201388888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-gallery-close",
+    "reference": "P-graph-x0.5-gallery-close",
+    "backend": "webgpu",
+    "world": "gallery",
+    "view": "close",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.00010000000000000286,
+    "pixelFraction": 0.20432508680555556,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-salon-close",
+    "reference": "P-graph-x1-salon-close",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000000286,
+    "fixtureLDelta": 0.00025999999999999635,
+    "pixelFraction": 0.15549153645833333,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.25-gallery-close",
+    "reference": "P-graph-x0.25-gallery-close",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "close",
+    "state": "on",
+    "stop": "0.25",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000000286,
+    "fixtureLDelta": 0.00007999999999999674,
+    "pixelFraction": 0.186298828125,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x0.5-gallery-room",
+    "reference": "C-hanging-base-x0.5-gallery-room",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "room",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.0000999999999999994,
+    "fixtureLDelta": 0.0006099999999999994,
+    "pixelFraction": 0.003404947916666667,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   }
+  ],
+  "pixels": [
+   {
+    "id": "Q-lantern-production-x1-salon-under",
+    "reference": "P-graph-x1-salon-under",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.00020000000000000573,
+    "pixelFraction": 0.4462890625,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-salon-under",
+    "reference": "P-graph-x1-salon-under",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.0002700000000000202,
+    "pixelFraction": 0.4462163628472222,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-gallery-under",
+    "reference": "P-graph-x1-gallery-under",
+    "backend": "webgpu",
+    "world": "gallery",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.00026999999999999247,
+    "pixelFraction": 0.4107693142361111,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-gallery-under",
+    "reference": "P-graph-x1-gallery-under",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.00029999999999996696,
+    "pixelFraction": 0.4107638888888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.0002700000000000202,
+    "pixelFraction": 0.34350260416666667,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.00031999999999998696,
+    "pixelFraction": 0.3434201388888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   }
+  ]
+ },
+ "reasons": [],
+ "passed": true,
+ "pairs": [
+  {
+   "id": "Q-hanging-production-x0.5-salon-close",
+   "reference": "C-hanging-base-x0.5-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0172,
+     "reference": 0.0172,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0267,
+     "reference": 0.0267,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11237,
+    "reference": 0.11186,
+    "delta": 0.0005099999999999966
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.01141
+   },
+   "pixels": {
+    "fraction": 0.03316623263888889,
+    "maxDelta": 231
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-close",
+   "reference": "C-hanging-base-x1-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0345,
+     "reference": 0.0345,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0534,
+     "reference": 0.0534,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.17935,
+    "reference": 0.17808,
+    "delta": 0.0012700000000000211
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.01141
+   },
+   "pixels": {
+    "fraction": 0.03814778645833333,
+    "maxDelta": 242
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-close",
+   "reference": "C-hanging-base-x2-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0689,
+     "reference": 0.0689,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1069,
+     "reference": 0.1069,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.25782,
+    "reference": 0.2559,
+    "delta": 0.0019199999999999773
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.01141
+   },
+   "pixels": {
+    "fraction": 0.037353515625,
+    "maxDelta": 243
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-close",
+   "reference": "C-hanging-base-x0.5-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0172,
+     "reference": 0.0172,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0267,
+     "reference": 0.0267,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11231,
+    "reference": 0.11179,
+    "delta": 0.0005199999999999927
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.0114
+   },
+   "pixels": {
+    "fraction": 0.033123914930555554,
+    "maxDelta": 231
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-close",
+   "reference": "C-hanging-base-x1-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0345,
+     "reference": 0.0345,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0534,
+     "reference": 0.0534,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.17934,
+    "reference": 0.17802,
+    "delta": 0.0013199999999999878
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.0114
+   },
+   "pixels": {
+    "fraction": 0.038204210069444446,
+    "maxDelta": 242
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-close",
+   "reference": "C-hanging-base-x2-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0689,
+     "reference": 0.0689,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1068,
+     "reference": 0.1068,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.25789,
+    "reference": 0.25586,
+    "delta": 0.0020300000000000318
+   },
+   "offFixture": {
+    "q": 0.01141,
+    "reference": 0.0114
+   },
+   "pixels": {
+    "fraction": 0.037333984375,
+    "maxDelta": 246
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-room",
+   "reference": "C-hanging-base-x0.5-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0165,
+     "reference": 0.0165,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0577,
+     "reference": 0.0577,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0068,
+     "reference": 0.0068,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0013,
+     "reference": 0.0013,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07344,
+    "reference": 0.07321,
+    "delta": 0.00023000000000000798
+   },
+   "offFixture": {
+    "q": 0.01187,
+    "reference": 0.01187
+   },
+   "pixels": {
+    "fraction": 0.0011089409722222223,
+    "maxDelta": 156
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-room",
+   "reference": "C-hanging-base-x1-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.033,
+     "reference": 0.033,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1153,
+     "reference": 0.1153,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0135,
+     "reference": 0.0135,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0025,
+     "reference": 0.0025,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11857,
+    "reference": 0.1181,
+    "delta": 0.0004699999999999982
+   },
+   "offFixture": {
+    "q": 0.01187,
+    "reference": 0.01187
+   },
+   "pixels": {
+    "fraction": 0.001513671875,
+    "maxDelta": 220
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-room",
+   "reference": "C-hanging-base-x2-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.066,
+     "reference": 0.066,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2268,
+     "reference": 0.2268,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0271,
+     "reference": 0.0271,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0051,
+     "reference": 0.0051,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.18579,
+    "reference": 0.18479,
+    "delta": 0.0010000000000000009
+   },
+   "offFixture": {
+    "q": 0.01187,
+    "reference": 0.01187
+   },
+   "pixels": {
+    "fraction": 0.001965060763888889,
+    "maxDelta": 238
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-room",
+   "reference": "C-hanging-base-x0.5-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0165,
+     "reference": 0.0165,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0576,
+     "reference": 0.0576,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0067,
+     "reference": 0.0067,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0013,
+     "reference": 0.0013,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07382,
+    "reference": 0.07343,
+    "delta": 0.00039000000000000146
+   },
+   "offFixture": {
+    "q": 0.01186,
+    "reference": 0.01186
+   },
+   "pixels": {
+    "fraction": 0.001105685763888889,
+    "maxDelta": 177
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-room",
+   "reference": "C-hanging-base-x1-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0329,
+     "reference": 0.0329,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1152,
+     "reference": 0.1152,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0135,
+     "reference": 0.0135,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0026,
+     "reference": 0.0026,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11913,
+    "reference": 0.11843,
+    "delta": 0.0007000000000000062
+   },
+   "offFixture": {
+    "q": 0.01186,
+    "reference": 0.01186
+   },
+   "pixels": {
+    "fraction": 0.001662326388888889,
+    "maxDelta": 225
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-room",
+   "reference": "C-hanging-base-x2-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0659,
+     "reference": 0.0659,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2266,
+     "reference": 0.2266,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.027,
+     "reference": 0.027,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0051,
+     "reference": 0.0051,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.18641,
+    "reference": 0.18515,
+    "delta": 0.0012599999999999834
+   },
+   "offFixture": {
+    "q": 0.01186,
+    "reference": 0.01186
+   },
+   "pixels": {
+    "fraction": 0.002183159722222222,
+    "maxDelta": 230
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-range",
+   "reference": "C-hanging-base-x0.5-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0133,
+     "reference": 0.0133,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.005,
+     "reference": 0.005,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0069,
+     "reference": 0.0069,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.01846,
+    "reference": 0.01844,
+    "delta": 0.000019999999999999185
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01448
+   },
+   "pixels": {
+    "fraction": 0.000537109375,
+    "maxDelta": 109
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-range",
+   "reference": "C-hanging-base-x1-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0266,
+     "reference": 0.0266,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.01,
+     "reference": 0.01,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0137,
+     "reference": 0.0137,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02244,
+    "reference": 0.0224,
+    "delta": 0.00004000000000000184
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01448
+   },
+   "pixels": {
+    "fraction": 0.0006401909722222222,
+    "maxDelta": 156
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-range",
+   "reference": "C-hanging-base-x2-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0531,
+     "reference": 0.0531,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.02,
+     "reference": 0.02,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0274,
+     "reference": 0.0274,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03004,
+    "reference": 0.02997,
+    "delta": 0.00007000000000000062
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01448
+   },
+   "pixels": {
+    "fraction": 0.0007703993055555555,
+    "maxDelta": 220
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-range",
+   "reference": "C-hanging-base-x0.5-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0133,
+     "reference": 0.0133,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.005,
+     "reference": 0.005,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0068,
+     "reference": 0.0068,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.01847,
+    "reference": 0.01844,
+    "delta": 0.000029999999999998778
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01446
+   },
+   "pixels": {
+    "fraction": 0.0004524739583333333,
+    "maxDelta": 103
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-range",
+   "reference": "C-hanging-base-x1-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0265,
+     "reference": 0.0265,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.01,
+     "reference": 0.01,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0137,
+     "reference": 0.0137,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02246,
+    "reference": 0.02243,
+    "delta": 0.000030000000000002247
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01446
+   },
+   "pixels": {
+    "fraction": 0.0005533854166666667,
+    "maxDelta": 149
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-range",
+   "reference": "C-hanging-base-x2-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0531,
+     "reference": 0.0531,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0199,
+     "reference": 0.0199,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0274,
+     "reference": 0.0274,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03013,
+    "reference": 0.03008,
+    "delta": 0.00005000000000000143
+   },
+   "offFixture": {
+    "q": 0.01448,
+    "reference": 0.01446
+   },
+   "pixels": {
+    "fraction": 0.0006510416666666666,
+    "maxDelta": 211
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-under",
+   "reference": "C-hanging-base-x0.5-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0233,
+     "reference": 0.0233,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0649,
+     "reference": 0.0649,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.54222,
+    "reference": 0.54115,
+    "delta": 0.0010700000000000154
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.04840494791666667,
+    "maxDelta": 245
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-under",
+   "reference": "C-hanging-base-x1-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0467,
+     "reference": 0.0467,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1299,
+     "reference": 0.1299,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.67859,
+    "reference": 0.67715,
+    "delta": 0.0014399999999999968
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.041311848958333335,
+    "maxDelta": 246
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-under",
+   "reference": "C-hanging-base-x2-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0934,
+     "reference": 0.0934,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2567,
+     "reference": 0.2567,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.77056,
+    "reference": 0.76871,
+    "delta": 0.0018500000000000183
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.029236111111111112,
+    "maxDelta": 246
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-salon-under",
+   "reference": "C-hanging-base-x0.5-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0233,
+     "reference": 0.0233,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0649,
+     "reference": 0.0649,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.54209,
+    "reference": 0.54097,
+    "delta": 0.0011200000000000099
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.048387586805555556,
+    "maxDelta": 244
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-salon-under",
+   "reference": "C-hanging-base-x1-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0467,
+     "reference": 0.0467,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1299,
+     "reference": 0.1299,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.6784,
+    "reference": 0.6769,
+    "delta": 0.0015000000000000568
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.041273871527777777,
+    "maxDelta": 245
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-salon-under",
+   "reference": "C-hanging-base-x2-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0934,
+     "reference": 0.0934,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2567,
+     "reference": 0.2567,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.77042,
+    "reference": 0.76851,
+    "delta": 0.0019099999999999673
+   },
+   "offFixture": {
+    "q": 0.00362,
+    "reference": 0.00363
+   },
+   "pixels": {
+    "fraction": 0.029194878472222224,
+    "maxDelta": 245
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-close",
+   "reference": "C-hanging-base-x0.5-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0173,
+     "reference": 0.0173,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0329,
+     "reference": 0.0329,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.21922,
+    "reference": 0.21854,
+    "delta": 0.0006799999999999862
+   },
+   "offFixture": {
+    "q": 0.09622,
+    "reference": 0.09614
+   },
+   "pixels": {
+    "fraction": 0.05989691840277778,
+    "maxDelta": 204
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-close",
+   "reference": "C-hanging-base-x1-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0345,
+     "reference": 0.0345,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0658,
+     "reference": 0.0658,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.29859,
+    "reference": 0.29707,
+    "delta": 0.0015200000000000213
+   },
+   "offFixture": {
+    "q": 0.09622,
+    "reference": 0.09614
+   },
+   "pixels": {
+    "fraction": 0.06414930555555555,
+    "maxDelta": 204
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-close",
+   "reference": "C-hanging-base-x2-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0691,
+     "reference": 0.0691,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1316,
+     "reference": 0.1316,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.38409,
+    "reference": 0.382,
+    "delta": 0.0020899999999999808
+   },
+   "offFixture": {
+    "q": 0.09622,
+    "reference": 0.09614
+   },
+   "pixels": {
+    "fraction": 0.06211046006944444,
+    "maxDelta": 204
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-close",
+   "reference": "C-hanging-base-x0.5-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0173,
+     "reference": 0.0173,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0329,
+     "reference": 0.0329,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.21912,
+    "reference": 0.2184,
+    "delta": 0.0007199999999999984
+   },
+   "offFixture": {
+    "q": 0.09616,
+    "reference": 0.09608
+   },
+   "pixels": {
+    "fraction": 0.059623480902777776,
+    "maxDelta": 202
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-close",
+   "reference": "C-hanging-base-x1-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0345,
+     "reference": 0.0345,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0658,
+     "reference": 0.0658,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.29852,
+    "reference": 0.29698,
+    "delta": 0.0015399999999999858
+   },
+   "offFixture": {
+    "q": 0.09616,
+    "reference": 0.09608
+   },
+   "pixels": {
+    "fraction": 0.06389865451388889,
+    "maxDelta": 204
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-close",
+   "reference": "C-hanging-base-x2-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0691,
+     "reference": 0.0691,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1315,
+     "reference": 0.1315,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.38405,
+    "reference": 0.38192,
+    "delta": 0.0021300000000000208
+   },
+   "offFixture": {
+    "q": 0.09616,
+    "reference": 0.09608
+   },
+   "pixels": {
+    "fraction": 0.061848958333333336,
+    "maxDelta": 216
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-room",
+   "reference": "C-hanging-base-x0.5-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0067,
+     "reference": 0.0067,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0239,
+     "reference": 0.0239,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0085,
+     "reference": 0.0085,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.26509,
+    "reference": 0.26479,
+    "delta": 0.00029999999999996696
+   },
+   "offFixture": {
+    "q": 0.07898,
+    "reference": 0.07895
+   },
+   "pixels": {
+    "fraction": 0.0035980902777777777,
+    "maxDelta": 101
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-room",
+   "reference": "C-hanging-base-x1-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0134,
+     "reference": 0.0134,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0478,
+     "reference": 0.0478,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0169,
+     "reference": 0.0169,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.38052,
+    "reference": 0.37988,
+    "delta": 0.0006400000000000294
+   },
+   "offFixture": {
+    "q": 0.07898,
+    "reference": 0.07895
+   },
+   "pixels": {
+    "fraction": 0.003907335069444445,
+    "maxDelta": 157
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-room",
+   "reference": "C-hanging-base-x2-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0268,
+     "reference": 0.0268,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0936,
+     "reference": 0.0936,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0338,
+     "reference": 0.0338,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.49134,
+    "reference": 0.49084,
+    "delta": 0.0005000000000000004
+   },
+   "offFixture": {
+    "q": 0.07898,
+    "reference": 0.07895
+   },
+   "pixels": {
+    "fraction": 0.0037901475694444445,
+    "maxDelta": 181
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-room",
+   "reference": "C-hanging-base-x0.5-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0067,
+     "reference": 0.0067,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0238,
+     "reference": 0.0239,
+     "delta": 0.0000999999999999994
+    },
+    "receiver": {
+     "q": 0.0084,
+     "reference": 0.0084,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0.0000999999999999994
+   },
+   "fixture": {
+    "q": 0.26527,
+    "reference": 0.26466,
+    "delta": 0.0006099999999999994
+   },
+   "offFixture": {
+    "q": 0.07903,
+    "reference": 0.07905
+   },
+   "pixels": {
+    "fraction": 0.003404947916666667,
+    "maxDelta": 157
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-room",
+   "reference": "C-hanging-base-x1-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0134,
+     "reference": 0.0134,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0477,
+     "reference": 0.0477,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0169,
+     "reference": 0.0169,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.38062,
+    "reference": 0.37954,
+    "delta": 0.0010800000000000254
+   },
+   "offFixture": {
+    "q": 0.07903,
+    "reference": 0.07905
+   },
+   "pixels": {
+    "fraction": 0.0038682725694444446,
+    "maxDelta": 178
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-room",
+   "reference": "C-hanging-base-x2-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0268,
+     "reference": 0.0268,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0935,
+     "reference": 0.0935,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0338,
+     "reference": 0.0338,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.49172,
+    "reference": 0.49073,
+    "delta": 0.0009899999999999909
+   },
+   "offFixture": {
+    "q": 0.07903,
+    "reference": 0.07905
+   },
+   "pixels": {
+    "fraction": 0.00380859375,
+    "maxDelta": 215
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-range",
+   "reference": "C-hanging-base-x0.5-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0104,
+     "reference": 0.0104,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0075,
+     "reference": 0.0075,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0018,
+     "reference": 0.0018,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14352,
+    "reference": 0.14351,
+    "delta": 0.000010000000000010001
+   },
+   "offFixture": {
+    "q": 0.13735,
+    "reference": 0.13726
+   },
+   "pixels": {
+    "fraction": 0.002085503472222222,
+    "maxDelta": 84
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-range",
+   "reference": "C-hanging-base-x1-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0209,
+     "reference": 0.0209,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0149,
+     "reference": 0.0149,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0036,
+     "reference": 0.0036,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14966,
+    "reference": 0.14975,
+    "delta": 0.00009000000000000674
+   },
+   "offFixture": {
+    "q": 0.13735,
+    "reference": 0.13726
+   },
+   "pixels": {
+    "fraction": 0.002190755208333333,
+    "maxDelta": 118
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-range",
+   "reference": "C-hanging-base-x2-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0417,
+     "reference": 0.0417,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0299,
+     "reference": 0.0299,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0071,
+     "reference": 0.0071,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.1614,
+    "reference": 0.1616,
+    "delta": 0.00020000000000000573
+   },
+   "offFixture": {
+    "q": 0.13735,
+    "reference": 0.13726
+   },
+   "pixels": {
+    "fraction": 0.0022819010416666665,
+    "maxDelta": 139
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-range",
+   "reference": "C-hanging-base-x0.5-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0104,
+     "reference": 0.0104,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0075,
+     "reference": 0.0075,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0018,
+     "reference": 0.0018,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14346,
+    "reference": 0.14349,
+    "delta": 0.000030000000000002247
+   },
+   "offFixture": {
+    "q": 0.13727,
+    "reference": 0.13713
+   },
+   "pixels": {
+    "fraction": 0.002045355902777778,
+    "maxDelta": 102
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-range",
+   "reference": "C-hanging-base-x1-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0208,
+     "reference": 0.0208,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0149,
+     "reference": 0.0149,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0036,
+     "reference": 0.0036,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14962,
+    "reference": 0.14985,
+    "delta": 0.00023000000000000798
+   },
+   "offFixture": {
+    "q": 0.13727,
+    "reference": 0.13713
+   },
+   "pixels": {
+    "fraction": 0.0021484375,
+    "maxDelta": 157
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-range",
+   "reference": "C-hanging-base-x2-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0416,
+     "reference": 0.0416,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0299,
+     "reference": 0.0299,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0071,
+     "reference": 0.0071,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.16138,
+    "reference": 0.16193,
+    "delta": 0.0005499999999999949
+   },
+   "offFixture": {
+    "q": 0.13727,
+    "reference": 0.13713
+   },
+   "pixels": {
+    "fraction": 0.0022471788194444444,
+    "maxDelta": 169
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-under",
+   "reference": "C-hanging-base-x0.5-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0226,
+     "reference": 0.0226,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0639,
+     "reference": 0.0639,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.57996,
+    "reference": 0.5786,
+    "delta": 0.0013600000000000279
+   },
+   "offFixture": {
+    "q": 0.02603,
+    "reference": 0.0261
+   },
+   "pixels": {
+    "fraction": 0.04527777777777778,
+    "maxDelta": 211
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-under",
+   "reference": "C-hanging-base-x1-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0453,
+     "reference": 0.0453,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1279,
+     "reference": 0.1279,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.7067,
+    "reference": 0.70525,
+    "delta": 0.0014499999999999513
+   },
+   "offFixture": {
+    "q": 0.02603,
+    "reference": 0.0261
+   },
+   "pixels": {
+    "fraction": 0.03869140625,
+    "maxDelta": 219
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-under",
+   "reference": "C-hanging-base-x2-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0905,
+     "reference": 0.0905,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2457,
+     "reference": 0.2457,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.78988,
+    "reference": 0.78816,
+    "delta": 0.0017200000000000548
+   },
+   "offFixture": {
+    "q": 0.02603,
+    "reference": 0.0261
+   },
+   "pixels": {
+    "fraction": 0.02875,
+    "maxDelta": 222
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x0.5-gallery-under",
+   "reference": "C-hanging-base-x0.5-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0226,
+     "reference": 0.0226,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0639,
+     "reference": 0.0639,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.57996,
+    "reference": 0.57856,
+    "delta": 0.0014000000000000679
+   },
+   "offFixture": {
+    "q": 0.02601,
+    "reference": 0.02609
+   },
+   "pixels": {
+    "fraction": 0.045074869791666666,
+    "maxDelta": 212
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x1-gallery-under",
+   "reference": "C-hanging-base-x1-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0452,
+     "reference": 0.0452,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1279,
+     "reference": 0.1279,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.70672,
+    "reference": 0.70516,
+    "delta": 0.0015600000000000058
+   },
+   "offFixture": {
+    "q": 0.02601,
+    "reference": 0.02609
+   },
+   "pixels": {
+    "fraction": 0.03857638888888889,
+    "maxDelta": 220
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-hanging-production-x2-gallery-under",
+   "reference": "C-hanging-base-x2-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "2",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0905,
+     "reference": 0.0905,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2457,
+     "reference": 0.2457,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.78979,
+    "reference": 0.78801,
+    "delta": 0.0017800000000000038
+   },
+   "offFixture": {
+    "q": 0.02601,
+    "reference": 0.02609
+   },
+   "pixels": {
+    "fraction": 0.028661024305555557,
+    "maxDelta": 222
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     0,
+     -1.07434,
+     0
+    ],
+    "expectedLocal": [
+     0,
+     -1.07433720549196,
+     0
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-close",
+   "reference": "P-graph-x0.25-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0655,
+     "reference": 0.0655,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02527,
+    "reference": 0.02552,
+    "delta": 0.0002500000000000002
+   },
+   "offFixture": {
+    "q": 0.00406,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.10576171875,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-close",
+   "reference": "P-graph-x0.5-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0173,
+     "reference": 0.0173,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1306,
+     "reference": 0.1306,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.04246,
+    "reference": 0.04268,
+    "delta": 0.00022000000000000491
+   },
+   "offFixture": {
+    "q": 0.00406,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.13055772569444443,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-close",
+   "reference": "P-graph-x1-salon-close",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0347,
+     "reference": 0.0347,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2412,
+     "reference": 0.2412,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.06963,
+    "reference": 0.06987,
+    "delta": 0.0002400000000000041
+   },
+   "offFixture": {
+    "q": 0.00406,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.15551106770833334,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-close",
+   "reference": "P-graph-x0.25-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0655,
+     "reference": 0.0655,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02523,
+    "reference": 0.02546,
+    "delta": 0.00023000000000000104
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00403
+   },
+   "pixels": {
+    "fraction": 0.10573133680555556,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-close",
+   "reference": "P-graph-x0.5-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0173,
+     "reference": 0.0173,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1305,
+     "reference": 0.1305,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.04239,
+    "reference": 0.0426,
+    "delta": 0.00021000000000000185
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00403
+   },
+   "pixels": {
+    "fraction": 0.13059353298611112,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-close",
+   "reference": "P-graph-x1-salon-close",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0347,
+     "reference": 0.0346,
+     "delta": 0.00010000000000000286
+    },
+    "ceiling": {
+     "q": 0.2412,
+     "reference": 0.2411,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00010000000000000286
+   },
+   "fixture": {
+    "q": 0.06952,
+    "reference": 0.06978,
+    "delta": 0.00025999999999999635
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00403
+   },
+   "pixels": {
+    "fraction": 0.15549153645833333,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-room",
+   "reference": "P-graph-x0.25-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0074,
+     "reference": 0.0074,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0462,
+     "reference": 0.0462,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0022,
+     "reference": 0.0022,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0005,
+     "reference": 0.0005,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02183,
+    "reference": 0.02207,
+    "delta": 0.00024000000000000063
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00406
+   },
+   "pixels": {
+    "fraction": 0.0024240451388888888,
+    "maxDelta": 158
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-room",
+   "reference": "P-graph-x0.5-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0149,
+     "reference": 0.0149,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0914,
+     "reference": 0.0914,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0044,
+     "reference": 0.0044,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0011,
+     "reference": 0.0011,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03895,
+    "reference": 0.0394,
+    "delta": 0.000449999999999999
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00406
+   },
+   "pixels": {
+    "fraction": 0.0030718315972222223,
+    "maxDelta": 218
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-room",
+   "reference": "P-graph-x1-salon-room",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.00003,
+     "reference": 0.00003,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0297,
+     "reference": 0.0297,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1619,
+     "reference": 0.1619,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0021,
+     "reference": 0.0021,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07002,
+    "reference": 0.07074,
+    "delta": 0.0007199999999999984
+   },
+   "offFixture": {
+    "q": 0.00405,
+    "reference": 0.00406
+   },
+   "pixels": {
+    "fraction": 0.0036990017361111112,
+    "maxDelta": 246
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-room",
+   "reference": "P-graph-x0.25-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0074,
+     "reference": 0.0074,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0461,
+     "reference": 0.0461,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0022,
+     "reference": 0.0022,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0005,
+     "reference": 0.0005,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.02186,
+    "reference": 0.02214,
+    "delta": 0.000279999999999999
+   },
+   "offFixture": {
+    "q": 0.00403,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.0021733940972222224,
+    "maxDelta": 120
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-room",
+   "reference": "P-graph-x0.5-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0148,
+     "reference": 0.0148,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0913,
+     "reference": 0.0913,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0043,
+     "reference": 0.0043,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0011,
+     "reference": 0.0011,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03901,
+    "reference": 0.03953,
+    "delta": 0.0005199999999999996
+   },
+   "offFixture": {
+    "q": 0.00403,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.002837456597222222,
+    "maxDelta": 166
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-room",
+   "reference": "P-graph-x1-salon-room",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.00002,
+     "reference": 0.00002,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0297,
+     "reference": 0.0297,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1618,
+     "reference": 0.1618,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0021,
+     "reference": 0.0021,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07004,
+    "reference": 0.07091,
+    "delta": 0.0008699999999999958
+   },
+   "offFixture": {
+    "q": 0.00403,
+    "reference": 0.00404
+   },
+   "pixels": {
+    "fraction": 0.0034743923611111113,
+    "maxDelta": 227
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-range",
+   "reference": "P-graph-x0.25-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.006,
+     "reference": 0.006,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0017,
+     "reference": 0.0017,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0024,
+     "reference": 0.0024,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03191,
+    "reference": 0.03218,
+    "delta": 0.0002699999999999994
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.0031065538194444443,
+    "maxDelta": 187
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-range",
+   "reference": "P-graph-x0.5-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.012,
+     "reference": 0.012,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0033,
+     "reference": 0.0033,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0048,
+     "reference": 0.0048,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.05755,
+    "reference": 0.05795,
+    "delta": 0.0004000000000000045
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.0038498263888888887,
+    "maxDelta": 251
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-range",
+   "reference": "P-graph-x1-salon-range",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.024,
+     "reference": 0.024,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0067,
+     "reference": 0.0067,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0096,
+     "reference": 0.0096,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.10242,
+    "reference": 0.10282,
+    "delta": 0.0003999999999999976
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.004485677083333334,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-range",
+   "reference": "P-graph-x0.25-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.006,
+     "reference": 0.006,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0017,
+     "reference": 0.0017,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0024,
+     "reference": 0.0024,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.03181,
+    "reference": 0.03213,
+    "delta": 0.00032000000000000084
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.002961154513888889,
+    "maxDelta": 220
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-range",
+   "reference": "P-graph-x0.5-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.012,
+     "reference": 0.012,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0033,
+     "reference": 0.0033,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0048,
+     "reference": 0.0048,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.05745,
+    "reference": 0.05771,
+    "delta": 0.00025999999999999635
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.0037055121527777776,
+    "maxDelta": 251
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-range",
+   "reference": "P-graph-x1-salon-range",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0239,
+     "reference": 0.0239,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0066,
+     "reference": 0.0066,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0096,
+     "reference": 0.0096,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.10219,
+    "reference": 0.10223,
+    "delta": 0.00003999999999999837
+   },
+   "offFixture": {
+    "q": 0.00389,
+    "reference": 0.0039
+   },
+   "pixels": {
+    "fraction": 0.004334852430555556,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-under",
+   "reference": "P-graph-x0.25-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.0717,
+     "reference": 0.0717,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07391,
+    "reference": 0.07401,
+    "delta": 0.00010000000000000286
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.23983940972222223,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-under",
+   "reference": "P-graph-x0.5-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.1432,
+     "reference": 0.1433,
+     "delta": 0.00010000000000001674
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00010000000000001674
+   },
+   "fixture": {
+    "q": 0.13787,
+    "reference": 0.13814,
+    "delta": 0.0002700000000000202
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.34350260416666667,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-under",
+   "reference": "P-graph-x1-salon-under",
+   "backend": "webgpu",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.2707,
+     "reference": 0.2708,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00009999999999998899
+   },
+   "fixture": {
+    "q": 0.24575,
+    "reference": 0.24595,
+    "delta": 0.00020000000000000573
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.4462890625,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-salon-under",
+   "reference": "P-graph-x0.25-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.0717,
+     "reference": 0.0717,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07384,
+    "reference": 0.07402,
+    "delta": 0.0001799999999999996
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.23976236979166668,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-salon-under",
+   "reference": "P-graph-x0.5-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.1432,
+     "reference": 0.1433,
+     "delta": 0.00010000000000001674
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00010000000000001674
+   },
+   "fixture": {
+    "q": 0.13789,
+    "reference": 0.13821,
+    "delta": 0.00031999999999998696
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.3434201388888889,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-salon-under",
+   "reference": "P-graph-x1-salon-under",
+   "backend": "webgl2",
+   "world": "salon",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.2707,
+     "reference": 0.2708,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00009999999999998899
+   },
+   "fixture": {
+    "q": 0.24574,
+    "reference": 0.24601,
+    "delta": 0.0002700000000000202
+   },
+   "offFixture": {
+    "q": 0.00711,
+    "reference": 0.00709
+   },
+   "pixels": {
+    "fraction": 0.4462163628472222,
+    "maxDelta": 255
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-close",
+   "reference": "P-graph-x0.25-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0713,
+     "reference": 0.0713,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.05454,
+    "reference": 0.05458,
+    "delta": 0.00003999999999999837
+   },
+   "offFixture": {
+    "q": 0.03251,
+    "reference": 0.03244
+   },
+   "pixels": {
+    "fraction": 0.186240234375,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-close",
+   "reference": "P-graph-x0.5-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0174,
+     "reference": 0.0174,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1378,
+     "reference": 0.1377,
+     "delta": 0.00010000000000001674
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00010000000000001674
+   },
+   "fixture": {
+    "q": 0.07234,
+    "reference": 0.07244,
+    "delta": 0.00010000000000000286
+   },
+   "offFixture": {
+    "q": 0.03251,
+    "reference": 0.03244
+   },
+   "pixels": {
+    "fraction": 0.20432508680555556,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-close",
+   "reference": "P-graph-x1-gallery-close",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.00552,
+     "reference": 0.00552,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0348,
+     "reference": 0.0348,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2303,
+     "reference": 0.2303,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.10012,
+    "reference": 0.10068,
+    "delta": 0.0005600000000000049
+   },
+   "offFixture": {
+    "q": 0.03251,
+    "reference": 0.03244
+   },
+   "pixels": {
+    "fraction": 0.22383897569444444,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-close",
+   "reference": "P-graph-x0.25-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0087,
+     "reference": 0.0087,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0713,
+     "reference": 0.0712,
+     "delta": 0.00010000000000000286
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00010000000000000286
+   },
+   "fixture": {
+    "q": 0.05448,
+    "reference": 0.05456,
+    "delta": 0.00007999999999999674
+   },
+   "offFixture": {
+    "q": 0.03249,
+    "reference": 0.03243
+   },
+   "pixels": {
+    "fraction": 0.186298828125,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-close",
+   "reference": "P-graph-x0.5-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0174,
+     "reference": 0.0174,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.1377,
+     "reference": 0.1377,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07227,
+    "reference": 0.07241,
+    "delta": 0.00014000000000000123
+   },
+   "offFixture": {
+    "q": 0.03249,
+    "reference": 0.03243
+   },
+   "pixels": {
+    "fraction": 0.20436631944444444,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-close",
+   "reference": "P-graph-x1-gallery-close",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "close",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.00551,
+     "reference": 0.00551,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0348,
+     "reference": 0.0348,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.2303,
+     "reference": 0.2303,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.10004,
+    "reference": 0.10061,
+    "delta": 0.0005700000000000011
+   },
+   "offFixture": {
+    "q": 0.03249,
+    "reference": 0.03243
+   },
+   "pixels": {
+    "fraction": 0.22382595486111112,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-room",
+   "reference": "P-graph-x0.25-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.003,
+     "reference": 0.003,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0103,
+     "reference": 0.0103,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0031,
+     "reference": 0.0031,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07719,
+    "reference": 0.07744,
+    "delta": 0.0002500000000000002
+   },
+   "offFixture": {
+    "q": 0.05227,
+    "reference": 0.05235
+   },
+   "pixels": {
+    "fraction": 0.0031651475694444444,
+    "maxDelta": 107
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-room",
+   "reference": "P-graph-x0.5-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.006,
+     "reference": 0.006,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0206,
+     "reference": 0.0206,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0062,
+     "reference": 0.0062,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.10087,
+    "reference": 0.10128,
+    "delta": 0.0004099999999999937
+   },
+   "offFixture": {
+    "q": 0.05227,
+    "reference": 0.05235
+   },
+   "pixels": {
+    "fraction": 0.0033951822916666666,
+    "maxDelta": 133
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-room",
+   "reference": "P-graph-x1-gallery-room",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.012,
+     "reference": 0.012,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0398,
+     "reference": 0.0398,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0124,
+     "reference": 0.0124,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14335,
+    "reference": 0.14397,
+    "delta": 0.0006199999999999817
+   },
+   "offFixture": {
+    "q": 0.05227,
+    "reference": 0.05235
+   },
+   "pixels": {
+    "fraction": 0.0036241319444444446,
+    "maxDelta": 190
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-room",
+   "reference": "P-graph-x0.25-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.003,
+     "reference": 0.003,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0103,
+     "reference": 0.0103,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0031,
+     "reference": 0.0031,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.07728,
+    "reference": 0.07739,
+    "delta": 0.00010999999999999899
+   },
+   "offFixture": {
+    "q": 0.05246,
+    "reference": 0.05245
+   },
+   "pixels": {
+    "fraction": 0.0030457899305555555,
+    "maxDelta": 51
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-room",
+   "reference": "P-graph-x0.5-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.006,
+     "reference": 0.006,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0206,
+     "reference": 0.0206,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0062,
+     "reference": 0.0062,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.1009,
+    "reference": 0.10113,
+    "delta": 0.0002299999999999941
+   },
+   "offFixture": {
+    "q": 0.05246,
+    "reference": 0.05245
+   },
+   "pixels": {
+    "fraction": 0.003305121527777778,
+    "maxDelta": 79
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-room",
+   "reference": "P-graph-x1-gallery-room",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "room",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.012,
+     "reference": 0.012,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": 0.0397,
+     "reference": 0.0397,
+     "delta": 0
+    },
+    "receiver": {
+     "q": 0.0124,
+     "reference": 0.0124,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.14334,
+    "reference": 0.14367,
+    "delta": 0.00032999999999999696
+   },
+   "offFixture": {
+    "q": 0.05246,
+    "reference": 0.05245
+   },
+   "pixels": {
+    "fraction": 0.003529730902777778,
+    "maxDelta": 119
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-range",
+   "reference": "P-graph-x0.25-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0044,
+     "reference": 0.0044,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0025,
+     "reference": 0.0025,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0006,
+     "reference": 0.0006,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.0914,
+    "reference": 0.09214,
+    "delta": 0.0007400000000000045
+   },
+   "offFixture": {
+    "q": 0.06097,
+    "reference": 0.06119
+   },
+   "pixels": {
+    "fraction": 0.0013433159722222223,
+    "maxDelta": 134
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-range",
+   "reference": "P-graph-x0.5-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0088,
+     "reference": 0.0088,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0051,
+     "reference": 0.0051,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0012,
+     "reference": 0.0012,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.12058,
+    "reference": 0.12163,
+    "delta": 0.0010499999999999954
+   },
+   "offFixture": {
+    "q": 0.06097,
+    "reference": 0.06119
+   },
+   "pixels": {
+    "fraction": 0.0017306857638888888,
+    "maxDelta": 189
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-range",
+   "reference": "P-graph-x1-gallery-range",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0176,
+     "reference": 0.0176,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0102,
+     "reference": 0.0102,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0023,
+     "reference": 0.0023,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.17519,
+    "reference": 0.17669,
+    "delta": 0.0015000000000000013
+   },
+   "offFixture": {
+    "q": 0.06097,
+    "reference": 0.06119
+   },
+   "pixels": {
+    "fraction": 0.0022992621527777777,
+    "maxDelta": 236
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-range",
+   "reference": "P-graph-x0.25-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0044,
+     "reference": 0.0044,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0026,
+     "reference": 0.0026,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0006,
+     "reference": 0.0006,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.09127,
+    "reference": 0.09172,
+    "delta": 0.0004499999999999921
+   },
+   "offFixture": {
+    "q": 0.06096,
+    "reference": 0.06116
+   },
+   "pixels": {
+    "fraction": 0.0013140190972222223,
+    "maxDelta": 134
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-range",
+   "reference": "P-graph-x0.5-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0088,
+     "reference": 0.0088,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0051,
+     "reference": 0.0051,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0011,
+     "reference": 0.0011,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.1206,
+    "reference": 0.1212,
+    "delta": 0.0006000000000000033
+   },
+   "offFixture": {
+    "q": 0.06096,
+    "reference": 0.06116
+   },
+   "pixels": {
+    "fraction": 0.0017165798611111112,
+    "maxDelta": 189
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-range",
+   "reference": "P-graph-x1-gallery-range",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "range",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": 0.0175,
+     "reference": 0.0175,
+     "delta": 0
+    },
+    "ceiling": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "receiver": {
+     "q": 0.0102,
+     "reference": 0.0102,
+     "delta": 0
+    },
+    "floor": {
+     "q": 0.0023,
+     "reference": 0.0023,
+     "delta": 0
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.17552,
+    "reference": 0.17614,
+    "delta": 0.0006199999999999817
+   },
+   "offFixture": {
+    "q": 0.06096,
+    "reference": 0.06116
+   },
+   "pixels": {
+    "fraction": 0.002290581597222222,
+    "maxDelta": 236
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-under",
+   "reference": "P-graph-x0.25-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.0683,
+     "reference": 0.0683,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11879,
+    "reference": 0.11894,
+    "delta": 0.00014999999999999736
+   },
+   "offFixture": {
+    "q": 0.05316,
+    "reference": 0.05322
+   },
+   "pixels": {
+    "fraction": 0.2748209635416667,
+    "maxDelta": 252
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-under",
+   "reference": "P-graph-x0.5-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.135,
+     "reference": 0.1351,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00009999999999998899
+   },
+   "fixture": {
+    "q": 0.18192,
+    "reference": 0.1822,
+    "delta": 0.00028000000000000247
+   },
+   "offFixture": {
+    "q": 0.05316,
+    "reference": 0.05322
+   },
+   "pixels": {
+    "fraction": 0.3351226128472222,
+    "maxDelta": 252
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-under",
+   "reference": "P-graph-x1-gallery-under",
+   "backend": "webgpu",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.00028,
+     "reference": 0.00028,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.2427,
+     "reference": 0.2427,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.28018,
+    "reference": 0.28045,
+    "delta": 0.00026999999999999247
+   },
+   "offFixture": {
+    "q": 0.05316,
+    "reference": 0.05322
+   },
+   "pixels": {
+    "fraction": 0.4107693142361111,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.25-gallery-under",
+   "reference": "P-graph-x0.25-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.25",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.0683,
+     "reference": 0.0683,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "fixture": {
+    "q": 0.11878,
+    "reference": 0.11902,
+    "delta": 0.0002400000000000041
+   },
+   "offFixture": {
+    "q": 0.05314,
+    "reference": 0.05318
+   },
+   "pixels": {
+    "fraction": 0.2747677951388889,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x0.5-gallery-under",
+   "reference": "P-graph-x0.5-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "0.5",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0,
+     "reference": 0,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.135,
+     "reference": 0.1351,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00009999999999998899
+   },
+   "fixture": {
+    "q": 0.18195,
+    "reference": 0.1823,
+    "delta": 0.0003499999999999892
+   },
+   "offFixture": {
+    "q": 0.05314,
+    "reference": 0.05318
+   },
+   "pixels": {
+    "fraction": 0.33519639756944447,
+    "maxDelta": 253
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  },
+  {
+   "id": "Q-lantern-production-x1-gallery-under",
+   "reference": "P-graph-x1-gallery-under",
+   "backend": "webgl2",
+   "world": "gallery",
+   "view": "under",
+   "state": "on",
+   "stop": "1",
+   "white": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.00028,
+     "reference": 0.00028,
+     "delta": 0
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0
+   },
+   "delta": {
+    "wall": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "ceiling": {
+     "q": 0.2426,
+     "reference": 0.2427,
+     "delta": 0.00009999999999998899
+    },
+    "receiver": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "floor": {
+     "q": null,
+     "reference": null,
+     "delta": null
+    },
+    "maxDelta": 0.00009999999999998899
+   },
+   "fixture": {
+    "q": 0.28016,
+    "reference": 0.28046,
+    "delta": 0.00029999999999996696
+   },
+   "offFixture": {
+    "q": 0.05314,
+    "reference": 0.05318
+   },
+   "pixels": {
+    "fraction": 0.4107638888888889,
+    "maxDelta": 254
+   },
+   "mount": {
+    "datumMinusSurface": 0,
+    "contactDepth": 0
+   },
+   "emitter": {
+    "error": 0,
+    "bodyLocal": [
+     -0.00017,
+     -0.52833,
+     -0.00952
+    ],
+    "expectedLocal": [
+     -0.000171796309850642,
+     -0.5283292379478954,
+     -0.009521324392462536
+    ]
+   },
+   "complete": true
+  }
+ ]
+}

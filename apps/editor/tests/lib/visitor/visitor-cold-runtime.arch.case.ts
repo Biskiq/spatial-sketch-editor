@@ -627,6 +627,39 @@ describe('P22.1 cold runtime + asset seam', () => {
 		}
 	});
 
+	it('validates both D8c.2 fixture ids in a cold release (references only)', () => {
+		// This validates the cold reader's reference set: ids, registry entries and
+		// pins. It does not fetch or decode GLB bytes. Actual cold browser model
+		// loading is recorded separately by tests/e2e/d8c-probe/requal/cold-load.mjs.
+		// Fixtures are catalogue-only: their ids and bytes enter through the same
+		// frozen registry a visitor release validates against. No live catalogue
+		// or creator resource is involved.
+		const fixtureIds = ['fixture-hanging-industrial', 'fixture-lantern-chandelier-01'];
+		const fixtureFiles = fixtureIds.map((assetId) => {
+			const entry = getShippedModelByAssetId(assetId);
+			expect(entry, assetId).toBeDefined();
+			expect(entry?.productionFile, assetId).toMatch(/^\/models\/fixtures\/[^/]+\.glb$/);
+			expect(entry?.pin, assetId).not.toBeNull();
+			return entry!.productionFile!;
+		});
+		for (const file of fixtureFiles) {
+			expect(listShippedModelFiles(), file).toContain(file);
+		}
+		const issues = validateColdReleaseReferences({
+			scene: {
+				textures: [],
+				materials: [],
+				entities: fixtureIds.map((assetId) => ({
+					kind: 'model' as const,
+					assetId,
+					materialInstanceId: null
+				}))
+			},
+			manifest: { releaseId: 'r-d8c2-fixtures', bytesByUri: new Map() }
+		});
+		expect(issues).toEqual([]);
+	});
+
 	it('cold modules are self-contained: deleting the live catalogue cannot break release validation', () => {
 		// Simulates the "later catalogue change" by proving the cold path
 		// never reads it: no live-catalogue or session imports in the three

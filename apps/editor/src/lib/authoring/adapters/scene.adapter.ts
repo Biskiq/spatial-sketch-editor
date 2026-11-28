@@ -39,12 +39,14 @@ import {
 	catalogueModelDefinition,
 	nativePlacementDefinition,
 } from '$lib/authoring/scene/object-definition-policy';
+import { curatedFixtureDefinition } from '$lib/authoring/scene/fixture-definitions';
 import {
 	createFinishPlanners,
 	createScenePlanners,
 	createArtworkPlanners,
 	type NormalizedPlacementDefinition,
 } from '@portfolio/project-model/scene-planning';
+import { CURATED_FIXTURES } from '$lib/content/fixtures';
 import { getMaterial, materialById } from '$lib/content/materials';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import type { MaterialId } from '$lib/types/materials';
@@ -93,6 +95,10 @@ function primePlacementDefinitions(admitted: NormalizedPlacementDefinition[]): v
 	void Promise.all([
 		...NATIVE_PLACEMENT_PRIMITIVES.map((primitive) => nativePlacementDefinition(primitive)),
 		...admittedCatalogueModelAssets().map((asset) => catalogueModelDefinition(asset.id)),
+		// Qualified fixtures are placeable only through their curated template's
+		// `place-group-copy` operation; these definitions make that operation
+		// visible to the same planner/preview authority as every other object.
+		...CURATED_FIXTURES.map((fixture) => curatedFixtureDefinition(fixture.id)),
 	]).then((definitions) => {
 		admitted.push(
 			...definitions.filter(

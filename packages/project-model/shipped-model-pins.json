@@ -35,6 +35,16 @@
       "sha256": "c44bfabd45da819470038502130b56f7bc6863daaadc0d48909c9d14e6361420",
       "byteSize": 532884,
       "mime": "model/gltf-binary"
+    },
+    "fixture-hanging-industrial": {
+      "sha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+      "byteSize": 229496,
+      "mime": "model/gltf-binary"
+    },
+    "fixture-lantern-chandelier-01": {
+      "sha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+      "byteSize": 336152,
+      "mime": "model/gltf-binary"
     }
   }
 }

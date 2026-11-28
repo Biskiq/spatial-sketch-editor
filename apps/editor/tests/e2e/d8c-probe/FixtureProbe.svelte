@@ -27,6 +27,7 @@
 	import VisitorEntityGroups from '$lib/visitor/VisitorEntityGroups.svelte';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
 	import { sceneModelSupport } from '$lib/render/models/scene-model-support';
+	import { getShippedModelByAssetId } from '$lib/visitor/shipped-static-registry';
 	import Reporter from './Reporter.svelte';
 	import { cameraFor, ceilingPanel, floorSlab, LIGHT_COLOR, modelEntity, poses, readScenario } from './config';
 	import { markFailed, markModelDrawn, probe } from './probe-state';
@@ -38,16 +39,26 @@
 	const camera = cameraFor(scenario, pose);
 	const bodyId = `probe-body-${scenario.candidate.id}`;
 	const lightId = `probe-light-${scenario.candidate.id}`;
-	const modelUrls = new Map([
-		[
-			`probe-${scenario.candidate.slug}`,
-			`/probe-models/${scenario.candidate.slug}/probe-${scenario.variant}.glb`
-		]
-	]);
+	// `source=shipped` exercises the actual visitor resolution path: the catalogue
+	// asset id becomes the checked-in production URL. The default keeps Stage Q's
+	// retained copy (the identical bytes) independent of the static tree.
+	const shipped =
+		scenario.source === 'shipped' && scenario.candidate.shippedAssetId !== undefined
+			? getShippedModelByAssetId(scenario.candidate.shippedAssetId)
+			: undefined;
+	if (scenario.source === 'shipped' && !shipped?.productionFile) {
+		throw new Error(`no shipped production file for ${scenario.candidate.id}`);
+	}
+	const modelUrl =
+		shipped?.productionFile ??
+		`/probe-models/${scenario.candidate.slug}/probe-${scenario.variant}.glb`;
+	const modelUrls = new Map([[`probe-${scenario.candidate.slug}`, modelUrl]]);
 	probe.scenario = {
 		candidate: scenario.candidate.id,
 		world: scenario.world.id,
 		variant: scenario.variant,
+		source: scenario.source,
+		modelUrl,
 		state: scenario.state,
 		view: scenario.view,
 		anchor: scenario.anchorName,
