@@ -703,6 +703,33 @@ Any member failure refuses the whole write. Nothing is partly placed.
   - **Output:** a short probe report on the PR with screenshots. Drop any candidate that fails.
 - **Step 2, ingest and record.** Recipes, derivation, the production GLB, pins, licence records,
   manifest rows, verification records, `Asset`, `SHIPPED_MODELS` and `CuratedFixture` entries.
+- **Step 1 result (P7).** The harness and the qualified recipes live in `apps/editor/tests/e2e/d8c-probe/`:
+  - `acquisition/` and `requal/` hold the scripts;
+  - `probe-report.md` records the verdicts;
+  - `README.md#reproduce-from-scratch` is the runbook;
+  - `evidence/` holds the reports, hashes, summaries, toolchain and sheets.
+
+  Step 2 starts from these records, not from new choices:
+
+  | Fixture | Probe derivative (sha256) | Recipe | Emitter (body-local, m) | Mount |
+  | --- | --- | --- | --- | --- |
+  | Hanging Industrial | `stripped` `b3453f74…` | P2 strip only (`derive.mjs`) | point `(0, −1.059, 0)`, π cd, range 6 m, Shadow off | ceiling plane, node top |
+  | Lantern Chandelier 01 | `graph` `8dd0c521…` from `stripped` `a012c62b…` | P2 strip, then glass transmission removed, base RGBA = diffuse RGB + α = 1 − [0.5417 − 0.0833·lin(glass_alpha)], `BLEND` (`merge-glass.mjs`, from the source `.blend` graph) | point `(0.001, −0.516, −0.001)`, π/2 cd, range 6 m | ceiling plane, node top |
+
+  Full hashes are in `evidence/requal/derivatives.json`. The emitter and mount audit is in
+  `mount-emitter.json`.
+- **Step 2 reproduction gate.** Before the production recipe is written, rerun the runbook's steps 1–2
+  into an empty store. The acquisition report, the geometry report and `derivatives.json` must
+  reproduce byte for byte.
+
+  The production recipe (`normalize-asset.sh`) then adds only:
+  - meshopt;
+  - WebP;
+  - texture size.
+
+  Its output is checked against a fresh probe capture of the same stops: verdict-bearing metrics
+  within the report's uncertainty on the recorded host. A changed source listing or a changed
+  hash stops ingestion until the owner reviews it.
 - **Acceptance:**
   - `classifyRights` returns A for each fixture.
   - Every source MD5 matches the files API.

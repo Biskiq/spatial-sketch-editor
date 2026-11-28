@@ -231,7 +231,9 @@ from what is inferred.
   - polarity summary;
   - derivative hashes;
   - mount and emitter audit;
-  - representative contact sheets (JPEG).
+  - toolchain (`environment.json`);
+  - representative contact sheets (JPEG, rebuilt by `requal/sheets.mjs`).
+- the Lantern source material graph (`lantern-source-graph.json`).
 
 **Outside git**, in the retention store:
 - all lossless captures and masks;
@@ -241,11 +243,17 @@ from what is inferred.
 
 ## Acquisition and licence
 
-The acquisition record is unchanged from the first probe:
+The acquisition record is unchanged from the first probe. It is now scripted (`acquisition/`), and a from-scratch rerun into an empty store reproduced every retained file's sha256, the geometry report, the stripped GLBs and all eight derivatives ([README](./README.md#reproduce-from-scratch)):
 - **Downloads:** all four 1K glTF sets were downloaded from Poly Haven on 2026-11-27. Every MD5 and byte size matches the files API ([`acquisition-report.json`](./evidence/acquisition-report.json)).
 - **Licence:** CC0 1.0, snapshot [`polyhaven-license.html`](./evidence/polyhaven-license.html), SHA-256 `d6eb4c64…8db7`.
 - **Hanging `.bin` anomaly:** every resolution points at the 4K path. The delivered bin matches its advertised MD5 `7148574f…`.
-- **Budget trials:** after meshopt plus WebP 512, every candidate is within 1 MiB: Hanging 217,028 B; Lantern 323,568 B; Modern 83,616 B; Sconce 126,992 B.
+- **Budget trials:** `gltf-transform optimize --compress meshopt --texture-compress webp --texture-size 512` leaves every candidate within 1 MiB:
+  - Hanging 215,184 B;
+  - Lantern 322,776 B;
+  - Modern 81,904 B;
+  - Sconce 121,876 B.
+
+  The first probe's unrecorded flags gave 217,028 / 323,568 / 83,616 / 126,992 B. Trials are a size check, not a derivative.
 
 The geometry report's anchors are the first probe's. The emitter coordinates above supersede them.
 

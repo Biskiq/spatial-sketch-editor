@@ -1,0 +1,19 @@
+{
+ "note": "Toolchain that produced the D8c.1 requalification evidence (2026-11-27/28). Derivative and source hashes are reproducible across machines; capture pixels are only expected to match on the same GPU, driver and browser build.",
+ "host": { "os": "macOS 15.8.2", "cpu": "Apple M2", "gpuBackend": "Metal (Dawn WebGPU; ANGLE-Metal WebGL2)" },
+ "node": "26.7.0",
+ "packages": {
+  "three": "0.187.0",
+  "@playwright/test": "1.63.0",
+  "chromium": "153.0.8010.12 (Playwright build)",
+  "@gltf-transform/core": "4.4.1",
+  "@gltf-transform/extensions": "4.4.1",
+  "@gltf-transform/functions": "4.4.1",
+  "@gltf-transform/cli": "4.4.1",
+  "sharp": "0.34.5",
+  "libvips": "8.17.3"
+ },
+ "blender": "5.2.0 LTS (material graph inspection only)",
+ "chromiumFlags": ["--enable-unsafe-webgpu", "--enable-features=Metal", "--use-angle=metal"],
+ "probeServer": "http://127.0.0.1:5321 (D8C_PROBE_BASE overrides)"
+}

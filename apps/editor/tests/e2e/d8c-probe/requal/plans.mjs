@@ -157,5 +157,14 @@ if (stage === 'p') {
 		for (const stop of [0.25, 0.5, 1]) push(`P-${variant}-x${stop}-${world}-${view}`, { candidate: 'lantern', world, variant, view, state: 'on', intensity: fmt(PI * stop), ...P });
 	}
 }
+if (stage === 'v') {
+	// Re-derivation check: the `graph` derivative rebuilt with merge-glass.mjs must
+	// re-render bit-identically to Stage P (compare png/ against stage-p/png/).
+	const P = { paint: '1', kind: 'point', anchor: 'bulb' };
+	for (const world of ['salon', 'gallery']) for (const view of ['close', 'under']) {
+		push(`P-graph-off-${world}-${view}`, { candidate: 'lantern', world, variant: 'graph', view, state: 'off', ...P });
+		push(`P-graph-x0.5-${world}-${view}`, { candidate: 'lantern', world, variant: 'graph', view, state: 'on', intensity: fmt(PI * 0.5), ...P });
+	}
+}
 for (const s of scenarios) if (s.params.backends) { s.backends = s.params.backends; delete s.params.backends; }
-console.log(JSON.stringify({ backends: stage === 'c' || stage === 'p' ? ['webgpu', 'webgl2'] : ['webgpu'], scenarios }, null, 1));
+console.log(JSON.stringify({ backends: ['c', 'p', 'v'].includes(stage) ? ['webgpu', 'webgl2'] : ['webgpu'], scenarios }, null, 1));
