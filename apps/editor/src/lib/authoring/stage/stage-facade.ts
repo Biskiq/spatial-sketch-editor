@@ -37,12 +37,10 @@ export { datumWorkingPlane } from './facade/selection-pick';
 export type * from './facade/adapter-contract';
 export type * from './facade/view-contract';
 
-/**
- * The Stage host coordinates accepted content, canonical session selection and Camera
- * output tickets. It delegates binding lifetimes and view reads to facade owners.
- */
+/** The Stage host coordinates accepted content, selection and Camera tickets. */
 export function createStageFacade(input: {
 	readonly snapshot: StageReadSnapshot;
+	readonly sectionOccluder?: (css: readonly [number, number], evaluation: import('@portfolio/camera-core/viewport').ViewportEvaluation) => number | null;
 	readonly session: StageSession;
 	readonly viewportId?: string;
 	readonly outputId?: string;
@@ -141,7 +139,7 @@ export function createStageFacade(input: {
 			scopeAdmitsCardAction(input.subjectScope?.get() ?? null, adapterId, subjectId, actionId),
 	});
 	const picking = createSelectionPick({
-		adapters,
+		adapters, sectionOccluder: input.sectionOccluder ?? null,
 		adapterContext,
 		ensureBindings,
 		isLive,

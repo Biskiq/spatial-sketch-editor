@@ -126,10 +126,9 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const scenePick = createScenePickSource();
 
 	/*
-	 * SL1: the Stage's one hit path, with the cut folded in. The reading is read on
-	 * the pointer rather than captured, so arming a Slice, dragging it and putting it
-	 * back change what a click can select without re-creating the facade or its
-	 * adapters. With no reading the wrapper is the unwrapped pick exactly.
+	 * SL1: the Stage's one hit path, with the cut folded in. The reading is read on the
+	 * pointer, so arming, dragging and putting a Slice back change what a click can
+	 * select without re-creating the facade; with no reading it is the plain pick.
 	 */
 	const stagePick = pickThroughSlice(
 		scenePick,
@@ -228,6 +227,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 				sceneBounds: scenePick.bounds,
 				lightPreview,
 				subjectScope,
+				sectionOccluder: readings.ports.sectionOccluder,
 			}),
 		adapterFactories: stageAdapterFactories,
 		targetSources: { models: modelAnalyses.provider },
@@ -646,6 +646,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			snapshot: ready.snapshot,
 			lens: () => experience.lensState,
 			evaluation: () => stageViewport.evaluation,
+			selection: selected.get,
 		},
 		lift: {
 			snapshot: ready.snapshot,

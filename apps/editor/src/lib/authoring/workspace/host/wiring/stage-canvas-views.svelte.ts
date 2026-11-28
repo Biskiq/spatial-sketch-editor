@@ -69,6 +69,7 @@ export function createStageCanvasViews(input: {
 		marks: overlayList('marks', lists),
 		candidates: overlayList('candidates', lists),
 		sliceDraft: input.readings.regions.overlay.sliceDraft,
+		sectionDimensions: input.readings.regions.overlay.sectionDimensions,
 	});
 
 	return {

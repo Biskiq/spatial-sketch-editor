@@ -27,6 +27,8 @@
 	import StageCelestialDialMarks from './StageCelestialDialMarks.svelte';
 	import type { ComponentProps } from 'svelte';
 	import StageSticker from './StageSticker.svelte';
+	import StageSectionDimensions from './StageSectionDimensions.svelte';
+	import type { SectionDimensionCssMark } from '../section/section-dimensions';
 
 	let {
 		markers,
@@ -41,6 +43,7 @@
 		hostTools = null,
 		selectMore = null,
 		sliceDraft = null,
+		sectionDimensions = [],
 		lightGround = false,
 		onActivateDisclosure = () => {}
 	}: {
@@ -63,6 +66,8 @@
 		} | null;
 		/** The drawn Slice proposal's length tag, in Stage-local CSS. */
 		sliceDraft?: { readonly from: readonly [number, number]; readonly to: readonly [number, number]; readonly label: string } | null;
+		/** The Section's own dimensions, projected into Stage-local CSS. */
+		sectionDimensions?: readonly SectionDimensionCssMark[];
 		onActivateDisclosure?: (id: string) => void;
 		lightGround?: boolean;
 	} = $props();
@@ -414,6 +419,10 @@
 				<text x="5" y="12">{draft.label}</text>
 			</g>
 		</g>
+	{/if}
+
+	{#if sectionDimensions.length > 0}
+		<StageSectionDimensions marks={sectionDimensions} />
 	{/if}
 
 	{#if hostTools?.notice}

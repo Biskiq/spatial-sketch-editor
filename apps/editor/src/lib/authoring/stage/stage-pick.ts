@@ -20,6 +20,8 @@ export function resolveStagePick(
 	context: StageAdapterContext,
 	reading: 'plan' | '3d',
 	toolOwner: string | null = null,
+	/** A presented Section's opaque sheet depth; farther winners cannot win (B.9). */
+	occluderDepthMeters: number | null = null,
 ): StagePickWinner | null {
 	const winners: StagePickWinner[] = [];
 	for (const { adapterId, binding } of providers) {
@@ -34,13 +36,24 @@ export function resolveStagePick(
 		if (pick != null) winners.push({ adapterId, pick });
 	}
 	if (winners.length === 0) return null;
+	// The vellum is opaque: a press on it cannot reach a body behind it. Winners
+	// on the sheet or in front have a finite depth at or below the sheet's.
+	const visible =
+		reading === '3d' && occluderDepthMeters !== null
+			? winners.filter(
+					({ pick }) =>
+						pick.depthMeters === null ||
+						!Number.isFinite(pick.depthMeters) ||
+						pick.depthMeters <= occluderDepthMeters + 0.001,
+				)
+			: winners;
 	// Determine the spatial front first, then apply the tie policy. This avoids
 	// order-dependent comparisons when several 3D depths lie within one millimetre.
 	const finiteDepth = (depth: number | null): depth is number =>
 		depth !== null && Number.isFinite(depth) && depth >= 0;
 	const depthWinners =
-		reading === '3d' ? winners.filter(({ pick }) => finiteDepth(pick.depthMeters)) : winners;
-	const ranked = depthWinners.length > 0 ? depthWinners : winners;
+		reading === '3d' ? visible.filter(({ pick }) => finiteDepth(pick.depthMeters)) : visible;
+	const ranked = depthWinners.length > 0 ? depthWinners : visible;
 	const spatial =
 		reading === 'plan'
 			? Math.max(...ranked.map(({ pick }) => pick.planLayer ?? -Infinity))

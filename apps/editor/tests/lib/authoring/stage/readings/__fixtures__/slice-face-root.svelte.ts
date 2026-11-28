@@ -46,6 +46,7 @@ export function mountSliceHost(input: {
 			lens: () => lens,
 			previewing: () => previewing,
 				evaluation: input.evaluation,
+			selection: () => null,
 			face: input.face
 			});
 		} catch (error) {

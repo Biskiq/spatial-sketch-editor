@@ -277,6 +277,10 @@ describe('Stage shell composition', () => {
 			// T1 SL1's Slice ink: the yellow cut plane, its depth outline and the
 			// section caps. It owns no camera, control object or second renderer.
 			'apps/editor/src/lib/authoring/stage/shell/StageSliceLayer.svelte',
+			// T1 SL3c's Section sheet: vellum, Paper ink and marks on the presented
+			// cut. It owns no camera, control object or second renderer.
+			'apps/editor/src/lib/authoring/stage/shell/StageSectionSheet.svelte',
+			'apps/editor/src/lib/authoring/stage/section/section-sheet-scene.ts',
 			'apps/editor/src/lib/authoring/stage/slice/stage-clip.ts',
 			'apps/editor/src/lib/authoring/stage/shell/StageCelestialDial.svelte',
 			'apps/editor/src/lib/authoring/stage/shell/StageRepairLayer.svelte',

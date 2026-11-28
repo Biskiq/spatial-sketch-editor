@@ -1,0 +1,733 @@
+/**
+ * T1 SL3c — the Section reading's pure layers.
+ *
+ * Frame and N16, the evaluation memo, the Paper mapping, the pick and its
+ * occluder, dimensions, Reveal and the press guard. The rendered sheet is A-S1
+ * (`perf/flows/t1-sl3c-section-sheet.spec.ts`); the merged-mesh differential is
+ * `section-n13.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+	compileWallFirstLayoutGeometry,
+	type CompiledLayoutGeometry,
+	type LayoutVec2,
+} from '@portfolio/layout-core/geometry';
+import {
+	createEmptyWallFirstLayoutDocument,
+	LAYOUT_WALL_FIRST_FORMAT_VERSION,
+	type LayoutDocumentWallFirst,
+} from '@portfolio/layout-core/wall';
+import {
+	evaluateLayoutSection,
+	type SectionEvaluation,
+	type SectionFragment,
+	type SectionParameters,
+} from '@portfolio/layout-core/world';
+import {
+	createViewportCameraState,
+	evaluateViewport,
+	facePoseFromBounds,
+	projectWorld,
+	pointerRay,
+	type InspectionPose,
+	type ViewportEvaluation,
+	type ViewportRect,
+} from '@portfolio/camera-core/viewport';
+import {
+	sectionBasis,
+	sectionFaceOf,
+	sectionFrameOf,
+	sectionLocalPoint,
+	sectionRayOnSheet,
+	sectionWorldPoint,
+} from '$lib/authoring/stage/section/section-frame';
+import {
+	createSectionEvaluator,
+	sectionParameterKey,
+} from '$lib/authoring/stage/section/section-evaluation';
+import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';
+import { sectionDimensionMarks } from '$lib/authoring/stage/section/section-dimensions';
+import { withSectionPick, SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-pick';
+import { resolveStagePick } from '$lib/authoring/stage/stage-pick';
+import type { StageAdapterContext, StagePickQuery } from '$lib/authoring/stage/stage-facade';
+import { sectionPressClaim } from '$lib/authoring/stage/section/section-press';
+import {
+	setPresentedSection,
+	type PresentedSection,
+} from '$lib/authoring/stage/section/section-resolved';
+import { formatMeters } from '$lib/authoring/stage/stage-drafting';
+
+const RECT: ViewportRect = { left: 0, top: 0, width: 900, height: 600, devicePixelRatio: 1 };
+const GEN = { generationId: 'gen-sl3c' };
+const TAU = Math.PI * 2;
+
+function rectangleDocument(): LayoutDocumentWallFirst {
+	const corners: Array<[string, number, number]> = [
+		['j1', 0, 0],
+		['j2', 4, 0],
+		['j3', 4, 3],
+		['j4', 0, 3],
+	];
+	return {
+		units: 'meters',
+		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
+		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
+		walls: (
+			[
+				['w1', 'j1', 'j2'],
+				['w2', 'j2', 'j3'],
+				['w3', 'j3', 'j4'],
+				['w4', 'j4', 'j1'],
+			] as const
+		).map(([id, startJunctionId, endJunctionId]) => ({
+			id,
+			startJunctionId,
+			endJunctionId,
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' } as const,
+			centerline: { kind: 'line' } as const,
+		})),
+		rooms: [
+			{
+				id: 'room-a',
+				name: 'Room A',
+				boundary: [
+					{ wallId: 'w1', direction: 'forward' },
+					{ wallId: 'w2', direction: 'forward' },
+					{ wallId: 'w3', direction: 'forward' },
+					{ wallId: 'w4', direction: 'forward' },
+				] as const,
+				virtualEdges: [],
+				overhead: 'closed',
+			},
+		],
+		openings: [
+			{
+				id: 'door-1',
+				wallId: 'w1',
+				kind: 'door',
+				offset: 1,
+				width: 0.9,
+				height: 2.1,
+				sillHeight: 0,
+				profile: 'rectangular',
+			},
+			{
+				id: 'window-1',
+				wallId: 'w1',
+				kind: 'window',
+				offset: 2.5,
+				width: 0.7,
+				height: 1.2,
+				sillHeight: 1,
+				profile: 'rectangular',
+			},
+		],
+		objects: [],
+		regions: [],
+	};
+}
+
+function compiled(): CompiledLayoutGeometry {
+	const result = compileWallFirstLayoutGeometry(rectangleDocument());
+	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
+	return result.geometry;
+}
+
+function parameters(overrides: Partial<SectionParameters> = {}): SectionParameters {
+	return {
+		origin: [2, 0],
+		along: [0, 1],
+		normal: [1, 0],
+		halfLength: 0.5,
+		depthMeters: 4,
+		datumMeters: 0,
+		sourceKindFilter: null,
+		reveal: [],
+		...overrides,
+	};
+}
+
+function evaluated(
+	geometry: CompiledLayoutGeometry,
+	overrides: Partial<SectionParameters> = {},
+): SectionEvaluation {
+	const result = evaluateLayoutSection(geometry, parameters(overrides), GEN);
+	if (result.kind !== 'evaluated') throw new Error(JSON.stringify(result));
+	return result.section;
+}
+
+function cameraOf(pose: InspectionPose): ViewportEvaluation {
+	const state = createViewportCameraState({
+		outputId: 'output-sl3c',
+		sessionEpoch: 'session-sl3c',
+		sourceRevision: 'content-sl3c',
+		reading: '3d',
+		pose,
+		sceneRadiusMeters: 10,
+	});
+	const result = evaluateViewport(state, RECT, 0, 1);
+	if (result.kind !== 'evaluated') throw new Error(result.reason);
+	return result.evaluation;
+}
+
+function sheetPose(section: SectionParameters, lookAway = false): InspectionPose {
+	const frame = sectionFrameOf(section);
+	const vMin = 0;
+	const vMax = 3;
+	const points = [
+		sectionWorldPoint(frame, -2, vMin),
+		sectionWorldPoint(frame, 2, vMin),
+		sectionWorldPoint(frame, 2, vMax),
+		sectionWorldPoint(frame, -2, vMax),
+	];
+	const min = [0, 1, 2].map((axis) => Math.min(...points.map((point) => point[axis]!))) as [
+		number,
+		number,
+		number,
+	];
+	const max = [0, 1, 2].map((axis) => Math.max(...points.map((point) => point[axis]!))) as [
+		number,
+		number,
+		number,
+	];
+	const look: [number, number, number] = lookAway
+		? [section.normal[0], 0, section.normal[1]]
+		: [-section.normal[0], 0, -section.normal[1]];
+	const pose = facePoseFromBounds({
+		bounds: { min, max },
+		look,
+		rect: RECT,
+	});
+	if (pose === null) throw new Error('camera-core refused the sheet frame');
+	return pose;
+}
+
+function cssOf(world: readonly [number, number, number], evaluation: ViewportEvaluation) {
+	const projected = projectWorld(world, evaluation, evaluation.token);
+	if (projected.kind !== 'projected') throw new Error(JSON.stringify(projected));
+	return [projected.css[0] - RECT.left, projected.css[1] - RECT.top] as const;
+}
+
+function presented(
+	geometry: CompiledLayoutGeometry,
+	overrides: Partial<SectionParameters> = {},
+	xray: readonly string[] = [],
+): { section: PresentedSection; evaluation: ViewportEvaluation; camera: ViewportEvaluation } {
+	const section = evaluated(geometry, overrides);
+	const frame = sectionFrameOf(section.parameters);
+	const face = sectionFaceOf(section.parameters, { min: 0, max: 3 });
+	const camera = cameraOf(sheetPose(section.parameters));
+	const css = [
+		[face.uMin, face.vMin],
+		[face.uMax, face.vMin],
+		[face.uMax, face.vMax],
+		[face.uMin, face.vMax],
+	].map(([u, v]) => cssOf(sectionWorldPoint(frame, u!, v!), camera));
+	return {
+		section: { evaluation: section, frame, face, css, xrayIds: new Set(xray) },
+		evaluation: camera,
+		camera,
+	};
+}
+
+function queryAt(
+	section: PresentedSection,
+	camera: ViewportEvaluation,
+	world: readonly [number, number, number],
+	purpose: 'select' | 'hover' | 'tool' = 'select',
+): StagePickQuery {
+	return {
+		evaluationId: 'eval-sl3c',
+		css: cssOf(world, camera),
+		purpose,
+		tool: purpose === 'tool' ? { kind: 'measure', scope: 'domain' } : null,
+		coarse: false,
+	};
+}
+
+const contextOf = (camera: ViewportEvaluation) =>
+	({ evaluation: camera, snapshot: null }) as unknown as Pick<
+		StageAdapterContext,
+		'evaluation' | 'snapshot'
+	>;
+
+function polygonCentroid(points: readonly (readonly [number, number])[]): readonly [number, number] {
+	const sum = points.reduce(
+		(acc, point) => [acc[0] + point[0], acc[1] + point[1]] as const,
+		[0, 0] as const,
+	);
+	return [sum[0] / points.length, sum[1] / points.length];
+}
+
+function fragmentPolygon(fragment: SectionFragment): readonly (readonly [number, number])[] | null {
+	return fragment.geometry.kind === 'polygon' ? fragment.geometry.polygon : null;
+}
+
+/** A fragment whose centroid is on the sheet, so a press can reach it. */
+function pickable(
+	section: PresentedSection,
+	predicate: (fragment: SectionFragment) => boolean,
+): SectionFragment | undefined {
+	return section.evaluation.fragments.find((fragment) => {
+		const polygon = fragmentPolygon(fragment);
+		if (!predicate(fragment) || polygon === null) return false;
+		const [u, v] = polygonCentroid(polygon);
+		return (
+			u >= section.face.uMin &&
+			u <= section.face.uMax &&
+			v >= section.face.vMin &&
+			v <= section.face.vMax
+		);
+	});
+}
+
+describe('SL3c frame', () => {
+	it('round-trips local and world within 1e-12', () => {
+		for (let index = 0; index < TAU; index += TAU / 8) {
+			const along: LayoutVec2 = [Math.cos(index), Math.sin(index)];
+			const normal: LayoutVec2 = [Math.sin(index), -Math.cos(index)];
+			const frame = sectionFrameOf({ ...parameters(), origin: [3, -2], along, normal });
+			const world = sectionWorldPoint(frame, 1.25, 2.5);
+			const local = sectionLocalPoint(frame, world);
+			expect(local[0]).toBeCloseTo(1.25, 12);
+			expect(local[1]).toBeCloseTo(2.5, 12);
+		}
+	});
+
+	it('N16: +u is screen-right and +v screen-up at eight headings, both sides and after Flip', () => {
+		for (let index = 0; index < 8; index += 1) {
+			const angle = (index * TAU) / 8;
+			const normal: LayoutVec2 = [Math.sin(angle), -Math.cos(angle)];
+			for (const side of [1, -1] as const) {
+				// sectionParametersOf: along = [normal.z, −normal.x].
+				const normalSide: LayoutVec2 = [normal[0] * side, normal[1] * side];
+				const along: LayoutVec2 = [normalSide[1], -normalSide[0]];
+				const section = { ...parameters(), along, normal: normalSide };
+				const frame = sectionFrameOf(section);
+				const camera = cameraOf(sheetPose(section));
+				const origin = cssOf(sectionWorldPoint(frame, 0, 1.5), camera);
+				const right = cssOf(sectionWorldPoint(frame, 1, 1.5), camera);
+				const up = cssOf(sectionWorldPoint(frame, 0, 2.5), camera);
+				expect(right[0]).toBeGreaterThan(origin[0] + 0.5);
+				expect(up[1]).toBeLessThan(origin[1] - 0.5);
+				const basis = sectionBasis(frame);
+				const cross: [number, number, number] = [
+					basis.x[1] * basis.y[2] - basis.x[2] * basis.y[1],
+					basis.x[2] * basis.y[0] - basis.x[0] * basis.y[2],
+					basis.x[0] * basis.y[1] - basis.x[1] * basis.y[0],
+				];
+				expect(cross[0]).toBeCloseTo(basis.z[0], 12);
+				expect(cross[1]).toBeCloseTo(basis.z[1], 12);
+				expect(cross[2]).toBeCloseTo(basis.z[2], 12);
+			}
+		}
+	});
+
+	it('turns a pointer ray into (u, v), front side or back side', () => {
+		const section = parameters();
+		const frame = sectionFrameOf(section);
+		const face = sectionFaceOf(section, { min: 0, max: 3 });
+		const camera = cameraOf(sheetPose(section));
+		const css = cssOf(sectionWorldPoint(frame, 0, 1.5), camera);
+		const ray = pointerRay(css, camera, camera.token);
+		if (ray.kind !== 'ray') throw new Error(JSON.stringify(ray));
+		const hit = sectionRayOnSheet(frame, face, ray.ray);
+		expect(hit).not.toBeNull();
+		expect(hit!.frontSide).toBe(true);
+		expect(hit!.u).toBeCloseTo(0, 6);
+		expect(hit!.v).toBeCloseTo(1.5, 6);
+
+		const behind = cameraOf(sheetPose(section, true));
+		const backCss = cssOf(sectionWorldPoint(frame, 0, 1.5), behind);
+		const backRay = pointerRay(backCss, behind, behind.token);
+		if (backRay.kind !== 'ray') throw new Error(JSON.stringify(backRay));
+		expect(sectionRayOnSheet(frame, face, backRay.ray)!.frontSide).toBe(false);
+	});
+});
+
+describe('SL3c evaluation memo', () => {
+	it('hits the same geometry, generation and values, and misses a reveal change', () => {
+		const geometry = compiled();
+		const evaluator = createSectionEvaluator();
+		const first = evaluator.evaluate({
+			geometry,
+			generationId: GEN.generationId,
+			parameters: parameters(),
+		});
+		expect(first.kind).toBe('evaluated');
+		expect(evaluator.stats()).toEqual({ hits: 0, misses: 1 });
+		evaluator.evaluate({ geometry, generationId: GEN.generationId, parameters: parameters() });
+		expect(evaluator.stats()).toEqual({ hits: 1, misses: 1 });
+		evaluator.evaluate({
+			geometry,
+			generationId: GEN.generationId,
+			parameters: parameters({ reveal: ['w2'] }),
+		});
+		expect(evaluator.stats()).toEqual({ hits: 1, misses: 2 });
+		evaluator.evaluate({
+			geometry: compiled(),
+			generationId: GEN.generationId,
+			parameters: parameters(),
+		});
+		expect(evaluator.stats()).toEqual({ hits: 1, misses: 3 });
+	});
+
+	it('keys parameters by value, reveal order included', () => {
+		expect(sectionParameterKey(parameters({ reveal: ['a', 'b'] }))).toBe(
+			sectionParameterKey(parameters({ reveal: ['b', 'a'] })),
+		);
+		expect(sectionParameterKey(parameters({ depthMeters: 1 }))).not.toBe(
+			sectionParameterKey(parameters({ depthMeters: 2 })),
+		);
+	});
+});
+
+describe('SL3c Paper mapping', () => {
+	const fragment = (
+		stream: 'cut' | 'projected' | 'hidden' | 'symbol',
+		role: SectionFragment['role'],
+		geometry: SectionFragment['geometry'],
+		sourceId = 'w1',
+		revealed = false,
+	): SectionFragment => ({
+		ref: { sourceId, sourceKind: 'wall', stream, generationId: GEN.generationId, subRef: null },
+		geometry,
+		membership: 'included',
+		role,
+		depth: { near: 0, far: 0.2 },
+		revealed,
+	});
+
+	const synthetic = (fragments: readonly SectionFragment[]) =>
+		({
+			fragments,
+			parameters: parameters(),
+			streams: { cut: [], projected: [], hidden: [], symbol: [] },
+			membership: [],
+			bounds: null,
+		}) as unknown as SectionEvaluation;
+
+	it('maps every fragment to its own entry with the source id; a cut polygon is fill and stroke', () => {
+		const fragments = [
+			fragment('cut', 'body', {
+				kind: 'polygon',
+				polygon: [
+					[-0.1, 0],
+					[0.1, 0],
+					[0.1, 3],
+					[-0.1, 3],
+				],
+			}),
+			fragment('projected', 'body', {
+				kind: 'span',
+				start: [0, 0],
+				end: [0, 3],
+			}),
+			fragment('symbol', 'void', {
+				kind: 'polygon',
+				polygon: [
+					[0.2, 0],
+					[0.8, 0],
+					[0.8, 2],
+					[0.2, 2],
+				],
+			}, 'door-1'),
+		];
+		const drawing = sectionPaperDrawing(synthetic(fragments), new Set());
+		const keys = [...drawing.lines, ...drawing.fills].map((entry) => entry.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		expect(drawing.fills.map((fill) => fill.treatment)).toContain('cut');
+		expect(drawing.lines.find((line) => line.sourceId === 'door-1')!.treatment).toBe('symbol');
+		const perSource = new Map<string, number>();
+		for (const entry of [...drawing.lines, ...drawing.fills]) {
+			perSource.set(entry.sourceId, (perSource.get(entry.sourceId) ?? 0) + 1);
+		}
+		expect(perSource.get('w1')).toBe(3);
+		expect(perSource.get('door-1')).toBe(1);
+	});
+
+	it('draws hidden ink only for an x-ray id or a revealed source', () => {
+		const hidden = fragment('hidden', 'body', { kind: 'span', start: [0, 0], end: [0, 3] });
+		const revealed = fragment('hidden', 'body', { kind: 'span', start: [0, 0], end: [0, 3] }, 'w2', true);
+		const evaluation = synthetic([hidden, revealed]);
+		expect(sectionPaperDrawing(evaluation, new Set()).lines.filter((line) => line.treatment === 'hidden').length).toBe(1);
+		const xray = sectionPaperDrawing(evaluation, new Set(['w1']));
+		expect(xray.lines.filter((line) => line.treatment === 'hidden').length).toBe(2);
+	});
+
+	it('paints a Space fill as the room-floor layer', () => {
+		const space = fragment('cut', 'space', {
+			kind: 'polygon',
+			polygon: [
+				[0, 0],
+				[1, 0],
+				[1, 1],
+				[0, 1],
+			],
+		}, 'room-a');
+		const fill = sectionPaperDrawing(synthetic([space]), new Set()).fills[0]!;
+		expect(fill.treatment).toBe('room-floor');
+		expect(fill.sourceId).toBe('room-a');
+	});
+});
+
+describe('SL3c pick and occluder', () => {
+	it('selects a Wall from inside its cut poché', () => {
+		const geometry = compiled();
+		const { section, camera } = presented(geometry);
+		const wall = pickable(
+			section,
+			(candidate) =>
+				candidate.ref.stream === 'cut' &&
+				candidate.ref.sourceKind === 'wall' &&
+				candidate.role === 'body',
+		)!;
+		const centroid = polygonCentroid(fragmentPolygon(wall)!);
+		const pickup = withSectionPick(() => {
+			throw new Error('the Section must answer on its sheet');
+		}, () => section);
+		const picked = pickup(queryAt(section, camera, sectionWorldPoint(section.frame, centroid[0], centroid[1])), contextOf(camera));
+		expect(picked).not.toBeNull();
+		expect(picked!.hit.sourceId).toBe(wall.ref.sourceId);
+		expect(picked!.hit.sourceKind).toBe('wall');
+		expect(picked!.refusal).toBeNull();
+	});
+
+	it('selects the Room from its Space fill and the Opening from its void', () => {
+		const geometry = compiled();
+		const { section, camera } = presented(geometry, { origin: [1.4, 0] });
+		const pickup = withSectionPick(() => null, () => section);
+		const space = pickable(section, (candidate) => candidate.role === 'space');
+		if (space !== undefined) {
+			const point = polygonCentroid(fragmentPolygon(space)!);
+			const picked = pickup(
+				queryAt(section, camera, sectionWorldPoint(section.frame, point[0], point[1])),
+				contextOf(camera),
+			);
+			expect(picked!.hit.sourceId).toBe(space.ref.sourceId);
+			expect(picked!.hit.sourceKind).toBe('room-floor');
+		}
+		const opening = pickable(
+			section,
+			(candidate) => candidate.ref.sourceKind === 'opening' && candidate.role === 'void',
+		);
+		expect(opening).toBeDefined();
+		const point = polygonCentroid(fragmentPolygon(opening!)!);
+		const picked = pickup(
+			queryAt(section, camera, sectionWorldPoint(section.frame, point[0], point[1])),
+			contextOf(camera),
+		);
+		expect(picked!.hit.sourceId).toBe(opening!.ref.sourceId);
+		expect(picked!.hit.sourceKind).toBe('opening');
+	});
+
+	it('refuses a tool query, blocks blank vellum and lets a back-side ray through', () => {
+		const geometry = compiled();
+		const { section, camera } = presented(geometry);
+		const wall = pickable(
+			section,
+			(candidate) => candidate.ref.stream === 'cut' && candidate.ref.sourceKind === 'wall',
+		)!;
+		const centroid = polygonCentroid(fragmentPolygon(wall)!);
+		const onSheet = sectionWorldPoint(section.frame, centroid[0], centroid[1]);
+		const pickup = withSectionPick(() => null, () => section);
+		const refused = pickup(queryAt(section, camera, onSheet, 'tool'), contextOf(camera));
+		expect(refused!.refusal).toBe(SECTION_EDIT_REFUSAL);
+
+		// A corner just inside the face rect is vellum with no fragment under it.
+		const face = section.face;
+		const blankPoint = [face.uMin + 0.01, face.vMin + 0.01] as const;
+		const blank = pickup(
+			queryAt(section, camera, sectionWorldPoint(section.frame, blankPoint[0], blankPoint[1])),
+			contextOf(camera),
+		);
+		expect(blank?.refusal ?? null).not.toBe(SECTION_EDIT_REFUSAL);
+		expect(blank).toBeNull();
+
+		// From the far side the same ray is not on the reading surface.
+		const behind = cameraOf(sheetPose(section.evaluation.parameters, true));
+		const sentinel = { marker: true } as never;
+		const innerCalls: string[] = [];
+		const through = withSectionPick(() => {
+			innerCalls.push('inner');
+			return sentinel;
+		}, () => section);
+		const back = through(
+			{ ...queryAt(section, camera, onSheet), css: cssOf(onSheet, behind) },
+			contextOf(behind),
+		);
+		expect(innerCalls).toEqual(['inner']);
+		expect(back).toBe(sentinel);
+	});
+
+	it('occludes a farther Scene winner when the vellum is in front', () => {
+		const behind = {
+			adapterId: 'scene',
+			binding: {
+				pick: () => ({
+					hit: {
+						sourceId: 'model',
+						sourceKind: 'entity' as const,
+						generationId: GEN.generationId,
+						worldPoint: [0, 1, 0] as const,
+					},
+					refusal: null,
+					depthMeters: 5,
+					planLayer: 60,
+					cssDistance: 0,
+				}),
+			} as never,
+		};
+		const query: StagePickQuery = {
+			evaluationId: 'eval-sl3c',
+			css: [10, 10],
+			purpose: 'select',
+			tool: null,
+		};
+		const context = contextOf(cameraOf(sheetPose(parameters())));
+		const full = context as unknown as StageAdapterContext;
+		expect(resolveStagePick(query, [behind], full, '3d', null, 4)).toBeNull();
+		expect(resolveStagePick(query, [behind], full, '3d', null, null)).not.toBeNull();
+	});
+});
+
+describe('SL3c dimensions', () => {
+	it('labels every span with formatMeters of its two fragment points, priority-ordered', () => {
+		const geometry = compiled();
+		const section = evaluated(geometry);
+		const wall = section.membership.find(
+			(entry) => entry.reason === 'included' && entry.sourceKind === 'wall',
+		);
+		expect(wall).toBeDefined();
+		const marks = sectionDimensionMarks(section, wall!.sourceId);
+		expect(marks.length).toBeGreaterThan(0);
+		expect(marks.length).toBeLessThanOrEqual(6);
+		for (const mark of marks) {
+			if (mark.axis === 'level') continue;
+			expect(mark.label).toBe(
+				formatMeters(Math.hypot(mark.b[0] - mark.a[0], mark.b[1] - mark.a[1])),
+			);
+		}
+		expect(marks.map((mark) => mark.priority)).toEqual(
+			[...marks.map((mark) => mark.priority)].sort((a, b) => a - b),
+		);
+	});
+
+	it('offers no marks for an excluded or unknown selection', () => {
+		const section = evaluated(compiled());
+		expect(sectionDimensionMarks(section, 'not-a-source')).toEqual([]);
+	});
+
+	it('offers the overall extent and datum with nothing selected', () => {
+		const section = evaluated(compiled());
+		const marks = sectionDimensionMarks(section, null);
+		expect(marks).toHaveLength(2);
+		expect(marks[1]!.axis).toBe('level');
+		expect(marks[1]!.label).toBe('±0.00 m');
+	});
+});
+
+describe('SL3c Reveal', () => {
+	it('draws an outside-depth selection as x-ray with its reason intact', () => {
+		const geometry = compiled();
+		const shallow = evaluated(geometry, { depthMeters: 1, reveal: ['w2'] });
+		const entry = shallow.membership.find((candidate) => candidate.sourceId === 'w2')!;
+		expect(entry.reason).toBe('outside-depth');
+		expect(entry.revealed).toBe(true);
+		const fragments = shallow.fragments.filter((candidate) => candidate.ref.sourceId === 'w2');
+		expect(fragments.length).toBeGreaterThan(0);
+		expect(fragments.every((candidate) => candidate.revealed)).toBe(true);
+		expect(fragments.every((candidate) => candidate.ref.stream === 'hidden')).toBe(true);
+		expect(sectionDimensionMarks(shallow, 'w2')).toEqual([]);
+	});
+
+	it('draws nothing for an outside-crop selection', () => {
+		const geometry = compiled();
+		const cropped = evaluated(geometry, { reveal: ['w3'] });
+		const entry = cropped.membership.find((candidate) => candidate.sourceId === 'w3')!;
+		expect(entry.reason).toBe('outside-crop');
+		expect(entry.revealed).toBe(true);
+		expect(cropped.fragments.filter((candidate) => candidate.ref.sourceId === 'w3')).toEqual([]);
+	});
+});
+
+describe('SL3c press guard', () => {
+	it('refuses an editing tool in words and never reaches the stage pick', () => {
+		const { section, camera } = presented(compiled());
+		setPresentedSection(section);
+		try {
+			const notices: string[] = [];
+			let refused = 0;
+			const claimed = sectionPressClaim({
+				stage: {
+					resolveSourceHit: () => {
+						throw new Error('an editing press must not pick');
+					},
+				} as never,
+				evaluationId: 'eval-sl3c',
+				css: [
+					section.css!.reduce((sum, point) => sum + point[0], 0) / section.css!.length,
+					section.css!.reduce((sum, point) => sum + point[1], 0) / section.css!.length,
+				],
+				shift: false,
+				armedHostTool: 'measure',
+				task: null,
+				refuse: () => {
+					refused += 1;
+				},
+				notice: (message) => notices.push(message),
+				selectHit: () => {},
+			});
+			expect(claimed).toBe(true);
+			expect(refused).toBe(1);
+			expect(notices).toEqual([SECTION_EDIT_REFUSAL]);
+		} finally {
+			setPresentedSection(null);
+		}
+		void camera;
+	});
+
+	it('lets a plain Select press select in place but never start a drag', () => {
+		const { section, camera } = presented(compiled());
+		setPresentedSection(section);
+		try {
+			const wall = section.evaluation.fragments.find(
+				(candidate) =>
+					candidate.ref.stream === 'cut' &&
+					candidate.ref.sourceKind === 'wall' &&
+					candidate.geometry.kind === 'polygon',
+			)!;
+			const point = polygonCentroid(fragmentPolygon(wall)!);
+			const world = sectionWorldPoint(section.frame, point[0], point[1]);
+			const css = cssOf(world, camera);
+			let refused = 0;
+			const selected: string[] = [];
+			const claimed = sectionPressClaim({
+				stage: {
+					resolveSourceHit: (candidate: { readonly css: readonly [number, number] }) => {
+						expect(candidate.css).toEqual(css);
+						return { kind: 'resolved', hit: { sourceId: wall.ref.sourceId } };
+					},
+				} as never,
+				evaluationId: 'eval-sl3c',
+				css,
+				shift: false,
+				armedHostTool: 'select',
+				task: null,
+				refuse: () => {
+					refused += 1;
+				},
+				notice: () => {},
+				selectHit: (hit) => selected.push(hit.sourceId),
+			});
+			expect(claimed).toBe(true);
+			expect(refused).toBe(1);
+			expect(selected).toEqual([wall.ref.sourceId]);
+		} finally {
+			setPresentedSection(null);
+		}
+	});
+});

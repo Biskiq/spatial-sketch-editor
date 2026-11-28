@@ -41,7 +41,9 @@ export default defineConfig({
 		'slice-ink.spec.ts',
 		'trace-unit.spec.ts',
 		'trace-gate-unit.spec.ts',
-		'core-closeout-live.spec.ts'
+		'core-closeout-live.spec.ts',
+		// T1 SL3c A-S1: the rendered Section-sheet depth fixture (no product page).
+		't1-sl3c-section-sheet.spec.ts'
 	],
 	fullyParallel: false,
 	workers: 1,

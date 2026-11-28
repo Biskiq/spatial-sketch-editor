@@ -34,6 +34,7 @@ import {
 	PAPER_GROUND_INK,
 	PAPER_LINE_STYLE,
 	STAGE_OVERLAY_LAYER,
+	STAGE_WORLD_LAYER,
 	type PaperFillDraw,
 	type PaperLineDraw,
 	type PaperPlanDrawing,
@@ -108,12 +109,25 @@ function linePositions(lines: readonly PaperLineDraw[]): Float32Array {
 	return new Float32Array(positions);
 }
 
+export type PaperSceneOptions = {
+	/**
+	 * `overlay` (the default) is Paper Plan: depth-test-free ink on the Stage overlay
+	 * layer, with the drawing's own sheet and stencil. `world` is the Section sheet's
+	 * ink: main layer, depth-tested against the vellum the Section owns, depth write
+	 * off, and no sheet of its own — the Section supplies the opaque one.
+	 */
+	readonly depth?: 'overlay' | 'world';
+};
+
 export function createPaperScene(
 	drawing: PaperPlanDrawing,
 	_resolution: readonly [number, number],
 	datumMeters = 0,
+	options: PaperSceneOptions = {},
 ): PaperSceneResources {
 	countWork('paper:scene-build');
+	const depthWorld = options.depth === 'world';
+	const inkLayer = depthWorld ? STAGE_WORLD_LAYER : STAGE_OVERLAY_LAYER;
 	const group = new Group();
 	group.name = 'StagePaper';
 	const disposables: { dispose(): void }[] = [];
@@ -174,29 +188,31 @@ export function createPaperScene(
 	// any authored material, and once settled it matches the surface it covers.
 	// The cut bands are stenciled out of it, so a Wall of any material goes straight
 	// to poché instead of through the sheet's light colour first.
-	const sheetGeometry = new PlaneGeometry(PAPER_SHEET_METERS, PAPER_SHEET_METERS);
-	sheetGeometry.rotateX(-Math.PI / 2);
-	const sheetMaterial = new MeshBasicMaterial({
-		fog: false,
-		color: new Color(PAPER_GROUND_INK).getHex(),
-		side: DoubleSide,
-		transparent: true,
-		opacity: 1,
-		depthTest: false,
-		depthWrite: false,
-		toneMapped: false,
-		stencilWrite: true,
-		stencilRef: PAPER_SHEET_STENCIL,
-		stencilFunc: NotEqualStencilFunc,
-	});
-	const sheet = new Mesh(sheetGeometry, sheetMaterial);
-	sheet.name = PAPER_SHEET_NAME;
-	sheet.position.y = datumMeters;
-	sheet.renderOrder = PAPER_SHEET_RENDER_ORDER;
-	sheet.frustumCulled = false;
-	group.add(sheet);
-	disposables.push(sheetGeometry, sheetMaterial);
-	addFade(sheetMaterial, 1, 'sheet');
+		if (!depthWorld) {
+		const sheetGeometry = new PlaneGeometry(PAPER_SHEET_METERS, PAPER_SHEET_METERS);
+		sheetGeometry.rotateX(-Math.PI / 2);
+		const sheetMaterial = new MeshBasicMaterial({
+			fog: false,
+			color: new Color(PAPER_GROUND_INK).getHex(),
+			side: DoubleSide,
+			transparent: true,
+			opacity: 1,
+			depthTest: false,
+			depthWrite: false,
+			toneMapped: false,
+			stencilWrite: true,
+			stencilRef: PAPER_SHEET_STENCIL,
+			stencilFunc: NotEqualStencilFunc,
+		});
+		const sheet = new Mesh(sheetGeometry, sheetMaterial);
+		sheet.name = PAPER_SHEET_NAME;
+		sheet.position.y = datumMeters;
+		sheet.renderOrder = PAPER_SHEET_RENDER_ORDER;
+		sheet.frustumCulled = false;
+		group.add(sheet);
+		disposables.push(sheetGeometry, sheetMaterial);
+		addFade(sheetMaterial, 1, 'sheet');
+	}
 
 	// One fat-line batch per treatment: lines of the same ink and dash pattern share a
 	// draw call, and renderOrder decides where that treatment sits in the sheet.
@@ -227,7 +243,7 @@ export function createPaperScene(
 				linewidth: style.widthCssPx,
 				transparent: true,
 				opacity: style.opacity,
-				depthTest: false,
+				depthTest: depthWorld,
 				depthWrite: false,
 				// PLATE inks are semantic colors: the renderer's tone mapping would shift
 				// the vellum and the ink away from the shell's own values.
@@ -240,7 +256,7 @@ export function createPaperScene(
 			if (dashed) object.computeLineDistances();
 			object.renderOrder = batch[0]!.layer;
 			object.frustumCulled = false;
-			object.layers.set(STAGE_OVERLAY_LAYER);
+			object.layers.set(inkLayer);
 			group.add(object);
 			disposables.push(geometry, material);
 			addFade(material, style.opacity, 'lines');
@@ -281,18 +297,18 @@ export function createPaperScene(
 			side: DoubleSide,
 			transparent: true,
 			opacity: 1,
-			depthTest: false,
+			depthTest: depthWorld,
 			depthWrite: false,
 			toneMapped: false,
 		});
 		const mesh = new Mesh(geometry, material);
 		mesh.renderOrder = treatment === 'cut' ? fills[0]!.layer - 1 : fills[0]!.layer;
 		mesh.frustumCulled = false;
-		mesh.layers.set(STAGE_OVERLAY_LAYER);
+		mesh.layers.set(inkLayer);
 		group.add(mesh);
 		disposables.push(geometry, material);
 		addFade(material, 1, treatment === 'cut' ? 'poche' : 'sheet');
-		if (treatment !== 'cut') continue;
+		if (treatment !== 'cut' || depthWorld) continue;
 		const holeMaterial = new MeshBasicMaterial({
 			fog: false,
 			side: DoubleSide,
@@ -335,7 +351,7 @@ export function createPaperScene(
 			linewidth: style.widthCssPx,
 			transparent: true,
 			opacity: style.opacity,
-			depthTest: false,
+			depthTest: depthWorld,
 			depthWrite: false,
 			toneMapped: false,
 			dashed: false,
@@ -343,13 +359,13 @@ export function createPaperScene(
 		const object = new LineSegments2(geometry, material);
 		object.renderOrder = footprint.layer;
 		object.frustumCulled = false;
-		object.layers.set(STAGE_OVERLAY_LAYER);
+		object.layers.set(inkLayer);
 		group.add(object);
 		disposables.push(geometry, material);
 		addFade(material, style.opacity, 'lines');
 	}
 
-	group.traverse((node) => node.layers.set(STAGE_OVERLAY_LAYER));
+	group.traverse((node) => node.layers.set(inkLayer));
 
 	return {
 		group,
