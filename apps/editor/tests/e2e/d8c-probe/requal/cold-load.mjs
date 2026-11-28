@@ -145,11 +145,13 @@ try {
 				result.modelDrawn === true,
 				result.modelUrl === fixture.productionFile,
 				result.source === 'shipped',
+				result.observedBackend === backend,
 				result.materials === fixture.materialCount,
 				result.http.status === 200,
 				result.bodyBytes === fixture.byteSize,
 				result.sha256 === fixture.sha256,
-				pageErrors.length === 0
+				pageErrors.length === 0,
+				result.consoleErrors.length === 0
 			];
 			result.passed = checks.every(Boolean);
 			if (!result.passed) failed = true;

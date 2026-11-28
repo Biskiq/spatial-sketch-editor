@@ -296,6 +296,37 @@ describe('D8c.2 production verdict', () => {
 		expect(receiver?.value).toBeCloseTo(0.497, 12);
 	});
 
+	it('fails a wall or ceiling delta beyond tolerance while the receiver is unchanged', () => {
+		for (const surface of ['wall', 'ceiling']) {
+			const data = fixtureRows();
+			const id = 'Q-hanging-production-x1-gallery-range';
+			const record = data.measurements.find((row) => row.id === id);
+			const refRows = data.references.get('C-hanging-base');
+			if (record === undefined || refRows === undefined) {
+				throw new Error('missing fixture rows');
+			}
+			const ref = refRows.find(
+				(row) => row.id === 'C-hanging-base-x1-gallery-range' && row.backend === 'webgpu'
+			);
+			if (ref === undefined) throw new Error('missing reference row');
+			expect(record.delta.receiver).toBe(DELTA.receiver);
+			expect(ref.delta.receiver).toBe(DELTA.receiver);
+			record.delta[surface] = 0.5;
+			const { summary, pairs } = assess(data);
+			const expected = surface === 'wall' ? 0.49 : 0.48;
+			expect(summary.passed).toBe(false);
+			expect(summary.maxima.receiverDeltaL).toBeCloseTo(expected, 12);
+			/** @type {Array<{ name: string, value: number, limit: number }>} */
+			const overCriteria = summary.overCriteria;
+			const entry = overCriteria.find((row) => row.name === 'receiverDeltaL');
+			expect(entry?.value).toBeCloseTo(expected, 12);
+			const pair = pairs.find((row) => row.id === id && row.backend === 'webgpu');
+			expect(pair?.delta.receiver.delta).toBe(0);
+			expect(pair?.delta.maxDelta).toBeCloseTo(expected, 12);
+			expect(summary.worst.receiver[0]).toMatchObject({ id, backend: 'webgpu' });
+		}
+	});
+
 	it('fails an unreadable pixel comparison', () => {
 		const data = fixtureRows();
 		const { summary } = assessProduction({

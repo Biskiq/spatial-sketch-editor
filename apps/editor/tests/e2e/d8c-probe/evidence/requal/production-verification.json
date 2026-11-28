@@ -32,9 +32,9 @@
  "pixelErrors": [],
  "maxima": {
   "whiteShareDelta": 0,
-  "receiverDeltaL": 0,
-  "fixtureLDelta": 0.0021300000000000208,
-  "pixelFraction": 0.4462890625
+  "receiverDeltaL": 0.0001,
+  "fixtureLDelta": 0.00213,
+  "pixelFraction": 0.446289
  },
  "mount": {
   "maxDatumMinusSurface": 0,
@@ -83,9 +83,9 @@
    ],
    "maxima": {
     "whiteShareDelta": 0,
-    "receiverDeltaL": 0,
-    "fixtureLDelta": 0.0021300000000000208,
-    "pixelFraction": 0.06414930555555555,
+    "receiverDeltaL": 0.0001,
+    "fixtureLDelta": 0.00213,
+    "pixelFraction": 0.064149,
     "emitterError": 0
    }
   },
@@ -115,9 +115,9 @@
    ],
    "maxima": {
     "whiteShareDelta": 0,
-    "receiverDeltaL": 0,
-    "fixtureLDelta": 0.0015000000000000013,
-    "pixelFraction": 0.4462890625,
+    "receiverDeltaL": 0.0001,
+    "fixtureLDelta": 0.0015,
+    "pixelFraction": 0.446289,
     "emitterError": 0
    }
   }
@@ -133,7 +133,7 @@
     "state": "on",
     "stop": "0.5",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0005099999999999966,
     "pixelFraction": 0.03316623263888889,
     "mount": {
@@ -151,7 +151,7 @@
     "state": "on",
     "stop": "1",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0012700000000000211,
     "pixelFraction": 0.03814778645833333,
     "mount": {
@@ -169,7 +169,7 @@
     "state": "on",
     "stop": "2",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0019199999999999773,
     "pixelFraction": 0.037353515625,
     "mount": {
@@ -187,7 +187,7 @@
     "state": "on",
     "stop": "0.5",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0005199999999999927,
     "pixelFraction": 0.033123914930555554,
     "mount": {
@@ -205,7 +205,7 @@
     "state": "on",
     "stop": "1",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0013199999999999878,
     "pixelFraction": 0.038204210069444446,
     "mount": {
@@ -223,7 +223,7 @@
     "state": "on",
     "stop": "2",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0,
     "fixtureLDelta": 0.0020300000000000318,
     "pixelFraction": 0.037333984375,
     "mount": {
@@ -235,188 +235,6 @@
   ],
   "receiver": [
    {
-    "id": "Q-hanging-production-x0.5-salon-close",
-    "reference": "C-hanging-base-x0.5-salon-close",
-    "backend": "webgpu",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "0.5",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0005099999999999966,
-    "pixelFraction": 0.03316623263888889,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-hanging-production-x1-salon-close",
-    "reference": "C-hanging-base-x1-salon-close",
-    "backend": "webgpu",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0012700000000000211,
-    "pixelFraction": 0.03814778645833333,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-hanging-production-x2-salon-close",
-    "reference": "C-hanging-base-x2-salon-close",
-    "backend": "webgpu",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "2",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0019199999999999773,
-    "pixelFraction": 0.037353515625,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-hanging-production-x0.5-salon-close",
-    "reference": "C-hanging-base-x0.5-salon-close",
-    "backend": "webgl2",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "0.5",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0005199999999999927,
-    "pixelFraction": 0.033123914930555554,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-hanging-production-x1-salon-close",
-    "reference": "C-hanging-base-x1-salon-close",
-    "backend": "webgl2",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0013199999999999878,
-    "pixelFraction": 0.038204210069444446,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-hanging-production-x2-salon-close",
-    "reference": "C-hanging-base-x2-salon-close",
-    "backend": "webgl2",
-    "world": "salon",
-    "view": "close",
-    "state": "on",
-    "stop": "2",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0020300000000000318,
-    "pixelFraction": 0.037333984375,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   }
-  ],
-  "pixels": [
-   {
-    "id": "Q-lantern-production-x1-salon-under",
-    "reference": "P-graph-x1-salon-under",
-    "backend": "webgpu",
-    "world": "salon",
-    "view": "under",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.00020000000000000573,
-    "pixelFraction": 0.4462890625,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-lantern-production-x1-salon-under",
-    "reference": "P-graph-x1-salon-under",
-    "backend": "webgl2",
-    "world": "salon",
-    "view": "under",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.0002700000000000202,
-    "pixelFraction": 0.4462163628472222,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-lantern-production-x1-gallery-under",
-    "reference": "P-graph-x1-gallery-under",
-    "backend": "webgpu",
-    "world": "gallery",
-    "view": "under",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.00026999999999999247,
-    "pixelFraction": 0.4107693142361111,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
-    "id": "Q-lantern-production-x1-gallery-under",
-    "reference": "P-graph-x1-gallery-under",
-    "backend": "webgl2",
-    "world": "gallery",
-    "view": "under",
-    "state": "on",
-    "stop": "1",
-    "whiteShareDelta": 0,
-    "receiverDeltaL": null,
-    "fixtureLDelta": 0.00029999999999996696,
-    "pixelFraction": 0.4107638888888889,
-    "mount": {
-     "datumMinusSurface": 0,
-     "contactDepth": 0
-    },
-    "emitterError": 0
-   },
-   {
     "id": "Q-lantern-production-x0.5-salon-under",
     "reference": "P-graph-x0.5-salon-under",
     "backend": "webgpu",
@@ -425,7 +243,7 @@
     "state": "on",
     "stop": "0.5",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0.00010000000000001674,
     "fixtureLDelta": 0.0002700000000000202,
     "pixelFraction": 0.34350260416666667,
     "mount": {
@@ -443,7 +261,189 @@
     "state": "on",
     "stop": "0.5",
     "whiteShareDelta": 0,
-    "receiverDeltaL": null,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.00031999999999998696,
+    "pixelFraction": 0.3434201388888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-gallery-close",
+    "reference": "P-graph-x0.5-gallery-close",
+    "backend": "webgpu",
+    "world": "gallery",
+    "view": "close",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.00010000000000000286,
+    "pixelFraction": 0.20432508680555556,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-salon-close",
+    "reference": "P-graph-x1-salon-close",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "close",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000000286,
+    "fixtureLDelta": 0.00025999999999999635,
+    "pixelFraction": 0.15549153645833333,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.25-gallery-close",
+    "reference": "P-graph-x0.25-gallery-close",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "close",
+    "state": "on",
+    "stop": "0.25",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000000286,
+    "fixtureLDelta": 0.00007999999999999674,
+    "pixelFraction": 0.186298828125,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-hanging-production-x0.5-gallery-room",
+    "reference": "C-hanging-base-x0.5-gallery-room",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "room",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.0000999999999999994,
+    "fixtureLDelta": 0.0006099999999999994,
+    "pixelFraction": 0.003404947916666667,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   }
+  ],
+  "pixels": [
+   {
+    "id": "Q-lantern-production-x1-salon-under",
+    "reference": "P-graph-x1-salon-under",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.00020000000000000573,
+    "pixelFraction": 0.4462890625,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-salon-under",
+    "reference": "P-graph-x1-salon-under",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.0002700000000000202,
+    "pixelFraction": 0.4462163628472222,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-gallery-under",
+    "reference": "P-graph-x1-gallery-under",
+    "backend": "webgpu",
+    "world": "gallery",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0,
+    "fixtureLDelta": 0.00026999999999999247,
+    "pixelFraction": 0.4107693142361111,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x1-gallery-under",
+    "reference": "P-graph-x1-gallery-under",
+    "backend": "webgl2",
+    "world": "gallery",
+    "view": "under",
+    "state": "on",
+    "stop": "1",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00009999999999998899,
+    "fixtureLDelta": 0.00029999999999996696,
+    "pixelFraction": 0.4107638888888889,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgpu",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
+    "fixtureLDelta": 0.0002700000000000202,
+    "pixelFraction": 0.34350260416666667,
+    "mount": {
+     "datumMinusSurface": 0,
+     "contactDepth": 0
+    },
+    "emitterError": 0
+   },
+   {
+    "id": "Q-lantern-production-x0.5-salon-under",
+    "reference": "P-graph-x0.5-salon-under",
+    "backend": "webgl2",
+    "world": "salon",
+    "view": "under",
+    "state": "on",
+    "stop": "0.5",
+    "whiteShareDelta": 0,
+    "receiverDeltaL": 0.00010000000000001674,
     "fixtureLDelta": 0.00031999999999998696,
     "pixelFraction": 0.3434201388888889,
     "mount": {

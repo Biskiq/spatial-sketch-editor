@@ -133,6 +133,8 @@ const maxOrNull = (values) => (values.length === 0 ? null : Math.max(...values))
 const finiteMax = (values) => maxOrNull(values.filter(isFiniteNumber));
 /** @param {unknown} value @returns {number | null} */
 const absOrNull = (value) => (isFiniteNumber(value) ? Math.abs(value) : null);
+/** @param {number | null} value @returns {number | null} */
+const round6 = (value) => (value === null ? null : +value.toFixed(6));
 
 /**
  * @param {Row[]} rows
@@ -402,7 +404,7 @@ export function assessProduction({ runs, measurements, references, pixelDiffFor 
 								state: 'on',
 								stop,
 								white: { maxDelta: null },
-								delta: { receiver: { delta: null } },
+								delta: { maxDelta: null, receiver: { delta: null } },
 								fixture: { delta: null },
 								offFixture: { q: null, reference: null },
 								pixels: null,
@@ -596,11 +598,21 @@ export function assessProduction({ runs, measurements, references, pixelDiffFor 
 		}
 	}
 
-	const maxima = {
+	// Historical key name: receiverDeltaL is the worst absolute delta across all
+	// four surfaces, as in the original Stage Q summary.
+	const rawMaxima = {
 		whiteShareDelta: finiteMax(measured.map((pair) => pair.white.maxDelta)),
-		receiverDeltaL: finiteMax(measured.map((pair) => pair.delta.receiver.delta)),
+		receiverDeltaL: finiteMax(measured.map((pair) => pair.delta.maxDelta)),
 		fixtureLDelta: finiteMax(measured.map((pair) => pair.fixture.delta)),
 		pixelFraction: finiteMax(measured.map((pair) => pair.pixels?.fraction ?? null))
+	};
+	// The summary keeps the original six-decimal presentation; the gate compares
+	// the unrounded values below.
+	const maxima = {
+		whiteShareDelta: round6(rawMaxima.whiteShareDelta),
+		receiverDeltaL: round6(rawMaxima.receiverDeltaL),
+		fixtureLDelta: round6(rawMaxima.fixtureLDelta),
+		pixelFraction: round6(rawMaxima.pixelFraction)
 	};
 	const mountMaxima = {
 		maxDatumMinusSurface: finiteMax(measured.map((pair) => absOrNull(pair.mount.datumMinusSurface))),
@@ -623,9 +635,9 @@ export function assessProduction({ runs, measurements, references, pixelDiffFor 
 
 	/** @type {Array<[string, number | null, number]>} */
 	const criteriaChecks = [
-		['whiteShareDelta', maxima.whiteShareDelta, CRITERIA.whiteShareDelta],
-		['receiverDeltaL', maxima.receiverDeltaL, CRITERIA.receiverDeltaL],
-		['fixtureLDelta', maxima.fixtureLDelta, CRITERIA.fixtureLDelta],
+		['whiteShareDelta', rawMaxima.whiteShareDelta, CRITERIA.whiteShareDelta],
+		['receiverDeltaL', rawMaxima.receiverDeltaL, CRITERIA.receiverDeltaL],
+		['fixtureLDelta', rawMaxima.fixtureLDelta, CRITERIA.fixtureLDelta],
 		['maxDatumMinusSurface', mountMaxima.maxDatumMinusSurface, CRITERIA.mountDatum],
 		['maxContactDepth', mountMaxima.maxContactDepth, CRITERIA.contactDepth],
 		['maxError', emitterMaxima.maxError, CRITERIA.emitterError]
@@ -665,20 +677,29 @@ export function assessProduction({ runs, measurements, references, pixelDiffFor 
 		state: pair.state,
 		stop: pair.stop,
 		whiteShareDelta: pair.white.maxDelta,
-		receiverDeltaL: pair.delta.receiver.delta,
+		receiverDeltaL: pair.delta.maxDelta,
 		fixtureLDelta: pair.fixture.delta,
 		pixelFraction: pair.pixels?.fraction ?? null,
 		mount: pair.mount,
 		emitterError: pair.emitter.error
 	});
 	/** @param {Pair[]} groupPairs */
-	const groupMaxima = (groupPairs) => ({
-		whiteShareDelta: finiteMax(groupPairs.map((pair) => pair.white.maxDelta)),
-		receiverDeltaL: finiteMax(groupPairs.map((pair) => pair.delta.receiver.delta)),
-		fixtureLDelta: finiteMax(groupPairs.map((pair) => pair.fixture.delta)),
-		pixelFraction: finiteMax(groupPairs.map((pair) => pair.pixels?.fraction ?? null)),
-		emitterError: finiteMax(groupPairs.map((pair) => absOrNull(pair.emitter.error)))
-	});
+	const groupMaxima = (groupPairs) => {
+		const raw = {
+			whiteShareDelta: finiteMax(groupPairs.map((pair) => pair.white.maxDelta)),
+			receiverDeltaL: finiteMax(groupPairs.map((pair) => pair.delta.maxDelta)),
+			fixtureLDelta: finiteMax(groupPairs.map((pair) => pair.fixture.delta)),
+			pixelFraction: finiteMax(groupPairs.map((pair) => pair.pixels?.fraction ?? null)),
+			emitterError: finiteMax(groupPairs.map((pair) => absOrNull(pair.emitter.error)))
+		};
+		return {
+			whiteShareDelta: round6(raw.whiteShareDelta),
+			receiverDeltaL: round6(raw.receiverDeltaL),
+			fixtureLDelta: round6(raw.fixtureLDelta),
+			pixelFraction: round6(raw.pixelFraction),
+			emitterError: round6(raw.emitterError)
+		};
+	};
 
 	const byFixture = EXPECTED_GROUPS.map((group) => {
 		const groupPairs = measured.filter((pair) => pair.id.startsWith(`Q-${group.tag}-`));
@@ -742,7 +763,7 @@ export function assessProduction({ runs, measurements, references, pixelDiffFor 
 		worst: {
 			white: [...measured].sort((a, b) => (b.white.maxDelta ?? 0) - (a.white.maxDelta ?? 0)).slice(0, 6).map(compact),
 			receiver: [...measured]
-				.sort((a, b) => (b.delta.receiver.delta ?? 0) - (a.delta.receiver.delta ?? 0))
+				.sort((a, b) => (b.delta.maxDelta ?? 0) - (a.delta.maxDelta ?? 0))
 				.slice(0, 6)
 				.map(compact),
 			pixels: [...measured]

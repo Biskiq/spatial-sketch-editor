@@ -8,7 +8,7 @@
   "view": "under",
   "stop": "1",
   "pixelFraction": 0.4462890625,
-  "receiverDeltaL": null,
+  "receiverDeltaL": 0.00009999999999998899,
   "fixtureLDelta": 0.00020000000000000573
  },
  "frame": {

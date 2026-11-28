@@ -120,9 +120,10 @@ node $P/requal/production.mjs $Q $E/stage-c $E/stage-p
 `production.mjs` calls `requal/production-verdict.mjs`, writes `production-verification.json` and
 exits non-zero unless the fixed Stage Q matrix is complete: every expected capture, every
 production/reference comparison, both generated audits and all verdict-bearing measurements must be
-present and finite. The criteria are no surface-white change, receiver ΔL within 0.01, fixture L
-within 0.01, and mount datum/contact and emitter error at zero. The committed summary, including all
-96 pair records, is
+present and finite. The criteria are no surface-white change, all-surface ΔL within 0.01, fixture L
+within 0.01, and mount datum/contact and emitter error at zero. The summary field `receiverDeltaL`
+keeps its historical name and is the maximum across wall, ceiling, receiver and floor. The committed
+summary, including all 96 pair records, is
 [`evidence/requal/production-verification.json`](./evidence/requal/production-verification.json),
 with the comparison sheet [`d8c2-production.jpg`](./evidence/requal/d8c2-production.jpg).
 
@@ -149,8 +150,9 @@ D8C_PROBE_BASE=http://127.0.0.1:5321 node $P/requal/cold-load.mjs
 It opens the probe with `source=shipped`, resolves each catalogue id through
 `getShippedModelByAssetId`, fetches the checked-in `/models/fixtures/*.glb` URL and loads it through
 the product visitor entity renderer with no editor session. Four runs (two fixtures × WebGPU and
-WebGL2) must reach ready, draw the model, report the expected material count, and return the pinned
-byte size and SHA-256. It writes
+WebGL2) must reach ready, draw the model, report the backend that was requested, emit no console or
+page errors, report the expected material count, and return the pinned byte size and SHA-256. It
+writes
 [`evidence/requal/cold-browser-load.json`](./evidence/requal/cold-browser-load.json). The
 `visitor-cold-runtime.arch.case.ts` check validates release references only; it does not load bytes.
 
@@ -158,7 +160,7 @@ byte size and SHA-256. It writes
 Pixel metrics should fall within the uncertainty in the report (§Uncertainty) on the recorded
 host. On other hardware, regenerate the summaries and compare the verdict-bearing quantities:
 - surface blown-white shares;
-- receiver ΔL;
+- all-surface ΔL;
 - fixture luminance.
 
 `sheet.mjs` (a grid of captures with region metrics) and `compare.mjs` (free-form images with

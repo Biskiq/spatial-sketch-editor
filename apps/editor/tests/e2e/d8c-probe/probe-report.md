@@ -208,16 +208,18 @@ views, the admitted ±1 stop around each nominal, On and Off. 128 captures were 
 and the visual comparison is
 [`d8c2-production.jpg`](./evidence/requal/d8c2-production.jpg).
 
-| Fixture | Surface white Δ | Receiver ΔL | Fixture L Δ | Mount datum / contact | Emitter error |
+| Fixture | Surface white Δ | All-surface ΔL | Fixture L Δ | Mount datum / contact | Emitter error |
 | --- | --- | --- | --- | --- | --- |
 | Hanging Industrial | 0 | 0.0001 | 0.00213 | 0 m / 0 m | 0 m |
 | Lantern Chandelier 01 | 0 | 0.0001 | 0.0015 | 0 m / 0 m | 0 m |
 
-The production recipe changes no verdict-bearing quantity: surface white Δ 0, receiver ΔL ≤ 0.0001,
-fixture L Δ ≤ 0.00213, mount datum/contact and emitter error 0. The gate is
-`requal/production-verdict.mjs`, which fails closed when a capture, a comparison, either generated
-audit or any verdict-bearing measurement is absent or non-finite. Sixteen focused tests cover the
-pass and failure paths in `tests/e2e/d8c2-production-verdict.test.js`.
+The production recipe changes no verdict-bearing quantity: surface white Δ 0, all-surface ΔL ≤ 0.0001,
+fixture L Δ ≤ 0.00213, mount datum/contact and emitter error 0. The summary field `receiverDeltaL`
+keeps its historical name; its value is the maximum absolute luminance delta across wall, ceiling,
+receiver and floor. The gate is `requal/production-verdict.mjs`, which fails closed when a capture,
+a comparison, either generated audit or any verdict-bearing measurement is absent or non-finite.
+Seventeen focused tests cover the pass and failure paths in
+`tests/e2e/d8c2-production-verdict.test.js`.
 
 ### Worst-case pixel difference (Lantern under view)
 
@@ -258,7 +260,8 @@ Two different checks are often both called "cold load":
   resolves each catalogue id through `getShippedModelByAssetId`, fetches the checked-in
   `/models/fixtures/*.glb` URL and loads it through the product visitor entity renderer with no
   editor session. All four runs (two fixtures × WebGPU/WebGL2) reached ready, drew the model,
-  reported the expected 2/3 materials and returned HTTP 200 as `model/gltf-binary`. The
+  reported the requested backend, emitted no console or page errors, reported the expected 2/3
+  materials and returned HTTP 200 as `model/gltf-binary`. The
   browser-fetched bytes matched the pinned size and SHA-256: `6c189036…` (Hanging) and `6bdbd824…`
   (Lantern). Evidence: [`cold-browser-load.json`](./evidence/requal/cold-browser-load.json).
 
