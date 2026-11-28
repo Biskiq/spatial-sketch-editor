@@ -113,7 +113,8 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		hostDragging: () => drag?.mode === 'host',
 	});
 
-	let adapterMarkPress = false;
+	/** Any adapter-owned press; its release is the adapter's command, not selection. */
+	let adapterPress = false;
 	let disclosurePress: { readonly id: string; readonly x: number; readonly y: number } | null =
 		null;
 	/**
@@ -156,7 +157,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 	function endGesture(): void {
 		drag = null;
 		adapterEvaluationId = null;
-		adapterMarkPress = false;
+		adapterPress = false;
 		disclosurePress = null;
 		input.session.gesture()?.release();
 	}
@@ -393,7 +394,9 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 					return true;
 				}
 				adapterEvaluationId = pointerEvaluationId;
-				adapterMarkPress = handleId !== undefined;
+				adapterPress = true;
+				// A surface press spends the armed tool's instruction; a mark keeps it.
+				if (handleId === undefined) input.onNotice('');
 				drag = { x: event.clientX, y: event.clientY, mode: 'adapter' };
 				return true;
 			};
@@ -694,19 +697,16 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 			return;
 		}
 		if (drag?.mode === 'adapter') {
-			// A task's tap is its own command (place a point, split a Wall, or a
-			// refusal) and never a selection, so it claims the click. Direct
-			// manipulation with no task is different: a release within tolerance
-			// produces no request, so the ordinary click still runs and keeps the
-			// selection; a real drag is longer than the click tolerance and the
-			// click's own distance check discards it.
-			if (input.task() !== null || adapterMarkPress) input.press.claim(event.pointerId);
+			// A task's tap and an armed surface tool's release are their own
+			// commands, so they claim the click. Other direct manipulation keeps the
+			// ordinary click, and a real drag is discarded by its distance check.
+			if (input.task() !== null || adapterPress) input.press.claim(event.pointerId);
 			const stage = input.facade();
 			const id = adapterEvaluationId ?? stage?.evaluationId() ?? null;
 			const chip = disclosurePress;
 			drag = null;
 			adapterEvaluationId = null;
-			adapterMarkPress = false;
+			adapterPress = false;
 			disclosurePress = null;
 			if (stage !== null && id !== null) {
 				// After a reading change the lease is already gone: the press is cancelled
@@ -875,7 +875,7 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		reset(): void {
 			drag = null;
 			adapterEvaluationId = null;
-			adapterMarkPress = false;
+			adapterPress = false;
 			disclosurePress = null;
 			hover.clearSelection();
 			input.press.abort();

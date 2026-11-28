@@ -213,6 +213,23 @@ it('binds pending registrations in order on the first read and defers the settle
  */
 
 describe('S03 no-task press routing', () => {
+	it('offers the press to an armed no-task surface tool without a selection', async () => {
+		const { facade } = await mount(undefined, false);
+		const id = evaluate(facade);
+		const layout = vi.fn(() => true);
+		const scene = vi.fn(() => true);
+		facade.registerStageAdapter({ id: 'layout', pressWhenNoTask: true, pointerIntent: layout });
+		facade.registerStageAdapter({
+			id: 'scene',
+			pressWhenNoTask: true,
+			pointerWhenNoSelection: () => true,
+			pointerIntent: scene,
+		});
+		const down = { phase: 'down' as const, css: [0, 0] as const, evaluationId: id };
+		expect(facade.pointerIntent(down)).toEqual({ claimed: true, adapterId: 'scene' });
+		expect(scene).toHaveBeenCalledOnce();
+		expect(layout).not.toHaveBeenCalled();
+	});
 	it('asks no adapter without a selection and only Layout for its selection', async () => {
 		const { facade } = await mount(undefined, false);
 		const id = evaluate(facade);

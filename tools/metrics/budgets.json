@@ -42,7 +42,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1068,
+			"lines": 1066,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -1028,8 +1028,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
 			"name": "createLookAuthoring",
-			"line": 129,
-			"lines": 304,
+			"line": 188,
+			"lines": 286,
 			"reason": "The Look authoring root over one accepted Look and its writers."
 		},
 		{

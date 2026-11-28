@@ -9,6 +9,7 @@
  */
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
+import { curatedFixtureContactMinY } from '$lib/authoring/scene/fixture-definitions';
 import { catalogueModelContactMinY } from '$lib/authoring/scene/object-definition-policy';
 
 export function sceneModelContactMinY(
@@ -25,5 +26,7 @@ export function sceneModelContactMinY(
 			return resource.model.placement.contactMinY;
 		}
 	}
+	const fixture = curatedFixtureContactMinY(entity.assetId);
+	if (fixture !== null) return fixture;
 	return catalogueModelContactMinY(entity.assetId);
 }

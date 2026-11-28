@@ -161,13 +161,25 @@ describe('T2 P0 — the Look authoring seam', () => {
 		const host = harness();
 		expect(host.look.cardStratum(null)).toEqual({ facts: [], writer: null, actions: [] });
 		expect(host.look.stageMarks).toEqual([]);
-		expect(host.look.libraryShelf).toEqual({
-			label: 'Lights',
-			entries: [
-				{ id: 'light:point', label: 'Point', summary: 'A light with no direction or beam.' },
-				{ id: 'light:spot', label: 'Spot', summary: 'A cone aimed at a surface.' }
-			]
-		});
+		expect(host.look.libraryShelf.label).toBe('Lights');
+		expect(host.look.libraryShelf.entries.slice(0, 2)).toEqual([
+			{ id: 'light:point', label: 'Point', summary: 'A light with no direction or beam.' },
+			{ id: 'light:spot', label: 'Spot', summary: 'A cone aimed at a surface.' }
+		]);
+		expect(host.look.libraryShelf.entries.slice(2)).toEqual([
+			{
+				id: 'fixture:fixture-hanging-industrial',
+				label: 'Hanging Industrial Lamp',
+				summary: 'A deep enamel shade over one warm bulb, hung from its canopy.',
+				group: 'Fixtures'
+			},
+			{
+				id: 'fixture:fixture-lantern-chandelier-01',
+				label: 'Lantern Chandelier 01',
+				summary: 'A brass lantern with patterned glass panes around one warm bulb.',
+				group: 'Fixtures'
+			}
+		]);
 		host.look.pickLibraryEntry('missing');
 		expect(host.notice()).toBe('');
 	});
