@@ -1,17 +1,11 @@
 <script lang="ts">
 	/**
-	 * The Scene editing instrument, mounted by `StageInstrumentHost` for this
-	 * adapter's tasks and given only the public `StageAdapterServices`.
-	 *
-	 * The Card writes Position, Yaw and Size; this panel keeps Place and Compose.
-	 * It shows the planner's captured candidate and never commits on blur; Esc,
-	 * Close and unmount run the session's one `cancel`.
+	 * Place and Compose on one captured candidate; Esc and Close cancel the session.
 	 */
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import type { StageAdapterServices } from '../../stage/stage-adapter-host';
-	import { stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
-	import { draftingSnapIncrementMeters } from '$lib/authoring/stage/stage-adapter-host';
+	import { draftingSnapIncrementMeters, stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
 	import { choosePrimitive, clearArmedModel, rememberArmedModel, peekArmedModel } from './import/definitions';
 	import { clearArmedGroupCopy } from './group-copy-arm';
 	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
@@ -94,7 +88,6 @@
 		placementChoice = `native:${tile === 'sphere' ? 'sphere' : 'box'}`;
 		primitive = tile === 'sphere' ? 'sphere' : 'box';
 		choosePrimitive(projectIdNow(), session, primitive);
-		// The replaced saved group's ghost and its panel highlight follow the arm.
 		services.stage.notifySurfaceChange();
 		armedFormCopy = session?.armedFormCopy() ?? null;
 		armedModelPresent = false;
@@ -566,8 +559,6 @@
 		const current = ensureSession();
 		if (current === null) return;
 		const model = { definition, resource: null };
-		// A chosen model replaces a saved group arm: one floor click places one
-		// source, never the group the creator moved away from.
 		clearArmedGroupCopy(projectId);
 		services.stage.notifySurfaceChange();
 		// The pending arm survives reading/session replacement until Place commits
