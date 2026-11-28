@@ -31,7 +31,21 @@
 	let notice = $state<string | null>(null);
 	let error = $state<string | null>(null);
 
-	const eligibility = $derived.by(() => groupSaveEligibility(services, clusterId));
+	/**
+	 * The accepted revision this row was last rebuilt against.
+	 *
+	 * Eligibility reads the accepted Scene, which is not a rune: a group whose
+	 * members change (an Ungroup, an Undo, another object's erase) or a project
+	 * that reopens under the same Card must re-ask, or the row would keep offering
+	 * a Save for a group that no longer exists in that shape.
+	 */
+	let revision = $state(0);
+	$effect(() => services.stage.onAdaptersChanged?.(() => (revision += 1)));
+
+	const eligibility = $derived.by(() => {
+		void revision;
+		return groupSaveEligibility(services, clusterId);
+	});
 
 	async function save(): Promise<void> {
 		if (busy) return;

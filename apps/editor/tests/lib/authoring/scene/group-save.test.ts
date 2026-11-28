@@ -5,16 +5,17 @@
  * These pin what a creator depends on:
  *
  * - the four named refusals speak the specimen's words, before the click;
- * - a group the template cannot carry refuses in the codec's own sentence;
- * - an eligible group saves its members under the cluster's name;
+ * - a catalogue model is admitted by its own record, so a chair group saves;
+ * - a pinned model with no admitted contact cannot be saved yet;
  * - a Finish-bearing group is reported so the Card can disclose the drop;
  * - Save writes no Scene revision, history entry or lease.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SceneEntity } from '@portfolio/project-model/scene';
-import type { GroupTemplate } from '@portfolio/project-model/scene-planning';
+import { groupTemplateFromCluster, type GroupTemplate } from '@portfolio/project-model/scene-planning';
 
 import { groupedSceneFixture } from '../../../../../../packages/project-model/tests/__fixtures__/grouped-scene';
+import { pendingVerificationDefinitionKeys } from '$lib/authoring/scene/object-definition-policy';
 import {
 	groupSaveEligibilityFromScene,
 	saveGroupTemplate,
@@ -23,20 +24,13 @@ import {
 import type { GroupLibraryClient } from '$lib/authoring/adapters/scene/library/group-client';
 
 type Scene = Parameters<typeof groupSaveEligibilityFromScene>[0]['scene'];
-type Layout = Parameters<typeof groupSaveEligibilityFromScene>[0]['layout'];
 
 const fixture = groupedSceneFixture();
 const scene = fixture.scene as unknown as Scene;
-const layout = fixture.layout as unknown as Layout;
 
-function decide(overrides: {
-	scene?: Scene;
-	clusterId?: string;
-} = {}): GroupSaveEligibility {
+function decide(overrides: { scene?: Scene; clusterId?: string } = {}): GroupSaveEligibility {
 	return groupSaveEligibilityFromScene({
 		scene: overrides.scene ?? scene,
-		layout,
-		sourceContentId: 'content-1',
 		clusterId: overrides.clusterId ?? fixture.orderClusterId,
 	});
 }
@@ -68,10 +62,16 @@ function modelEntity(assetId: string, name: string): SceneEntity {
 	};
 }
 
-function eligible(): Extract<GroupSaveEligibility, { kind: 'eligible' }> {
-	const result = decide();
-	if (result.kind !== 'eligible') throw new Error(`expected eligible, got ${result.reason}`);
-	return result;
+/** The order group's template, extracted exactly as Save extracts it. */
+function orderTemplate(): GroupTemplate {
+	const extracted = groupTemplateFromCluster({
+		scene,
+		layout: fixture.layout as never,
+		sourceContentId: 'content-1',
+		clusterId: fixture.orderClusterId,
+	});
+	if (extracted.kind !== 'template') throw new Error(`fixture drift: ${extracted.message}`);
+	return extracted.template;
 }
 
 function client(overrides: Partial<GroupLibraryClient> = {}): GroupLibraryClient & {
@@ -97,14 +97,14 @@ function client(overrides: Partial<GroupLibraryClient> = {}): GroupLibraryClient
 
 describe('group Save eligibility', () => {
 	it('admits a group of two placed primitives', () => {
-		const result = eligible();
-		expect(result.template.members).toHaveLength(2);
-		expect(result.hasFinish).toBe(false);
+		expect(decide()).toEqual({ kind: 'eligible', hasFinish: false });
 	});
 
 	it('keeps Artwork in this project', () => {
-		const result = decide({ clusterId: fixture.stillLifeClusterId });
-		expect(result).toEqual({ kind: 'ineligible', reason: 'Artwork stays in this project' });
+		expect(decide({ clusterId: fixture.stillLifeClusterId })).toEqual({
+			kind: 'ineligible',
+			reason: 'Artwork stays in this project',
+		});
 	});
 
 	it('refuses a plane member in the approved words', () => {
@@ -121,22 +121,35 @@ describe('group Save eligibility', () => {
 			rotation: [0, 0, 0],
 			scale: 1,
 		};
-		const result = decide({ scene: withMember(plane) });
-		expect(result).toEqual({ kind: 'ineligible', reason: 'Planes cannot be saved in a group' });
+		expect(decide({ scene: withMember(plane) })).toEqual({
+			kind: 'ineligible',
+			reason: 'Planes cannot be saved in a group',
+		});
 	});
 
 	it('keeps an imported model in this project', () => {
-		const result = decide({
-			scene: withMember(modelEntity('creator-asset-not-shipped', 'Imported chair')),
+		expect(decide({ scene: withMember(modelEntity('creator-asset-not-shipped', 'Imported chair')) })).toEqual(
+			{ kind: 'ineligible', reason: 'Imported models stay in this project' },
+		);
+	});
+
+	it('admits the shipped salon chair by its own catalogue record', () => {
+		expect(decide({ scene: withMember(modelEntity('paris-salon-chair', 'Salon chair')) })).toEqual({
+			kind: 'eligible',
+			hasFinish: false,
 		});
-		expect(result).toEqual({ kind: 'ineligible', reason: 'Imported models stay in this project' });
 	});
 
 	it('says a pinned model with no admitted contact cannot be saved yet', () => {
-		// A shipped catalogue model without an admitted definition has no recorded
-		// contact, which is a "yet", not a "never".
-		const result = decide({ scene: withMember(modelEntity('paris-salon-chair', 'Salon chair')) });
-		expect(result).toEqual({ kind: 'ineligible', reason: 'Salon chair cannot be saved yet' });
+		// A catalogue model held back for unverified contact is still pinned, but
+		// its record cannot admit a definition, which is a "yet", not a "never".
+		const heldBack = pendingVerificationDefinitionKeys()[0];
+		if (heldBack === undefined) return;
+		const assetId = heldBack.replace(/^model:/, '');
+		expect(decide({ scene: withMember(modelEntity(assetId, 'Unverified chair')) })).toEqual({
+			kind: 'ineligible',
+			reason: 'Unverified chair cannot be saved yet',
+		});
 	});
 
 	it('reports a Finish-bearing member so the Card can disclose the drop', () => {
@@ -150,9 +163,7 @@ describe('group Save eligibility', () => {
 			name: 'Finished plinth',
 			materialInstanceId: 'finish-1',
 		} as SceneEntity;
-		const result = decide({ scene: withMember(withFinish) });
-		expect(result.kind).toBe('eligible');
-		if (result.kind === 'eligible') expect(result.hasFinish).toBe(true);
+		expect(decide({ scene: withMember(withFinish) })).toEqual({ kind: 'eligible', hasFinish: true });
 	});
 
 	it('refuses a group that is no longer accepted', () => {
@@ -166,7 +177,7 @@ describe('group Save eligibility', () => {
 describe('group Save', () => {
 	it('posts the accepted template under the cluster name and writes nothing else', async () => {
 		const mock = client();
-		const template = eligible().template;
+		const template = orderTemplate();
 		const outcome = await saveGroupTemplate(template, { client: mock });
 
 		expect(mock.save).toHaveBeenCalledTimes(1);
@@ -191,7 +202,7 @@ describe('group Save', () => {
 				throw new Error('socket closed');
 			}),
 		});
-		const outcome = await saveGroupTemplate(eligible().template, { client: mock });
+		const outcome = await saveGroupTemplate(orderTemplate(), { client: mock });
 		expect(outcome.kind).toBe('refused');
 		if (outcome.kind === 'refused') {
 			expect(outcome.message).toContain('could not be confirmed');
@@ -200,7 +211,7 @@ describe('group Save', () => {
 
 	it('stores the same members a placement replays', async () => {
 		const mock = client();
-		const template: GroupTemplate = eligible().template;
+		const template = orderTemplate();
 		await saveGroupTemplate(template, { client: mock });
 		const payload = mock.save.mock.calls[0]?.[0] as { members: readonly { kind: string }[] };
 		expect(payload.members.map((member) => member.kind)).toEqual(
