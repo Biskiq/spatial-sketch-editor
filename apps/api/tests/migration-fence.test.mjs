@@ -8,12 +8,24 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import test, { after, before } from 'node:test';
 
 import { runMigrations } from '../dist/migrate.js';
 
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgresql://localhost:5432/biskiq';
+
+/**
+ * The versions a fresh schema must record, read from the migration files so a
+ * new numbered migration does not silently invalidate this contract.
+ */
+const EXPECTED_VERSIONS = readdirSync(fileURLToPath(new URL('../migrations/', import.meta.url)))
+	.map((name) => /^(\d+)-[^/]+\.sql$/.exec(name))
+	.filter((match) => match !== null)
+	.map((match) => Number(match[1]))
+	.sort((left, right) => left - right);
 const SCHEMA = `s04_fence_${randomUUID().replaceAll('-', '')}`;
 
 let admin;
@@ -124,7 +136,10 @@ test('two concurrent migration runners serialize and both finish cleanly', async
 			['fulfilled', 'fulfilled']
 		);
 		const versions = await left.query('SELECT version FROM schema_migrations ORDER BY version');
-		assert.deepEqual(versions.rows.map((row) => row.version), [1]);
+		assert.deepEqual(
+			versions.rows.map((row) => row.version),
+			EXPECTED_VERSIONS
+		);
 		const fence = await left.query(
 			"SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'project_versions' AND column_name = 'source_format'",
 			[schema]

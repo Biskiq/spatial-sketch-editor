@@ -8,10 +8,13 @@ import {
 	readMaterialLibraryThumbnail,
 	removeFormLibraryItem,
 	saveFormLibraryItem,
+	saveGroupLibraryItem,
 	saveMaterialLibraryItem,
 	saveMaterialLibraryThumbnail,
 	transferMaterialLibraryItem,
 } from '../form-library/index.js';
+import { type DatabasePool } from '../database.js';
+import { type ObjectStore } from '../object-store.js';
 import { ProjectNotFoundError } from '../project-persistence.js';
 import { ProjectWriteAbortedError } from '../project-write-lease.js';
 import {
@@ -48,11 +51,12 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 			rawKind !== undefined &&
 			rawKind !== 'form' &&
 			rawKind !== 'material' &&
+			rawKind !== 'group' &&
 			rawKind !== 'all'
 		) {
 			return reply
 				.code(400)
-				.send(errorBody('invalid_library_item', 'Expected kind=form, material or all'));
+				.send(errorBody('invalid_library_item', 'Expected kind=form, material, group or all'));
 		}
 		try {
 			await expireAbandonedLibraryStaging(pool, objectStore, userId);
@@ -77,19 +81,9 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 				return reply.code(415).send(errorBody('unsupported_media_type', 'Unsupported Media Type'));
 			}
 			const body = request.body;
-			const material =
-				typeof body === 'object' &&
-				body !== null &&
-				!Array.isArray(body) &&
-				typeof (body as { payload?: unknown }).payload === 'object' &&
-				(body as { payload?: { kind?: unknown } }).payload?.kind === 'material';
 			return reply
 				.code(201)
-				.send(
-					material
-						? await saveMaterialLibraryItem(pool, userId, body, objectStore, objectNamespace)
-						: await saveFormLibraryItem(pool, userId, body),
-				);
+				.send(await saveLibraryItem(pool, userId, body, objectStore, objectNamespace));
 		} catch (error) {
 			return libraryFailure(app, reply, error, 'Library save failed');
 		}
@@ -297,6 +291,34 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 			}
 		},
 	);
+}
+
+/**
+ * The envelope's kind selects the one writer.
+ *
+ * An absent or unknown kind falls through to the form reader, which refuses it
+ * by name rather than storing a row under a guessed kind.
+ */
+function readSavePayloadKind(body: unknown): unknown {
+	if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+	const payload = (body as { payload?: unknown }).payload;
+	if (typeof payload !== 'object' || payload === null) return undefined;
+	return (payload as { kind?: unknown }).kind;
+}
+
+async function saveLibraryItem(
+	pool: DatabasePool,
+	userId: string,
+	body: unknown,
+	objectStore: ObjectStore | undefined,
+	objectNamespace: string,
+) {
+	const kind = readSavePayloadKind(body);
+	if (kind === 'material') {
+		return saveMaterialLibraryItem(pool, userId, body, objectStore, objectNamespace);
+	}
+	if (kind === 'group') return saveGroupLibraryItem(pool, userId, body);
+	return saveFormLibraryItem(pool, userId, body);
 }
 
 function libraryFailure(

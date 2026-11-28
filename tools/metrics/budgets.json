@@ -1120,7 +1120,7 @@
 			"file": "apps/api/src/routes/library.ts",
 			"name": "registerLibraryRoutes",
 			"line": 37,
-			"lines": 264,
+			"lines": 255,
 			"reason": "Registration wrapper for the seven independent library handlers, not a single algorithm; splitting it would scatter one route family."
 		},
 		{

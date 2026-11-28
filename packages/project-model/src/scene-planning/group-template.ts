@@ -182,7 +182,7 @@ export function canonicalGroupTemplate(template: GroupTemplate): GroupTemplate {
 }
 
 /** Recursively sort object keys so equal templates always have equal bytes. */
-function sortedKeys(value: unknown): unknown {
+export function sortedKeys(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(sortedKeys);
 	if (value !== null && typeof value === 'object') {
 		const record = value as Record<string, unknown>;
