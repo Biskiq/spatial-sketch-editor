@@ -981,38 +981,129 @@ describe('SL3b F9/F10 — Junction patches', () => {
 });
 
 describe('SL3b F12/N3 — a curved Wall', () => {
-	it('crosses a circular Wall twice with finite, on-line vertices', () => {
-		const document = planCreateCircularRoom({
-			baseline: createEmptyWallFirstLayoutDocument(),
-			center: [0, 0],
-			rim: [5, 0],
-			capture: CAPTURE,
-			levelId: 'floor',
-			roomNamePrefix: 'Room',
-		});
-		if (document.kind !== 'success') throw new Error(JSON.stringify(document.rejection));
-		const compiled = compile(document.document);
-		const section = evaluated(compiled, {
-			origin: [0, 0],
-			along: [0, 1],
-			normal: [1, 0],
-			halfLength: 7,
-			depthMeters: 12,
-		});
-		const cut = section.streams.cut.filter(
-			(fragment) => fragment.ref.sourceKind === 'wall' && fragment.geometry.kind === 'polygon',
-		);
-		expect(cut.length).toBeGreaterThanOrEqual(2);
-		for (const fragment of cut) {
-			const polygon = (fragment.geometry as { polygon: SectionVec2List }).polygon;
-			for (const [u, v] of polygon) {
-				expect(Number.isFinite(u)).toBe(true);
-				expect(Number.isFinite(v)).toBe(true);
-				expect(Math.abs(u)).toBeLessThanOrEqual(7 + 1e-9);
+	it.each(['transverse', 'grazing'] as const)(
+		'checks compiled-strip residuals at a %s cut',
+		(crossing) => {
+			const document = planCreateCircularRoom({
+				baseline: createEmptyWallFirstLayoutDocument(),
+				center: [0, 0],
+				rim: [5, 0],
+				capture: CAPTURE,
+				levelId: 'floor',
+				roomNamePrefix: 'Room',
+			});
+			if (document.kind !== 'success') throw new Error(JSON.stringify(document.rejection));
+			const compiled = compile(document.document);
+			const wall = compiled.walls[0]!;
+			const joins = legJoinsByWall(compiled.junctions);
+			const cells = compiledWallStrip(wall, joins.get(wall.wallId), 0).filter(
+				(piece) => piece.kind === 'cell',
+			);
+			const supportZ = Math.max(
+				...cells.flatMap(({ fa, fb, ba, bb }) => [fa[1], fb[1], ba[1], bb[1]]),
+			);
+			const lineZ = crossing === 'grazing' ? supportZ - 1e-5 : 0;
+			const originZ = lineZ + SECTION_CONTACT_METERS;
+			const section = evaluated(compiled, {
+				origin: [0, originZ],
+				along: [1, 0],
+				normal: [0, 1],
+				halfLength: 7,
+				depthMeters: 12,
+			});
+			const cut = sourceFragments(section, wall.wallId, 'cut');
+			expect(cut.length).toBeGreaterThan(0);
+			if (crossing === 'transverse') expect(cut).toHaveLength(2);
+			for (const { geometry, ref, depth } of cut) {
+				if (geometry.kind !== 'polygon' || ref.subRef?.kind !== 'interval') {
+					throw new Error('expected a cut polygon with its Wall station interval');
+				}
+				const { start, end } = ref.subRef;
+				const pointZ = originZ - depth.near;
+				expect(Math.abs(pointZ - lineZ)).toBeLessThanOrEqual(1e-9);
+				expect(Math.abs(depth.far - depth.near)).toBeLessThanOrEqual(1e-9);
+				expect(area(geometry.polygon)).toBeGreaterThan(1e-6);
+				if (crossing === 'transverse') {
+					expect(end - start).toBeLessThanOrEqual(1e-9);
+					expect(geometry.polygon).toHaveLength(4);
+				}
+				// Reconstruct the iso-station segment from the compiled cell's four corners.
+				// Check each reported vertex by distance to that segment and its solid band.
+				const pointAt = (a: LayoutVec2, b: LayoutVec2, t: number): LayoutVec2 => [
+					a[0] + (b[0] - a[0]) * t,
+					a[1] + (b[1] - a[1]) * t,
+				];
+				const vertexResidual = (
+					cell: (typeof cells)[number],
+					[u, v]: SectionVec2,
+					station: number,
+				) => {
+					const t = (station - cell.stationA) / (cell.stationB - cell.stationA);
+					const a = pointAt(cell.fa, cell.fb, t);
+					const b = pointAt(cell.ba, cell.bb, t);
+					const dx = b[0] - a[0];
+					const dz = b[1] - a[1];
+					const along = ((u - a[0]) * dx + (pointZ - a[1]) * dz) / (dx * dx + dz * dz);
+					const closest = pointAt(a, b, Math.max(0, Math.min(1, along)));
+					const bandResidual = Math.min(
+						...wallBandsAt(wall, station).flatMap(({ bottom, top }) => [
+							Math.abs(v - bottom),
+							Math.abs(v - top),
+						]),
+					);
+					return Math.max(Math.hypot(u - closest[0], pointZ - closest[1]), bandResidual);
+				};
+				const residuals = cells
+					.filter((cell) => start >= cell.stationA - 1e-9 && end <= cell.stationB + 1e-9)
+					.map((cell) =>
+						Math.max(
+							...geometry.polygon.map((point) =>
+								Math.min(vertexResidual(cell, point, start), vertexResidual(cell, point, end)),
+							),
+						),
+					);
+				expect(Math.min(...residuals)).toBeLessThanOrEqual(1e-9);
 			}
-			expect(area(polygon)).toBeGreaterThan(1e-6);
-		}
-	});
+			if (crossing === 'grazing') {
+				const crossingSideEdges = cells
+					.flatMap(
+						({ fa, fb, ba, bb }) =>
+							[
+								[fa, fb],
+								[ba, bb],
+							] as const,
+					)
+					.filter(([a, b]) => (a[1] - lineZ) * (b[1] - lineZ) < 0);
+				expect(crossingSideEdges).toHaveLength(2);
+				for (const [a, b] of crossingSideEdges) {
+					expect(Math.abs(b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(0.03);
+				}
+				const range = (values: number[]) => [Math.min(...values), Math.max(...values)] as const;
+				const [inner, outer] = [
+					range(cells.flatMap(({ fa, fb }) => [fa[0], fb[0]])),
+					range(cells.flatMap(({ ba, bb }) => [ba[0], bb[0]])),
+				].sort((a, b) => a[1] - a[0] - (b[1] - b[0]));
+				// Every nonhorizontal feature is a silhouette. The outside ones are visible
+				// on each side and the inside pair is hidden by the outer material.
+				for (const [stream, positions] of [
+					['projected', outer!],
+					['hidden', inner!],
+				] as const) {
+					const verticals = sourceFragments(section, wall.wallId, stream)
+						.map(pointSpan)
+						.filter(([a, b]) => Math.abs(a[1] - b[1]) > 1e-9)
+						.sort(([a], [b]) => a[0] - b[0]);
+					expect(verticals).toHaveLength(2);
+					for (const [index, [a, b]] of verticals.entries()) {
+						expect(Math.abs(a[0] - positions[index]!)).toBeLessThanOrEqual(1e-9);
+						expect(Math.abs(b[0] - positions[index]!)).toBeLessThanOrEqual(1e-9);
+						expect(Math.abs(Math.min(a[1], b[1]))).toBeLessThanOrEqual(1e-9);
+						expect(Math.abs(Math.max(a[1], b[1]) - wall.height)).toBeLessThanOrEqual(1e-9);
+					}
+				}
+			}
+		},
+	);
 });
 
 describe('SL3b F17 — open-side Spaces', () => {
@@ -1389,55 +1480,186 @@ describe('SL3b F32 — a gap never occludes', () => {
 		expect(hidden[1]![0]).toBeCloseTo(1, 9);
 		expect(hidden[1]![1]).toBeCloseTo(4, 9);
 	});
+
+	it('classifies full Wall tops through the compiled gable gap and behind both arms', () => {
+		const walls = [
+			{ id: 'left-arm', from: [1.45, 2], to: [2.55, 2], stream: 'hidden' },
+			{ id: 'gap', from: [3.45, 2], to: [4.55, 2], stream: 'projected' },
+			{ id: 'right-arm', from: [6.05, 2], to: [6.75, 2], stream: 'hidden' },
+			{ id: 'in-front', from: [5.2, 4.2], to: [5.7, 4.2], stream: 'projected' },
+		] satisfies Array<{ id: string; from: LayoutVec2; to: LayoutVec2; stream: 'hidden' | 'projected' }>;
+		const baseline = documentWithWalls(walls);
+		const height = 3.65;
+		baseline.walls = baseline.walls.map((wall) => ({ ...wall, height }));
+		const created = planCreateRegion({
+			baseline,
+			capture: CAPTURE,
+			intent: {
+				role: 'overhead',
+				elevation: 3,
+				thickness: 0.2,
+				footprint: [
+					[1, 0],
+					[7, 0],
+					[7, 5],
+					[5, 5],
+					[5, 1],
+					[3, 1],
+					[3, 5],
+					[1, 5],
+				],
+			},
+		});
+		if (created.kind !== 'success') throw new Error(JSON.stringify(created.rejection));
+		const formed = planSetRegionForm(created.document, created.regionId, {
+			kind: 'gable',
+			rise: 1,
+			azimuth: Math.PI / 2,
+			ridgeOffset: 0,
+		});
+		if (formed.kind !== 'success') throw new Error(JSON.stringify(formed.rejection));
+		const compiled = compile(formed.document);
+		// The far clip removes the U's base at z <= 1. On the retained slope, a ray at
+		// y = 3.65 enters the roof at z = 3.875 and exits at z = 3.375.
+		const reading = {
+			origin: [0, 6],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 8,
+			depthMeters: 4.5,
+		} satisfies Partial<SectionParameters>;
+		const section = evaluated(compiled, reading);
+		const control = evaluated({ ...compiled, regions: [] }, reading);
+		expect(membership(section, created.regionId)?.reason).toBe('included');
+		const expectTop = (
+			result: SectionEvaluation,
+			wall: (typeof walls)[number],
+			stream: 'hidden' | 'projected',
+		) => {
+			const spans = result.fragments
+				.flatMap((fragment) => {
+					if (fragment.ref.sourceId !== wall.id || fragment.geometry.kind !== 'span') return [];
+					const [start, end] = pointSpan(fragment);
+					if ([start, end].some(([, v]) => Math.abs(v - height) > 1e-9)) return [];
+					return [
+						{
+							start: Math.min(start[0], end[0]),
+							end: Math.max(start[0], end[0]),
+							stream: fragment.ref.stream,
+						},
+					];
+				})
+				.sort((a, b) => a.start - b.start);
+			expect(spans.length).toBeGreaterThan(0);
+			let cursor: number = wall.from[0];
+			for (const span of spans) {
+				expect(span.stream, wall.id).toBe(stream);
+				expect(Math.abs(span.start - cursor), wall.id).toBeLessThanOrEqual(1e-9);
+				cursor = span.end;
+			}
+			expect(Math.abs(cursor - wall.to[0]), wall.id).toBeLessThanOrEqual(1e-9);
+		};
+		for (const wall of walls) {
+			expectTop(control, wall, 'projected');
+			expectTop(section, wall, wall.stream);
+		}
+	});
 });
 
 describe('SL3b F11 — an Opening touching a Junction', () => {
-	it('patch bands are the both-solid intervals, so the door voids the wedge', () => {
-		const points: Array<[string, LayoutVec2]> = [
-			['centre', [0, 0]],
-			['ya', [3, 0]],
-			['yb', [-1.5, 2.6]],
-			['yc', [-1.5, -2.6]],
-		];
-		const walls = [
-			{ id: 'a', startJunctionId: 'ya', endJunctionId: 'centre' },
-			{ id: 'b', startJunctionId: 'centre', endJunctionId: 'yb' },
-			{ id: 'c', startJunctionId: 'centre', endJunctionId: 'yc' },
-		].map((wall) => ({
-			...wall,
-			thickness: 0.2,
-			height: 3,
-			top: { kind: 'level' } as const,
-			centerline: { kind: 'line' } as const,
-		}));
-		const document: LayoutDocumentWallFirst = {
-			...createEmptyWallFirstLayoutDocument(),
-			junctions: points.map(([id, point]) => ({ id, point })),
-			walls,
+	it('cuts both solid bands of the bevel wedge under its owning Wall', () => {
+		const document = documentWithWalls([
+			{ id: 'a', from: [0, 0], to: [8, 0] },
+			{ id: 'b', from: [8, 0], to: [1, 1.6] },
+		]);
+		const [a, b] = document.walls;
+		document.walls[1] = { ...b!, startJunctionId: a!.endJunctionId, height: 2.8 };
+		document.junctions = document.junctions.filter(
+			(junction) => junction.id !== b!.startJunctionId,
+		);
+		const compiled = compile({
+			...document,
 			openings: [
 				{
-					id: 'door',
+					id: 'window',
 					wallId: 'a',
-					kind: 'door',
-					offset: 2.5,
-					width: 0.5,
-					height: 2,
-					sillHeight: 0,
+					kind: 'window',
+					offset: 7,
+					width: 1,
+					height: 1.25,
+					sillHeight: 0.75,
 					profile: 'rectangular',
 				},
 			],
-		};
-		const compiled = compile(document);
+		});
 		const joins = legJoinsByWall(compiled.junctions);
-		const wall = compiled.walls.find((entry) => entry.wallId === 'a')!;
-		const pieces = compiledWallStrip(wall, joins.get('a'), 0);
-		const patches = pieces.filter((piece) => piece.kind === 'patch');
-		expect(patches.length).toBeGreaterThan(0);
+		const patches = compiled.walls.flatMap((wall) =>
+			compiledWallStrip(wall, joins.get(wall.wallId), 0).flatMap((piece) =>
+				piece.kind === 'patch' ? [{ owner: wall.wallId, ...piece }] : [],
+			),
+		);
+		expect(patches).toHaveLength(3);
+		const bands = [
+			{ bottomY: 0, topY: 0.75 },
+			{ bottomY: 2, topY: 2.8 },
+		];
 		for (const patch of patches) {
-			expect(patch.bands.length).toBeGreaterThan(0);
-			for (const band of patch.bands) {
-				expect(band.bottomY).toBeGreaterThanOrEqual(2 - 1e-9);
+			expect(patch).toMatchObject({ owner: 'b', end: 'start', source: 'junction-wedge', bands });
+		}
+
+		// The line through the first triangle's centroid strikes all three patch pieces.
+		const lineZ = patches[0]!.polygon.reduce((sum, [, z]) => sum + z, 0) / 3;
+		const reading = {
+			origin: [8, lineZ + SECTION_CONTACT_METERS],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 2,
+		} satisfies Partial<SectionParameters>;
+		const expected = patches.flatMap(({ polygon }) => {
+			const crossings = polygon.flatMap(([ax, az], index) => {
+				const [bx, bz] = polygon[(index + 1) % polygon.length]!;
+				if ((az - lineZ) * (bz - lineZ) >= 0) return [];
+				return [ax - 8 + ((bx - ax) * (lineZ - az)) / (bz - az)];
+			});
+			expect(crossings).toHaveLength(2);
+			return bands.map(({ bottomY, topY }) => ({
+				left: Math.min(...crossings),
+				right: Math.max(...crossings),
+				bottom: bottomY,
+				top: topY,
+			}));
+		});
+		const cut = evaluated(compiled, reading).streams.cut.filter(
+			(fragment) => fragment.ref.sourceKind === 'wall' && fragment.ref.subRef === null,
+		);
+		const actual = cut.map((fragment) => {
+			expect(fragment.ref.sourceId).toBe('b');
+			if (fragment.geometry.kind !== 'polygon') throw new Error('expected wedge cut polygon');
+			const ring = fragment.geometry.polygon;
+			expect(ring).toHaveLength(4);
+			const u = ring.map(([pointU]) => pointU);
+			const y = ring.map(([, pointY]) => pointY);
+			return {
+				left: Math.min(...u),
+				right: Math.max(...u),
+				bottom: Math.min(...y),
+				top: Math.max(...y),
+				area: area(ring),
+			};
+		});
+		const byBand = (left: (typeof expected)[number], right: (typeof expected)[number]) =>
+			left.bottom - right.bottom || left.left - right.left;
+		actual.sort(byBand);
+		expected.sort(byBand);
+		expect(actual).toHaveLength(6);
+		for (const [index, piece] of expected.entries()) {
+			const match = actual[index]!;
+			for (const key of ['left', 'right', 'bottom', 'top'] as const) {
+				expect(Math.abs(match[key] - piece[key])).toBeLessThanOrEqual(1e-9);
 			}
+			expect(
+				Math.abs(match.area - (piece.right - piece.left) * (piece.top - piece.bottom)),
+			).toBeLessThanOrEqual(1e-9);
 		}
 	});
 });
