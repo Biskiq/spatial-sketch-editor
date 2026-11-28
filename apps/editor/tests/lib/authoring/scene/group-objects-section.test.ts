@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import {
 	canonicalGroupLibraryPayload,
+	groupLibraryTemplate,
 	type GroupLibraryItemSummary,
 	type GroupLibraryPayload,
 } from '@portfolio/project-model/library';
@@ -25,9 +26,18 @@ import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-ho
 import GroupObjectsSection from '$lib/authoring/adapters/scene/library/GroupObjectsSection.svelte';
 import type { GroupLibraryClient } from '$lib/authoring/adapters/scene/library/group-client';
 import {
+	armGroupCopy,
 	clearArmedGroupCopy,
+	groupCopyArmGeneration,
 	peekArmedGroupCopy,
 } from '$lib/authoring/adapters/scene/group-copy-arm';
+import {
+	clearArmedModel,
+	peekArmedModel,
+	rememberArmedModel,
+} from '$lib/authoring/adapters/scene/import/definitions';
+import { armTile, armedTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
+import { nativePlacementDefinition } from '$lib/authoring/scene/object-definition-policy';
 
 const PROJECT_ID = 'project-saved-groups';
 const USABLE_ID = '11111111-1111-4111-8111-111111111111';
@@ -108,21 +118,42 @@ function client(overrides: Partial<Client> = {}): Client {
 	} as Client;
 }
 
-function services(): StageAdapterServices & { stage: { notifySurfaceChange: ReturnType<typeof vi.fn> } } {
+type FakeStage = StageAdapterServices & {
+	stage: {
+		notifySurfaceChange: ReturnType<typeof vi.fn>;
+		onAdaptersChanged: (listener: () => void) => () => void;
+		session: { task: () => { kind: string } } | null;
+	};
+	/** What the Stage reports; a test may replace it mid-read. */
+	state: { project: string; taskKind: string };
+};
+
+function services(options: { project?: string } = {}): FakeStage {
+	const state = { project: options.project ?? PROJECT_ID, taskKind: 'place-object' };
+	const listeners = new Set<() => void>();
 	return {
 		stage: {
-			snapshot: () => ({ acceptedRevision: { projectId: PROJECT_ID } }),
-			notifySurfaceChange: vi.fn(),
+			snapshot: () => ({ acceptedRevision: { projectId: state.project } }),
+			// The real Stage calls every listener on a surface change.
+			notifySurfaceChange: vi.fn(() => {
+				for (const listener of [...listeners]) listener();
+			}),
+			onAdaptersChanged: (listener: () => void) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			session: { task: () => ({ kind: state.taskKind }) },
 		},
-	} as unknown as StageAdapterServices & {
-		stage: { notifySurfaceChange: ReturnType<typeof vi.fn> };
-	};
+		state,
+	} as unknown as FakeStage;
 }
 
 let cleanup: (() => void) | undefined;
 
 beforeEach(() => {
 	clearArmedGroupCopy(PROJECT_ID);
+	clearArmedModel(PROJECT_ID);
+	armTile(PROJECT_ID, null);
 });
 
 afterEach(() => {
@@ -278,5 +309,163 @@ describe('saved groups panel', () => {
 		const { target } = await mountPanel({ client: client({ list: vi.fn(async () => []) }) });
 		await open(target);
 		expect(target.textContent).toContain('No groups saved yet');
+	});
+});
+
+/** A read that completes only when the test says so. */
+function pendingRead(): {
+	readonly read: Promise<{ payload: GroupLibraryPayload; contentId: string }>;
+	readonly release: () => void;
+} {
+	let release!: () => void;
+	const read = new Promise<{ payload: GroupLibraryPayload; contentId: string }>((resolve) => {
+		release = () => resolve({ payload: usable, contentId: `sha256-${'a'.repeat(64)}` });
+	});
+	return { read, release };
+}
+
+async function settle(): Promise<void> {
+	await tick();
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	await tick();
+}
+
+function placeOn(target: HTMLElement, id = USABLE_ID): void {
+	target
+		.querySelector<HTMLButtonElement>(`[data-my-objects-group="${id}"] [data-my-objects-group-place]`)!
+		.click();
+}
+
+describe('a saved-group read that is superseded never arms', () => {
+	it('drops a completion after another placement source is chosen', async () => {
+		const gate = pendingRead();
+		const mock = client({ read: vi.fn(() => gate.read) });
+		const { target } = await mountPanel({ client: mock });
+		await open(target);
+		placeOn(target);
+		await tick();
+		// Choosing a shape or a model clears the group arm, advancing its
+		// generation; the read started under the earlier one.
+		clearArmedGroupCopy(PROJECT_ID);
+		gate.release();
+		await settle();
+		expect(peekArmedGroupCopy(PROJECT_ID)).toBeNull();
+		expect(target.textContent).not.toContain('is ready');
+	});
+
+	it('drops a completion after the project is replaced', async () => {
+		const gate = pendingRead();
+		const mock = client({ read: vi.fn(() => gate.read) });
+		const { target, stage } = await mountPanel({ client: mock });
+		await open(target);
+		placeOn(target);
+		await tick();
+		stage.state.project = 'project-replaced';
+		gate.release();
+		await settle();
+		expect(peekArmedGroupCopy('project-replaced')).toBeNull();
+		expect(peekArmedGroupCopy(PROJECT_ID)).toBeNull();
+		expect(target.textContent).not.toContain('is ready');
+	});
+
+	it('drops a completion after the Place tool is replaced', async () => {
+		const gate = pendingRead();
+		const mock = client({ read: vi.fn(() => gate.read) });
+		const { target, stage } = await mountPanel({ client: mock });
+		await open(target);
+		placeOn(target);
+		await tick();
+		stage.state.taskKind = 'scene-compose';
+		gate.release();
+		await settle();
+		expect(peekArmedGroupCopy(PROJECT_ID)).toBeNull();
+		expect(target.textContent).not.toContain('is ready');
+	});
+
+	it('drops a completion after the panel is destroyed', async () => {
+		const gate = pendingRead();
+		const mock = client({ read: vi.fn(() => gate.read) });
+		const { target } = await mountPanel({ client: mock });
+		await open(target);
+		placeOn(target);
+		await tick();
+		cleanup?.();
+		cleanup = undefined;
+		gate.release();
+		await settle();
+		expect(peekArmedGroupCopy(PROJECT_ID)).toBeNull();
+	});
+
+	it('keeps the arm generation moving on every arm and clear', async () => {
+		const start = groupCopyArmGeneration(PROJECT_ID);
+		const armId = armGroupCopy(PROJECT_ID, {
+			template: groupLibraryTemplate(usable),
+			name: 'Saved arrangement',
+			origin: 'support',
+		});
+		expect(armId).not.toBeNull();
+		expect(groupCopyArmGeneration(PROJECT_ID)).toBeGreaterThan(start);
+		clearArmedGroupCopy(PROJECT_ID);
+		expect(groupCopyArmGeneration(PROJECT_ID)).toBeGreaterThan(start + 1);
+	});
+});
+
+describe('tile readiness names the arm it owns', () => {
+	it('drops readiness when its own arm is replaced by another arm', async () => {
+		const { target, stage } = await mountPanel({ client: client() });
+		await open(target);
+		placeOn(target);
+		await settle();
+		const row = target.querySelector<HTMLElement>(`[data-my-objects-group="${USABLE_ID}"]`)!;
+		expect(row.classList.contains('armed')).toBe(true);
+
+		// Another surface (D8d's fixture, or another tile) arms the same project.
+		armGroupCopy(PROJECT_ID, {
+			template: groupLibraryTemplate(usable),
+			name: 'Fixture',
+			origin: 'support',
+		});
+		stage.stage.notifySurfaceChange();
+		await tick();
+
+		expect(row.classList.contains('armed')).toBe(false);
+		expect(target.textContent).not.toContain('is ready');
+	});
+
+	it('leaves another surface’s arm alone when this tile removes its item', async () => {
+		const mock = client();
+		const { target } = await mountPanel({ client: mock });
+		await open(target);
+		armGroupCopy(PROJECT_ID, {
+			template: groupLibraryTemplate(usable),
+			name: 'Fixture',
+			origin: 'support',
+		});
+		const row = target.querySelector<HTMLElement>(`[data-my-objects-group="${USABLE_ID}"]`)!;
+		row.querySelector<HTMLButtonElement>('[data-my-objects-group-remove]')!.click();
+		await tick();
+		row.querySelector<HTMLButtonElement>('[data-my-objects-group-remove]')!.click();
+		await settle();
+
+		expect(mock.remove).toHaveBeenCalledWith(USABLE_ID);
+		expect(peekArmedGroupCopy(PROJECT_ID)?.name).toBe('Fixture');
+	});
+});
+
+describe('choosing a saved group retires the other arms', () => {
+	it('clears a pending model arm and the shape tile', async () => {
+		rememberArmedModel(PROJECT_ID, {
+			definition: await nativePlacementDefinition('box'),
+			resource: null,
+		});
+		armTile(PROJECT_ID, 'box');
+		const { target } = await mountPanel({ client: client() });
+		await open(target);
+		placeOn(target);
+		await settle();
+
+		expect(peekArmedGroupCopy(PROJECT_ID)?.name).toBe('Saved arrangement');
+		expect(peekArmedModel(PROJECT_ID)).toBeNull();
+		expect(armedTile(PROJECT_ID)).toBeNull();
 	});
 });

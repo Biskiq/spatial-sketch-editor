@@ -1,13 +1,12 @@
 <script lang="ts">
-	/**
-	 * Place and Compose on one captured candidate; Esc and Close cancel the session.
-	 */
+	/** Place and Compose on one captured candidate; Esc and Close cancel the session. */
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import type { StageAdapterServices } from '../../stage/stage-adapter-host';
 	import { draftingSnapIncrementMeters, stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
 	import { choosePrimitive, clearArmedModel, rememberArmedModel, peekArmedModel } from './import/definitions';
-	import { clearArmedGroupCopy } from './group-copy-arm';
+	import { clearArmedGroupCopy, groupCopyArmGeneration } from './group-copy-arm';
+	import { catalogueArmStillCurrent } from './placement-source';
 	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
 	import {
 		armTile,
@@ -103,6 +102,8 @@
 		const request = ++catalogueArmRequest;
 		placementChoice = `catalogue:${assetId}`;
 		armTile(projectIdNow(), null);
+		// Choosing a model retires a saved group now: the binding claims the next click.
+		clearArmedGroupCopy(projectIdNow());
 		setCompact(true);
 		void armCatalogueModel(assetId, request);
 	}
@@ -546,9 +547,11 @@
 	/** Arm one verified built-in catalogue model through the same model placer. */
 	async function armCatalogueModel(assetId: string, request: number): Promise<void> {
 		const projectId = services.stage.snapshot().acceptedRevision.projectId;
+		const generation = groupCopyArmGeneration(projectId);
 		const definition = await catalogueModelDefinition(assetId);
 		if (
 			request !== catalogueArmRequest || placementChoice !== `catalogue:${assetId}` ||
+			!catalogueArmStillCurrent(projectId, generation) ||
 			services.stage.session?.task?.()?.kind !== 'place-object' ||
 			services.stage.snapshot().acceptedRevision.projectId !== projectId
 		) return;
@@ -559,10 +562,7 @@
 		const current = ensureSession();
 		if (current === null) return;
 		const model = { definition, resource: null };
-		clearArmedGroupCopy(projectId);
-		services.stage.notifySurfaceChange();
-		// The pending arm survives reading/session replacement until Place commits
-		// or an explicit primitive replaces it, just as an approved creator model does.
+		// The arm survives a session replacement until Place commits or a primitive replaces it.
 		rememberArmedModel(projectId, model);
 		current.setArmedModel(model);
 		armedFormCopy = null;

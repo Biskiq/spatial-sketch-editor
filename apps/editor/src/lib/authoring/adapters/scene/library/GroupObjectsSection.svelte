@@ -22,7 +22,12 @@
 	} from '@portfolio/project-model/library';
 
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { armGroupCopy, peekArmedGroupCopy } from '../group-copy-arm';
+	import {
+		armGroupCopy,
+		groupCopyArmGeneration,
+		peekArmedGroupCopyId
+	} from '../group-copy-arm';
+	import { retireCompetingArms } from '../placement-source';
 	import {
 		GroupLibraryClientError,
 		createGroupLibraryClient,
@@ -48,7 +53,12 @@
 	let busyId = $state<string | null>(null);
 	let items = $state<readonly GroupLibraryItemSummary[]>([]);
 	let counts = $state<Record<string, number>>({});
+	/** The item, and the exact arm, this panel owns — never "some group arm". */
 	let armedId = $state<string | null>(null);
+	let armedArm = $state<number | null>(null);
+	/** The read this panel owns; a newer choice or an unmount supersedes it. */
+	let placing = 0;
+	let destroyed = false;
 	let error = $state<string | null>(null);
 	let message = $state<string | null>(null);
 	let confirmingRemove = $state<string | null>(null);
@@ -56,6 +66,37 @@
 
 	function projectId(): string {
 		return services.stage.snapshot().acceptedRevision.projectId;
+	}
+
+	/** The live Place tool, as an identity a replaced tool can be compared with. */
+	function placeSession(): unknown {
+		return services.stage.session ?? null;
+	}
+
+	/**
+	 * Whether the read started at `request` may still arm on completion.
+	 *
+	 * Reading an item is asynchronous, and the creator can replace the project,
+	 * close the task, choose another source or leave the panel while it loads. A
+	 * completion that no longer matches this panel's own read is dropped, never
+	 * armed: the catalogue arm's lifecycle, applied to a saved group.
+	 */
+	function stillOurs(input: {
+		readonly request: number;
+		readonly project: string;
+		readonly session: unknown;
+		readonly generation: number;
+	}): boolean {
+		if (destroyed || input.request !== placing) return false;
+		if (projectId() !== input.project) return false;
+		if (placeSession() !== input.session) return false;
+		if (services.stage.session?.task?.()?.kind !== 'place-object') return false;
+		return groupCopyArmGeneration(input.project) === input.generation;
+	}
+
+	/** Whether the tile's own arm is the one this project still holds. */
+	function holdsArm(): boolean {
+		return armedArm !== null && peekArmedGroupCopyId(projectId()) === armedArm;
 	}
 
 	function wordsOf(cause: unknown): string {
@@ -93,28 +134,46 @@
 	});
 
 	// Another surface can replace this arm (a shape, a model or a My Objects
-	// copy). The tile must stop claiming it is ready the moment the arm is gone.
+	// copy). The tile stops claiming it is ready the moment *its own* arm is gone;
+	// another group's arm is not this tile's to claim.
 	onMount(() =>
 		services.stage.onAdaptersChanged?.(() => {
-			if (armedId !== null && peekArmedGroupCopy(projectId()) === null) {
+			if (armedArm !== null && !holdsArm()) {
 				armedId = null;
+				armedArm = null;
 				message = null;
 			}
 		})
 	);
 
+	// A destroyed panel owns no read: a completion arriving afterwards must not
+	// arm a copy for a task the creator has already left.
+	onMount(() => () => {
+		destroyed = true;
+		placing += 1;
+	});
+
 	async function placeCopy(item: GroupLibraryItemSummary): Promise<void> {
 		if (busyId !== null) return;
+		const request = ++placing;
+		const project = projectId();
+		const session = placeSession();
 		busyId = item.id;
 		error = null;
 		message = null;
+		// One source at a time: choosing a saved group retires the shape, model or
+		// My Objects copy still armed, and invalidates any read in flight.
+		retireCompetingArms(services, project);
+		const generation = groupCopyArmGeneration(project);
+		services.stage.notifySurfaceChange();
 		try {
 			const { payload } = await client.read(item);
+			if (!stillOurs({ request, project, session, generation })) return;
 			const template = groupLibraryTemplate(payload);
 			counts = { ...counts, [item.id]: template.members.length };
 			// The one D8p session: a support origin, so the copy stands on whatever
 			// is below the pointer. Arming is session state; no intent is written.
-			armGroupCopy(projectId(), {
+			armedArm = armGroupCopy(project, {
 				template,
 				name: payload.name,
 				origin: 'support',
@@ -123,9 +182,10 @@
 			services.stage.notifySurfaceChange();
 			message = `${payload.name} is ready: click the floor to place an editable copy.`;
 		} catch (cause) {
+			if (!stillOurs({ request, project, session, generation })) return;
 			error = wordsOf(cause);
 		} finally {
-			busyId = null;
+			if (request === placing) busyId = null;
 		}
 	}
 
@@ -143,10 +203,15 @@
 		try {
 			await client.remove(item.id);
 			items = items.filter((candidate) => candidate.id !== item.id);
+			// Remove cancels the arm this panel holds, and only that arm: another
+			// surface may have replaced it while the removal was confirming.
 			if (armedId === item.id) {
-				armGroupCopy(projectId(), null);
+				if (holdsArm()) {
+					armGroupCopy(projectId(), null);
+					services.stage.notifySurfaceChange();
+				}
 				armedId = null;
-				services.stage.notifySurfaceChange();
+				armedArm = null;
 			}
 			message = `Removed ${item.name}. Copies already inserted are unaffected.`;
 		} catch (cause) {
@@ -201,7 +266,7 @@
 					{#each items as item (item.id)}
 						{@const olderFormat = item.formatVersion !== GROUP_LIBRARY_PAYLOAD_FORMAT_VERSION}
 						{@const count = counts[item.id]}
-						<li class:armed={armedId === item.id} data-my-objects-group={item.id}>
+						<li class:armed={armedId === item.id && holdsArm()} data-my-objects-group={item.id}>
 							<div class="tile-main">
 								<span class="mark" aria-hidden="true" data-group-mark>▣</span>
 								<span class="tile-text">

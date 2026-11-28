@@ -39,6 +39,7 @@ import {
 	validateAssetFootprint,
 } from '$lib/content/assets';
 import type { Asset } from '$lib/types/assets';
+import { curatedFixtureDefinitions } from './fixture-definitions';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 /** The native primitives admitted for upright floor placement. */
@@ -202,6 +203,34 @@ export function admittedDefinitionKeys(manifest: readonly Asset[] = assets): rea
 	return objectDefinitionInventory(manifest)
 		.filter((entry) => entry.admission === 'admitted')
 		.map((entry) => entry.definitionKey);
+}
+
+/**
+ * Every admitted built-in definition, resolved through this one admission.
+ *
+ * The Scene adapter primes its planners with this set and Save resolves a
+ * group's model members with it, so one admission decides both what may be
+ * placed and what may be saved. The floor catalogue and the qualified fixtures
+ * join here: a fixture's admission names only `place-group-copy`, so it is
+ * resolvable as a group member and never offered as a standalone floor model.
+ */
+export async function admittedPlacementDefinitions(
+	manifest: readonly Asset[] = assets,
+): Promise<readonly NormalizedPlacementDefinition[]> {
+	const [floor, fixtures] = await Promise.all([
+		Promise.all(
+			admittedCatalogueModelAssets(manifest).map((asset) =>
+				catalogueModelDefinition(asset.id, manifest),
+			),
+		),
+		curatedFixtureDefinitions(manifest),
+	]);
+	return [
+		...floor.filter(
+			(definition): definition is NormalizedPlacementDefinition => definition !== null,
+		),
+		...fixtures,
+	];
 }
 
 /** Built-in catalogue assets whose complete floor-placement definition is admitted. */

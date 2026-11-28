@@ -28,6 +28,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+	groupLibraryPayloadFromTemplate,
+	groupLibraryTemplate,
+} from '@portfolio/project-model/library';
+import {
 	createScenePlanners,
 	groupTemplateFromCluster,
 	sceneSupportGenerationId,
@@ -750,6 +754,44 @@ describe('group-copy placement session — overhead origin', () => {
 		expect(harness.intents[0]!.payload).toMatchObject({
 			origin: { kind: 'overhead', worldXZ: [3, 3] },
 		});
+	});
+
+	it('inserts a saved pendant group on the floor with its emitter offset and its grant', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), fixtureId: fixture.id });
+		// Exactly the bytes Save posts, read back the way Place copy reads them.
+		const saved = groupLibraryTemplate(groupLibraryPayloadFromTemplate(fixture.template));
+		const armed = harness.armTemplate(saved, fixture.template.name, 'overhead');
+		const begun = harness.session.begin(armed, pointerAt(3, 3), 'eval-1');
+		expect(begun.kind).toBe('candidate');
+		const candidate = harness.session.candidate()!;
+		expect((await harness.session.commit()).kind).toBe('committed');
+
+		const envelope = harness.coordinator.current().source;
+		const [body, emitter] = installed(envelope.units.scene.data, candidate.entityIds);
+		// The recorded height: the body hangs at the mount datum, its drop measured.
+		expect(body?.position).toEqual([3, 2.2, 3]);
+		expect(candidate.contacts[0]).toBeCloseTo(-1.3553501134738326, 9);
+		expect(emitter?.kind).toBe('light');
+		if (emitter?.kind !== 'light') return;
+		// The emitter offset is the fixture's own anchor, carried through the save.
+		expect(emitter.position[0] - body!.position[0]).toBeCloseTo(0, 9);
+		expect(emitter.position[1] - body!.position[1]).toBeCloseTo(-1.07433720549196, 9);
+		expect(emitter.position[2] - body!.position[2]).toBeCloseTo(0, 9);
+
+		// The immutable grant: the shipped pin decides the revision, not the template.
+		const asset = envelope.units.resources.data.resources.find(
+			(resource) => resource.kind === 'asset' && resource.id === fixture.id,
+		);
+		expect(asset?.contentRevision).toMatch(/^sha256-6c189036928e0852/);
+		expect(
+			envelope.dependencyLock.entries.filter((entry) => entry.subjectId === fixture.id),
+		).toEqual([
+			expect.objectContaining({
+				domain: 'resource:asset',
+				contentRevision: asset?.contentRevision,
+			}),
+		]);
 	});
 
 	it('refuses an open overhead with the approved words, then recovers', async () => {

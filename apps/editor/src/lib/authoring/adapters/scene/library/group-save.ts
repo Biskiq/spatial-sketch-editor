@@ -35,9 +35,11 @@ import {
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
 
 import {
+	admittedPlacementDefinitions,
 	catalogueModelContactMinY,
-	catalogueModelDefinition,
+	modelDefinitionKey,
 } from '$lib/authoring/scene/object-definition-policy';
+import { curatedFixtureContactMinY } from '$lib/authoring/scene/fixture-definitions';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import { creatorDefinitions } from '../import/definitions';
@@ -84,7 +86,12 @@ function memberRefusal(entity: SceneEntity): string | null {
 	}
 	// A catalogue model whose contact is missing or unverified would refuse the
 	// extraction, so the Card says so instead of offering a Save that cannot land.
-	if (catalogueModelContactMinY(entity.assetId) === null) {
+	// A qualified fixture records its contact for `place-group-copy` only, so it
+	// saves as a member without ever being offered as a standalone floor model.
+	if (
+		catalogueModelContactMinY(entity.assetId) === null &&
+		curatedFixtureContactMinY(entity.assetId) === null
+	) {
 		return `${entity.name} cannot be saved yet`;
 	}
 	return null;
@@ -159,11 +166,20 @@ async function groupMemberDefinitions(
 		const member = scene.entities.find((entity) => entity.id === memberId);
 		if (member?.kind === 'model') assetIds.add(member.assetId);
 	}
-	const resolved: NormalizedPlacementDefinition[] = [];
-	for (const assetId of assetIds) {
-		const definition = await catalogueModelDefinition(assetId);
-		if (definition !== null) resolved.push(definition);
-	}
+	// The same admission the adapter primes its planners with, so a definition a
+	// placement would accept is a definition Save can extract — and a fixture
+	// D8c.2 admits is saveable and insertable through one list, not a second copy
+	// of its contact metadata.
+	const admitted = new Map(
+		(await admittedPlacementDefinitions()).map((definition) => [
+			definition.definitionKey,
+			definition,
+		]),
+	);
+	const resolved = [...assetIds].flatMap((assetId) => {
+		const definition = admitted.get(modelDefinitionKey(assetId));
+		return definition === undefined ? [] : [definition];
+	});
 	return [...resolved, ...creatorDefinitions()];
 }
 

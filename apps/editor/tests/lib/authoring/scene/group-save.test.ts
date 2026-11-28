@@ -140,6 +140,16 @@ describe('group Save eligibility', () => {
 		});
 	});
 
+	it('admits a qualified ceiling fixture as a group member', () => {
+		// D8c.2 records a fixture's contact for `place-group-copy` only: a pendant
+		// group saves, and the fixture is still never a standalone floor model.
+		expect(
+			decide({
+				scene: withMember(modelEntity('fixture-hanging-industrial', 'Hanging Industrial Lamp')),
+			}),
+		).toEqual({ kind: 'eligible', hasFinish: false });
+	});
+
 	it('says a pinned model with no admitted contact cannot be saved yet', () => {
 		// A catalogue model held back for unverified contact is still pinned, but
 		// its record cannot admit a definition, which is a "yet", not a "never".
