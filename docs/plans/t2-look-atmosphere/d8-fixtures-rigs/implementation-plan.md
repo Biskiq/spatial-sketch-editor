@@ -2,8 +2,10 @@
 
 **Status:** direction, P1–P5 and the D8s specimen recommendations O1–O3 accepted by the owner
 (2026-11-27/28), with the bounded corrections folded in below. P6 is accepted (2026-11-28) and D8p
-has landed against it; D8d and D8f remain unimplemented. No fixture asset is ingested and no
-dependency beyond the plan is admitted. The plan grants permission only for the slices in §10.
+has landed against it; D8c.2 has ingested the two P7-qualified ceiling fixtures. D8d and D8f remain
+unimplemented. No wall fixture is ingested: P7 deferred the only wall candidate, so no asset covers
+the wall gates. No dependency beyond the plan is admitted. The plan grants permission only for the
+slices in §10.
 
 **Inputs:** the [T2 roadmap](../README.md) (§5 Lights, Groups and Rigs, D8, D12, D18, §9 Homes),
 the landed [G1 groups](../g1-groups/implementation-plan.md), [S8](../s8-professional-material-foundation/implementation-plan.md)'s
@@ -585,7 +587,7 @@ Any member failure refuses the whole write. Nothing is partly placed.
 | **D8s Specimen** | Amends the approved Light & Sky and Appearance targets: Fixtures row and tile, ceiling and wall ghosts and refusals, group placement ghost, fixture group Card, Save to My Objects on the group Card, My objects group tile, Place copy | — | D8a, D8b, D8c |
 | **D8b Group template and `place-group-copy`** | §4.2 codec, `groupTemplateFromCluster`, §4.3 planner with `support`, `overhead` and `wall` origins, rigid composition about an origin | D8a (grant helper) | D8c, D8s |
 | **D8p Group placement session** | The editor's one `group-copy-placement-session`: template ghost, origin derivation for all three origins, one gesture lease, the `place-group-copy` accept, selection of the new group. No Library entry point, so no inert control; it is exercised through the session harness | D8b · D8s ghost marks | D8c, D8e |
-| **D8c Fixture qualification** | Acquisition evidence, visual probe report, derivation recipes, 3–4 ingested fixtures with pins, verification records, curated templates | D8a (pin shape); owner P1–P3 | D8b, D8e |
+| **D8c Fixture qualification** | Acquisition evidence, visual probe report, derivation recipes, the two P7-qualified ceiling fixtures with pins, verification records, curated templates | D8a (pin shape); owner P1–P3 | D8b, D8e |
 | **D8d Fixture placement** | Lights › Fixtures row (D18) arming D8p with a curated template | D8p, D8c, D8s | D8e, D8f |
 | **D8e Library `group` kind** | §4.4 reader and dispatch, API acceptance, migration `002`, DB-backed tests | D8b (template codec) | D8c, D8d |
 | **D8f Save and insert groups** | Group Card Save with eligibility and Finish disclosure; My objects group tiles arming D8p with a `support` origin; integrated acceptance | D8p, D8e, D8s | D8c, D8d |
@@ -741,16 +743,42 @@ Any member failure refuses the whole write. Nothing is partly placed.
   - The visitor cold runtime loads each by id.
 - **Stop if** a candidate needs a new dependency, its rights fall below A, or its look depends on an
   unadmitted material family.
+- **Step 2 result (D8c.2, 2026-11-28): implemented.**
+  - Reproduction gate passed in an empty store: acquisition report, geometry report, Lantern source
+    graph, `variants.json`, all eight derivative GLBs and both stripped bases matched the committed
+    hashes byte for byte.
+  - `assets-source/pipeline/build-fixtures.mjs` verifies the two qualified derivatives by exact
+    sha256, translates each source frame so the measured canopy top centre is the asset origin,
+    then runs `normalize-asset.sh fixture-ceiling` v1 (prune, dedup, tangents; Meshopt, WebP and
+    512 px only). It writes the production record and the static GLBs.
+  - Shipped: `fixture-hanging-industrial.glb` (229,496 B, 9,530 tri, 2 materials) and
+    `fixture-lantern-chandelier-01.glb` (336,152 B, 5,971 tri, 3 materials). Both are under every
+    budget; every texture is 512×512 WebP. Qualified material response, emitter calibration and
+    Shadow off are preserved; the body does not cast.
+  - Admission: `CURATED_FIXTURES` contains exactly these two ceiling templates;
+    `CURATED_FIXTURE_VERIFICATIONS` records mount datum, contact, footprint, anchor and emitter;
+    `curatedFixtureDefinition` admits each only for `place-group-copy` on a ceiling. The wall
+    recipe/definition is not created and no wall fixture ships, while the generic wall origin and
+    its tests stay landed (E17/P7).
+  - Evidence: pins in `shipped-model-pins.json`, licence records, acquisition manifest,
+    `fixtures-production.json`, and the Stage Q comparison in
+    `apps/editor/tests/e2e/d8c-probe/evidence/requal/production-verification.json`. Stage Q rendered
+    128 captures (both Worlds, both backends, four views, ±1 stop) and paired 96 On captures with
+    Stage C/P: surface white Δ 0, receiver ΔL ≤ 0.0001, fixture L Δ ≤ 0.00213, mount/contact and
+    emitter error 0. Meshopt/WebP changes edge and glass-blend pixels only; the verdict is retained.
+  - F1–F4 are retained in the T2-owned
+    [renderer follow-ups register](../renderer-follow-ups.md), not only in this plan.
 
 ### D8d — Fixture placement
 
 - **Changes:** `LIGHT_SHELF` gains a Fixtures group, shown only when `CURATED_FIXTURES` is non-empty.
   Choosing a fixture arms D8p with its template and mount origin.
 - **Acceptance**, on the live Stage against the D8s target:
-  - one qualified ceiling fixture and the qualified wall fixture are placed in the Salon World;
-    a ceiling fixture also hangs under an overhead region;
-  - the mounts tested are exactly those on the qualified shortlist. No asset is ingested to cover
-    a mount, and the floor `support` origin is covered by D8f;
+  - both qualified ceiling fixtures are placed in the Salon World, and one also hangs under an
+    overhead region;
+  - the only mount tested is the ceiling, because P7 qualified no wall fixture. The generic wall
+    origin, refusals and tests stay landed but no D8d tile arms it. No asset is ingested to cover a
+    mount, and the floor `support` origin is covered by D8f;
   - Undo, Duplicate, Turn and Ungroup work, and re-aiming the emitter leaves the body unmoved;
   - refusals read in words;
   - Save and reopen, then visitor Preview parity: the same bodies and light, with no glyphs and no
@@ -840,7 +868,7 @@ now ─┬─ D8a closure ─▶ D8b template + planner ─▶ D8p placement ses
 | O1 | Duplicate offset for a wall fixture (D8s §8) | **Accepted: +0.5 m along the group's own X for every group.** Owning slice is group Duplicate (G1), not D8p: D8p stores no frame and this slice does not change landed G1. |
 | O2 | Moving a wall fixture (D8s §8) | **Accepted as a D8 limitation.** G1 Move stays floor-plane and D8 stores no wall relation; D8d records it in its notes. |
 | O3 | A saved fixture keeps its height (D8s §8) | **Accepted.** A saved group inserts with a `support` origin and keeps its height above the floor; D8p's support origin is that behaviour. |
-| P7 | D8c.1 qualification outcome | **Owner review (2026-11-28) of the independent requalification** (`apps/editor/tests/e2e/d8c-probe/probe-report.md`, which supersedes the first verdicts): **Hanging Industrial Lamp qualified** as supplied with ordinary emitter calibration. **Lantern Chandelier 01 qualified conditionally** after the bounded offline glass correction, with the alpha recipe taken from the source Blender graph. **Industrial Wall Sconce deferred** until World reflections and fixture shadow handling improve (§14 F1, F2). **Modern Ceiling Lamp 01 deferred**: a non-glowing frosted globe does not meet the intended fidelity (§14 F4). D8 therefore has no qualified wall fixture; under E17 the wall gates wait for one and no asset is ingested to cover them. |
+| P7 | D8c.1 qualification outcome | **Owner review (2026-11-28) of the independent requalification** (`apps/editor/tests/e2e/d8c-probe/probe-report.md`, which supersedes the first verdicts): **Hanging Industrial Lamp qualified** as supplied with ordinary emitter calibration. **Lantern Chandelier 01 qualified conditionally** after the bounded offline glass correction, with the alpha recipe taken from the source Blender graph. **Industrial Wall Sconce deferred** until World reflections and fixture shadow handling improve (§14 F1, F2). **Modern Ceiling Lamp 01 deferred**: a non-glowing frosted globe does not meet the intended fidelity (§14 F4). D8 therefore has no qualified wall fixture; under E17 the wall gates wait for one and no wall asset is ingested to cover them. |
 
 ### 12.2 Engineering decisions resolved here
 
@@ -887,15 +915,8 @@ now ─┬─ D8a closure ─▶ D8b template + planner ─▶ D8p placement ses
 
 ## 14. T2 renderer follow-ups from D8c.1
 
-The D8c.1 requalification found four renderer limits that decide which fixtures can qualify. Each
-is a separate T2 item. None is implemented by D8, and none blocks the qualified Hanging and Lantern
-fixtures. *Demonstrated* means measured in the probe on the real renderer, or read in source.
-*Inferred* means a cause or remedy that the probe did not test, because doing so needs a renderer
-change.
-
-| # | Finding | Demonstrated | Inferred | Unblocks |
-| --- | --- | --- | --- | --- |
-| F1 | **World environment reflections** | The World lights Scene materials with hemisphere and ambient light only, with no environment map. The Sconce body (metalness median 0.93, roughness 0.23) has fixture luminance 0.001–0.006 in every World, sky preset and Brightness tested, so it reads as a black silhouette. The Lantern's brass is darker than the reference (56% of its pixels crushed at ×1). | Polished metal reads black because it has nothing to reflect. A World-derived environment (for example a prefiltered sky or room probe) would restore it. Untested. | Sconce fidelity; Lantern and Hanging brass |
-| F2 | **Shadow near plane and per-mesh casting** | three r187 Point and Spot shadow cameras use near = 0.5 m, and the product never overrides it. With Shadow on and the body casting, a fixture's own shade, closer than 0.5 m to its light, does not occlude it: Sconce point at the bulb clips 7.7% of surface pixels at ×0.5. A diagnostic near of 0.02 m restores self-occlusion. With every mesh casting, the glass and bulb then block the light completely (fixture luminance falls to its Off value). Excluding only `_glass` and `_bulb` from casting gives a shade-bounded pool (0.7% white). | Fixtures need a near plane scaled to the fixture, plus a per-mesh cast policy (the shade casts; glass and bulb do not). E9's whole-body `castShadow: false` would then be revisited. Not tested in product code. | Sconce point emitter; shadowed pendants |
-| F3 | **Painted-ceiling shadow reception** | With the light fully occluded (near 0.02 m, Hanging), the Wall and receiver contributions fall to 0 but the painted lid's stays the same (ΔL 0.053 close, 0.115 room). In source, the `VisitorCeiling` mesh in `layout-room-representation.ts` never sets `receiveShadow`, while the floor has a dedicated shadow receiver. | Setting lid reception would make ceiling pools respect shades. The shadow-acne and cost impact are unmeasured. | Truthful ceiling pools for every pendant |
-| F4 | **Diffuse transmission or emitter-linked Glow** | Poly Haven describes Modern Ceiling Lamp 01 as a frosted glass globe; the export is opaque. The best admitted correction (specular transmission 1, roughness 0.9) reads as frosted but never glows: Salon ×1 globe luminance 0.086 against the ceiling's 0.176, and in Gallery the globe is only 0.078 brighter On than Off. three r187 has no `KHR_materials_diffuse_transmission` (verified in source), and P2 excludes baked emission. | Either diffuse transmission or the planned Glow family (emission linked to the emitter's Brightness and Off) would let an opal globe glow truthfully. Not tested. | Modern Ceiling Lamp 01; opal shades generally |
+The four deferred findings (F1–F4) are retained in the T2-owned
+[renderer follow-ups register](../renderer-follow-ups.md). That register, not this plan, is their
+durable owner: it survives D8's retirement and carries the demonstrated/inferred evidence, the
+fixtures each finding blocks, and the D8c.2 note that neither shipped ceiling fixture depends on the
+renderer changes. D8 implements none of them.

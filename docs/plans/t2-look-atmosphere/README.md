@@ -503,6 +503,12 @@ now      P0 seams ─┬─▶ S3 Lights ──┬─▶ S7 Light it ─▶ G1 G
                                              └─▶ S5a Wall faces ─▶ S5b Floors / overheads (T1)
 ```
 
+> **D8 deferred renderer findings (F1–F4).** The fixture requalification left four renderer limits —
+> World environment reflections, the shadow near plane and per-mesh casting, painted-ceiling shadow
+> reception, and diffuse transmission or emitter-linked Glow. They are recorded in the T2-owned
+> [renderer follow-ups register](./renderer-follow-ups.md), which survives the D8 plan's retirement.
+> They block the deferred Wall Sconce and Modern Ceiling Lamp 01, not the two shipped ceiling fixtures.
+
 **S6 Looks — delivered.** The catalogue carries **Riso** (daylight base, flat-colour
 surfaces, Coral/Ink/Gold palette) and **Clay** (neutral overcast, one matte clay
 surface, no palette). A Look is pure data: identity is an exact Sky + Treatment

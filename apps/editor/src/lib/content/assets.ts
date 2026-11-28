@@ -217,6 +217,47 @@ export const assets: Asset[] = [
 		status: 'placeholder',
 		notes: 'Optional low-profile fallback; keep clear of the local z=4 camera corridor.',
 	},
+	// D8c.2 curated fixtures. The mount datum is the production pivot, so
+	// `defaultScale` is 1 and no renderer correction exists. The body never
+	// casts a shadow: the emitter must not be occluded by its own fixture.
+	{
+		id: 'fixture-hanging-industrial',
+		name: 'Hanging Industrial Lamp',
+		category: 'lamp',
+		productionFile: '/models/fixtures/fixture-hanging-industrial.glb',
+		sourceUrl: 'https://polyhaven.com/a/hanging_industrial_lamp',
+		creator: 'Kuutti Siitonen',
+		license: 'CC0 1.0',
+		attribution:
+			'Hanging Industrial Lamp by Kuutti Siitonen / Poly Haven, released under CC0 1.0. Derived for Biskiq: baked emission stripped, mount datum at the canopy top centre, Meshopt and WebP delivery.',
+		fallback: 'lamp',
+		placementSurface: 'ceiling',
+		defaultScale: 1,
+		castShadow: false,
+		receiveShadow: false,
+		status: 'approved',
+		notes:
+			'D8c.2 qualified ceiling fixture. The qualified point emitter is the group template light at the bulb; the body is admitted for place-group-copy only.',
+	},
+	{
+		id: 'fixture-lantern-chandelier-01',
+		name: 'Lantern Chandelier 01',
+		category: 'lamp',
+		productionFile: '/models/fixtures/fixture-lantern-chandelier-01.glb',
+		sourceUrl: 'https://polyhaven.com/a/lantern_chandelier_01',
+		creator: 'Kirill Sannikov',
+		license: 'CC0 1.0',
+		attribution:
+			'Lantern Chandelier 01 by Kirill Sannikov / Poly Haven, released under CC0 1.0. Derived for Biskiq: baked emission stripped, glass alpha rebuilt from the source Blender graph, mount datum at the canopy top centre, Meshopt and WebP delivery.',
+		fallback: 'lamp',
+		placementSurface: 'ceiling',
+		defaultScale: 1,
+		castShadow: false,
+		receiveShadow: false,
+		status: 'approved',
+		notes:
+			'D8c.2 qualified conditionally on the bounded glass-alpha correction. The qualified point emitter is the group template light at the lamp; the body is admitted for place-group-copy only.',
+	},
 ];
 
 const assetById = new Map<string, Asset>(assets.map((asset) => [asset.id, asset]));

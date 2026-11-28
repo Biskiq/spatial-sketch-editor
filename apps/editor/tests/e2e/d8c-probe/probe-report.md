@@ -198,10 +198,31 @@ changed.
 
 ![Near-plane diagnostic](evidence/requal/sheets/c-near.jpg)
 
+## D8c.2 production verification
+
+Stage Q re-rendered the exact shipped GLBs against the qualified configurations from Stage C
+(Hanging, `stripped`) and Stage P (Lantern, `graph`): both reference Worlds, both backends, four
+views, the admitted ±1 stop around each nominal, On and Off. 128 captures were ready and stable;
+96 On captures paired with their qualified reference. The committed summary is
+[`evidence/requal/production-verification.json`](./evidence/requal/production-verification.json),
+and the visual comparison is
+[`d8c2-production.jpg`](./evidence/requal/d8c2-production.jpg).
+
+| Fixture | Surface white Δ | Receiver ΔL | Fixture L Δ | Mount datum / contact | Emitter error |
+| --- | --- | --- | --- | --- | --- |
+| Hanging Industrial | 0 | 0.0001 | 0.00213 | 0 m / 0 m | 0 m |
+| Lantern Chandelier 01 | 0 | 0.0001 | 0.0015 | 0 m / 0 m | 0 m |
+
+The production recipe changes no verdict-bearing quantity. The only measurable delivery effect is
+pixel-level: 3–6% of pixels for the Hanging and up to 45% in the Lantern's `under` view, where the
+camera sees mostly blended glass; Meshopt/WebP changes edge and alpha-blend pixels without moving
+the light. The comparison sheet shows the pairs at nominal exposure. Stage Q therefore passes; the
+production GLBs preserve the qualified look, mount and emitter.
+
 ## System findings
 
-These are recorded as T2 follow-ups F1–F4 in the D8 plan §14, which separates what was demonstrated
-from what is inferred.
+These are recorded in the T2-owned [renderer follow-ups register](../../../../../docs/plans/t2-look-atmosphere/renderer-follow-ups.md), which
+separates what was demonstrated from what is inferred and survives the D8 plan's retirement.
 
 - **Sky presets change only the baseline.** Contributions are identical under the default, studio and moonlit skies.
 - **The studio sky leaves the interior unlit** (Off fixture L 0.000).

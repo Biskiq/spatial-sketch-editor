@@ -148,6 +148,22 @@ if (stage === 'c') {
 		}
 	}
 }
+if (stage === 'q') {
+	// D8c.2 production derivatives against the qualified configurations. The
+	// production GLB's pivot is the mount datum, so it must render at the same
+	// world pose and emitter position as the qualified probe derivative.
+	const P = { paint: '1' };
+	const FINALISTS = [
+		{ tag: 'hanging-production', candidate: 'hanging-production', light: { kind: 'point', anchor: 'bulb' }, stops: [0.5, 1, 2] },
+		{ tag: 'lantern-production', candidate: 'lantern-production', light: { kind: 'point', anchor: 'bulb' }, stops: [0.25, 0.5, 1] }
+	];
+	for (const f of FINALISTS) for (const world of ['salon', 'gallery']) {
+		for (const view of ['close', 'room', 'range', 'under']) {
+			push(`Q-${f.tag}-off-${world}-${view}`, { candidate: f.candidate, world, variant: 'production', view, state: 'off', ...P });
+			for (const stop of f.stops) push(`Q-${f.tag}-x${stop}-${world}-${view}`, { candidate: f.candidate, world, variant: 'production', view, state: 'on', intensity: fmt(Math.PI * stop), ...P, ...f.light });
+		}
+	}
+}
 if (stage === 'p') {
 	// Lantern alpha polarity against the source Blender graph: the Stage C finalist
 	// (`alpha`), the graph-derived coverage (`graph`) and the inverse (`alphainv`).
@@ -167,4 +183,4 @@ if (stage === 'v') {
 	}
 }
 for (const s of scenarios) if (s.params.backends) { s.backends = s.params.backends; delete s.params.backends; }
-console.log(JSON.stringify({ backends: ['c', 'p', 'v'].includes(stage) ? ['webgpu', 'webgl2'] : ['webgpu'], scenarios }, null, 1));
+console.log(JSON.stringify({ backends: ['c', 'p', 'q', 'v'].includes(stage) ? ['webgpu', 'webgl2'] : ['webgpu'], scenarios }, null, 1));

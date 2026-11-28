@@ -101,6 +101,29 @@ node $P/requal/polarity.mjs $E/stage-p        # → polarity-summary.json
 node $P/requal/sheets.mjs $E $R/acquisition $P/evidence/requal/sheets
 ```
 
+**5. Verify the D8c.2 production GLBs (Stage Q).** The production files are the catalogue bytes,
+not probe derivatives. Copy them into the served store and render the qualified configurations
+from Stage C (`hanging`) and Stage P (`graph`) against them:
+
+```sh
+Q=$R/requal-evidence/stage-q
+cp apps/editor/static/models/fixtures/fixture-hanging-industrial.glb \
+  $R/requal-serve/hanging_industrial_lamp/probe-production.glb
+cp apps/editor/static/models/fixtures/fixture-lantern-chandelier-01.glb \
+  $R/requal-serve/lantern_chandelier_01/probe-production.glb
+node $P/requal/plans.mjs q > $Q/plan.json
+node $P/requal/run.mjs $Q/plan.json $Q
+node $P/requal/analyze.mjs $Q
+node $P/requal/production.mjs $Q $E/stage-c $E/stage-p
+```
+
+`production.mjs` writes `production-verification.json` and exits non-zero on a failed verdict:
+no surface-white change, receiver ΔL within 0.01, fixture L within 0.01, mount datum/contact and
+emitter error at zero. It reports the pixel-difference fraction separately; Meshopt/WebP delivery
+legitimately changes edge and glass-blend pixels without changing the measured light. The
+committed summary is [`evidence/requal/production-verification.json`](./evidence/requal/production-verification.json),
+with the comparison sheet [`d8c2-production.jpg`](./evidence/requal/d8c2-production.jpg).
+
 `mount-emitter.json` and the variant/stop structure of the summaries must match the committed copies.
 Pixel metrics should fall within the uncertainty in the report (§Uncertainty) on the recorded
 host. On other hardware, regenerate the summaries and compare the verdict-bearing quantities:
@@ -126,9 +149,9 @@ the scripts already set.
 
 | Parameter | Values |
 | --- | --- |
-| `candidate` | `hanging-industrial`, `lantern`, `modern-ceiling`, `wall-sconce` |
+| `candidate` | `hanging-industrial`, `lantern`, `modern-ceiling`, `wall-sconce`; D8c.2 production: `hanging-production`, `lantern-production` |
 | `world` | `salon`, `gallery` |
-| `variant` | `source`, `stripped`, or a derivative from `variants.json` |
+| `variant` | `source`, `stripped`, a derivative from `variants.json`, or `production` (the shipped GLB) |
 | `view` | `close`, `room`, `range`, `under` |
 | `state` | `on`, `off` (Off realizes no Scene light) |
 | `anchor` / `nudge` | a named emitter anchor (`bulb`, `glass`, `mouth`); `x,y,z` metres |

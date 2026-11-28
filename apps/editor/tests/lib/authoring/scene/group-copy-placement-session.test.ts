@@ -61,6 +61,8 @@ import {
 	catalogueModelDefinition,
 	nativePlacementDefinition,
 } from '$lib/authoring/scene/object-definition-policy';
+import { curatedFixtureDefinition } from '$lib/authoring/scene/fixture-definitions';
+import { CURATED_FIXTURES } from '$lib/content/fixtures';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	armGroupCopy,
@@ -273,6 +275,7 @@ async function boot(input: {
 	readonly layout?: LayoutDocumentWallFirst;
 	readonly scene?: CameraFreeSceneDocument;
 	readonly chair?: boolean;
+	readonly fixtureId?: string;
 	readonly dependencyLock?: ProjectEnvelope['dependencyLock'];
 }): Promise<Harness> {
 	const project = await createUnitProject({
@@ -285,8 +288,14 @@ async function boot(input: {
 	});
 	const admitted = await admitUnitProject(project, REVISION);
 	if (admitted.kind !== 'admitted') throw new Error(JSON.stringify(admitted.issues));
+	const fixtureDefinition =
+		input.fixtureId === undefined ? null : await curatedFixtureDefinition(input.fixtureId);
+	if (input.fixtureId !== undefined && fixtureDefinition === null) {
+		throw new Error(`the fixture ${input.fixtureId} has no admitted definition`);
+	}
 	const definitions: readonly NormalizedPlacementDefinition[] = [
 		await nativePlacementDefinition('box'),
+		...(fixtureDefinition === null ? [] : [fixtureDefinition]),
 		...(input.chair === true
 			? [
 					await (async () => {
@@ -701,6 +710,43 @@ describe('group-copy placement session — overhead origin', () => {
 		const [seat] = installed(scene, [candidate.entityIds[0]!]);
 		expect(seat!.position[1]).toBeCloseTo(2.2 + 0.25, 9);
 		expect(seat!.position).toEqual(candidate.members[0]!.position);
+		expect(harness.intents[0]!.payload).toMatchObject({
+			origin: { kind: 'overhead', worldXZ: [3, 3] },
+		});
+	});
+
+	it('hangs a qualified ceiling fixture at its mount datum with its emitter', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), fixtureId: fixture.id });
+		const armed = harness.armTemplate(fixture.template, fixture.template.name, 'overhead');
+		const begun = harness.session.begin(armed, pointerAt(3, 3), 'eval-1');
+		expect(begun.kind).toBe('candidate');
+		const candidate = harness.session.candidate()!;
+		const verification = fixture.template.members.find((member) => member.kind === 'light');
+		if (verification?.kind !== 'light') throw new Error('fixture template has no light');
+		expect(candidate.origin).toEqual({ kind: 'overhead', worldXZ: [3, 3] });
+		expect(candidate.anchor).toEqual([3, 2.2, 3]);
+		// The model's negative contact is the measured drop below the mount datum;
+		// the light has no body contact.
+		expect(candidate.contacts[0]).toBeCloseTo(-1.3553501134738326, 9);
+		expect(candidate.contacts[1]).toBeNull();
+
+		expect((await harness.session.commit()).kind).toBe('committed');
+		const scene = harness.scene();
+		const [body, emitter] = installed(scene, candidate.entityIds);
+		expect(body?.kind).toBe('model');
+		expect(body?.position).toEqual([3, 2.2, 3]);
+		expect(emitter?.kind).toBe('light');
+		if (emitter?.kind !== 'light') return;
+		expect(emitter.light).toBe('point');
+		expect(emitter.position[0]).toBeCloseTo(3, 9);
+		expect(emitter.position[1]).toBeCloseTo(2.2 - 1.07433720549196, 9);
+		expect(emitter.position[2]).toBeCloseTo(3, 9);
+		expect(emitter.color).toBe('#ffd6a5');
+		expect(emitter.intensity).toBeCloseTo(Math.PI, 9);
+		expect(emitter.castShadow).toBe(false);
+		expect(emitter.range).toBe(6);
+		expect(harness.intents).toHaveLength(1);
 		expect(harness.intents[0]!.payload).toMatchObject({
 			origin: { kind: 'overhead', worldXZ: [3, 3] },
 		});

@@ -7,12 +7,13 @@
 #     -> center --pivot below -> validate -> metrics -> provenance
 #     -> atomic install
 #
-# Policy is explicit in the RECIPE argument; only `furniture-floor` exists until
-# R1 selects more placement semantics. Unit conversion to metres is recorded,
-# never silently baked: the caller passes the calibrated source scale and it
-# lands in provenance as metadata (the current per-asset `defaultScale` fudge).
-# Metre-baking joins the recipe only with a per-source calibration record
-# (Kenney pack-level rule per the annex).
+# Policy is explicit in the RECIPE argument. `furniture-floor` grounds a floor
+# model; `fixture-ceiling` consumes a mount-datum-normalized ceiling fixture and
+# adds only Meshopt, embedded WebP textures and the 512 texture bound (T2 D8c.2).
+# Unit conversion to metres is recorded, never silently baked: the caller passes
+# the calibrated source scale and it lands in provenance as metadata (the
+# current per-asset `defaultScale` fudge). Metre-baking joins the recipe only
+# with a per-source calibration record (Kenney pack-level rule per the annex).
 #
 # Failure atomicity: every generated file stages in a temp sibling directory on
 # the same filesystem and installs via rename with rollback — a failed run
@@ -37,10 +38,13 @@ UNIT_SCALE="$3"
 OUTDIR="$4"
 CLI="node_modules/.bin/gltf-transform"
 
-if [ "$RECIPE" != "furniture-floor" ]; then
-  echo "unknown recipe: $RECIPE (only furniture-floor v$RECIPE_VERSION exists)" >&2
-  exit 2
-fi
+case "$RECIPE" in
+  furniture-floor | fixture-ceiling) ;;
+  *)
+    echo "unknown recipe: $RECIPE (known: furniture-floor, fixture-ceiling v$RECIPE_VERSION)" >&2
+    exit 2
+    ;;
+esac
 case "$UNIT_SCALE" in
   '' | *[!0-9.]*) echo "unit scale must be numeric: $UNIT_SCALE" >&2; exit 2;;
 esac
@@ -100,7 +104,35 @@ BYTES_IN="$(file_bytes "$INPUT")"
 
 "$CLI" prune "$INPUT" "$STAGE/step1.glb" > /dev/null 2>&1
 "$CLI" dedup "$STAGE/step1.glb" "$STAGE/step2.glb" > /dev/null 2>&1
-"$CLI" center "$STAGE/step2.glb" "$STAGE/model.glb" --pivot below > /dev/null 2>&1
+case "$RECIPE" in
+  furniture-floor)
+    "$CLI" center "$STAGE/step2.glb" "$STAGE/model.glb" --pivot below > /dev/null 2>&1
+    STEPS='["prune", "dedup", "center --pivot below"]'
+    ;;
+  fixture-ceiling)
+    # The input already has the mount datum at the origin: `center --pivot
+    # above` would use the X/Z bounding-box centre and move the emitter. Keep
+    # every material, texture slot and node transform; add only the three
+    # admitted delivery transforms.
+    "$CLI" tangents "$STAGE/step2.glb" "$STAGE/step3.glb" > /dev/null 2>&1
+    "$CLI" optimize "$STAGE/step3.glb" "$STAGE/model.glb" \
+      --compress meshopt \
+      --flatten false \
+      --instance false \
+      --join false \
+      --palette false \
+      --prune false \
+      --prune-attributes false \
+      --prune-solid-textures false \
+      --resample false \
+      --simplify false \
+      --sparse false \
+      --weld false \
+      --texture-compress webp \
+      --texture-size 512 > /dev/null 2>&1
+    STEPS='["prune", "dedup", "tangents", "optimize --compress meshopt --texture-compress webp --texture-size 512 (no flatten, join, palette, prune, resample, simplify, sparse or weld)"]'
+    ;;
+esac
 
 "$CLI" validate "$STAGE/model.glb" > "$STAGE/validate-out.txt" 2>&1 || {
   echo "output validation failed:" >&2
@@ -124,7 +156,7 @@ cat > "$STAGE/provenance.json" <<EOF
   "recipe": "$RECIPE",
   "recipeVersion": $RECIPE_VERSION,
   "recipeHash": "$RECIPE_HASH",
-  "steps": ["prune", "dedup", "center --pivot below"],
+  "steps": $STEPS,
   "sourceUnitPolicy": "recorded-not-baked",
   "unitScaleToMeters": $UNIT_SCALE_JSON,
   "sourceSha256": "$SOURCE_SHA",

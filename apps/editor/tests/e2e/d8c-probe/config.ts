@@ -23,7 +23,13 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { SceneModelEntity, ScenePrimitiveEntity } from '@portfolio/project-model/scene';
 import { rotationForLightDirection } from '$lib/authoring/look/light-aim';
 
-export type ProbeCandidateId = 'hanging-industrial' | 'modern-ceiling' | 'lantern' | 'wall-sconce';
+export type ProbeCandidateId =
+	| 'hanging-industrial'
+	| 'modern-ceiling'
+	| 'lantern'
+	| 'wall-sconce'
+	| 'hanging-production'
+	| 'lantern-production';
 export type ProbeWorldId = 'salon' | 'gallery';
 export type ProbeState = 'on' | 'off';
 export type ProbeView = 'room' | 'close' | 'range' | 'under';
@@ -100,6 +106,34 @@ export const CANDIDATES: Record<ProbeCandidateId, Candidate> = {
 			glass: [-0.019, -0.655, 0.002]
 		},
 		focusLocal: [0, -0.6, 0]
+	},
+	// D8c.2 production derivatives. Their pivot is already the mount datum, so
+	// mountLocal is the origin; anchors and focus are the source values minus
+	// the source mount datum. These are the exact bytes the catalogue ships.
+	'hanging-production': {
+		id: 'hanging-production',
+		slug: 'hanging_industrial_lamp',
+		label: 'Hanging Industrial Lamp (production)',
+		mount: 'ceiling',
+		mountLocal: [0, 0, 0],
+		anchors: {
+			bulb: [0, -1.07433720549196, 0],
+			glass: [0, -1.19833720549196, 0],
+			mouth: [0, -1.34433720549196, 0]
+		},
+		focusLocal: [0, -1.16533720549196, 0]
+	},
+	'lantern-production': {
+		id: 'lantern-production',
+		slug: 'lantern_chandelier_01',
+		label: 'Lantern Chandelier 01 (production)',
+		mount: 'ceiling',
+		mountLocal: [0, 0, 0],
+		anchors: {
+			bulb: [-0.000171796309850642, -0.5283292379478954, -0.009521324392462536],
+			glass: [-0.020171796309850642, -0.6673292379478954, -0.006521324392462536]
+		},
+		focusLocal: [-0.000171796309850642, -0.6123292379478954, -0.009521324392462536]
 	},
 	'wall-sconce': {
 		id: 'wall-sconce',

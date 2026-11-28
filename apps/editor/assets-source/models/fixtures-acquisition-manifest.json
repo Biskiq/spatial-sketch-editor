@@ -1,0 +1,87 @@
+{
+  "formatVersion": 1,
+  "qualification": {
+    "slice": "D8c.2",
+    "verdict": "P7 owner review, 2026-11-28",
+    "plan": "docs/plans/t2-look-atmosphere/d8-fixtures-rigs/implementation-plan.md",
+    "probeReport": "apps/editor/tests/e2e/d8c-probe/probe-report.md",
+    "runbook": "apps/editor/tests/e2e/d8c-probe/README.md",
+    "acquisitionReport": {
+      "path": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json",
+      "sha256": "26c6da42b63617cd96fd21106943e557a2d34233f577e02cbec7453f7174b925"
+    },
+    "licenceEvidence": {
+      "path": "apps/editor/tests/e2e/d8c-probe/evidence/polyhaven-license.html",
+      "sha256": "d6eb4c64b847ee38970cc6ae43923ef39449bd320d69ef647550a2d1c8398db7"
+    }
+  },
+  "fixtures": [
+    {
+      "assetId": "fixture-hanging-industrial",
+      "work": "Hanging Industrial Lamp",
+      "creator": "Kuutti Siitonen",
+      "source": "Poly Haven",
+      "sourcePage": "https://polyhaven.com/a/hanging_industrial_lamp",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "rights": "A",
+      "acquiredAt": "2026-11-27",
+      "resolution": "1k",
+      "sourceFiles": {
+        "count": 7,
+        "totalBytes": 3243654,
+        "filesHash": "93bdeee802d5c557ec986ed728bf843b41ead1fb",
+        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+      },
+      "qualifiedDerivative": {
+        "variant": "stripped",
+        "recipe": "D8c.1 derive-variants.mjs (prune, dedup, tangents, optimize; emissive texture removed)",
+        "sha256": "b3453f7431917e8178f02d2e0f5d939e23e255fb4d755891f77b5f9c9faef3aa",
+        "byteSize": 3241376
+      },
+      "production": {
+        "file": "apps/editor/static/models/fixtures/fixture-hanging-industrial.glb",
+        "recipe": "normalize-asset.sh fixture-ceiling v1",
+        "mountDatumNormalization": "translate source node frame by (-0, -0.015337205491960049, -0)",
+        "sha256": "6c189036928e0852dcba12376a58a279021eb21799c689da678ead952cc8d01d",
+        "byteSize": 229496
+      },
+      "verificationId": "d8c2-hanging-industrial-production-v1",
+      "licenceRecord": "apps/editor/assets-source/licenses/fixture-hanging-industrial.md"
+    },
+    {
+      "assetId": "fixture-lantern-chandelier-01",
+      "work": "Lantern Chandelier 01",
+      "creator": "Kirill Sannikov",
+      "source": "Poly Haven",
+      "sourcePage": "https://polyhaven.com/a/lantern_chandelier_01",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "rights": "A",
+      "acquiredAt": "2026-11-27",
+      "resolution": "1k",
+      "sourceFiles": {
+        "count": 9,
+        "totalBytes": 1480125,
+        "filesHash": "9fa2671b82fa607b5060f188595686ad50572bce",
+        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+      },
+      "qualifiedDerivative": {
+        "variant": "graph",
+        "recipe": "D8c.1 derive-variants.mjs then merge-glass.mjs from the original Blender material graph (evidence/lantern-source-graph.json)",
+        "baseStrippedSha256": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002",
+        "sha256": "8dd0c521207ed253e5fa513c5100afa1f12212d33d109edead3e9aa87069e9ac",
+        "byteSize": 1544568
+      },
+      "production": {
+        "file": "apps/editor/static/models/fixtures/fixture-lantern-chandelier-01.glb",
+        "recipe": "normalize-asset.sh fixture-ceiling v1",
+        "mountDatumNormalization": "translate source node frame by (-0.001171796309850642, -0.012329237947895422, -0.008521324392462535)",
+        "sha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+        "byteSize": 336152
+      },
+      "verificationId": "d8c2-lantern-chandelier-01-production-v1",
+      "licenceRecord": "apps/editor/assets-source/licenses/fixture-lantern-chandelier-01.md"
+    }
+  ]
+}
