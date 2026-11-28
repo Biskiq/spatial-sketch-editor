@@ -252,6 +252,82 @@ describe('SL3a — Face the drawn cut', () => {
 		expect(camera.current).toBe(wallEntry);
 	});
 
+	it('ends the drawn Face reading when Level replaces the cut, without a Camera move', () => {
+		const { root, camera, faces, restored, pill } = harness();
+		drawCut([-2, 0], [2, 0]);
+		root.flush();
+		pill().onFace?.();
+		const faced = camera.current;
+		expect(wallFace.isActive(SLICE_FACE_KEY)).toBe(true);
+
+		root.host.level();
+		root.flush();
+		expect(sliceReading.reading).toMatchObject({ kind: 'level' });
+		// The standpoint belonged to the cut Level replaced: it ends with it.
+		expect(wallFace.isActive(SLICE_FACE_KEY)).toBe(false);
+		expect(wallFace.reading()).toBeNull();
+
+		// Level's Put back ends the Slice and restores nothing stale.
+		root.host.putBack();
+		expect(restored).toEqual([]);
+		expect(faces).toHaveLength(1);
+		expect(sliceReading.reading).toBeNull();
+		expect(camera.current).toBe(faced);
+	});
+
+	it('captures a fresh entry for the next drawn cut after Level replaced a faced one', () => {
+		const { root, camera, faces, restored, pill } = harness();
+		drawCut([-2, 0], [2, 0]);
+		root.flush();
+		pill().onFace?.();
+		root.host.level();
+		root.host.putBack();
+		expect(restored).toEqual([]);
+
+		// The next cut is a new subject, so its Face starts from where the creator is now.
+		camera.current = cameraAt([9, 2, -3], 1.1);
+		drawCut([0, -1], [3, 1]);
+		root.flush();
+		pill().onFace?.();
+		expect(faces).toHaveLength(2);
+		expect(wallFace.reading()?.entry).toEqual(camera.current);
+
+		root.host.putBack();
+		expect(restored).toEqual([camera.current]);
+	});
+
+	it('keeps another Face reading when Level replaces the drawn cut', () => {
+		const { root, pill } = harness();
+		drawCut([-2, 0], [2, 0]);
+		root.flush();
+		pill().onFace?.();
+		expect(
+			wallFace.face({
+				wallId: 'wall-1',
+				frame: { bounds: { min: [0, 0, 0], max: [4, 3, 0.2] }, look: [0, 0, -1] }
+			}).kind
+		).toBe('applied');
+
+		root.host.level();
+		root.flush();
+		// Level replaced the cut, not the Wall's standpoint.
+		expect(wallFace.isActive('wall-1')).toBe(true);
+	});
+
+	it('refuses a cut with no extent without touching the Camera', () => {
+		const { root, notices, faces, restored, pill } = harness();
+		// A zero-extent cut can reach the reading; it hides nothing, so Face must not
+		// hand the Camera a point.
+		sliceReading.drawn({ start: [-0.02, 0], end: [0.02, 0], hidden: 'right', depthMeters: 2 });
+		root.flush();
+		pill().onFace?.();
+		expect(faces).toEqual([]);
+		expect(restored).toEqual([]);
+		expect(notices.at(-1)).toBe("This cut can't be faced from here.");
+		expect(wallFace.reading()).toBeNull();
+		expect(sliceReading.reading).not.toBeNull();
+	});
+
 	it('ends the cut and its Face reading when Preview opens, without a Camera call', () => {
 		const { root, camera, faces, restored, pill } = harness();
 		drawCut([-2, 0], [2, 0]);

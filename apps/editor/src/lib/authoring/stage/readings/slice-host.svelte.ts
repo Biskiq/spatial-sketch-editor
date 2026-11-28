@@ -213,6 +213,13 @@ export function createSliceHost(input: {
 
 	function level(): void {
 		sliceDraw.disarm();
+		// Level replaces the drawn reading, and the Face standpoint belonged to the cut
+		// that owned it: it ends here, without a Camera move, so Level's Put back can
+		// never return to a cut that is no longer there. A Wall, floor or Region
+		// Section that replaced the reading keeps its own standpoint.
+		if (sliceReading.reading?.kind === 'drawn' && input.face.isActive(SLICE_FACE_KEY)) {
+			input.face.clear();
+		}
 		sliceReading.level();
 	}
 

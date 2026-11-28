@@ -12,7 +12,8 @@
  * - `look = −hiddenNormal`, so the eye sits on the removed side and looks into
  *   the slab at whatever heading the segment was drawn;
  * - plan x/z is the AABB of the segment's endpoints. A zero-thickness box is
- *   legal to the Camera, so a cardinal cut frames exactly;
+ *   legal to the Camera, so a cardinal cut frames exactly, while a cut with **no
+ *   length at all** is not a surface and is refused rather than framed;
  * - world y is the compiled Layout's own range widened to include the datum,
  *   and with no compiled bounds the cut's own length stands in for a World.
  *
@@ -67,9 +68,15 @@ export function sliceFaceFrame(
 	resolved: DrawnResolvedSlice,
 	range: SliceVerticalRange | null,
 ): WallFaceFrame | null {
+	// A cut with no extent is not a surface. An undersized segment resolves to a
+	// zero half-length and hides nothing, and no reading may hand the Camera a
+	// negative or non-finite one: refusing here is what keeps a degenerate cut from
+	// becoming a Camera operation.
+	const halfLength = resolved.halfLength;
+	if (!(Number.isFinite(halfLength) && halfLength > 0)) return null;
 	const datum = resolved.origin[1];
 	const minY = range === null ? datum : range.min;
-	const maxY = range === null ? datum + 2 * resolved.halfLength : range.max;
+	const maxY = range === null ? datum + 2 * halfLength : range.max;
 	const min: Vec3 = [
 		Math.min(resolved.start[0], resolved.end[0]),
 		minY,

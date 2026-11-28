@@ -156,6 +156,23 @@ describe('SL3a — the drawn Slice Face frame', () => {
 		expect(sliceVerticalRange(flat, 2)).toBeNull();
 	});
 
+	it('refuses a cut with no extent: zero, negative and non-finite half-lengths', () => {
+		// An undersized drag still resolves, but to zero extent: it hides nothing, so
+		// there is no surface for the Camera to square to.
+		const undersized = drawnOf({ start: [-0.02, 0], end: [0.02, 0] });
+		expect(undersized.halfLength).toBe(0);
+		expect(sliceFaceFrame(undersized, null)).toBeNull();
+		expect(sliceFaceFrame(undersized, { min: 0, max: 3 })).toBeNull();
+
+		// A reading is data, so a hand-built one can carry the other invalid extents.
+		const valid = drawnOf({ start: [-2, 0], end: [2, 0] });
+		for (const halfLength of [-2, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const invalid = { ...valid, halfLength };
+			expect(sliceFaceFrame(invalid, null)).toBeNull();
+			expect(sliceFaceFrame(invalid, { min: 0, max: 3 })).toBeNull();
+		}
+	});
+
 	it('names its one reading with the Slice key', () => {
 		expect(SLICE_FACE_KEY).toBe('slice:drawn');
 	});
