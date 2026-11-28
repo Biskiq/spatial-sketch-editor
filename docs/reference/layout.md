@@ -401,6 +401,47 @@ piece.
   Reveal affordance that changes presentation and interaction eligibility for one source without
   touching depth or document history.
 
+## Section (`layout.section@1`)
+
+A Section is a pure, finite-depth vertical cut through the **compiled** representation. It never
+slices meshes, rasterises visibility or re-derives topology: Walls, Junctions, Openings, Regions,
+objects and Spaces are read through the compiler and the Plan/Region partition seams.
+
+- **Parameters** are `{origin, along, normal, halfLength, depthMeters, datumMeters,
+  sourceKindFilter, reveal}`. `along` and `normal` are unit plan vectors and perpendicular;
+  `halfLength > 0`; `depthMeters` is finite and at least the contact epsilon. Odd-length vectors,
+  non-finite values, a zero/negative span or a datum outside the finite range are refused with a
+  Section issue; never clamped or repaired.
+- **Frame.** A plan point is `origin + along·u + normal·w`; height is `v = y - datumMeters`. The
+  cut line is `L_ε` at `w = ε` (`ε = LAYOUT_SLICE_CONTACT_METERS`), so a face exactly on the cut
+  plane is retained instead of flickering out. The evaluated slab is `ε ≤ w ≤ depthMeters` and
+  `|u| ≤ halfLength`; the crop is a range operation, not a second geometry authority.
+- **Cut geometry** comes from component-preserving clipping of the compiled faces: Wall strip cells,
+  Junction seam patches and corner-owned patches with their vertical bands, Opening head profiles
+  (including pointed/segmental arches), Region top and underside surfaces, Layout object extents and
+  Space outlines. Concave faces go through the existing `convexPiecesOf` → split → boundary-loop
+  path; convex faces use the same half-plane clip. Every output vertex lies on the source face,
+  a compiled cell edge or a cut/clip line; every loop is closed and non-zero-area.
+- **Streams** carry source correspondence, never Section-local identity:
+  - `cut` — the face at the line, clipped to the slab. Original source edges on a clip line keep
+    their provenance; only edges the clip invented are marked as clip edges.
+  - `projected` — a feature behind the line (`w > depthMeters`) that is still in front of the first
+    analytic occluder along the ray, with the occluder's depth recorded. Occlusion uses the same
+    cut geometry, not a depth buffer.
+  - `symbol` — authored/compiled glyphs that are conventionally drawn rather than cut: Opening
+    swing leaves, door/window heads, open-side Space marks and free-end Wall caps.
+  - `hidden` — a feature behind an occluding source, or beyond the finite depth/span/crop.
+- **Membership** is emitted once per source with its reason, in this precedence: a depth-only
+  exclusion is `outside-depth`; a full cut/occlusion test that fails the slab is `outside-crop`; a
+  filter match is `filtered-type`; a source with nothing meaningful at this line is
+  `no-meaningful-projection`; otherwise `included`. A source may be `included` while all of its
+  fragments are `projected` or `hidden`. `reveal` is a presentation/interaction override for one
+  source: it changes filtering and eligibility, never `depthMeters`, geometry or document history.
+- **Determinism.** Fragments are ordered by stream, then source kind/id, then the first frame
+  point; clipping and ear partitioning are deterministic. The evaluation is pure and depends only
+  on the compiled geometry and the parameters, so a Flip that mirrors the plan and reverses
+  `along`/`normal` maps every fragment by `u → -u` and keeps `v`.
+
 ## Editing-path rules
 
 These govern pointer preview, release, Undo/Redo, Open and retained roots.

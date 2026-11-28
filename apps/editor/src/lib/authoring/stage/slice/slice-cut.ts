@@ -21,6 +21,7 @@
  * contract.
  */
 import { LAYOUT_SLICE_CONTACT_METERS } from '@portfolio/layout-core/room';
+import type { SectionParameters } from '@portfolio/layout-core/world';
 import type { PlanParameterOverrides } from '../plan-parameters';
 import { PLAN_DEFAULT_DEPTH_METERS } from '../plan-parameters';
 import type { StageHeightTick } from '../stage-height-sheet';
@@ -508,4 +509,30 @@ export function sliceDepthItems(input: {
 		});
 	}
 	return items;
+}
+
+/**
+ * The live drawn Slice as `layout.section@1` parameters (SL3b, C.1).
+ *
+ * The Section is evaluable only for a drawn reading; a Level reading has no
+ * finite segment, so it has no Section parameters.
+ *
+ * `along = up × normal` taken in 3D with Y up. With `n = (n_x, 0, n_z)` this is
+ * `(n_z, 0, -n_x)`, so in plan `along = (n_z, -n_x)`: exactly the faced view's
+ * screen-right. For SL2's `right` side `n = (-a_z, a_x)` and `along = a`; for
+ * `left` it is `-a`, so Flip mirrors `u`.
+ */
+export function sectionParametersOf(resolved: ResolvedSlice): SectionParameters | null {
+	if (resolved.kind !== 'drawn') return null;
+	const n = resolved.hiddenNormal;
+	return {
+		origin: [resolved.origin[0], resolved.origin[2]],
+		along: [n[2], -n[0]],
+		normal: [n[0], n[2]],
+		halfLength: resolved.halfLength,
+		depthMeters: resolved.depthMeters,
+		datumMeters: resolved.origin[1],
+		sourceKindFilter: null,
+		reveal: [],
+	};
 }

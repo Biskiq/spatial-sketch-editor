@@ -1,0 +1,426 @@
+/**
+ * `visibility-occluders.ts` — face planes, slab clipping and occluder construction (C.5).
+ *
+ * A face is clipped by the four affine fields of the slab in a 2D frame where it
+ * projects injectively: plan `(u, w)` for a non-vertical face, `(u, y)` or
+ * `(w, y)` for a vertical one. Occluder depth is the signed ray–plane depth
+ * through the face's own vertices, so a reversed or tangent-derived stored normal
+ * cannot move the plane or flip the comparison.
+ */
+import type { LayoutVec2 } from '../../geometry/coordinates';
+import type { Vec3 } from '../../kernel/types';
+import { clipConcave2, clipConvex2, markClipEdges, type ClipField } from './slab-clip';
+import { SECTION_CONTACT_METERS, signedArea, type SectionFrame } from './frame';
+import {
+	type ClippedSectionFace,
+	type SectionFace,
+	type SectionOccluder,
+	type SectionVec2,
+} from './types';
+import type { InteriorSegment } from './visibility-occlusion';
+
+type FaceProjection = {
+	readonly to2: (point: Vec3) => LayoutVec2;
+	readonly from2: (a: number, b: number) => Vec3;
+	readonly fields: ClipField[];
+	readonly original: LayoutVec2[];
+};
+
+function polygonNormal(points: readonly Vec3[]): Vec3 {
+	let nx = 0;
+	let ny = 0;
+	let nz = 0;
+	for (let index = 0; index < points.length; index += 1) {
+		const a = points[index]!;
+		const b = points[(index + 1) % points.length]!;
+		nx += (a[1] - b[1]) * (a[2] + b[2]);
+		ny += (a[2] - b[2]) * (a[0] + b[0]);
+		nz += (a[0] - b[0]) * (a[1] + b[1]);
+	}
+	return [nx, ny, nz];
+}
+
+function _normalize(vector: Vec3): Vec3 {
+	const length = Math.hypot(vector[0], vector[1], vector[2]);
+	return length > 0 ? [vector[0] / length, vector[1] / length, vector[2] / length] : [0, 0, 0];
+}
+
+function faceProjection(face: SectionFace, frame: SectionFrame): FaceProjection | null {
+	const { origin, along, normal, halfLength, depthMeters } = frame.parameters;
+	const [ox, oz] = origin;
+	const [ax, az] = along;
+	const [nx, nz] = normal;
+	const uOf = (point: Vec3): number => (point[0] - ox) * ax + (point[2] - oz) * az;
+	const wOf = (point: Vec3): number => -((point[0] - ox) * nx + (point[2] - oz) * nz);
+	const n = face.normal;
+	const norm = Math.hypot(n[0], n[1], n[2]);
+	if (!(norm > 0)) return null;
+	const vertical = Math.abs(n[1]) <= 1e-12 * norm;
+	if (!vertical) {
+		const nd =
+			n[0] * face.vertices[0]![0] + n[1] * face.vertices[0]![1] + n[2] * face.vertices[0]![2];
+		const from2 = (u: number, w: number): Vec3 => {
+			const x = ox + ax * u - nx * w;
+			const z = oz + az * u - nz * w;
+			return [x, (nd - n[0] * x - n[2] * z) / n[1], z];
+		};
+		const original = face.vertices.map((point) => [uOf(point), wOf(point)] as LayoutVec2);
+		return {
+			to2: (point) => [uOf(point), wOf(point)],
+			from2,
+			original,
+			fields: [
+				{ a: -1, b: 0, c: -halfLength, tag: 'u-min' },
+				{ a: 1, b: 0, c: -halfLength, tag: 'u-max' },
+				{ a: 0, b: -1, c: SECTION_CONTACT_METERS, tag: 'w-min' },
+				{ a: 0, b: 1, c: -depthMeters, tag: 'w-max' },
+			],
+		};
+	}
+	let direction: LayoutVec2 = [1, 0];
+	for (let index = 0; index < face.vertices.length; index += 1) {
+		const a = face.vertices[index]!;
+		const b = face.vertices[(index + 1) % face.vertices.length]!;
+		const dx = b[0] - a[0];
+		const dz = b[2] - a[2];
+		const length = Math.hypot(dx, dz);
+		if (length > 1e-9) {
+			direction = [dx / length, dz / length];
+			break;
+		}
+	}
+	const dAlong = direction[0] * ax + direction[1] * az;
+	const dNormal = direction[0] * nx + direction[1] * nz;
+	const first = face.vertices[0]!;
+	const u0 = uOf(first);
+	const w0 = wOf(first);
+	if (Math.abs(dAlong) > 1e-9) {
+		const wa = -dNormal / dAlong;
+		const wc = w0 - wa * u0;
+		return {
+			to2: (_point) => [0, 0],
+			from2: (u, w) => {
+				const plan = frame.planAt(u, w);
+				return [plan[0], first[1], plan[1]];
+			},
+			original: [],
+			fields: [
+				{ a: -1, b: 0, c: -halfLength, tag: 'u-min' },
+				{ a: 1, b: 0, c: -halfLength, tag: 'u-max' },
+				{ a: -wa, b: 0, c: SECTION_CONTACT_METERS - wc, tag: 'w-min' },
+				{ a: wa, b: 0, c: wc - depthMeters, tag: 'w-max' },
+			],
+		};
+	}
+	if (Math.abs(dNormal) > 1e-9) {
+		const ua = -dAlong / dNormal;
+		const uc = u0 - ua * w0;
+		return {
+			to2: (_point) => [0, 0],
+			from2: (w, y) => {
+				const u = ua * w + uc;
+				const plan = frame.planAt(u, w);
+				return [plan[0], y, plan[1]];
+			},
+			original: [],
+			fields: [
+				{ a: -ua, b: 0, c: -halfLength - uc, tag: 'u-min' },
+				{ a: ua, b: 0, c: uc - halfLength, tag: 'u-max' },
+				{ a: -1, b: 0, c: SECTION_CONTACT_METERS, tag: 'w-min' },
+				{ a: 1, b: 0, c: -depthMeters, tag: 'w-max' },
+			],
+		};
+	}
+	return null;
+}
+
+function verticalProjection(face: SectionFace, frame: SectionFrame): FaceProjection | null {
+	const { origin, along, normal, halfLength, depthMeters } = frame.parameters;
+	const [ox, oz] = origin;
+	const [ax, az] = along;
+	const [nx, nz] = normal;
+	const uOf = (point: Vec3): number => (point[0] - ox) * ax + (point[2] - oz) * az;
+	const wOf = (point: Vec3): number => -((point[0] - ox) * nx + (point[2] - oz) * nz);
+	let direction: LayoutVec2 = [1, 0];
+	for (let index = 0; index < face.vertices.length; index += 1) {
+		const a = face.vertices[index]!;
+		const b = face.vertices[(index + 1) % face.vertices.length]!;
+		const dx = b[0] - a[0];
+		const dz = b[2] - a[2];
+		const length = Math.hypot(dx, dz);
+		if (length > 1e-9) {
+			direction = [dx / length, dz / length];
+			break;
+		}
+	}
+	const dAlong = direction[0] * ax + direction[1] * az;
+	const dNormal = direction[0] * nx + direction[1] * nz;
+	const first = face.vertices[0]!;
+	const u0 = uOf(first);
+	const w0 = wOf(first);
+	if (Math.abs(dAlong) > 1e-9) {
+		const wa = -dNormal / dAlong;
+		const wc = w0 - wa * u0;
+		const to2 = (point: Vec3): LayoutVec2 => [uOf(point), point[1]];
+		const from2 = (u: number, y: number): Vec3 => {
+			const plan = frame.planAt(u, wa * u + wc);
+			return [plan[0], y, plan[1]];
+		};
+		return {
+			to2,
+			from2,
+			original: face.vertices.map(to2),
+			fields: [
+				{ a: -1, b: 0, c: -halfLength, tag: 'u-min' },
+				{ a: 1, b: 0, c: -halfLength, tag: 'u-max' },
+				{ a: -wa, b: 0, c: SECTION_CONTACT_METERS - wc, tag: 'w-min' },
+				{ a: wa, b: 0, c: wc - depthMeters, tag: 'w-max' },
+			],
+		};
+	}
+	if (Math.abs(dNormal) > 1e-9) {
+		const ua = -dAlong / dNormal;
+		const uc = u0 - ua * w0;
+		const to2 = (point: Vec3): LayoutVec2 => [wOf(point), point[1]];
+		const from2 = (w: number, y: number): Vec3 => {
+			const plan = frame.planAt(ua * w + uc, w);
+			return [plan[0], y, plan[1]];
+		};
+		return {
+			to2,
+			from2,
+			original: face.vertices.map(to2),
+			fields: [
+				{ a: -ua, b: 0, c: -halfLength - uc, tag: 'u-min' },
+				{ a: ua, b: 0, c: uc - halfLength, tag: 'u-max' },
+				{ a: -1, b: 0, c: SECTION_CONTACT_METERS, tag: 'w-min' },
+				{ a: 1, b: 0, c: -depthMeters, tag: 'w-max' },
+			],
+		};
+	}
+	return null;
+}
+
+function projectionOf(face: SectionFace, frame: SectionFrame): FaceProjection | null {
+	const n = face.normal;
+	const norm = Math.hypot(n[0], n[1], n[2]);
+	if (!(norm > 0)) return null;
+	return Math.abs(n[1]) <= 1e-12 * norm
+		? verticalProjection(face, frame)
+		: faceProjection(face, frame);
+}
+
+/** Clip one planar face to the slab (`mode: 'slab'`) or to the crop only (`'crop'`). */
+export function clipSectionFace(
+	face: SectionFace,
+	frame: SectionFrame,
+	mode: 'slab' | 'crop' = 'slab',
+): ClippedSectionFace[] {
+	const projection = projectionOf(face, frame);
+	if (projection === null) return [];
+	const fields = mode === 'crop' ? projection.fields.slice(0, 2) : projection.fields;
+	const loops = face.convex
+		? (() => {
+				const one = clipConvex2(projection.original, fields);
+				return one.length >= 3 ? [one] : [];
+			})()
+		: clipConcave2(projection.original, fields);
+	const clipped: ClippedSectionFace[] = [];
+	for (const loop of loops) {
+		if (loop.length < 3) continue;
+		let points = loop;
+		let vertices = points.map((point) => projection.from2(point[0], point[1]));
+		const normal = polygonNormal(vertices);
+		const dot =
+			normal[0] * face.normal[0] + normal[1] * face.normal[1] + normal[2] * face.normal[2];
+		if (dot < 0) points = [...points].reverse();
+		const clipEdges = markClipEdges(points, projection.original, fields);
+		vertices = points.map((point) => projection.from2(point[0], point[1]));
+		clipped.push({ face, vertices, clipEdges });
+	}
+	return clipped;
+}
+
+function boxOf(points: readonly SectionVec2[]): SectionOccluder['box'] {
+	let minU = Infinity;
+	let maxU = -Infinity;
+	let minV = Infinity;
+	let maxV = -Infinity;
+	for (const point of points) {
+		minU = Math.min(minU, point[0]);
+		maxU = Math.max(maxU, point[0]);
+		minV = Math.min(minV, point[1]);
+		maxV = Math.max(maxV, point[1]);
+	}
+	return { minU, maxU, minV, maxV };
+}
+
+type OccluderDraft = {
+	readonly sourceId: string;
+	readonly seam: string;
+	readonly normal: Vec3;
+	readonly polygon: SectionVec2[];
+	readonly depth: SectionOccluder['depth'];
+	readonly box: SectionOccluder['box'];
+	readonly interior: InteriorSegment[];
+};
+
+function centroid(points: readonly Vec3[]): Vec3 {
+	let x = 0;
+	let y = 0;
+	let z = 0;
+	for (const point of points) {
+		x += point[0];
+		y += point[1];
+		z += point[2];
+	}
+	const count = points.length === 0 ? 1 : points.length;
+	return [x / count, y / count, z / count];
+}
+
+/**
+ * The face's verified plane: the area-weighted normal of its own vertices,
+ * oriented by the stored outward normal, through the vertex centroid.
+ *
+ * The stored normal of a curved Wall side is tangent-derived and can miss the
+ * actual chord plane by more than a millimetre; the vertices cannot.
+ */
+function facePlane(
+	face: SectionFace,
+	vertices: readonly Vec3[],
+): { normal: Vec3; point: Vec3 } | null {
+	const areaNormal = polygonNormal(vertices);
+	const length = Math.hypot(areaNormal[0], areaNormal[1], areaNormal[2]);
+	if (!(length > 1e-12)) return null;
+	let normal: Vec3 = [areaNormal[0] / length, areaNormal[1] / length, areaNormal[2] / length];
+	const stored = face.normal;
+	const storedLength = Math.hypot(stored[0], stored[1], stored[2]);
+	if (
+		storedLength > 0 &&
+		normal[0] * stored[0] + normal[1] * stored[1] + normal[2] * stored[2] < 0
+	) {
+		normal = [-normal[0], -normal[1], -normal[2]];
+	}
+	return { normal, point: centroid(vertices) };
+}
+
+function edgeKey2D(a: SectionVec2, b: SectionVec2): string {
+	const round = (value: number): number => Math.round(value * 1e7);
+	const left = `${round(a[0])},${round(a[1])}`;
+	const right = `${round(b[0])},${round(b[1])}`;
+	return left < right ? `${left}|${right}` : `${right}|${left}`;
+}
+
+/**
+ * Mark the boundary edges two coplanar faces of one source and side share.
+ *
+ * A tiling's internal seam is material on both sides; a gap edge or a front/back
+ * silhouette is not, because it is not shared by faces of the same seam group.
+ */
+function markInteriorSeams(drafts: OccluderDraft[]): void {
+	type Occurrence = { readonly index: number; readonly a: SectionVec2; readonly b: SectionVec2 };
+	const groups = new Map<string, Occurrence[]>();
+	for (const [index, draft] of drafts.entries()) {
+		for (let at = 0; at < draft.polygon.length; at += 1) {
+			const a = draft.polygon[at]!;
+			const b = draft.polygon[(at + 1) % draft.polygon.length]!;
+			if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 1e-9) continue;
+			const key = edgeKey2D(a, b);
+			const group = groups.get(key);
+			if (group === undefined) groups.set(key, [{ index, a, b }]);
+			else group.push({ index, a, b });
+		}
+	}
+	const smooth = Math.cos(0.2);
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		for (let left = 0; left < group.length; left += 1) {
+			for (let right = left + 1; right < group.length; right += 1) {
+				const first = drafts[group[left]!.index]!;
+				const second = drafts[group[right]!.index]!;
+				if (first.sourceId !== second.sourceId) continue;
+				if (first.seam !== second.seam) continue;
+				const dot =
+					first.normal[0] * second.normal[0] +
+					first.normal[1] * second.normal[1] +
+					first.normal[2] * second.normal[2];
+				if (dot < smooth) continue;
+				first.interior.push([group[left]!.a, group[left]!.b]);
+				second.interior.push([group[right]!.a, group[right]!.b]);
+			}
+		}
+	}
+}
+
+/**
+ * Occluders: eligible material faces plus the cut poché at `w = ε`.
+ *
+ * A point `P = O + u·A + v·U − w·N` lies on a face's verified plane
+ * `m · (P − P₀) = 0` exactly when
+ *
+ * ```text
+ * w(u, v) = [m·(O − P₀) + u·(m·A) + v·(m·U)] / (m·N).
+ * ```
+ *
+ * The denominator carries the face's orientation and the viewing direction: a
+ * reversed normal flips numerator and denominator together, an oblique face
+ * keeps its true depth, and `m·N = 0` is edge-on and cannot occlude.
+ */
+export function buildOccluders(
+	faces: readonly ClippedSectionFace[],
+	cutPolygons: readonly (readonly SectionVec2[])[],
+	frame: SectionFrame,
+): SectionOccluder[] {
+	const drafts: OccluderDraft[] = [];
+	const { origin, datumMeters, along, normal: sectionNormal } = frame.parameters;
+	const [ox, oz] = origin;
+	const A: Vec3 = [along[0], 0, along[1]];
+	const U: Vec3 = [0, 1, 0];
+	const N: Vec3 = [sectionNormal[0], 0, sectionNormal[1]];
+	for (const clipped of faces) {
+		const plane = facePlane(clipped.face, clipped.vertices);
+		if (plane === null) continue;
+		const m = plane.normal;
+		const mDotN = m[0] * N[0] + m[1] * N[1] + m[2] * N[2];
+		if (Math.abs(mDotN) <= 1e-12) continue;
+		const polygon = clipped.vertices.map((point) => frame.sectionPoint(point));
+		if (Math.abs(signedArea(polygon)) < 1e-9) continue;
+		const du = (m[0] * A[0] + m[1] * A[1] + m[2] * A[2]) / mDotN;
+		const dv = (m[0] * U[0] + m[1] * U[1] + m[2] * U[2]) / mDotN;
+		const c =
+			(m[0] * (ox - plane.point[0]) +
+				m[1] * (datumMeters - plane.point[1]) +
+				m[2] * (oz - plane.point[2])) /
+			mDotN;
+		drafts.push({
+			sourceId: clipped.face.sourceId,
+			seam: clipped.face.seam,
+			normal: m,
+			polygon,
+			depth: { du, dv, c },
+			box: boxOf(polygon),
+			interior: [],
+		});
+	}
+	markInteriorSeams(drafts);
+	const occluders: SectionOccluder[] = drafts.map((draft) => ({
+		sourceId: draft.sourceId,
+		polygon: draft.polygon,
+		depth: draft.depth,
+		box: draft.box,
+		interior: draft.interior,
+	}));
+	for (const polygon of cutPolygons) {
+		if (polygon.length < 3 || Math.abs(signedArea(polygon)) < 1e-9) continue;
+		occluders.push({
+			sourceId: '',
+			polygon,
+			depth: { du: 0, dv: 0, c: SECTION_CONTACT_METERS },
+			box: boxOf(polygon),
+			interior: [],
+		});
+	}
+	return occluders;
+}
+
+/** Classify every feature edge into `projected` and `hidden` pieces. */

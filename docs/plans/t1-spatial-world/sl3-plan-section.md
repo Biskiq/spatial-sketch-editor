@@ -341,11 +341,11 @@ where the source already is, because the drawn Slice hides only inside its crop 
 
 | | `outside-depth` | `outside-crop` |
 | --- | --- | --- |
-| Where the source is | Inside the crop strip, on the removed side (`w < ε`) or beyond the depth. The Slice hides it in the world | Wholly beyond `\|u\| = halfLength`. The Slice does not hide it: it stays drawn and gold-inked in the world beside the sheet |
-| Geometry extent | Its whole body inside the crop strip `\|u\| ≤ halfLength`, at any `w`, with no depth clip. Projected along `normal` | None: no part of its body lies in the crop strip |
+| Where the source is | Inside the crop strip, on the removed side (`w < ε`) or beyond the depth. The Slice hides it in the world | Beyond `\|u\| = halfLength` in the depth it occupies. It may also have removed-side material inside the strip: depth is decided first, so the reason stays `outside-crop`. The Slice does not hide any of it: it stays drawn and gold-inked in the world beside the sheet |
+| Geometry extent | Its whole body inside the crop strip `\|u\| ≤ halfLength`, at any `w`, with no depth clip. Projected along `normal` | None inside the slab: no part of its body lies in the slab. Its in-strip removed-side material is measured, not drawn |
 | Fragments | Every feature edge over that extent, in `hidden` with `revealed: true`, under the source's own roles. No cut, symbol or fill | None |
 | Occlusion | Neither occludes nor is occluded | – |
-| Membership | Reason unchanged, `revealed: true`, `eligible: true`, `depthRange` set (`near` may be negative) | Reason unchanged, `revealed: true`, `eligible: true`, `cropOverhangMeters` set |
+| Membership | Reason unchanged, `revealed: true`, `eligible: true`, `depthRange` set (`near` may be negative) | Reason unchanged, `revealed: true`, `eligible: true`; `cropOverhangMeters` is 0 when the body meets the strip, and `depthRange` measures the body's material inside the strip (null only when the body misses the strip laterally) |
 | Presentation | X-ray `hidden` ink on the sheet in selection gold | Nothing on the sheet. The world shows the source |
 | Picking | Section pick at the lowest stroke priority (D.2). Selects the same source | Nothing on the sheet |
 | Dimensions | None | None |
@@ -471,7 +471,8 @@ Nothing is normalized silently. Depth has no default: §1.1 makes a finite value
   - section boundaries;
   - Opening edges;
   - arch `topBoundary` knots mapped to stations;
-  - `compiledWallTopKnots`.
+  - `compiledWallTopKnots`;
+  - every root of `T(s) = H(s)`, solved in closed form on the affine pieces between those knots. A close pair of roots is never sampled past.
   The strip cells already split at top knots.
 - **Patches gain `bands`.** This is additive on `WallStripPatch`, so V3b consumers ignore it:
   - for wedges, the both-solid intersection intervals that `bothSolidTop` already enumerates;
@@ -526,6 +527,11 @@ Nothing is normalized silently. Depth has no default: §1.1 makes a finite value
    An edge is clip-generated iff it is not part of an original edge, and it then lies on a clip
    level. It is never drawn, never a silhouette and never an occluder boundary. An original edge
    lying exactly on a clip line stays a feature edge.
+5. **Crop vertices on curved cells are class E.** A cell's `u(s)` is projective, not affine. When a
+   crop boundary falls inside a curved sloping cell, its station is solved and inserted into the
+   station run before the bands are evaluated; clipping the evaluated chord afterwards would put a
+   vertex off the cell's iso-station by O(h²). The chain keeps its class C meaning between class E
+   vertices.
 
 Why not Sutherland–Hodgman everywhere? On a concave subject whose intersection with the slab is
 disconnected, it returns one ring joined by zero-width bridges along the clip line. Those bridges
@@ -557,14 +563,22 @@ Cut fragments are emitted per source piece. They are never merged across pieces 
 - **Walls, from strip cells × band runs:**
   - front and back vertical quads, which are planar because both side edges are vertical;
   - top faces, split into two triangles on a curved cell;
-  - Opening reveal faces: jambs, and soffit strips per arch segment;
+  - Opening reveal faces, over the host strip's own cells (including a closed host's wrapped piece):
+    jambs on their own cross-section planes, planar head triangles split at every arch knot, and a
+    sill on a window. The Opening's body is the strip over its interval, never a chord between its two
+    end cross-sections;
   - free-end caps.
 - **Junction patches:** vertical quads on every polygon edge × band. Internal faces are not culled:
   they lie inside solid material and are occluded by its outer faces.
 - **Regions:** compiled `faces`, which are canonical and planar.
 - **Objects:** prism faces.
 - **Spaces:** contribute no faces.
-- **Not occluders:** faces whose projected area is below 1e-9 m², i.e. edge-on horizontals.
+- **Not occluders:** faces with `|m·N| ≤ 1e-12`, where `m` is the face's verified plane normal
+  taken from its own vertices and `N` is the plan Section normal. Such a face is edge-on and has no
+  projected area. Its depth is the signed ray–plane depth
+  `w(u,v) = [m·(O − P₀) + u(m·A) + v(m·U)] / (m·N)`, through the face's vertex centroid. Reversing a
+  stored normal flips numerator and denominator together, an oblique face keeps its true depth, and
+  a tangent-derived stored normal cannot tilt the plane.
 
 **Feature edges.** A face boundary edge is drawn unless one of these applies:
 
@@ -578,7 +592,9 @@ Cut fragments are emitted per source piece. They are never merged across pieces 
 Ownership of edges:
 
 - Opening void boundary edges (jambs, sill, head) belong to the **Opening** (kind `opening`, roles
-  `jamb` / `sill` / `head`, `subRef` as Plan's `openingCandidate`).
+  `jamb` / `sill` / `head`, `subRef` as Plan's `openingCandidate`). A stroke shared with its host
+  Wall is suppressed on the Wall only, so the void stays selectable. Suppression is always owned by
+  source: two different sources that share a world-space edge never suppress each other.
 - Every other Wall edge belongs to the Wall, with `subRef` set to the station interval of its piece.
 - Region edges belong to the Region.
 
@@ -594,16 +610,22 @@ Ownership of edges:
 - A Space is an enclosure reading, not material. An edge behind a Space fill is classified exactly
   as if the Space did not exist (N14). Presentation agrees: the fill is drawn at Paper's `roomFloor`
   rank, under projected and hidden ink.
-- A point on an edge is **hidden** iff it lies strictly inside an occluder's projected polygon,
-  inset 1e-9, and that occluder's affine depth there is `< w_point − 1e-6`.
+- A point on an edge is **hidden** iff it lies inside an occluder's projected polygon and that
+  occluder's affine depth there is `< w_point − 1e-6`. Containment is strict about a real boundary,
+  so a gap or a silhouette stays open. A boundary stretch shared by two coplanar faces of the same
+  source and side is an **interior seam**: material is continuous across it, so a stroke on it is
+  covered and never leaks through the tessellation.
 - Per edge and occluder: a Cyrus–Beck interval for a convex occluder, or a sorted edge-crossing
   interval set for a simple polygon. Depth along the edge is linear, so there is one split point.
 - Candidates come from `createPlanBoxIndex` over `(u, v)` boxes.
 - The hidden intervals are unioned. Their complement is `projected`.
-- A `hidden` piece that coincides with a `projected` piece of the same source (collinear, within
-  1e-6) is dropped. No two fragments of one source and stream overlap collinearly.
+- Overlap elimination is scoped to one **canonical source**. A `hidden` piece that coincides with
+  a `projected` piece of the same source (collinear, within 1e-6) is dropped, and no two fragments
+  of one source and stream overlap collinearly. Pieces of two different sources that coincide on
+  the sheet both survive, each naming its own compiled body (C.8).
 - **Revealed sources** (B.10) get every feature edge over their B.10 extent in `hidden`, with
-  `revealed: true`. They are neither occluders nor occluded.
+  `revealed: true`. They are neither occluders nor occluded, and N12 applies to them: the same
+  source-scoped uniqueness and `hidden`/`projected` exclusion is applied before assembly.
 
 The result is a measured elevation with typed hidden lines. It is computed from compiled faces, not
 rasterized.
@@ -637,7 +659,13 @@ Rules on top of the precedence:
   changes nothing, and its row keeps `revealed: false`.
 - `unmatchedRevealIds` reports reveal ids that name no source.
 - `depthRange` and `cropOverhangMeters` are measured on the body clipped to the crop strip. They
-  serve a later recovery action and have no UI in SL3.
+  serve a later recovery action and have no UI in SL3. For `outside-crop` with mixed material,
+  `cropOverhangMeters` is 0 when the body meets the strip and `depthRange` measures the material
+  inside the strip (removed-side values are negative); it is null only when the body misses the
+  strip laterally. Depth-first precedence never claims the strip is empty.
+- A plan-box reject precedes every clip, so a source with no slab candidate is not clipped. The
+  per-call census reports `section:source-bbox`, `section:source-candidate`, `section:source-clip`,
+  `section:edge`, `section:occlusion-pair` and `section:overlap-compare`.
 - **Only eligible sources emit fragments.** This deliberately differs from Plan, which emits every
   source. It keeps the cost proportional to the slab, not the building, and makes the evaluator
   honest that excluded geometry was not computed.
@@ -693,16 +721,16 @@ layout.md when SL3b lands.
 | --- | --- |
 | N1 | Parameters are refused unless orthonormal within 1e-9, finite, and positive where required |
 | N2 | Straight Walls, Junction patches, rectangular Openings, compiled arch heads, `level`/`slope`/`gable` tops, flat, shed and gable Regions, and Spaces are class E on `L_ε` |
-| N3 | Curved Walls: every vertex is class E. It lies on `L_ε` and on its cell edge or iso-station segment within 1e-9, and its bands equal `wallBandsAt(s)` within 1e-9 for the cell's own station `s`. Chains are class C. A crossing along an iso-station emits no interior break. Nothing is claimed against the authored arc |
+| N3 | Curved Walls: every vertex is class E. It lies on `L_ε` and on its cell edge or iso-station segment within 1e-9, and its bands equal `wallBandsAt(s)` within 1e-9 for the cell's own station `s`. Chains are class C. A crossing along an iso-station emits no interior break. A crop boundary inside a curved sloping cell is solved for its station and inserted before its bands are evaluated, so the crop vertex is class E too. Nothing is claimed against the authored arc |
 | N4 | The evaluated line is `L_ε`. The crop is class E at `\|u\| = halfLength`. Slivers below `LAYOUT_GEOMETRY_EPSILON` are dropped |
 | N5 | Every fragment, revealed or not, has `\|u\| ≤ halfLength + 1e-9`, and `v` within the Layout's Y bounds less the datum. Non-revealed depths lie in `[ε − 1e-9, depth + 1e-9]`. Revealed depths are unrestricted (B.10). `bounds` covers non-revealed fragments only |
 | N6 | For a straight Wall with a level top, crossed away from its ends and Junctions at angle θ, the cut area equals `thickness / \|sin θ\| × solid height`, voids excluded, within 1e-9 relative |
 | N7 | A Region's cut top and bottom at the `L_ε` point `p(u)` equal `regionTopAt` / `regionUndersideAt` within 1e-9 |
 | N8 | (editor test, SL3b) Take V3c's `regionSectionOf` line through `q` (`adapters/layout/region-section.ts`) and evaluate with `origin = q + ε·normal`, so that `L_ε` *is* V3c's line. The joint plan points and heights then match within 1e-9 |
-| N9 | For every Wall and station, the max band top equals the strip's top within 1e-12. A patch's `topY` equals its max band top |
+| N9 | For every Wall and station, the max band top equals the strip's top within 1e-12, and every emitted material band is exact. A top face exists only where a band reaches the nominal top: an admitted flush-head Opening whose only band is `[0, H]` emits no Wall top over the void, and wherever material reaches the top it equals it exactly. A patch's `topY` equals its max band top. Lintel `T(s) = H(s)` roots are solved on the affine pieces between compiled top and arch knots, so close pairs are not missed |
 | N10 | Output is identical under any permutation of compiled arrays. Under a rigid plan motion of the Layout and the cut together, `(u, v)` fragments match within 1e-9 relative to the Layout's extent |
-| N11 | Flip moves `L_ε` by 2ε. With `flip(P)` evaluated at `origin − 2ε·normal`, which is the same `L_ε`, every fragment of every kind equals `P`'s with `u → −u`, within 1e-9. The pill's Flip keeps the origin, so it reads a line 0.2 mm away, and values move by at most `2ε·g` (C.3). That is declared, and a millimetre label may change at a rounding boundary |
-| N12 | No fragment of one source and stream overlaps another collinearly. No `hidden` piece coincides with a same-source `projected` piece |
+| N11 | Flip moves `L_ε` by 2ε. With `flip(P)` evaluated at `origin − 2ε·normal` and both axes reversed, the same `L_ε` is retained: cut and cut-derived symbol geometry equals `P`'s with `u → −u` within 1e-9, while membership and visibility are decided independently for each slab (a compiled source may be `included` in one and `outside-depth` in the other). F25 asserts both, plus exact one-sided ownership at a coincident face and a mitre. The pill's Flip keeps the origin, so it reads a line 0.2 mm away and values move by at most `2ε·g` (C.3); F25 asserts that bound on corresponding measurements within the same branch. Topology changes are tested separately |
+| N12 | No fragment of one **canonical source** and stream overlaps another collinearly. No `hidden` piece coincides with a same-source `projected` piece. Pieces of two different sources that coincide both survive. The rules apply to revealed `hidden` pieces too |
 | N13 | (SL3c, editor) Differential against SL2 caps, which use the same `L_ε` (Verified 21), with τ = `SECTION_WELD_TOLERANCE_METERS`. **Same-body subset:** for straight Walls, rectangular and arched Openings on straight Walls, Junction patches, tops on straight Walls, and flat and sloped Regions, the per-source Hausdorff distance between analytic cut polygons and cap loops is ≤ 2τ. **Curved Walls:** each analytic cut vertex, lifted to world, lies within `δ + 2τ` of that source's mesh surface, and each cap vertex lies within `δ + 2τ` of the strip body, with `δ = half·(1−cos(dθ/2))` for the cell's turn. Point-to-surface distance stays well conditioned at any crossing angle. No area or along-line comparison is made. **Not compared:** objects (a declared footprint prism), Spaces (no mesh) and Scene content |
 | N14 | Space fills never occlude. Removing every Space from the compiled input leaves every other source's fragments, streams and classifications identical |
 | N15 | Clipping: for every clipped polygon, each output loop is simple, has positive area and is one connected component. The summed area equals the analytic area of polygon ∩ slab within 1e-9 relative. No edge lies on a clip line unless it is flagged clip-generated. There are no zero-width bridges |
@@ -1018,7 +1046,7 @@ in front. It is validated by SL3c step 1, a rendered fixture. Anything beyond th
 | F5 | Plane exactly through an Opening jamb station | No sliver. Band switch at one `u`. `void` symbol present |
 | F6 | Pointed and round arch | Head vertices equal `archProfileTopAt` at knots |
 | F7 | V2 gable top crossed obliquely through the apex knot | Apex vertex present. Section `topY` not used |
-| F8 | Profile dipping below a lintel head | Lintel band empty where `T(s) ≤ H(s)` |
+| F8 | Profile dipping below a lintel head | Lintel band empty where `T(s) ≤ H(s)`. The below-head edit is refused by the planner, so this is marked a defensive compiled-unit fixture and paired with an admitted flush-head end-to-end case: exact bands, no Wall top over the void, and the nominal top reached wherever material reaches it. N9 |
 | F9 | L mitre, cut through the apex line | Per-source pieces are closed and owned per the strip's `end` |
 | F10 | T, X, Y-keel and both-open wedge | Patches present with bands. N9 |
 | F11 | Wedge where one leg's Opening touches the Junction | Patch bands are the both-solid intervals: a void through the wedge |
@@ -1035,12 +1063,12 @@ in front. It is validated by SL3c step 1, a rendered fixture. Anything beyond th
 | F22 | Non-unit along, non-orthogonal normal, depth 0/NaN/∞, halfLength ≤ 0, duplicated filter | Each refused with its path |
 | F23 | Shuffled compiled arrays | Deep-equal output |
 | F24 | Rigid plan motion of the Layout and the cut | N10 |
-| F25 | Flip, at the shifted origin and at the pill's unchanged origin | N11, both forms |
+| F25 | Flip, at the shifted origin and at the pill's unchanged origin, on one asymmetric compiled Layout | N11. Mirrored cut and cut-derived symbols at 1e-9; exact one-sided ownership at a coincident face and a mitre; membership and visibility computed independently for each slab; at the unchanged origin the `2ε·g` gradient bound within the same branch |
 | F26 (SL3c) | The catalogue against SL2 mesh caps | N13 |
 | F27 | U floor Region, both arms in the slab, base beyond the depth | Two projected components after the far clip. No edge along `w = D`. N15 |
 | F28 | U shed overhead, arms straddling `L_ε`, base on the removed side | Two cut intervals. Two in-slab top and two underside components, each vertex on its face plane within 1e-9 |
 | F29 | Comb (E-shaped) Region whose teeth cross the lateral crop | One component per tooth inside the crop. Crop edges not drawn |
-| F30 | Spiral footprint whose slab intersection has three components, two meeting at a pinch vertex | Three simple loops, no bridge. N15 |
+| F30 | Spiral footprint whose slab intersection has three components, two meeting at a pinch vertex | Three simple loops of areas 1.75, 1.75 and 2 m², two sharing only the pinch vertex, no bridge. N15 |
 | F31 | Footprint vertex exactly on `w = D`, and an edge collinear with `u = L` | No zero-area piece, no duplicated edge. The collinear original edge is still drawn. Deterministic membership |
 | F32 | A Wall behind the gap of a U gable roof, and one behind an arm | Projected through the gap, hidden behind the arm. A gap never occludes, which a bridged ring would break |
 | F33 | Concave Region whose notch crosses the slab corner (`u = L` and `w = D` together) | Exact component areas. N15 |

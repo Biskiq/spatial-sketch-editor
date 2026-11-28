@@ -149,6 +149,36 @@ function earClip(ring: readonly LayoutVec2[]): number[][] | null {
 	return triangles;
 }
 
+/** A footprint reduced to its cleaned ring and convex pieces, with one value map. */
+export type ConvexPieces = {
+	readonly ring: readonly LayoutVec2[];
+	readonly field: LevelField;
+	readonly pieces: readonly (readonly PointKey[])[];
+};
+
+/**
+ * The additive exact-partition entry point for consumers that clip a footprint by
+ * their own affine fields (SL3b's Section slab). It wraps the private `cleanRing`
+ * and `earClip`; partition behaviour is unchanged, and every key starts at
+ * value `0`, which the caller overwrites per clip field.
+ */
+export function convexPiecesOf(ring: readonly LayoutVec2[]): ConvexPieces | null {
+	const cleaned = cleanRing(ring);
+	if (cleaned === null) return null;
+	const triangles = earClip(cleaned);
+	if (triangles === null) return null;
+	const field: LevelField = { point: new Map(), value: new Map() };
+	for (const [index, point] of cleaned.entries()) {
+		field.point.set(vertexKey(index), point);
+		field.value.set(vertexKey(index), 0);
+	}
+	return {
+		ring: cleaned,
+		field,
+		pieces: triangles.map((triangle) => triangle.map(vertexKey)),
+	};
+}
+
 /**
  * The crossing of `level` on the piece edge `a–b`, cached by the edge's canonical
  * endpoint order so both pieces sharing the edge read one point.
