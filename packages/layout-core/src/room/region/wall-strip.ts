@@ -56,11 +56,24 @@ export type WallStripCell = {
 	readonly stationB: number;
 };
 
+/** One vertical band of a patch, in world Y like `topY`. */
+export type WallStripBand = {
+	readonly bottomY: number;
+	readonly topY: number;
+};
+
 /** One convex Junction-owned plan polygon at a constant world-Y top. */
 export type WallStripPatch = {
 	readonly kind: 'patch';
 	readonly polygon: readonly LayoutVec2[];
 	readonly topY: number;
+	/**
+	 * The solid bands this patch occupies, in world Y. Additive for SL3b; V3b
+	 * consumers ignore it and every V3b output is unchanged. `topY` is
+	 * `max(band.topY)`. A wedge's bands are its both-solid intersections; a
+	 * keel's are `keel.bands` shifted by the Floor elevation.
+	 */
+	readonly bands: readonly WallStripBand[];
 	readonly source: 'junction-wedge' | 'junction-keel';
 	/** The Wall end whose Junction owns the patch. */
 	readonly end: 'start' | 'end';
@@ -149,6 +162,32 @@ export function compiledWallStrip(
 		pieces.push(...keelPatches(join, atEnd, floorElevation));
 	}
 	return pieces;
+}
+
+/**
+ * The front and back offset points of one Wall body station, interpolated inside
+ * the strip cell that contains it. This is the strip's own bilinear cross-section,
+ * so an Opening's body uses the same plan body as its host Wall.
+ */
+export function wallStripCrossSection(
+	pieces: readonly WallStripPiece[],
+	station: number,
+): { readonly front: LayoutVec2; readonly back: LayoutVec2 } | null {
+	for (const piece of pieces) {
+		if (piece.kind !== 'cell') continue;
+		const low = Math.min(piece.stationA, piece.stationB);
+		const high = Math.max(piece.stationA, piece.stationB);
+		if (station < low - LAYOUT_GEOMETRY_EPSILON || station > high + LAYOUT_GEOMETRY_EPSILON)
+			continue;
+		const span = piece.stationB - piece.stationA;
+		const amount = Math.abs(span) > LAYOUT_GEOMETRY_EPSILON ? (station - piece.stationA) / span : 0;
+		const lerp = (a: LayoutVec2, b: LayoutVec2): LayoutVec2 => [
+			a[0] + (b[0] - a[0]) * amount,
+			a[1] + (b[1] - a[1]) * amount,
+		];
+		return { front: lerp(piece.fa, piece.fb), back: lerp(piece.ba, piece.bb) };
+	}
+	return null;
 }
 
 /**
@@ -297,7 +336,7 @@ function wedgePatches(
 	const backB = back.kind === 'bevel' ? back.b0 : back.apex;
 	const outer = back.kind === 'bevel' ? outerApex(sample.point, prev, cur) : null;
 	const ownTop = compiledWallEndTop(wall.topProfile, wall.height, atEnd, length);
-	const solidTop = bothSolidTop(
+	const solidBands = bothSolidBands(
 		ownEndpointIntervals(wall, atEnd ? length : 0, ownTop),
 		mergedIntervals(
 			neighbor.endpointSolidBands
@@ -305,8 +344,12 @@ function wedgePatches(
 				.map((band) => [band.bottomY, band.topY] as const),
 		),
 	);
-	if (solidTop === null) return [];
-	const topY = floorElevation + solidTop;
+	if (solidBands.length === 0) return [];
+	const bands = solidBands.map(([bottomY, topY]) => ({
+		bottomY: floorElevation + bottomY,
+		topY: floorElevation + topY,
+	}));
+	const topY = Math.max(...bands.map((band) => band.topY));
 	const triangles: LayoutVec2[][] = [[frontA, frontB, backA]];
 	if (outer) triangles.push([frontB, backB, backA], [backA, backB, outer]);
 	return triangles
@@ -315,6 +358,7 @@ function wedgePatches(
 			kind: 'patch',
 			polygon,
 			topY,
+			bands,
 			source: 'junction-wedge',
 			end: atEnd ? 'end' : 'start',
 		}));
@@ -355,16 +399,17 @@ function mergedIntervals(intervals: readonly Interval[]): Interval[] {
 	return merged;
 }
 
-/** The top of the highest band both interval sets cover, or `null` if none overlap. */
-function bothSolidTop(own: readonly Interval[], neighbor: readonly Interval[]): number | null {
-	let top: number | null = null;
+/** Every interval both sets cover, merged; the highest one's top is the wedge top. */
+function bothSolidBands(own: readonly Interval[], neighbor: readonly Interval[]): Interval[] {
+	const intervals: Interval[] = [];
 	for (const [aLo, aHi] of own) {
 		for (const [bLo, bHi] of neighbor) {
+			const lo = Math.max(aLo, bLo);
 			const hi = Math.min(aHi, bHi);
-			if (hi - Math.max(aLo, bLo) > LAYOUT_GEOMETRY_EPSILON) top = Math.max(top ?? hi, hi);
+			if (hi - lo > LAYOUT_GEOMETRY_EPSILON) intervals.push([lo, hi]);
 		}
 	}
-	return top;
+	return mergedIntervals(intervals);
 }
 
 /** A degree >= 3 sector keel this end owns, at the top of its highest band. */
@@ -375,17 +420,20 @@ function keelPatches(
 ): WallStripPatch[] {
 	const keel = join.keel;
 	if (!keel || keel.bands.length === 0) return [];
-	let top = -Infinity;
-	for (const band of keel.bands) {
-		if (band.topY - band.bottomY > LAYOUT_GEOMETRY_EPSILON) top = Math.max(top, band.topY);
-	}
-	if (!Number.isFinite(top)) return [];
+	const solids = keel.bands.filter((band) => band.topY - band.bottomY > LAYOUT_GEOMETRY_EPSILON);
+	if (solids.length === 0) return [];
+	const top = Math.max(...solids.map((band) => band.topY));
+	const bands = solids.map((band) => ({
+		bottomY: floorElevation + band.bottomY,
+		topY: floorElevation + band.topY,
+	}));
 	return keel.regions
 		.filter((region) => region.length >= 3)
 		.map((polygon) => ({
 			kind: 'patch',
 			polygon,
 			topY: floorElevation + top,
+			bands,
 			source: 'junction-keel',
 			end: atEnd ? 'end' : 'start',
 		}));

@@ -11,10 +11,18 @@ import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera, Plane, Vector3 } from 'three';
 import {
+	createViewportCameraState,
+	evaluateViewport,
+	facePoseFromBounds,
+	projectWorld,
+	type ViewportRect
+} from '@portfolio/camera-core/viewport';
+import {
 	hiddenPiecesOf,
 	pieceContains,
 	planOverridesOf,
 	resolveSlice,
+	sectionParametersOf,
 	sliceDepthItems,
 	sliceHides,
 	type SliceReading
@@ -139,6 +147,116 @@ describe('sliceDepthItems', () => {
 		expect(items[0]!.checked).toBe(false);
 		expect(items.find((item) => item.kind === 'below')!.checked).toBe(true);
 		expect(items.every((item) => item.label.length > 0)).toBe(true);
+	});
+});
+
+describe('sectionParametersOf — the live drawn Slice as layout.section@1', () => {
+	it('keeps the datum, half length, depth and plan line', () => {
+		const resolved = resolveSlice(
+			{ kind: 'drawn', start: [0, 0], end: [4, 0], hidden: 'left', depthMeters: 6 },
+			{ sheetHeight: 0, datumMeters: 2.5 }
+		);
+		if (resolved.kind !== 'drawn') throw new Error('expected a drawn reading');
+		const parameters = sectionParametersOf(resolved);
+		expect(parameters).not.toBeNull();
+		expect(parameters!.origin).toEqual([2, 0]);
+		expect(parameters!.datumMeters).toBeCloseTo(2.5, 12);
+		expect(parameters!.halfLength).toBeCloseTo(2, 12);
+		expect(parameters!.depthMeters).toBeCloseTo(6, 12);
+		expect(parameters!.normal[0]).toBeCloseTo(resolved.hiddenNormal[0], 12);
+		expect(parameters!.normal[1]).toBeCloseTo(resolved.hiddenNormal[2], 12);
+		// along = (n_z, -n_x): the faced view's plan screen-right.
+		expect(parameters!.along[0]).toBeCloseTo(resolved.hiddenNormal[2], 12);
+		expect(parameters!.along[1]).toBeCloseTo(-resolved.hiddenNormal[0], 12);
+	});
+	it('Flip reverses along and the normal, keeping the same L_epsilon', () => {
+		const reading = { kind: 'drawn' as const, start: [0, 0] as const, end: [4, 0] as const, depthMeters: 6 };
+		const left = resolveSlice({ ...reading, hidden: 'left' }, { sheetHeight: 0, datumMeters: 0 });
+		const right = resolveSlice({ ...reading, hidden: 'right' }, { sheetHeight: 0, datumMeters: 0 });
+		if (left.kind !== 'drawn' || right.kind !== 'drawn') throw new Error('expected drawn');
+		const a = sectionParametersOf(left)!;
+		const b = sectionParametersOf(right)!;
+		expect(a.origin).toEqual(b.origin);
+		expect(a.along[0]).toBeCloseTo(-b.along[0], 12);
+		expect(a.along[1]).toBeCloseTo(-b.along[1], 12);
+		expect(a.normal[0]).toBeCloseTo(-b.normal[0], 12);
+		expect(a.normal[1]).toBeCloseTo(-b.normal[1], 12);
+	});
+	it('a Level reading has no Section parameters', () => {
+		expect(sectionParametersOf(resolveLevel(LEVEL_TO_FLOOR, { sheetHeight: 1.2, datumMeters: 0 }))).toBeNull();
+	});
+});
+
+describe('N16/F35 — Section along is Camera screen-right', () => {
+	const RECT: ViewportRect = { left: 0, top: 0, width: 900, height: 600, devicePixelRatio: 1 };
+	const BOUNDS: { min: [number, number, number]; max: [number, number, number] } = {
+		min: [-2, 0, -2],
+		max: [2, 3, 2]
+	};
+
+	it('projects +u right and +v up at eight headings on both sides', () => {
+		for (let heading = 0; heading < 8; heading += 1) {
+			const angle = (heading * Math.PI) / 4;
+			const dx = Math.cos(angle);
+			const dz = Math.sin(angle);
+			for (const hidden of ['left', 'right'] as const) {
+				const resolved = resolveSlice(
+					{
+						kind: 'drawn',
+						start: [-5 * dx, -5 * dz],
+						end: [5 * dx, 5 * dz],
+						hidden,
+						depthMeters: 4
+					},
+					{ sheetHeight: 0, datumMeters: 1 }
+				);
+				if (resolved.kind !== 'drawn') throw new Error('expected drawn');
+				const parameters = sectionParametersOf(resolved);
+				expect(parameters).not.toBeNull();
+				const pose = facePoseFromBounds({
+					bounds: BOUNDS,
+					look: [
+						-resolved.hiddenNormal[0],
+						-resolved.hiddenNormal[1],
+						-resolved.hiddenNormal[2]
+					],
+					rect: RECT
+				});
+				if (pose === null) throw new Error('camera-core refused the faced pose');
+				const state = createViewportCameraState({
+					outputId: 'section-n16',
+					sessionEpoch: 'session-n16',
+					sourceRevision: 'content-n16',
+					reading: '3d',
+					pose,
+					sceneRadiusMeters: 4
+				});
+				const evaluated = evaluateViewport(state, RECT, 0, 1);
+				if (evaluated.kind !== 'evaluated') throw new Error(evaluated.reason);
+				const projection = evaluated.evaluation;
+				const project = (point: readonly [number, number, number]) => {
+					const result = projectWorld(point, projection, projection.token);
+					if (result.kind !== 'projected') throw new Error(result.message);
+					return result.css;
+				};
+				const origin: [number, number, number] = [
+					parameters!.origin[0],
+					parameters!.datumMeters,
+					parameters!.origin[1]
+				];
+				const along: [number, number, number] = [
+					origin[0] + parameters!.along[0],
+					origin[1],
+					origin[2] + parameters!.along[1]
+				];
+				const up: [number, number, number] = [origin[0], origin[1] + 1, origin[2]];
+				const o = project(origin);
+				const u = project(along);
+				const v = project(up);
+				expect(u[0], `heading ${heading}, ${hidden}`).toBeGreaterThan(o[0]);
+				expect(v[1], `heading ${heading}, ${hidden}`).toBeLessThan(o[1]);
+			}
+		}
 	});
 });
 

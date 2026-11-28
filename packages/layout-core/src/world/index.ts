@@ -43,6 +43,27 @@ export type {
 	PlanSubRef,
 } from '../plan/plan-representation';
 
+export {
+	LAYOUT_SECTION_REPRESENTATION,
+	SECTION_FRAGMENT_ROLES,
+	SECTION_MEMBERSHIP_REASONS,
+	evaluateLayoutSection,
+} from '../plan/section-representation';
+
+export type {
+	SectionEvaluation,
+	SectionEvaluationResult,
+	SectionFragment,
+	SectionFragmentGeometry,
+	SectionFragmentRole,
+	SectionMembershipReason,
+	SectionParameters,
+	SectionSourceContext,
+	SectionSourceMembership,
+	SectionStreams,
+	SectionVec2,
+} from '../plan/section-representation';
+
 export { routeCrossesWall } from './route-wall-read';
 
 export type { RouteWallRead, RouteWallReadInput } from './route-wall-read';
