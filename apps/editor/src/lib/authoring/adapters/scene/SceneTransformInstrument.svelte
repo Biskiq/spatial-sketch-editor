@@ -13,6 +13,7 @@
 	import { stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
 	import { draftingSnapIncrementMeters } from '$lib/authoring/stage/stage-adapter-host';
 	import { choosePrimitive, clearArmedModel, rememberArmedModel, peekArmedModel } from './import/definitions';
+	import { clearArmedGroupCopy } from './group-copy-arm';
 	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
 	import {
 		armTile,
@@ -93,6 +94,8 @@
 		placementChoice = `native:${tile === 'sphere' ? 'sphere' : 'box'}`;
 		primitive = tile === 'sphere' ? 'sphere' : 'box';
 		choosePrimitive(projectIdNow(), session, primitive);
+		// The replaced saved group's ghost and its panel highlight follow the arm.
+		services.stage.notifySurfaceChange();
 		armedFormCopy = session?.armedFormCopy() ?? null;
 		armedModelPresent = false;
 		readyMessage = null;
@@ -563,6 +566,10 @@
 		const current = ensureSession();
 		if (current === null) return;
 		const model = { definition, resource: null };
+		// A chosen model replaces a saved group arm: one floor click places one
+		// source, never the group the creator moved away from.
+		clearArmedGroupCopy(projectId);
+		services.stage.notifySurfaceChange();
 		// The pending arm survives reading/session replacement until Place commits
 		// or an explicit primitive replaces it, just as an approved creator model does.
 		rememberArmedModel(projectId, model);
@@ -586,6 +593,8 @@
 		if (current === null) return false;
 		catalogueArmRequest += 1;
 		placementChoice = `native:${primitive}`;
+		clearArmedGroupCopy(services.stage.snapshot().acceptedRevision.projectId);
+		services.stage.notifySurfaceChange();
 		clearArmedModel(services.stage.snapshot().acceptedRevision.projectId);
 		objectDrawSession()?.cancel();
 		armTile(projectIdNow(), null);

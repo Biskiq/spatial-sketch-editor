@@ -22,7 +22,7 @@
 	} from '@portfolio/project-model/library';
 
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { armGroupCopy } from '../group-copy-arm';
+	import { armGroupCopy, peekArmedGroupCopy } from '../group-copy-arm';
 	import {
 		GroupLibraryClientError,
 		createGroupLibraryClient,
@@ -91,6 +91,17 @@
 	onMount(() => {
 		if (open && !loaded) void refresh();
 	});
+
+	// Another surface can replace this arm (a shape, a model or a My Objects
+	// copy). The tile must stop claiming it is ready the moment the arm is gone.
+	onMount(() =>
+		services.stage.onAdaptersChanged?.(() => {
+			if (armedId !== null && peekArmedGroupCopy(projectId()) === null) {
+				armedId = null;
+				message = null;
+			}
+		})
+	);
 
 	async function placeCopy(item: GroupLibraryItemSummary): Promise<void> {
 		if (busyId !== null) return;
