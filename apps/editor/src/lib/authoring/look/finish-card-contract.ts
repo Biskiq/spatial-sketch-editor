@@ -28,6 +28,15 @@ export type FinishCardTarget =
 	| { readonly kind: 'entity'; readonly entityId: string }
 	| { readonly kind: 'surface'; readonly surface: SceneSurfaceRef };
 
+/** The selectable subject a Finish target sits on: its entity, Wall, Region or Room. */
+export function finishTargetSubjectId(target: FinishCardTarget): string {
+	if (target.kind === 'entity') return target.entityId;
+	const surface = target.surface;
+	if (surface.kind === 'wall-side') return surface.wallId;
+	if (surface.kind === 'region-face') return surface.regionId;
+	return surface.roomId;
+}
+
 export type FinishReachChoice = 'this' | 'all';
 
 /** What one Card edit writes, from the reach shown before it. */

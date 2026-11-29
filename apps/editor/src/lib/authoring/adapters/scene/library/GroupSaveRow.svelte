@@ -55,7 +55,7 @@
 		try {
 			const outcome = await saveGroupToMyObjects(services, clusterId);
 			if (outcome.kind === 'accepted') {
-				notice = outcome.message ?? 'Saved to My Objects.';
+				notice = outcome.message ?? 'Saved to My Objects. Find it in Library › My objects.';
 				confirmingFinish = false;
 			} else {
 				error = outcome.message ?? 'The group could not be saved.';

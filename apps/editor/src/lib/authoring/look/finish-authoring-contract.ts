@@ -99,6 +99,12 @@ export type FinishAuthoringHost = {
 	 * deduplicates coats without mutating the Finish shared by other surfaces.
 	 */
 	readonly colourCoat?: PaintColourPort;
+	/**
+	 * Select one subject through the Stage's ordinary selection command (the
+	 * route's selection state and the Card open state follow), as a Stage click
+	 * or a Paint stroke does.
+	 */
+	readonly selectSubject?: (sourceId: string) => void;
 	/** Optional target analysis for static Finish diagnostics (UV / normal / metric basis). */
 	readonly targetAnalysis?: () => TargetAnalysis | undefined;
 	/** Exact-byte storage recovery for Relink… (zero history entries). */

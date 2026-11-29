@@ -180,7 +180,7 @@ describe('S3a Light Card writer', () => {
 		expect(target.querySelector('[data-test-secondary]')).not.toBeNull();
 	});
 
-	it('names the closed Advanced groups in the shared foot', async () => {
+	it('summarises the Card values in the shared foot (rev 4)', async () => {
 		const footer = createRawSnippet((summary: unknown) => ({
 			render: () => {
 				const value = typeof summary === 'function'
@@ -190,9 +190,7 @@ describe('S3a Light Card writer', () => {
 			}
 		}));
 		const { target } = await mountCard(spot(), { detailOpen: false, footer });
-		expect(target.querySelector('[data-test-footer]')?.textContent).toBe(
-			'Colour · Brightness · Shape · Position · Shadows'
-		);
+		expect(target.querySelector('[data-test-footer]')?.textContent).toBe('60° · 1× · no shadow');
 	});
 
 	it('draws an Instrument icon on every Advanced group head', async () => {
@@ -204,11 +202,10 @@ describe('S3a Light Card writer', () => {
 
 	it('enables the authored Shadow toggle and writes castShadow', async () => {
 		const { target, accept } = await mountCard(spot());
-		const shadow = field(target, 'shadow') as HTMLInputElement;
-		expect(shadow.disabled).toBe(false);
-		expect(shadow.checked).toBe(false);
-		shadow.checked = true;
-		shadow.dispatchEvent(new Event('change', { bubbles: true }));
+		const shadow = field(target, 'shadow') as HTMLButtonElement;
+		expect(shadow.getAttribute('role')).toBe('switch');
+		expect(shadow.getAttribute('aria-checked')).toBe('false');
+		shadow.click();
 		await tick();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -219,28 +216,65 @@ describe('S3a Light Card writer', () => {
 		});
 	});
 
-	it('keeps zero and custom Brightness values without selecting a stop', async () => {
-		const { target } = await mountCard(spot({ intensity: 0 }));
+	it('pins a stored zero Brightness hollow at the low end and writes nothing on open', async () => {
+		const { target, accept } = await mountCard(spot({ intensity: 0 }));
 		await openGroup(target, 'brightness');
-		expect(field(target, 'brightness-custom').textContent).toContain('0×');
-		expect(target.textContent).toContain('0.000 cd');
+		expect(field(target, 'brightness-readout').textContent).toBe('Off · 0×');
+		expect(target.querySelector('[data-row="brightness"]')?.classList.contains('pinned')).toBe(true);
+		expect((field(target, 'brightness') as HTMLInputElement).value).toBe('-3');
 		expect((field(target, 'exact-intensity') as HTMLInputElement).value).toBe('0.000');
-		for (const stop of ['0.25', '0.5', '1', '2', '4']) {
-			expect(field(target, `brightness-${stop}`).getAttribute('aria-pressed')).toBe('false');
-		}
+		expect(accept).not.toHaveBeenCalled();
 	});
 
-	it('shows Spot Beam but no Adjust Reach, and a Point has neither', async () => {
-		const spotCard = await mountCard(spot());
-		expect(field(spotCard.target, 'adjust-beam')).toBeDefined();
-		expect(spotCard.target.querySelector('[data-field="adjust-reach"]')).toBeNull();
-		const pointCard = await mountCard(spot({ light: 'point' } as never));
-		expect(pointCard.target.querySelector('[data-field="adjust-beam"]')).toBeNull();
+	it('previews the log Brightness slider with ¼…4× detents and commits once on release', async () => {
+		const { target, accept, lightPreview } = await mountCard(spot());
+		const slider = field(target, 'brightness') as HTMLInputElement;
+		slider.value = '1.06';
+		slider.dispatchEvent(new Event('input', { bubbles: true }));
+		await tick();
+		expect(accept).not.toHaveBeenCalled();
+		expect((lightPreview.overrides.get(LIGHT_ID) as { intensity: number }).intensity).toBeCloseTo(Math.PI * 2, 9);
+		expect(field(target, 'brightness-readout').textContent).toBe('2×');
+		slider.dispatchEvent(new Event('change', { bubbles: true }));
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(accept).toHaveBeenCalledTimes(1);
+		expect((accept.mock.calls[0]![0] as { payload: { intensity: number } }).payload.intensity).toBeCloseTo(Math.PI * 2, 9);
+		expect(lightPreview.overrides.has(LIGHT_ID)).toBe(false);
 	});
 
-	it('writes an unlimited Reach from the chip and a typed Reach from the field', async () => {
+	it('shows the Beam scrub for a Spot and the Reach slider for a Point', async () => {
+		const spotCard = await mountCard(spot({ penumbra: 0.4 } as never));
+		expect(field(spotCard.target, 'beam')).toBeDefined();
+		expect(field(spotCard.target, 'beam-readout').textContent).toBe('60° wide · 40% soft');
+		expect(spotCard.target.querySelector('[data-field="reach"]')).toBeNull();
+		const pointCard = await mountCard(spot({ light: 'point', range: 4 } as never));
+		expect(pointCard.target.querySelector('[data-field="beam"]')).toBeNull();
+		expect(field(pointCard.target, 'reach-readout').textContent).toBe('4.0 m');
+	});
+
+	it('writes Beam width and Soft edge one key step at a time', async () => {
+		const { target, accept } = await mountCard(spot({ penumbra: 0.4 } as never));
+		field(target, 'beam-width').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const width = accept.mock.calls[0]![0] as { payload: { angle: number } };
+		expect(width.payload.angle).toBeCloseTo((31 * Math.PI) / 180, 9);
+
+		field(target, 'beam-soft').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true, cancelable: true }));
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(accept.mock.calls[1]![0]).toMatchObject({ payload: { entityId: LIGHT_ID, penumbra: 0.2 } });
+	});
+
+	it('writes a Reach from the log slider and Unlimited from its last tenth', async () => {
 		const unlimited = await mountCard(spot({ light: 'point', range: 3 } as never));
-		(field(unlimited.target, 'unlimited') as HTMLButtonElement).click();
+		const toEnd = field(unlimited.target, 'reach') as HTMLInputElement;
+		toEnd.value = '1.9';
+		toEnd.dispatchEvent(new Event('input', { bubbles: true }));
+		await tick();
+		expect(field(unlimited.target, 'reach-readout').textContent).toBe('Unlimited');
+		toEnd.dispatchEvent(new Event('change', { bubbles: true }));
 		await tick();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(unlimited.accept.mock.calls[0]![0]).toMatchObject({
@@ -249,17 +283,47 @@ describe('S3a Light Card writer', () => {
 		});
 
 		const typed = await mountCard(spot({ light: 'point' } as never));
-		const reach = field(typed.target, 'adjust-reach') as HTMLInputElement;
-		reach.value = '2.5';
+		expect(field(typed.target, 'reach-readout').textContent).toBe('Unlimited');
+		const reach = field(typed.target, 'reach') as HTMLInputElement;
+		reach.value = String(Math.log10(2.5));
 		reach.dispatchEvent(new Event('input', { bubbles: true }));
-		await tick();
-		reach.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		reach.dispatchEvent(new Event('change', { bubbles: true }));
 		await tick();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(typed.accept.mock.calls[0]![0]).toMatchObject({
-			kind: 'update-light',
-			payload: { entityId: LIGHT_ID, range: 2.5 }
-		});
+		const written = typed.accept.mock.calls[0]![0] as { payload: { range: number } };
+		expect(written.payload.range).toBeCloseTo(2.5, 2);
+	});
+
+	it('switches White | Colour as a Card-local view and writes only from a track', async () => {
+		const { target, accept } = await mountCard(spot({ color: '#ffd6a5' }));
+		expect(field(target, 'colour-view-white').getAttribute('aria-pressed')).toBe('true');
+		expect(field(target, 'colour-readout').textContent).toBe('Warm');
+		(field(target, 'colour-view-colour') as HTMLButtonElement).click();
+		await tick();
+		expect(field(target, 'hue')).toBeDefined();
+		expect(field(target, 'colour-amount')).toBeDefined();
+		(field(target, 'colour-wheel') as HTMLButtonElement).click();
+		await tick();
+		expect(target.querySelector('[data-field="colour-dial"] .dial')).not.toBeNull();
+		expect(accept).not.toHaveBeenCalled();
+
+		const amount = field(target, 'colour-amount') as HTMLInputElement;
+		amount.value = '0';
+		amount.dispatchEvent(new Event('input', { bubbles: true }));
+		amount.dispatchEvent(new Event('change', { bubbles: true }));
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(accept).toHaveBeenCalledTimes(1);
+		expect(accept.mock.calls[0]![0]).toMatchObject({ payload: { entityId: LIGHT_ID, color: '#ffffff' } });
+	});
+
+	it('reads an off-ramp colour as Colour kept in the White view', async () => {
+		const { target } = await mountCard(spot({ color: '#ff0000' }));
+		expect(field(target, 'colour-view-colour').getAttribute('aria-pressed')).toBe('true');
+		expect(field(target, 'colour-readout').textContent).toBe('0° · 100%');
+		(field(target, 'colour-view-white') as HTMLButtonElement).click();
+		await tick();
+		expect(field(target, 'colour-readout').textContent).toBe('Colour kept');
 	});
 
 	it('opens the colour dial without writing a mode value', async () => {

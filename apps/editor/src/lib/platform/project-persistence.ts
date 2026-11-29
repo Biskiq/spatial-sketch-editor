@@ -539,6 +539,14 @@ function responseError(status: number, body: unknown): ProjectPersistenceError {
 			serverCode,
 		);
 	}
+	// A ready image whose stored bytes are gone: durable, repaired by exact bytes.
+	if (serverCode === 'asset_content_missing')
+		return new ProjectPersistenceError(
+			'not-found',
+			'The stored image bytes are missing',
+			status,
+			serverCode,
+		);
 	if (status === 401)
 		return new ProjectPersistenceError('auth', 'Sign-in is required', status, serverCode);
 	if (status === 404)

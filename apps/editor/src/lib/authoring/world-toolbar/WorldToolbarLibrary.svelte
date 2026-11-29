@@ -8,6 +8,7 @@
 	import type { SceneFinishRef } from '@portfolio/project-model/scene-planning';
 	import type { FinishImageState } from '$lib/authoring/look/finish-image.svelte';
 	import WorldIcon from './WorldIcon.svelte';
+	import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 	import type { WorldLibraryCategory } from './registry';
 
 	let {
@@ -231,8 +232,16 @@
 					{:else if category === 'my-objects'}
 						<div class="note">
 							<strong>My objects</strong>
-							<span>Your own uploads and saved combinations will live here.</span>
-							<button type="button" class="act" onclick={() => onObjectPick('')}>Open the Objects panel</button>
+							<span>Objects and groups you saved to My Objects are placed from the Objects panel, in every project.</span>
+							<button
+								type="button"
+								class="act"
+								data-library-show-my-objects
+								onclick={() => {
+									myObjectsReveal.request();
+									onObjectPick('');
+								}}>Show My objects</button
+							>
 						</div>
 					{:else}
 						<div class="librow planned-row">

@@ -1172,6 +1172,18 @@ export function createProjectSession(host: {
 		unsubscribeHeadSave = null;
 	}
 
+	/** An acknowledged Save, a first one included, moves this session's saved base with the Head. */
+	function followSaveBaseline(saved: ReturnType<HeadSave['snapshot']>): void {
+		if (saved.savedBaseToken === null || saved.savedBaseToken === pendingSavedBase?.token) return;
+		const {
+			savedBaseToken: token,
+			savedRevision: revision,
+			savedSourceContentId: contentId,
+		} = saved;
+		pendingSavedBase = { token, revision, contentId };
+		remoteSavedCanonicalJson = saved.savedCanonicalJson;
+	}
+
 	function mountSave(mounted: StageAcceptanceHost, snapshot: StageReadSnapshot): void {
 		unmountSave();
 		headSave = buildHeadSave(mounted, snapshot);
@@ -1180,6 +1192,7 @@ export function createProjectSession(host: {
 			unsubscribeHeadSave = mountedHeadSave.subscribe(() => {
 				if (headSave !== mountedHeadSave) return;
 				perfMeasureSync('save.page-state-signal', () => (headSaveVersion += 1));
+				followSaveBaseline(mountedHeadSave.snapshot());
 				// `create=1` means "this identity was just minted", so a refresh must
 				// stay on the empty local baseline. Once the first Save has been
 				// acknowledged the row exists and the same address is an explicit open;

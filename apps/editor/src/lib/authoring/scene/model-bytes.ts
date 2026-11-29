@@ -25,8 +25,10 @@ export type ApprovedModelSources = {
 };
 
 type CachedBytes = {
-	/** The object URL is the only handle kept; the Blob behind it owns the bytes. */
+	/** The object URL handed to the renderer. */
 	readonly url: string;
+	/** The Blob behind that URL; it owns the bytes, so holding it costs nothing extra. */
+	readonly blob: Blob;
 	refs: number;
 };
 
@@ -39,19 +41,34 @@ function acquire(hash: string, bytes: Uint8Array): string {
 		existing.refs += 1;
 		return existing.url;
 	}
-	const url = URL.createObjectURL(
-		new Blob([bytes.slice() as unknown as BlobPart], { type: 'model/gltf-binary' }),
-	);
-	cache.set(hash, { url, refs: 1 });
+	const blob = new Blob([bytes.slice() as unknown as BlobPart], { type: 'model/gltf-binary' });
+	const url = URL.createObjectURL(blob);
+	cache.set(hash, { url, blob, refs: 1 });
 	return url;
 }
 
 /** Take one more reference to bytes already resolved for the same hash. */
-function retainExisting(hash: string): string | null {
+function retainExisting(hash: string): CachedBytes | null {
 	const existing = cache.get(hash);
 	if (existing === undefined) return null;
 	existing.refs += 1;
-	return existing.url;
+	return existing;
+}
+
+async function observe(
+	input: ResolveApprovedModelsInput,
+	pin: ApprovedModelPin,
+	bytes: () => Promise<Uint8Array>,
+): Promise<void> {
+	if (input.onBytes === undefined) return;
+	if (input.needsBytes?.(pin.hash) === false) return;
+	try {
+		await input.onBytes({ assetId: pin.assetId, hash: pin.hash, bytes: await bytes() });
+	} catch {
+		// The analysis is an authoring capability; the approved bytes are still
+		// drawable and a missing analysis stays `target-pending`. The next
+		// resolution asks again because the host still lacks the digest.
+	}
 }
 
 function release(hash: string): void {
@@ -98,6 +115,13 @@ export type ResolveApprovedModelsInput = {
 		readonly hash: string;
 		readonly bytes: Uint8Array;
 	}) => Promise<void> | void;
+	/**
+	 * Whether the observer still needs this digest's bytes. A hash already held
+	 * by the shared URL cache is not fetched again, but its bytes are still
+	 * offered when the observer (a new project session, or one whose earlier
+	 * analysis failed) has no analysis for it. Absent means always.
+	 */
+	readonly needsBytes?: (hash: string) => boolean;
 };
 
 /**
@@ -136,20 +160,14 @@ export async function resolveApprovedModels(
 		// than downloading the same derivative again.
 		const retained = retainExisting(pin.hash);
 		if (retained !== null) {
-			urls.set(pin.assetId, retained);
+			urls.set(pin.assetId, retained.url);
 			acquired.push(pin.hash);
+			await observe(input, pin, async () => new Uint8Array(await retained.blob.arrayBuffer()));
 			continue;
 		}
 		try {
 			const bytes = await client.loadContent(input.projectId, pin.hash, input.signal);
-			if (input.onBytes !== undefined) {
-				try {
-					await input.onBytes({ assetId: pin.assetId, hash: pin.hash, bytes });
-				} catch {
-					// The analysis is an authoring capability; the approved bytes are
-					// still drawable and a missing analysis stays `target-pending`.
-				}
-			}
+			await observe(input, pin, async () => bytes);
 			urls.set(pin.assetId, acquire(pin.hash, bytes));
 			acquired.push(pin.hash);
 		} catch (error) {

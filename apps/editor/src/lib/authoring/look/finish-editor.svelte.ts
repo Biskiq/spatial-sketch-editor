@@ -36,6 +36,7 @@ import type {
 	ScenePaletteSlot,
 } from '@portfolio/project-model/scene';
 import type { FinishCard, FinishCardTarget, FinishReachChoice } from './finish-card.svelte';
+import { retargetMapping } from './finish-mapping-retarget';
 
 export type EditorDisplayMode =
 	| 'lit'
@@ -643,36 +644,41 @@ export function editorMappingKindEdits(
 	kind: 'uv0' | 'uv1' | 'surface',
 ): FinishPatchEdit[] {
 	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const current = effectiveMapping(source, base);
-	if (kind === 'surface') {
-		const real = baseTileMeters(source, recipes) ?? [1, 1];
-		const next: Mapping =
-			current.kind === 'surface'
-				? current
-				: current.kind === 'target'
-					? { kind: 'surface', metric: current.metric }
-					: {
-							kind: 'surface',
-							metric: {
-								tileMeters: [real[0], real[1]],
-								rotation: current.rotation,
-								offset: [current.offset[0], current.offset[1]],
-							},
-						};
-		return nextMappingEdits(source, recipes, next);
+	const real = baseTileMeters(source, recipes) ?? [1, 1];
+	return nextMappingEdits(
+		source,
+		recipes,
+		retargetMapping(effectiveMapping(source, base), kind, real),
+	);
+}
+
+/**
+ * The repair for one map role's undrawable mapping: corrects the mapping the
+ * role samples through (`binding.mapping ?? setMapping`), changing only its
+ * kind or UV set; `null` when that is the base material's own binding.
+ */
+export function repairRoleMappingEdits(
+	source: FinishSource,
+	recipes: ReadonlyMap<string, Recipe>,
+	role: MapRole | null,
+	kind: 'uv0' | 'surface',
+): FinishPatchEdit[] | null {
+	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const real = baseTileMeters(source, recipes) ?? [1, 1];
+	if (role !== null) {
+		const override = source.overrides?.maps?.[role];
+		if (override !== undefined && override !== null && override.mapping !== undefined) {
+			return [
+				{
+					field: `maps.${role}`,
+					op: 'set',
+					value: { ...override, mapping: retargetMapping(override.mapping, kind, real) },
+				},
+			];
+		}
+		if (override === undefined && base.maps[role]?.mapping !== undefined) return null;
 	}
-	const set: 0 | 1 = kind === 'uv1' ? 1 : 0;
-	const next: Mapping =
-		current.kind === 'uv'
-			? { ...current, set }
-			: {
-					kind: 'uv',
-					set,
-					repeat: [1, 1],
-					rotation: current.metric.rotation,
-					offset: [current.metric.offset[0], current.metric.offset[1]],
-				};
-	return nextMappingEdits(source, recipes, next);
+	return editorMappingKindEdits(source, recipes, kind);
 }
 
 export function editorResetGroupEdits(

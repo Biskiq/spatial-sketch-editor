@@ -639,20 +639,27 @@
 	}
 	.ticks .active { color: var(--shell-ink); font-weight: 600; }
 	.rv { font-size: 11.5px; color: var(--shell-ink-2); }
+	/*
+	 * Every field fits its column: the column scrolls vertically only. An
+	 * input's intrinsic width (its default 20 characters) must never become a
+	 * track's minimum, so each input sits in a zero-minimum track.
+	 */
 	.nums {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 6px;
 	}
 	.numf {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 4px;
 		font-size: 11px;
 		color: var(--shell-ink-2);
 	}
 	.numf span { white-space: nowrap; }
-	.numf input { width: 52px; flex: 1; }
+	.numf input { width: 100%; }
+	.fldrow .fld { width: 0; }
 	.numf em { font-style: normal; font-size: 10.5px; color: var(--shell-ink-3); }
 	.field-err { margin: 0; font-size: 11px; color: var(--shell-refuse); }
 	.linkb {

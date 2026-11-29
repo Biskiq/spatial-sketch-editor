@@ -392,14 +392,17 @@
 						{/if}
 						<div class="diag-acts">
 							{#each issue.actions as action (action.kind)}
+								{@const pending = action.kind === 'retry' && (issues?.isRetrying(issue.id) ?? false)}
 								<button
 									type="button"
 									class="diag-btn"
 									class:pri={action.primary}
 									data-diag-action={action.kind}
+									disabled={pending}
+									aria-busy={pending}
 									onclick={() => triggerIssueAction(issue, action.kind, openPart.target)}
 								>
-									{action.label}
+									{pending ? 'Retrying…' : action.label}
 								</button>
 							{/each}
 						</div>
@@ -698,6 +701,10 @@
 		border-color: var(--shell-caution);
 		background: var(--shell-caution);
 		color: #fff;
+	}
+	.diag-btn:disabled {
+		cursor: progress;
+		opacity: 0.72;
 	}
 	.diag-refusal {
 		font-size: 11.5px;
