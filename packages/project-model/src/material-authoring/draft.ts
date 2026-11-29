@@ -25,6 +25,8 @@ import type {
 	DraftEdits,
 	DraftIssue,
 	DraftRoleEdit,
+	RoleChoice,
+	SetAcknowledgement,
 	SetCandidate,
 	SetFileFact,
 } from './types';
@@ -101,7 +103,13 @@ export function draftFromCandidate(
 	| { readonly ok: false; readonly issues: readonly DraftIssue[] } {
 	const issues: DraftIssue[] = [];
 	const excluded = new Set(corrections.exclude ?? []);
-	const acknowledged = new Set(corrections.acknowledge ?? []);
+	const acknowledgements = corrections.acknowledge ?? [];
+	const acknowledged = (role: MapRole, file: string, hash: string): boolean =>
+		acknowledgements.some((entry) =>
+			typeof entry === 'string'
+				? entry === role
+				: entry.role === role && entry.file === file && entry.hash === hash,
+		);
 	const roles: Partial<Record<MapRole, DraftRoleEdit>> = {};
 	for (const role of MATERIAL_MAP_ROLES) {
 		if (excluded.has(role)) continue;
@@ -131,7 +139,7 @@ export function draftFromCandidate(
 		}
 		const choice = candidate.roleChoices.find((entry) => entry.role === role);
 		if (choice === undefined) continue;
-		if (choice.acknowledge !== undefined && !acknowledged.has(role)) {
+		if (choice.acknowledge !== undefined && !acknowledged(role, choice.file, choice.hash)) {
 			issues.push({
 				code: 'unacknowledged-guess',
 				path: `$.roles.${role}`,
@@ -140,17 +148,7 @@ export function draftFromCandidate(
 			});
 			continue;
 		}
-		if (role === 'color') roles.color = { role: 'color', file: choice.file };
-		else if (role === 'normal')
-			roles.normal = { role: 'normal', file: choice.file, convention: choice.convention ?? '+Y' };
-		else {
-			roles[role] = {
-				role,
-				file: choice.file,
-				component: choice.component ?? 'r',
-				invert: choice.invert ?? false,
-			};
-		}
+		roles[role] = draftRoleEditOf(choice);
 	}
 	if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
 	return {
@@ -162,6 +160,24 @@ export function draftFromCandidate(
 			roles,
 		},
 	};
+}
+
+/** One typed proposal choice as the draft binding it describes. Never reparses a name. */
+export function draftRoleEditOf(choice: RoleChoice): DraftRoleEdit {
+	if (choice.role === 'color') return { role: 'color', file: choice.file };
+	if (choice.role === 'normal')
+		return { role: 'normal', file: choice.file, convention: choice.convention ?? '+Y' };
+	return {
+		role: choice.role,
+		file: choice.file,
+		component: choice.component ?? 'r',
+		invert: choice.invert ?? false,
+	};
+}
+
+/** The acknowledgement that names an exact guess, so a different file is unconfirmed. */
+export function acknowledgementOf(choice: RoleChoice): SetAcknowledgement {
+	return { role: choice.role, file: choice.file, hash: choice.hash };
 }
 
 /**

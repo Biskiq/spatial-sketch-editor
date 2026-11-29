@@ -55,6 +55,8 @@ import {
 	type ReloadOffer,
 } from '$lib/authoring/save';
 
+import { repairRefusalFor } from './repair-refusal';
+
 export function createProjectSession(host: {
 	readonly projectId: string;
 	readonly intent: BootIntent;
@@ -1236,6 +1238,16 @@ export function createProjectSession(host: {
 		if (api === null) {
 			return { ok: false, message: 'Cloud storage is unavailable in this session.' };
 		}
+		if (!activeProject()) {
+			return { ok: false, message: 'Open a saved Cloud project before relinking saved images.' };
+		}
+		const save = headSave?.snapshot();
+		if (save?.busy === true || save?.pending === true) {
+			return {
+				ok: false,
+				message: 'Wait for the current Save to finish before relinking saved images.',
+			};
+		}
 		const savedBaseToken = pendingSavedBase?.token ?? null;
 		if (savedBaseToken === null) {
 			return { ok: false, message: 'Save this project to Cloud before relinking saved images.' };
@@ -1244,9 +1256,7 @@ export function createProjectSession(host: {
 			await api.repairAsset(projectId, assetId, bytes, { expectedPin, savedBaseToken }, signal);
 			return { ok: true };
 		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : 'That file could not restore the saved image.';
-			return { ok: false, message };
+			return { ok: false, message: repairRefusalFor(error) };
 		}
 	}
 
@@ -1273,9 +1283,7 @@ export function createProjectSession(host: {
 				signal,
 			);
 		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : 'That file does not match the original image.';
-			return { ok: false, message };
+			return { ok: false, message: repairRefusalFor(error) };
 		}
 		await load(projectId, intent);
 		return { ok: true };

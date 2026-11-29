@@ -52,10 +52,7 @@ import { stageAdapterFactories } from '$lib/authoring/adapters/catalog';
 import { createStageAssetLeases } from '$lib/authoring/stage/route/stage-asset-leases.svelte';
 import { provideFinishTiles } from '$lib/authoring/look/finish-tiles-provider';
 import { providePrivateLibrary } from '$lib/authoring/library/private-library-provider';
-import {
-	analyzeModelDerivativeBytes,
-	createModelAnalysisCache,
-} from '$lib/render/materials/model-derivative-analysis';
+import { createModelAnalysisCache } from '$lib/render/materials/model-derivative-analysis';
 import { createVerifiedProjectImageCache } from '$lib/authoring/artwork/project-image-cache';
 import { wireStageProjectEpoch } from '$lib/authoring/workspace/host/wiring/stage-project-epoch';
 import { eyeOfInspectionPose } from '@portfolio/camera-core/viewport';
@@ -164,8 +161,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			);
 		},
 		analyzeModel: async (_assetId, digest, bytes) => {
-			if (modelAnalyses.has(digest)) return;
-			modelAnalyses.register(await analyzeModelDerivativeBytes(bytes, digest));
+			await modelAnalyses.ensure(digest, bytes);
 		},
 		hasModelAnalysis: (digest) => modelAnalyses.has(digest),
 		notice: { read: () => shell.notice, write: (message) => shell.setNotice(message) },

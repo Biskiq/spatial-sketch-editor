@@ -21,7 +21,7 @@ import type {
 	ScenePaletteSlot,
 	SceneSurfaceRef,
 } from '@portfolio/project-model/scene';
-import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import type { Hash, LocalImage, MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import { type StageAdapterServices } from '../stage/stage-adapter-host';
 
 export type FinishCardTarget =
@@ -167,6 +167,13 @@ export type Inspected = {
 	readonly palette: readonly ScenePaletteSlot[];
 	readonly recipes: ReadonlyMap<string, Recipe>;
 	readonly entityKind: 'primitive' | 'form' | 'model' | null;
+	/**
+	 * The verified local source for each resolved role image. A repair that must
+	 * materialise a sparse role override names these bytes, never a file name.
+	 */
+	readonly images: Partial<
+		Readonly<Record<MapRole, { readonly image: LocalImage; readonly hash: Hash }>>
+	>;
 };
 
 export function finishCardTargetKey(target: FinishCardTarget): string {

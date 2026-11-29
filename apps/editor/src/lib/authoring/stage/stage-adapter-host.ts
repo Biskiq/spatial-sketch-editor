@@ -150,7 +150,7 @@ export type StageFinishCardPort = {
 	readonly editor: Pick<FinishEditor, 'openFor'>;
 	readonly issues: Pick<
 		AppearanceIssuesService,
-		'hasIssuesForTarget' | 'issuesForTarget' | 'refusalFor' | 'isRetrying'
+		'hasIssuesForTarget' | 'issuesForTarget' | 'refusalFor' | 'isRetrying' | 'isRepairing'
 	>;
 	requestAlign(
 		target: FinishCardTarget,

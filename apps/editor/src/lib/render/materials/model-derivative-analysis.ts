@@ -22,20 +22,77 @@ export type ModelAnalysisCache = {
 	/** The provider the production Stage passes to the Finish planners. */
 	readonly provider: ModelDerivativeAnalysisProvider;
 	register(analysis: ModelDerivativeAnalysis): void;
+	/** Record a terminal read failure for this exact digest. */
+	registerFailure(digest: string, reason: string): void;
+	/** Analyse once per derivative schema and digest, from fresh or cached bytes. */
+	ensure(digest: string, bytes: Uint8Array): Promise<void>;
 	has(digest: string): boolean;
 	/** Digests held now; observation only. */
 	size(): number;
 };
 
+/**
+ * The admitted-facts schema. A change to which attributes or ranges this module
+ * reads must change this value, so a cached analysis from the previous schema is
+ * never offered as if it answered the current qualification rules.
+ */
+export const MODEL_DERIVATIVE_ANALYSIS_VERSION = 2;
+
+function analysisCacheKey(digest: string): string {
+	return `v${MODEL_DERIVATIVE_ANALYSIS_VERSION}:${digest}`;
+}
+
 export function createModelAnalysisCache(): ModelAnalysisCache {
 	const analyses = new Map<string, ModelDerivativeAnalysis>();
+	const inflight = new Map<string, Promise<void>>();
+	const register = (analysis: ModelDerivativeAnalysis): void => {
+		if (analysis.digest.length === 0) return;
+		const status = analysis.status ?? (analysis.draws.length === 0 ? 'unsupported' : 'qualified');
+		if (status === 'unsupported' && analysis.draws.length === 0) {
+			analyses.set(analysisCacheKey(analysis.digest), {
+				digest: analysis.digest,
+				status,
+				reason:
+					analysis.reason ?? 'The approved model has no drawable meshes this Finish can use.',
+				draws: []
+			});
+			return;
+		}
+		if (status === 'failed' || status === 'qualified') {
+			analyses.set(analysisCacheKey(analysis.digest), { ...analysis, status });
+		}
+	};
+	const registerFailure = (digest: string, reason: string): void => {
+		if (digest.length === 0) return;
+		analyses.set(analysisCacheKey(digest), { digest, status: 'failed', reason, draws: [] });
+	};
 	return {
-		provider: (digest) => analyses.get(digest) ?? null,
-		register(analysis) {
-			if (analysis.digest.length === 0 || analysis.draws.length === 0) return;
-			analyses.set(analysis.digest, analysis);
+		provider: (digest) => analyses.get(analysisCacheKey(digest)) ?? null,
+		register,
+		registerFailure,
+		ensure(digest, bytes) {
+			if (digest.length === 0) return Promise.resolve();
+			if (analyses.has(analysisCacheKey(digest))) return Promise.resolve();
+			const pending = inflight.get(digest);
+			if (pending !== undefined) return pending;
+			const job = (async () => {
+				try {
+					register(await analyzeModelDerivativeBytes(bytes, digest));
+				} catch {
+					// The reason is deliberately fixed: a parser message is a raw
+					// implementation detail and must not reach the Card or Drawer.
+					registerFailure(
+						digest,
+						'The approved model bytes could not be read for qualification.'
+					);
+				} finally {
+					inflight.delete(digest);
+				}
+			})();
+			inflight.set(digest, job);
+			return job;
 		},
-		has: (digest) => analyses.has(digest),
+		has: (digest) => analyses.has(analysisCacheKey(digest)),
 		size: () => analyses.size,
 	};
 }
@@ -108,5 +165,12 @@ export async function analyzeModelDerivativeBytes(
 		meshIndex += 1;
 		mesh.geometry.dispose();
 	});
-	return { digest, draws };
+	return {
+		digest,
+		status: draws.length === 0 ? 'unsupported' : 'qualified',
+		...(draws.length === 0
+			? { reason: 'The approved model has no drawable meshes this Finish can use.' }
+			: {}),
+		draws
+	};
 }

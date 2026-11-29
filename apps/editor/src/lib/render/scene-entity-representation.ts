@@ -283,6 +283,7 @@ export function createSceneEntityRepresentation(
 					finishKey: item.finishKey,
 					state: 'pending',
 					issues: [],
+					requestGeneration: generation,
 				});
 			}
 			const job: Promise<void> = acquireFinishViews(
@@ -305,6 +306,7 @@ export function createSceneEntityRepresentation(
 							finishKey: item.finishKey,
 							state: classifyFinishViewIssues(lease.issues, complete),
 							issues: lease.issues,
+							requestGeneration: generation,
 						});
 					}
 					if (!complete) {

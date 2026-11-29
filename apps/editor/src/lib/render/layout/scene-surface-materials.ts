@@ -33,6 +33,7 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
+		readonly generation: number;
 	} | null;
 };
 type Variant = {
@@ -65,16 +66,24 @@ export function createSceneSurfaceMaterials(input: {
 	const variants = new Map<string, Variant>();
 	const looks = new Map<string, SurfaceLook>();
 	let disposed = false;
+	let outcomeSequence = 0;
 
 	function emitOutcome(
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
 	): void {
-		look.lastOutcome = { state, issues };
+		const generation = ++outcomeSequence;
+		look.lastOutcome = { state, issues, generation };
 		if (input.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
-			input.onFinishOutcome({ targetKey, finishKey: look.finishKey, state, issues });
+			input.onFinishOutcome({
+				targetKey,
+				finishKey: look.finishKey,
+				state,
+				issues,
+				requestGeneration: generation,
+			});
 		}
 	}
 
@@ -93,6 +102,7 @@ export function createSceneSurfaceMaterials(input: {
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
+						requestGeneration: existing.lastOutcome.generation,
 					});
 				}
 			}

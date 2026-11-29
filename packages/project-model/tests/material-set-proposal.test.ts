@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+	acknowledgementOf,
 	composeDraft,
 	draftFromCandidate,
 	parseSetFileName,
@@ -152,6 +153,17 @@ describe('T2.S8 E5 set grammar', () => {
 			expect.objectContaining({ code: 'packed-loose-collision', role: 'roughness', files: ['l', 'p'] })
 		]);
 		expect(candidate.roleChoices.map((choice) => choice.role)).toEqual(['metalness', 'occlusion']);
+		const roughness = candidate.conflicts.find((conflict) => conflict.role === 'roughness')!;
+		expect(roughness.alternatives).toEqual(expect.arrayContaining([
+			expect.objectContaining({ role: 'roughness', file: 'l', component: 'r', invert: false }),
+			expect.objectContaining({ role: 'roughness', file: 'p', component: 'g', invert: false })
+		]));
+		expect(candidate.files).toEqual(expect.arrayContaining([
+			expect.objectContaining({ file: 'p', status: 'selected', roles: ['metalness', 'occlusion'] }),
+			expect.objectContaining({ file: 'l', status: 'ignored', roles: ['roughness'] }),
+			expect.objectContaining({ file: 'x', status: 'ignored', roles: ['normal'] }),
+			expect.objectContaining({ file: 'y', status: 'ignored', roles: ['normal'] })
+		]));
 		expect(draftFromCandidate(candidate)).toEqual({
 			ok: false,
 			issues: [
@@ -159,6 +171,32 @@ describe('T2.S8 E5 set grammar', () => {
 				expect.objectContaining({ code: 'unresolved-role', role: 'roughness' })
 			]
 		});
+	});
+
+	it('requires an explicit choice when two different stems are admitted', () => {
+		const proposal = proposeMaterialSet(
+			[fact('o', 'oak_basecolor.png'), fact('s', 'steel_basecolor.png')],
+			'r'
+		);
+		expect(proposal.requiresCandidateChoice).toBe(true);
+		expect(proposal.candidates.map((candidate) => candidate.key)).toEqual(['oak', 'steel']);
+		expect(proposal.candidates.map((candidate) => candidate.stem)).toEqual(['oak', 'steel']);
+		expect(proposeMaterialSet([fact('o', 'oak_basecolor.png')], 'r').requiresCandidateChoice).toBe(false);
+	});
+
+	it('names every admitted file selected, ignored or refused with provenance', () => {
+		const candidate = proposeMaterialSet(
+			[
+				fact('p', 'steel_orm.png'),
+				fact('l', 'steel_roughness.png'),
+				fact('d', 'steel_displacement.png')
+			],
+			'r'
+		).candidates[0]!;
+		const displacement = candidate.files.find((file) => file.file === 'd')!;
+		expect(displacement).toMatchObject({ status: 'refused', roles: [], sources: [] });
+		expect(displacement.detail.length).toBeGreaterThan(0);
+		expect(candidate.files.map((file) => file.file).sort()).toEqual(['d', 'l', 'p']);
 	});
 
 	it('collapses identical digests for one role and warns on resolutions, dimensions, lossy data and empty stems', () => {
@@ -213,6 +251,17 @@ describe('T2.S8 E5 draft composition', () => {
 		// A new composed recipe with roughness/metallic maps gets unit factors.
 		expect(automatic.draft.recipe.roughness).toBe(1);
 		expect(automatic.draft.recipe.metalness).toBe(1);
+
+		// An acknowledgement names the exact file and digest the creator checked.
+		const normal = candidate.roleChoices.find((choice) => choice.role === 'normal')!;
+		expect(draftFromCandidate(candidate, { acknowledge: [acknowledgementOf(normal)] })).toMatchObject({
+			ok: true
+		});
+		expect(
+			draftFromCandidate(candidate, {
+				acknowledge: [{ role: 'normal', file: 'another-file', hash: normal.hash }]
+			})
+		).toMatchObject({ ok: false, issues: [{ code: 'unacknowledged-guess', role: 'normal' }] });
 	});
 
 	it('preserves an explicitly authored zero multiplier and never clamps', () => {

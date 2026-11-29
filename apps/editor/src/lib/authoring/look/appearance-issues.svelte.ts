@@ -34,14 +34,19 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import type { FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import type { FinishViewIssue } from '$lib/render/resources/finish-views';
+import { surfaceKey } from '@portfolio/layout-core/plan';
 import { createRetryLedger } from './appearance/retry-ledger.svelte';
+import { repairSurfaceRef } from './appearance/surface-ref';
+export { repairSurfaceRef };
 
 export type StaticRepairCode =
 	| 'missing-image'
 	| 'missing-pin'
 	| 'missing-uv'
 	| 'missing-normal-frame'
-	| 'mapping-requires-metric-basis';
+	| 'mapping-requires-metric-basis'
+	| 'unsupported-target'
+	| 'target-analysis-failed';
 
 export type RuntimeRepairCode =
 	| 'image-unavailable'
@@ -57,6 +62,8 @@ const STATIC_REPAIR_CODES = new Set<string>([
 	'missing-uv',
 	'missing-normal-frame',
 	'mapping-requires-metric-basis',
+	'unsupported-target',
+	'target-analysis-failed',
 ]);
 
 const PROJECT_ASSET_URI = /^project-asset:\/\/([^/?#]+)/;
@@ -84,6 +91,8 @@ export type AppearanceIssue = {
 	readonly source: 'static' | 'runtime';
 	/** Target keys (`entity:<id>` or `surface:<surfaceKey>`) actually failing. */
 	readonly affected: readonly string[];
+	/** The same targets in the creator's terms (e.g. `Wall 1 · Inside`). */
+	readonly places: readonly string[];
 	readonly title: string;
 	readonly text: string;
 	/** File / asset label when known (shown in monospace in the diagnostic strip). */
@@ -119,6 +128,10 @@ export type AppearanceIssuesHost = {
 	readonly invalidateAndReloadAsset?: (assetId: string) => void;
 	/** Retry all failed textures on Stage and inspection preview. */
 	readonly retryTextures?: () => void;
+	/** How long a Retry may hold progress before offering the action again. */
+	readonly retryWindowMs?: number;
+	/** A target key in the creator's terms, never a serialized key. */
+	readonly targetPlace?: (targetKey: string) => string;
 };
 
 export function classifyRuntimeFailure(issue: FinishViewIssue): RuntimeRepairCode | null {
@@ -206,6 +219,16 @@ function issueCopy(
 				title: 'Incompatible mapping',
 				text: 'Surface mapping needs metric UVs that this target does not provide.',
 			};
+		case 'unsupported-target':
+			return {
+				title: 'Cannot qualify this model',
+				text: 'This model’s approved geometry cannot sample this Finish.',
+			};
+		case 'target-analysis-failed':
+			return {
+				title: 'Model could not be read',
+				text: 'The approved model bytes could not be read for qualification.',
+			};
 	}
 }
 
@@ -247,11 +270,24 @@ export function actionsForIssue(input: {
 		case 'mapping-requires-metric-basis':
 			push('uv0', 'Use UV set 0');
 			return actions;
+		case 'unsupported-target':
+		case 'target-analysis-failed':
+			// The bytes are terminal, so there is no Retry. A map can still be
+			// turned off to restore the target's plain appearance.
+			if (role !== null) push('disable-role', disableLabelFor(role));
+			return actions;
 	}
 }
 
-function issueKey(finishKey: string, code: AppearanceIssueCode, role: MapRole | null): string {
-	return `${finishKey}|${code}|${role ?? ''}`;
+function issueKey(
+	finishKey: string,
+	code: AppearanceIssueCode,
+	role: MapRole | null,
+	assetId: string | null,
+): string {
+	// A live incident belongs to the pinned project asset it names, so two
+	// Finishes that share one image are diagnosed and repaired as one incident.
+	return `${finishKey}|${code}|${role ?? ''}|${assetId ?? ''}`;
 }
 
 /**
@@ -292,6 +328,19 @@ function activeFinishKeys(envelope: ProjectEnvelope): readonly FinishKey[] {
 		keys.add(finishKeyOfSurface(scene, assignment));
 	}
 	return [...keys];
+}
+
+/** Every target key a current accepted revision can still draw. */
+function activeTargetKeys(envelope: ProjectEnvelope): ReadonlySet<string> {
+	const scene = envelope.units.scene.data;
+	const keys = new Set<string>();
+	for (const entity of scene.entities) {
+		if (isFinishPaintable(entity)) keys.add(`entity:${entity.id}`);
+	}
+	for (const assignment of scene.surfaceFinishes ?? []) {
+		keys.add(`surface:${surfaceKey(assignment.surface)}`);
+	}
+	return keys;
 }
 
 function pinForAsset(
@@ -349,39 +398,13 @@ function assetIdForFinishRole(
 	return null;
 }
 
-/** Decode the canonical Layout surface key used in Finish issue targets. */
-export function repairSurfaceRef(
-	targetKey: string,
-): import('@portfolio/layout-core/plan').LayoutSurfaceRef | null {
-	if (!targetKey.startsWith('surface:')) return null;
-	try {
-		const parts: unknown = JSON.parse(targetKey.slice('surface:'.length));
-		if (!Array.isArray(parts) || typeof parts[1] !== 'string' || !parts[1]) return null;
-		if (
-			parts[0] === 'wall-side' &&
-			parts.length === 3 &&
-			(parts[2] === 'left' || parts[2] === 'right')
-		)
-			return { kind: 'wall-side', wallId: parts[1], side: parts[2] };
-		if (parts[0] === 'room-floor' && parts.length === 2)
-			return { kind: 'room-floor', roomId: parts[1] };
-		if (parts[0] === 'room-lid' && parts.length === 2)
-			return { kind: 'room-lid', roomId: parts[1] };
-		if (
-			parts[0] === 'region-face' &&
-			parts.length === 3 &&
-			(parts[2] === 'top' || parts[2] === 'underside')
-		)
-			return { kind: 'region-face', regionId: parts[1], face: parts[2] };
-	} catch {
-		/* Invalid target keys are not drawable surfaces. */
-	}
-	return null;
-}
 
 export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// Runtime outcomes keyed by targetKey (`entity:<id>` | `surface:<key>`).
 	const runtimeByTarget = new Map<string, FinishTargetOutcome>();
+	// The newest request/view generation accepted per target. A slower outcome
+	// stamped by an older draw is superseded work, not a new diagnosis.
+	const latestOutcomeGeneration = new Map<string, number>();
 	let runtimeVersion = $state(0);
 	let repairGeneration = 0;
 	const repairControllers = new Set<AbortController>();
@@ -392,12 +415,20 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// re-applies the edit but does not resurrect the entry; only a new fix notes it.
 	const droppedAuthored = new Set<string>();
 
-	const retrying = createRetryLedger();
+	const retrying = createRetryLedger({ windowMs: host.retryWindowMs });
+	// Relink is in flight for these issue ids; the action reads progress while the
+	// saved-base route validates and swaps the exact bytes.
+	let repairing = $state.raw<ReadonlySet<string>>(new Set());
 
 	// Inline refusal message for the last failed Relink / repair action, keyed by issue id.
 	let refusal = $state.raw<{ readonly issueId: string; readonly message: string } | null>(null);
 
 	function recordOutcome(outcome: FinishTargetOutcome): void {
+		if (outcome.requestGeneration !== undefined) {
+			const accepted = latestOutcomeGeneration.get(outcome.targetKey);
+			if (accepted !== undefined && outcome.requestGeneration < accepted) return;
+			latestOutcomeGeneration.set(outcome.targetKey, outcome.requestGeneration);
+		}
 		const previous = runtimeByTarget.get(outcome.targetKey);
 		// Re-acquiring the same Finish is not a resolution: the failure stays
 		// until a current draw reports ready, budget or a failure.
@@ -430,6 +461,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 
 	function clearTargetOutcome(targetKey: string): void {
 		retrying.settle(targetKey);
+		latestOutcomeGeneration.delete(targetKey);
 		if (runtimeByTarget.delete(targetKey)) runtimeVersion += 1;
 	}
 
@@ -442,10 +474,12 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	function reset(): void {
 		cancelRepairs();
 		runtimeByTarget.clear();
+		latestOutcomeGeneration.clear();
 		runtimeVersion += 1;
 		repairedList = [];
 		droppedAuthored.clear();
 		refusal = null;
+		repairing = new Set();
 		retrying.clear();
 	}
 
@@ -501,7 +535,8 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 						: [...inspection.users];
 				if (affectedUsers.length === 0) continue;
 
-				const id = issueKey(finishKey, code, role);
+				const assetId = assetIdForFinishRole(envelope, finishKey, role);
+				const id = issueKey(finishKey, code, role, assetId);
 				let bucket = buckets.get(id);
 				if (bucket === undefined) {
 					bucket = {
@@ -511,7 +546,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 						role,
 						source: 'static',
 						affected: new Set(),
-						assetId: assetIdForFinishRole(envelope, finishKey, role),
+						assetId,
 						hasMetricBasis: false,
 					};
 					buckets.set(id, bucket);
@@ -546,10 +581,11 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				const code = classifyRuntimeFailure(viewIssue);
 				if (code === null) continue;
 				const role: MapRole | null = viewIssue.role ?? null;
-				const id = issueKey(finishKey, code, role);
 				const uriAssetId = viewIssue.uri
 					? (PROJECT_ASSET_URI.exec(viewIssue.uri)?.[1] ?? null)
 					: null;
+				const assetId = uriAssetId ?? assetIdForFinishRole(envelope, finishKey, role);
+				const id = issueKey(finishKey, code, role, assetId);
 				let bucket = buckets.get(id);
 				if (bucket === undefined) {
 					bucket = {
@@ -559,7 +595,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 						role,
 						source: 'runtime',
 						affected: new Set(),
-						assetId: uriAssetId ?? assetIdForFinishRole(envelope, finishKey, role),
+						assetId,
 						hasMetricBasis: false,
 					};
 					buckets.set(id, bucket);
@@ -581,6 +617,9 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				role: bucket.role,
 				source: bucket.source,
 				affected: [...bucket.affected],
+				places: [...bucket.affected]
+					.sort()
+					.map((targetKey) => host.targetPlace?.(targetKey) ?? 'Surface'),
 				title: copy.title,
 				text: copy.text,
 				file: pinInfo.file,
@@ -620,9 +659,15 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	/** Targets currently in texture-budget state (not an issue; drives readiness line). */
 	const budgetTargets = $derived.by((): ReadonlySet<string> => {
 		void runtimeVersion;
+		const envelope = host.envelope();
+		const active = envelope === null ? null : activeTargetKeys(envelope);
 		const set = new Set<string>();
 		for (const outcome of runtimeByTarget.values()) {
-			if (outcome.state === 'budget') set.add(outcome.targetKey);
+			// A removed or replaced target is untracked, even if its old outcome is
+			// still held for a later matching draw.
+			if (outcome.state === 'budget' && (active === null || active.has(outcome.targetKey))) {
+				set.add(outcome.targetKey);
+			}
 		}
 		return set;
 	});
@@ -634,10 +679,12 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		readonly role: MapRole | null;
 		readonly action: string;
 		readonly history: 'none' | 'authored';
+		readonly assetId?: string | null;
 	}): void {
-		const id = issueKey(entry.finishKey, entry.code, entry.role);
+		const id = issueKey(entry.finishKey, entry.code, entry.role, entry.assetId ?? null);
 		droppedAuthored.delete(id);
-		repairedList = [...repairedList.filter((item) => item.id !== id), { id, ...entry }];
+		const { assetId: _assetId, ...record } = entry;
+		repairedList = [...repairedList.filter((item) => item.id !== id), { id, ...record }];
 		if (refusal?.issueId === id) refusal = null;
 	}
 
@@ -667,6 +714,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			refusal = { issueId: issue.id, message };
 			return { ok: false, message };
 		}
+		repairing = new Set(repairing).add(issue.id);
 		const generation = repairGeneration;
 		const controller = new AbortController();
 		repairControllers.add(controller);
@@ -687,6 +735,9 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			return { ok: false, message };
 		} finally {
 			repairControllers.delete(controller);
+			const rest = new Set(repairing);
+			rest.delete(issue.id);
+			repairing = rest;
 			signal?.removeEventListener('abort', abort);
 		}
 		if (!outcome.ok) {
@@ -705,6 +756,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			finishName: issue.finishName,
 			code: issue.code,
 			role: issue.role,
+			assetId: issue.assetId,
 			action: 'relinked',
 			history: 'none',
 		});
@@ -751,6 +803,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		issuesForTarget,
 		hasIssuesForTarget,
 		isRetrying: retrying.has,
+		isRepairing: (issueId: string): boolean => repairing.has(issueId),
 		refusalFor,
 		setRefusal,
 		noteRepaired,

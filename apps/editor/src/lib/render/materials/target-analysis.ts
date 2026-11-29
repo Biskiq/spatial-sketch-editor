@@ -44,6 +44,13 @@ export type { TargetAnalysis, TargetAnalysisRequest } from '@portfolio/project-m
 export type ModelDerivativeAnalysis = {
 	/** The digest of the exact approved bytes these draws were read from. */
 	readonly digest: string;
+	/**
+	 * `qualified` carries the draws below. `unsupported` means the bytes parsed
+	 * but no drawable mesh can be represented; `failed` means they could not be
+	 * read. Both are terminal and become a `TargetFacts.analysis` reason.
+	 */
+	readonly status?: 'qualified' | 'unsupported' | 'failed';
+	readonly reason?: string;
 	readonly draws: readonly {
 		readonly drawKey: string;
 		readonly geometry: DrawGeometry;
@@ -164,9 +171,17 @@ function modelFacts(
 	const derivative = provider?.(digest) ?? null;
 	// The analysis must be the approved bytes themselves, not an analysis of
 	// another pinned revision that happens to be cached.
-	if (derivative === null || derivative.digest !== digest || derivative.draws.length === 0) {
-		return null;
+	if (derivative === null || derivative.digest !== digest) return null;
+	if (derivative.status === 'unsupported' || derivative.status === 'failed') {
+		return {
+			subject,
+			geometryRevision: revision,
+			analysis: derivative.status,
+			...(derivative.reason === undefined ? {} : { analysisReason: derivative.reason }),
+			draws: [],
+		};
 	}
+	if (derivative.draws.length === 0) return null;
 	return {
 		subject,
 		geometryRevision: revision,

@@ -77,6 +77,12 @@ export type ProposalConflict = {
 	readonly code: ProposalConflictCode;
 	readonly role: MapRole;
 	readonly files: readonly string[];
+	/**
+	 * Every admitted alternative for this role, with the exact file, channel,
+	 * convention and inversion the composer needs. A chooser passes one of these
+	 * through; it never reparses a file name to reconstruct the binding.
+	 */
+	readonly alternatives: readonly RoleChoice[];
 	readonly action: string;
 };
 
@@ -108,19 +114,40 @@ export type UnassignedFile = {
 	readonly action: string;
 };
 
+/**
+ * One admitted file's disposition in a candidate. Every file in the selection
+ * gets exactly one row, so a creator can see what was used, what was left out,
+ * and what was refused before accepting the set.
+ */
+export type SetFileDecision = {
+	readonly file: string;
+	readonly name: string;
+	readonly hash: Hash;
+	readonly status: 'selected' | 'ignored' | 'refused';
+	readonly roles: readonly MapRole[];
+	readonly sources: readonly ProposalSource[];
+	readonly detail: string;
+};
+
 export type SetCandidate = {
+	/** Stable across input order: the grouped stem is the candidate identity. */
+	readonly key: string;
 	/** The normalized stem shared by the grouped files; may be empty. */
 	readonly stem: string;
 	readonly roleChoices: readonly RoleChoice[];
 	readonly conflicts: readonly ProposalConflict[];
 	readonly unassigned: readonly UnassignedFile[];
 	readonly warnings: readonly ProposalWarning[];
+	/** One selected/ignored/refused row per admitted file, with provenance. */
+	readonly files: readonly SetFileDecision[];
 };
 
 export type SetProposal = {
 	readonly expectedRevision: string;
 	readonly candidates: readonly SetCandidate[];
 	readonly fileFacts: readonly SetFileFact[];
+	/** True when more than one set was recognized; registration needs a choice. */
+	readonly requiresCandidateChoice: boolean;
 };
 
 /** One role's explicit binding in a draft. */
@@ -170,8 +197,18 @@ export type CandidateCorrections = {
 	readonly set?: Partial<Readonly<Record<MapRole, DraftRoleEdit>>>;
 	/** Leave a role out of the Finish. */
 	readonly exclude?: readonly MapRole[];
-	/** Confirm a guess the proposal could not make on its own. */
-	readonly acknowledge?: readonly MapRole[];
+	/**
+	 * Confirm a guess the proposal could not make on its own. A role-only entry
+	 * is the legacy form; a `{role,file,hash}` entry names the exact choice and is
+	 * invalidated when a different unknown-direction file becomes active.
+	 */
+	readonly acknowledge?: readonly (MapRole | SetAcknowledgement)[];
+};
+
+export type SetAcknowledgement = {
+	readonly role: MapRole;
+	readonly file: string;
+	readonly hash: Hash;
 };
 
 export type DraftIssueCode =

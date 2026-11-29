@@ -267,6 +267,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		});
 		const pending = service.relink(service.open[0]!, new File([new Uint8Array([1])], 'tile.png'));
 		await vi.waitFor(() => expect(resolveRepair).toBeDefined());
+		expect(service.isRepairing(service.open[0]!.id)).toBe(true);
 		const signal = repairAsset.mock.calls[0]![3];
 		service.reset();
 		expect(signal?.aborted).toBe(true);
@@ -274,6 +275,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect((await pending).ok).toBe(false);
 		expect(invalidateAndReloadAsset).not.toHaveBeenCalled();
 		expect(service.repaired).toHaveLength(0);
+		expect(service.isRepairing(service.open[0]?.id ?? 'missing')).toBe(false);
 	});
 
 	it('drops authored Repaired entries if Undo brings the issue back, and clears all on reset()', async () => {
@@ -285,6 +287,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 			finishName: 'Client Tile',
 			code: 'image-unavailable',
 			role: 'color',
+			assetId: 'tex-tile',
 			action: 'used colour instead',
 			history: 'authored'
 		});
@@ -368,5 +371,81 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 				(a) => a.label
 			)
 		).toEqual(['Retry']);
+	});
+
+	it('offers Turn off for a terminal model qualification, never Retry', () => {
+		expect(
+			actionsForIssue({ code: 'unsupported-target', role: 'color', hasPin: true, hasMetricBasis: false }).map(
+				(action) => [action.kind, action.label]
+			)
+		).toEqual([['disable-role', 'Use colour instead']]);
+		expect(
+			actionsForIssue({ code: 'target-analysis-failed', role: 'normal', hasPin: true, hasMetricBasis: false }).map(
+				(action) => [action.kind, action.label]
+			)
+		).toEqual([['disable-role', 'Turn off relief']]);
+	});
+
+	it('bounds an offscreen Retry instead of holding progress forever', async () => {
+		vi.useFakeTimers();
+		try {
+			const envelope = await makeEnvelopeWithTwoUsers();
+			const service = createAppearanceIssues({ envelope: () => envelope, retryWindowMs: 500 });
+			service.recordOutcome({
+				targetKey: 'entity:box-1',
+				finishKey: 'project:fin-tile',
+				state: 'failed',
+				issues: [
+					{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 503 }
+				]
+			});
+			const issue = service.open[0]!;
+			service.retry(issue);
+			expect(service.isRetrying(issue.id)).toBe(true);
+			vi.advanceTimersByTime(500);
+			expect(service.isRetrying(issue.id)).toBe(false);
+			// The incident remains, with Retry available again.
+			expect(service.count).toBe(1);
+			expect(service.open[0]?.actions.some((action) => action.kind === 'retry')).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('ignores an older draw generation and accepts the newest', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		const failed = {
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed' as const,
+			issues: [
+				{ code: 'image-load-failed' as const, role: 'color' as const, uri: 'project-asset://tex-tile', phase: 'acquire' as const, httpStatus: 404 }
+			]
+		};
+		service.recordOutcome({ ...failed, requestGeneration: 2 });
+		expect(service.count).toBe(1);
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [], requestGeneration: 1 });
+		expect(service.count).toBe(1);
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [], requestGeneration: 3 });
+		expect(service.count).toBe(0);
+	});
+
+	it('keeps a distinct incident per pinned asset and unpins them on reset', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-a', phase: 'acquire', httpStatus: 404 },
+				{ code: 'image-load-failed', role: 'normal', uri: 'project-asset://tex-b', phase: 'acquire', httpStatus: 404 }
+			]
+		});
+		expect(service.count).toBe(2);
+		expect(new Set(service.open.map((issue) => issue.assetId))).toEqual(new Set(['tex-a', 'tex-b']));
+		service.reset();
+		expect(service.count).toBe(0);
 	});
 });

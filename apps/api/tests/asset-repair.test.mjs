@@ -272,6 +272,8 @@ test('a wrong file refuses with 422 and preserves the old key and open saved bas
 	});
 	assert.equal(refused.statusCode, 422, refused.body);
 	assert.equal(refused.json().error.code, 'image_mismatch');
+	// A wrong file can be retried with the original; the refusal must not cache.
+	assert.equal(refused.headers['cache-control'], 'private, no-store');
 	assert.equal(await objectKeyOf(fixture.projectId, fixture.ready.id), oldKey);
 	assert.equal(store.objects.has(oldKey), false);
 	assert.equal(await attemptCount(fixture.projectId), 0);
@@ -320,6 +322,7 @@ test('a stale base, a changed pin and a cross-owner request refuse before any st
 	});
 	assert.equal(stale.statusCode, 409, stale.body);
 	assert.equal(stale.json().error.code, 'conflict');
+	assert.equal(stale.headers['cache-control'], 'private, no-store');
 
 	const changed = await repair(cookie, fixture.projectId, fixture.ready.id, PNG, {
 		expectedPin: `sha256-${'0'.repeat(64)}`,
@@ -327,6 +330,7 @@ test('a stale base, a changed pin and a cross-owner request refuse before any st
 	});
 	assert.equal(changed.statusCode, 409, changed.body);
 	assert.equal(changed.json().error.code, 'image_pin_changed');
+	assert.equal(changed.headers['cache-control'], 'private, no-store');
 
 	const foreign = await sessionCookie(app, `google:${randomUUID()}`);
 	const forbidden = await repair(foreign, fixture.projectId, fixture.ready.id, PNG, {
@@ -334,6 +338,7 @@ test('a stale base, a changed pin and a cross-owner request refuse before any st
 		savedBaseToken: fixture.saved.savedBaseToken
 	});
 	assert.equal(forbidden.statusCode, 404, forbidden.body);
+	assert.equal(forbidden.headers['cache-control'], 'private, no-store');
 	assert.equal(store.puts.length, puts);
 	assert.equal(await attemptCount(fixture.projectId), 0);
 });
@@ -377,6 +382,7 @@ test('an unknown image and an unauthenticated request cannot reach repair', asyn
 		savedBaseToken: fixture.saved.savedBaseToken
 	});
 	assert.equal(unknown.statusCode, 404, unknown.body);
+	assert.equal(unknown.headers['cache-control'], 'private, no-store');
 
 	const anonymous = await app.inject({
 		method: 'PUT',

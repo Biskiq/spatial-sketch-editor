@@ -31,6 +31,7 @@ import type {
 	ProposalSource,
 	ProposalWarning,
 	RoleChoice,
+	SetFileDecision,
 	SetCandidate,
 	SetFileFact,
 	SetProposal,
@@ -317,6 +318,7 @@ function candidateOf(
 			code: mixed ? 'packed-loose-collision' : 'duplicate-role',
 			role,
 			files,
+			alternatives: sortChoices(entries.map(toChoice)),
 			action: mixed
 				? `Choose the packed or the separate ${role} map, then exclude the other.`
 				: `Choose one ${role} map, then exclude the others.`,
@@ -377,6 +379,7 @@ function candidateOf(
 	}
 
 	return {
+		key: stem,
 		stem,
 		roleChoices: sortChoices(choices),
 		conflicts: conflicts.sort(
@@ -394,7 +397,85 @@ function candidateOf(
 				compare(left.role ?? '', right.role ?? '') ||
 				compare(left.files.join(','), right.files.join(',')),
 		),
+		files: decisionsOf(sorted, choices, conflicts, unassigned),
 	};
+}
+
+/**
+ * One row per admitted file. A selected role wins over an ignored alternative;
+ * a refused encoding or unknown signal is named even when the file also carries
+ * a usable packed role.
+ */
+function decisionsOf(
+	sorted: readonly { fact: SetFileFact; parsed: ParsedSetName }[],
+	choices: readonly RoleChoice[],
+	conflicts: readonly ProposalConflict[],
+	unassigned: readonly UnassignedFile[],
+): SetFileDecision[] {
+	type Decision = {
+		roles: Set<MapRole>;
+		sources: Set<ProposalSource>;
+		status: 'selected' | 'ignored' | 'refused';
+		detail: string;
+	};
+	const decisions = new Map<string, Decision>();
+	const ensure = (fact: SetFileFact): Decision => {
+		let decision = decisions.get(fact.key);
+		if (decision === undefined) {
+			decision = {
+				roles: new Set(),
+				sources: new Set(),
+				status: 'ignored',
+				detail: 'Not used by this set.',
+			};
+			decisions.set(fact.key, decision);
+		}
+		return decision;
+	};
+	for (const choice of choices) {
+		const fact = sorted.find((member) => member.fact.key === choice.file)!.fact;
+		const decision = ensure(fact);
+		decision.roles.add(choice.role);
+		decision.sources.add(choice.source);
+		decision.status = 'selected';
+		decision.detail = 'Used by this Finish.';
+	}
+	for (const conflict of conflicts) {
+		for (const alternative of conflict.alternatives) {
+			const fact = sorted.find((member) => member.fact.key === alternative.file)!.fact;
+			const decision = ensure(fact);
+			// A file already used for another role keeps its selected provenance;
+			// the conflicting alternative is an option, not a binding.
+			if (decision.status !== 'selected') {
+				decision.roles.add(alternative.role);
+				decision.sources.add(alternative.source);
+				decision.status = 'ignored';
+				decision.detail = conflict.action;
+			}
+		}
+	}
+	for (const refused of unassigned) {
+		const fact = sorted.find((member) => member.fact.key === refused.file)!.fact;
+		const decision = ensure(fact);
+		if (refused.role !== undefined) decision.roles.add(refused.role);
+		if (decision.status !== 'selected') {
+			decision.status = 'refused';
+			decision.detail = refused.detail;
+		}
+	}
+	for (const { fact } of sorted) ensure(fact);
+	return sorted.map(({ fact }) => {
+		const decision = decisions.get(fact.key)!;
+		return {
+			file: fact.key,
+			name: fact.name,
+			hash: fact.hash,
+			status: decision.status,
+			roles: [...decision.roles].sort(),
+			sources: [...decision.sources].sort(),
+			detail: decision.detail,
+		};
+	});
 }
 
 /**
@@ -424,5 +505,10 @@ export function proposeMaterialSet(
 		.sort(([left], [right]) => compare(left, right))
 		.map(([stem, members]) => candidateOf(stem, members));
 	const fileFacts = [...files].sort(byNameThenHash);
-	return { expectedRevision, candidates, fileFacts };
+	return {
+		expectedRevision,
+		candidates,
+		fileFacts,
+		requiresCandidateChoice: candidates.length > 1,
+	};
 }

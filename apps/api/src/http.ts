@@ -15,24 +15,50 @@ export function errorBody(code: string, message: string) {
 	return { error: { code, message } };
 }
 
-export function unauthorized(reply: {
+/** A mutable failure: it may become a success after a retry or repair. */
+type MutableFailureReply = {
+	header(name: string, value: string): MutableFailureReply;
 	code(statusCode: number): { send(body: unknown): unknown };
-}) {
-	return reply.code(401).send(errorBody('unauthorized', 'Unauthorized'));
+};
+
+/**
+ * Private and never cached. A 404/409/410 that can change after a repair, a
+ * project reload or a fresh acquisition must not outlive that change in a HTTP
+ * cache. Successful byte responses already carry their own private/no-store.
+ */
+export function mutableFailure(
+	reply: MutableFailureReply,
+	statusCode: number,
+	code: string,
+	message: string,
+) {
+	return reply
+		.header('Cache-Control', 'private, no-store')
+		.code(statusCode)
+		.send(errorBody(code, message));
 }
 
-export function notFound(reply: { code(statusCode: number): { send(body: unknown): unknown } }) {
-	return reply.code(404).send(errorBody('not_found', 'Not Found'));
+export function unauthorized(reply: MutableFailureReply) {
+	return mutableFailure(reply, 401, 'unauthorized', 'Unauthorized');
+}
+
+export function notFound(reply: MutableFailureReply) {
+	return reply.header('Cache-Control', 'no-store').code(404).send(errorBody('not_found', 'Not Found'));
+}
+
+/** A mutable 404: the resource may appear after a repair or a fresh Save. */
+export function mutableNotFound(reply: MutableFailureReply) {
+	return mutableFailure(reply, 404, 'not_found', 'Not Found');
 }
 
 export function databaseFailure(
 	app: FastifyInstance,
-	reply: { code(statusCode: number): { send(body: unknown): unknown } },
+	reply: MutableFailureReply,
 	error: unknown,
 	message: string,
 ) {
 	app.log.warn({ database: sanitizeDatabaseError(error) }, message);
-	return reply.code(503).send(errorBody('service_unavailable', 'Service Unavailable'));
+	return mutableFailure(reply, 503, 'service_unavailable', 'Service Unavailable');
 }
 
 export function sessionUserId(request: FastifyRequest, sessionsEnabled: boolean): string | null {
@@ -172,7 +198,7 @@ export function publicationConflict(
 }
 
 export function saveRefusal(
-	reply: { code(statusCode: number): { send(body: unknown): unknown } },
+	reply: MutableFailureReply,
 	error: SaveRefusalError | ModelPinRefusalError,
 ) {
 	if (error instanceof ModelPinRefusalError) {
@@ -183,11 +209,11 @@ export function saveRefusal(
 	}
 	if (error.code === 'conflict') {
 		// A conflict carries no remote contents; the client reloads explicitly.
-		return reply.code(409).send(errorBody('conflict', error.message));
+		return mutableFailure(reply, 409, 'conflict', error.message);
 	}
 	if (error.code === 'collision') {
 		// Owner-blind: one answer for any existing ID, revealing nothing.
-		return reply.code(409).send(errorBody('save_collision', error.message));
+		return mutableFailure(reply, 409, 'save_collision', error.message);
 	}
 	if (error.code === 'not-found') return notFound(reply);
 	return reply.code(400).send({

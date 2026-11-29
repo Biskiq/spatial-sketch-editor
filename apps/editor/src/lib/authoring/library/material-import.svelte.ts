@@ -8,6 +8,7 @@
  * Accept succeeds.
  */
 import {
+	draftRoleEditOf,
 	proposeMaterialSet,
 	type DraftEdits,
 	type DraftRoleEdit,
@@ -98,6 +99,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 	let fileSession = $state.raw<SetFileSession | null>(null);
 	let proposal = $state.raw<SetProposal | null>(null);
 	let candidate = $state.raw<SetCandidate | null>(null);
+	let candidateKey = $state<string | null>(null);
 	let prepared = $state.raw<PreparedFinishDraft | null>(null);
 
 	// User resolutions
@@ -171,54 +173,21 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		const roles: Partial<Record<MapRole, DraftRoleEdit>> = {};
 
 		for (const choice of candidate.roleChoices) {
-			if (choice.role === 'color') {
-				roles.color = { role: 'color', file: choice.file };
-			} else if (choice.role === 'normal') {
-				roles.normal = {
-					role: 'normal',
-					file: choice.file,
-					convention: normalConvention,
-				};
-			} else {
-				roles[choice.role] = {
-					role: choice.role,
-					file: choice.file,
-					component: choice.component ?? 'r',
-					invert: choice.invert === true,
-				};
-			}
+			roles[choice.role] =
+				choice.role === 'normal'
+					? { role: 'normal', file: choice.file, convention: normalConvention }
+					: draftRoleEditOf(choice);
 		}
 
 		for (const conflict of candidate.conflicts) {
 			const pickedFile = conflictChoices[conflict.role];
 			if (!pickedFile) return null;
-			if (conflict.role === 'color') {
-				roles.color = { role: 'color', file: pickedFile };
-			} else if (conflict.role === 'normal') {
-				roles.normal = {
-					role: 'normal',
-					file: pickedFile,
-					convention: normalConvention,
-				};
-			} else {
-				const fact = fileSession.factsByKey().get(pickedFile);
-				const lower = fact?.name.toLowerCase() ?? '';
-				const isGloss = lower.includes('gloss');
-				const isOrm = lower.includes('orm') || lower.includes('arm') || lower.includes('rma');
-				const component = isOrm
-					? conflict.role === 'occlusion'
-						? 'r'
-						: conflict.role === 'roughness'
-							? 'g'
-							: 'b'
-					: 'r';
-				roles[conflict.role] = {
-					role: conflict.role,
-					file: pickedFile,
-					component,
-					invert: isGloss && conflict.role === 'roughness',
-				};
-			}
+			const choice = conflict.alternatives.find((entry) => entry.file === pickedFile);
+			if (choice === undefined) return null;
+			roles[conflict.role] =
+				conflict.role === 'normal'
+					? { role: 'normal', file: choice.file, convention: normalConvention }
+					: draftRoleEditOf(choice);
 		}
 
 		if (Object.keys(roles).length === 0) return null;
@@ -268,10 +237,13 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 
 	function applyProposal(next: SetProposal): void {
 		proposal = next;
-		const first = next.candidates[0] ?? null;
+		const first = next.candidates.length === 1 ? next.candidates[0]! : null;
 		candidate = first;
+		candidateKey = first?.key ?? null;
 		conflictChoices = {};
-		const normalChoice = first?.roleChoices.find((c) => c.role === 'normal');
+		const normalChoice =
+			first?.roleChoices.find((c) => c.role === 'normal') ??
+			first?.conflicts.find((c) => c.role === 'normal')?.alternatives[0];
 		if (normalChoice !== undefined) {
 			normalConvention = normalChoice.convention ?? '+Y';
 			const needsAck = normalChoice.acknowledge === 'normal-convention';
@@ -289,6 +261,34 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		sizeText = '1';
 		nameText = titleCaseStem(first?.stem ?? '');
 		errorMessage = null;
+	}
+
+	/**
+	 * One active set per registration. More than one recognized stem is not
+	 * guessed: the creator picks the set that is being imported.
+	 */
+	function chooseCandidate(key: string): void {
+		const next = proposal?.candidates.find((entry) => entry.key === key);
+		if (next === undefined || next === candidate) return;
+		candidate = next;
+		candidateKey = key;
+		conflictChoices = {};
+		const normalChoice =
+			next.roleChoices.find((c) => c.role === 'normal') ??
+			next.conflicts.find((c) => c.role === 'normal')?.alternatives[0];
+		normalConvention = normalChoice?.convention ?? '+Y';
+		const needsAck = normalChoice?.acknowledge === 'normal-convention';
+		normalDetected = normalChoice !== undefined && !needsAck;
+		normalAck = !needsAck;
+		normalDetectedDetail =
+			normalChoice === undefined
+				? null
+				: normalDetected
+					? `Normal direction: ${normalConvention === '-Y' ? 'DirectX (−Y)' : 'OpenGL (+Y)'}, from “${normalChoice.name}”.`
+					: null;
+		nameText = titleCaseStem(next.stem);
+		errorMessage = null;
+		void refreshPrepared();
 	}
 
 	async function start(
@@ -358,6 +358,17 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 
 	function chooseConflict(role: MapRole, fileKey: string): void {
 		conflictChoices = { ...conflictChoices, [role]: fileKey };
+		if (role === 'normal') {
+			const choice = candidate?.conflicts
+				.find((conflict) => conflict.role === 'normal')
+				?.alternatives.find((alternative) => alternative.file === fileKey);
+			normalConvention = choice?.convention ?? '+Y';
+			normalDetected = choice !== undefined && choice.acknowledge !== 'normal-convention';
+			normalAck = normalDetected;
+			normalDetectedDetail = normalDetected
+				? `Normal direction: ${normalConvention === '-Y' ? 'DirectX (−Y)' : 'OpenGL (+Y)'}, from “${choice?.name ?? ''}”.`
+				: null;
+		}
 		errorMessage = null;
 		void refreshPrepared();
 	}
@@ -440,45 +451,45 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 	}
 
 	function fileRows(): readonly ImportFileRow[] {
-		if (candidate === null || fileSession === null) return [];
+		if (candidate === null) return [];
 		const rows: ImportFileRow[] = [];
-		const facts = fileSession.facts;
-		for (const fact of facts) {
-			const choice = candidate.roleChoices.find((c) => c.file === fact.key);
-			const conflict = candidate.conflicts.find((c) => c.files.includes(fact.key));
-			const unassigned = candidate.unassigned.find((u) => u.file === fact.key);
-			if (conflict) {
+		for (const file of candidate.files) {
+			const choice = candidate.roleChoices.find((c) => c.file === file.file);
+			const conflict = candidate.conflicts.find(
+				(c) => c.files.includes(file.file) && file.roles.includes(c.role),
+			);
+			if (conflict !== undefined) {
 				const picked = conflictChoices[conflict.role];
 				rows.push({
-					key: fact.key,
-					name: fact.name,
+					key: file.file,
+					name: file.name,
 					readsAs: conflict.role,
 					note: conflict.action,
-					state: picked ? (picked === fact.key ? 'ok' : 'skip') : 'clash',
+					state: picked ? (picked === file.file ? 'ok' : 'skip') : 'clash',
 					badge: picked
-						? picked === fact.key
+						? picked === file.file
 							? `${conflict.role} source`
 							: `${conflict.role} unused`
 						: 'collision',
 				});
-			} else if (choice) {
+			} else if (file.status === 'selected' && choice !== undefined) {
 				const needsAck = choice.role === 'normal' && !normalDetected;
 				rows.push({
-					key: fact.key,
-					name: fact.name,
+					key: file.file,
+					name: file.name,
 					readsAs: importRowReadsAs(choice),
 					note: importRowNote(choice),
 					state: needsAck ? (normalAck ? 'ok' : 'ack') : 'ok',
 					badge: needsAck ? (normalAck ? `${normalConvention} confirmed` : 'check') : 'ready',
 				});
-			} else if (unassigned) {
+			} else {
 				rows.push({
-					key: fact.key,
-					name: fact.name,
+					key: file.file,
+					name: file.name,
 					readsAs: 'Not used',
-					note: unassigned.detail,
+					note: file.detail,
 					state: 'skip',
-					badge: 'ignored',
+					badge: file.status === 'refused' ? 'refused' : 'ignored',
 				});
 			}
 		}
@@ -623,6 +634,9 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		get candidate() {
 			return candidate;
 		},
+		get candidateKey() {
+			return candidateKey;
+		},
 		get proposal() {
 			return proposal;
 		},
@@ -667,6 +681,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		selectedTargets,
 		fileRows,
 		start,
+		chooseCandidate,
 		chooseConflict,
 		reopenConflict,
 		setNormalConvention,

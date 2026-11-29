@@ -47,8 +47,12 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
+		readonly generation: number;
 	} | null;
 };
+
+/** Monotone draw generation for this factory's outcome sink. */
+let outcomeSequence = 0;
 
 /**
  * The one descriptor-backed Wall material factory used by Stage and visitor.
@@ -148,10 +152,17 @@ export function createVisitorWallMaterialFactory(
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
 	): void {
-		look.lastOutcome = { state, issues };
+		const generation = ++outcomeSequence;
+		look.lastOutcome = { state, issues, generation };
 		if (options.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
-			options.onFinishOutcome({ targetKey, finishKey: look.finishKey, state, issues });
+			options.onFinishOutcome({
+				targetKey,
+				finishKey: look.finishKey,
+				state,
+				issues,
+				requestGeneration: generation,
+			});
 		}
 	}
 
@@ -171,6 +182,7 @@ export function createVisitorWallMaterialFactory(
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
+						requestGeneration: existing.lastOutcome.generation,
 					});
 				}
 			}

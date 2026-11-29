@@ -57,7 +57,7 @@ import type {
 	SceneMaterialInstance,
 	SceneSurfaceRef,
 } from '@portfolio/project-model/scene';
-import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import type { Hash, LocalImage, MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
@@ -160,6 +160,13 @@ export function createFinishCard(host: FinishCardHost) {
 						base: { catalogue: ref.curated },
 					}
 				: (materialInstanceById(scene.materials, ref.project) as SceneMaterialInstance);
+		const images: Partial<
+			Record<MapRole, { readonly image: LocalImage; readonly hash: Hash }>
+		> = {};
+		for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
+			const resolved = inspection.untreated?.maps[role]?.image ?? null;
+			if (resolved !== null) images[role] = { image: resolved.source, hash: resolved.hash };
+		}
 		return {
 			target,
 			targetKey,
@@ -170,6 +177,7 @@ export function createFinishCard(host: FinishCardHost) {
 			palette: scene.palette ?? [],
 			recipes: scene.materialIndex?.definitions ?? new Map(),
 			entityKind: entity === null ? null : (entity.kind as 'primitive' | 'form' | 'model'),
+			images,
 		};
 	}
 
@@ -622,9 +630,12 @@ export function createFinishCard(host: FinishCardHost) {
 		edits: (
 			source: FinishSource,
 			recipes: ReadonlyMap<string, Recipe>,
+			inspected: Inspected,
 		) => readonly FinishPatchEdit[],
 	): Promise<boolean> {
-		return write(target, (inspected) => ({ edits: edits(sourceOf(inspected), inspected.recipes) }));
+		return write(target, (inspected) => ({
+			edits: edits(sourceOf(inspected), inspected.recipes, inspected),
+		}));
 	}
 
 	function setColourMode(target: FinishCardTarget, mode: FinishColourMode): Promise<boolean> {

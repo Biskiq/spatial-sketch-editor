@@ -12,12 +12,12 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1366,
+			"lines": 1385,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
-			"lines": 1338,
+			"lines": 1346,
 			"reason": "The project session root: load, replacement, lifecycle and Save share one epoch and one admission path."
 		},
 		{
@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1121,
+			"lines": 1132,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1016,
+			"lines": 1012,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -92,7 +92,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
-			"lines": 942,
+			"lines": 974,
 			"reason": "The Material editor facet: open state, view settings and compare share one open Finish and one accepted revision."
 		},
 		{
@@ -312,7 +312,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 764,
+			"lines": 817,
 			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card."
 		},
 		{
@@ -342,7 +342,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/FinishCardSection.svelte",
-			"lines": 734,
+			"lines": 744,
 			"reason": "The Finish Card body: every row writes one target through the one Finish Card adapter and shares its reach and refusal state."
 		},
 		{
@@ -417,7 +417,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
-			"lines": 683,
+			"lines": 698,
 			"reason": "The Material import session: bytes, slow-read progress and E5 proposals share one session-local import."
 		},
 		{
@@ -646,21 +646,21 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1245,
+			"lines": 1262,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1007,
+			"lines": 1018,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 907,
+			"lines": 906,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -744,7 +744,7 @@
 			"file": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
 			"name": "createMaterialImportSession",
 			"line": 89,
-			"lines": 592,
+			"lines": 606,
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{
@@ -961,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 381,
+			"lines": 414,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{
@@ -989,7 +989,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 331,
+			"lines": 333,
 			"reason": "One retained entity representation over its mounted scene items."
 		},
 		{

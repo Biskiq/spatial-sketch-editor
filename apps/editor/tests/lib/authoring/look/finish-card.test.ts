@@ -8,11 +8,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-model/scene';
+import { SHIPPED_MATERIAL_IMAGES } from '@portfolio/project-model/materials';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { SCENE_UNIT_FORMAT_VERSION, type ScenePaletteSlot } from '@portfolio/project-model/units';
 import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createFinishCard, finishCardTargetKey, finishWritePlan, roleImageBinding, type FinishCardTarget } from '$lib/authoring/look/finish-card.svelte';
+import { repairRoleMappingEdits } from '$lib/authoring/look/finish-editor.svelte';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
 import type { MaterialId } from '$lib/types/materials';
@@ -233,6 +235,39 @@ describe('T2.S8 U4 — Finish Card adapter', () => {
 		fx.race.next = { code: 'stale-revision', message: 'The project changed. Try again.' };
 		expect(await fx.card.setSheen(entity('a'), 'gloss')).toBe(false);
 		expect(fx.card.requested).toBeNull();
+	});
+
+	it('repairs a shared Finish role mapping in one intent, then Undo restores it', async () => {
+		const image = { shipped: SHIPPED_MATERIAL_IMAGES[0]!.uri };
+		const shared: SceneMaterialInstance = {
+			id: 'oak',
+			name: 'Oak · UV1',
+			base: { catalogue: 'wood-walnut' },
+			overrides: {
+				maps: {
+					color: {
+						image,
+						mapping: { kind: 'uv', set: 1, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+					}
+				}
+			}
+		};
+		const fx = await harness({ entities: [box('a', 'oak'), box('b', 'oak')], materials: [shared] });
+		const ok = await fx.card.edit(entity('a'), (source, recipes) => {
+			const repair = repairRoleMappingEdits(source, recipes, 'color', 'uv0');
+			if (repair.kind !== 'edits') throw new Error(repair.message);
+			return repair.edits;
+		});
+		expect(ok).toBe(true);
+		expect(fx.accepted).toEqual(['scene-finish-patch']);
+		const repaired = fx.scene().materials.find((material) => material.id === 'oak')!;
+		expect(repaired.overrides?.maps?.color?.mapping).toMatchObject({ kind: 'uv', set: 0 });
+		expect(fx.scene().materials).toHaveLength(1);
+
+		expect((await fx.coordinator.undo()).kind).toBe('restored');
+		const restored = fx.scene().materials.find((material) => material.id === 'oak')!;
+		expect(restored.overrides?.maps?.color?.mapping).toMatchObject({ kind: 'uv', set: 1 });
+		expect(restored.overrides?.maps?.color?.image).toEqual(image);
 	});
 
 	it('shows any other refusal in place', async () => {

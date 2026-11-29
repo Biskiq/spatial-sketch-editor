@@ -390,9 +390,14 @@
 						{#if issue.file}
 							<div class="diag-file">{issue.file}</div>
 						{/if}
+						{#if issue.places.length > 0}
+							<div class="diag-place" data-diag-place>{issue.places.join(' · ')}</div>
+						{/if}
 						<div class="diag-acts">
 							{#each issue.actions as action (action.kind)}
-								{@const pending = action.kind === 'retry' && (issues?.isRetrying(issue.id) ?? false)}
+								{@const pending =
+									(action.kind === 'retry' && (issues?.isRetrying(issue.id) ?? false)) ||
+									(action.kind === 'relink' && (issues?.isRepairing(issue.id) ?? false))}
 								<button
 									type="button"
 									class="diag-btn"
@@ -402,7 +407,11 @@
 									aria-busy={pending}
 									onclick={() => triggerIssueAction(issue, action.kind, openPart.target)}
 								>
-									{pending ? 'Retrying…' : action.label}
+									{pending
+										? action.kind === 'relink'
+											? 'Relinking…'
+											: 'Retrying…'
+										: action.label}
 								</button>
 							{/each}
 						</div>
@@ -682,6 +691,7 @@
 		overflow-wrap: anywhere;
 		color: var(--shell-ink-2);
 	}
+	.diag-place { font-size: 11px; color: var(--shell-ink-2); }
 	.diag-acts {
 		display: flex;
 		flex-wrap: wrap;

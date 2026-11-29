@@ -10,7 +10,7 @@
  */
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { indexLabels } from '../stage/stage-adapter-host';
-import { repairSurfaceRef } from './appearance-issues.svelte';
+import { repairSurfaceRef } from './appearance/surface-ref';
 
 type LayoutUnitData = ProjectEnvelope['units']['layout']['data'];
 

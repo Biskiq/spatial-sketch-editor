@@ -31,6 +31,7 @@ import {
 	type SceneFinishRef,
 } from '@portfolio/project-model/scene-planning';
 import type { AcceptedRevision, SemanticReference } from '@portfolio/project-model/references';
+import type { LocalImage, MapRole } from '@portfolio/project-model/materials';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -113,6 +114,7 @@ import {
 	type AppearanceIssueActionKind,
 	type AppearanceIssuesService,
 } from './appearance-issues.svelte';
+import { finishTargetPlace } from './finish-target-labels';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { selectionEntriesOfFinishUsers } from '../library/library-target';
 import { predictDerivedAssign } from '../library/library-draft';
@@ -1056,6 +1058,11 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		repairAsset: host.repairAsset,
 		invalidateAndReloadAsset: host.invalidateAndReloadAsset,
 		retryTextures: host.retryTextures,
+		targetPlace: (targetKey) => {
+			const services = servicesNow();
+			const envelope = services === null ? null : stageEnvelope(services.stage.snapshot());
+			return envelope === null ? 'Surface' : finishTargetPlace(envelope, targetKey);
+		},
 	});
 
 	function targetFromKey(targetKey: string): FinishCardTarget | null {
@@ -1149,6 +1156,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 				finishName: issue.finishName,
 				code: issue.code,
 				role: issue.role,
+				assetId: issue.assetId,
 				action: 'replaced image',
 				history: 'authored',
 			});
@@ -1168,6 +1176,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 					finishName: issue.finishName,
 					code: issue.code,
 					role: issue.role,
+					assetId: issue.assetId,
 					action: role === 'color' ? 'used colour instead' : `turned off ${role}`,
 					history: 'authored',
 				});
@@ -1177,18 +1186,27 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (kind === 'uv0' || kind === 'surface-mapping') {
 			const mappingKind = kind === 'uv0' ? 'uv0' : 'surface';
 			let unwritable: string | null = null;
-			const ok = await card.edit(target, (source, recipes) => {
-				const edits = repairRoleMappingEdits(source, recipes, issue.role, mappingKind);
-				if (edits === null) {
-					unwritable =
-						'This map’s mapping comes from its material. Change it in the Material editor.';
-				} else if (edits.length === 0) {
+			const ok = await card.edit(target, (source, recipes, inspected) => {
+				const images: Partial<Record<MapRole, LocalImage>> = {};
+				for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
+					const resolved = inspected.images[role];
+					if (resolved !== undefined) images[role] = resolved.image;
+				}
+				const repair = repairRoleMappingEdits(source, recipes, issue.role, mappingKind, {
+					isModel: inspected.entityKind === 'model',
+					images,
+				});
+				if (repair.kind === 'refusal') {
+					unwritable = repair.message;
+					return [];
+				}
+				if (repair.edits.length === 0) {
 					unwritable =
 						kind === 'uv0'
 							? 'This map already uses UV set 0, which this object does not provide.'
 							: 'This map already uses surface mapping.';
 				}
-				return edits ?? [];
+				return repair.edits;
 			});
 			if (unwritable !== null) {
 				issues.setRefusal(issue.id, unwritable);
@@ -1200,6 +1218,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 					finishName: issue.finishName,
 					code: issue.code,
 					role: issue.role,
+					assetId: issue.assetId,
 					action: kind === 'uv0' ? 'UV set 0' : 'surface mapping',
 					history: 'authored',
 				});

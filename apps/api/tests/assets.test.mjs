@@ -72,6 +72,7 @@ test('owned asset registration, streaming upload, metadata, bytes, and isolation
 			headers: { cookie: owner }
 		});
 		assert.equal(pendingBytes.statusCode, 409);
+		assert.equal(pendingBytes.headers['cache-control'], 'private, no-store');
 		assert.equal(store.gets.length, 0);
 
 		const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -120,6 +121,7 @@ test('owned asset registration, streaming upload, metadata, bytes, and isolation
 		]) {
 			const response = await app.inject({ ...request, headers: { cookie: other, 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
 			assert.equal(response.statusCode, 404);
+			assert.equal(response.headers['cache-control'], 'private, no-store');
 		}
 		assert.equal(store.gets.length, 1);
 	} finally {

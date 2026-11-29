@@ -193,6 +193,26 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 		);
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}
+	// A host that could not read or represent the approved bytes reports a
+	// terminal reason. Lesson from #453: a drawable mesh whose qualification never
+	// arrives must not look like a pending target forever; give the creator a
+	// reason now and a working fallback action.
+	if (facts.analysis === 'unsupported' || facts.analysis === 'failed') {
+		const code = facts.analysis === 'unsupported' ? 'unsupported-target' : 'target-analysis-failed';
+		issues.push(
+			issue(
+				code,
+				'$.target',
+				facts.analysisReason ??
+					(facts.analysis === 'unsupported'
+						? 'This target cannot sample the Finish.'
+						: 'This target could not be qualified.'),
+				undefined,
+				target.subject,
+			),
+		);
+		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
+	}
 	if (!targetHasDraws(facts)) {
 		issues.push(
 			issue(

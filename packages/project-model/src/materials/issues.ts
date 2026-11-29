@@ -30,6 +30,8 @@ export const MATERIAL_ISSUE_CODES = [
 	'unknown-catalogue-base',
 	'target-pending',
 	'stale-target-facts',
+	'unsupported-target',
+	'target-analysis-failed',
 	'missing-uv',
 	'missing-normal-frame',
 	'invalid-target-geometry',
