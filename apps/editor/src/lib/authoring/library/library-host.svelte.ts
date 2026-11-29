@@ -73,13 +73,14 @@ export function createLibraryHost(input: {
 		furnish: '[data-furnish-browse]',
 		card: '[data-finish-swap]',
 	} as const;
+	function libraryInvoker(from: keyof typeof LIBRARY_INVOKERS): HTMLElement | null {
+		return (
+			document.querySelector<HTMLElement>(LIBRARY_INVOKERS[from]) ??
+			document.querySelector<HTMLElement>(LIBRARY_INVOKERS.dock)
+		);
+	}
 	function returnLibraryFocus(from: keyof typeof LIBRARY_INVOKERS): void {
-		void tick().then(() => {
-			const invoker =
-				document.querySelector<HTMLElement>(LIBRARY_INVOKERS[from]) ??
-				document.querySelector<HTMLElement>(LIBRARY_INVOKERS.dock);
-			invoker?.focus();
-		});
+		void tick().then(() => libraryInvoker(from)?.focus());
 	}
 	/**
 	 * Close the external Library; a Paint pick behind it returns to the tray,
@@ -185,8 +186,11 @@ export function createLibraryHost(input: {
 			input.commands().selectTool();
 			void input.importArtwork(files);
 		},
-		onMaterialImport(files, invoker) {
-			closeLibrary();
+		onMaterialImport(files) {
+			// The Library's Import… button unmounts with the Library, so the modal
+			// Import returns focus to the control that opened the Library instead.
+			const invoker = libraryInvoker(shell.libraryInvocation.from);
+			closeLibrary(false);
 			void input.importMaterial(files, invoker);
 		},
 		onLook(id) {

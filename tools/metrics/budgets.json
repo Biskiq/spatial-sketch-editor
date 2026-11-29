@@ -417,7 +417,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
-			"lines": 686,
+			"lines": 683,
 			"reason": "The Material import session: bytes, slow-read progress and E5 proposals share one session-local import."
 		},
 		{
@@ -743,8 +743,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
 			"name": "createMaterialImportSession",
-			"line": 88,
-			"lines": 596,
+			"line": 89,
+			"lines": 592,
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{

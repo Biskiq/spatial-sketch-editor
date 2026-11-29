@@ -7,6 +7,11 @@
 	 * choices, normal convention acknowledgement / detected ok box, physical size
 	 * & name validation, target registration (with mixed-kind domain segment),
 	 * collapsible file table, and two draft previews.
+	 *
+	 * Import is the editor's one blocking exception: while it is open the Index,
+	 * Stage and head are inert, keys stay inside the sheet (Tab wraps, Escape
+	 * cancels), and focus returns to the invoking control on close. Its targets
+	 * were captured when it opened.
 	 */
 	import { onMount } from 'svelte';
 	import type { MapRole } from '@portfolio/project-model/materials';
@@ -17,6 +22,7 @@
 		validateImportSize,
 		type MaterialImportSession
 	} from './material-import.svelte';
+	import { inertOutside, trapTab } from './modal-blocking';
 
 	let {
 		session
@@ -25,9 +31,14 @@
 	} = $props();
 
 	let closeButton = $state<HTMLButtonElement>();
+	let backdrop = $state<HTMLDivElement>();
+	let dialog = $state<HTMLDivElement>();
 	let filesExpanded = $state(false);
 
-	onMount(() => closeButton?.focus());
+	onMount(() => {
+		closeButton?.focus();
+		return backdrop === undefined ? undefined : inertOutside(backdrop);
+	});
 
 	const blocking = $derived(session.blockingCount());
 	const ready = $derived(session.isReady());
@@ -77,20 +88,28 @@
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
+		// No key reaches the Stage's or Index's window shortcuts while Import is open.
+		event.stopPropagation();
+		if (event.key === 'Tab' && dialog !== undefined) trapTab(dialog, event);
 		if (event.key !== 'Escape') return;
 		event.preventDefault();
-		event.stopPropagation();
 		session.cancel(true);
 	}
 </script>
 
 <div
+	bind:this={backdrop}
 	class="imp-backdrop"
 	role="presentation"
 	data-material-import-sheet
 	onkeydown={onKeydown}
+	onmousedown={(event) => {
+		// A press on the backdrop keeps focus, and so every key, inside the sheet.
+		if (event.target === event.currentTarget) event.preventDefault();
+	}}
 >
 	<div
+		bind:this={dialog}
 		class="imp-modal"
 		role="dialog"
 		aria-modal="true"
