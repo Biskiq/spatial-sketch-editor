@@ -11,6 +11,7 @@ import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { Vec3 } from '../../kernel/types';
 import { clipConcave2, clipConvex2, markClipEdges, type ClipField } from './slab-clip';
 import { SECTION_CONTACT_METERS, signedArea, type SectionFrame } from './frame';
+import { dropDominatedFaces } from './visibility-dominance';
 import {
 	type ClippedSectionFace,
 	type SectionFace,
@@ -385,79 +386,8 @@ function edgeKey2D(a: SectionVec2, b: SectionVec2): string {
  * silhouette is not, because it is not shared by faces of the same seam group.
  */
 /** Whether two clipped faces fill exactly the same sheet region. */
-function sameProjection(left: OccluderDraft, right: OccluderDraft): boolean {
-	const count = left.polygon.length;
-	if (count !== right.polygon.length) return false;
-	const near = (a: SectionVec2, b: SectionVec2): boolean =>
-		Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9;
-	for (let offset = 0; offset < count; offset += 1) {
-		if (!near(left.polygon[0]!, right.polygon[offset]!)) continue;
-		let forward = true;
-		let backward = true;
-		for (let step = 1; step < count; step += 1) {
-			if (forward && !near(left.polygon[step]!, right.polygon[(offset + step) % count]!))
-				forward = false;
-			if (backward && !near(left.polygon[step]!, right.polygon[(offset - step + count * 2) % count]!))
-				backward = false;
-			if (!forward && !backward) break;
-		}
-		if (forward || backward) return true;
-	}
-	return false;
-}
-
-/**
- * Drop a face that its own source's nearer face covers exactly (C.5).
- *
- * A Wall parallel to the cut projects its two faces to the same sheet region;
- * the back face can then only hide what the front face already hides, and the
- * front face does it from a strictly smaller depth. The 1e-6 separation is the
- * classifier's own hiding margin, so every point the dropped face hid stays
- * hidden. A mitered, oblique or otherwise different projection never matches
- * and both faces stay: the check is an identity, not an approximation.
- */
-function dropDominatedFaces(drafts: OccluderDraft[]): OccluderDraft[] {
-	const bySource = new Map<string, number[]>();
-	for (const [index, draft] of drafts.entries()) {
-		const group = bySource.get(draft.sourceId);
-		if (group === undefined) bySource.set(draft.sourceId, [index]);
-		else group.push(index);
-	}
-	const dropped = new Uint8Array(drafts.length);
-	for (const group of bySource.values()) {
-		if (group.length < 2) continue;
-		group.sort((left, right) => drafts[left]!.meanDepth - drafts[right]!.meanDepth);
-		for (let farAt = 1; farAt < group.length; farAt += 1) {
-			const far = drafts[group[farAt]!]!;
-			for (let nearAt = 0; nearAt < farAt; nearAt += 1) {
-				const nearIndex = group[nearAt]!;
-				if (dropped[nearIndex]) continue;
-				const near = drafts[nearIndex]!;
-				if (!sameProjection(near, far)) continue;
-				let covers = true;
-				for (const point of far.polygon) {
-					const nearDepth = near.depth.du * point[0] + near.depth.dv * point[1] + near.depth.c;
-					const farDepth = far.depth.du * point[0] + far.depth.dv * point[1] + far.depth.c;
-					if (!(nearDepth <= farDepth - 1e-6)) {
-						covers = false;
-						break;
-					}
-				}
-				if (covers) {
-					dropped[group[farAt]!] = 1;
-					break;
-				}
-			}
-		}
-	}
-	return drafts.filter((_draft, index) => dropped[index] === 0);
-}
-
 /** Smallest affine depth over a box (a lower bound on the polygon's depth). */
-function minDepthOver(
-	box: SectionOccluder['box'],
-	depth: SectionOccluder['depth'],
-): number {
+function minDepthOver(box: SectionOccluder['box'], depth: SectionOccluder['depth']): number {
 	return Math.min(
 		depth.du * box.minU + depth.dv * box.minV + depth.c,
 		depth.du * box.maxU + depth.dv * box.minV + depth.c,
