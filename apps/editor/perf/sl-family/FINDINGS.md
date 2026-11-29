@@ -114,10 +114,14 @@ run, never as a constant.
 
 What it proves and what it does not: occluder visits fall by roughly two orders
 of magnitude on `wide`, yet the classifier only drops ~3.4× there — the remaining
-time is the exact per-pair clip plus same-source overlap subtraction. Subtracting
-the classifier's improvement from the Section span in the same run takes `wide`
-from ~153 ms to ~121 ms (1.27×), not to the 10–19 ms projected for the whole
-cold path.
+time is the exact per-pair clip plus same-source overlap subtraction.
+
+Substituting that measured delta into the Section span of the same run gives
+`wide` 153.2 → 81.3 ms (1.9×) and `common` 52.7 → 46.2 ms (1.14×). Those are
+projections from one component's delta, not a second Section measurement: the
+Section span also pays observer overhead the standalone classifier does not, so
+the true end-to-end ratio sits between the projection and 1.0. It is nowhere
+near the 10–19 ms the whole cold path was projected to reach.
 
 ## Accepted 2: the pick's fragment index
 
@@ -154,7 +158,7 @@ Three properties are load-bearing, and each has a committed regression
 
 Parity is the full result, not the source id: fragment, layer, `distanceCss`
 (bit-for-bit), local point and depth, on all 40 probe positions. The test suite
-additionally sweeps 1 058 positions per pose in three poses (head-on, oblique,
+additionally sweeps 529 positions per pose in three poses (head-on, oblique,
 steep) plus two coarse-tolerance positions each, and asserts the index is
 actually used (radius < extent span) in all three.
 
@@ -280,8 +284,9 @@ The structural recommendation was right and is now measured: replacing the linea
 occluder scan with a flat 2.5D SAH-BVH is exact, never regresses, and buys
 1.2–3.4× on the classifier across five fixtures. Its quantitative target was not:
 after the scan is gone, the exact clipping dominates `wide`. With the indexed
-pick, the realistic same-architecture stack is **~1.3–1.4× on Section plus
-18–42× on picking** — useful, but not an order of magnitude.
+pick, the realistic same-architecture stack is **~1.1–1.9× on Section plus
+18–42× on picking** (the Section range is the component-delta projection, `wide`
+at the top and `common` at the bottom) — useful, but not an order of magnitude.
 
 The measured shape of the problem says the order of magnitude has to come from
 **not re-deriving the slab from semantic objects on every frame**:
