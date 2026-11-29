@@ -4,6 +4,7 @@ import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall } from '../../geometry/types';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
+import { subjectBaseY } from '../../geometry/subject-base';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
 import {
 	REGION_WALL_RELATION_EPSILON,
@@ -260,8 +261,11 @@ export function planFitRegionToWalls(
 			regionId,
 		]);
 	}
-	const floor = compiled.floors[0];
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === regionId);
+	const floor =
+		compiledRegion === undefined
+			? undefined
+			: compiled.floors.find((candidate) => candidate.floorId === compiledRegion.floorId);
 	if (floor === undefined || compiledRegion === undefined) {
 		return reject(
 			'invalid_candidate_document',
@@ -298,8 +302,12 @@ export function planFitRegionToWalls(
 			const plan = regionWallPlanClass(compiledRegion.footprint, wall);
 			highest = Math.max(
 				highest,
-				regionWallCoveredTopRangeY(compiledRegion.footprint, wall, plan.planClass, floor.elevation)
-					.maxY,
+				regionWallCoveredTopRangeY(
+					compiledRegion.footprint,
+					wall,
+					plan.planClass,
+					subjectBaseY(compiled, wall) ?? 0,
+				).maxY,
 			);
 		}
 		elevation = highest - floor.elevation;
@@ -366,8 +374,11 @@ export function planFitWallsToRegion(
 			regionId,
 		]);
 	}
-	const floor = compiled.floors[0];
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === regionId);
+	const floor =
+		compiledRegion === undefined
+			? undefined
+			: compiled.floors.find((candidate) => candidate.floorId === compiledRegion.floorId);
 	if (floor === undefined || compiledRegion === undefined) {
 		return reject(
 			'invalid_candidate_document',

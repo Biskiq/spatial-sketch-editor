@@ -216,14 +216,19 @@ function compiledDigest(document: LayoutDocumentWallFirst): string {
 	const { geometry } = compileWallFirstLayoutGeometry(document);
 	const payload = {
 		walls: geometry.walls.map(({ role: _role, cacheKey: _cacheKey, ...rest }) => rest),
-		junctions: (geometry.junctions ?? []).map(({ legs, cacheKey: _cacheKey, ...rest }) => ({
-			...rest,
-			resolution: withoutExposedEnds(rest.resolution),
-			legs: legs.map(({ role: _legRole, ...leg }) => leg)
-		})),
+		// ML0 adds the additive compiled `floorId` (C2) to Rooms, Junctions and
+		// Regions and promises G0 byte-identical output apart from it, so the
+		// projection keeps the pre-ML0 digest comparable.
+		junctions: (geometry.junctions ?? []).map(
+			({ legs, cacheKey: _cacheKey, floorId: _floorId, ...rest }) => ({
+				...rest,
+				resolution: withoutExposedEnds(rest.resolution),
+				legs: legs.map(({ role: _legRole, ...leg }) => leg)
+			})
+		),
 		// Format 8 adds authored `overhead` to each compiled Room; the geometry
 		// projection keeps the pre-format-8 digest comparable.
-		rooms: geometry.rooms.map(({ overhead: _overhead, ...rest }) => rest),
+		rooms: geometry.rooms.map(({ overhead: _overhead, floorId: _floorId, ...rest }) => rest),
 		queries: geometry.queries
 	};
 	return sha(JSON.stringify(payload));

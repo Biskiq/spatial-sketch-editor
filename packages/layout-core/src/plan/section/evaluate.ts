@@ -9,6 +9,7 @@ import { legJoinsByWall } from '../../wall/junction/joins';
 import { PLAN_SOURCE_KINDS, PLAN_STREAMS } from '../representation/types';
 import type { PlanSourceKind, PlanSourceRef } from '../representation/types';
 import { compareSourceIds } from '../representation/geometry';
+import { floorDatumMap } from '../../geometry/subject-base';
 import { SECTION_FRAGMENT_ROLES, type SectionFragmentRole } from './types';
 import type {
 	SectionEvaluation,
@@ -158,12 +159,6 @@ function boundsOf(fragments: readonly SectionFragment[]): SectionEvaluation['bou
 	return Number.isFinite(uMin) ? { uMin, uMax, vMin, vMax } : null;
 }
 
-function floorElevations(compiled: CompiledLayoutGeometry): Map<string, number> {
-	const map = new Map<string, number>();
-	for (const floor of compiled.floors) map.set(floor.floorId, floor.elevation);
-	return map;
-}
-
 function openingHosts(compiled: CompiledLayoutGeometry): Map<string, CompiledOpening> {
 	const openings = new Map<string, CompiledOpening>();
 	for (const wall of compiled.walls) {
@@ -179,7 +174,7 @@ function collectSources(
 	_frame: SectionFrame,
 	count: (name: string) => void,
 ): SectionSource[] {
-	const floors = floorElevations(compiled);
+	const floors = floorDatumMap(compiled);
 	const junctions: readonly CompiledJunction[] | undefined = compiled.junctions;
 	const joins = legJoinsByWall(junctions);
 	const sources: SectionSource[] = [];
@@ -316,7 +311,7 @@ export function evaluateLayoutSection(
 	if (refusal !== null) return { kind: 'refused', ...refusal };
 	const frame = createSectionFrame(parameters);
 	const count = (name: string): void => observer?.count(name, 1);
-	const floors = floorElevations(compiled);
+	const floors = floorDatumMap(compiled);
 	const joins = legJoinsByWall(compiled.junctions);
 	const filter = parameters.sourceKindFilter === null ? null : new Set(parameters.sourceKindFilter);
 	const reveal = new Set(parameters.reveal);

@@ -102,8 +102,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 931,
-			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak."
+			"lines": 944,
+			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak. ML0: each Wall derives from its own subject base."
 		},
 		{
 			"path": "packages/project-model/src/channels/negotiate.ts",
@@ -437,7 +437,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/support-occlusion.ts",
-			"lines": 681,
+			"lines": 686,
 			"reason": "Floor support resolution: ray, floor plane and occluders share the same drawn geometry."
 		},
 		{
@@ -527,7 +527,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/types.ts",
-			"lines": 669,
+			"lines": 685,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
 		},
 		{
@@ -632,7 +632,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/rooms.ts",
-			"lines": 616,
+			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
 		},
 		{
@@ -757,8 +757,8 @@
 		{
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
-			"line": 357,
-			"lines": 574,
+			"line": 359,
+			"lines": 586,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{
@@ -1303,8 +1303,8 @@
 		{
 			"file": "packages/layout-core/src/geometry/rooms.ts",
 			"name": "compileRoom",
-			"line": 312,
-			"lines": 202,
+			"line": 323,
+			"lines": 203,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

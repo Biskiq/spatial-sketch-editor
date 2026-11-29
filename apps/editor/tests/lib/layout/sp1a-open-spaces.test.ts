@@ -203,9 +203,19 @@ describe('SP1a — format 9 and canonical composition', () => {
 		expect(compiled.geometry.rooms).toHaveLength(2);
 		expect(compiled.geometry.rooms.every((room) => room.overhead === 'closed')).toBe(true);
 		// Layout 9 removes Room padding. The digest covers the resulting compiled geometry.
+		// ML0 adds the additive compiled `floorId` (C2) and promises G0 byte-identical
+		// output apart from it, so the pre-ML0 digest stays comparable.
 		const withoutNewField = {
 			...compiled.geometry,
-			rooms: compiled.geometry.rooms.map(({ overhead: _overhead, ...room }) => room)
+			rooms: compiled.geometry.rooms.map(
+				({ overhead: _overhead, floorId: _floorRoomId, ...room }) => room
+			),
+			junctions: compiled.geometry.junctions?.map(
+				({ floorId: _floorJunctionId, ...junction }) => junction
+			),
+			regions: compiled.geometry.regions.map(
+				({ floorId: _floorRegionId, ...region }) => region
+			)
 		};
 		const digest = createHash('sha256').update(JSON.stringify(withoutNewField)).digest('hex');
 		expect(digest).toBe('7bfbe343b10d07549129d29c1a7aa2c81c5aa8e5db55bb5573a54accfd97b490');

@@ -84,7 +84,12 @@ describe('T-P1 · a level Wall compiles and meshes byte-identically to the pre-b
 				sha(
 					JSON.stringify({
 						walls: geometry.walls,
-						junctions: geometry.junctions,
+						// ML0 adds the additive compiled `floorId` (C2) and promises G0
+						// byte-identical output apart from it, so the pre-ML0 baseline stays
+						// comparable.
+						junctions: geometry.junctions?.map(
+							({ floorId: _floorId, ...junction }) => junction
+						),
 						queries: geometry.queries,
 						bounds: geometry.bounds
 					})

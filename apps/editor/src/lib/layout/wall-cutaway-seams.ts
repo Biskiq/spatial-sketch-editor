@@ -95,6 +95,23 @@ function wallTop(wall: CompiledPhysicalWall, elevation: number): number {
 	return elevation + wall.height;
 }
 
+/**
+ * A Junction leg's bands are floor-local (they match compiled section
+ * coordinates); the seam's `stubTopY`, the cap it closes and every consumer of
+ * `CutawaySeam.bottomY/topY` are world. Lift each leg by its **own** Wall's
+ * elevation before intersecting, so a cut on a raised datum still finds the
+ * bands it shares with its neighbour.
+ */
+function worldBands(
+	bands: readonly Band[],
+	elevation: number,
+): Band[] {
+	return bands.map((band) => ({
+		bottomY: elevation + band.bottomY,
+		topY: elevation + band.topY,
+	}));
+}
+
 function intersectBands(
 	left: readonly Band[],
 	right: readonly Band[],
@@ -462,7 +479,12 @@ export function cutawaySeams(input: {
 				const maxY = Math.min(cutTop, wallTop(otherWall, otherElevation));
 				const minY = input.stubTopY - SEAM_EMBED_METERS;
 				if (!(maxY > minY + 1e-6)) continue;
-				const bands = intersectBands(otherJoin.bands, cutJoin.bands, minY, maxY);
+				const bands = intersectBands(
+					worldBands(otherJoin.bands, otherElevation),
+					worldBands(cutJoin.bands, cutElevation),
+					minY,
+					maxY,
+				);
 				if (bands.length === 0) continue;
 				const face = cutEndFace(cutWall, cutJoin, otherWall, otherJoin, joins.length);
 				if (face === null) continue;
@@ -500,7 +522,12 @@ export function cutawaySeams(input: {
 				const maxY = Math.min(cutTop, wallTop(otherWall, otherElevation));
 				const minY = input.stubTopY - SEAM_EMBED_METERS;
 				if (!(maxY > minY + 1e-6)) continue;
-				const bands = intersectBands(otherJoin.bands, cutJoin.bands, minY, maxY);
+				const bands = intersectBands(
+					worldBands(otherJoin.bands, otherElevation),
+					worldBands(cutJoin.bands, cutElevation),
+					minY,
+					maxY,
+				);
 				if (bands.length === 0) continue;
 				const face = otherEndFace(otherWall, otherJoin, cutWall, cutJoin, joins.length);
 				const clipped =

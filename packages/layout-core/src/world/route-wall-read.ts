@@ -13,6 +13,7 @@
  * The read is advisory. It never blocks, moves a point, mutated the document,
  * recompiled the Layout, or became a Camera guard.
  */
+import { floorDatumOf } from '../geometry/subject-base';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall } from '../geometry/types';
 
 export type RouteWallReadInput = {
@@ -39,8 +40,7 @@ function finitePoint(point: readonly [number, number]): PlanPoint | null {
 
 /** The Wall's floor datum in project-world meters; a missing Floor is datum 0. */
 function wallDatum(geometry: CompiledLayoutGeometry, wall: CompiledPhysicalWall): number {
-	const floor = geometry.floors.find((candidate) => candidate.floorId === wall.floorId);
-	return floor === undefined || !Number.isFinite(floor.elevation) ? 0 : floor.elevation;
+	return floorDatumOf(geometry, wall.floorId) ?? 0;
 }
 
 type Interval = readonly [number, number];

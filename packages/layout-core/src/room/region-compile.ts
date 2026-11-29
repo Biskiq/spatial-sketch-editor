@@ -117,6 +117,7 @@ function compileRegion(
 		id: geometryId(parts),
 		cacheKey,
 		regionId,
+		floorId: floor.id,
 		role,
 		footprint,
 		form: region.form,

@@ -36,6 +36,7 @@ export type OverheadSupportSnapshot = {
 	rooms: readonly Pick<
 		CompiledRoom,
 		| 'roomId'
+		| 'floorId'
 		| 'id'
 		| 'cacheKey'
 		| 'overhead'
@@ -274,7 +275,6 @@ export function queryOverheadSupports(
 
 	const point: LayoutVec2 = [input.x, input.z];
 	const floorByFloorId = new Map(snapshot.floors.map((floor) => [floor.floorId, floor]));
-	const _roomById = new Map(snapshot.rooms.map((room) => [room.roomId, room]));
 	const regionFactsBySource = new Map<string, OverheadSupportRegionFacts[]>();
 	for (const region of snapshot.regions) {
 		const facts = regionFactsBySource.get(region.regionId);
@@ -305,14 +305,15 @@ export function queryOverheadSupports(
 			continue;
 		}
 		if (!polygonContainsWithTolerance(point, room.ceilingPolygon)) continue;
-		const floor =
-			snapshot.floors.find((candidate) => candidate.roomIds.includes(room.roomId)) ??
-			snapshot.floors[0];
+		// The Room names its own Level (C2). There is no `floors[0]` fallback: a
+		// single document datum silently placed a raised Room on the origin, and
+		// with several Levels it would read the wrong storey entirely.
+		const floor = floorByFloorId.get(room.floorId);
 		if (floor === undefined || !Number.isFinite(floor.elevation)) {
 			return {
 				kind: 'unsupported',
-				code: 'missing-support-facts',
-				message: `Compiled Room "${room.roomId}" has no compiled floor with a finite datum.`,
+				code: 'contradictory-support-facts',
+				message: `Compiled Room "${room.roomId}" names floor "${room.floorId}", which no compiled Floor with a finite datum carries.`,
 			};
 		}
 		if (

@@ -151,6 +151,7 @@ export function compileWallFirstJunctions(
 				...(roundedContinuation ? ['rounded-continuation'] : []),
 			]),
 			junctionId,
+			floorId: document.floor.id,
 			point,
 			legs,
 			resolution: resolved.resolution,

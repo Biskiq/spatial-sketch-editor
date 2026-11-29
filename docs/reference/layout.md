@@ -81,6 +81,19 @@ normalises the stated rises to P1 by moving the lowest into `height`, and refuse
 new top would no longer clear (`wall_top_below_opening`). `planExactWallHeight` keeps its signature
 and shifts the whole top rigidly.
 
+**Compiled vertical convention.** The compiled records keep the authored convention rather than
+baking a datum into every scalar. `CompiledPhysicalWall.height`, `sections[].bottomY/topY`,
+`solidSpans[].bottomY/topY`, `CompiledOpening.sillHeight/height/offset` and a Junction leg's
+`bottomY/topY` and join `bands` are **floor-local**: measured from the subject's own Level datum.
+`bounds3`, a Room's `floorElevation`/`ceilingElevation`, a Region's `datumY`/`bottomY`/`topY` and
+every query record's `elevation` are **world**. A floor-local value becomes world only through the
+subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
+subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
+`floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
+subject with no compiled Floor has no datum rather than datum 0. The Floor elevation is not a view
+fact: a working datum (the Plan cut, the Height Sheet, the creation plane) is separate session
+state and never lifts a compiled span. `test:arch` freezes both rules.
+
 Split and crossing noding evaluate fragment ends in the source Wall's station frame and
 re-normalise each fragment to its own lowest end. A cut within `WALL_TOP_STATION_EPSILON` (1 nm)
 of a gable's apex takes the authored peak height at the cut and produces two slopes. A cut

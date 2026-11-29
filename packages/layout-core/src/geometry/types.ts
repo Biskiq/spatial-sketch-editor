@@ -256,6 +256,12 @@ export type CompiledSpaceEdge = {
 
 export type CompiledRoom = CompiledIdentity & {
 	roomId: string;
+	/**
+	 * The compiled Floor — the Level — this Room stands on. Additive in ML0
+	 * (C2): the subject base that lifts the Room's floor-local values into
+	 * world metres.
+	 */
+	floorId: string;
 	/** Authored overhead intent of this Space. */
 	overhead: 'closed' | 'open-to-sky';
 	/**
@@ -609,6 +615,11 @@ export type CompiledJunctionResolution = {
 /** Compiled Junction topology: canonical identity + incident legs + local solve. */
 export type CompiledJunction = CompiledIdentity & {
 	junctionId: string;
+	/**
+	 * The compiled Floor — the Level — this Junction belongs to. Additive in ML0
+	 * (C2). Its leg bands are floor-local; `bounds3` is world.
+	 */
+	floorId: string;
 	point: LayoutVec2;
 	legs: CompiledJunctionLeg[];
 	resolution: CompiledJunctionResolution;
@@ -617,6 +628,11 @@ export type CompiledJunction = CompiledIdentity & {
 
 export type CompiledRegion = CompiledIdentity & {
 	regionId: string;
+	/**
+	 * The compiled Floor — the Level — this Region's authored `elevation` is
+	 * relative to. Additive in ML0 (C2); the compiled band is already world.
+	 */
+	floorId: string;
 	role: 'floor' | 'overhead';
 	footprint: LayoutVec2[];
 	/** Authored form; absent means flat (a hand-built record). */

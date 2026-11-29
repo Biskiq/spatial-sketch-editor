@@ -11,6 +11,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon } from '../geometry/face-extraction';
+import { subjectBaseY } from '../geometry/subject-base';
 import type {
 	CompiledLayoutGeometry,
 	CompiledPhysicalWall,
@@ -193,7 +194,6 @@ export function regionWallRelations(
 	region: LayoutRegion,
 ): RegionWallRelationsResult {
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === region.id);
-	const floor = compiled.floors[0];
 	if (compiledRegion === undefined) {
 		return {
 			kind: 'unavailable',
@@ -201,11 +201,14 @@ export function regionWallRelations(
 			message: `Region '${region.id}' is not part of this compiled Layout.`,
 		};
 	}
+	const floor = compiled.floors.find(
+		(candidate) => candidate.floorId === compiledRegion.floorId,
+	);
 	if (floor === undefined) {
 		return {
 			kind: 'unavailable',
 			code: 'missing-floor',
-			message: `Layout has no compiled Floor to read region '${region.id}' against.`,
+			message: `Region '${region.id}' names a Floor this compiled Layout does not carry.`,
 		};
 	}
 	if (compiledRegion.role !== region.role || compiledRegion.footprint.length < 3) {
@@ -223,7 +226,11 @@ export function regionWallRelations(
 		const plan = regionWallPlanClass(compiledRegion.footprint, wall);
 		if (plan.planClass === 'none') continue;
 		const coverage = regionWallCoverage(compiledRegion.footprint, wall, plan.planClass);
-		const topRange = regionWallTopOverStations(wall, floor.elevation, coverage.intervals);
+		const topRange = regionWallTopOverStations(
+			wall,
+			subjectBaseY(compiled, wall) ?? 0,
+			coverage.intervals,
+		);
 		// A profiled top's vertical cue is drawn at the governing station of the
 		// covered intervals, where the clearance actually is; a level Wall keeps
 		// the retained nearest-contact cue.
