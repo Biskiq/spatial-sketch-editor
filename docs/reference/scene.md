@@ -86,10 +86,10 @@ a rejected outline refuses with its issue code and anchor keys. A form refuses a
 **Clusters.** Named member-id groups rendered flat by the visitor. They are **not** a durable
 assembly/instance model: membership only, one group maximum, no nesting, no Three parenting as an
 authored hierarchy, and no linked prefab or instance model. Reusable group templates live in the
-Resources unit's owner-only My Objects library; Scene stores no template, library id or provenance
-link. A Scene 13 cluster is the G1 group record: `id`, `name` and at least two ordered `memberIds`.
-Deleting entities cleans references and selection through one Scene authority; no dangling member
-survives.
+owner-scoped, project-independent My Objects Library, outside the project envelope and the
+Resources unit; Scene stores no template, library id or provenance link. A Scene 13 cluster is the
+G1 group record: `id`, `name` and at least two ordered `memberIds`. Deleting entities cleans
+references and selection through one Scene authority; no dangling member survives.
 
 - **Create, ungroup and rename** write exactly one cluster. Create captures the cluster id, member
   order and name; every member must be ungrouped and individually movable. Ungroup removes only the
@@ -121,11 +121,12 @@ survives.
   cluster, with every captured id in the payload. Nothing is allocated by F4.
 
 **Reusable group placement (`place-group-copy`).** A strict group template is composed as a rigid
-copy about one captured, axis-aligned origin. The planner captures one fresh entity id per member in
-template order and one fresh cluster id, revalidates each support-bearing member against the accepted
-Layout, and appends ordinary Scene entities plus one ordinary cluster in one accepted write and one
-Undo. A failure refuses the whole copy. Lights do not need support; models use their admitted,
-recorded contact rather than live bounds. The placed group has no link to its library item.
+copy about one captured, axis-aligned origin. The intent carries one captured entity id per template
+member and one captured cluster id; the planner validates and consumes those ids rather than
+allocating identity. It revalidates each support-bearing member against the accepted Layout and
+appends ordinary Scene entities plus one ordinary cluster in one accepted write and one Undo. A
+failure refuses the whole copy. Lights do not need support; models use their admitted, recorded
+contact rather than live bounds. The placed group has no link to its library item.
 
 - `support` resolves the ordinary floor support at `worldXZ` (or the Layout datum) with the same
   support-choice rules as `place-object`. Saved groups use this origin, preserving each member's

@@ -1,9 +1,9 @@
 # Resources — typed source, images and licences
 
 **Owns:** the typed-resource unit and its dependency-lock closure, the material family grammar and
-immutable recipe identity, P20 project image admission and closure, My Objects library transfers,
-creator model staging and dependency licensing. Evaluated pixels and renderer resources are
-[rendering](./rendering.md)'s concern; Finish assignment is [Scene](./scene.md)'s.
+immutable recipe identity, P20 project image admission and closure, creator model staging and
+dependency licensing. Evaluated pixels and renderer resources are [rendering](./rendering.md)'s
+concern; Finish assignment is [Scene](./scene.md)'s.
 
 ## Typed resource system
 
@@ -14,6 +14,9 @@ or content identity; delivery copies of one immutable revision are not competing
 definitions. A library update is an offered revision requiring acceptance and impact review;
 existing projects and releases keep their locked revisions, and detaching for independent editing
 creates a new authored identity.
+
+My Objects is a separate owner-scoped Library. Its items are project-independent and live outside
+the Resources unit and every project envelope.
 
 - **Closure.** Every project use resolves through an exact locked revision and provenance. A
   portable export carries its full closure. No project depends on a fragile pointer into a
@@ -180,8 +183,9 @@ texture. Regenerate with `node scripts/generate-material-thumbnails.mjs` from `a
 
 ## My Objects library
 
-The implemented library scope is owner-only, project-independent and reachable by no project,
-release, visitor or publication route. A strict shared reader/writer in
+The implemented Library scope is owner-only, project-independent and reachable by no project,
+release, visitor or publication route. Items live outside the Resources unit and project envelope. A
+strict shared reader/writer in
 `@portfolio/project-model/library` is used by editor and API; it refuses unknown keys, other format
 numbers and an unevaluable body. The server recomputes canonical bytes and the `sha256` content
 identity, stores at most **256 KiB** per item and **1,000 items** per owner, and refuses a mismatch.
@@ -213,9 +217,10 @@ misread.
   fallback.
 - **Group item.** Payload `{formatVersion: 1, kind:'group', name, members}` uses the strict shared
   `GroupTemplate` codec. The trimmed name is 1–120 characters; the 2–64 ordered members are Scene
-  entity sources without entity ids or `materialInstanceId`. It admits lights, admitted shipped
-  models with recorded contact, upright forms, and upright box/cylinder/sphere primitives. Artwork,
-  planes, creator models, and models without an admitted definition or contact are ineligible. Save
+  entity sources without entity ids or `materialInstanceId`. It admits lights, admitted upright-only
+  shipped models with recorded contact, upright forms, and upright box/cylinder/sphere primitives.
+  Artwork, planes, creator models, and models without an admitted upright-only definition or contact
+  are ineligible. Save
   snapshots an eligible Scene cluster; edits to the source never update the immutable item, and Save
   creates another item. The group has no image dependency, receipt, transfer route, staging or
   thumbnail.
