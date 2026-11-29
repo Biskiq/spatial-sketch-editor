@@ -118,10 +118,11 @@ approved `2τ = 1e-4 m` bound for the samples taken; it is a sampled comparison,
 proof, and it is not claimed per source Wall.
 - **Junction selection.** At an exact shared station the visible fill is coincident ink and the pick
 returns one deterministic owning Wall. Re-running the live fixtures at this head reaches Wall 1 for
-L, Walls 1/2 for T, Walls 4/1 for X and Walls 3/1/2 for Y. Where the arms have distinct pieces (the
-offset cut `21`, and the per-source SL3b/N13 fixtures) each piece selects its owning Wall; there is
-no separate piece to pick for the arms whose faces coincide at the exact station. The square-on
-Opening case is now `31`: the measured width equals the authored 1.0 m.
+L, Walls 1/2 for T, Walls 4/1 for X and Walls 3/1/2 for Y. Where the arms have distinct pieces, the
+live offset L cut (`21`) selects each owning Wall; the per-source L/T/X/Y pieces and patch bands are
+asserted geometrically by F9/F10 and N13, not by a live pick of every arm. There is no separate
+piece to pick for the arms whose faces coincide at the exact station. The square-on Opening case is
+now `31`: the measured width equals the authored 1.0 m.
 
 ## Stack overflow after Section
 
