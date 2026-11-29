@@ -6,7 +6,8 @@
 	 * payload codec and the evaluator are downloaded when the creator first opens
 	 * My Objects, so a project that never uses the library pays none of it.
 	 */
-	import type { Component } from 'svelte';
+	import { tick, type Component } from 'svelte';
+	import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 
 	import type { ArmedFormCopy } from '../placement';
 	import type { FormLibraryClient } from './client';
@@ -60,9 +61,21 @@
 		open = !open;
 		if (open) load();
 	}
+
+	let sectionElement = $state<HTMLElement | null>(null);
+
+	// Library › My objects asks for the saved sections: open this one and bring
+	// it into view, whether it was already shown or mounts with the request.
+	$effect(() => {
+		if (!myObjectsReveal.pending('forms')) return;
+		myObjectsReveal.consume('forms');
+		open = true;
+		load();
+		void tick().then(() => sectionElement?.scrollIntoView?.({ block: 'nearest' }));
+	});
 </script>
 
-<section class="my-objects-lazy" aria-label="My Objects library">
+<section bind:this={sectionElement} class="my-objects-lazy" aria-label="My Objects library">
 	<button
 		type="button"
 		class="toggle"

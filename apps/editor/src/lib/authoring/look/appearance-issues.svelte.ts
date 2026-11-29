@@ -34,6 +34,7 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import type { FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import type { FinishViewIssue } from '$lib/render/resources/finish-views';
+import { createRetryLedger } from './appearance/retry-ledger.svelte';
 
 export type StaticRepairCode =
 	| 'missing-image'
@@ -391,11 +392,22 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// re-applies the edit but does not resurrect the entry; only a new fix notes it.
 	const droppedAuthored = new Set<string>();
 
+	const retrying = createRetryLedger();
+
 	// Inline refusal message for the last failed Relink / repair action, keyed by issue id.
 	let refusal = $state.raw<{ readonly issueId: string; readonly message: string } | null>(null);
 
 	function recordOutcome(outcome: FinishTargetOutcome): void {
 		const previous = runtimeByTarget.get(outcome.targetKey);
+		// Re-acquiring the same Finish is not a resolution: the failure stays
+		// until a current draw reports ready, budget or a failure.
+		if (
+			outcome.state === 'pending' &&
+			previous?.state === 'failed' &&
+			previous.finishKey === outcome.finishKey
+		)
+			return;
+		if (outcome.state !== 'pending') retrying.settle(outcome.targetKey);
 		if (
 			previous !== undefined &&
 			previous.finishKey === outcome.finishKey &&
@@ -417,6 +429,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	}
 
 	function clearTargetOutcome(targetKey: string): void {
+		retrying.settle(targetKey);
 		if (runtimeByTarget.delete(targetKey)) runtimeVersion += 1;
 	}
 
@@ -433,6 +446,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		repairedList = [];
 		droppedAuthored.clear();
 		refusal = null;
+		retrying.clear();
 	}
 
 	/** Compute the merged open issues for the current accepted revision + runtime outcomes. */
@@ -697,12 +711,13 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		return { ok: true };
 	}
 
+	/**
+	 * Re-acquire the failing image. The incident is kept: only the fresh draw
+	 * outcome of each affected target clears or replaces it.
+	 */
 	function retry(issue: AppearanceIssue): void {
 		refusal = null;
-		for (const targetKey of issue.affected) {
-			runtimeByTarget.delete(targetKey);
-		}
-		runtimeVersion += 1;
+		retrying.begin(issue.id, issue.affected);
 		if (issue.assetId !== null) {
 			host.invalidateAndReloadAsset?.(issue.assetId);
 		} else {
@@ -711,6 +726,8 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	}
 
 	return {
+		/** The accepted envelope the issues were computed against (for labels). */
+		envelope: (): ProjectEnvelope | null => host.envelope(),
 		get open(): readonly AppearanceIssue[] {
 			return openIssues;
 		},
@@ -733,6 +750,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		clearTargetOutcome,
 		issuesForTarget,
 		hasIssuesForTarget,
+		isRetrying: retrying.has,
 		refusalFor,
 		setRefusal,
 		noteRepaired,

@@ -317,6 +317,40 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(service.repaired).toHaveLength(0);
 	});
 
+	it('keeps a Retried incident until a fresh terminal draw replaces it (#453)', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const invalidateAndReloadAsset = vi.fn();
+		const service = createAppearanceIssues({ envelope: () => envelope, invalidateAndReloadAsset });
+		const unreachable = {
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed' as const,
+			issues: [
+				{ code: 'image-load-failed' as const, role: 'color' as const, uri: 'project-asset://tex-tile', phase: 'acquire' as const, httpStatus: 503 }
+			]
+		};
+		service.recordOutcome(unreachable);
+		const issue = service.open[0]!;
+		expect(issue.code).toBe('image-unreachable');
+
+		service.retry(issue);
+		expect(invalidateAndReloadAsset).toHaveBeenCalledWith('tex-tile');
+		expect(service.isRetrying(issue.id)).toBe(true);
+		// Re-acquiring the same Finish is not a resolution.
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'pending', issues: [] });
+		expect(service.count).toBe(1);
+		expect(service.isRetrying(issue.id)).toBe(true);
+		// Still-absent bytes: the incident stays and Retry is offered again.
+		service.recordOutcome(unreachable);
+		expect(service.count).toBe(1);
+		expect(service.isRetrying(issue.id)).toBe(false);
+
+		service.retry(service.open[0]!);
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [] });
+		expect(service.count).toBe(0);
+		expect(service.isRetrying(issue.id)).toBe(false);
+	});
+
 	it('offers the exact action table for model UV, normal frame, and unreachable image codes', () => {
 		expect(
 			actionsForIssue({ code: 'missing-uv', role: null, hasPin: false, hasMetricBasis: true }).map((a) => a.label)

@@ -65,6 +65,15 @@ Finish maps sharing an image share one release pin.
   inaccessible `404`, storage failure `503`. No object-store read runs inside a locked transaction,
   and no concurrent repair can mix a row with another's bytes. Repair creates no source revision,
   version, receipt or history entry.
+- **Lost bytes are a durable incident.** `GET /projects/:projectId/assets/:assetId/content` answers
+  a ready row whose object is absent or the wrong length with `410 asset_content_missing` and
+  `Cache-Control: private, no-store`, so no cached refusal outlives an exact-byte repair; a thrown
+  storage read stays a retryable `5xx`. The editor maps the code to a not-found image failure. An
+  in-session loss opens one Appearance issue per image naming every affected target; it stays open
+  until a fresh terminal draw outcome for each target replaces it, and re-acquiring the same Finish
+  is not a resolution. **Retry** invalidates and reloads only that image and keeps the incident
+  until each affected target reports ready, budget or a new failure; Retry against still-absent
+  bytes therefore leaves it open. Exact-byte repair, Relink or removing the reference closes it.
 - **Retention is not deletion.** An image whose write was cancelled, refused or undone stays in
   project assets under P20 retention. The Scene never puts bytes in Undo and never deletes them; an
   unreferenced asset is not pinned, while a texture record whose Finish is gone is still pinned.

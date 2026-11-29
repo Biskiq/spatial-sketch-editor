@@ -11,6 +11,7 @@ import type { LibraryTarget } from '$lib/authoring/library/library-target';
 import { STAGE_LIBRARY_VIEW_DEFAULT } from '$lib/authoring/stage/route/stage-shell-state.svelte';
 import type { FinishSheenReading } from '@portfolio/project-model/scene-planning';
 import { reactiveProps } from '../__fixtures__/reactive-props.svelte';
+import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 
 const reading: FinishSheenReading = {
 	steps: [
@@ -293,5 +294,15 @@ describe('Library browsing and activation', () => {
 		flushSync();
 		fx.q<HTMLButtonElement>('[data-library-customise]')?.click();
 		expect(fx.onCustomise).toHaveBeenCalledWith(project);
+	});
+
+	it('Objects shows My objects, which arms the Objects panel and asks its saved sections to open (#453)', () => {
+		const fx = render({ view: { ...STAGE_LIBRARY_VIEW_DEFAULT, kind: 'objects' } });
+		fx.q<HTMLButtonElement>('[data-library-show-my-objects]')?.click();
+		expect(fx.onObject).toHaveBeenCalledWith('');
+		expect(myObjectsReveal.pending('forms')).toBe(true);
+		expect(myObjectsReveal.pending('groups')).toBe(true);
+		myObjectsReveal.consume('forms');
+		myObjectsReveal.consume('groups');
 	});
 });

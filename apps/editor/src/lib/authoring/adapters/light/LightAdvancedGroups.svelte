@@ -14,13 +14,12 @@
 	import { ShellIcon } from '$lib/authoring/stage/stage-adapter-host';
 	import {
 		colourAmount,
-		hexToHsv,
-		hsvToHex,
 		nearestWarmth,
 		snapBrightnessSlider,
 		warmthColorAt,
 		warmthName
 	} from '$lib/authoring/look/light-color';
+	import LightColourDial from './LightColourDial.svelte';
 	import {
 		advancedRowsFor,
 		advancedSummary,
@@ -175,60 +174,6 @@
 			onSync();
 		}
 	}
-
-	/* ----- Colour dial -------------------------------------------------- */
-
-	let dialPointerId: number | null = null;
-	let dialActive = $state(false);
-
-	function dialColour(event: PointerEvent): { hue: number; amount: number } | null {
-		const element = event.currentTarget as HTMLElement | null;
-		if (element === null) return null;
-		const rect = element.getBoundingClientRect();
-		const radius = rect.width / 2;
-		if (!(radius > 0)) return null;
-		const dx = event.clientX - (rect.left + radius);
-		const dy = event.clientY - (rect.top + radius);
-		const amount = Math.min(1, Math.hypot(dx, dy) / radius);
-		const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-		return { hue, amount };
-	}
-
-	function dialDown(event: PointerEvent): void {
-		event.preventDefault();
-		const read = dialColour(event);
-		if (read === null) return;
-		dialActive = true;
-		dialPointerId = event.pointerId;
-		(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-		onPreview({ color: hsvToHex(read.hue, read.amount) });
-	}
-
-	function dialMove(event: PointerEvent): void {
-		if (!dialActive || event.pointerId !== dialPointerId) return;
-		const read = dialColour(event);
-		if (read === null) return;
-		onPreview({ color: hsvToHex(read.hue, read.amount) });
-	}
-
-	function dialUp(event: PointerEvent): void {
-		if (!dialActive || event.pointerId !== dialPointerId) return;
-		dialActive = false;
-		dialPointerId = null;
-		const read = dialColour(event);
-		if (read === null) {
-			onPreview(null);
-			return;
-		}
-		void onCommitPreview({ color: hsvToHex(read.hue, read.amount) });
-	}
-
-	function dialCancel(): void {
-		if (!dialActive) return;
-		dialActive = false;
-		dialPointerId = null;
-		onPreview(null);
-	}
 </script>
 
 		{#if open}
@@ -283,36 +228,12 @@
 											</div>
 										{:else if row.control.kind === 'colour'}
 											{@const hex = String(readRow(row))}
-											{@const hsv = hexToHsv(hex)}
 											<div class="colour-wrap">
-												<div
-													class="dial"
-													role="slider"
-													tabindex="0"
-																														aria-label="Colour hue and amount"
-																	aria-valuemin={0}
-																	aria-valuemax={359}
-																	aria-valuenow={Math.round(hexToHsv(hex).hue)}
-																	aria-valuetext={`Hue ${Math.round(hexToHsv(hex).hue)}°, amount ${colourAmount(hex)}%`}
-													onpointerdown={dialDown}
-													onpointermove={dialMove}
-													onpointerup={dialUp}
-													onpointercancel={dialCancel}
-													onkeydown={(event) => {
-														if (event.key === 'Escape') { dialCancel(); return; }
-														const hsv = hexToHsv(hex);
-														if (event.key === 'ArrowLeft') onPreview({ color: hsvToHex(hsv.hue - 5, hsv.saturation) });
-														else if (event.key === 'ArrowRight') onPreview({ color: hsvToHex(hsv.hue + 5, hsv.saturation) });
-														else if (event.key === 'ArrowUp') onPreview({ color: hsvToHex(hsv.hue, hsv.saturation + 0.05) });
-														else if (event.key === 'ArrowDown') onPreview({ color: hsvToHex(hsv.hue, hsv.saturation - 0.05) });
-													}}
-												>
-													<span
-														class="dial-thumb"
-														style:left={`${50 + Math.cos((hsv.hue * Math.PI) / 180) * hsv.saturation * 42}%`}
-														style:top={`${50 + Math.sin((hsv.hue * Math.PI) / 180) * hsv.saturation * 42}%`}
-													></span>
-												</div>
+												<LightColourDial
+													color={hex}
+													onPreview={(color) => onPreview(color === null ? null : { color })}
+													onCommit={(color) => void onCommitPreview({ color })}
+												/>
 												<div class="colour-side">
 													<p class="value-text">Colour amount {colourAmount(hex)}%</p>
 													<label class="hex">
@@ -558,42 +479,6 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-	}
-	.dial {
-		position: relative;
-		width: 132px;
-		height: 132px;
-		flex: none;
-		border-radius: 50%;
-		background:
-			radial-gradient(circle, var(--shell-white) 0%, rgb(255 255 255 / 0) 70%),
-			conic-gradient(
-				from 90deg,
-				#ff0000,
-				#ffff00,
-				#00ff00,
-				#00ffff,
-				#0000ff,
-				#ff00ff,
-				#ff0000
-			);
-		touch-action: none;
-		cursor: crosshair;
-		outline: 1px solid var(--shell-field-line);
-	}
-	.dial-thumb {
-		position: absolute;
-		left: 50%;
-		top: 50%;
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		border: 1.5px solid var(--shell-ink);
-		background: var(--shell-field);
-		transform: translate(-50%, -50%)
-			rotate(var(--hue))
-			translateX(calc(var(--amount) * 0.6))
-			rotate(calc(-1 * var(--hue)));
 	}
 	.colour-side {
 		display: grid;

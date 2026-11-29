@@ -347,6 +347,20 @@ describe('spatial route resume Save', () => {
 		expect(urls.some((url) => new URL(url, 'http://localhost').searchParams.has('create'))).toBe(false);
 	});
 
+	it('opens Rename and Relink on the first acknowledged Save, as the Head reports it (#453)', async () => {
+		harness.loadKind = 'auth';
+		await mountPage('?create=1');
+		await waitForReady('Untitled project');
+		expect(head().dataset.projectActionsReason).toBe(
+			'Save this project to Cloud before renaming or deleting it.'
+		);
+
+		headSaveButton().click();
+		await vi.waitFor(() => expect(head().dataset.saveStatus).toBe('saved'));
+		expect(head().dataset.saveBase).toBe('saved-base:00000000-0000-4000-8000-000000000002');
+		await vi.waitFor(() => expect(head().dataset.projectActionsReason).toBe('available'));
+	});
+
 	it('captures identical project source bytes with browser preferences unset and set', async () => {
 		const stored = new Map<string, string>();
 		vi.stubGlobal('localStorage', {

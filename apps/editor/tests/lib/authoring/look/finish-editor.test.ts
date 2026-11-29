@@ -12,7 +12,8 @@ import {
 	editorResetGroupEdits,
 	editorSheenEdits,
 	mapEditorRefusal,
-	mergeDraftEdits
+	mergeDraftEdits,
+	repairRoleMappingEdits
 } from '$lib/authoring/look/finish-editor.svelte';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
@@ -74,6 +75,9 @@ describe('Material editor facet (T2.S8 U6)', () => {
 		expect(fields.colour.changed).toBe(true);
 		expect(fields.changeCount).toBe(4);
 		expect(fields.mapping.isModel).toBe(true);
+		// The catalogue's `target` mapping samples identity UV0 on a model.
+		expect(fields.mapping.value).toBe('uv0');
+		expect(fields.mapping.changed).toBe(false);
 
 		expect(editorSheenEdits({ base: { catalogue: 'wood-oak-veneer' } }, emptyRecipes, facts, 0.7)).toEqual([
 			expect.objectContaining({ field: 'roughness', op: 'set' })
@@ -151,5 +155,69 @@ describe('Material editor facet (T2.S8 U6)', () => {
 			{ field: 'roughness', op: 'set', value: 0.7 },
 			{ field: 'metalness', op: 'set', value: 0.2 }
 		]);
+	});
+
+	describe('targeted UV repair (#453 finding 2)', () => {
+		const authoredUv = { kind: 'uv', set: 1, repeat: [3, 2], rotation: 0.5, offset: [0.25, 0.1] } as const;
+
+		it('corrects the role binding mapping it samples through and keeps its transforms', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: {
+					mapping: { kind: 'uv', set: 0, repeat: [5, 5], rotation: 0, offset: [0, 0] },
+					maps: { occlusion: { image: { textureId: 'ao' }, mapping: authoredUv } }
+				}
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'occlusion', 'uv0')).toEqual([
+				{
+					field: 'maps.occlusion',
+					op: 'set',
+					value: { image: { textureId: 'ao' }, mapping: { ...authoredUv, set: 0 } }
+				}
+			]);
+		});
+
+		it('corrects the set mapping when the role follows it, preserving repeat, rotation and offset', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: { mapping: authoredUv }
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'uv0')).toEqual([
+				{ field: 'mapping', op: 'set', value: { ...authoredUv, set: 0 } }
+			]);
+		});
+
+		it('keeps metric rotation and offset when surface mapping becomes UV set 0', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: {
+					mapping: { kind: 'surface', metric: { tileMeters: [0.6, 0.4], rotation: 1, offset: [0.5, 0.2] } }
+				}
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, null, 'uv0')).toEqual([
+				{
+					field: 'mapping',
+					op: 'set',
+					value: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 1, offset: [0.5, 0.2] }
+				}
+			]);
+		});
+
+		it('names the material when the offending mapping is its own binding mapping', () => {
+			const recipe = {
+				profile: 'standard',
+				color: '#ffffff',
+				roughness: 1,
+				metalness: 0,
+				occlusionStrength: 1,
+				normalScale: 1,
+				mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+				maps: { occlusion: { image: 'h'.repeat(64), mapping: authoredUv } }
+			};
+			const recipes = new Map([['m'.repeat(64), recipe]]);
+			expect(
+				repairRoleMappingEdits({ base: { material: 'm'.repeat(64) } } as never, recipes as never, 'occlusion', 'uv0')
+			).toBeNull();
+		});
 	});
 });

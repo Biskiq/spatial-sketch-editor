@@ -57,6 +57,7 @@
 		palette,
 		facts,
 		world = null,
+		worldReason = undefined,
 		inspection = LIBRARY_INSPECTION_DEFAULT,
 		onInspection = () => {},
 		display = 'lit',
@@ -105,6 +106,8 @@
 		palette: readonly ScenePaletteSlot[];
 		facts: FinishTreatmentFacts;
 		world?: WorldLightSample | null;
+		/** Why *This World* is unavailable; the inspection view's own wording when absent. */
+		worldReason?: string;
 		inspection?: LibraryInspectionSettings;
 		onInspection?: (next: LibraryInspectionSettings) => void;
 		display?: EditorDisplayMode;
@@ -310,6 +313,7 @@
 				{imageUri}
 				label={name}
 				{world}
+				{worldReason}
 				materialKey={finishKey}
 				settings={inspection}
 				onSettings={onInspection}
@@ -591,6 +595,7 @@
 		align-content: start;
 		min-width: 0;
 		min-height: 0;
+		overflow-x: hidden;
 		overflow-y: auto;
 		padding-right: 2px;
 	}

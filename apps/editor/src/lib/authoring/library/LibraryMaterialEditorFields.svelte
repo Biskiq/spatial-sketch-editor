@@ -520,15 +520,14 @@
 								{#each [['uv0', 'UV set 0'], ['uv1', 'UV set 1'], ['surface', 'Metres']] as const as [val, text] (val)}
 									<button
 										type="button"
-										aria-pressed={fields.mapping.value === val}
+										aria-pressed={fields.mapping.value === val} disabled={val === 'surface'}
+										title={val === 'surface' ? 'A model has no metric basis. Use its UV sets.' : undefined}
 										data-material-editor-mapping={val}
 										onclick={() => chooseMapping(val)}
 									>{text}</button>
 								{/each}
 							</span>
-						{:else}
-							<span class="rv">{fields.mapping.readOnlyText}</span>
-						{/if}
+						{:else}<span class="rv">{fields.mapping.readOnlyText}</span>{/if}
 						{#if errorFor('mapping') !== null}<p class="field-err" role="alert">{errorFor('mapping')}</p>{/if}
 					</div>
 				</div>
@@ -579,7 +578,7 @@
 		min-height: 24px;
 		cursor: pointer;
 	}
-	.mseg button:last-child { border-right: 0; }
+	.mseg button:last-child { border-right: 0; } .mseg button:disabled { cursor: not-allowed; opacity: 0.5; }
 	.mseg button[aria-pressed='true'] { background: var(--shell-action); color: var(--shell-on-action); }
 	.fldrow { display: flex; align-items: center; gap: 6px; }
 	.pchip {
@@ -639,20 +638,27 @@
 	}
 	.ticks .active { color: var(--shell-ink); font-weight: 600; }
 	.rv { font-size: 11.5px; color: var(--shell-ink-2); }
+	/*
+	 * Every field fits its column: the column scrolls vertically only. An
+	 * input's intrinsic width (its default 20 characters) must never become a
+	 * track's minimum, so each input sits in a zero-minimum track.
+	 */
 	.nums {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 6px;
 	}
 	.numf {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 4px;
 		font-size: 11px;
 		color: var(--shell-ink-2);
 	}
 	.numf span { white-space: nowrap; }
-	.numf input { width: 52px; flex: 1; }
+	.numf input { width: 100%; box-sizing: border-box; }
+	.fldrow .fld { width: 0; }
 	.numf em { font-style: normal; font-size: 10.5px; color: var(--shell-ink-3); }
 	.field-err { margin: 0; font-size: 11px; color: var(--shell-refuse); }
 	.linkb {

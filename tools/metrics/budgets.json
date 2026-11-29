@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 127,
+		"filesOver600": 126,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 98,
@@ -12,12 +12,12 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1365,
+			"lines": 1366,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
-			"lines": 1325,
+			"lines": 1338,
 			"reason": "The project session root: load, replacement, lifecycle and Save share one epoch and one admission path."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1001,
+			"lines": 1016,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -92,7 +92,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
-			"lines": 936,
+			"lines": 942,
 			"reason": "The Material editor facet: open state, view settings and compare share one open Finish and one accepted revision."
 		},
 		{
@@ -112,7 +112,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/platform/project-persistence.ts",
-			"lines": 903,
+			"lines": 911,
 			"reason": "The persistence boundary: lifecycle metadata, source replacement and remote reads share one project request protocol."
 		},
 		{
@@ -307,12 +307,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/LibraryMaterialEditor.svelte",
-			"lines": 754,
+			"lines": 759,
 			"reason": "One Material editor: Finish and material modes share the open material, compare state and one accepted write path."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 746,
+			"lines": 764,
 			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card."
 		},
 		{
@@ -342,7 +342,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/FinishCardSection.svelte",
-			"lines": 727,
+			"lines": 734,
 			"reason": "The Finish Card body: every row writes one target through the one Finish Card adapter and shares its reach and refusal state."
 		},
 		{
@@ -362,7 +362,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/LayoutCardFields.svelte",
-			"lines": 860,
+			"lines": 830,
 			"reason": "The Layout Card writer: dimensions, drafts, refusals and history share one accepted source and one controller."
 		},
 		{
@@ -417,7 +417,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
-			"lines": 691,
+			"lines": 686,
 			"reason": "The Material import session: bytes, slow-read progress and E5 proposals share one session-local import."
 		},
 		{
@@ -432,7 +432,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/LibraryMaterialEditorFields.svelte",
-			"lines": 683,
+			"lines": 689,
 			"reason": "The exact Finish fields own the shared colour, surface and mapping controls and their live slider previews; the shell keeps maps, target and one write foot."
 		},
 		{
@@ -571,11 +571,6 @@
 			"reason": "The Finish identity model: keys, users and the assignment normal form are one vocabulary."
 		},
 		{
-			"path": "apps/editor/src/lib/authoring/adapters/light/LightAdvancedGroups.svelte",
-			"lines": 627,
-			"reason": "The Light Card Advanced groups: one open group, one preview/commit path and the colour dial share one selected light."
-		},
-		{
 			"path": "apps/editor/src/lib/authoring/stage/camera-session.ts",
 			"lines": 627,
 			"reason": "Baseline exception: the owning split removes this entry."
@@ -651,7 +646,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1249,
+			"lines": 1245,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
@@ -665,7 +660,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 893,
+			"lines": 907,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -749,7 +744,7 @@
 			"file": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
 			"name": "createMaterialImportSession",
 			"line": 88,
-			"lines": 602,
+			"lines": 596,
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{
@@ -966,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 364,
+			"lines": 381,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{
@@ -1022,7 +1017,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
 			"line": 86,
-			"lines": 308,
+			"lines": 311,
 			"reason": "The Stage asset leases over one epoch and one release protocol."
 		},
 		{

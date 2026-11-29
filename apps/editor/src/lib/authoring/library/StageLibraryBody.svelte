@@ -5,6 +5,7 @@
 	import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 	import type { LookLibraryShelf } from '$lib/authoring/look/look-authoring.svelte';
 	import FinishTile from '$lib/authoring/look/FinishTile.svelte';
+	import { myObjectsReveal } from './my-objects-reveal.svelte';
 	import type {
 		LibraryCard,
 		LibraryCategory,
@@ -299,18 +300,19 @@
 			{:else if kind === 'objects'}
 				{#if filteredObjects.length === 0}
 					<div class="lb-empty"><strong>No objects match.</strong><span>Clear the search to see every approved object.</span><button type="button" onclick={onClearSearch}>Clear search</button></div>
-				{:else}
-					<div class="lb-grid">
-						{#each filteredObjects as object (object.id)}
-							<article class="mc simple">
-								<button type="button" class="choose" data-library-simple data-library-object={object.id} onclick={() => onObject(object.id)}>
-									<span class="th glyph" aria-hidden="true">◇</span>
-									<span class="mt"><span class="mn"><span class="mnt">{object.name}</span></span><span class="ms">Approved object</span></span>
-								</button>
-							</article>
-						{/each}
-					</div>
 				{/if}
+				<div class="lb-grid">
+					{#each filteredObjects as object (object.id)}
+						<article class="mc simple">
+							<button type="button" class="choose" data-library-simple data-library-object={object.id} onclick={() => onObject(object.id)}>
+								<span class="th glyph" aria-hidden="true">◇</span>
+								<span class="mt"><span class="mn"><span class="mnt">{object.name}</span></span><span class="ms">Approved object</span></span>
+							</button>
+						</article>
+					{/each}
+					<div class="lb-g">My objects</div><!-- Saved forms and groups are placed from the Objects panel. -->
+					<article class="mc simple"><button type="button" class="choose" data-library-show-my-objects onclick={() => { myObjectsReveal.request(); onObject(''); }}><span class="th glyph" aria-hidden="true">☆</span><span class="mt"><span class="mn"><span class="mnt">Show My objects</span></span><span class="ms">Saved forms, groups</span></span></button></article>
+				</div>
 			{:else if kind === 'artwork'}
 				{#if filteredArtwork.length === 0}
 					<div class="lb-empty">

@@ -28,6 +28,7 @@ import {
 	type SetFileSession,
 } from '$lib/authoring/materials/material-set';
 import type { MaterialProofRegistry } from '$lib/authoring/material-proof';
+import { importRowNote, importRowReadsAs } from './material-import-rows';
 
 export type ImportTargetChoice =
 	| { readonly kind: 'entity'; readonly id: string; readonly label: string }
@@ -224,7 +225,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		return {
 			name: nameCheck.value,
 			mapping: {
-				kind: 'surface',
+				kind: 'target', // metric on a surface, native UV0 on a model; `surface` refuses models
 				metric: { tileMeters: [sizeCheck.value, sizeCheck.value], rotation: 0, offset: [0, 0] },
 			},
 			roles,
@@ -464,14 +465,8 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 				rows.push({
 					key: fact.key,
 					name: fact.name,
-					readsAs:
-						choice.role === 'color' ? 'Colour' : choice.role === 'normal' ? 'Normal' : choice.role,
-					note:
-						choice.source === 'packed-orm'
-							? 'packed R · G · B'
-							: choice.invert
-								? 'gloss, inverted to roughness'
-								: choice.source,
+					readsAs: importRowReadsAs(choice),
+					note: importRowNote(choice),
 					state: needsAck ? (normalAck ? 'ok' : 'ack') : 'ok',
 					badge: needsAck ? (normalAck ? `${normalConvention} confirmed` : 'check') : 'ready',
 				});

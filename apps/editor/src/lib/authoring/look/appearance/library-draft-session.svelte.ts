@@ -10,6 +10,8 @@ import type { StageSelectionEntry } from '../../stage/semantic-selection';
 import type { MaterialEditorProps } from '../appearance-view';
 import type { FinishAuthoring } from '../finish-authoring.svelte';
 import type { PrivateLibrarySession } from '../../library/private-library.svelte';
+import type { WorldLightSample } from '$lib/render/materials/inspection-world';
+import type { WorldAnchorSubject } from './world-sample';
 
 type TextureScope = NonNullable<Extract<FinishTileSource, { kind: 'finish' }>['subject']>['scope'];
 
@@ -24,6 +26,11 @@ export function createLibraryDraftSession(input: {
 	readonly privateLibrary: PrivateLibrarySession;
 	readonly tileSource: (entry: LibraryFinishEntry) => FinishTileSource | null;
 	readonly armWorldTool: (tool: 'select' | 'paint') => void;
+	/**
+	 * The Stage's World read at a Finish target, for *This World*; null while the
+	 * target has no World anchor. A draft is seen on the current selection.
+	 */
+	readonly worldSample?: (target: WorldAnchorSubject) => WorldLightSample | null;
 }) {
 	const { shell } = input;
 	/** One project Finish's picture source: the accepted Scene, read at its content id, through the project's texture scope. */
@@ -209,9 +216,14 @@ export function createLibraryDraftSession(input: {
 		const scene = input.snapshot()?.domain.scene;
 		if (fields === null || instance === null || !instance.ok || scene === undefined) return null;
 		const original = entry === null ? null : input.tileSource(entry);
+		const selected = input.selection();
+		const draftTarget: WorldAnchorSubject | null =
+			selected === null ? null : { kind: 'subject', sourceId: selected.reference.subject.id };
 		return {
 			...editorControls(),
 			mode: 'draft',
+			world: draftTarget === null ? null : (input.worldSample?.(draftTarget) ?? null),
+			worldReason: 'Select a surface or object to see it in this room',
 			name: draft.name,
 			baseLabel: draft.baseLabel,
 			finishKey: draft.finishKey,
@@ -273,6 +285,7 @@ export function createLibraryDraftSession(input: {
 			recipes: scene.materialIndex?.definitions ?? new Map(),
 			palette: scene.palette ?? [],
 			fieldRefusal: finishes.editor.fieldRefusal,
+			world: input.worldSample?.(view.target) ?? null,
 			usersCount: view.usersCount,
 			reach: view.reach,
 			place: view.place,

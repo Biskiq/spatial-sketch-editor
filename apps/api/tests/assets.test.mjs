@@ -331,8 +331,12 @@ test('asset byte reads fail closed for missing, mismatched, and broken objects',
 		const missing = await app.inject({ method: 'GET', url: `/projects/project:test/assets/${assetId}/content`, headers: { cookie } });
 		store.objects.set(key, { ...object, bytes: Buffer.concat([object.bytes, Buffer.from([0])]) });
 		const mismatched = await app.inject({ method: 'GET', url: `/projects/project:test/assets/${assetId}/content`, headers: { cookie } });
-		assert.equal(missing.statusCode, 503);
-		assert.equal(mismatched.statusCode, 503);
+		assert.equal(missing.statusCode, 410);
+		assert.equal(missing.json().error.code, 'asset_content_missing');
+		// A repaired image must not keep reading as missing from a browser cache.
+		assert.equal(missing.headers['cache-control'], 'private, no-store');
+		assert.equal(mismatched.statusCode, 410);
+		assert.equal(mismatched.json().error.code, 'asset_content_missing');
 
 		store.get = async () => ({
 			body: Readable.from((async function* () {

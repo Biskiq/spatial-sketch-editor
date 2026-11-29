@@ -86,6 +86,23 @@ describe('Material import session over E5 (T2.S8 U6)', () => {
 		expect(session.open).toBe(false);
 	});
 
+	it('prepares a target mapping, so one import binds a model (UV0) as well as a metric surface', async () => {
+		const proofs = createMaterialProofRegistry();
+		const spy = vi.spyOn(proofs, 'prepareFinishRegistration');
+		const session = createMaterialImportSession({
+			acceptHost: () => null,
+			expectedRevision: () => ({ projectId: 'p1', revisionId: 'r1' }),
+			materialProofs: () => proofs
+		});
+		await session.start([pngFile('oak_diff.png')], [{ kind: 'entity', id: 'e1', label: 'Imported model' }]);
+		session.setName('Oak');
+		await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+		const recipe = JSON.stringify(spy.mock.calls.at(-1)![0]);
+		expect(recipe).toContain('"kind":"target"');
+		expect(recipe).not.toContain('"kind":"surface"');
+		session.cancel(false);
+	});
+
 	it('discards out-of-order preparation and results from a cancelled session', async () => {
 		const proofs = createMaterialProofRegistry();
 		const session = createMaterialImportSession({

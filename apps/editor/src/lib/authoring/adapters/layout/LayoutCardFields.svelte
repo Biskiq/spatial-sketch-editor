@@ -16,7 +16,8 @@
 	 */
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { wallFirstWallLength, type FixedWallEndpoint } from '@portfolio/layout-core/wall';
-	import { compactMeasure, indexLabels, stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+	import { compactMeasure, stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+	import { layoutDisplayLabels, wallSideNames } from '$lib/authoring/look/finish-target-labels';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import type { LayoutFieldState, LayoutInstrument } from './instrument';
 	import type { LayoutSubject } from './precision';
@@ -155,25 +156,7 @@
 	 * else `Wall n` / `Room n` numbered by canonical identity. A default Wall has
 	 * no persisted name, so the session block must not fall back to a bare kind.
 	 */
-	const layoutLabels = $derived.by(() => {
-		if (layoutDocument === null) return null;
-		return {
-			walls: indexLabels(
-				layoutDocument.walls.map((wall) => ({
-					identity: wall.id,
-					kind: 'Wall',
-					name: wall.name ?? null
-				}))
-			),
-			rooms: indexLabels(
-				layoutDocument.rooms.map((room) => ({
-					identity: room.id,
-					kind: 'Room',
-					name: room.name ?? null
-				}))
-			)
-		};
-	});
+	const layoutLabels = $derived(layoutDocument === null ? null : layoutDisplayLabels(layoutDocument));
 	const sessionWallName = $derived.by(() => {
 		const wall = sessionWall;
 		if (wall === null || layoutLabels === null) return null;
@@ -265,24 +248,11 @@
 	 * dividing Wall; a free Wall's sides are Left and Right.
 	 */
 	const wallFinishParts = $derived.by((): readonly FinishCardPart[] => {
-		if (instrument?.subject.kind !== 'wall' || layoutDocument === null) return [];
+		if (instrument?.subject.kind !== 'wall' || layoutDocument === null || layoutLabels === null) return [];
 		const wallId = instrument.subject.id;
-		const wallLabel = layoutLabels?.walls.get(wallId)?.label ?? 'Wall';
-		const facing = new Map<'left' | 'right', string>();
-		for (const room of layoutDocument.rooms) {
-			for (const boundary of room.boundary) {
-				if (boundary.wallId !== wallId) continue;
-				const side = boundary.direction === 'forward' ? 'left' : 'right';
-				if (!facing.has(side)) facing.set(side, layoutLabels?.rooms.get(room.id)?.label ?? 'Room');
-			}
-		}
-		const nameOf = (side: 'left' | 'right'): string => {
-			if (facing.size === 0) return side === 'left' ? 'Left side' : 'Right side';
-			if (facing.size === 2) return `Faces ${facing.get(side)}`;
-			return facing.has(side) ? 'Inside' : 'Outside';
-		};
-		const sides: ('left' | 'right')[] = facing.size === 1 && facing.has('right') ? ['right', 'left'] : ['left', 'right'];
-		return sides.map((side) => ({
+		const wallLabel = layoutLabels.walls.get(wallId)?.label ?? 'Wall';
+		const { order, nameOf } = wallSideNames(layoutDocument, layoutLabels, wallId);
+		return order.map((side) => ({
 			target: { kind: 'surface', surface: { kind: 'wall-side', wallId, side } },
 			label: nameOf(side),
 			place: `${wallLabel} · ${nameOf(side)}`

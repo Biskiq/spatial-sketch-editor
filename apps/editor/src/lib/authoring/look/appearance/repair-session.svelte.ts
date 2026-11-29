@@ -3,6 +3,7 @@ import type { AppearanceIssue } from '../appearance-issues.svelte';
 import { contribution, type RegionProps } from '../../workspace/region-ownership';
 import type { RepairProps } from '../appearance-view';
 import type { FinishAuthoring } from '../finish-authoring.svelte';
+import { finishTargetPlace } from '../finish-target-labels';
 
 /**
  * The Appearance issues drawer: its one open state, its reset lifetime and the
@@ -70,6 +71,10 @@ export function createRepairSession(input: {
 		open,
 		issues: input.finishes().issues.open,
 		repaired: input.finishes().issues.repaired,
+		targetLabel: (targetKey: string) => {
+			const envelope = input.finishes().issues.envelope();
+			return envelope === null ? 'Surface' : finishTargetPlace(envelope, targetKey);
+		},
 		onOpenCard: openCard,
 		onClose: close,
 	}));

@@ -71,6 +71,7 @@ import { artworkReference } from '$lib/authoring/artwork/artwork-command';
 import { readVerifiedArtwork } from '$lib/authoring/artwork/project-artwork';
 import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import { createSkyFeature } from '$lib/authoring/look/sky-feature.svelte';
+import { createFinishWorldSampler } from '$lib/authoring/look/appearance/world-sample';
 import type { ExperienceProblem } from '$lib/authoring/experience/experience-problems';
 import { createExperienceFeature } from '$lib/authoring/experience/experience-feature.svelte';
 import { createExperiencePreviewHost } from '$lib/authoring/experience/experience-preview-host';
@@ -168,6 +169,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			if (modelAnalyses.has(digest)) return;
 			modelAnalyses.register(await analyzeModelDerivativeBytes(bytes, digest));
 		},
+		hasModelAnalysis: (digest) => modelAnalyses.has(digest),
 		notice: { read: () => shell.notice, write: (message) => shell.setNotice(message) },
 	});
 
@@ -451,6 +453,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 				onNotice: (message) => shell.setNotice(message),
 				labelForMaterial: (id) => (materialById.has(id) ? getMaterial(id).label : id),
 			}),
+			selectSubject: (sourceId) => commands.selectSource(sourceId),
 			repairAsset: (assetId, bytes, expectedPin, signal) =>
 				projectSession.repairProjectAsset(assetId, bytes, expectedPin, signal),
 			invalidateAndReloadAsset: (assetId) => {
@@ -477,6 +480,18 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			entries: () => library.view.props.entries,
 			tileSource: (entry) => library.ports.tileSource(entry),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
+			worldSample: createFinishWorldSampler({
+				snapshot: () => {
+					const snapshot = ready.snapshot();
+					const layout = ready.envelope()?.units.layout.data;
+					if (snapshot === null || layout === undefined) return null;
+					const { scene, datumMeters } = snapshot.domain;
+					return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
+				},
+				sky: () => sky.regions.canvas.sky ?? null,
+				bounds: () => contentBounds,
+				worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
+			}),
 		},
 		materialImport: {
 			api,

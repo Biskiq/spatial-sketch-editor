@@ -1,12 +1,12 @@
 {
 	"src/lib/authoring/workspace/host/workspace-host.svelte.ts": {
-		"lines": 1002,
-		"imports": 72,
+		"lines": 1017,
+		"imports": 73,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 1,
-		"arrows": 313
+		"arrows": 319
 	},
 	"src/lib/authoring/workspace/host/wiring/project-session.ts": {
 		"lines": 38,
@@ -180,7 +180,7 @@
 		"arrows": 20
 	},
 	"src/lib/authoring/stage/stage-adapter-host.ts": {
-		"lines": 335,
+		"lines": 336,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
@@ -234,22 +234,22 @@
 		"arrows": 13
 	},
 	"src/lib/authoring/project-session/project-session.svelte.ts": {
-		"lines": 1326,
+		"lines": 1339,
 		"imports": 15,
 		"state": 8,
 		"derived": 0,
 		"effects": 0,
-		"functions": 23,
+		"functions": 24,
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1366,
-		"imports": 23,
+		"lines": 1367,
+		"imports": 24,
 		"state": 6,
 		"derived": 0,
 		"effects": 0,
 		"functions": 39,
-		"arrows": 71
+		"arrows": 70
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
 		"lines": 83,
@@ -279,13 +279,13 @@
 		"arrows": 31
 	},
 	"src/lib/authoring/look/finish-authoring-contract.ts": {
-		"lines": 262,
+		"lines": 268,
 		"imports": 10,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 4,
-		"arrows": 24
+		"arrows": 25
 	},
 	"src/lib/authoring/experience/experience-controller.svelte.ts": {
 		"lines": 889,
