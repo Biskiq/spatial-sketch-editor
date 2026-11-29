@@ -1,13 +1,16 @@
 import { tick } from 'svelte';
 import { assets } from '$lib/content/assets';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
-import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
+import type { CameraFreeSceneDocument, ProjectEnvelope } from '@portfolio/project-model/units';
 import type { ArtworkLibraryEntry } from '@portfolio/project-model/artwork';
+import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 import type { LibraryFinishEntry } from './library-catalogue';
 import type { StageShellCommands } from '../stage/route/stage-shell-commands';
 import type { StageShellState } from '../stage/route/stage-shell-state.svelte';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
 import type { StageLens } from '../stage/stage-session';
+import { libraryWorldTargetOf } from './library-target';
+import type { FinishCardTarget } from '../look/finish-card-contract';
 import type { LibraryProps, LibraryView } from './library-view';
 
 export function createLibraryHost(input: {
@@ -31,6 +34,10 @@ export function createLibraryHost(input: {
 		'armWorldTool' | 'toggleWorldLibrary' | 'pickWorldObject' | 'selectTool'
 	>;
 	readonly scene: () => CameraFreeSceneDocument | null;
+	/** The accepted envelope the Detail's placed use is requalified against. */
+	readonly envelope: () => ProjectEnvelope | null;
+	/** The Stage's World sample at one placed use, exactly as the Material editor reads it. */
+	readonly worldSample: (target: FinishCardTarget) => WorldLightSample | null;
 	readonly looks: () => LibraryProps['looks'];
 	readonly lens: () => StageLens;
 	readonly previewing: () => boolean;
@@ -60,6 +67,26 @@ export function createLibraryHost(input: {
 			return { kind: 'catalogue', id: entry.curatedId };
 		return entry.projectId === null ? null : input.finishTileSource(entry.projectId);
 	}
+	/**
+	 * *This World* for a Library Detail. The target is the selected placement when
+	 * it wears this Finish, otherwise the Finish's sole present use; a shared
+	 * Finish with no selected placement returns a reason instead of a guess.
+	 */
+	function worldFor(entry: LibraryFinishEntry): {
+		readonly world: WorldLightSample | null;
+		readonly reason: string | null;
+	} {
+		const envelope = input.envelope();
+		if (envelope === null) return { world: null, reason: 'The project is not loaded.' };
+		const resolved = libraryWorldTargetOf(entry, input.selection()?.reference ?? null, envelope);
+		if (resolved.target === null) return { world: null, reason: resolved.reason };
+		const world = input.worldSample(resolved.target);
+		return {
+			world,
+			reason: world === null ? 'The World is not ready yet' : resolved.reason,
+		};
+	}
+
 	const libraryObjects = assets
 		.filter((asset) => asset.status === 'approved')
 		.slice(0, 8)
@@ -125,6 +152,7 @@ export function createLibraryHost(input: {
 			return input.finishes().busy;
 		},
 		tileSource: libraryTileSource,
+		worldFor,
 		objects: libraryObjects,
 		get artwork() {
 			const scene = input.scene();

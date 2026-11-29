@@ -15,7 +15,9 @@
 		open = $bindable(false),
 		roomLabels2d = true,
 		roomLabels3d = false,
+		lightInfluence = true,
 		onViewPreference = () => {},
+		onLightInfluence = () => {},
 		paperTone3d = 'current',
 		heightSheetSide = 'right',
 		onHeightSheetSide = () => {},
@@ -29,7 +31,10 @@
 		open?: boolean;
 		roomLabels2d?: boolean;
 		roomLabels3d?: boolean;
+		/** The selected light's influence guide; an editor-local view preference. */
+		lightInfluence?: boolean;
 		onViewPreference?: (patch: ViewPreferencePatch) => void;
+		onLightInfluence?: (value: boolean) => void;
 		paperTone3d?: PaperTone;
 		heightSheetSide?: 'left' | 'right';
 		onHeightSheetSide?: (side: 'left' | 'right') => void;
@@ -116,6 +121,10 @@
 				onclick={() => onViewPreference({ roomLabels3d: !roomLabels3d })}>In 3D</button>
 		</span>
 	</div>
+	<label class="check" title="Show the selected light's influence guide">
+		<input type="checkbox" data-light-influence checked={lightInfluence} onchange={(event) => onLightInfluence?.(event.currentTarget.checked)} />
+		<span>Show influence</span>
+	</label>
 	<strong class="group-title">Paper</strong>
 	<!-- One paper colour for the 2D plan and the 3D board; both preferences move together. -->
 	<button type="button" class="tone-row" aria-expanded={toneTray !== null} data-paper-row="all"

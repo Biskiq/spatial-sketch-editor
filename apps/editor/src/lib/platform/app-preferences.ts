@@ -9,6 +9,8 @@ export type AppPreferences = {
 	/** The reference Paper tone per view; ids from `PAPER_TONES`. */
 	readonly paperTone2d: PaperToneId;
 	readonly paperTone3d: PaperToneId;
+	/** The selected light's influence guide. An editor-local view preference. */
+	readonly lightInfluence: boolean;
 };
 
 export type PaperToneId = 'current' | 'cream' | 'sage';
@@ -21,6 +23,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
 	roomLabels3d: false,
 	paperTone2d: 'current',
 	paperTone3d: 'current',
+	lightInfluence: true,
 };
 
 function toneOf(value: unknown): PaperToneId {
@@ -48,6 +51,7 @@ export function readAppPreferences(): AppPreferences {
 			roomLabels3d: typeof record.roomLabels3d === 'boolean' ? record.roomLabels3d : false,
 			paperTone2d: toneOf(record.paperTone2d),
 			paperTone3d: toneOf(record.paperTone3d),
+			lightInfluence: typeof record.lightInfluence === 'boolean' ? record.lightInfluence : true,
 		};
 	} catch {
 		return { ...DEFAULT_APP_PREFERENCES };

@@ -26,6 +26,7 @@
 	import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 	import type { LookLibraryShelf } from '$lib/authoring/look/look-authoring.svelte';
 	import type { LibrarySwapRequest } from '$lib/authoring/look/finish-authoring.svelte';
+import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 	import type { StageLibraryView } from '$lib/authoring/stage/route/stage-shell-state.svelte';
 	import { LIBRARY_INSPECTION_DEFAULT, type LibraryInspectionSettings } from './library-inspection';
 	import {
@@ -61,6 +62,7 @@
 		openKind = null,
 		busy = false,
 		tileSource,
+		worldFor = () => ({ world: null, reason: 'Place it to see it in this room' }),
 		objects = [],
 		artwork = null,
 		looks = null,
@@ -92,6 +94,11 @@
 		openKind?: LibraryKind | null;
 		busy?: boolean;
 		tileSource: (entry: LibraryFinishEntry) => FinishTileSource | null;
+		/** The placed-use World sample for one Detail, or the reason it has none. */
+		worldFor?: (entry: LibraryFinishEntry) => {
+			readonly world: WorldLightSample | null;
+			readonly reason: string | null;
+		};
 		objects?: readonly { readonly id: string; readonly name: string }[];
 		artwork?: readonly ArtworkLibraryEntry[] | null;
 		looks?: LookLibraryShelf | null;
@@ -346,7 +353,17 @@
 		return { ok: true };
 	}
 	async function selectUsers(entry: LibraryFinishEntry): Promise<void> {
-		await run(async () => ((await onSelectUsers(entry)) ? { ok: true } : { ok: false, message: `No present surface uses ${entry.name}.` }));
+		await run(async () =>
+			(await onSelectUsers(entry))
+				? { ok: true }
+				: {
+						ok: false,
+						message:
+							entry.usage === 1
+								? `No present surface uses ${entry.name}.`
+								: `No present surfaces use ${entry.name}.`,
+					}
+		);
 	}
 	function chooseArtwork(files: FileList | null): void {
 		if (files === null || files.length === 0) return;
@@ -516,6 +533,7 @@
 				{inspection}
 				{onInspection}
 				{tileSource}
+				{worldFor}
 				{closeDetail}
 				{switchVariant}
 				{choose}

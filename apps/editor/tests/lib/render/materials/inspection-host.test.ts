@@ -477,3 +477,38 @@ describe('thumbnails', () => {
 		stop3();
 	});
 });
+
+describe('finite previews', () => {
+	it('draws two Import slots independently without replacing the live observer', async () => {
+		rig = harness();
+		const live: InspectionState[] = [];
+		const stop = rig.host.observe(request(), (next) => live.push(next));
+		await vi.waitFor(() => expect(live.at(-1)?.status).toBe('ready'));
+
+		const [flat, grazing] = await Promise.all([
+			rig.host.preview(request({ lighting: 'library-studio' })),
+			rig.host.preview(request({ subject: WALNUT, lighting: 'library-grazing' })),
+		]);
+		expect([flat.status, grazing.status]).toEqual(['ready', 'ready']);
+		expect(rig.host.stats().draws).toBe(3);
+		expect(live.at(-1)?.status).toBe('ready');
+		stop();
+		await rig.released();
+	});
+
+	it('aborts one slot without disturbing the other', async () => {
+		rig = harness();
+		const controller = new AbortController();
+		const cancelled = rig.host.preview(request({ subject: WALNUT }), controller.signal);
+		controller.abort();
+		expect(await cancelled).toEqual({ status: 'refused', issues: [{ code: 'cancelled' }] });
+		expect((await rig.host.preview(request())).status).toBe('ready');
+		await rig.released();
+	});
+
+	it('reports pending only while the detached context recovers', async () => {
+		rig = harness();
+		rig.host.detach();
+		expect(await rig.host.preview(request())).toEqual({ status: 'pending' });
+	});
+});

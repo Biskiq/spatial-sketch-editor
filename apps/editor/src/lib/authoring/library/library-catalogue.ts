@@ -32,6 +32,16 @@ export type LibraryFilter =
 
 export type LibraryCategory = MaterialFamilyId | 'other' | 'all';
 
+/** One effective map the Detail can name, with where it came from. */
+export type LibraryMapFact = {
+	readonly role: 'color' | 'normal' | 'roughness' | 'metalness' | 'occlusion';
+	readonly label: string;
+	/** `base` is the recipe or shipped material; `override` is this Finish's own change. */
+	readonly provenance: 'base' | 'override';
+	/** The channel or convention that reads, when the role has one. */
+	readonly detail: string | null;
+};
+
 /** One Finish the Library can show. Curated entries are raw materials; project entries are Finishes. */
 export type LibraryFinishEntry = {
 	/** `curated:<MaterialId>`, `project:<FinishId>` or `mine:<ItemId>`. */
@@ -61,6 +71,12 @@ export type LibraryFinishEntry = {
 	readonly sheen: number;
 	readonly metalness: number;
 	readonly hasColourImage: boolean;
+	/**
+	 * The bound maps this entry actually samples, in role order. Undefined where
+	 * the entry cannot be resolved in this project (a private item): never a
+	 * guessed or hard-coded list.
+	 */
+	readonly mapFacts?: readonly LibraryMapFact[];
 	readonly warning: string | null;
 	/** The saved item facts, present only for a My library entry. */
 	readonly libraryItem?: {

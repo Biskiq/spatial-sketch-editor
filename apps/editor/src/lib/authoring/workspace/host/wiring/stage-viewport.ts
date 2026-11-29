@@ -35,6 +35,7 @@ export function wireStageViewport(deps: StageViewportWiring) {
 			plan: deps.preferences().roomLabels2d,
 			threeD: deps.preferences().roomLabels3d,
 		}),
+		lightInfluence: () => deps.preferences().lightInfluence,
 		groundReachMeters: deps.groundReachMeters,
 		nowSeconds: deps.nowSeconds,
 		advanceLookThroughZoom: deps.advanceLookThroughZoom,

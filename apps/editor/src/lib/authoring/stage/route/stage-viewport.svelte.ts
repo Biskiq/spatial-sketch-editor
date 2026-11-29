@@ -69,6 +69,8 @@ export type StageViewportInput = {
 	/** Optional external projection for standalone viewport consumers. */
 	readonly revealed?: () => readonly string[];
 	readonly roomLabels: () => { readonly plan: boolean; readonly threeD: boolean };
+	/** Whether the selected light's influence guide is drawn; defaults to drawn. */
+	readonly lightInfluence?: () => boolean;
 	readonly groundReachMeters: () => number | undefined;
 	readonly nowSeconds: () => number;
 	/** The existing Experience lens clock reads the route already used. */
@@ -238,7 +240,14 @@ export function createStageViewport(input: StageViewportInput) {
 		if (nextMarkers !== markers) markers = nextMarkers;
 		const nextCandidatePreviews = stage.candidatePreviews();
 		if (nextCandidatePreviews !== candidatePreviews) candidatePreviews = nextCandidatePreviews;
-		const nextGuides = stage.guides();
+		const contributed = stage.guides();
+		// The light adapter owns the only `light-guide` namespace; the preference
+		// hides that influence guide without touching selection, hover or relation
+		// guides.
+		const nextGuides =
+			(input.lightInfluence?.() ?? true)
+				? contributed
+				: contributed.filter((guide) => !guide.id.startsWith('light-guide'));
 		if (nextGuides !== guides) guides = nextGuides;
 		// The key is only evidence for the harness, so it must cost nothing in the
 		// ordinary build: no string building or marker scan when the flag is absent.

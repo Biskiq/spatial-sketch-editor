@@ -534,12 +534,28 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		shell,
 		studio: () => studioFeature.regions.find,
 	});
+	// Library Detail reads the same World sample the Material editor does, at the
+	// placed use the Detail resolves; it shares the sampler's Sky, frame and point.
+	const libraryWorldSample = createFinishWorldSampler({
+		snapshot: () => {
+			const snapshot = ready.snapshot();
+			const layout = ready.envelope()?.units.layout.data;
+			if (snapshot === null || layout === undefined) return null;
+			const { scene, datumMeters } = snapshot.domain;
+			return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
+		},
+		sky: () => sky.regions.canvas.sky ?? null,
+		bounds: () => contentBounds,
+		worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
+	});
 	const library = createLibraryFeature({
 		shell,
 		selection: selected.get,
 		finishes: () => finishes,
 		commands: () => commands,
 		scene: () => selectionView().scenePayload,
+		envelope: ready.envelope,
+		worldSample: libraryWorldSample,
 		looks: () => sky.libraryShelf,
 		lens: () => experience.lensState,
 		previewing: () => previewController.openState,

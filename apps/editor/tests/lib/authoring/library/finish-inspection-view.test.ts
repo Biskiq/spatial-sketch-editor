@@ -25,11 +25,13 @@ const ready = { status: 'ready', frame: { width: 1, height: 1, pixels: new Uint8
 
 function render(initial: Record<string, unknown> = {}) {
 	const calls: Call[] = [];
+	const preview = vi.fn(() => new Promise<InspectionState>(() => {}));
 	const tiles = {
 		epoch: 0,
 		// The refusal fallback's sample tile: never ready in this harness.
 		leaseNow: () => null,
 		lease: () => new Promise(() => {}),
+		preview,
 		inspect(request: InspectionRequest, onState: (state: InspectionState) => void) {
 			const call: Call = { request, onState, stopped: false };
 			calls.push(call);
@@ -45,6 +47,7 @@ function render(initial: Record<string, unknown> = {}) {
 		label: 'Oak',
 		materialKey: 'curated:wood-oak-veneer',
 		caption: null as string | null,
+		world: null as unknown,
 		onSettings,
 		...initial
 	});
@@ -59,10 +62,55 @@ function render(initial: Record<string, unknown> = {}) {
 		call.onState(ready);
 		flushSync();
 	};
-	return { host, q, state, calls, last, answer, props, onSettings };
+	return { host, q, state, calls, last, answer, props, onSettings, preview };
 }
 
+const world = (targetKey: string) =>
+	({
+		acceptedRevision: 'revision-1',
+		targetKey,
+		anchorWorld: [0, 0, 0],
+		sky: null,
+		frame: {},
+		lights: [],
+		treatment: undefined,
+	}) as never;
+
 describe('T2.S8 U5 Library inspection', () => {
+	it("draws Import's two finite slots through preview, never the live observer", () => {
+		const fx = render({ mode: 'finite' });
+		expect(fx.preview).toHaveBeenCalledTimes(1);
+		expect(fx.calls).toHaveLength(0);
+		expect(fx.state()).toBe('loading');
+	});
+
+	it('re-pairs Compare when the World sample changes', () => {
+		const fx = render({
+			compare: true,
+			originalSource: { kind: 'catalogue', id: 'wood-walnut-veneer' },
+			settings: { geometry: 'sphere', lighting: 'world' },
+			world: world('entity:a'),
+		});
+		expect(fx.last().request).toMatchObject({
+			subject: { kind: 'catalogue', id: 'wood-walnut-veneer' },
+			lighting: { world: { targetKey: 'entity:a' } },
+		});
+		fx.answer();
+		// The original arrived: the live side is requested under the same key.
+		expect(fx.calls).toHaveLength(2);
+		fx.answer();
+		expect(fx.state()).toBe('ready');
+
+		fx.props.world = world('entity:b');
+		flushSync();
+		expect(fx.calls).toHaveLength(3);
+		expect(fx.calls[1]!.stopped).toBe(true);
+		expect(fx.last().request).toMatchObject({
+			subject: { kind: 'catalogue', id: 'wood-walnut-veneer' },
+			lighting: { world: { targetKey: 'entity:b' } },
+		});
+		expect(fx.q('[data-inspect-updating]')?.getAttribute('data-inspect-updating')).toBe('true');
+	});
 	it('opens on a neutral loading state with the canvas mounted, then shows the frame', () => {
 		const fx = render();
 		expect(fx.state()).toBe('loading');

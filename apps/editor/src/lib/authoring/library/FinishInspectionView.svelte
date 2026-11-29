@@ -19,7 +19,10 @@
 	} from '$lib/render/materials/inspection-host';
 	type InspectionFrame = NonNullable<Extract<InspectionState, { readonly status: 'ready' }>['frame']>;
 	import { inspectionSubjectIdentity, type InspectionSubject } from '$lib/render/materials/inspection-subject';
-	import type { WorldLightSample } from '$lib/render/materials/inspection-world';
+	import {
+	worldLightSampleKey,
+	type WorldLightSample,
+} from '$lib/render/materials/inspection-world';
 	import {
 		LIBRARY_INSPECTION_DEFAULT,
 		type LibraryInspectionGeometry,
@@ -46,7 +49,9 @@
 		compare = false,
 		probe = false,
 		sampleWindowMeters = 1.4,
-		showEditorControls = false
+		showEditorControls = false,
+		/** `finite` is Import's two independent samples; `live` is one observed detail. */
+		mode = 'live'
 	}: {
 		source: FinishTileSource | null;
 		/** Original (base) subject for split Compare; null disables Compare. */
@@ -70,6 +75,7 @@
 		probe?: boolean;
 		sampleWindowMeters?: number;
 		showEditorControls?: boolean;
+		mode?: 'live' | 'finite';
 	} = $props();
 
 	const tiles = tryUseFinishTiles();
@@ -117,8 +123,11 @@
 	const live = $derived(tiles !== null && subject !== null);
 
 	const compareActive = $derived(compare && origSubject !== null && subject !== null);
+	// A World sample is part of the view: a changed anchor, Sky or light must make
+	// both Compare sides new, never mix an old original with a newer Now.
+	const worldKey = $derived(world === null ? 'no-world' : worldLightSampleKey(world));
 	const viewKey = $derived(
-		`${geometry}|${lighting}|${lightTurnRadians}|${display}|${SIZE}|${origSubject ? inspectionSubjectIdentity(origSubject) : ''}`
+		`${geometry}|${lighting}|${worldKey}|${lightTurnRadians}|${display}|${SIZE}|${subject === null ? '' : inspectionSubjectIdentity(subject)}|${origSubject ? inspectionSubjectIdentity(origSubject) : ''}`
 	);
 	const needsOrigFrame = $derived(compareActive && origCache?.viewKey !== viewKey);
 
@@ -161,15 +170,68 @@
 		context.fillRect(half - 1, 0, 2, h);
 	}
 
+	function lightingMode(): InspectionLightingMode {
+		return lighting === 'world' && world !== null
+			? { world }
+			: lighting === 'grazing'
+				? 'library-grazing'
+				: 'library-studio';
+	}
+
+	// Import's two samples are finite, independent slots. Neither replaces the
+	// other's observer: each aborts only its own read when its inputs change, and
+	// each settles ready, partial or refused on its own result.
 	$effect(() => {
+		if (mode !== 'finite') return;
+		const current = subject;
+		const material = key;
+		const requestLighting = lightingMode();
+		const shape = geometry;
+		const disp = toInspectionDisplay(display);
+		const turn = lightTurnRadians;
+		const cap = caption;
+		void tiles?.epoch;
+		if (current === null || tiles === null || material === null) return;
+		pending = true;
+		const controller = new AbortController();
+		void tiles
+			.preview(
+				{
+					subject: current,
+					geometry: shape,
+					lighting: requestLighting,
+					display: disp,
+					sizePx: [SIZE, SIZE],
+					...(turn !== 0 ? { lightTurnRadians: turn } : {})
+				},
+				controller.signal
+			)
+			.then((next) => {
+				if (controller.signal.aborted) return;
+				if (next.status === 'pending') return;
+				pending = false;
+				if (next.status === 'refused') {
+					refused = { key: material, code: next.issues[0]?.code ?? 'refused' };
+					splitReadyKey = null;
+					return;
+				}
+				paintSingle(next.frame);
+				refused = null;
+				partial = next.status === 'partial';
+				shownKey = material;
+				shownCaption = cap;
+			});
+		return () => controller.abort();
+	});
+
+	// The one live detail: Library Detail and the Material editor observe through
+	// the host's single interactive slot. Split Compare asks for its original and
+	// live frames under the same view key, so a changed World re-pairs both.
+	$effect(() => {
+		if (mode === 'finite') return;
 		const current = needsOrigFrame ? origSubject : subject;
 		const material = key;
-		const mode: InspectionLightingMode =
-			lighting === 'world' && world !== null
-				? { world }
-				: lighting === 'grazing'
-					? 'library-grazing'
-					: 'library-studio';
+		const requestLighting = lightingMode();
 		const shape = geometry;
 		const disp = toInspectionDisplay(display);
 		const turn = lightTurnRadians;
@@ -185,7 +247,7 @@
 			{
 				subject: current,
 				geometry: shape,
-				lighting: mode,
+				lighting: requestLighting,
 				display: disp,
 				sizePx: [SIZE, SIZE],
 				...(turn !== 0 ? { lightTurnRadians: turn } : {})
@@ -281,6 +343,7 @@
 	data-inspect-geometry-mode={geometry}
 	data-inspect-display-mode={display}
 	data-inspect-state={phase}
+	data-inspect-updating={pending && holding ? 'true' : 'false'}
 	aria-busy={loading || pending}
 >
 	<div class="view" aria-label={`${label} preview`} role="img">
@@ -311,6 +374,9 @@
 			</div>
 		{:else if visibleCaption !== null}
 			<span class="caption" data-inspect-caption>{visibleCaption}</span>
+		{/if}
+		{#if pending && holding}
+			<div class="updating" data-inspect-updating-label>Updating…</div>
 		{/if}
 		{#if probe}
 			<div class="probe" data-inspect-probe>{probeText}</div>
@@ -454,6 +520,18 @@
 		color: var(--shell-ink);
 		font-size: 10.5px;
 		font-weight: 600;
+	}
+	.updating {
+		position: absolute;
+		right: 8px;
+		bottom: 8px;
+		padding: 2px 7px;
+		border-radius: 999px;
+		background: color-mix(in srgb, #fff 84%, transparent);
+		color: var(--shell-ink-2);
+		font-size: 10.5px;
+		font-weight: 600;
+		pointer-events: none;
 	}
 	.probe {
 		position: absolute;

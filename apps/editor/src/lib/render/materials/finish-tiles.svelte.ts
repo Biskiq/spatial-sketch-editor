@@ -54,6 +54,15 @@ export type FinishTileInspect = ((
 };
 
 /**
+ * One independent finite preview (Import's two samples). Several may be in
+ * flight; each slot's caller aborts its own read when its inputs change.
+ */
+export type FinishTilePreview = (
+	request: InspectionRequest,
+	signal?: AbortSignal,
+) => Promise<InspectionState>;
+
+/**
  * A held picture. The URL stays valid until `release`: eviction, a scope
  * forget or a newer picture never revokes a URL some tile still shows.
  */
@@ -175,6 +184,7 @@ export function createFinishTiles(
 
 	let render: FinishTileRender | null = null;
 	let inspector: FinishTileInspect | null = null;
+	let previewer: FinishTilePreview | null = null;
 	/** Bumps when a renderer registers or leaves, so pending pictures retry. */
 	let epoch = $state(0);
 	let disposed = false;
@@ -409,6 +419,17 @@ export function createFinishTiles(
 				}
 			};
 		},
+		/** The Stage registers its finite-preview path here; returns the unregister. */
+		registerPreviewer(next: FinishTilePreview): () => void {
+			previewer = next;
+			epoch += 1;
+			return () => {
+				if (previewer === next) {
+					previewer = null;
+					epoch += 1;
+				}
+			};
+		},
 		/**
 		 * Observe one interactive inspection through the Stage's host. Returns the
 		 * release, or null when no Stage renderer is registered (read `epoch`).
@@ -419,6 +440,19 @@ export function createFinishTiles(
 		): (() => void) | null {
 			if (disposed || inspector === null) return null;
 			return inspector(request, onState);
+		},
+		/**
+		 * Draw one finite preview through the Stage's host. A missing renderer is a
+		 * refusal, never a permanent loading state.
+		 */
+		preview(request: InspectionRequest, signal?: AbortSignal): Promise<InspectionState> {
+			if (disposed || previewer === null) {
+				return Promise.resolve({
+					status: 'refused',
+					issues: [{ code: 'renderer-unavailable' }],
+				});
+			}
+			return previewer(request, signal);
 		},
 		/** Reactive: a renderer registered or left. */
 		get epoch(): number {

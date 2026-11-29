@@ -31,11 +31,12 @@ import { finishCardTargetKey } from './finish-card.svelte';
 import { finishImageWarning } from './finish-image.svelte';
 import { getMaterial, materialById, materials } from '$lib/content/materials';
 import { materialFamilyOf, materialTreatmentFacts } from '$lib/content/material-presentation';
-import { catalogueRecipe } from '@portfolio/project-model/materials';
+import { catalogueRecipe, type BoundInputs, type Recipe } from '@portfolio/project-model/materials';
 import {
 	libraryFamilyLabel,
 	libraryTileLabel,
 	type LibraryFinishEntry,
+	type LibraryMapFact,
 } from '../library/library-catalogue';
 import {
 	libraryTargetOf,
@@ -65,6 +66,64 @@ import {
 
 type SceneNow = ReturnType<StageAdapterServices['stage']['snapshot']>['domain']['scene'];
 type SurfaceTarget = SceneSurfaceRef;
+
+const MAP_ROLE_ORDER = ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const;
+const MAP_ROLE_LABELS: Readonly<Record<(typeof MAP_ROLE_ORDER)[number], string>> = {
+	color: 'Colour',
+	normal: 'Relief',
+	roughness: 'Roughness',
+	metalness: 'Metal',
+	occlusion: 'Occlusion',
+};
+
+/**
+ * The maps one effective Finish actually samples, with where each came from.
+ * A role the Finish does not bind is absent: Detail then shows no map label and
+ * no strength for it, rather than a fixed three-map sentence.
+ */
+function mapFactsOf(inputs: BoundInputs): readonly LibraryMapFact[] {
+	const facts: LibraryMapFact[] = [];
+	for (const role of MAP_ROLE_ORDER) {
+		const binding = inputs.maps[role];
+		if (binding === undefined) continue;
+		const provenance = inputs.provenance.maps[role];
+		if (provenance.source === 'disabled') continue;
+		const detail =
+			role === 'color'
+				? 'sRGB'
+				: role === 'normal'
+					? 'convention' in binding
+						? `${binding.convention} normal`
+						: null
+					: 'component' in binding
+						? `${binding.component.toUpperCase()}${binding.invert ? ', inverted' : ''}`
+						: null;
+		facts.push({
+			role,
+			label: MAP_ROLE_LABELS[role],
+			provenance: provenance.source === 'override' ? 'override' : 'base',
+			detail,
+		});
+	}
+	return facts;
+}
+
+/** The maps a curated recipe names, before any project override. */
+function recipeMapFacts(recipe: Recipe | undefined): readonly LibraryMapFact[] {
+	if (recipe?.maps === undefined) return [];
+	const facts: LibraryMapFact[] = [];
+	for (const role of MAP_ROLE_ORDER) {
+		const binding = recipe.maps[role];
+		if (binding === undefined) continue;
+		facts.push({
+			role,
+			label: MAP_ROLE_LABELS[role],
+			provenance: 'base',
+			detail: null,
+		});
+	}
+	return facts;
+}
 
 export type FinishLibraryPorts = {
 	readonly host: FinishAuthoringHost;
@@ -224,6 +283,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				sheen: reading.effective,
 				metalness: recipe?.metalness ?? material.metalness,
 				hasColourImage: finishHasColourImage(source, recipes),
+				mapFacts: recipeMapFacts(recipe),
 				warning: null,
 			};
 		});
@@ -285,6 +345,10 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 					sheen: reading.effective,
 					metalness: instance.overrides?.metalness ?? definition?.metalness ?? base?.metalness ?? 0,
 					hasColourImage: finishHasColourImage(source, recipes),
+					mapFacts:
+						inspection?.untreated === null || inspection === null
+							? undefined
+							: mapFactsOf(inspection.untreated),
 					warning:
 						dimensions === null ? null : finishImageWarning(dimensions.width, dimensions.height),
 				};

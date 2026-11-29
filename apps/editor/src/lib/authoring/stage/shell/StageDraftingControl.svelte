@@ -31,6 +31,8 @@
 		onStudioWhileEditing,
 		roomLabels2d = true,
 		roomLabels3d = false,
+		lightInfluence = true,
+		onLightInfluence = () => {},
 		heightSheetSide = 'right',
 		onHeightSheetSide = () => {},
 		reducedMotion = false,
@@ -61,6 +63,8 @@
 		onStudioWhileEditing?: (value: boolean) => void;
 		roomLabels2d?: boolean;
 		roomLabels3d?: boolean;
+		lightInfluence?: boolean;
+		onLightInfluence?: (value: boolean) => void;
 		heightSheetSide?: 'left' | 'right';
 		onHeightSheetSide?: (side: 'left' | 'right') => void;
 		reducedMotion?: boolean;
@@ -290,6 +294,8 @@
 			bind:open={viewingOpen}
 			{roomLabels2d}
 			{roomLabels3d}
+			{lightInfluence}
+			{onLightInfluence}
 			{onViewPreference}
 			{paperTone3d}
 			{heightSheetSide}
