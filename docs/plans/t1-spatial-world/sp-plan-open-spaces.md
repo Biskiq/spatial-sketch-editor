@@ -426,7 +426,7 @@ reconciliation change is reviewable alone. One format-changing slice is in fligh
 | **SP1c** Editor and visitor parity | Flips to `keep` and **deletes the option**; §11; consequence lines; **Remove space**; Overhead control | SP1b |
 | **SP1d** Open-side handles | Mid-grip, end knobs, **Stops at *name***, red-dash refusal, partial-Wall absorption. An end that slides along a Wall splits that Wall at release (B2) | SP1c |
 | **SP2** Room tool | Space from partial Walls. Reuses the composer, I1–I8 and the overlap gate. Must decide how a booth uses a hall's own Wall side (I6 forbids sharing it) and may revisit whether dividing an open Space yields two Spaces (B3 settles SP1 only) | SP1d |
-| **SP3** Space from a floor | Relaxes I1 to "or follows a region"; the outline is then the region's, not stored edges | SP1, V1 |
+| **SP3** Space from a floor | Relaxes I1 to "or follows a region"; the outline is then the region's, not stored edges. Finish, support and overhead come from the multilevel surface stage's partition, so one slab can serve several Spaces ([multilevel §9](./multilevel-foundation.md#9-sp3-and-r-p)) | SP1, V1; multilevel ML4 |
 
 **Acceptance.**
 
@@ -535,6 +535,8 @@ keep the name Room.
   floor finish wins.
 - **V1 and SP3.** Regions supply the second existence clause (I1), the surface key for I7, and the
   "Open to sky · under *name*" readout. V-plan decides what becomes of the two thickness fields.
+  The explicit Space-to-Region relation is for outline only; surfaces come from the multilevel
+  physical surface stage ([multilevel §9](./multilevel-foundation.md#9-sp3-and-r-p)).
 - **X1 Lift.** Nothing to lift over an `open-to-sky` Space; the pill must not offer it.
 - **R Unroll the room.** Strip order is composer order starting at the selected Wall; virtual edges
   are the labelled gaps.
