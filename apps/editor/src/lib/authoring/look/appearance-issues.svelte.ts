@@ -13,12 +13,16 @@
  *  `image-undecodable`). `pending` and `budget` targets never count as
  *  issues and are never hatched.
  *
- * A project-owned incident is keyed by the exact pinned asset `(id, sha256)`.
+ * A byte/acquisition incident is keyed by the exact pinned asset `(id, sha256)`.
  * Every Finish, role and target that samples that pin joins one incident, so a
  * shared image is diagnosed once. The incident also retains every one of those
  * `(Finish, target, role, binding)` associations: an action opened on one Finish
- * must not inherit another Finish's roles. Incidents without a project asset
- * (mapping and target qualification) keep their Finish/code/role key.
+ * must not inherit another Finish's roles.
+ *
+ * A qualification incident (mapping, normal frame, target analysis) is not an
+ * asset incident. The same bytes can qualify differently per target and role, so
+ * it keeps its Finish, exact failing target, role and code. A repair dispatches
+ * against that association, never the bucket's primary role.
  *
  * `affected` is strictly the failing/named subset of a Finish's users.
  * A session-owned fix list feeds *Repaired (…)*; entries with
@@ -51,7 +55,11 @@ import {
 	canonicalFinishKey,
 	pinForAsset,
 } from './appearance/finish-associations';
-import { incidentKey, primaryIncidentCode } from './appearance/incident-identity';
+import {
+	incidentKey,
+	isAssetContentIncident,
+	primaryIncidentCode,
+} from './appearance/incident-identity';
 import {
 	actionsForIssue,
 	classifyRuntimeFailure,
@@ -160,6 +168,7 @@ export type AppearanceIssuesHost = {
 
 type Bucket = {
 	readonly assetId: string | null;
+	readonly targetKey: string | null;
 	pin: string | null;
 	readonly finishKeys: Set<FinishKey>;
 	readonly finishNames: Map<FinishKey, string>;
@@ -367,12 +376,14 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			readonly source: 'static' | 'runtime';
 			readonly assetId: string | null;
 			readonly pin: string | null;
+			readonly targetKey?: string | null;
 		}): Bucket {
 			const id = incidentKey(input);
 			let bucket = buckets.get(id);
 			if (bucket === undefined) {
 				bucket = {
 					assetId: input.assetId,
+					targetKey: input.targetKey ?? null,
 					pin: input.pin,
 					finishKeys: new Set(),
 					finishNames: new Map(),
@@ -439,20 +450,34 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				userBySubject.set(analysisSubjectOf(user), user);
 			}
 
+			function usersForTarget(target: string): InspectedFinishUser[] {
+				const direct = userBySubject.get(target);
+				if (direct !== undefined) return [direct];
+				// `missing-uv` names `<analysis subject>#<draw key>`; the Card target
+				// is the analysis subject. Match the subject boundary, never a prefix
+				// of another entity id.
+				for (const [subject, user] of userBySubject) {
+					if (target === subject || target.startsWith(`${subject}#`)) return [user];
+				}
+				return [];
+			}
+
 			for (const issue of inspection.issues) {
 				if (!STATIC_REPAIR_CODES.has(issue.code)) continue;
 				const code = issue.code as AppearanceIssueCode;
 				const role = issue.role ?? null;
+				const contentIncident = isAssetContentIncident(code);
 				const affectedUsers: InspectedFinishUser[] =
 					issue.target !== undefined
-						? userBySubject.has(issue.target)
-							? [userBySubject.get(issue.target)!]
-							: []
-						: [...inspection.users];
+						? usersForTarget(issue.target)
+						: contentIncident
+							? [...inspection.users]
+							: [];
 				if (affectedUsers.length === 0) continue;
 
 				const assetId = assetIdForFinishRole(envelope, finishKey, role);
 				const pin = pinForAsset(envelope, assetId).pin;
+				const targetKey = contentIncident ? null : affectedUsers[0]!.key;
 				const bucket = bucketFor({
 					finishKey,
 					finishName: inspection.name,
@@ -461,13 +486,20 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 					source: 'static',
 					assetId,
 					pin,
+					targetKey,
 				});
-				const staticRoles = associatedRoles(envelope, finishKey, assetId, role);
+				// A qualification failure names one role on one target. Only a byte
+				// failure may inherit every role that samples the same asset.
+				const staticRoles = contentIncident
+					? associatedRoles(envelope, finishKey, assetId, role)
+					: role === null
+						? []
+						: [role];
 				for (const associated of staticRoles) {
 					bucket.roles.add(associated);
 				}
 				const associations = staticRoles.length === 0 ? [role] : staticRoles;
-				for (const user of affectedUsers) {
+				for (const user of contentIncident ? affectedUsers : [affectedUsers[0]!]) {
 					bucket.affected.add(user.key);
 					for (const associated of associations) {
 						associate({
@@ -586,7 +618,14 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				...new Set(affected.map((targetKey) => host.targetPlace?.(targetKey) ?? 'Surface')),
 			];
 			result.push({
-				id: incidentKey({ assetId: bucket.assetId, pin: bucket.pin, finishKey, code, role }),
+				id: incidentKey({
+					assetId: bucket.assetId,
+					pin: bucket.pin,
+					finishKey,
+					code,
+					role,
+					targetKey: bucket.targetKey,
+				}),
 				finishKey,
 				finishName: bucket.finishNames.get(finishKey) ?? finishKey,
 				finishKeys,
@@ -659,6 +698,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		readonly history: 'none' | 'authored';
 		readonly assetId?: string | null;
 		readonly pin?: string | null;
+		readonly targetKey?: string | null;
 	}): void {
 		const envelope = host.envelope();
 		const pin =
@@ -669,9 +709,10 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			finishKey: entry.finishKey,
 			code: entry.code,
 			role: entry.role,
+			targetKey: entry.targetKey ?? null,
 		});
 		droppedAuthored.delete(id);
-		const { assetId: _assetId, pin: _pin, ...record } = entry;
+		const { assetId: _assetId, pin: _pin, targetKey: _targetKey, ...record } = entry;
 		repairedList = [...repairedList.filter((item) => item.id !== id), { id, ...record }];
 		if (refusal?.issueId === id) refusal = null;
 	}
@@ -691,8 +732,9 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			role: roles[0] ?? issue.role,
 			roles,
 			hasPin: issue.expectedPin !== null || issue.pin !== null,
-			hasMetricBasis:
-				issue.metricBasisTargets.length === 0 || issue.metricBasisTargets.includes(targetKey),
+			hasMetricBasis: isAssetContentIncident(issue.code)
+				? issue.metricBasisTargets.length === 0 || issue.metricBasisTargets.includes(targetKey)
+				: issue.metricBasisTargets.includes(targetKey),
 		});
 	}
 

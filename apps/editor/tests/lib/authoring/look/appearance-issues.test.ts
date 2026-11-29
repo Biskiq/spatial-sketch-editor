@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Texture } from 'three';
+import type { FinishPatchEdit } from '@portfolio/project-model/scene-planning';
 import { createEmptyUnitEnvelope, type ProjectEnvelope } from '@portfolio/project-model/units';
 import {
 	actionsForIssue,
@@ -9,6 +10,7 @@ import {
 } from '$lib/authoring/look/appearance-issues.svelte';
 import { classifyFinishViewIssues, type FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import { createRelinkConfirmation } from '$lib/authoring/look/appearance/relink-confirmation.svelte';
+import { createAppearanceRepairActions } from '$lib/authoring/look/appearance/repair-actions';
 import { createSceneEntityRepresentation } from '$lib/render/scene-entity-representation';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { createGeometryStore } from '$lib/render/resources/geometry-store';
@@ -415,6 +417,152 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 			'Relink…',
 			'Replace image…',
 			'Turn off relief'
+		]);
+	});
+
+	it('repairs only the metalness mapping when roughness and metalness share an image but use different UV sets', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const scene = envelope.units.scene.data as unknown as {
+			materials: { overrides?: { maps?: Record<string, unknown> } }[];
+			entities: { id: string; kind: string }[];
+		};
+		scene.entities.splice(1, 1);
+		scene.entities[0]!.kind = 'model';
+		scene.materials[0]!.overrides = {
+			maps: {
+				roughness: {
+					image: { textureId: 'tex-tile' },
+					mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+					component: 'g',
+					invert: false
+				},
+				metalness: {
+					image: { textureId: 'tex-tile' },
+					mapping: { kind: 'uv', set: 1, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+					component: 'b',
+					invert: false
+				}
+			}
+		};
+		const service = createAppearanceIssues({
+			envelope: () => envelope,
+			targetAnalysis: () => (requests) =>
+				requests.map((request) => ({
+					subject: request.subject,
+					geometryRevision: request.expectedGeometryRevision,
+					draws: [{ drawKey: 'mesh-0', uvSets: [0], normalFrameSets: [0] }]
+				}))
+		});
+
+		expect(service.count).toBe(1);
+		const issue = service.open[0]!;
+		expect(issue.code).toBe('missing-uv');
+		expect(issue.role).toBe('metalness');
+		expect(issue.affected).toEqual(['entity:box-1']);
+		expect(issue.associations.map((association) => [association.targetKey, association.role])).toEqual([
+			['entity:box-1', 'metalness']
+		]);
+		expect(service.actionsForTarget(issue, 'entity:box-1').map((action) => action.label)).toEqual([
+			'Use UV set 0'
+		]);
+
+		let edits: readonly FinishPatchEdit[] = [];
+		const source = {
+			base: { material: 'm'.repeat(64) },
+			overrides: {
+				maps: {
+					roughness: {
+						image: { textureId: 'tex-tile' },
+						mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+					},
+					metalness: {
+						image: { textureId: 'tex-tile' },
+						mapping: { kind: 'uv', set: 1, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+					}
+				}
+			}
+		};
+		const edit = vi.fn(
+			async (
+				_target: unknown,
+				plan: (
+					source: never,
+					recipes: never,
+					inspected: never
+				) => readonly FinishPatchEdit[]
+			) => {
+				edits = plan(
+					source as never,
+					new Map() as never,
+					{ entityKind: 'model', images: {} } as never
+				);
+				return edits.length > 0;
+			}
+		);
+		const repair = createAppearanceRepairActions({
+			card: () => ({ edit, refusalFor: () => null }) as never,
+			issues: service,
+			imageFlow: { begin: vi.fn() } as never,
+			captureImageWrite: () => null,
+			imageWriteIsCurrent: () => true,
+			onNotice: () => undefined
+		});
+
+		expect(await repair.run(issue, 'uv0', { kind: 'entity', entityId: 'box-1' })).toBe(true);
+		expect(edit).toHaveBeenCalledTimes(1);
+		expect(edits).toHaveLength(1);
+		expect(edits[0]).toMatchObject({
+			field: 'maps.metalness',
+			op: 'set',
+			value: { mapping: { kind: 'uv', set: 0 } }
+		});
+		expect(edits.some((candidate) => candidate.field === 'maps.roughness')).toBe(false);
+	});
+
+	it('keeps different qualification reasons on the same image separate and uses each role’s action', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const scene = envelope.units.scene.data as unknown as {
+			materials: { overrides?: { maps?: Record<string, unknown> } }[];
+			entities: { id: string; kind: string }[];
+		};
+		scene.entities.splice(1, 1);
+		scene.entities[0]!.kind = 'model';
+		scene.materials[0]!.overrides = {
+			maps: {
+				normal: {
+					image: { textureId: 'tex-tile' },
+					mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+					convention: '+Y'
+				},
+				metalness: {
+					image: { textureId: 'tex-tile' },
+					mapping: { kind: 'uv', set: 1, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+					component: 'b',
+					invert: false
+				}
+			}
+		};
+		const service = createAppearanceIssues({
+			envelope: () => envelope,
+			targetAnalysis: () => (requests) =>
+				requests.map((request) => ({
+					subject: request.subject,
+					geometryRevision: request.expectedGeometryRevision,
+					draws: [{ drawKey: 'mesh-0', uvSets: [0], normalFrameSets: [] }]
+				}))
+		});
+
+		expect(service.count).toBe(2);
+		const normal = service.open.find((issue) => issue.code === 'missing-normal-frame')!;
+		const metal = service.open.find((issue) => issue.code === 'missing-uv')!;
+		expect(normal.id).not.toBe(metal.id);
+		expect(normal.role).toBe('normal');
+		expect(metal.role).toBe('metalness');
+		expect(service.actionsForTarget(normal, 'entity:box-1').map((action) => action.label)).toEqual([
+			'Turn off relief'
+		]);
+		expect(service.actionsForTarget(metal, 'entity:box-1').map((action) => action.label)).toEqual([
+			'Use UV set 0'
 		]);
 	});
 

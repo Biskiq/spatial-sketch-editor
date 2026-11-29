@@ -149,14 +149,29 @@ export function createAppearanceRepairActions(input: {
 		}
 		if (kind === 'uv0' || kind === 'surface-mapping') {
 			const mappingKind = kind === 'uv0' ? 'uv0' : 'surface';
+			const targetKey =
+				target.kind === 'entity'
+					? `entity:${target.entityId}`
+					: `surface:${surfaceKey(target.surface)}`;
+			const rolesForTarget = issueRolesForTarget(issue, targetKey);
+			const role = rolesForTarget[0] ?? issue.role;
+			const association = issue.associations.find(
+				(candidate) => candidate.targetKey === targetKey && candidate.role === role,
+			);
 			let unwritable: string | null = null;
 			const ok = await cardApi.edit(target, (source, recipes, inspected) => {
 				const images: Partial<Record<MapRole, LocalImage>> = {};
-				for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-					const resolved = inspected.images[role];
-					if (resolved !== undefined) images[role] = resolved.image;
+				for (const candidate of [
+					'color',
+					'normal',
+					'roughness',
+					'metalness',
+					'occlusion',
+				] as const) {
+					const resolved = inspected.images[candidate];
+					if (resolved !== undefined) images[candidate] = resolved.image;
 				}
-				const repair = repairRoleMappingEdits(source, recipes, issue.role, mappingKind, {
+				const repair = repairRoleMappingEdits(source, recipes, role, mappingKind, {
 					isModel: inspected.entityKind === 'model',
 					images,
 				});
@@ -178,12 +193,13 @@ export function createAppearanceRepairActions(input: {
 			}
 			if (ok) {
 				issues.noteRepaired({
-					finishKey: issue.finishKey,
-					finishName: issue.finishName,
+					finishKey: association?.finishKey ?? issue.finishKey,
+					finishName: association?.finishName ?? issue.finishName,
 					code: issue.code,
-					role: issue.role,
-					assetId: issue.assetId,
-					pin: issue.pin,
+					role: association?.role ?? role,
+					assetId: association?.assetId ?? issue.assetId,
+					pin: association?.pin ?? issue.pin,
+					targetKey,
 					action: kind === 'uv0' ? 'UV set 0' : 'surface mapping',
 					history: 'authored',
 				});

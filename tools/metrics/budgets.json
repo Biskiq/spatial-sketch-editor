@@ -312,8 +312,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 812,
-			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card, retaining each Finish/target/role association for target-scoped repair."
+			"lines": 854,
+			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card, retaining each Finish/target/role association for target-scoped repair and keeping qualification failures per exact target."
 		},
 		{
 			"path": "apps/editor/src/lib/render/resources/finish-views.ts",
@@ -961,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 620,
+			"lines": 653,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{

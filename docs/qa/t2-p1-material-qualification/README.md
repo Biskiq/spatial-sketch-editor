@@ -42,6 +42,10 @@ file is part of this branch.
   bindings: pending and budget outcomes preserve a genuine failure, a newer typed failure
   replaces its reason, and replaced or removed bindings drop their obsolete incident. A Finish
   with no sampled image reports terminal `ready`, so Turn off does not leave a stale tile.
+- **Qualification identity.** Byte and acquisition failures still aggregate by pinned asset.
+  Mapping, normal-frame and target-qualification failures are keyed by Finish, exact failing
+  target, role and code; the same image can qualify differently on another target. Mapping
+  repair dispatches against that target's association, never the incident's primary role.
 - **Relink confirmation identity.** A Relink confirmation records a request-generation floor;
   only a newer terminal draw that actually sampled the repaired pin can convert the incident
   into a *Repaired* entry. A target whose binding changed or was removed is dropped; a partial
@@ -69,7 +73,7 @@ Run from the worktree root unless noted.
 | Project-model types | `npx tsc --noEmit -p packages/project-model/tsconfig.json` | pass |
 | API types | `npm run check:api` | pass |
 | Editor types | `cd apps/editor && npm run check` | 0 errors, 6 pre-existing warnings (`StageToolbars.svelte`, `StagePanels.svelte`, `StudioRootPanel.svelte`, `VisitorPreviewSurface.svelte`); the `perf/sl-family/vite.config.ts` config-load notice is pre-existing |
-| Final focused regressions | `npx vitest run` over the four files below | 120 pass across 4 files |
+| Final focused regressions | `npx vitest run` over the four files below | 122 pass across 4 files |
 | Architecture | `npm run test:arch` | 460 tests, 16 files, pass |
 | DB-backed API suite | `DATABASE_URL=postgresql://biskiq:<local-password>@127.0.0.1:49140/biskiq npm run test:api` | 172 pass, 0 fail, 0 skipped |
 | Changed-file format/lint | `npx biome check` over the changed files | pass |
@@ -77,8 +81,9 @@ Run from the worktree root unless noted.
 Final focused files:
 
 - `apps/editor/tests/lib/authoring/look/appearance-issues.test.ts` (cross-Finish association
-  scoping, newer failure reason, pending preservation, stale binding/target retirement,
-  repaired-pin confirmation and changed targets, real entity producer → consumer)
+  scoping, UV0/UV1 qualification scoping, differing qualification reasons, newer failure
+  reason, pending preservation, stale binding/target retirement, repaired-pin confirmation
+  and changed targets, real entity producer → consumer)
 - `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (live-binding filtering, healthy
   sibling preservation, scoped disable/release)
 - `apps/editor/tests/lib/project-model/finish-planners.test.ts` (entity colour release through
@@ -94,8 +99,8 @@ moving image identity/display facts to `finish-image-facts.ts`, so `filesOver100
 The save-window release then raised four reviewed baselines (`record-scope.ts`,
 `finish-card.svelte.ts`, `createFinishCard`, `planSceneFinishPatch`) to their exact current
 sizes; no count changed and no new file crossed 1,000 lines. The final review follow-up raised
-exactly the affected exact-size baselines: `appearance-issues` 812/`createAppearanceIssues`
-620, `finish-authoring` 1311/`createFinishAuthoring` 1192, `finish-card` 1247/
+exactly the affected exact-size baselines: `appearance-issues` 854/`createAppearanceIssues`
+653, `finish-authoring` 1311/`createFinishAuthoring` 1192, `finish-card` 1247/
 `createFinishCard` 1121, `FinishCardSection` 602, `register.ts` 818/
 `planSceneFinishFromImage` 314, `scene-model-representation` 791/
 `createSceneModelRepresentation` 527, `scene-entity-representation`
@@ -123,6 +128,9 @@ Covered by unit/integration tests:
 - target-scoped recovery: an asset-level incident keeps its Finish/target/role associations,
   but Replace and disable write only roles whose live binding names that asset and pin, and a
   healthy sibling image is preserved and never released;
+- qualification identity: byte failures aggregate by asset, while mapping failures keep the
+  exact target/role/code. A model with UV0 only repairs a UV1 metalness map without touching
+  a UV0 roughness map, and missing-normal-frame versus missing-uv stay separate actions;
 - colour-only entity Replace through `scene-finish-from-image`: tint, reach, pin and exact
   Undo are preserved while the old colour binding is explicitly released;
 - runtime reconciliation: a newer failure updates its reason, pending does not clear a genuine
@@ -241,6 +249,6 @@ pin therefore had to survive a repair that touched only the affected colour bind
    image (`signed-in-entity-colour-save-reopen.png`).
 
 Limitations: this signed-in run exercised one Finish's colour-only Replace and the persisted
-healthy sibling references. Cross-Finish role scoping, multi-target Relink, newer failure
-replacement and exact Undo are covered by the focused tests; the browser run did not repeat
-those combinations.
+healthy sibling references. Cross-Finish role scoping, the UV0/UV1 metalness repair, differing
+qualification reasons, multi-target Relink, newer failure replacement and exact Undo are covered
+by the focused tests; the browser run did not repeat those combinations.
