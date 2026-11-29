@@ -243,7 +243,7 @@
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1278,
+		"lines": 1275,
 		"imports": 26,
 		"state": 6,
 		"derived": 0,

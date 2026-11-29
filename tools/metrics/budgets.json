@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1277,
+			"lines": 1274,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting."
 		},
 		{
@@ -312,7 +312,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 668,
+			"lines": 665,
 			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card."
 		},
 		{
@@ -382,7 +382,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 708,
+			"lines": 707,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
 		},
 		{
@@ -961,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 499,
+			"lines": 502,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{
@@ -1206,7 +1206,7 @@
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
 			"line": 354,
-			"lines": 238,
+			"lines": 237,
 			"reason": "The Scene Finish projection over one canonical material contract."
 		},
 		{
