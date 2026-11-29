@@ -20,7 +20,7 @@ that have not been tried by a creator. What still needs a check is listed once, 
 | [Creator journeys](./creator-journeys.md) | Where ordinary work stops today, and what each slice must make pass |
 | [UX proposals](../../design-system/t1-interaction-sketches.html) | Step-by-step interaction designs for the eleven consequential questions |
 | [Implementation slices](./implementation-prs.md) | Slice boundaries, dependencies, acceptance criteria, decision record |
-| [Multilevel foundation](./multilevel-foundation.md) | **Proposed.** Levels through a level projection: encoding, experiments, `ML0–ML7`, SP3/R/T2 sequencing |
+| [Multilevel foundation](./multilevel-foundation.md) | **Final for owner authorization.** Levels through a level projection: encoding, document gate, experiments, Level UX and Camera, `ML0–ML8`, SP3/R sequencing; T2 contracts live in the T2 production foundation |
 
 ## Verdict
 
@@ -128,7 +128,7 @@ automatic cutaway is a guess about which Walls are in the way. The plane ships f
 them.
 
 **Verticality is four milestones, and three are in scope.** Levels, stairs and terrain are not.
-Levels are now proposed separately in the [multilevel foundation](./multilevel-foundation.md).
+Levels are planned separately in the [multilevel foundation](./multilevel-foundation.md).
 
 ## Spaces
 
@@ -374,7 +374,7 @@ on Face. V1 does not merge before Lift exists, because an authored ceiling the c
 past is a regression.
 
 Levels, stairs and terrain are outside this batch. A suspended region at height is the probe for
-whether mezzanine demand is real. Levels are proposed in the
+whether mezzanine demand is real. Levels are planned in the
 [multilevel foundation](./multilevel-foundation.md); stairs and terrain stay outside it.
 
 ## T1–T2 contract
@@ -456,8 +456,8 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Verticality | **Landed (`V1a–V1d`, `V2a–V2c`, `V3a–V3c`).** Wall top profiles and shed and gable forms shipped | – |
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
 | Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
-| SP3 | **Sequenced, not planned.** It follows a slice that will inform it. Under the proposed level projection it is level-parametric and has no ordering constraint against Levels ([§6](./multilevel-foundation.md#6-sp3-and-r)) | Later |
-| Levels (`ML0–ML7`) | **Proposed for owner review.** [multilevel-foundation.md](./multilevel-foundation.md) | Owner authorization |
+| SP3 | **Sequenced, not planned.** It follows a slice that will inform it. Under the level projection it keeps its full design on every Level and has no ordering constraint against Levels ([§9](./multilevel-foundation.md#9-sp3-and-r-p)) | Later |
+| Levels (`ML0–ML8`) | **Final for owner authorization.** [multilevel-foundation.md](./multilevel-foundation.md) | Owner authorization |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
 planning for Spaces, Reveal, Slice and verticality. It is deliberately **not** a technical plan for
