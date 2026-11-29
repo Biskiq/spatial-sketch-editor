@@ -1,7 +1,9 @@
 # T1 Spatial World · multilevel foundation
 
-**Status:** final blueprint for owner authorization, reconciled with the expanded architectural
-ceiling. It is a multi-PR plan. Each implementation PR needs its own authorization, and this
+**Status:** final blueprint for owner authorization. The owner accepted the architectural direction
+at `1b501eb15`; this revision makes the six bounded contract corrections requested before final
+authorization (sloped evaluation, claim precedence, stage invalidation, base-aware topology, horizon
+edge cases, carry terminology). It is a multi-PR plan. Each implementation PR needs its own authorization, and this
 document changes no production code. **Base:** `main` at `b1a69eceb` (after #459). **Inputs:** the
 #460 hand-off (`broad-research/t1-multilevel-spatial-authoring-handoff.md`), the owner's product
 directions for movement (A1) and working context (A2), and three independent advisor responses on
@@ -53,7 +55,7 @@ claims were tested against the repository, not adopted on authority. **Companion
    one candidate under one document gate and one Undo.
 3. **Compilation.** Per-Level sessions with record-level reuse, merged for readers. Then one
    document step, the **physical surface stage**, resolves what is physically there. It computes
-   carrier material with voids, membrane precedence, semantic partition of carrier faces, and the
+   carrier material with voids, membrane precedence, semantic claims on carrier faces, and the
    floor and overhead hosts every consumer reads.
 4. **Experience.** One working horizon (a Level plus a signed height), one selection, one Camera
    authority. Creation captures the horizon. Edits act on the subject's own Level and base.
@@ -61,7 +63,7 @@ claims were tested against the repository, not adopted on authority. **Companion
 | Concern | Owner in this design | Evidence |
 | --- | --- | --- |
 | Canonical identity | Document-wide ids and one ledger, across every Level | R1 [V] |
-| Vertical anchoring | Each record's base reference: a Wall's `levelId` (and, from ML11, `baseOffset`), a Region's `levelId` and floor-relative elevation, a void's `levelId` and floor-local span | E1f [V] |
+| Vertical anchoring | Each record's base reference: a Wall's `levelId` (and, from ML11b, `baseOffset`), a Region's `levelId` and floor-relative elevation, a void's `levelId` and floor-local span | E1f [V] |
 | Topology participation | Junction identity within one Level projection. Cross-datum relations are explicit abutments or borrowed boundaries (§12) | E1a, E1d [V] |
 | Editing scope | Level planners for topology-local edits; document operations for movement, Add a floor above, voids and dependent carries | E1e [V] |
 | Compile granularity | Per-Level sessions for topology and Wall geometry; the surface stage keyed by world band and plan extent | E8, E3b [V] |
@@ -190,13 +192,17 @@ has 54 assertions and no timing, and `tsc` is clean.
 | E3 | Bridge across an atrium | An explicit-target void leaves the bridge whole (3.2 m²) and supported at 2.0. A spatial-all void erases 2.4 m² of it | Explicit carrier targets (§3.5) |
 | E3 | Real consumers | Today `queryFloorSupports` reports a phantom floor in the opening. With one query polygon per material piece it reports `none` there and the slab beside it. Section today cuts the slab continuously [0.9, 5.1]; per piece [0.9, 2] and [4, 5.1]. **Pieces sharing one source id are silently excluded by Section's per-source membership** | Consumers iterate material rings inside one source |
 | E3b | Locality | Moving the void changes only surfaces owned by its target carrier or by Rooms its box and span reach. Upper ceilings at 7 are untouched | The stage is retained by dependency window |
-| A1 | Carry over stage surfaces | Carried: bench, a three-high stack, a disk-footprint lamp beside a stationary corner, a Wall-hung work, and a pendant in a Ground Room whose soffit is the moving slab. Staying: a straddler (`mixed-support`, warned; a centre-sample rule would carry it), a group whose other member straddles (`group-member-stays`), the same lamp with a conservative box footprint (`mixed-support`), a tilted model (`unknown-contact`), a mutual pair (`unresolved-support`), a hovering drone (`not-resting`), a light (`keeps-position`), art on a Ground Wall. A Ground statue newly intersected by the lowered slab is warned, not refused. Reversed input order gives the same plan | The production contract in §6.10 |
+| A1 | Carry over stage surfaces | Carried: bench, a three-high stack, a cylinder lamp whose circumscribed 32-gon clears a stationary corner, a Wall-hung work, and a pendant in a Ground Room whose soffit is the moving slab. Staying: a straddler in confirmed contact with both (`mixed-support`, warned; a centre-sample rule would carry it), a group whose other member straddles (`group-member-stays`), the same lamp as a bounds-only model whose bounds reach the terrace (production reason `possible-stationary-support`), a tilted model (`unknown-contact`), a mutual pair (`unresolved-support`), a hovering drone (`not-resting`), a light (`keeps-position`), art on a Ground Wall. A Ground statue newly intersected by the lowered slab is warned, not refused. Reversed input order gives the same plan | The production contract in §6.10 |
 | E4 | Working horizon state machine, 15 journeys | Scrubbing never moves the camera. Resting on a Level tick works on that Level; clicking it navigates, lifting by horizon difference. Selection never changes the working Level. An in-flight gesture ignores Sheet, Level and selection changes. Physical placement refuses empty air unless asked. Plan cut is clamped below a close datum (0.75). Empty destination: lift; out of view: fit. Rapid steps sum exactly. Navigating down offers Reveal interior and hides nothing. No event creates a Level | The grammar in §6 |
 
 **Labelled limits.**
 
 - The carry footprints, stage and kernel are simulations, and their production forms are specified
   in §5.2 and §6.10.
+- The simulation classified each root with one footprint. The production contract brackets contact
+  between an inner and an outer footprint and names approximations as approximations (§6.10).
+- The stage simulation covered flat carriers only. Sloped surfaces keep today's evaluators (§5.2),
+  with ML4's differential as acceptance.
 - The proxy experiment shows feasibility, not the persisted encoding of borrowed refs.
 - E4 is a state machine, not a rendered prototype. Creator comprehension is measured in ML8.
 
@@ -205,10 +211,12 @@ has 54 assertions and no timing, and `tsc` is clean.
 | Observation | Response |
 | --- | --- |
 | The surface stage re-evaluates the whole document on ordinary single-Level edits (ML4 counters) | Move membranes into per-Level sessions and keep only cross-Level carriers in the document step |
-| Partitioned faces break T2 Align phase or paint correspondence (ML4 with P4) | Keep partition seams in UV world phase only (C6), or fall back to whole-face refs for carriers spanning several Rooms |
+| Claimed faces break T2 Align phase or paint correspondence (ML4 with P4) | Keep claim seams in UV world phase only (C6), or fall back to whole-face refs for carriers spanning several Rooms |
 | Borrowed-boundary reconciliation cannot map proxy pieces to canonical Wall sides with station spans | The extension needs canonical cross-Level topology. ML1's encoding still holds; Phase 2's §12.1 slice is redesigned |
 | Creators misread working ownership in ML8 | Revise the detent rule. Never revert to selection-driven activation |
 | A planner needs another Level's records to plan correctly | Not found: every §7C contamination row disappears on one Level |
+| The stage changes a sloped overhead elevation, normal, mount, pick or Section result (ML4 differential) | Keep sloped Regions outside the stage's surface list, read by today's evaluators directly, and add only their hosts |
+| Incremental stage output differs from a full evaluation on any edit-list step | The dependency extents are wrong. Fall back to re-evaluating the affected Levels' bands until they are corrected |
 
 ### 2.4 Conventions
 
@@ -217,7 +225,7 @@ has 54 assertions and no timing, and `tsc` is clean.
    relative to the subject's Level datum. Every other compiled coordinate is world.
 2. **Subject base [P] (C1).** A floor-local value becomes world only through
    `subjectBaseY(compiled, subject)`:
-   - the Level datum, plus the Wall's `baseOffset` from ML11;
+   - the Level datum, plus the Wall's `baseOffset` from ML11b;
    - for a Scene entity, the elevation of the qualified surface it rests on or hangs from.
 
    The working horizon is a view fact. It sets the Plan cut, the Sheet, the creation plane and
@@ -303,11 +311,18 @@ type LayoutLevelDocument = /* today's LayoutDocumentWallFirst: `floor` is the Le
   Section are byte-identical apart from the additive compiled `floorId` (ML0).
 - For codec fixtures with a nonzero elevation, Object Y is compared within 1e-12 (E6 precedent).
 - **Intentionally revised behaviour, ML4 only:**
-  - a flat Region coincident with a generated Room floor or lid suppresses that membrane under its
-    footprint and claims the Room ref on its face. Before, two coplanar surfaces existed;
-  - a floor Region's underside becomes an overhead host.
+  - A flat Region straddling a generated Room floor or lid suppresses that membrane under its
+    footprint. A datum floor Region inside a Room keeps its own ref, as the depth-biased top shows it
+    today, and the depth bias is removed.
+  - Flat carriers whose union contains a Room's outline at its floor or lid claim that Room's ref.
+    A datum floor Region drawn over a whole Room outline therefore shows the Room floor, and an
+    overhead flat Region covering a lid shows the Room lid, where two coplanar faces fight today.
+  - Internal faces between touching carriers are no longer rendered.
+  - A floor Region's underside becomes an overhead host.
+  - **Sloped Regions: no change.** Elevation, normal, mounting, fits, pick and Section are held
+    bit-identical (§8 ML4).
 
-  Both are listed in ML4's PR with before and after fixtures.
+  ML4 lists every affected fixture instance with before and after.
 
 ### 3.5 Phase 2 records, decided now and added later
 
@@ -322,7 +337,7 @@ type LayoutVoid = {
   cuts: string[];                         // Region ids cut through their full thickness, any Level
   span: { bottom: number; top: number };  // floor-local; generated membranes inside it are cut
 };
-// ML11 · Walls on any surface (format 15)
+// ML11b · Walls on any surface (format 15)
 type LayoutWall = { /* … */ levelId: string; baseOffset: number }; // floor-local base, default 0
 ```
 
@@ -351,10 +366,13 @@ first cause.
    - from ML10, void `cuts` naming an unknown Region.
 5. **Derivation:** `junction_spans_levels`, `space_spans_levels`.
 6. **Per-Level topology:** each projection passes today's `validateWallFirstLayoutDocument` and
-   `validateWallFirstTopology`.
+   `validateWallFirstTopology`. From ML11a, planarity is band-gated and Room discovery runs per base
+   class (§8).
 7. **Physical:**
-   - G5 `region_overlap` over evaluated material in world bands (§5.3);
-   - from ML10, `void_consumes_region`.
+   - G5 `region_overlap` over canonical evaluated material in world bands (§5.3);
+   - from ML10, `void_consumes_region`;
+   - from ML11b and SP3, `coincident_spaces` for two Spaces with equal floor and lid sharing plan
+     area.
 
 Callers: the codec, project-model `validateLayoutPayload` (then the capability gate), editor
 acceptance, and every Level planner and document operation.
@@ -367,6 +385,8 @@ acceptance, and every Level planner and document operation.
 - A datum edit re-runs steps 2 and 7 for that Level and its band neighbours.
 - A differential test holds incremental equal to full over a fixed edit list: add, remove,
   re-level, duplicate id, cross-level reference, datum edit into overlap, void add, move and remove.
+- Removing a void that leaves two carriers overlapping refuses, naming both: "Removing the opening
+  would make Deck and Slab overlap".
 
 ### 4.3 Identity lifecycle across projections and splices
 
@@ -415,7 +435,7 @@ merges:
 
 - families concatenated in Level order;
 - bounds unioned;
-- `generationId` the digest of per-Level generations.
+- `generationId` the digest of per-Level generations and the surface stage revision (§5.2).
 
 The editor host owns `Map<levelId, LayoutCompileReuse>`.
 
@@ -426,47 +446,100 @@ the only source of physical horizontal truth.
 
 **Inputs:**
 
-- compiled Rooms: outline (`floorPolygon`), floor and ceiling elevations, `overhead`;
+- compiled Rooms: outline (`floorPolygon`, on Wall centerlines), floor and ceiling elevations,
+  `overhead`;
 - compiled Regions: footprint, form, band, role;
 - from ML10, voids.
 
+**Surface evaluation.** A stage surface is a set of planar pieces. Each piece says how its
+elevation is evaluated, and no scalar elevation ever stands for a sloped surface.
+
+- **Flat pieces** carry their elevation.
+- **Sloped pieces** carry `{ kind: 'region-form', regionId, face }`.
+  - Their pieces are the existing form faces from `partitionRegionForm`: one plane for a shed, and
+    two split at the ridge for a gable.
+  - Every elevation, normal and point query calls the existing evaluators (`regionUndersideAt`,
+    `regionTopAt`, `regionUndersideNormalAt`). That includes the deterministic below-side branch at
+    the ridge, so overhead mounting, fits, picking and Section results stay bit-identical to today.
+- Sloped Regions are overhead-only (`region_form_requires_overhead`). Their material is their
+  footprint. They never suppress a membrane, never claim a Room ref, and in the first delivery are
+  never void targets (`void_target_sloped`). G5 keeps today's conservative band for them.
+
 **Rules:**
 
-1. **Carrier material.** A flat or sloped Region's material is its footprint's convex pieces, minus
-   every void that names it, in void-id order. Every piece edge carries provenance:
+1. **Carrier material.** A flat Region's material is its footprint's convex pieces, minus every
+   void that names it, in void-id order. Every piece edge carries provenance:
    - `{ kind: 'carrier', edge }` for an authored footprint edge;
    - `{ kind: 'void', voidId, edge }` for a reveal;
    - internal, for a triangulation or clip seam.
-2. **Membrane precedence.** A generated Room floor or lid at elevation `y` is suppressed under the
-   **uncut** footprint of every **flat** carrier whose band straddles `y`, that is
-   `bottom − ε ≤ y ≤ top + ε` with `ε = LAYOUT_GEOMETRY_EPSILON`. It is also cut inside every void
-   whose span strictly contains `y`. The uncut footprint keeps a membrane from reappearing in a void
-   (E3). Sloped carriers never suppress membranes, so today's roof-over-lid reading is unchanged.
-3. **Semantic partition.**
-   - A flat floor carrier's top, inside a Room whose floor is within ε of it, publishes that Room's
-     `room-floor` ref.
-   - A flat carrier's underside, inside a closed Room whose lid elevation it straddles, publishes
-     that Room's `room-lid` ref.
-   - Remainders publish `region-face top` or `underside`.
 
-   The physical identity is the carrier. Refs are unchanged.
-4. **Soffits.** A remaining floor membrane above the lowest datum has a derived downward soffit. It
-   is suppressed where a coincident closed lid below claims the same piece. It is non-paintable,
-   uses the unassigned-lid appearance, and needs no depth bias.
-5. **Hosts.**
-   - Upward surfaces are floor supports: floor membranes, partition floors and floor-carrier tops.
-   - Downward surfaces are overhead hosts: lids, partition lids, carrier undersides of both roles,
-     and soffits.
+   One canonical function, `evaluateCarrierMaterial(region, targetingVoids)`, computes it. It is
+   memoised by input identity and read by both the stage and G5 (§4.1), so there is no second
+   material evaluation.
+2. **Membrane precedence.**
+   - A generated Room floor or lid at elevation `y` is suppressed under the **uncut** footprint of
+     every **flat** carrier whose band straddles `y` (`bottom − ε ≤ y ≤ top + ε`, with
+     `ε = LAYOUT_GEOMETRY_EPSILON`).
+   - It is also cut inside every void whose span strictly contains `y`.
+   - The uncut footprint keeps a membrane from reappearing in a void (E3).
+   - **Coincident membranes.** Same-facing membranes can coincide only across Levels: lids now,
+     and floors too from ML11b and SP3. Where they share interior area, the innermost Room's
+     membrane is kept:
+     - for downward lids, the Room with the highest floor;
+     - for upward floors, the Room with the lowest lid.
+
+     Fully coincident volumes are refused as `coincident_spaces` (§4.1).
+3. **Carrier contact.**
+   - Where one carrier's face coincides within ε with the opposite face of another carrier's
+     **material** (an underside resting on a top), both faces are internal there and publish
+     nothing: they are not a support, not a host, and not rendered.
+   - Where carriers abut laterally, their edge faces are internal over the shared band interval.
+     The rest of the taller edge stays exposed.
+   - G5 admits only touching (overlap ≤ ε in band or in plan), so these are the only coincidences
+     between carriers.
+4. **Semantic claims.** Every piece has exactly one ref.
+   - **A Room's floor** is claimed by the flat floor carriers whose tops lie within ε of the Room
+     floor, **when the union of their uncut footprints contains the Room outline**. Each publishes
+     `room-floor` on its pieces inside the outline, so one ref can span pieces of several carriers
+     (a slab drawn as two Regions).
+   - **Otherwise**, for a partial slab, a dais or an inlay, no carrier claims. Each publishes its
+     own `region-face top` inside the Room, and the Room membrane keeps `room-floor` outside their
+     footprints. This is the visible result today's datum-biased Region top gives, now without a
+     depth bias, so existing inserts keep their identity.
+   - **A Room's lid** follows the same rule. Flat carriers of either role whose undersides lie
+     within ε of the lid elevation, and whose union contains the outline, publish `room-lid`.
+     Otherwise each publishes its own `region-face underside`.
+   - G5 forbids shared plan area with overlapping bands, so claiming carriers are interior-disjoint
+     and no piece has two refs.
+   - Claims use uncut footprints, so a void never flips a claim. Claimed area reads material.
+   - The ref belongs to the Room, while the material, and the `owner` that movement and carry read,
+     stays the carrier's.
+5. **Soffits.**
+   - A remaining floor membrane above the lowest datum has a derived downward soffit.
+   - It is suppressed where a coincident closed lid below claims the same piece.
+   - It is non-paintable, uses the unassigned-lid appearance, and needs no depth bias.
+6. **Hosts.**
+   - Upward surfaces are floor supports: floor membranes, claimed floors and floor-carrier tops.
+   - Downward surfaces are overhead hosts: lids, claimed lids, carrier undersides of both roles
+     (sloped included, evaluated as above) and soffits.
    - Roof tops are not floor supports (unchanged).
+7. **Covered fact.** Each compiled Room has a `cover` value:
+
+   | Value | Meaning |
+   | --- | --- |
+   | `closed` | A closed Room. Its lid membrane, claimed lid pieces and suppressing carrier material cover the whole outline, which holds by construction |
+   | `perforated` | A closed Room whose only uncovered area lies inside void contours |
+   | `open` | An open-to-sky Room, whatever lies above it (today's documented approximation) |
 
 **Output.**
 
-- `CompiledRegion.material { pieces: LayoutVec2[][]; edges: { from, to, provenance }[] }`.
+- `CompiledRegion.material { pieces: LayoutVec2[][]; edges: { from, to, bottom, top, provenance }[] }`.
   Faces, query polygons and Plan and Section rings come from the pieces, with **one source and many
   rings** (E3: duplicated sources are excluded by Section membership).
-- `CompiledLayoutGeometry.surfaces: { ref, owner, y, facing, pieces }[]`. `owner` is the Room
-  (membrane) or Region (carrier). A pick on a partition returns both the surface ref and the
-  carrier.
+- `CompiledLayoutGeometry.surfaces: { ref, owner, facing, pieces: { ring, evaluation }[] }[]`.
+  `owner` is the Room (membrane) or the Region (carrier). A pick on a claimed piece returns both the
+  surface ref and the carrier.
+- `CompiledRoom.cover`.
 
 **Numerical contract.**
 
@@ -476,14 +549,37 @@ the only source of physical horizontal truth.
 - Pieces below 1e-12 m² are dropped. That is below `LAYOUT_GEOMETRY_EPSILON²`, so no admissible
   feature is removed.
 - Point membership uses the support query's boundary tolerance.
-- No quantization, no new dependency, no general 3D CSG.
+- There is no quantization, no new dependency and no general 3D CSG.
 
-**Locality.**
+**Invalidation and generation identity.**
 
-- A per-document index keyed by world band and plan box maps each surface to its inputs.
-- An edit re-evaluates only the surfaces whose inputs changed: carriers named, Rooms whose box and
-  elevation a changed carrier or void reaches, and soffits above changed lids (E3b).
-- Results are retained by input identity, and ML4 records counters.
+- **Dependency extents.** Each stage input has a plan box and a world band:
+  - carrier: its uncut footprint and `[bottom − ε, top + ε]`;
+  - Room: its outline and floor and lid elevations ± ε;
+  - void: its contour, with its span united with its targets' bands.
+- **Dirty set.** Each edit diffs inputs by record identity into added, removed and changed. The
+  dirty set is the union of:
+  - the **previous** extents of removed and changed inputs;
+  - the **new** extents of added and changed inputs;
+  - for a void whose `cuts` changed, its old and new targets by id.
+
+  A datum edit dirties the old and new extents of every input on that Level.
+- **Re-evaluation.**
+  - Every surface whose own extent meets the dirty set (positive plan area, overlapping band) is
+    re-evaluated. Every other surface is reused by identity.
+  - Previous extents restore membranes when a carrier or void is removed or moves away. New extents
+    cut them where it arrives.
+  - A claim depends on every carrier at the Room's floor or lid elevation within its outline, so
+    claim changes are re-evaluated too.
+- **Revision.** Each surface has a content digest. The stage revision is the digest of the sorted
+  surface digests. `generationId` is the digest of the per-Level generations and the stage revision,
+  so every retained consumer keyed by generation invalidates exactly when a surface changes.
+- **Equivalence.**
+  - A differential test runs a fixed edit list incrementally and from scratch. It requires deep-equal
+    surfaces, materials and covers and an identical revision after every step.
+  - The edit list: add, remove, move, re-target, re-level, datum edit, void add, move and remove, a
+    second carrier completing a claim, and removal restoring a membrane.
+  - Counters record the surfaces re-evaluated.
 
 **Determinism.** Canonical id order everywhere, and pure functions. Void order is irrelevant (E3).
 
@@ -494,7 +590,7 @@ the only source of physical horizontal truth.
 | `queryFloorSupports` | Over stage upward surfaces. A Level scope filters enumeration only; the authority for a placement is the pointer-resolved qualified surface (C3) |
 | `queryOverheadSupports`, `overheadHostFacets` | Nearest downward stage surface above (C4). The `floors[0]` fallback becomes `contradictory-support-facts` (ML0) |
 | Section, Plan, pick, Region relations | Read material rings within one source; void edges carry reveal provenance |
-| G5 | World bands, sweep and AABB over **every** Level, narrow phase over material pieces with `polygonsShareInteriorArea`. Cross-level admission equals same-level admission |
+| G5 | World bands, sweep and AABB over **every** Level, narrow phase with `polygonsShareInteriorArea` over the canonical material from `evaluateCarrierMaterial`: the same memoised objects the stage reads. Sloped carriers keep today's conservative band. Cross-level admission equals same-level admission |
 | F.1 resolution, finish targets | Compare the subject's derived Level (ML3) |
 | `restSupport` | At or below the subject, over stage surfaces (ML3, ML7) |
 
@@ -504,8 +600,8 @@ the only source of physical horizontal truth.
   rising into a slab reads **Crosses**, and its fit is the existing one-shot fit against the
   carrier underside.
 - **Upper Walls** stand on the slab top: their base is the Level datum, which is the slab top.
-- **Under a Wall:** a slab footprint reaching the outer Wall faces is partitioned at Room outlines
-  (Wall centerlines). The strip under the outer Wall halves is the slab's own top (E2: 3.24 m²).
+- **Under a Wall:** a slab footprint reaching the outer Wall faces contains the Room outlines (Wall
+  centerlines), so it claims each Room's floor and is divided at the outlines. The strip under the outer Wall halves is the slab's own top (E2: 3.24 m²).
 - **Thresholds:** under a door, the threshold is split at the centerline between the two Rooms'
   floors.
 - **Variable thickness** changes only that strip.
@@ -533,15 +629,24 @@ All three are session-only: never persisted, never in Undo.
 - **On open.** The Level nearest elevation 0 (lower on a tie), at height 0, which is on its floor.
   The old default height of 1.2 was the Plan cut and moves to §6.4.
 - **Range.** From 5 m below the lowest datum to 5 m above the highest compiled top. Height is
-  relative to the working Level and may be negative.
+  relative to the working Level. It may be negative, and it may pass another Level's datum without
+  changing ownership; the chip names both.
 - **Rail ticks.**
   - **Level ticks** carry the Level name.
-  - **Surface ticks** mark flat carrier tops and undersides. Ticks within
-    `HEIGHT_TICK_MERGE_TOLERANCE_METERS` (5 mm) merge, and furniture never makes a tick.
+  - **Surface ticks** mark flat carrier tops and undersides. Furniture never makes a tick.
+  - **Coincident ticks.**
+    - Level ticks never merge with each other.
+    - Surface ticks within `HEIGHT_TICK_MERGE_TOLERANCE_METERS` (5 mm) merge into one tick that
+      lists every owner.
+    - A merged tick that includes a Level tick behaves as that Level tick. Its surfaces are listed
+      in its tooltip and menu.
+    - When several ticks lie within the detent, the nearest wins. Ties prefer a Level tick, then a
+      working-Level surface, then the lower elevation.
   - **Pins** are session-only, as today.
   - The working Level's band (its datum up to the next datum) is tinted.
 - **Drag scrubs.** Detents of 8 CSS px on the rail apply to every tick, and Alt suspends them.
   - Releasing at rest on a **Level tick** works on that Level at height 0.
+  - Resting on a surface tick never changes ownership.
   - Passing over a tick changes nothing.
   - Releasing anywhere else keeps the working Level and sets the height.
   - Scrubbing never moves the camera and never clears the selection.
@@ -549,11 +654,24 @@ All three are session-only: never persisted, never in Undo.
   - A Level label is explicit navigation (§6.5).
   - A surface tick is surface navigation: the horizon goes to that surface, on the surface's owning
     Level.
-- **Keys.** When the Sheet has focus, arrows nudge by 0.05 m (Shift 0.5 m) as a scrub. PageUp and
-  PageDown anywhere on the Stage are Level steps (§6.5).
-- **Chip.** The Sheet handle reads `Ground · +2.40 m` with the world elevation beneath. At another
-  Level's datum without being on it (Alt), it reads `Ground · +4.00 m (at Gallery)`. Ownership is
-  always visible.
+  - On a merged surface tick whose owners include the working Level, ownership is kept. Otherwise a
+    menu lists the owners ("Mezzanine · Ground", "Bridge · Gallery"), and choosing one is surface
+    navigation.
+- **Keys.** When the Sheet slider has focus, arrows nudge by 0.05 m (Shift 0.5 m) as a scrub.
+  PageUp and PageDown are Level steps, under the guards in §6.5.
+- **Removing the working Level.** This covers Delete level, the Undo of an Add level, and a reload
+  without the Level.
+  - The horizon keeps its world height and re-homes to the highest remaining Level whose datum is at
+    or below it, else the lowest Level.
+  - The camera does not move. A polite announcement says "Gallery was removed. Working on Ground at
+    +4.00 m."
+  - Undo restoring the Level does not restore the old working context (§6.7).
+  - A gesture whose captured Level no longer exists commits nothing; its planner refuses with
+    "Gallery no longer exists".
+- **Chip.** The Sheet handle reads `Ground · +2.40 m` with the world elevation beneath. At or past
+  another Level's datum without working on it, it reads `Ground · +4.00 m (at Gallery)`,
+  `Ground · +6.00 m (above Gallery)` or `Ground · −4.00 m (below Basement)`. Ownership is always
+  visible.
 - **Why explicit ownership.** Elevation alone does not decide ownership (E4 J8). In an offset wing,
   a west mezzanine at 2.4 must not belong to an east split level at 1.5 just because it is higher.
   Ownership changes only by resting on a Level tick, clicking a Level or surface, or choosing a
@@ -565,8 +683,9 @@ All three are session-only: never persisted, never in Undo.
 | --- | --- | --- |
 | Floor (Terrace, slab, platform, mezzanine, bridge) | Top at the horizon; thickness downward (default 0.10 m) | 1 |
 | Overhead (flat roof, canopy, ceiling) | Underside at the horizon; at the datum it takes the Wall creation default (3 m), as today | 1 |
-| Walls | Base at the horizon. In Phase 1 the horizon must be at a Level datum. Otherwise Ink refuses: "Walls start on a level's floor until raised walls are available. Move the sheet to Ground or Gallery." | 1. From ML11, any surface (§8) |
+| Walls | Base at the horizon. In Phase 1 the horizon must be at a Level datum. Otherwise Ink refuses: "Walls start on a level's floor until raised walls are available. Move the sheet to Ground or Gallery." | 1. From ML11b, any surface (§8) |
 | Openings | Hosted on the picked Wall; sill and head relative to that Wall's base, never to the horizon | 1 |
+| Regions at a negative height | Floor Regions need a top at or above their Level's datum, and overhead Regions an underside above it (today's codec). Below the datum both tools refuse: "Floors below Ground's floor belong to a level below. Add a level below, or raise the sheet." | 1 |
 | Voids | Footprint drawn at the horizon on a slab; targets and span from §6.14 | 2 |
 | Scene objects | Qualified physical support under the pointer: 3D raycast, or a Plan downward query from the cut over stage material. Over no support, placement refuses: "Nothing to stand on here. Hold Alt to place in the air at 2.40 m." Alt places at the horizon as free placement | 1 |
 
@@ -575,9 +694,15 @@ an object unless the creator asks for the air.
 
 ### 6.4 Plan reading
 
-- **Cut** = horizon + `min(1.2 m, next datum above − horizon − 0.05 m)`, never below the horizon
-  (E4 J12). There is no cut slider, and Section remains the tool for any other height.
-- **Depth** reaches down to the working Level's datum.
+- **Cut** = horizon + `min(1.2 m, B − horizon − 0.05 m)`, never below the horizon (E4 J12).
+  - `B` is the lowest of the next datum above the horizon and the undersides of that next Level's
+    storey slabs (flat floor carriers whose tops are at its datum). From Ground at 3.0 m under a
+    0.25 m Gallery slab, the cut is 3.70 m, not 3.95 m inside the slab.
+  - A cut that still passes through a carrier, such as a mezzanine, draws it as cut.
+  - There is no cut slider, and Section remains the tool for any other height.
+- **Depth** reaches down to the highest datum of any Level at or below the horizon. Below the lowest
+  datum it reaches the horizon − 1.2 m, so a negative horizon reads a pit or sunken court on its
+  own Level.
 
 | Tier | Contents | Drawing | Picking |
 | --- | --- | --- | --- |
@@ -620,6 +745,15 @@ an object unless the creator asks for the air.
     lifted by the delta, so deltas sum exactly (E4 J10).
   - **PageDown from a raised horizon** returns to the working Level's own floor first (J11).
   - **Announcement:** a polite live region says `Level: Gallery, 4.00 m`.
+- **Keyboard guards.** Stage keys go through `stageKeyAction` and keep its guards
+  (`stageKeyFromTextEntry`, `stageKeyFromControl`).
+  - ML6a extends the control guard to `[role="slider"]`, `[role="menu"]`, `[role="listbox"]`,
+    `[role="dialog"]`, and panes that page natively (the Index list and Card bodies). There,
+    PageUp and PageDown keep their native meaning.
+  - Sheet arrow nudges apply only while the Sheet slider has focus, and the Stage's arrow-pan does
+    not run then.
+  - Level steps ignore `event.repeat` and IME composition: one press, one step.
+  - Escape cancels an in-flight gesture before any other Escape handling (§6.7).
 - **Surface navigation:** a surface tick, or `Work here` on a selected subject's Card. The horizon
   adopts the surface's owning Level and height. The camera does not move unless the surface would
   be out of view, in which case it fits (J14).
@@ -690,7 +824,7 @@ an object unless the creator asks for the air.
     claims the Room's `room-lid` and the lid Finish survives.
   - **Enclosure:** `cloneRoomEnclosure` with delta (0, 0) and a policy that omits Openings and
     Objects. Walls keep centerline kind, thickness and height. `duplicateRoomSurfaceLineage` carries
-    Wall-side, floor and lid Finishes. The new Room's floor is the slab-top partition.
+    Wall-side, floor and lid Finishes. The new Room's floor is its claim on the slab top.
   - **An overhead Region over the Room:** `Lift it onto the new storey` reassigns its `levelId`
     (floor-relative elevation unchanged). It is the default when its footprint lies inside the Room
     (`polygonContainsPolygon`). Otherwise `Leave it where it is` is the default.
@@ -714,61 +848,86 @@ later.
 **First-delivery qualification contract** (project-model, from accepted geometry and the stage
 before the edit):
 
-- **Moving set.** Every stage surface whose owner moves rigidly, every Wall side whose Wall moves,
+- **Moving set.** Every stage surface whose `owner` moves rigidly, every Wall side whose Wall moves,
   and every void that moves. For a datum edit, that is the Level's Rooms, Regions, Walls and voids.
-  A partition piece is owned by its carrier, so a pendant in a Ground Room under a moving slab is
+  A claimed lid piece is owned by its carrier, so a pendant in a Ground Room under a moving slab is
   carried (A1).
-- **Contact per root.**
+- **Contact per root.** A root has a contact plane and up to two footprints that bracket its true
+  contact:
+  - the **inner** footprint lies inside the true contact, so meeting a support with it proves
+    contact;
+  - the **outer** footprint contains the true contact, so missing a support with it proves no
+    contact.
 
-  | Root | Contact | Footprint |
-  | --- | --- | --- |
-  | Upright box | Exact | Rotated rectangle |
-  | Upright cylinder | Exact | Circumscribed 32-gon |
-  | Upright sphere | Exact | 1 mm disk |
-  | Form with an evaluable base face | Exact | Evaluated base polygon |
-  | Upright model with verified `contactMinY`, or any form without a base face | Conservative | Local bounds |
-  | Non-upright root, plane, model without verified contact | Unknown | – |
-  | Artwork | Hosted | By the existing hanging predicate on a Wall side |
-  | Ceiling fixture | Hosted | Overhead, by its top plane |
-  | Free Light, Experience View | Free | – |
+  Only an upright box's rectangle is exact, with inner equal to outer. Everything else is an
+  approximation and is named as one.
 
-- **Qualified supports.**
-  - Stage surfaces facing the right way, within `FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters`
-    of the contact plane, whose material intersects the footprint with area above
-    `LAYOUT_GEOMETRY_EPSILON²`.
-  - Plus roots whose top plane is within tolerance and whose top footprint (exact for primitives,
-    bounds for models) intersects with positive area.
-  - Box overlap is the broad phase only.
-- **Eligibility.** The least fixpoint: a root is carried when it has at least one qualified support
-  and every one moves or is carried. A cluster is carried whole or not at all. A cycle never
-  qualifies itself.
+  | Root | Contact plane | Inner (proves contact) | Outer (bounds contact) |
+  | --- | --- | --- | --- |
+  | Upright box | Analytic | Rotated rectangle | The same rectangle (exact) |
+  | Upright cylinder | Analytic | Inscribed 32-gon | Circumscribed 32-gon |
+  | Upright sphere | Analytic | The tangent point | The tangent point; a point within the boundary tolerance of a support edge is undecided |
+  | Form | Analytic when geometry-core evaluates a planar base face | That face | That face; without one, local bounds and no inner footprint |
+  | Upright model with verified `contactMinY` | Verified | None | Local bounds |
+  | Non-upright root, plane, model without verified contact | Unknown | – | – |
+  | Artwork | Wall-hosted, by the existing hanging predicate | – | – |
+  | Ceiling fixture | Overhead, at its top plane | Canopy rectangle of an admitted fixture | The same; otherwise bounds |
+  | Free Light, Experience View | Free | – | – |
+
+- **Support classification.** Candidate supports are:
+  - stage surfaces facing the right way within
+    `FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters` of the contact plane;
+  - roots whose top plane is within that tolerance, using their own outer top footprint.
+
+  Each candidate is then classified against the root, with "positive area" meaning area above
+  `LAYOUT_GEOMETRY_EPSILON²`:
+
+  | Class | Test |
+  | --- | --- |
+  | **confirmed contact** | The inner footprint meets the candidate's material with positive area, or the tangent point lies inside it beyond the boundary tolerance |
+  | **candidate overlap** | Only the outer footprint meets it with positive area, or the point is undecided |
+  | **no contact** | Neither |
+
+  Box overlap of bounds is a broad phase that only nominates candidates. It is never contact.
+- **Eligibility.** The least fixpoint: a root is carried when all of these hold:
+  - its contact plane is analytic or verified;
+  - it has at least one confirmed or overlapping support;
+  - every confirmed and overlapping support moves or is carried.
+
+  Because the outer footprint contains the true contact, the true contact then lies entirely on
+  moving things. A cluster is carried whole or not at all. A cycle never qualifies itself.
 - **Stay reasons and copy.**
 
-  | Reason | Copy |
-  | --- | --- |
-  | `mixed-support` | "Also rests on Terrace, which stays" (warning: loses part of its support) |
-  | `rests-on-stationary` | "Rests on Floor, which stays" |
-  | `rests-on-content-that-stays` | "Rests on Plinth, which stays" |
-  | `group-member-stays` | "Its group stays: Settee also rests on Terrace" |
-  | `unknown-contact` | "Couldn't confirm what it rests on" (listed when its bounds meet moving architecture) |
-  | `unresolved-support` | "Its supports depend on each other" |
-  | `not-resting` | "Not resting on this level" (listed when its base lies in the moving band and footprint) |
-  | `keeps-position` | "Lights and Views keep their position" (count) |
+  | Reason | When | Copy |
+  | --- | --- | --- |
+  | `mixed-support` | A stationary support is in confirmed contact | "Also rests on Terrace, which stays" (warning: loses part of its support) |
+  | `possible-stationary-support` | A stationary support is only a candidate overlap | "May also rest on Terrace, which stays" |
+  | `rests-on-stationary` | Every support stays | "Rests on Floor, which stays" |
+  | `rests-on-content-that-stays` | A supporting root stays | "Rests on Plinth, which stays" |
+  | `group-member-stays` | Another cluster member stays | "Its group stays: Settee also rests on Terrace" |
+  | `unknown-contact` | Unknown contact plane, listed when its bounds meet moving architecture | "Couldn't confirm what it rests on" |
+  | `unresolved-support` | Supports depend on each other | "Its supports depend on each other" |
+  | `not-resting` | No confirmed or overlapping support at its contact plane, listed when its base lies in the moving band and footprint | "Not resting on this level" |
+  | `keeps-position` | Free roots | "Lights and Views keep their position" (count) |
 
 - **Warnings** on staying content, never refusals:
-  - `loses-part-of-support`;
-  - `intersects-moved-architecture`, when a moved carrier's new band and footprint meet a root;
+  - `loses-part-of-support`, only for confirmed contact;
+  - `intersects-moved-architecture`, when a moved carrier's new band and footprint meet a root's
+    outer bounds;
   - `opening-no-longer-reaches`, when a moved void's span stops reaching a membrane it cut.
 - **Refusals** come only from the Layout gate:
   - `level_order`: "Gallery must stay between Ground (0.00 m) and Upper (8.00 m)";
   - the range;
-  - `region_overlap` over material: "At 3.40 m, Deck on Gallery would overlap Ceiling on Ground".
-- **Scene and F.4 validity** still apply to every carried root.
+  - `region_overlap` over canonical material: "At 3.40 m, Deck on Gallery would overlap Ceiling
+    on Ground".
+- **Scene and F.4 validity** apply to every carried root as for any Scene write. A carried root that
+  fails them refuses the whole candidate with that refusal. It is never silently dropped from the
+  carry.
 - **Commit** is one F.4 compound operation, layout-core `planSetLevelElevation` plus Scene
   translations, under one Undo whose label says whether content was carried.
 - **Named limits.**
-  - A conservative footprint can keep a model that truly rests only on moving architecture; it is
-    disclosed, not guessed.
+  - A model, or a Form without a base face, stays whenever its bounds reach a stationary support,
+    even if its true base does not. It is disclosed as "may also rest", never guessed.
   - Contact inside a model's non-planar top is not detected.
   - There is no mesh contact analysis.
 - **Connectors.** A future native stair or bridge has explicit endpoints on qualified surfaces
@@ -783,6 +942,7 @@ before the edit):
   contents` and `Cancel`. One Undo restores everything, including Finish assignments pruned by
   lineage.
 - **Voids on other Levels** naming a deleted Region lose that target and are disclosed.
+- **The working Level** may be deleted. The horizon re-homes (§6.2).
 - **The last Level** cannot be deleted. The action is disabled with "A project keeps at least one
   level".
 
@@ -839,6 +999,11 @@ before the edit):
 | Multi-Level project before ML8 | `multilevel_unavailable`: "This project has more than one level, which this version can't open yet." |
 | Cross-level reference to a deleted Level | F.1 resolves `missing` with its reason |
 | Void target sloped, or whole carrier consumed | §6.14 refusals |
+| Region tool below the working Level's datum | Refusal with the add-a-level sentence (§6.3) |
+| Gesture whose captured Level was removed | Nothing written; "Gallery no longer exists" |
+| Working Level removed | Horizon re-homes at the same world height; announced (§6.2) |
+| Removing a void would expose a carrier overlap | Refusal naming both carriers (§4.2) |
+| Two Spaces with equal floor and lid share plan area (from ML11b and SP3) | `coincident_spaces`, naming both |
 
 ## 7. Capability gate and intermediate admission [P]
 
@@ -850,7 +1015,7 @@ before the edit):
 - The codec and document gate admit multi-Level documents from ML1. Tests before ML8 call
   layout-core, project-model and editor modules below admission.
 - **Single-level work ships as it lands.** The surface stage (ML4), the working horizon (ML6a),
-  voids (ML10) and raised Walls (ML11) need no gate on one-Level projects. Their multi-Level use
+  voids (ML10) and raised Walls (ML11b) need no gate on one-Level projects. Their multi-Level use
   opens with ML8.
 - ML8 sets the constant to `true` once ML5, ML6b and ML7 have landed, with API Save and Load
   (zero-skip `test:api`), image repair, visitor read and editor admission tests. Every PR before ML8
@@ -879,6 +1044,7 @@ before the edit):
 **Free to evolve after ML1, each by an additive bump or no format change:**
 
 - voids (14), Wall `baseOffset` (15), the SP3 relation;
+- ML11a's band-gated topology, which is behaviour-identical while every base is 0;
 - borrowed refs, elevation-dependent junctions and contour arcs (§12);
 - the surface stage's internal representation.
 
@@ -888,7 +1054,7 @@ before the edit):
 | **ML1** Layout 13 and document gate | Levels persist; Wall-owned Level; gate; capability gate; G0 | M | ML0 | Frontier (codec) |
 | **ML2** Level compile, merge, reuse | Per-Level sessions, merged geometry | M | ML1 | Frontier (compiler identity) |
 | **ML3** Cross-level readers | References, finishes, Section dimensions, rest support, Plan world cut | M | ML2 | Frontier (F.1) |
-| **ML4** Physical surface stage | Material, precedence, partition, soffits, hosts; consumers read rings; G5 over material; render of partition faces | L | ML3 | Frontier (compiler, render) |
+| **ML4** Physical surface stage | Material, precedence, claims, carrier contact, `cover`, soffits, hosts; sloped surfaces on today's evaluators; extent invalidation and stage revision; consumers read rings; G5 over canonical material; render of claimed pieces | L | ML3 | Frontier (compiler, render) |
 | **ML5** Level and movement planners | Level CRUD, Add a floor above with slab, `planArchitecturalMovement` with qualified carry | M | ML4 | Frontier (compound acceptance) |
 | **ML6a** Working horizon | Session model, Sheet redesign, gesture capture, level-scoped candidates, camera `lift.transition` and in-view helper; single-level behaviour live | L | ML0, #461 | Independent product |
 | **ML6b** Subject base across the Stage | Marks, handles, readouts and grounds use the subject's base | L | ML6a, ML3 | Independent |
@@ -896,15 +1062,17 @@ before the edit):
 | **ML8** Level authoring and capability lift | Level control, rail ticks, navigation, Index, Level Card, Add a floor above, datum edit with carry, Reveal interior | L | ML5, ML6b, ML7 | Independent product |
 | **ML9** Two-storey acceptance | Signed-in two-storey exhibition, both backends | S–M | ML8 | Independent product |
 | **ML10** Voids | Format 14; Cut opening; targets and span; consumers | L | ML4 (UI: ML6a) | Frontier (geometry) |
-| **ML11** Walls on any surface | Format 15 `baseOffset`; co-base topology; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML6b | Frontier (junction bands) |
+| **ML11a** Base-aware planar participation | Band-gated planarity, base classes for Room discovery, `junction_mixed_base`, abutment; no format change; G0 exact | M | ML2 | Frontier (topology) |
+| **ML11b** Walls on any surface | Format 15 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
-| **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11, SP3 | Independent product |
+| **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
 **Parallel lanes.**
 
 - **Core lane:** ML0 → ML1 → ML2 → ML3 → ML4 → ML5 → ML8 → ML9.
 - **Stage lane:** ML6a (after ML0 and #461) → ML6b, then ML7.
-- **Phase 2:** ML10 and SP3 start after ML4, in parallel with ML5–ML8. ML11 starts after ML6b.
+- **Phase 2:** ML10 and SP3 start after ML4, in parallel with ML5–ML8. ML11a can start any time
+  after ML2. ML11b starts after ML11a and ML6b.
 
 ### Per-PR scope, exit and falsifier
 
@@ -980,14 +1148,37 @@ before the edit):
   - Query polygons, Section `region-cut`/`regionBody`, Plan `region-section`, picking and Region
     relations iterate material rings within one source.
   - `overheadHostFacets` (C4) over downward surfaces; G5 over material.
-  - Render: partition faces carry their Room refs, soffit pieces, membranes cut by precedence, in
-    Stage and Visitor.
-  - T2 C11 material resolution: Room ref first, then carrier face.
+  - Sloped surfaces evaluated through today's form evaluators (§5.2).
+  - Claims, carrier contact, coincident membranes and `cover`.
+  - Dependency-extent invalidation and the stage revision in `generationId`.
+  - Render: claimed pieces carry their Room refs, soffit pieces, membranes cut by precedence, in
+    Stage and Visitor. The datum-top depth bias is removed.
+  - T2 C11: one ref per piece.
 - **Exit.**
   - E2, E2b and E3b as landed tests, plus a coincident Flat Roof over a Room claiming its `room-lid`.
+  - **Claims:**
+    - a slab drawn as two Regions jointly claims one Room floor, and a Finish on it reads across the
+      seam;
+    - a partial slab and a datum inlay keep their own refs, with the membrane remainder still
+      `room-floor`;
+    - a platform resting on a slab hides the coincident faces;
+    - abutting slabs of different thickness expose only the taller strip;
+    - coincident lids across Levels keep the innermost Room's;
+    - `cover` is `closed`, `perforated` and `open` on the three witnesses.
+  - **Sloped regression:**
+    - every existing sloped suite stays green unchanged (`layout-region-forms`,
+      `layout-region-form-consumers`, `layout-region-vertical-fits`, `layout-region-wall-extrema`,
+      `layout-section-representation`, the overhead query tests, and the editor
+      `region-strip-mesh-reference` and Section adapter tests);
+    - a differential over shed, centred-gable and off-centre-gable fixtures checks a lattice of
+      points including eave, ridge (both sides) and footprint boundary. Overhead elevation, normal
+      and witness order, Section rings and picks must be bit-identical to golden values recorded on
+      `main` before ML4;
+    - D8 ceiling-fixture placement on a gable still refuses.
+  - **Invalidation:** the full-versus-incremental edit list (§5.2) passes with identical revisions.
   - The G0 revisions (§3.4) listed with before and after fixtures.
   - Counters: a single-Level Wall edit re-evaluates no stage surface on another Level; a Region
-    edit re-evaluates only its band window.
+    edit re-evaluates only its dependency extent.
   - Live Stage check: a slab under three painted Rooms keeps three Finishes, and a mezzanine
     pendant mounts at the underside.
 - **Falsifier.** Whole-document stage work on ordinary edits (§2.3).
@@ -1020,7 +1211,13 @@ before the edit):
   - camera-core `lift.transition` and the in-view helper.
   - Host `navigateToLevel` and `navigateToSurface`.
 - **Exit.**
-  - E4 journeys as editor module tests.
+  - E4 journeys as editor module tests, plus the §6.2–6.5 edge cases:
+    - a negative horizon and its Plan depth;
+    - merged ticks with distinct owners;
+    - the cut clamped under a storey slab;
+    - removing the working Level;
+    - PageUp and PageDown inside the Index list and a Card field;
+    - arrows on the focused slider.
   - Single-level browser walk: Terrace at the horizon, Plan cut follows the horizon by 1.2 m, a
     platform catches a placed object, empty air refuses.
   - Visual check at the approved widths.
@@ -1043,7 +1240,7 @@ before the edit):
   - Visitor grounds at the lowest datum.
 - **Exit.**
   - Placement, rest, ceiling mount and Artwork hang choose the right surface on a two-Level read,
-    including a mezzanine underside and a slab partition.
+    including a mezzanine underside and a claimed slab piece.
   - An upper View renders in Preview.
 
 **ML8 · Level authoring and capability lift.**
@@ -1056,14 +1253,14 @@ before the edit):
     coarse/touch emulation, with no wrapping or clipping.
   - Each journey: Add a floor above; navigation by every route, with lift, cut under reduced motion,
     fit and empty cases; scrubbing with no camera motion; a tall Ground Wall edited from the
-    Gallery; a datum edit with carry disclosure equal to the partition; refusals.
+    Gallery; a datum edit whose carry disclosure equals the planner's carry and stay sets; refusals.
   - Capability tests on every surface.
   - Comprehension check: five creator tasks, recorded.
 
 **ML9 · Two-storey acceptance.**
 
 - **Exit.** In both render backends at the approved widths:
-  - Wall, floor-partition and lid Finishes on both storeys;
+  - Wall, claimed-floor and lid Finishes on both storeys;
   - a fixture under a slab and under a soffit;
   - Artwork at eye line on an upper Wall;
   - a datum edit with carry;
@@ -1088,14 +1285,47 @@ before the edit):
     in 3D, Plan, Section and Visitor.
 - **Falsifier.** A consumer still reading the uncut footprint.
 
-**ML11 · Walls on any surface.**
+**ML11a · Base-aware planar participation** (implementation prerequisite for ML11b, no format change).
+
+- **Scope.** In the per-Level topology validator, planners and reconciliation:
+  - A Wall's vertical band is `[base, base + height]`, floor-local. Until ML11b every base is 0.
+  - **Junctions:** a Junction's incident Walls must share one base, compared on the exact stored
+    value: `junction_mixed_base`.
+  - **Band-gated planarity:** the pairwise checks (crossing, collinear overlap, an end inside
+    another Wall's thickness) apply to two Walls only when their bands overlap by more than ε. Walls
+    whose bands are disjoint or only touch may cross or coincide in plan with no Junction, such as a
+    railing over a closet wall or a parapet stacked on a lower Wall.
+  - **Abutment:** a different-base Wall end may stop flush on the face of a Wall whose band it
+    overlaps. That is an explicit abutment (E1e), with no Junction. Entering the other Wall's
+    thickness is refused as `wall_crossing`.
+  - **Room discovery and reconciliation** run per **base class**, the planar subgraph of one Level's
+    Walls with one base.
+    - Another class never bounds, splits or holes a class's faces.
+    - A Room's floor is its class's base.
+    - Closure against another class's Wall is borrowed-boundary work (§12.1), not ML11.
+  - Distinct bases within 1 mm on one Level are refused as `near_coincident_bases`, so classes never
+    chain by tolerance.
+  - **Locality:** an edit re-reconciles only its own class. The cross-class band test reads the
+    Level's Wall index filtered by band.
+- **Exit.**
+  - G0 is exact: with every base 0 there is one class and every band overlaps, so validator and
+    reconciliation outputs are byte-identical across the corpus.
+  - Constructed below-codec cases:
+    - a railing crossing a closet wall with disjoint bands is admitted, and refused when the bands
+      overlap;
+    - stacked coincident Walls are admitted;
+    - a ring of raised Walls inside a Room yields an independent raised Room and leaves the outer
+      Room's face unchanged;
+    - an edit in one class leaves the other class's reconciliation untouched, shown by counters.
+- **Falsifier.** A co-base Room whose discovery needs another class's Walls. Borrowed boundaries
+  (§12.1) would then become an ML11b prerequisite.
+
+**ML11b · Walls on any surface.**
 
 - **Scope.**
   - Format 15 `baseOffset`.
   - Spans and sections from the base.
-  - Junction legs carry their base, and walls of different bases never share a Junction
-    (`junction_mixed_base`).
-  - A Room's floor is its boundary Walls' common base.
+  - Room floor from the class base.
   - Opening sill from the Wall base.
   - Ink draws Walls at any horizon. Default height is the unique incident height, else
     `min(Wall default, next datum − horizon)`.
@@ -1103,7 +1333,7 @@ before the edit):
 - **Exit.**
   - A mezzanine railing and a closet under it validate on one Level without joining.
   - A balcony partition stands on a slab.
-  - E1b's band solver case landed for a different-base pair meeting by abutment.
+  - E1b's band solver case is landed for a different-base pair meeting by abutment.
   - G0 at offset 0.
 
 **SP3** is reconciled in §9 and planned in its own document.
@@ -1124,12 +1354,13 @@ before the edit):
   footprint, and I1 is relaxed to "or follows a floor Region". This explicit relation is for
   **outline only**.
 - Finish, support and overhead for every Space, walled or floor-backed, come from the stage's
-  spatial partition. One slab can therefore serve several walled Rooms and floor-backed Spaces with
+  claims (§5.2). One slab can therefore serve several walled Rooms and floor-backed Spaces with
   distinct finishes. The Room-to-one-Region relation is never the only relation.
-- The Space's floor surface is the carrier-top partition, publishing `room-floor`. Its area reads
-  material, so a void reduces it. Its outline stays the authored footprint, so I4 holds.
-- Floor-backed Spaces are born `open-to-sky`. Their overhead resolves physically to the nearest
-  host: a gallery soffit, a roof, or an upper slab.
+- The Space's floor surface is its claim on the carrier top, publishing `room-floor`. Its outline is
+  the carrier's footprint, so the containment rule always holds. Its area reads material, so a void
+  reduces it. Its outline stays the authored footprint, so I4 holds.
+- Floor-backed Spaces are born `open-to-sky`, so their `cover` is `open`. Their overhead host
+  resolves physically to the nearest downward surface: a gallery soffit, a roof, or an upper slab.
 - Galleries, balconies, mezzanines and terraces work on any Level. A double-height Space with a
   gallery inside its footprint is admitted.
 - Integration rules:
@@ -1148,15 +1379,19 @@ is each Wall's subject base (C1). It refuses wall-less Spaces with words.
 The T2 [production foundation][t2-ml] carries C1–C11 and the merge order. Changes from the earlier
 reconciliation:
 
-- C1 is the subject **base** through one reader. ML11's `baseOffset` changes only that reader.
+- C1 is the subject **base** through one reader. ML11b's `baseOffset` changes only that reader.
 - C3 separates support filtering (Level scope) from support authority (the pointer-resolved
   surface).
 - C4 hosts come from the surface stage (ML4).
-- C5 adds the stage's covered fact for P5.
-- C6 keeps refs unchanged, with partition pieces and reveal provenance.
+- C4 keeps sloped hosts on today's evaluators.
+- C5 adds the stage's `cover` fact (`closed`, `perforated`, `open`) for P5.
+- C6 keeps refs unchanged. Claims follow §5.2: a Room ref when carriers jointly contain the outline,
+  otherwise the carrier's own ref.
 - C7 lists Layout 13, 14 and 15.
 - C10 adopts horizon capture and subject-owned edits.
-- New **C11**: partitioned surfaces resolve the Room ref first, then the carrier face.
+- New **C11**: one ref per piece; a claimed ref spans pieces of several carriers with continuous
+  phase.
+- New **C12**: retained consumers key on `generationId`, which includes the stage revision.
 
 T2 slices still prove compatibility on the raised-datum witness and never wait for the capability
 gate.
@@ -1173,28 +1408,47 @@ A monumental hall:
 - different finishes across Rooms sharing slabs;
 - furniture and sculpture on slabs, Artwork on tall Walls, fixtures under slabs.
 
+**Evidence status.** The categories separate what production already does, what is specified with
+compiler-backed evidence, and what is only shown to be additive.
+
+| Category | Meaning |
+| --- | --- |
+| 1 · production today | Works on `main` now |
+| 2 · Phase 1, specified | Mechanism specified here and witnessed by compiler-backed simulation (§2.2). It becomes production-qualified only at the named PR's exit |
+| 3a · Phase 2, specified | Specified here with experiment evidence. ML11b depends on the ML11a prerequisite |
+| 3b · additive feasibility shown, not specified | An experiment shows the existing planners or solvers accept it without changing a fundamental assumption. Persisted encoding and UX are not designed |
+| 3c · future capability, not qualified | A seam is kept (§12), but there is no experiment and no production qualification |
+| 4 · outside the ceiling | Needs a new Wall or floor kind or a 3D kernel |
+
 | Capability | Category | How |
 | --- | --- | --- |
-| Ground floor, 8 m enclosure, curved Walls | **1 · expressible now** | Wall height, curved centerlines |
-| Artwork on tall Walls at eye line | 1, plus C1 | Wall sides; the eye line from the host Wall's base |
-| Gallery at 4 m with its own walled rooms | **2 · after ML** | A Gallery Level, Add a floor above, or Walls on the Gallery |
-| Thick gallery slab, exposed edge and underside | 2 (ML4) | Region thickness; stage partition; edge faces |
-| Distinct finishes across Rooms sharing one slab | 2 (ML4) | Semantic partition; refs unchanged (E2) |
-| Furniture and sculpture on slabs; fixtures under slabs | 2 (ML4, ML7) | Stage supports and overhead hosts (E2b) |
-| Mezzanine slab at 2.4 without a Level | 1 (Terrace at the horizon) + 2 (underside host, ML4) | E2b |
-| Offset upper exhibition room | 2 | An Upper Level with its own footprint (E1d) |
-| Landing and bridge across the atrium | 1 (floor Regions at any height) + 3 (protected by explicit void targets) | E3 bridge |
-| Central opening through the slab and the ceiling below | **3 · bounded additive** (ML10) | Voids (E3) |
-| Grand staircase through the opening | 3 (ML10 + T5) | An imported or T5 stair placed through a void. A native stair is a deferred connector (§12.6) |
-| Railings on balconies and mezzanines; rooms on the mezzanine | 3 (ML11, SP3) | Walls on any surface; floor-backed Spaces |
-| Curved balcony boundary | 1 (sampled Region polygon) + 3 (contour arcs, §12.3) | Editable as points today; arcs additive |
-| Gallery partitions dividing a floor-backed gallery against the tall enclosure | 3 (§12.1) | Borrowed boundaries (E1a witness) |
-| A roof spanning wings at different elevations | 1 (one Region on one Level) + 3 (cross-Level fit as a document operation) | – |
-| A second, independently placed building | 3 (§12.7) | `structures[]` with a transform |
-| **Category 4: would change a fundamental assumption** | **None in the specimen** | Outside the ceiling only: leaning room-bounding Walls, helical room-bounding floors, non-vertical voids (§1.5) |
+| Ground floor, 8 m enclosure, curved Walls | 1 | Wall height, curved centerlines |
+| Artwork on tall Walls at eye line | 1, with C1 in T2 P9 | Wall sides; the eye line from the host Wall's base |
+| Mezzanine slab at 2.4 without a Level | 1 for the slab; 2 for its underside host (ML4, E2b) | Terrace at the horizon |
+| Landing or bridge across the atrium | 1 for the floor Region; 3a for protection by explicit void targets (ML10, E3 bridge) | – |
+| Curved balcony boundary | 1 as a sampled Region polygon; 3c for contour arcs (§12.3) | – |
+| Gallery at 4 m with its own walled rooms | 2 (ML1–ML8) | A Gallery Level, Add a floor above, or Walls on the Gallery |
+| Thick gallery slab with exposed edge and underside | 2 (ML4, E2) | Region thickness; stage claims; exposed edges |
+| Distinct finishes across Rooms sharing one slab | 2 (ML4, E2) | Semantic claims; refs unchanged |
+| Furniture and sculpture on slabs; fixtures under slabs | 2 (ML4, ML7, A1, E2b) | Stage supports and overhead hosts |
+| Offset upper exhibition room | 2 (E1d) | An Upper Level with its own footprint |
+| Central opening through the slab and the ceiling below | 3a (ML10, E3, simulated kernel) | Voids |
+| Grand staircase through the opening | 3a for an imported or T5 stair placed through a void (ML10 exit); 3c for a native stair (§12.6) | – |
+| Railings on balconies and mezzanines; rooms on the mezzanine | 3a (ML11a and ML11b; SP3) | Base-aware topology, Walls on any surface, floor-backed Spaces |
+| Gallery partitions against the tall enclosure | 3b (E1a proxies; §12.1) | Borrowed boundaries. Persisted refs and reconciliation are not designed |
+| A roof spanning wings at different elevations | 1 for one Region on one Level; 3c for a cross-Level fit as a document operation | – |
+| A second, independently placed building | 3c (§12.7) | `structures[]` with a transform |
+| Category 4 | None in the specimen | Outside the ceiling: leaning room-bounding Walls, helical room-bounding floors, non-vertical voids (§1.5) |
 
-Rendering a static mesh of the hall proves nothing, and none of the rows relies on that. Every row is
-native editable records, refs and compiled surfaces read by the same consumers.
+**Claim.** The evidence shows no row needs a change to a fundamental assumption. That is a
+feasibility claim, not a production one:
+
+- category 2 and 3a rows are qualified only when their PRs pass their exits;
+- 3b and 3c rows are not qualified at all;
+- a §2.3 falsifier could still move a row.
+
+Rendering a static mesh of the hall proves nothing, and no row relies on one. Every row is native,
+editable records, refs and compiled surfaces, read by the same consumers.
 
 ## 12. Deferred extensions and the seams that keep them additive
 
@@ -1261,17 +1515,20 @@ Calibration: V was 10 PRs in 11 days, C 4 PRs in 4 days, SL3 a plan and 3 PRs in
 | Part | PRs | Active implementation | Uncertainty | Integration risk | Estimate (working days) |
 | --- | --- | --- | --- | --- | --- |
 | ML0–ML3 | 4 | Codec cutover and fixture lift, merge, readers: measured in round 1 | Fixture breadth (≈75 literal files) | Serialization with T2 Scene bumps | 12–19 |
-| ML4 | 1 | Stage and consumer seam: E2/E3 measured | Render of partition faces in both backends; counter locality | Shares `overheadHostFacets` with P8; C11 with P1–P4 | 6–9 |
+| ML4 | 1 | Stage and consumer seam: E2/E3 measured; claims, invalidation and the sloped differential specified | Render of claimed pieces in both backends; extent correctness | Shares `overheadHostFacets` with P8; C11 with P1–P4 | 7–10 |
 | ML5 | 1 | Planners and carry: A1 measured | Form base polygons for exact contact | F.4 compound | 4–6 |
 | ML6a–ML7 | 3 | Horizon, subject base, placement: seams located | Hidden subject-datum readers; host files shared with #461 | Stage visual approval | 12–20, parallel to the core lane |
 | ML8–ML9 | 2 | UX resolved in §6 | Comprehension of horizon ownership | Signed-in journey | 7–11 |
-| ML10, ML11, SP3, ML12 | 4 | Voids measured (E3); bands measured (E1b) | Junction cases with mixed bases; SP3's own decisions | Grand Hall assembly with T5 assets | 19–30, partly parallel |
-| **Total** | **15** | | | | **≈ 60–95 agent-days.** Phase 1 critical path ≈ 29–45 days (6–9 weeks); Phase 2 adds ≈ 3–5 weeks. About 9–14 weeks of calendar alongside T2 |
+| ML10, ML11a, ML11b, SP3, ML12 | 5 | Voids measured (E3); bands measured (E1b); base classes specified | Base-class reconciliation cases; SP3's own decisions | Grand Hall assembly with T5 assets | 21–32, partly parallel |
+| **Total** | **16** | | | | **≈ 63–98 agent-days.** Phase 1 critical path ≈ 30–45 days (6–9 weeks); Phase 2 adds ≈ 3–5 weeks. About 9–14 weeks of calendar alongside T2 |
 
 **Risks.**
 
-- ML4 is the largest new mechanism. It is pure, measured and retained by window, and its falsifier
-  is counters.
+- ML4 is the largest new mechanism. It is pure and measured, and it is retained by dependency
+  extent. Its falsifiers are the counters, the full-versus-incremental differential and the sloped
+  differential.
+- ML11b depends on ML11a's base classes. If a co-base Room needs another class's Walls, borrowed
+  boundaries move forward (§12.1).
 - The Sheet change revises landed single-level behaviour in ML6a (horizon at the floor by default;
   Terrace at the horizon). This is intended, and the PR lists it.
 
@@ -1283,7 +1540,9 @@ The programme is accepted when, on the merged build:
 
 - G0 is green over the single-level corpus with ML4's listed revisions;
 - X0, E1–E8, R1–R3, R6, E1a–f (except the proxy witness, which stays §12.1 evidence), E2, E2b, E3,
-  E3b, A1 and the E4 journeys are permanent tests;
+  E3b, A1 (in the corrected confirmed and candidate form) and the E4 journeys are permanent tests;
+- the ML4 claim cases, sloped differential and full-versus-incremental differential and the ML11a
+  base-class cases are permanent tests;
 - ML9's two-storey journey and ML12's Grand Hall pass in both backends at the approved widths;
 - the subject-base allowlist contains only view-fact owners;
 - `test:arch`, `check:api` and zero-skip DB-backed `test:api` pass.

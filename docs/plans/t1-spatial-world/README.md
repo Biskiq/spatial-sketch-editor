@@ -20,7 +20,7 @@ that have not been tried by a creator. What still needs a check is listed once, 
 | [Creator journeys](./creator-journeys.md) | Where ordinary work stops today, and what each slice must make pass |
 | [UX proposals](../../design-system/t1-interaction-sketches.html) | Step-by-step interaction designs for the eleven consequential questions |
 | [Implementation slices](./implementation-prs.md) | Slice boundaries, dependencies, acceptance criteria, decision record |
-| [Multilevel foundation](./multilevel-foundation.md) | **Final for owner authorization.** Level projection with a physical surface stage: Wall-owned Levels, slabs with semantic partition, bounded voids, Walls on any surface, the working horizon and Camera grammar, support-qualified carry, `ML0–ML12` with SP3, and the Grand Hall assessment; T2 contracts live in the T2 production foundation |
+| [Multilevel foundation](./multilevel-foundation.md) | **Final for owner authorization.** Level projection with a physical surface stage: Wall-owned Levels, slabs with semantic partition, bounded voids, Walls on any surface, the working horizon and Camera grammar, support-qualified carry, `ML0–ML12` (ML11 split into a base-aware topology prerequisite and raised Walls) with SP3, and the Grand Hall assessment; T2 contracts live in the T2 production foundation |
 
 ## Verdict
 
