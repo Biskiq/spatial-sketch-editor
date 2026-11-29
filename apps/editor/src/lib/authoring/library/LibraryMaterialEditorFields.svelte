@@ -658,7 +658,7 @@
 		color: var(--shell-ink-2);
 	}
 	.numf span { white-space: nowrap; }
-	.numf input { width: 100%; }
+	.numf input { width: 100%; box-sizing: border-box; }
 	.fldrow .fld { width: 0; }
 	.numf em { font-style: normal; font-size: 10.5px; color: var(--shell-ink-3); }
 	.field-err { margin: 0; font-size: 11px; color: var(--shell-refuse); }

@@ -77,8 +77,14 @@
 		width: 24px;
 		padding: 0;
 	}
+	/*
+	 * The lead keeps room for its fit button and the whole "Advanced" label; when
+	 * the actions cannot share that row (a Spot's Delete · Duplicate · Look
+	 * through), they wrap below instead of clipping the label.
+	 */
 	.footer {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 4px;
@@ -90,7 +96,7 @@
 		align-items: center;
 		gap: 4px;
 		min-width: 0;
-		flex: 1;
+		flex: 1 1 7.5rem;
 	}
 	.footer .more {
 		min-width: 0;
@@ -108,7 +114,11 @@
 		color: var(--shell-ink-2);
 		font-size: var(--shell-text-label);
 	}
+	.more > span:first-child {
+		flex-shrink: 0;
+	}
 	.footer-actions {
+		margin-left: auto;
 		display: flex;
 		align-items: center;
 		gap: 2px;

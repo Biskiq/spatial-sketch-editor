@@ -75,6 +75,9 @@ describe('Material editor facet (T2.S8 U6)', () => {
 		expect(fields.colour.changed).toBe(true);
 		expect(fields.changeCount).toBe(4);
 		expect(fields.mapping.isModel).toBe(true);
+		// The catalogue's `target` mapping samples identity UV0 on a model.
+		expect(fields.mapping.value).toBe('uv0');
+		expect(fields.mapping.changed).toBe(false);
 
 		expect(editorSheenEdits({ base: { catalogue: 'wood-oak-veneer' } }, emptyRecipes, facts, 0.7)).toEqual([
 			expect.objectContaining({ field: 'roughness', op: 'set' })

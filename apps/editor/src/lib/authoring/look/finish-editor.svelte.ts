@@ -312,9 +312,9 @@ function effectiveMapping(source: FinishSource, base: Recipe): Mapping {
 	return source.overrides?.mapping ?? base.mapping;
 }
 
-function mappingKindKey(mapping: Mapping): 'uv0' | 'uv1' | 'surface' {
+function mappingKindKey(mapping: Mapping, isModel: boolean): 'uv0' | 'uv1' | 'surface' {
 	if (mapping.kind === 'uv') return mapping.set === 1 ? 'uv1' : 'uv0';
-	return 'surface';
+	return mapping.kind === 'target' && isModel ? 'uv0' : 'surface'; // `target` reads identity UV0 on a model
 }
 
 /**
@@ -412,8 +412,8 @@ export function buildFinishEditorFields(input: {
 		Math.abs(normOffset[0] - baseNormOffset[0]) > EPS ||
 		Math.abs(normOffset[1] - baseNormOffset[1]) > EPS;
 
-	const mappingValue = mappingKindKey(mapping);
-	const mappingChanged = mappingValue !== mappingKindKey(baseMap);
+	const isModel = entityKind === 'model', mappingValue = mappingKindKey(mapping, isModel);
+	const mappingChanged = mappingValue !== mappingKindKey(baseMap, isModel);
 
 	const changedGroups: EditorFieldGroup[] = [];
 	if (colourChanged) changedGroups.push('colour');
@@ -481,7 +481,7 @@ export function buildFinishEditorFields(input: {
 		},
 		mapping: {
 			changed: mappingChanged,
-			isModel: entityKind === 'model',
+			isModel,
 			value: mappingValue,
 			readOnlyText: 'Metres on the surface · same size everywhere',
 		},

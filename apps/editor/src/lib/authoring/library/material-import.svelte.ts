@@ -225,7 +225,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		return {
 			name: nameCheck.value,
 			mapping: {
-				kind: 'surface',
+				kind: 'target', // metric on a surface, native UV0 on a model; `surface` refuses models
 				metric: { tileMeters: [sizeCheck.value, sizeCheck.value], rotation: 0, offset: [0, 0] },
 			},
 			roles,

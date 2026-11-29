@@ -1192,7 +1192,7 @@
 			"file": "apps/api/src/routes/assets.ts",
 			"name": "registerAssetRoutes",
 			"line": 42,
-			"lines": 248,
+			"lines": 242,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
