@@ -64,16 +64,10 @@ import {
 	clipSectionFace,
 	featureEdges,
 	suppressedFaceSegments,
+	type SectionEdgePiece,
 } from '../../../../packages/layout-core/src/plan/section/visibility';
 import type { SectionOccluder } from '../../../../packages/layout-core/src/plan/section/types';
-import { classifySectionEdgesFast, classifyStats } from './variants/fast-classify';
-import {
-	classifySectionEdgesIndexed,
-	occluderIndexStats,
-} from './variants/indexed-classify';
-import { bvhStats, classifySectionEdgesBvh } from './variants/bvh-classify';
-import { createSectionPickIndex } from './variants/fast-pick';
-import { PLAN_HIT_TOLERANCE_CSS_PX } from '$lib/authoring/layout/plan-pick-geometry';
+import { classifySectionEdgesBaseline } from './variants/baseline-classify';
 import { buildPaperPlan } from '$lib/authoring/stage/paper-plan';
 import { paperMarkSet } from '$lib/authoring/stage/paper-marks';
 import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';
@@ -83,11 +77,17 @@ import {
 	sectionFrameOf,
 	sectionWorldPoint,
 } from '$lib/authoring/stage/section/section-frame';
-import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
+import {
+	sectionPickCandidatesLinear,
+	withSectionPick,
+} from '$lib/authoring/stage/section/section-pick';
 import {
 	createSectionEvaluator,
 } from '$lib/authoring/stage/section/section-evaluation';
-import type { PresentedSection } from '$lib/authoring/stage/section/section-resolved';
+import {
+	sectionLocalHitAtCssOf,
+	type PresentedSection,
+} from '$lib/authoring/stage/section/section-resolved';
 import type { StageAdapterContext, StagePickQuery } from '$lib/authoring/stage/stage-facade';
 import {
 	sectionMeshes,
@@ -332,50 +332,52 @@ export function visibilityInputs(
 	return { edges: details.edges, occluders: details.occluders };
 }
 
-function serializePieces(pieces: readonly { edge: { sourceId: string; role: string }; start: readonly number[]; end: readonly number[]; near: number; far: number }[]): string {
-	return pieces
-		.map(
-			(piece) =>
-				`${piece.edge.sourceId}|${piece.edge.role}|${piece.start.map((value) => value.toFixed(9)).join(',')}|${piece.end.map((value) => value.toFixed(9)).join(',')}|${piece.near.toFixed(9)}|${piece.far.toFixed(9)}`,
-		)
-		.sort()
-		.join('\n');
+/**
+ * Full-precision, order-sensitive equality of two piece lists.
+ *
+ * Both classifiers run the same `pieceOf` on the same edge objects, so `Object.is`
+ * on every coordinate and both depths is the honest test: no rounding, no
+ * sorting, and a reordered emission is a failure. The first mismatch is reported
+ * with its index, so a run says *where* it diverged instead of only that it did.
+ */
+function pieceMismatch(
+	left: readonly SectionEdgePiece[],
+	right: readonly SectionEdgePiece[],
+): string | null {
+	if (left.length !== right.length) return `length ${left.length} vs ${right.length}`;
+	for (let index = 0; index < left.length; index += 1) {
+		const a = left[index]!;
+		const b = right[index]!;
+		if (a.edge !== b.edge)
+			return `piece ${index}: edge ${a.edge.sourceId}/${a.edge.role} vs ${b.edge.sourceId}/${b.edge.role}`;
+		const fields = [a.start[0], a.start[1], a.end[0], a.end[1], a.near, a.far, a.wStart, a.wEnd];
+		const other = [b.start[0], b.start[1], b.end[0], b.end[1], b.near, b.far, b.wStart, b.wEnd];
+		for (let field = 0; field < fields.length; field += 1) {
+			if (!Object.is(fields[field], other[field]))
+				return `piece ${index} (${a.edge.sourceId}/${a.edge.role}) field ${field}: ${fields[field]} vs ${other[field]}`;
+		}
+	}
+	return null;
 }
 
+/** Baseline (pre-optimization) against shipped, for the two accepted changes. */
 type PrototypeReport = {
+	readonly classifyBaselineMs: number;
 	readonly classifyShippedMs: number;
-	readonly classifyFastMs: number;
 	readonly classifyParity: boolean;
+	readonly classifyMismatch: string | null;
 	readonly edges: number;
 	readonly occluders: number;
+	readonly pickBaselineMs: number;
 	readonly pickShippedMs: number;
-	readonly pickFastMs: number;
 	readonly pickParity: boolean;
+	readonly pickMismatch: string | null;
 	readonly pickPoints: number;
-	readonly pickIndexCells: number;
-	readonly classifyVertices: number;
-	readonly classifyIntervals: number;
-	readonly classifyIndexedMs: number;
-	readonly classifyIndexedParity: boolean;
-	readonly classifyBvhMs: number;
-	readonly classifyBvhParity: boolean;
-	readonly bvhNodes: number;
-	readonly bvhVisits: number;
-	readonly bvhAborts: number;
-	readonly bvhRectTests: number;
-	readonly bvhPolygonTests: number;
-	readonly bvhSubtractMs: number;
 	readonly dragSourcesAdded: number;
 	readonly dragSourcesRemoved: number;
 	readonly dragFragmentsChanged: number;
-	readonly occluderCells: number;
-	readonly occluderSpills: number;
-	readonly occluderCandidates: number;
-	readonly occluderVisits: number;
-	readonly occluderDepthLayers: number;
 	readonly piecesBeforeDedupe: number;
 	readonly paperOpeningLookupMs: number;
-	readonly piecesEmitted: number;
 	readonly wallsCrossed: number;
 	readonly wallsInSlab: number;
 };
@@ -401,23 +403,31 @@ function classifyOnly(fixture: SlFixture): void {
 	if (result.kind !== 'evaluated') throw new Error('refused');
 	const inputs = visibilityInputs(compiled, result.section, fixture.cut);
 	const frame = createSectionFrame(fixture.cut);
-	for (let index = 0; index < 5; index += 1) {
+	const baseline = classifySectionEdgesBaseline(inputs.edges, inputs.occluders, frame);
+	const shipped = classifySectionEdges(inputs.edges, inputs.occluders, frame);
+	const mismatch =
+		pieceMismatch(baseline.projected, shipped.projected) ??
+		pieceMismatch(baseline.hidden, shipped.hidden);
+	for (let index = 0; index < 3; index += 1) {
+		classifySectionEdgesBaseline(inputs.edges, inputs.occluders, frame);
 		classifySectionEdges(inputs.edges, inputs.occluders, frame);
-		classifySectionEdgesIndexed(inputs.edges, inputs.occluders, frame);
 	}
+	// Interleaved, so a thermal or GC drift hits both sides of the ratio.
 	const runs = 25;
-	const begin = performance.now();
+	const baselineSamples: number[] = [];
+	const shippedSamples: number[] = [];
 	for (let index = 0; index < runs; index += 1) {
+		const before = performance.now();
+		classifySectionEdgesBaseline(inputs.edges, inputs.occluders, frame);
+		baselineSamples.push(performance.now() - before);
+		const after = performance.now();
 		classifySectionEdges(inputs.edges, inputs.occluders, frame);
+		shippedSamples.push(performance.now() - after);
 	}
-	const shipped = (performance.now() - begin) / runs;
-	const indexedBegin = performance.now();
-	for (let index = 0; index < runs; index += 1) {
-		classifySectionEdgesIndexed(inputs.edges, inputs.occluders, frame);
-	}
-	const indexed = (performance.now() - indexedBegin) / runs;
+	const baselineMs = median(baselineSamples);
+	const shippedMs = median(shippedSamples);
 	console.log(
-		`classify-only ${fixture.name}: shipped ${shipped.toFixed(2)} ms, indexed ${indexed.toFixed(2)} ms, edges=${inputs.edges.length}, occluders=${inputs.occluders.length}, depthLayers=${occluderIndexStats().depthLayers}, cells=${occluderIndexStats().cells}, candidates=${occluderIndexStats().candidates}`,
+		`classify-only ${fixture.name}: baseline ${baselineMs.toFixed(2)} ms, shipped ${shippedMs.toFixed(2)} ms, ratio ${(baselineMs / shippedMs).toFixed(2)}x, parity ${mismatch === null ? 'exact (full precision, emission order)' : `MISMATCH ${mismatch}`}, edges=${inputs.edges.length}, occluders=${inputs.occluders.length}, pieces=${shipped.projected.length + shipped.hidden.length}`,
 	);
 }
 
@@ -480,83 +490,94 @@ function probeFixture(fixture: SlFixture): FixtureReport {
 			}
 			return [u / Math.max(1, polygon.length), v / Math.max(1, polygon.length)] as const;
 		});
-	const pickup = withSectionPick(() => null, () => presented.section);
-	const pick = time(
-		() => {
-			let hits = 0;
-			for (const [u, v] of pickPoints) {
-				const hit = pickup(pickQuery(presented.section, presented.camera, u, v, 'hover'), contextOf(presented.camera));
-				if (hit !== null) hits += 1;
-			}
-			return hits;
-		},
-		{ runs: 9, warmup: 3 },
+	const pickQueries = pickPoints.map(([u, v]) =>
+		pickQuery(presented.section, presented.camera, u, v, 'hover'),
 	);
 
-	// --- prototype A/B: allocation-free classifier -------------------------
+	// --- classifier: the pre-optimization scan vs the shipped BVH ----------
 	const frame = createSectionFrame(fixture.cut);
 	const inputs = visibilityInputs(compiled, evaluation, fixture.cut);
 	const shippedClassify = time(
 		() => classifySectionEdges(inputs.edges, inputs.occluders, frame),
 		{ runs: 5, warmup: 1 },
 	);
-	const fastClassify = time(
-		() => classifySectionEdgesFast(inputs.edges, inputs.occluders, frame),
+	const baselineClassify = time(
+		() => classifySectionEdgesBaseline(inputs.edges, inputs.occluders, frame),
 		{ runs: 5, warmup: 1 },
 	);
-	const classifyParity =
-		serializePieces(shippedClassify.value.projected) === serializePieces(fastClassify.value.projected) &&
-		serializePieces(shippedClassify.value.hidden) === serializePieces(fastClassify.value.hidden);
-	const indexedClassify = time(
-		() => classifySectionEdgesIndexed(inputs.edges, inputs.occluders, frame),
-		{ runs: 5, warmup: 1 },
-	);
-	const indexedParity =
-		serializePieces(shippedClassify.value.projected) === serializePieces(indexedClassify.value.projected) &&
-		serializePieces(shippedClassify.value.hidden) === serializePieces(indexedClassify.value.hidden);
-	const occluderStats = occluderIndexStats();
-	const bvhClassify = time(
-		() => classifySectionEdgesBvh(inputs.edges, inputs.occluders, frame),
-		{ runs: 5, warmup: 1 },
-	);
-	const bvhParity =
-		serializePieces(shippedClassify.value.projected) === serializePieces(bvhClassify.value.projected) &&
-		serializePieces(shippedClassify.value.hidden) === serializePieces(bvhClassify.value.hidden);
-	const bvh = bvhStats();
-
-	// --- prototype A/B: indexed pick ---------------------------------------
+	// Parity is one un-timed pass each, compared at full precision in emission
+	// order: no rounding and no sorting, so a reordering is a failure.
+	const classifyMismatch =
+		pieceMismatch(baselineClassify.value.projected, shippedClassify.value.projected) ??
+		pieceMismatch(baselineClassify.value.hidden, shippedClassify.value.hidden);
 	const pieceCount =
 		shippedClassify.value.projected.length + shippedClassify.value.hidden.length;
-	const frameOfSheet = presented.section.frame;
-	const unitFrom = cssOf(sectionWorldPoint(frameOfSheet, 0, 0), presented.camera);
-	const unitTo = cssOf(sectionWorldPoint(frameOfSheet, 1, 0), presented.camera);
-	const metresPerCssPx = 1 / Math.max(1e-9, Math.hypot(unitTo[0] - unitFrom[0], unitTo[1] - unitFrom[1]));
-	const pickIndex = createSectionPickIndex(evaluation, new Set(), metresPerCssPx);
-	const projectLocal = (local: readonly [number, number]): readonly [number, number] | null =>
-		cssOf(sectionWorldPoint(frameOfSheet, local[0], local[1]), presented.camera);
-	const fastPick = time(
+	const pickup = withSectionPick(() => null, () => presented.section);
+	const pick = time(
 		() => {
 			let hits = 0;
-			for (const [u, v] of pickPoints) {
-				const css = cssOf(sectionWorldPoint(frameOfSheet, u, v), presented.camera);
-				const fragment = pickIndex.query(css, [u, v], PLAN_HIT_TOLERANCE_CSS_PX, projectLocal);
-				if (fragment !== null) hits += 1;
+			for (const query of pickQueries) {
+				if (pickup(query, contextOf(presented.camera)) !== null) hits += 1;
 			}
 			return hits;
 		},
 		{ runs: 9, warmup: 3 },
 	);
-	let pickParity = true;
-	for (const [u, v] of pickPoints) {
-		const css = cssOf(sectionWorldPoint(frameOfSheet, u, v), presented.camera);
-		const shipped = pickup(
-			{ evaluationId: 'eval-sl-perf', css, purpose: 'hover', tool: null, coarse: false },
-			contextOf(presented.camera),
+	const linearPick = time(
+		() => {
+			let hits = 0;
+			for (const query of pickQueries) {
+				const localHit = sectionLocalHitAtCssOf(
+					presented.section,
+					query.css,
+					presented.camera,
+					presented.camera.token,
+				);
+				if (localHit === null) continue;
+				const hit = sectionPickCandidatesLinear(
+					query.css,
+					presented.section,
+					query,
+					presented.camera,
+					presented.camera.token,
+					localHit,
+				)[0];
+				if (hit !== undefined) hits += 1;
+			}
+			return hits;
+		},
+		{ runs: 9, warmup: 3 },
+	);
+	let pickMismatch: string | null = null;
+	for (const query of pickQueries) {
+		const production = pickup(query, contextOf(presented.camera));
+		const localHit = sectionLocalHitAtCssOf(
+			presented.section,
+			query.css,
+			presented.camera,
+			presented.camera.token,
 		);
-		const fast = pickIndex.query(css, [u, v], PLAN_HIT_TOLERANCE_CSS_PX, projectLocal);
-		if ((shipped?.hit.sourceId ?? null) !== (fast?.ref.sourceId ?? null)) pickParity = false;
+		const reference =
+			localHit === null
+				? null
+				: (sectionPickCandidatesLinear(
+						query.css,
+						presented.section,
+						query,
+						presented.camera,
+						presented.camera.token,
+						localHit,
+					)[0] ?? null);
+		const same =
+			production === null || reference === null
+				? production === null && reference === null
+				: production.hit.sourceId === reference.fragment.ref.sourceId &&
+					production.planLayer === reference.layer &&
+					production.cssDistance === reference.distanceCss &&
+					production.depthMeters === reference.depthMeters;
+		if (!same && pickMismatch === null)
+			pickMismatch = `${production?.hit.sourceId ?? 'null'} vs ${reference?.fragment.ref.sourceId ?? 'null'} at [${query.css.join(', ')}]`;
 	}
-
 	const paper = time(() => sectionPaperDrawing(evaluation, new Set()), { runs: 7 });
 	const sheet = time(() => {
 		const drawing = sectionPaperDrawing(evaluation, new Set());
@@ -693,11 +714,9 @@ function probeFixture(fixture: SlFixture): FixtureReport {
 			planPaper: round(planPaper.ms),
 			pick40: round(pick.ms),
 			pickPerPointer: round((pick.ms * 1000) / Math.max(1, pickPoints.length)),
-			fastPickPerPointer: round((fastPick.ms * 1000) / Math.max(1, pickPoints.length)),
+			linearPickPerPointer: round((linearPick.ms * 1000) / Math.max(1, pickPoints.length)),
 			classifyShipped: round(shippedClassify.ms),
-			classifyFast: round(fastClassify.ms),
-			classifyIndexed: round(indexedClassify.ms),
-			classifyBvh: round(bvhClassify.ms),
+			classifyBaseline: round(baselineClassify.ms),
 			dragStep: round(dragMs),
 			memoHit: round((repeatMs * 1000)),
 		},
@@ -735,39 +754,22 @@ function probeFixture(fixture: SlFixture): FixtureReport {
 			repeatMs: round(repeatMs * 1000),
 		},
 		prototypes: {
+			classifyBaselineMs: round(baselineClassify.ms),
 			classifyShippedMs: round(shippedClassify.ms),
-			classifyFastMs: round(fastClassify.ms),
-			classifyParity,
+			classifyParity: classifyMismatch === null,
+			classifyMismatch,
 			edges: inputs.edges.length,
 			occluders: inputs.occluders.length,
+			pickBaselineMs: round(linearPick.ms),
 			pickShippedMs: round(pick.ms),
-			pickFastMs: round(fastPick.ms),
-			pickParity,
+			pickParity: pickMismatch === null,
+			pickMismatch,
 			pickPoints: pickPoints.length,
-			pickIndexCells: pickIndex.cells,
-			classifyVertices: classifyStats.vertices,
-			classifyIntervals: classifyStats.intervals,
-			classifyIndexedMs: round(indexedClassify.ms),
-			classifyIndexedParity: indexedParity,
-			classifyBvhMs: round(bvhClassify.ms),
-			classifyBvhParity: bvhParity,
-			bvhNodes: bvh.nodes,
-			bvhVisits: bvh.visits,
-			bvhAborts: bvh.aborts,
-			bvhRectTests: bvh.rectTests,
-			bvhPolygonTests: bvh.polygonTests,
-			bvhSubtractMs: round(bvh.subtractMs),
 			dragSourcesAdded: [...movedIds].filter((id) => !startIds.has(id)).length,
 			dragSourcesRemoved: [...startIds].filter((id) => !movedIds.has(id)).length,
 			dragFragmentsChanged: fragmentsChanged,
 			piecesBeforeDedupe: pieceCount,
 			paperOpeningLookupMs: round(paperLookup.ms),
-			occluderCells: occluderStats.cells,
-			occluderSpills: occluderStats.spills,
-			occluderCandidates: occluderStats.candidates,
-			occluderVisits: occluderStats.visited,
-			occluderDepthLayers: occluderStats.depthLayers,
-			piecesEmitted: occluderStats.emitted,
 			wallsCrossed: evaluation.membership.filter(
 				(row) =>
 					row.sourceKind === 'wall' &&
@@ -856,22 +858,31 @@ function main(): void {
 					{ stage: '    occluders', ms: report.stages.sectionOccluders },
 					{ stage: '    classify', ms: report.stages.sectionClassify },
 					{ stage: '  finalize', ms: report.stages.sectionFinalize },
-					{ stage: 'mesh section (SL2 class)', ms: report.stages.meshSection },
+					{ stage: 'mesh section (SL2 merged-mesh path)', ms: report.stages.meshSection },
 					{ stage: 'Section Paper drawing', ms: report.stages.sectionPaper },
 					{ stage: 'Section sheet scene', ms: report.stages.sectionSheetScene },
 					{ stage: 'Plan Paper drawing', ms: report.stages.planPaper },
 					{ stage: `pick ${report.counts.pickHits}/40 hits`, ms: report.stages.pick40 },
-					{ stage: 'per pointer pick (µs)', ms: report.stages.pickPerPointer },
-					{ stage: '  indexed pick (µs)', ms: report.stages.fastPickPerPointer },
-					{ stage: 'classify (shipped)', ms: report.stages.classifyShipped },
-					{ stage: 'classify (allocation-free)', ms: report.stages.classifyFast },
-					{ stage: 'classify (spatial index)', ms: report.stages.classifyIndexed },
-					{ stage: 'classify (2.5D SAH-BVH)', ms: report.stages.classifyBvh },
+					{ stage: 'pick per pointer (µs, shipped grid)', ms: report.stages.pickPerPointer },
+					{ stage: 'pick per pointer (µs, pre-index scan)', ms: report.stages.linearPickPerPointer },
+					{ stage: 'classify (shipped, 2.5D SAH-BVH)', ms: report.stages.classifyShipped },
+					{ stage: 'classify (pre-optimization scan)', ms: report.stages.classifyBaseline },
 					{ stage: 'Slice drag step (ms)', ms: report.stages.dragStep },
 					{ stage: 'return-to-start after drag (µs/eval, 50)', ms: report.stages.memoHit },
 				],
 				['stage', 'ms'],
 			),
+		);
+		console.log(
+			`parity (full precision, emission order): classifier ${
+				report.prototypes.classifyParity
+					? 'exact'
+					: `MISMATCH ${report.prototypes.classifyMismatch}`
+			}; pick ${
+				report.prototypes.pickParity
+					? 'exact'
+					: `MISMATCH ${report.prototypes.pickMismatch}`
+			}`,
 		);
 	}
 

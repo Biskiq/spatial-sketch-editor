@@ -1,16 +1,18 @@
 # SL1–SL3 performance investigation — measurements and evidence
 
 Research worktree at `898bbf464` (`origin/main`, includes PR #452). Nothing here is
-production code; the probe and variants live under `apps/editor/perf/sl-family/`
-and are run with:
+production code except the two modules the PR ships; the probe and its baseline
+live under `apps/editor/perf/sl-family/` and are run with:
 
 ```
 npx vite-node -c apps/editor/perf/sl-family/vite.config.ts apps/editor/perf/sl-family/probe.ts
-SL_FIXTURE=wide SL_MODE=classify …   # classifier only, 30 back-to-back runs
+SL_FIXTURE=wide npx vite-node …                 # one fixture
+SL_MODE=classify …                              # classifier only, interleaved A/B
 ```
 
 Report JSON is written to `$TMPDIR/biskiq-sl-family/report.json`
-(`SL_REPORT_DIR` overrides).
+(`SL_REPORT_DIR` overrides). `SL_PROBE_LIB=1` lets `variants/audit.ts` import the
+fixture builder without running a measurement run.
 
 ## Method and its limits
 
@@ -20,183 +22,167 @@ Report JSON is written to `$TMPDIR/biskiq-sl-family/report.json`
   the whole call so unspanned work is visible.
 - Five fixtures: `common` (courtyard block), `dense` (180 walls), `curved`
   (arc walls), `oblique` (20° rotated, grazing cuts), `wide` (213 walls,
-  240 m long gallery, 4 m slab).
+  240 m long gallery).
 - Absolute milliseconds vary up to ~3× between processes on this machine
   (thermal/GC), and a CPU profile inflates the run ~2.5×. **Only ratios measured
-  inside one process are trusted.** Tables below are medians of three runs; the
-  census is from a single run.
+  inside one process are trusted**, and every before/after table below is one
+  interleaved run of both implementations.
 - Medians of different stages come from different runs, so they are not exactly
-  additive (e.g. `common` shows visibility 164 ms against Section 162 ms).
+  additive (e.g. `common` shows visibility 43.3 ms against Section 52.7 ms).
+- The fixtures are synthetic documents. They are a proxy workload: correct code,
+  not a real project. See "What each number is" below.
 
-## Baseline (median of 3 runs, ms)
+## What each number is — and is not
 
-| fixture | walls | faces | edges | occluders | compile | Plan | **Section** | visibility | clip | feature edges | occluders | classify | mesh (SL2 class) | Plan paper | pick/pointer | drag step |
+A frontier review should not have to guess which rows are product paths. In this
+report:
+
+| row | status |
+| --- | --- |
+| `Plan (level cut)` — `evaluateLayoutPlan` | **Actual SL1 production entry point**, on a synthetic document (the Plan cut at 1.2 m) |
+| `mesh section` — `sectionMeshes` | **Actual SL1/SL2 cap algorithm**: the plan says SL1/SL2 caps *are* mesh sections (`slice/mesh-plane-section.ts`). The probe invokes it directly and rebuilds its input, so the algorithm is real and the invocation is a proxy |
+| `Section total` and its spans — `evaluateLayoutSection` | **Actual SL3 production entry point**, on a synthetic document |
+| `classify` rows — `classifySectionEdges` vs `variants/baseline-classify.ts` | **SL3 component, proxy invocation**: the probe rebuilds the evaluator's `visibilityInputs` by hand. Both sides consume the same edges and occluders, so the *ratio* is sound; the absolute number is not the evaluator's |
+| `pick … per pointer` — `withSectionPick` vs `sectionPickCandidatesLinear` | **Actual SL3 input path**, and the *reference is the algorithm the index replaced* (the same function production falls back to), not a second product path |
+| SL2's drawn-cut session path | **Not measured.** SL2's own arithmetic is the same cap builder plus `slice-cut` masking; this PR makes no SL2 claim |
+| Fixtures | **Proxy workload** throughout. No real project is measured, and no user-perceived frame time is claimed |
+
+The two accepted changes are SL3-only. Nothing in this PR changes SL1, SL2, the
+merged-mesh cap builder, or the Plan cut.
+
+## Baseline (one run, median of 7, ms)
+
+| fixture | walls | faces | fragments | edges | compile | Plan (SL1) | **Section (SL3)** | visibility | clip | feature edges | occluders | classify | mesh (SL1/SL2 cap) | Plan paper | pick/pointer | drag step |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| common | 71 | 3 813 | 4 425 | 803 | 44 | 4.3 | 162 | 164 | 30 | 22 | 15 | 79 | 37 | 24 | 737 µs | 121 |
-| dense | 180 | 5 316 | 5 994 | 895 | 75 | 5.1 | 140 | 140 | 32 | 23 | 11 | 51 | 27 | 43 | 648 µs | 134 |
-| curved | 71 | 4 769 | 5 062 | 1 623 | 98 | 3.3 | 220 | 161 | 25 | 29 | 17 | 79 | 29 | 30 | 735 µs | 224 |
-| oblique | 71 | 3 865 | 4 487 | 819 | 32 | 2.0 | 112 | 91 | 19 | 16 | 7 | 41 | 22 | 21 | 643 µs | 105 |
-| wide | 213 | 17 682 | 18 851 | 2 683 | 130 | 7.4 | **613** | 567 | 87 | 72 | 41 | **313** | 70 | 90 | 2 942 µs | 545 |
+| common | 71 | 3 813 | 1 565 | 4 720 | 16.7 | 2.0 | 52.7 | 43.3 | 9.3 | 7.5 | 5.7 | 16.1 | 12.8 | 7.6 | 12.7 µs | 45.5 |
+| dense | 180 | 5 316 | 1 952 | 6 420 | 32.4 | 1.9 | 57.2 | 44.5 | 11.6 | 7.8 | 4.2 | 15.7 | 14.0 | 15.8 | 9.5 µs | 53.1 |
+| curved | 71 | 4 769 | 2 252 | 7 236 | 27.3 | 1.0 | 80.9 | 58.5 | 10.0 | 9.8 | 7.1 | 26.2 | 12.1 | 9.7 | 7.8 µs | 74.3 |
+| oblique | 71 | 3 865 | 1 577 | 4 796 | 14.2 | 0.9 | 36.9 | 29.5 | 6.8 | 5.9 | 2.9 | 11.0 | 7.9 | 7.8 | 10.6 µs | 37.3 |
+| wide | 213 | 17 682 | 5 302 | 19 810 | 52.5 | 3.1 | **153.2** | 127.1 | 38.6 | 26.3 | 13.3 | 35.2 | 27.5 | 37.1 | 70.4 µs | 148.6 |
 
-Visibility is 82–93 % of Section; classification is 50–56 % of visibility;
-slab clipping is the next largest. Section is 5–9× the cost of the rendered-mesh
-section of the same faces (`mesh` column), so the analytic path is currently the
-slow path, not the fast one.
+Visibility is 79–86 % of Section; classification is 31–40 % of visibility;
+slab clipping is the next largest. Section is 4–6× the cost of the merged-mesh
+cap of the same faces (`mesh` column), so the analytic path is still the slow
+path, not the fast one.
 
-## Census: what the numbers are made of (single run)
+## Census: what the numbers are made of
 
-| fixture | walls crossed by the cut line | walls in slab | edges | ≥ degenerate edges | occluder polygons | distinct depth layers | pieces emitted | pieces after same-source subtraction |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| common | 10 | 35 | 4 425 | ≥ 1 859 | 803 | 63 | 2 566 | 1 433 |
-| dense | 8 | 80 | 5 994 | ≥ 2 399 | 895 | 88 | 3 595 | 1 918 |
-| curved | 10 | 36 | 5 062 | ≥ 1 311 | 1 623 | 604 | 3 751 | 2 125 |
-| oblique | 10 | 35 | 4 487 | ≥ 1 926 | 819 | 78 | 2 561 | 1 443 |
-| wide | 31 | 122 | 18 851 | ≥ 8 734 | 2 683 | 93 | 10 117 | 5 170 |
+On the same fixtures (`bb1a87ae0`, single instrumented run, unchanged since):
+**at least 46 % of edges cannot contribute** — their projection onto the cut
+plane is a point, because they run through the slab depth — yet they are built,
+deduped, suppression-tested and sorted before the classifier discards them; and
+**about half of the emitted pieces are redundant**, because adjacent faces of one
+wall or opening contribute overlapping collinear edges, which `subtractOverlaps`
+removes inside each source after classification. Only 31 of 213 walls cross the
+cut line on `wide`, but 122 sit in the slab and must be occlusion-tested: the cut
+stream is output-sensitive, the visibility stream is not.
 
-Three facts drive everything below.
-
-1. **At least 46 % of edges cannot contribute.** Their projection onto the cut
-   plane is a point (edges running through the slab depth), so the classifier
-   discards them right after projecting both endpoints. They are still built,
-   deduped, suppression-tested and sorted.
-2. **Half of the emitted pieces are redundant.** 10 117 pieces are classified and
-   then 5 170 survive `subtractOverlaps` inside their own source: adjacent faces
-   of one wall/opening contribute overlapping collinear edges. The pipeline pays
-   for classification before discovering this.
-3. **Only 31 of 213 walls cross the cut line**, but 122 are in the slab and must
-   be occlusion-tested. The cut stream is intrinsically output-sensitive
-   (O(crossed walls)); the visibility stream is not, as implemented.
-
-## Prototype A: indexed Section picking — accepted (20–40×)
-
-`section-pick.ts` scans every fragment × segment per pointer move. A uniform
-`(u, v)` grid over fragment boxes with a spill list answers the same query:
-
-| fixture | shipped µs/pointer | indexed µs/pointer | ratio | parity |
-| --- | --- | --- | --- | --- |
-| common | 737 | 12 | 62× | identical hit/source/role on all 40 probes |
-| dense | 648 | 23 | 28× | identical |
-| curved | 735 | 13 | 59× | identical |
-| oblique | 643 | 21 | 30× | identical |
-| wide | 2 942 | 152 | 19× | identical |
-
-Reproduced in five separate processes. This is real, and independent of the
-geometry pipeline. `variants/fast-pick.ts`.
-
-## Prototype B: allocation-free classifier — rejected
-
-An allocation-free rewrite of the exact test (vertex scratch reuse, no closure
-per pair, no array per interval) produced **parity but no speedup**: wide
-185.8 vs 185.1 ms in one process, oblique 30.4 vs 21.6 ms (slower), and in later
-runs 66 vs 60 ms. The classifier's exact predicates are not the cost: counters
-show 100 218 polygon-vertex visits in total for wide — about 0.8 vertices per
-occlusion test, because most occluders are 4–6-gon cut faces. Allocation was not
-the bottleneck. `variants/fast-classify.ts`.
-
-## Prototype C: occluder spatial index — superseded by the BVH below
+## Accepted 1: the classifier's occluder index (2.5D SAH-BVH)
 
 Occluders are sorted by `wMin` and the scan breaks when `wMin >= wMax`. On a 4 m
 slab that break almost never fires for edges deep in the slab, so each edge scans
-all 2 683 occluders: ~27 M box rejections for 10 k live edges, of which 58 k
-overlap. A uniform `(u, v)` grid over occluder boxes (spill list for polygons
-spanning > 64 cells) with candidates re-sorted by `wMin` preserves the shipped
-output exactly:
+every occluder: ~27 M box rejections for 10 k live edges of `wide`, of which 58 k
+overlap.
 
-| fixture | shipped ms | indexed ms | ratio (same process) | candidates/edge |
+The shipped structure (`visibility-occluder-index.ts`) is a flat typed-array BVH
+over occluder `(u, v)` boxes with a per-subtree `wMin`, 8-bin SAH on
+`(u, v, wMin)`, leaves of 6 sorted by depth, nearer-child-first traversal, and an
+abort as soon as the edge's parameter range is fully covered. Order never changes
+the answer: interval union is commutative, the node tests are conservative, and a
+stopped traversal only happens once every parameter is covered.
+
+`variants/baseline-classify.ts` is the pre-optimization classifier **verbatim**
+(same cascade, same sorted scan and early break, same merge, same two
+`subtractOverlaps` passes, same work-observer reporting). `probe.ts` runs both
+inside the same `time()` block and compares them with `pieceMismatch`: every
+piece, in emission order, `Object.is` on both coordinates, both endpoint depths
+and both `w` values. **No rounding and no sorting** — a reordered emission is a
+failure, not a tolerated difference.
+
+| fixture | baseline ms | shipped ms | ratio | parity |
 | --- | --- | --- | --- | --- |
-| common | 66 | 40–76 | 1.0–1.6× | 18 |
-| dense | 54–290 | 82–143 | 0.4–1.0× | 27 |
-| curved | 77–205 | 100–243 | 0.4–0.8× | 66 |
-| oblique | 36–46 | 40–46 | 0.8–1.0× | 19 |
-| wide | 316–324 | 82–192 | **1.7–3.9×** | 8 |
+| common | 17.34 | 10.85 | 1.60× | exact |
+| dense | 22.76 | 18.73 | 1.21× | exact |
+| curved | 29.56 | 24.48 | 1.21× | exact |
+| oblique | 14.24 | 9.34 | 1.52× | exact |
+| wide | **102.22** | **30.34** | **3.37×** | exact |
 
-Parity holds on all five fixtures. The index only pays when occluders vastly
-outnumber the occluders that actually overlap an edge (wide, deep slab); on the
-smaller fixtures the grid build and candidate sort cost more than the linear scan
-it replaces. **Conclusion: a BVH/grid is worth having, but it buys ~2–4× on the
-worst workload, not 10×.** It also does nothing about facts 1–3 above.
+One interleaved run, five fixtures, both implementations instrumented by the same
+observer. The direction is robust; the multiple is not. Earlier runs of the same
+two algorithms in a slower process gave 1.25–4.71×, so quote the ratio with its
+run, never as a constant.
 
-## Negative result D: the Plan paper opening lookup is not hot
+What it proves and what it does not: occluder visits fall by roughly two orders
+of magnitude on `wide`, yet the classifier only drops ~3.4× there — the remaining
+time is the exact per-pair clip plus same-source overlap subtraction. Subtracting
+the classifier's improvement from the Section span in the same run takes `wide`
+from ~153 ms to ~121 ms (1.27×), not to the 10–19 ms projected for the whole
+cold path.
 
-`buildPaperPlan` resolves each Opening fragment's host with
-`compiled.walls.flatMap(…)` inside the fragment loop. Isolating that loop shows
-0.1–1.0 ms on every fixture (wide: 0.9 ms of a 90 ms `Plan paper`), so the
-suspected O(fragments × walls × openings) cost is immaterial at these counts.
-`Plan paper` time is elsewhere (per-wall-band outline union), and it is a
-presentation cost paid once per Plan build, not per Section frame.
+## Accepted 2: the pick's fragment index
 
-## Invalidation
+`section-pick.ts` used to scan every fragment × segment per pointer move. The
+shipped version builds a uniform `(u, v)` grid over fragment boxes once per
+evaluation (`section-pick-index.ts`), queries only the cells within the pick
+radius, and keeps a spill list for fragments too large for the lattice.
 
-Every cut-drag step is a full Section evaluation (`drag step` ≈ Section cost).
-The Section memo (`MAX_ENTRIES = 4`, FIFO `shift`) evicts the base result during
-a drag, so returning to the drag start re-evaluates from scratch
-(`return-to-start` ≈ 2.7–9.7 ms/eval for a 50-step walk on wide — cheap only
-because it is amortised; the first return costs a full 0.6 s). Section has no
-incremental path: the cut parameters are part of the key, so any motion is a
-miss.
+Three properties are load-bearing, and each has a committed regression
+(`apps/editor/tests/lib/authoring/stage/section/section-pick-index.test.ts`):
 
-## Prototype E: flat 2.5D SAH-BVH classifier — accepted (1.25–4.7×, parity-exact)
+1. **The exact test exists once.** `pickOnFragment` is shared by the scan and the
+   grid, and `rankOf` is the single rank (layer desc, distance asc, source id
+   asc, emission order asc). The index therefore reproduces the shipped stable
+   sort's tie-break instead of hoping its traversal order matches.
+2. **Cell membership is closed on both ends**, padded by `1e-9 × extent`, so a
+   box that ends on a cell boundary is in the cell above and a query that starts
+   on one reads it.
+3. **The radius is proven, not guessed.** `sectionPickRadiusMeters` derives a
+   lower bound on CSS pixels per local metre from the evaluation's own matrices
+   (see its docblock for the derivation: `f · h / (wMax · distMax)`, with `w` the
+   clip `w` the projection divides by). The previous `1.5×` safety factor is
+   gone. When no bound exists — a sheet point at or behind the eye, an eye in the
+   sheet's plane, a non-finite focal length — the pick scans linearly, which is
+   the pre-index algorithm, never a wider guess.
 
-The advisor's structure: a flat typed-array BVH over occluder `(u, v)` boxes with
-a per-subtree `wMin`, 8-bin SAH on `(u, v, wMin)`, leaves of 6 sorted by depth,
-nearer-child-first traversal, and an abort as soon as the edge's parameter range
-is fully covered (exact, because interval union is order-independent).
-`variants/bvh-classify.ts`.
-
-| fixture | shipped ms | BVH ms | ratio | occluder visits |
+| fixture | scan µs/pointer | shipped µs/pointer | ratio | parity |
 | --- | --- | --- | --- | --- |
-| common | 33.0 | 26.4 | 1.25× | 79 413 |
-| dense | 40.7 | 30.0 | 1.35× | 65 710 |
-| curved | 72.6 | 39.0 | 1.86× | 231 784 |
-| oblique | 38.7 | 24.3 | 1.60× | 96 513 |
-| wide | 320.3 | 68.0 | **4.71×** | 151 231 |
+| common | 281.1 | 12.7 | 22.2× | exact |
+| dense | 284.1 | 9.5 | 29.9× | exact |
+| curved | 328.0 | 7.8 | 41.9× | exact |
+| oblique | 256.1 | 10.6 | 24.2× | exact |
+| wide | **1 281.8** | **70.4** | **18.2×** | exact |
 
-Exact parity on all five fixtures (every piece, coordinate and depth, rounded to
-9 decimals). Unlike the grid, it never regresses: smaller fixtures drop 25–40 %.
+Parity is the full result, not the source id: fragment, layer, `distanceCss`
+(bit-for-bit), local point and depth, on all 40 probe positions. The test suite
+additionally sweeps 1 058 positions per pose in three poses (head-on, oblique,
+steep) plus two coarse-tolerance positions each, and asserts the index is
+actually used (radius < extent span) in all three.
 
-What it proves and what it does not: occluder visits fall from ~27 M to 151 k on
-`wide` (180×), yet the classifier only drops 4.7× — the remaining 68 ms is the
-exact per-pair clip (~52 ms over 25 616 polygon tests) plus same-source overlap
-subtraction (~16 ms). Subtracting the classifier delta from the Section span in
-the same run takes Section on `wide` from ~246 ms to ~178 ms (1.4×), not to the
-10–19 ms the advisor projected for the whole cold path.
+## Negative results (kept because they bound the direction)
 
-## Prototype F: axis-aligned rectangle fast path — rejected
+- **Allocation-free classifier — rejected.** A rewrite of the exact test (shared
+  vertex scratch, no closure per pair, no array per interval) gave parity and no
+  speedup: `wide` 185.8 vs 185.1 ms in one process. The counters showed ~0.8
+  polygon vertices per occlusion test, so allocation was never the bottleneck.
+- **Uniform-grid occluder classifier — rejected.** 0.4–1.6× on four fixtures and
+  1.7–3.9× on `wide`; the grid build and candidate sort cost more than the scan
+  they replace on smaller sheets. The BVH never regresses, which is why it won.
+- **Axis-aligned rectangle fast path — rejected.** Only 4.5 % of exact tests on
+  `wide` hit a rectangle occluder (1 143 of 25 616), for ~5 % gain, and the
+  Liang–Barsky endpoint convention broke exact piece parity on four of five
+  fixtures (last-digit `t` differences and boundary-collinear cases).
+- **Pre-classification overlap subtraction — rejected on semantics.**
+  `subtractOverlaps(hidden, projectedUnique)` is label-dependent (N12): moving it
+  before classification would delete hidden pieces the x-ray stream must keep.
+- **Incremental visibility — shelved.** Exact fragment-signature churn between two
+  5 mm cuts: 94.5 % unchanged on `wide`, but on the grazing `oblique` cut the
+  churn (2 493) exceeds the output size (1 443). Credible on `wide`/`dense`, not
+  where the cut is most oblique.
 
-4.5 % of exact tests on `wide` (1 143 of 25 616) hit an axis-aligned-rectangle
-occluder, not the 80–90 % assumed; the gain was ~5 % (68.0 → 64.5 ms). Worse, the
-Liang–Barsky endpoint convention broke **exact piece parity on four of five
-fixtures** (last-digit `t` differences and boundary-collinear cases), while the
-BVH alone is parity-true everywhere. Rejected: no material benefit, real
-semantic risk.
-
-## Pre-classification overlap subtraction — rejected on semantics
-
-`subtractOverlaps(hidden, projectedUnique)` implements invariant N12: a hidden
-piece never coincides with the same source's *projected* piece. Subtraction is
-therefore **label-dependent**, not merely geometric. Moving it before
-classification would delete hidden pieces that the x-ray stream must keep. Only
-exact same-depth duplicates are safe to merge early, and `featureEdges` already
-dedupes those.
-
-## Drag census: how much actually changes between two 5 mm cuts
-
-Exact fragment-signature churn between the cut and the same cut moved 5 mm:
-
-| fixture | sources entering | sources leaving | fragments changed | fragments total |
-| --- | --- | --- | --- | --- |
-| common | 11 | 5 | 217 | 1 433 |
-| dense | 0 | 0 | 122 | 1 918 |
-| curved | 6 | 3 | 459 | 2 125 |
-| oblique | 11 | 5 | 2 493 | 1 443 |
-| wide | 0 | 0 | 282 | 5 170 |
-
-On `wide` (the expensive fixture) 94.5 % of output is unchanged per step and no
-source enters or leaves the slab, so an incremental drag keyed on orientation is
-credible there. On the grazing `oblique` cut the churn exceeds the output size:
-every poché width and every visibility split moves, so incremental caching buys
-little exactly where the cut is most oblique. The advisor's 2–5 ms incremental
-step is plausible for `wide`/`dense`, not for `oblique`.
+Their code is not in this PR: it lives at commit `bb1a87ae0`, which is where these
+numbers were measured, and the tables above carry the figures. Keeping four
+rejected implementations under `perf/` would have made the review read 5 000
+lines to check two.
 
 ## Audit: harness or algorithm? (`variants/audit.ts`)
 
@@ -221,10 +207,12 @@ Run with `SL_PROBE_LIB=1 SL_FIXTURE=wide npx vite-node … variants/audit.ts`.
 Occluder sizes weighted by tests: 3-gon 2 045, 4-gon 27 084, 5-gon 523, 6-gon
 311. 27 240 of 29 963 pairs are on polygons with interior seams, which is why a
 plain convex clip is not enough: coverage on a seam extends past a polygon
-corner (8 of 26 306 pairs on `curved` disagreed until the seam's own `t`-span
-was unioned in). With that union the fast predicate is parity-exact everywhere.
+corner (8 of 26 306 pairs on `curved` disagreed until the seam's own `t`-span was
+unioned in). With that union the fast predicate is parity-exact everywhere. It is
+not in this PR: it is a second change to the predicate, and it needs its own
+review.
 
-### Fixture validity: the depth is the whole building
+## Fixture validity: the depth is the whole building
 
 Every fixture sets `depthMeters = hypot(xMax, zMax) / 2 + cell`, i.e. half the
 building diagonal behind the cut (13 m on `wide`, 24.5 m on `common`). A drawn
@@ -240,22 +228,12 @@ section is usually 1–2 m deep. Sweeping depth on the same 482 m-wide sheet:
 
 *three-run median at 4 m is above 8 m: the Section timer is noisy at this scale.
 
-Instrumented spans on the same sweep (top six, ms, one evaluation each):
-
-| depth | total | visibility | clip | edges | suppress | classify | collect | measure | geometry |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 13 m | 177.6 | 125.9 | 32.4 | 24.1 | 16.0 | 36.6 | — | — | — |
-| 8 m | 86.3 | 61.2 | 20.0 | 12.6 | 9.4 | 13.0 | — | 8.6 | — |
-| 4 m | 53.8 | 35.0 | 14.5 | 7.3 | 5.5 | 4.0 | — | 7.8 | 4.0 |
-| 2 m | 26.1 | 11.3 | 5.6 | — | 2.3 | 0.2 | 3.3 | 7.4 | 2.4 |
-| 1 m | 22.7 | 9.5 | 4.8 | — | 2.1 | 0.1 | 6.6 | 5.0 | 3.0 |
-
 At realistic depth the classifier is not the problem: a ~15 ms depth-independent
 floor sits in source collection, membership measurement and source geometry, and
 a further ~7 ms in clipping/suppression of the in-slab faces. That floor is
 O(document), not O(slab), which is what a per-object cache would remove.
 
-### Four-bucket decomposition (advisor's Plan-B ceiling test)
+## Four-bucket decomposition (the Plan-B ceiling test)
 
 Each unclipped face bucketed by its `w` range against the slab: `cut` straddles
 `w = 1e-4`, `far` straddles `w = D`, `interior` lies fully inside, `outside`
@@ -293,41 +271,47 @@ Consequences:
 
 So the *absolute* numbers in this report are a worst-case configuration, not a
 typical section: at 1–2 m depth the same sheet classifies in 0.1–0.3 ms and the
-whole Section is ~25 ms. The *ratios* (BVH 4.7×, predicate 2.1×) are unaffected.
+whole Section is ~25 ms. The *ratios* (BVH ≈3.4× on `wide`, pick 18–42×) are
+unaffected.
 
 ## What this implies
 
-The advisor's structural recommendation was right and is now measured: replacing
-the linear occluder scan with a flat 2.5D SAH-BVH is exact, never regresses, and
-buys 1.25–1.9× on four fixtures and 4.7× on `wide`. Its quantitative target was
-not: after the scan is gone, 68 ms of exact clipping remains on `wide`, and the
-rect fast path that was supposed to remove it applies to 4.5 % of tests and
-breaks parity. Adding the indexed pick, the realistic same-architecture stack is
-**~1.4–1.8× on Section plus 19–62× on picking** — useful, but not an order of
-magnitude.
+The structural recommendation was right and is now measured: replacing the linear
+occluder scan with a flat 2.5D SAH-BVH is exact, never regresses, and buys
+1.2–3.4× on the classifier across five fixtures. Its quantitative target was not:
+after the scan is gone, the exact clipping dominates `wide`. With the indexed
+pick, the realistic same-architecture stack is **~1.3–1.4× on Section plus
+18–42× on picking** — useful, but not an order of magnitude.
 
 The measured shape of the problem says the order of magnitude has to come from
 **not re-deriving the slab from semantic objects on every frame**:
 
-- 31 walls cross the cut line, 122 are in the slab, 93 distinct depth layers,
+- 31 walls cross the cut line, 122 sit in the slab, 93 distinct depth layers,
   5 170 output pieces, and only 15 % of the 17 682 in-slab faces ever become
   occluders. Caching per-object derived faces, intrinsic feature edges and
-  prisms once per document edit removes the clip/edge/occluder rebuild (200 ms
-  of 613 on `wide`) for the ~91 in-slab walls that never cross the cut.
+  prisms once per document edit removes the clip/edge/occluder rebuild.
 - On the expensive fixture, 94.5 % of the output is unchanged between two 5 mm
   cut positions and no source enters or leaves the slab. An incremental drag
-  keyed on the cut orientation, updating only the crossing objects and the
-  dirty sources, is the credible route to a 16 ms step there. It does not help
-  the grazing `oblique` cut, where churn exceeds the output size.
-- Exact layered 2D coverage is **not** the shared representation: the advisor
-  and the measurements agree it needs a global depth order that sloped and
-  faceted geometry does not have, and it dissolves the open-interior seam rule.
-  Keep the visibility classifier view-specific and share the per-object geometry.
+  keyed on the cut orientation is the credible route to a 16 ms step there. It
+  does not help the grazing `oblique` cut, where churn exceeds the output size.
+- Exact layered 2D coverage is **not** the shared representation: it needs a
+  global depth order that sloped and faceted geometry does not have, and it
+  dissolves the open-interior seam rule. Keep the visibility classifier
+  view-specific and share the per-object geometry.
 
-So the proposed direction is a three-phase one, in order: (0) ship the two
-accepted prototypes (indexed pick, BVH classifier) as constants; (1) a cached
-per-object derived solid shared by Level, Drawn and Section; (2) an incremental,
-orientation-keyed drag path for Section. Phase 1 and 2 are representation changes
-and need sign-off; the evidence and briefs are in this directory.
+The proposed direction is therefore three phases, in order: (0) ship the two
+indexes as constants — this PR; (1) a cached per-object derived solid shared by
+Level, Drawn and Section; (2) an incremental, orientation-keyed drag path for
+Section. Phase 1 and 2 are representation changes and are deliberately not in
+this PR.
 
-The briefs are in `briefs/`.
+## Retention
+
+Kept: `fixtures.ts`, `probe.ts`, `variants/audit.ts`, `variants/baseline-classify.ts`,
+this file, and `briefs/05-converge.md` (the converged direction and its
+corrections — the decision record a future reader needs).
+
+Dropped: the four rejected prototype implementations (`fast-classify`,
+`indexed-classify`, `bvh-classify`, `fast-pick`) and briefs 01–04. They remain at
+commit `bb1a87ae0` if anyone needs to re-run them, and every number they produced
+is in this file. They were review noise, not evidence.
