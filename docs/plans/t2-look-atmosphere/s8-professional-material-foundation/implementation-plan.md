@@ -253,22 +253,23 @@ Extend the existing library listing and kind dispatch, preserving form format 1,
 
 **G exit.** In two owned projects save a palette-following three-file ORM Finish, insert twice, edit one instance, delete the item and source project and cold-open the destination. Assert one local definition, independent Finish IDs, identical image hashes and lit result, and zero runtime calls to a library URL. Cover other-owner reads/transfers, quota, unsupported format, missing derivative, item removal during copy, lost response after commit, same operation ID with different body, upload failure before metadata commit and concurrent inserts. Cross-project access always derives ownership from the authenticated session. Preserve form-only library behavior and isolation. [Library API tests](../../../../apps/api/tests/form-library.test.mjs)
 
-### Saved-item Customise: deferred to Creator Experience Convergence (2026-11-26)
+### Saved-item Customise
 
-U7 review found that a saved item has no **Customise…** action. G's format-1 payload carries a portable recipe but no Scene ref or base identity, so opening the existing Material-editor draft would need a transfer-derived draft architecture. The owner deferred that work to Creator Experience Convergence rather than adding it to U7. Save, browse, insert, apply and remove remain complete. The existing draft contract is unchanged: a draft previews and edits without writing a project, and Apply is its one write. The return of saved-item Customise is tracked in [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405); U7 adds no library payload, project format, dependency or testing-framework change for it.
+U7 review found that a saved item has no **Customise…** action. G's format-1 payload carries a portable recipe but no Scene ref or base identity, so opening the existing Material-editor draft would need a transfer-derived draft architecture. The owner deferred it from U7 on 2026-11-26 and has since accepted bringing it into the T2 production foundation. [P3](../production-foundation.md#p3--saved-finish-customise) defines the authoritative implementation plan and zero-project-write draft lifecycle. U7's Save, browse, insert, apply and remove behavior remains delivered.
 
 ### U6 acceptance remains open after plan retirement
 
 U6's in-flight plan file was retired on merge as its own status required. Retirement removes the plan, not its acceptance rule. Full visual, interaction and functional parity with the approved #399 design at desktop, 1024 and narrow/coarse-pointer viewports remains an outstanding U6 acceptance obligation, tracked through [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405). Passing functional tests alone did not accept U6, and any known U6 parity gap stays with U6 rather than moving to a later recovery PR.
 
-### Outstanding S8 acceptance obligations (updated 2026-11-27)
+### Outstanding S8 acceptance obligations
 
 [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remains the owner's acceptance ledger. The integrated pass in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426) does not close it, does not accept S8 as a whole and does not move any row below to another PR.
 
 - **U6 parity.** Full visual, interaction and functional parity with the approved #399 design at desktop, 1024 and narrow/coarse-pointer viewports remains outstanding, as stated above. [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426) compared representative states; that is not full U6 visual sign-off.
 - **Repair and UV mismatch.** The signed-in live repair drawer and the targeted UV-mismatch journey remain unexercised end to end. DB-backed missing/corrupt-object tests and the blocked-image boot panel do not replace those browser journeys.
-- **Physical iPad.** Chromium touch emulation exercised the `@media (pointer: coarse)` rules at 820×1180 — coarse pointer, five touch points and 44 px source buttons — but touch behaviour on physical iPad hardware remains unverified.
 - **Catalogue distinctness.** Revalidated on the `sample-tile/2` masters in [#455](https://github.com/Biskiq/spatial-sketch-editor/pull/455): no between-card pair fails F's rule (ΔE00 < 3 and SSIM > 0.95) at any size from 320 to 24 px, whole tile, sample and central regions, or the XS crop. The Concrete pair is D1's variant card. Owner acceptance of F's catalogue intake stays on [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405).
+
+**Tablet acceptance ruling (2026-11-29).** Matched simulated viewport sizes with coarse-pointer and touch emulation meet the milestone's input requirement. #426 demonstrated the 820×1180 media query, touch points and 44 px source buttons. The full functional and visual U6 matrix remains due. Physical iPad hardware is untested and is outside the acceptance gate.
 
 **Satisfied since 2026-11-26.** G's creator-uploaded texture-transfer exit is demonstrated in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426). A palette-following three-file ORM Finish (albedo, +Y normal, packed ORM) was imported into project A, painted, saved to **My library** and inserted into project B. The destination held exactly three ready image rows, every SHA-256 pin matched project A, and **Sphere + Grazing** readback matched all 480×480 RGBA pixels. Editing one inserted copy left the sibling unchanged; removing the saved item and deleting project A left project B cold-opening with both copies and all three project-owned images while the library endpoint was blocked.
 
