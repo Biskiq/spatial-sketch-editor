@@ -11,3 +11,6 @@ WIP session interrupted by usage exhaustion. Tool outputs are truncated to 2000 
 | `ad576e94` | Core Packages & Codec Single-Level Auditor | SUBAGENT_STATE_ALIVE | 222 | [04-core-packages-and-codec-single-level-auditor.md](./04-core-packages-and-codec-single-level-auditor.md) |
 
 [Inter-agent messages](./messages.md) — 8 messages.
+
+**Start with [HANDOFF.md](./HANDOFF.md)** — distilled findings, blocker register with file:line,
+what is done, what is unfinished, and the ordered pick-up path. The transcripts below are raw evidence.
