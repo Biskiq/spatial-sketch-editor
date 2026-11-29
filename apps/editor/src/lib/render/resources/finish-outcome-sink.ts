@@ -14,9 +14,36 @@ export type FinishTargetOutcome = {
 	readonly finishKey: string;
 	readonly state: FinishTargetOutcomeState;
 	readonly issues: readonly FinishViewIssue[];
+	/** Pins this acquisition actually sampled (empty for an untextured look). */
+	readonly sampledPins?: readonly string[];
+	/**
+	 * The draw generation that produced this outcome. A newer outcome for the
+	 * same target supersedes an older one even if it arrives late. Every producer
+	 * allocates one at acquisition start and reuses it for that request's pending
+	 * and terminal outcome, so a late completion can never outrank a newer
+	 * representation, reacquisition or Canvas generation.
+	 */
+	readonly requestGeneration: number;
 };
 
 export type FinishOutcomeSink = (outcome: FinishTargetOutcome) => void;
+
+/**
+ * One monotone request identity for every Stage Finish acquisition. A single
+ * page-wide sequence, rather than one counter per representation or factory,
+ * keeps a replaced representation and a recovered Canvas ordered against the
+ * work they superseded.
+ */
+let requestSequence = 0;
+
+export function beginFinishOutcomeRequest(): number {
+	requestSequence += 1;
+	return requestSequence;
+}
+
+export function resetFinishOutcomeRequestsForTests(): void {
+	requestSequence = 0;
+}
 
 export function classifyFinishViewIssues(
 	issues: readonly FinishViewIssue[],

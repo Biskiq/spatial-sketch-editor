@@ -1,6 +1,6 @@
 {
 	"src/lib/authoring/workspace/host/workspace-host.svelte.ts": {
-		"lines": 1017,
+		"lines": 1013,
 		"imports": 73,
 		"state": 0,
 		"derived": 0,
@@ -180,7 +180,7 @@
 		"arrows": 20
 	},
 	"src/lib/authoring/stage/stage-adapter-host.ts": {
-		"lines": 339,
+		"lines": 345,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
@@ -234,8 +234,8 @@
 		"arrows": 13
 	},
 	"src/lib/authoring/project-session/project-session.svelte.ts": {
-		"lines": 1339,
-		"imports": 15,
+		"lines": 1336,
+		"imports": 17,
 		"state": 8,
 		"derived": 0,
 		"effects": 0,
@@ -243,12 +243,12 @@
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1367,
-		"imports": 24,
+		"lines": 1312,
+		"imports": 26,
 		"state": 6,
 		"derived": 0,
 		"effects": 0,
-		"functions": 39,
+		"functions": 40,
 		"arrows": 70
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {

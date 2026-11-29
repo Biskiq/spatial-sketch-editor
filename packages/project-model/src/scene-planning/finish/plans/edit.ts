@@ -37,6 +37,7 @@ import { generatedFinishName, isGeneratedFinishName, uniqueFinishName } from '..
 import { sceneEntityTargetProblem } from '../../intent-payload';
 import { sameSceneValues } from '../../record-scope';
 import { materialRuntimeIndexOf } from '../../../units/material-index';
+import { releaseUnusedProjectTextures } from '../../texture-resource';
 import {
 	type CameraFreeSceneDocument as SceneDocument,
 	type TypedResource,
@@ -129,6 +130,7 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		'expectedUsers',
 		'images',
 		'base',
+		'release',
 	]);
 	if (payload === null)
 		return refuse(reader.issues[0]?.message ?? 'A Finish patch must be an object.');
@@ -164,6 +166,8 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		payload.images === undefined
 			? []
 			: readRegisterImages(reader, payload.images, '$.payload.images');
+	const release =
+		payload.release === undefined ? [] : reader.opaqueIdArray(payload.release, '$.payload.release');
 	if (
 		finish === null ||
 		mode === null ||
@@ -171,6 +175,7 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		selected === null ||
 		expected === null ||
 		rawImages === null ||
+		release === null ||
 		reader.issues.length > 0
 	) {
 		return refuse(reader.issues[0]?.message ?? 'The Finish patch is incomplete.');
@@ -243,8 +248,8 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		return refuse('That Finish id is already in use.', 'unexpected-allocation');
 	}
 
-	const resources = [...envelope.units.resources.data.resources];
-	const textures = [...before.textures];
+	let resources = [...envelope.units.resources.data.resources];
+	let textures = [...before.textures];
 	const addedTextureResources: TypedResource[] = [];
 	for (const image of rawImages) {
 		const staged = stageMaterialImage(image, textures, resources, addedTextureResources, true);
@@ -540,6 +545,17 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		entities,
 		...(surfaceFinishes === undefined ? {} : { surfaceFinishes }),
 	};
+	const released = releaseUnusedProjectTextures({
+		materials: after.materials,
+		textures,
+		resources,
+		requested: release,
+	});
+	if (released.removed.length > 0) {
+		textures = [...released.textures];
+		resources = [...released.resources];
+		after.textures = textures;
+	}
 	const scopeProblem = materialCandidateScopeProblem(
 		envelope.units.resources.data.resources,
 		resources,
@@ -547,6 +563,7 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		envelope.dependencyLock.entries,
 		new Set(addedTextureResources.map((resource) => resource.id)),
 		[],
+		new Set(released.removed),
 	);
 	if (scopeProblem !== null) return refuse(scopeProblem, 'resource-scope');
 	return withResources(
@@ -555,14 +572,17 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 			changedEntityIds,
 			changedEntityFields: ['materialId', 'materialInstanceId'],
 			surfaceFinishes: { changedKeys: changedSurfaceKeys },
-			textures: { added: addedTextureResources.map((resource) => resource.id) },
+			textures: {
+				added: addedTextureResources.map((resource) => resource.id),
+				...(released.removed.length === 0 ? {} : { removed: released.removed }),
+			},
 			materials: materialGrant({
 				added: addedMaterials,
 				changed: changedMaterials.filter((id) => !removedMaterials.includes(id)),
 				removed: removedMaterials,
 			}),
 		},
-		addedTextureResources.length === 0 ? null : resources,
+		addedTextureResources.length === 0 && released.removed.length === 0 ? null : resources,
 		null,
 		[next.id, ...affected.map((user) => user.key)],
 		['materials', 'textures', 'surfaceFinishes', 'finish', 'resources'],

@@ -225,4 +225,33 @@ describe('Material import session over E5 (T2.S8 U6)', () => {
 
 		session.cancel(false);
 	});
+
+	it('requires an explicit set when two stems are dropped, then imports the chosen one', async () => {
+		const proofs = createMaterialProofRegistry();
+		const session = createMaterialImportSession({
+			acceptHost: () => null,
+			expectedRevision: () => ({ projectId: 'p1', revisionId: 'r1' }),
+			materialProofs: () => proofs
+		});
+		await session.start(
+			[pngFile('oak_color.png'), pngFile('steel_color.png'), pngFile('steel_roughness.png')],
+			[]
+		);
+
+		expect(session.proposal?.requiresCandidateChoice).toBe(true);
+		expect(session.proposal?.candidates.map((candidate) => candidate.key)).toEqual(['oak', 'steel']);
+		expect(session.candidate).toBeNull();
+		expect(session.blockingCount()).toBe(1);
+		expect(session.isReady()).toBe(false);
+
+		session.chooseCandidate('steel');
+		expect(session.candidate?.stem).toBe('steel');
+		expect(session.nameText).toBe('Steel');
+		expect(session.blockingCount()).toBe(0);
+		expect(session.fileRows().map((row) => [row.name, row.state])).toEqual([
+			['steel_color.png', 'ok'],
+			['steel_roughness.png', 'ok']
+		]);
+		session.cancel(false);
+	});
 });

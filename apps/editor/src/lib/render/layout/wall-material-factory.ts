@@ -24,6 +24,7 @@ import {
 	type FinishViewLease,
 } from '$lib/render/resources/finish-views';
 import {
+	beginFinishOutcomeRequest,
 	classifyFinishViewIssues,
 	type FinishOutcomeSink,
 	type FinishTargetOutcomeState,
@@ -47,6 +48,8 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
+		readonly sampledPins: readonly string[];
+		readonly requestGeneration: number;
 	} | null;
 };
 
@@ -147,11 +150,20 @@ export function createVisitorWallMaterialFactory(
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
+		sampledPins: readonly string[],
+		requestGeneration: number,
 	): void {
-		look.lastOutcome = { state, issues };
+		look.lastOutcome = { state, issues, sampledPins, requestGeneration };
 		if (options.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
-			options.onFinishOutcome({ targetKey, finishKey: look.finishKey, state, issues });
+			options.onFinishOutcome({
+				targetKey,
+				finishKey: look.finishKey,
+				state,
+				issues,
+				sampledPins,
+				requestGeneration,
+			});
 		}
 	}
 
@@ -171,6 +183,8 @@ export function createVisitorWallMaterialFactory(
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
+						sampledPins: existing.lastOutcome.sampledPins,
+						requestGeneration: existing.lastOutcome.requestGeneration,
 					});
 				}
 			}
@@ -186,11 +200,16 @@ export function createVisitorWallMaterialFactory(
 		const sampled =
 			candidate.material.kind === 'standard' && candidate.material.finish !== undefined;
 		if (sampled) {
+			const sources = candidate.textures?.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const controller = new AbortController();
 			candidate.controller = controller;
-			emitOutcome(candidate, 'pending', []);
+			const requestGeneration = beginFinishOutcomeRequest();
+			emitOutcome(candidate, 'pending', [], sampledPins, requestGeneration);
 			void acquireFinishViews(
-				candidate.textures?.views ?? [],
+				sources,
 				scope,
 				controller.signal,
 				options.viewGeneration?.() ?? undefined,
@@ -204,7 +223,13 @@ export function createVisitorWallMaterialFactory(
 					const named = new Set((candidate.textures?.views ?? []).map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(candidate, classifyFinishViewIssues(lease.issues, complete), lease.issues);
+					emitOutcome(
+						candidate,
+						classifyFinishViewIssues(lease.issues, complete),
+						lease.issues,
+						sampledPins,
+						requestGeneration,
+					);
 					if (!complete) {
 						lease.release();
 						return;
@@ -214,12 +239,18 @@ export function createVisitorWallMaterialFactory(
 					options.onMaterialChange?.();
 				})
 				.catch(() => undefined);
-		} else if (candidate.textures !== null) {
-			void loadEffectiveTextures(candidate.textures, scope).then((result) => {
-				if (disposed || result.status === 'failed' || result.status === 'fallback') return;
-				candidate.loaded = true;
-				options.onMaterialChange?.();
-			});
+		} else {
+			if (candidate.finishKey !== undefined) {
+				// No sampled image remains: a previous runtime incident is obsolete.
+				emitOutcome(candidate, 'ready', [], [], beginFinishOutcomeRequest());
+			}
+			if (candidate.textures !== null) {
+				void loadEffectiveTextures(candidate.textures, scope).then((result) => {
+					if (disposed || result.status === 'failed' || result.status === 'fallback') return;
+					candidate.loaded = true;
+					options.onMaterialChange?.();
+				});
+			}
 		}
 	}
 

@@ -22,6 +22,7 @@ import {
 	type SceneEntityRepresentation
 } from '$lib/render/scene-entity-representation';
 import type { SceneRenderDescription, SceneRenderItem } from '$lib/render/resources/scene-render-item';
+import type { FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import {
 	__resetDefaultSourceLoaderForTests,
 	acquireEffectiveVariant,
@@ -175,6 +176,29 @@ describe('E7/R4 — retained Scene entities', () => {
 		expect(() => representation.update(description(item('box-a')))).toThrow(/disposed/);
 	});
 
+	it('reports an untextured Finish ready so an old incident cannot outlive it', () => {
+		const outcomes: FinishTargetOutcome[] = [];
+		const store = createMaterialStore();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry: createGeometryStore(),
+			onFinishOutcome: (outcome) => outcomes.push(outcome)
+		});
+		representation.update(
+			description(item('box-a', { finishKey: 'project:finish-a', textures: null }))
+		);
+		expect(outcomes).toContainEqual(
+			expect.objectContaining({
+				targetKey: 'entity:box-a',
+				finishKey: 'project:finish-a',
+				state: 'ready',
+				sampledPins: []
+			})
+		);
+		representation.dispose();
+		store.dispose();
+	});
+
 	it('keeps two Canvases’ materials and buffers separate', () => {
 		const first = setup();
 		const second = setup();
@@ -263,6 +287,34 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		await representation.idle();
 		expect((bodyOf(representation, 'box-a').material as MeshStandardMaterial).map).toBeNull();
 		representation.dispose();
+	});
+
+	it('notifies the Canvas when an arrived texture look is bound', async () => {
+		setDefaultTextureSourceLoader(async () => new Texture());
+		const onItemDrawn = vi.fn();
+		const store = createMaterialStore();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry: createGeometryStore(),
+			onItemDrawn
+		});
+		representation.update(
+			description(
+				item('box-a', {
+					textures: {
+						variantSeed: 'seed-arrival',
+						slotUris: { map: '/textures/arrival.png' },
+						repeat: [1, 1],
+						rotation: 0,
+						offset: [0, 0]
+					}
+				})
+			)
+		);
+		await representation.idle();
+		expect(onItemDrawn).toHaveBeenCalledWith('box-a');
+		representation.dispose();
+		store.dispose();
 	});
 
 	it('re-acquires a released variant inside one update instead of re-uploading it', async () => {

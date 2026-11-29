@@ -77,12 +77,14 @@
 
 	function choiceLabel(role: MapRole, key: string): string {
 		const name = fileLabel(key);
-		const lower = name.toLowerCase();
-		if (role === 'roughness' && (lower.includes('orm') || lower.includes('arm') || lower.includes('rma'))) {
-			return 'ORM green channel';
+		const choice = session.candidate?.conflicts
+			.find((conflict) => conflict.role === role)
+			?.alternatives.find((alternative) => alternative.file === key);
+		if (choice?.component !== undefined) {
+			return `${name} · ${choice.component.toUpperCase()} channel${choice.invert === true ? ', inverted' : ''}`;
 		}
-		if (role === 'roughness' && lower.includes('gloss')) {
-			return 'Gloss, inverted';
+		if (choice?.convention !== undefined) {
+			return `${name} · ${choice.convention === '-Y' ? 'DirectX (−Y)' : 'OpenGL (+Y)'}`;
 		}
 		return name;
 	}
@@ -142,6 +144,21 @@
 						<strong>{session.showSlowRead ? `Reading ${session.readCount} of ${session.totalCount}…` : 'Reading files…'}</strong>
 						<p class="note-sm">Inspecting headers and digests locally. Press Escape to cancel with nothing written.</p>
 					</div>
+				{:else if session.candidate === null && session.proposal?.requiresCandidateChoice === true}
+					<div class="refuse" role="alert" data-import-candidates>
+						<strong>More than one set was recognized.</strong> Choose the set to import — one active set per registration.
+						<div class="seg-row">
+							<span class="mseg" role="group" aria-label="Choose the material set to import">
+								{#each session.proposal.candidates as option (option.key)}
+									<button
+										type="button"
+										data-import-candidate={option.key}
+										onclick={() => session.chooseCandidate(option.key)}
+									>{option.stem || 'Unnamed set'} · {option.files.filter((f) => f.status === 'selected').length} maps</button>
+								{/each}
+							</span>
+						</div>
+					</div>
 				{:else if session.candidate !== null}
 					<div class="imp-sum" class:ok={blocking === 0} data-import-summary>
 						<div>
@@ -167,7 +184,7 @@
 							</div>
 						{:else}
 							<div class="refuse" role="alert" data-import-conflict={conflict.role}>
-								<strong>Two files claim {conflict.role}.</strong> Choose one — nothing imports until you do.
+								<strong>{conflict.files.length} files claim {conflict.role}.</strong> Choose one — nothing imports until you do.
 								<div class="seg-row">
 									<span class="mseg" role="group" aria-label={`Choose ${conflict.role} source`}>
 										{#each conflict.files as fileKey (fileKey)}

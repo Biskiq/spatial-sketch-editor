@@ -168,13 +168,16 @@ describe('Material editor facet (T2.S8 U6)', () => {
 					maps: { occlusion: { image: { textureId: 'ao' }, mapping: authoredUv } }
 				}
 			} as const;
-			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'occlusion', 'uv0')).toEqual([
-				{
-					field: 'maps.occlusion',
-					op: 'set',
-					value: { image: { textureId: 'ao' }, mapping: { ...authoredUv, set: 0 } }
-				}
-			]);
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'occlusion', 'uv0')).toEqual({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'maps.occlusion',
+						op: 'set',
+						value: { image: { textureId: 'ao' }, mapping: { ...authoredUv, set: 0 } }
+					}
+				]
+			});
 		});
 
 		it('corrects the set mapping when the role follows it, preserving repeat, rotation and offset', () => {
@@ -182,9 +185,17 @@ describe('Material editor facet (T2.S8 U6)', () => {
 				base: { catalogue: 'wood-oak-veneer' },
 				overrides: { mapping: authoredUv }
 			} as const;
-			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'uv0')).toEqual([
-				{ field: 'mapping', op: 'set', value: { ...authoredUv, set: 0 } }
-			]);
+			const repair = repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'uv0');
+			expect(repair).toEqual({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'maps.color',
+						op: 'set',
+						value: { image: expect.anything(), mapping: { ...authoredUv, set: 0 } }
+					}
+				]
+			});
 		});
 
 		it('keeps metric rotation and offset when surface mapping becomes UV set 0', () => {
@@ -194,13 +205,16 @@ describe('Material editor facet (T2.S8 U6)', () => {
 					mapping: { kind: 'surface', metric: { tileMeters: [0.6, 0.4], rotation: 1, offset: [0.5, 0.2] } }
 				}
 			} as const;
-			expect(repairRoleMappingEdits(source as never, emptyRecipes, null, 'uv0')).toEqual([
-				{
-					field: 'mapping',
-					op: 'set',
-					value: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 1, offset: [0.5, 0.2] }
-				}
-			]);
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, null, 'uv0')).toEqual({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'mapping',
+						op: 'set',
+						value: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 1, offset: [0.5, 0.2] }
+					}
+				]
+			});
 		});
 
 		it('names the material when the offending mapping is its own binding mapping', () => {
@@ -216,8 +230,103 @@ describe('Material editor facet (T2.S8 U6)', () => {
 			};
 			const recipes = new Map([['m'.repeat(64), recipe]]);
 			expect(
-				repairRoleMappingEdits({ base: { material: 'm'.repeat(64) } } as never, recipes as never, 'occlusion', 'uv0')
-			).toBeNull();
+				repairRoleMappingEdits({ base: { material: 'm'.repeat(64) } } as never, recipes as never, 'occlusion', 'uv0', {
+					images: { occlusion: { shipped: 'shipped-ao' } }
+				})
+			).toEqual({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'maps.occlusion',
+						op: 'set',
+						value: expect.objectContaining({
+							image: { shipped: 'shipped-ao' },
+							mapping: { ...authoredUv, set: 0 },
+							component: 'r',
+							invert: false
+						})
+					}
+				]
+			});
+		});
+
+		it('turns a metric target mapping into identity UV0 only on a model', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: {
+					mapping: { kind: 'target', metric: { tileMeters: [0.8, 0.8], rotation: 0, offset: [0, 0] } }
+				}
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'uv0', { isModel: true })).toEqual({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'maps.color',
+						op: 'set',
+						value: {
+							image: expect.anything(),
+							mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+						}
+					}
+				]
+			});
+		});
+
+		it('refuses an incompatible metric→UV repair on a target without a model basis', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: {
+					mapping: { kind: 'target', metric: { tileMeters: [0.8, 0.8], rotation: 0, offset: [0, 0] } }
+				}
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'uv0')).toEqual({
+				kind: 'refusal',
+				message:
+					'This map is sized in metres; switching it to a UV set would change its scale. Replace the image or use colour instead.'
+			});
+		});
+
+		it('refuses a UV→surface unit change instead of silently rescaling', () => {
+			const source = {
+				base: { catalogue: 'wood-oak-veneer' },
+				overrides: { mapping: authoredUv }
+			} as const;
+			expect(repairRoleMappingEdits(source as never, emptyRecipes, 'color', 'surface')).toEqual({
+				kind: 'refusal',
+				message:
+					'This map uses a UV transform; switching it to surface mapping would change its scale. Use UV set 0 or replace the image.'
+			});
+		});
+
+		it('uses the verified local image and keeps convention and channel conversion', () => {
+			const recipe = {
+				profile: 'standard',
+				color: '#ffffff',
+				roughness: 1,
+				metalness: 0,
+				occlusionStrength: 1,
+				normalScale: 1,
+				mapping: authoredUv,
+				maps: { normal: { image: 'h'.repeat(64), convention: '-Y', mapping: authoredUv } }
+			};
+			const recipes = new Map([['m'.repeat(64), recipe]]);
+			const repair = repairRoleMappingEdits({ base: { material: 'm'.repeat(64) } } as never, recipes as never, 'normal', 'uv0', {
+				images: { normal: { shipped: 'project-normal' } }
+			});
+			expect(repair).toMatchObject({
+				kind: 'edits',
+				edits: [
+					{
+						field: 'maps.normal',
+						op: 'set',
+						value: {
+							image: { shipped: 'project-normal' },
+							convention: '-Y',
+							mapping: { kind: 'uv', set: 0 }
+						}
+					}
+				]
+			});
 		});
 	});
 });

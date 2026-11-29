@@ -68,7 +68,11 @@ import {
 	type FinishViewGeneration,
 	type FinishViewLease,
 } from './resources/finish-views';
-import { classifyFinishViewIssues, type FinishOutcomeSink } from './resources/finish-outcome-sink';
+import {
+	beginFinishOutcomeRequest,
+	classifyFinishViewIssues,
+	type FinishOutcomeSink,
+} from './resources/finish-outcome-sink';
 
 /** What one update did, as counts — tests read these, never a stopwatch. */
 export type SceneEntityRepresentationStats = {
@@ -119,6 +123,8 @@ export type SceneEntityRepresentationOptions = {
 	readonly modelUrls?: () => ReadonlyMap<string, string> | null;
 	/** A model instance was drawn or restyled. */
 	readonly onModelDrawn?: (id: string) => void;
+	/** A primitive/Form item drew its arrived texture look. */
+	readonly onItemDrawn?: (id: string) => void;
 	/** A model's load status changed. */
 	readonly onModelState?: (id: string, state: SceneModelState) => void;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */
@@ -264,25 +270,44 @@ export function createSceneEntityRepresentation(
 
 	function loadTextures(entry: RetainedItem, item: SceneRenderItem): void {
 		const textures = item.textures;
-		if (textures === null) return;
 		const scope = options.scope?.() ?? null;
 		const finish = item.material.kind === 'standard' ? item.material.finish : undefined;
+		if ((finish === undefined || textures === null) && item.finishKey !== undefined) {
+			// A Finish that no longer samples any image (Turn off its last role) is
+			// healthy. Report that terminal state so an older runtime incident cannot
+			// outlive the look that produced it.
+			options.onFinishOutcome?.({
+				targetKey: `entity:${item.id}`,
+				finishKey: item.finishKey,
+				state: 'ready',
+				issues: [],
+				sampledPins: [],
+				requestGeneration: beginFinishOutcomeRequest(),
+			});
+		}
+		if (textures === null) return;
 		if (finish !== undefined) {
 			// The sampled path: acquire every view the plan names, then bind the
 			// node material in one switch. A budget refusal or a failed page keeps
 			// the plain resolved surface and reports the scoped diagnostic.
 			const sources = textures.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const generation = entry.generation;
 			const controller = new AbortController();
 			entry.controller?.abort();
 			entry.controller = controller;
 			const targetKey = `entity:${item.id}`;
+			const requestGeneration = beginFinishOutcomeRequest();
 			if (item.finishKey !== undefined) {
 				options.onFinishOutcome?.({
 					targetKey,
 					finishKey: item.finishKey,
 					state: 'pending',
 					issues: [],
+					sampledPins,
+					requestGeneration,
 				});
 			}
 			const job: Promise<void> = acquireFinishViews(
@@ -305,6 +330,8 @@ export function createSceneEntityRepresentation(
 							finishKey: item.finishKey,
 							state: classifyFinishViewIssues(lease.issues, complete),
 							issues: lease.issues,
+							sampledPins,
+							requestGeneration,
 						});
 					}
 					if (!complete) {
@@ -330,6 +357,7 @@ export function createSceneEntityRepresentation(
 					entry.texturesReady = true;
 					entry.mesh.material = next.material;
 					base.release();
+					options.onItemDrawn?.(item.id);
 				})
 				.catch(() => {
 					/* A failed view load keeps the resolved untextured surface. */
@@ -373,6 +401,7 @@ export function createSceneEntityRepresentation(
 				// The untextured surface is no longer this item's look. Another entity
 				// still holding it keeps the instance alive.
 				base.release();
+				options.onItemDrawn?.(item.id);
 			})
 			.catch(() => {
 				/* A failed load keeps the untextured surface, as the component did. */

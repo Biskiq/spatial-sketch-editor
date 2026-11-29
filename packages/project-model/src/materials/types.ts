@@ -279,6 +279,16 @@ export type TargetFacts = {
 	/** The geometry or asset revision these facts were derived from. */
 	readonly geometryRevision: string;
 	readonly metricBasis?: TargetMetricBasis;
+	/**
+	 * A terminal qualification outcome from the host's analysis. `unsupported`
+	 * means the approved bytes were read but cannot be represented by this
+	 * profile (for example a model with no drawable meshes); `failed` means the
+	 * approved bytes could not be read at all. Both are terminal reasons, never
+	 * an indefinite pending target. Absent means the draws below are qualified.
+	 */
+	readonly analysis?: 'unsupported' | 'failed';
+	/** Why the analysis is terminal; a UI-safe sentence, never a raw error. */
+	readonly analysisReason?: string;
 	readonly draws: readonly TargetDraw[];
 };
 

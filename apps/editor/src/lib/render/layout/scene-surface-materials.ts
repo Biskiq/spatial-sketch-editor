@@ -18,6 +18,7 @@ import {
 	type FinishViewLease,
 } from '$lib/render/resources/finish-views';
 import {
+	beginFinishOutcomeRequest,
 	classifyFinishViewIssues,
 	type FinishOutcomeSink,
 	type FinishTargetOutcomeState,
@@ -33,6 +34,8 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
+		readonly sampledPins: readonly string[];
+		readonly requestGeneration: number;
 	} | null;
 };
 type Variant = {
@@ -70,11 +73,20 @@ export function createSceneSurfaceMaterials(input: {
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
+		sampledPins: readonly string[],
+		requestGeneration: number,
 	): void {
-		look.lastOutcome = { state, issues };
+		look.lastOutcome = { state, issues, sampledPins, requestGeneration };
 		if (input.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
-			input.onFinishOutcome({ targetKey, finishKey: look.finishKey, state, issues });
+			input.onFinishOutcome({
+				targetKey,
+				finishKey: look.finishKey,
+				state,
+				issues,
+				sampledPins,
+				requestGeneration,
+			});
 		}
 	}
 
@@ -93,6 +105,8 @@ export function createSceneSurfaceMaterials(input: {
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
+						sampledPins: existing.lastOutcome.sampledPins,
+						requestGeneration: existing.lastOutcome.requestGeneration,
 					});
 				}
 			}
@@ -115,9 +129,13 @@ export function createSceneSurfaceMaterials(input: {
 	function loadLook(look: SurfaceLook): void {
 		if (look.material.kind === 'standard' && look.material.finish !== undefined) {
 			const sources = look.textures?.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const controller = new AbortController();
 			look.controller = controller;
-			emitOutcome(look, 'pending', []);
+			const requestGeneration = beginFinishOutcomeRequest();
+			emitOutcome(look, 'pending', [], sampledPins, requestGeneration);
 			void acquireFinishViews(
 				sources,
 				input.scope,
@@ -133,7 +151,13 @@ export function createSceneSurfaceMaterials(input: {
 					const named = new Set(sources.map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(look, classifyFinishViewIssues(lease.issues, complete), lease.issues);
+					emitOutcome(
+						look,
+						classifyFinishViewIssues(lease.issues, complete),
+						lease.issues,
+						sampledPins,
+						requestGeneration,
+					);
 					if (!complete) {
 						lease.release();
 						return;
@@ -143,12 +167,19 @@ export function createSceneSurfaceMaterials(input: {
 					input.onMaterialChange();
 				})
 				.catch(() => undefined);
-		} else if (look.textures !== null) {
-			void loadEffectiveTextures(look.textures, input.scope).then((result) => {
-				if (disposed || result.status === 'failed' || result.status === 'fallback') return;
-				look.loaded = true;
-				input.onMaterialChange();
-			});
+		} else {
+			if (look.finishKey !== undefined) {
+				// No sampled image remains: the Finish is healthy and an older
+				// runtime incident must not outlive it.
+				emitOutcome(look, 'ready', [], [], beginFinishOutcomeRequest());
+			}
+			if (look.textures !== null) {
+				void loadEffectiveTextures(look.textures, input.scope).then((result) => {
+					if (disposed || result.status === 'failed' || result.status === 'fallback') return;
+					look.loaded = true;
+					input.onMaterialChange();
+				});
+			}
 		}
 	}
 

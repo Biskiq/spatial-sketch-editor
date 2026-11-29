@@ -422,6 +422,44 @@ describe('binding lifecycle diagnostics', () => {
 		});
 	});
 
+	it('reports a terminal unsupported model analysis instead of pending', () => {
+		const facts: TargetFacts = {
+			subject: 'model:empty',
+			geometryRevision: 'asset-revision-1',
+			analysis: 'unsupported',
+			analysisReason: 'The approved model has no drawable meshes this Finish can use.',
+			draws: []
+		};
+		const binding = bindFinish(resolutionFor(), { subject: 'model:empty', facts });
+		expect(binding.bound).toBeNull();
+		expect(binding.issues).toContainEqual({
+			code: 'unsupported-target',
+			path: '$.target',
+			target: 'model:empty',
+			action: 'The approved model has no drawable meshes this Finish can use.'
+		});
+		expect(binding.issues.some((issue) => issue.code === 'target-pending')).toBe(false);
+	});
+
+	it('reports a terminal failed model read without a raw parser message', () => {
+		const facts: TargetFacts = {
+			subject: 'model:broken',
+			geometryRevision: 'asset-revision-1',
+			analysis: 'failed',
+			analysisReason: 'The approved model bytes could not be read for qualification.',
+			draws: []
+		};
+		const binding = bindFinish(resolutionFor(), { subject: 'model:broken', facts });
+		expect(binding.bound).toBeNull();
+		expect(binding.issues).toContainEqual({
+			code: 'target-analysis-failed',
+			path: '$.target',
+			target: 'model:broken',
+			action: 'The approved model bytes could not be read for qualification.'
+		});
+		expect(binding.issues.some((issue) => issue.code === 'target-pending')).toBe(false);
+	});
+
 	it('returns target-pending for a target with no active draws', () => {
 		const facts: TargetFacts = { subject: 'form:empty', geometryRevision: 'r1', draws: [] };
 		const binding = bindFinish(resolutionFor(), { subject: 'form:empty', facts });
@@ -518,6 +556,25 @@ describe('acceptance across targets', () => {
 		});
 		expect(qualification.issues.some((issue) => issue.target === 'model:two-uv#mesh-0')).toBe(false);
 		expect(qualification.common.uvSets).toEqual([0]);
+	});
+
+	it('refuses one shared Wall + Model registration when the model cannot sample the surface metric', () => {
+		const resolution = resolutionFor({
+			kind: 'surface',
+			metric: { tileMeters: [0.8, 1.6], rotation: 0.4, offset: [0.25, 0.5] }
+		});
+		const qualification = qualifyAcrossTargets(resolution, [
+			{ subject: 'wall:north', facts: FORM_FACTS },
+			{ subject: 'model:1', facts: MODEL_FACTS }
+		]);
+		expect(qualification.perTarget.find((target) => target.subject === 'wall:north')?.issues).toEqual([]);
+		expect(qualification.perTarget.find((target) => target.subject === 'model:1')?.issues).toContainEqual({
+			code: 'mapping-requires-metric-basis',
+			path: '$.maps.color.mapping',
+			role: 'color',
+			target: 'model:1',
+			action: 'Use target or uv mapping for this target, or supply a metric basis.'
+		});
 	});
 
 	it('leaves an unused Finish authorable with no target issue', () => {

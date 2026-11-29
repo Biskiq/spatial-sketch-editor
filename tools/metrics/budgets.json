@@ -12,12 +12,12 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1366,
-			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting."
+			"lines": 1311,
+			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
-			"lines": 1338,
+			"lines": 1335,
 			"reason": "The project session root: load, replacement, lifecycle and Save share one epoch and one admission path."
 		},
 		{
@@ -32,8 +32,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1121,
-			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module."
+			"lines": 1247,
+			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module, and recovery writes only roles whose live binding names the incident pin."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-session.ts",
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1016,
+			"lines": 1012,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -92,7 +92,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
-			"lines": 942,
+			"lines": 977,
 			"reason": "The Material editor facet: open state, view settings and compare share one open Finish and one accepted revision."
 		},
 		{
@@ -247,8 +247,8 @@
 		},
 		{
 			"path": "packages/project-model/src/scene-planning/finish/plans/register.ts",
-			"lines": 779,
-			"reason": "Baseline exception: the owning split removes this entry."
+			"lines": 818,
+			"reason": "Baseline exception: the owning split removes this entry; recovery image replacement adds the explicit unused-texture release admission."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/object-marks.ts",
@@ -282,8 +282,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 766,
-			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation."
+			"lines": 791,
+			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
@@ -312,12 +312,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 764,
-			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card."
+			"lines": 854,
+			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card, retaining each Finish/target/role association for target-scoped repair and keeping qualification failures per exact target."
 		},
 		{
 			"path": "apps/editor/src/lib/render/resources/finish-views.ts",
-			"lines": 738,
+			"lines": 743,
 			"reason": "Generation-bound Finish views: upload, decode policy and disposal share one generation token."
 		},
 		{
@@ -342,7 +342,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/FinishCardSection.svelte",
-			"lines": 734,
+			"lines": 602,
 			"reason": "The Finish Card body: every row writes one target through the one Finish Card adapter and shares its reach and refusal state."
 		},
 		{
@@ -402,7 +402,7 @@
 		},
 		{
 			"path": "packages/project-model/src/scene-planning/record-scope.ts",
-			"lines": 607,
+			"lines": 636,
 			"reason": "One Scene record-scope check: candidate finalization and scope comparison walk the same record graph."
 		},
 		{
@@ -417,7 +417,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
-			"lines": 683,
+			"lines": 678,
 			"reason": "The Material import session: bytes, slow-read progress and E5 proposals share one session-local import."
 		},
 		{
@@ -646,21 +646,21 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1245,
+			"lines": 1192,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1007,
+			"lines": 1121,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 907,
+			"lines": 906,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -744,7 +744,7 @@
 			"file": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
 			"name": "createMaterialImportSession",
 			"line": 89,
-			"lines": 592,
+			"lines": 587,
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{
@@ -793,7 +793,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 506,
+			"lines": 527,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
@@ -842,7 +842,7 @@
 			"file": "packages/project-model/src/scene-planning/finish/plans/edit.ts",
 			"name": "planSceneFinishPatch",
 			"line": 122,
-			"lines": 449,
+			"lines": 468,
 			"reason": "One typed patch application: field edits, override pruning and naming resolve against one immutable base, in order."
 		},
 		{
@@ -961,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 381,
+			"lines": 653,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{
@@ -989,7 +989,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 331,
+			"lines": 354,
 			"reason": "One retained entity representation over its mounted scene items."
 		},
 		{
@@ -1087,7 +1087,7 @@
 			"file": "packages/project-model/src/scene-planning/finish/plans/register.ts",
 			"name": "planSceneFinishFromImage",
 			"line": 504,
-			"lines": 276,
+			"lines": 314,
 			"reason": "One image-derived Finish: asset identity, texture pin and allocation are decided together."
 		},
 		{
@@ -1234,7 +1234,7 @@
 			"file": "apps/editor/src/lib/render/resources/finish-views.ts",
 			"name": "acquireFinishViews",
 			"line": 515,
-			"lines": 224,
+			"lines": 225,
 			"reason": "The Finish view acquisition over one generation token and one decode policy."
 		},
 		{

@@ -28,7 +28,8 @@ import { Readable } from 'node:stream';
 import {
 	errorBody,
 	unauthorized,
-	notFound,
+	mutableNotFound,
+	mutableFailure,
 	databaseFailure,
 	sessionUserId,
 	isJsonContentType,
@@ -205,7 +206,7 @@ export function registerAssetRoutes(deps: RouteDeps): void {
 			}
 			const parsed = readImageRepairRequest(request.query);
 			if (parsed instanceof ImageRepairError) {
-				return reply.code(parsed.statusCode).send(errorBody(parsed.code, parsed.message));
+				return mutableFailure(reply, parsed.statusCode, parsed.code, parsed.message);
 			}
 			const contentLength = readUploadContentLength(request);
 			if (contentLength instanceof AssetInputError) return assetInputFailure(reply, contentLength);
@@ -301,40 +302,36 @@ function assetContentMissing(
 
 function assetFailure(app: FastifyInstance, reply: FastifyReply, error: unknown, message: string) {
 	if (error instanceof AssetInputError) return assetInputFailure(reply, error);
-	if (error instanceof AssetNotFoundError) return notFound(reply);
-	if (error instanceof ProjectNotFoundError) return notFound(reply);
+	if (error instanceof AssetNotFoundError) return mutableNotFound(reply);
+	if (error instanceof ProjectNotFoundError) return mutableNotFound(reply);
 	if (error instanceof AssetNotReadyError) {
-		return reply.code(409).send(errorBody('asset_not_ready', 'Asset Not Ready'));
+		return mutableFailure(reply, 409, 'asset_not_ready', 'Asset Not Ready');
 	}
 	if (error instanceof ProjectWriteAbortedError) {
 		if (reply.sent) return reply;
-		return reply
-			.code(409)
-			.send(
-				errorBody(
-					'project-busy',
-					'The project write was stopped; retry after the project operation resolves',
-				),
-			);
+		return mutableFailure(
+			reply,
+			409,
+			'project-busy',
+			'The project write was stopped; retry after the project operation resolves',
+		);
 	}
 	return databaseFailure(app, reply, error, message);
 }
 
 function imageRepairFailure(app: FastifyInstance, reply: FastifyReply, error: unknown) {
 	if (error instanceof ImageRepairError) {
-		return reply.code(error.statusCode).send(errorBody(error.code, error.message));
+		return mutableFailure(reply, error.statusCode, error.code, error.message);
 	}
-	if (error instanceof ProjectNotFoundError) return notFound(reply);
+	if (error instanceof ProjectNotFoundError) return mutableNotFound(reply);
 	if (error instanceof ProjectWriteAbortedError) {
 		if (reply.sent) return reply;
-		return reply
-			.code(409)
-			.send(
-				errorBody(
-					'project-busy',
-					'The project write was stopped; retry after the project operation resolves',
-				),
-			);
+		return mutableFailure(
+			reply,
+			409,
+			'project-busy',
+			'The project write was stopped; retry after the project operation resolves',
+		);
 	}
 	return databaseFailure(app, reply, error, 'Image repair failed');
 }

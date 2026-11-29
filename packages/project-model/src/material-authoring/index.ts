@@ -1,8 +1,10 @@
 export {
+	acknowledgementOf,
 	composeDraft,
 	displayNameOfStem,
 	DRAFT_NAME_MAX_LENGTH,
 	draftFromCandidate,
+	draftRoleEditOf,
 	normalizeDraftMapping,
 } from './draft';
 
@@ -31,6 +33,8 @@ export type {
 	RoleAdmission,
 	RoleChoice,
 	SetCandidate,
+	SetAcknowledgement,
+	SetFileDecision,
 	SetFileFact,
 	SetImageMime,
 	SetProposal,

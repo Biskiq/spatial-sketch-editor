@@ -35,6 +35,9 @@ type CachedBytes = {
 /** One immutable derivative per pin hash, shared by every instance. */
 const cache = new Map<string, CachedBytes>();
 
+/** In-flight verified-bytes observations, keyed by the immutable derivative hash. */
+const observationInFlight = new Map<string, Promise<void>>();
+
 function acquire(hash: string, bytes: Uint8Array): string {
 	const existing = cache.get(hash);
 	if (existing !== undefined) {
@@ -60,14 +63,32 @@ async function observe(
 	pin: ApprovedModelPin,
 	bytes: () => Promise<Uint8Array>,
 ): Promise<void> {
-	if (input.onBytes === undefined) return;
+	const onBytes = input.onBytes;
+	if (onBytes === undefined) return;
 	if (input.needsBytes?.(pin.hash) === false) return;
+	// One observation per immutable derivative digest, even when a fresh and a
+	// cached acquisition race. Both paths hand the pin's exact bytes to the same
+	// pure analysis; a completion that lands after a newer Scene revision can
+	// populate the digest cache but can never patch the current target.
+	const pending = observationInFlight.get(pin.hash);
+	if (pending !== undefined) {
+		await pending;
+		return;
+	}
+	const job = (async () => {
+		try {
+			await onBytes({ assetId: pin.assetId, hash: pin.hash, bytes: await bytes() });
+		} catch {
+			// The analysis is an authoring capability; the approved bytes are still
+			// drawable and a missing analysis stays `target-pending`. The next
+			// resolution asks again because the host still lacks the digest.
+		}
+	})();
+	observationInFlight.set(pin.hash, job);
 	try {
-		await input.onBytes({ assetId: pin.assetId, hash: pin.hash, bytes: await bytes() });
-	} catch {
-		// The analysis is an authoring capability; the approved bytes are still
-		// drawable and a missing analysis stays `target-pending`. The next
-		// resolution asks again because the host still lacks the digest.
+		await job;
+	} finally {
+		if (observationInFlight.get(pin.hash) === job) observationInFlight.delete(pin.hash);
 	}
 }
 

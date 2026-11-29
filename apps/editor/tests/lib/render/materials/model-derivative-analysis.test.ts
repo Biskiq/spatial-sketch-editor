@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { analyzeModelDerivativeBytes } from '$lib/render/materials/model-derivative-analysis';
+import {
+	analyzeModelDerivativeBytes,
+	createModelAnalysisCache
+} from '$lib/render/materials/model-derivative-analysis';
 import { ingestCreatorImport } from '$lib/authoring/adapters/scene/import/ingest';
 import { summarizeDrawGeometry } from '@portfolio/project-model/materials';
 
@@ -62,5 +65,52 @@ describe('approved model derivative analysis', () => {
 		expect(draw.invalidGeometry).toBeUndefined();
 		expect(draw.uvSets).toEqual([0, 1]);
 		expect(draw.normalFrameSets).toEqual([0, 1]);
+	});
+
+	it('cold-reads one digest once and serves later ensure calls from the cache', async () => {
+		const cache = createModelAnalysisCache();
+		const digest = `sha256-${'b'.repeat(64)}`;
+		await cache.ensure(digest, oracleBytes());
+		expect(cache.has(digest)).toBe(true);
+		expect(cache.provider(digest)).toMatchObject({ digest, status: 'qualified' });
+
+		// A second call for the same immutable digest must not re-read or replace
+		// the qualified analysis, even when a caller hands over other bytes.
+		await cache.ensure(digest, new Uint8Array([1, 2, 3]));
+		expect(cache.provider(digest)?.status).toBe('qualified');
+		expect(cache.provider(digest)?.draws).toHaveLength(1);
+	});
+
+	it('records a terminal failed read once, with a safe fixed reason', async () => {
+		const cache = createModelAnalysisCache();
+		const digest = `sha256-${'c'.repeat(64)}`;
+		await cache.ensure(digest, new Uint8Array([1, 2, 3]));
+		expect(cache.provider(digest)).toMatchObject({
+			digest,
+			status: 'failed',
+			draws: []
+		});
+		expect(cache.provider(digest)?.reason).toBe(
+			'The approved model bytes could not be read for qualification.'
+		);
+
+		// A late good read does not turn a terminal malformed-bytes diagnosis into
+		// a second, contradictory outcome for the same digest.
+		await cache.ensure(digest, oracleBytes());
+		expect(cache.provider(digest)?.status).toBe('failed');
+	});
+
+	it('registers an unsupported derivative with a terminal reason and no draws', async () => {
+		const cache = createModelAnalysisCache();
+		const digest = `sha256-${'d'.repeat(64)}`;
+		cache.register({ digest, status: 'unsupported', draws: [] });
+		expect(cache.provider(digest)).toMatchObject({
+			digest,
+			status: 'unsupported',
+			draws: []
+		});
+		expect(cache.provider(digest)?.reason).toBe(
+			'The approved model has no drawable meshes this Finish can use.'
+		);
 	});
 });

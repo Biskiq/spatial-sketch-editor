@@ -13,43 +13,73 @@
  *  `image-undecodable`). `pending` and `budget` targets never count as
  *  issues and are never hatched.
  *
+ * A byte/acquisition incident is keyed by the exact pinned asset `(id, sha256)`.
+ * Every Finish, role and target that samples that pin joins one incident, so a
+ * shared image is diagnosed once. The incident also retains every one of those
+ * `(Finish, target, role, binding)` associations: an action opened on one Finish
+ * must not inherit another Finish's roles.
+ *
+ * A qualification incident (mapping, normal frame, target analysis) is not an
+ * asset incident. The same bytes can qualify differently per target and role, so
+ * it keeps its Finish, exact failing target, role and code. A repair dispatches
+ * against that association, never the bucket's primary role.
+ *
  * `affected` is strictly the failing/named subset of a Finish's users.
  * A session-owned fix list feeds *Repaired (…)*; entries with
  * `history: 'authored'` drop if Undo brings their issue back, while
- * `history: 'none'` (exact-byte `Relink…`) entries stay. Never serialized;
- * cleared on project switch.
+ * `history: 'none'` (exact-byte `Relink…`) entries stay. A Relink is not
+ * recorded until every affected target reports a current successful draw of
+ * the repaired pin. A changed or removed target is dropped, not confirmed by an
+ * unrelated newer draw. Never serialized; cleared on project switch.
  */
 import type { MapRole, TargetAnalysis } from '@portfolio/project-model/materials';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import {
 	analysisSubjectOf,
-	catalogueBaseOf,
-	finishKeyOfSurface,
 	finishRefOfKey,
 	inspectFinish,
-	isFinishPaintable,
-	isPristineInstance,
 	type FinishKey,
 	type InspectedFinishUser,
 } from '@portfolio/project-model/scene-planning';
-import type { FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
-import type { FinishViewIssue } from '$lib/render/resources/finish-views';
+import {
+	beginFinishOutcomeRequest,
+	type FinishTargetOutcome,
+} from '$lib/render/resources/finish-outcome-sink';
 import { createRetryLedger } from './appearance/retry-ledger.svelte';
-
-export type StaticRepairCode =
-	| 'missing-image'
-	| 'missing-pin'
-	| 'missing-uv'
-	| 'missing-normal-frame'
-	| 'mapping-requires-metric-basis';
-
-export type RuntimeRepairCode =
-	| 'image-unavailable'
-	| 'image-unreachable'
-	| 'image-mismatch'
-	| 'image-undecodable';
-
-export type AppearanceIssueCode = StaticRepairCode | RuntimeRepairCode;
+import { repairSurfaceRef } from './appearance/surface-ref';
+import {
+	PROJECT_ASSET_URI,
+	activeFinishKeys,
+	activeTargetKeys,
+	assetIdForFinishRole,
+	canonicalFinishKey,
+	pinForAsset,
+} from './appearance/finish-associations';
+import {
+	incidentKey,
+	isAssetContentIncident,
+	primaryIncidentCode,
+} from './appearance/incident-identity';
+import {
+	actionsForIssue,
+	classifyRuntimeFailure,
+	issueCopy,
+	type AppearanceIssueAction,
+	type AppearanceIssueCode,
+} from './appearance/issue-copy';
+import {
+	createRelinkConfirmation,
+	type RelinkIssue,
+} from './appearance/relink-confirmation.svelte';
+export { repairSurfaceRef };
+export { actionsForIssue, classifyRuntimeFailure };
+export type {
+	AppearanceIssueAction,
+	AppearanceIssueActionKind,
+	AppearanceIssueCode,
+	RuntimeRepairCode,
+	StaticRepairCode,
+} from './appearance/issue-copy';
 
 const STATIC_REPAIR_CODES = new Set<string>([
 	'missing-image',
@@ -57,39 +87,50 @@ const STATIC_REPAIR_CODES = new Set<string>([
 	'missing-uv',
 	'missing-normal-frame',
 	'mapping-requires-metric-basis',
+	'unsupported-target',
+	'target-analysis-failed',
 ]);
 
-const PROJECT_ASSET_URI = /^project-asset:\/\/([^/?#]+)/;
+const ROLE_ORDER: readonly MapRole[] = ['color', 'normal', 'roughness', 'metalness', 'occlusion'];
 
-export type AppearanceIssueActionKind =
-	| 'relink'
-	| 'replace'
-	| 'disable-role'
-	| 'retry'
-	| 'uv0'
-	| 'surface-mapping';
-
-export type AppearanceIssueAction = {
-	readonly kind: AppearanceIssueActionKind;
-	readonly label: string;
-	readonly primary: boolean;
+/** One target's relationship to the pinned asset, retained inside the incident. */
+export type AppearanceIssueAssociation = {
+	readonly finishKey: FinishKey;
+	readonly finishName: string;
+	readonly targetKey: string;
+	readonly role: MapRole | null;
+	readonly assetId: string | null;
+	readonly pin: string | null;
 };
 
 export type AppearanceIssue = {
 	readonly id: string;
+	/** The primary Finish; `finishKeys` carries every Finish sharing this pin. */
 	readonly finishKey: FinishKey;
 	readonly finishName: string;
+	readonly finishKeys: readonly FinishKey[];
+	readonly finishNames: readonly string[];
 	readonly code: AppearanceIssueCode;
+	/** The primary role; `roles` carries every role sampling this pin. */
 	readonly role: MapRole | null;
+	readonly roles: readonly MapRole[];
 	readonly source: 'static' | 'runtime';
 	/** Target keys (`entity:<id>` or `surface:<surfaceKey>`) actually failing. */
 	readonly affected: readonly string[];
+	/** The same targets in the creator's terms (e.g. `Wall 1 · Inside`). */
+	readonly places: readonly string[];
+	/** Every Finish/target/role that names this pin; never a flattened role union. */
+	readonly associations: readonly AppearanceIssueAssociation[];
+	/** Targets whose host facts provide a metric basis, for mapping actions. */
+	readonly metricBasisTargets: readonly string[];
 	readonly title: string;
 	readonly text: string;
 	/** File / asset label when known (shown in monospace in the diagnostic strip). */
 	readonly file: string | null;
 	/** Project asset id when the failing image is a project-owned texture resource. */
 	readonly assetId: string | null;
+	/** The exact saved sha256 pin; part of the incident identity. */
+	readonly pin: string | null;
 	/** Expected sha256 pin when the project holds one for `assetId` (enables Relink…). */
 	readonly expectedPin: string | null;
 	readonly actions: readonly AppearanceIssueAction[];
@@ -119,270 +160,53 @@ export type AppearanceIssuesHost = {
 	readonly invalidateAndReloadAsset?: (assetId: string) => void;
 	/** Retry all failed textures on Stage and inspection preview. */
 	readonly retryTextures?: () => void;
+	/** How long a Retry or Relink confirmation may hold progress. */
+	readonly retryWindowMs?: number;
+	/** A target key in the creator's terms, never a serialized key. */
+	readonly targetPlace?: (targetKey: string) => string;
 };
 
-export function classifyRuntimeFailure(issue: FinishViewIssue): RuntimeRepairCode | null {
-	if (issue.code !== 'image-load-failed') return null;
-	if (issue.phase === 'verify') return 'image-mismatch';
-	if (issue.phase === 'decode') return 'image-undecodable';
-	if (issue.phase === 'acquire') {
-		if (issue.httpStatus === 404 || issue.httpStatus === 410) return 'image-unavailable';
-		return 'image-unreachable';
-	}
-	// Untyped: a cancellation (closed scope, superseded, released source), never an issue.
-	return null;
+type Bucket = {
+	readonly assetId: string | null;
+	readonly targetKey: string | null;
+	pin: string | null;
+	readonly finishKeys: Set<FinishKey>;
+	readonly finishNames: Map<FinishKey, string>;
+	readonly codes: Set<AppearanceIssueCode>;
+	readonly roles: Set<MapRole>;
+	readonly sources: Set<'static' | 'runtime'>;
+	readonly affected: Set<string>;
+	readonly associations: Map<string, AppearanceIssueAssociation>;
+	readonly metricBasisTargets: Set<string>;
+	hasMetricBasis: boolean;
+};
+
+function sortRoles(roles: Iterable<MapRole>): MapRole[] {
+	const present = new Set(roles);
+	return ROLE_ORDER.filter((role) => present.has(role));
 }
 
-function roleLabel(role: MapRole | null): string {
-	switch (role) {
-		case 'color':
-			return 'colour';
-		case 'normal':
-			return 'relief';
-		case 'roughness':
-			return 'roughness';
-		case 'metalness':
-			return 'metal';
-		case 'occlusion':
-			return 'occlusion';
-		default:
-			return 'image';
-	}
-}
-
-function disableLabelFor(role: MapRole | null): string {
-	if (role === 'color') return 'Use colour instead';
-	if (role === 'normal') return 'Turn off relief';
-	if (role === 'roughness') return 'Turn off roughness';
-	if (role === 'metalness') return 'Turn off metal';
-	if (role === 'occlusion') return 'Turn off occlusion';
-	return 'Turn off map';
-}
-
-function issueCopy(
-	code: AppearanceIssueCode,
-	role: MapRole | null,
-): { readonly title: string; readonly text: string } {
-	const channel = roleLabel(role);
-	switch (code) {
-		case 'missing-image':
-		case 'image-unavailable':
-			return {
-				title: 'Missing image',
-				text: `The ${channel} image is not available to this session.`,
-			};
-		case 'image-unreachable':
-			return {
-				title: 'Image unreachable',
-				text: `The ${channel} image could not be fetched right now.`,
-			};
-		case 'image-mismatch':
-			return {
-				title: 'Image mismatch',
-				text: `The ${channel} image bytes do not match the saved pin.`,
-			};
-		case 'missing-pin':
-			return {
-				title: 'Unverified image',
-				text: `The ${channel} image has no saved integrity pin.`,
-			};
-		case 'image-undecodable':
-			return {
-				title: 'Unreadable image',
-				text: `The ${channel} image could not be decoded.`,
-			};
-		case 'missing-uv':
-			return {
-				title: 'Incompatible mapping',
-				text: 'This model does not have the UV set this Finish expects.',
-			};
-		case 'missing-normal-frame':
-			return {
-				title: 'Missing relief frame',
-				text: 'This surface has no tangent frame for relief.',
-			};
-		case 'mapping-requires-metric-basis':
-			return {
-				title: 'Incompatible mapping',
-				text: 'Surface mapping needs metric UVs that this target does not provide.',
-			};
-	}
-}
-
-export function actionsForIssue(input: {
-	readonly code: AppearanceIssueCode;
-	readonly role: MapRole | null;
-	readonly hasPin: boolean;
-	readonly hasMetricBasis: boolean;
-}): readonly AppearanceIssueAction[] {
-	const { code, role, hasPin, hasMetricBasis } = input;
-	const actions: AppearanceIssueAction[] = [];
-	const push = (kind: AppearanceIssueActionKind, label: string) => {
-		actions.push({ kind, label, primary: actions.length === 0 });
-	};
-
-	switch (code) {
-		case 'missing-image':
-		case 'image-unavailable':
-		case 'image-mismatch':
-			if (hasPin) push('relink', 'Relink…');
-			push('replace', 'Replace image…');
-			push('disable-role', disableLabelFor(role));
-			return actions;
-		case 'missing-pin':
-		case 'image-undecodable':
-			push('replace', 'Replace image…');
-			push('disable-role', disableLabelFor(role));
-			return actions;
-		case 'image-unreachable':
-			push('retry', 'Retry');
-			return actions;
-		case 'missing-uv':
-			push('uv0', 'Use UV set 0');
-			if (hasMetricBasis) push('surface-mapping', 'Surface mapping');
-			return actions;
-		case 'missing-normal-frame':
-			push('disable-role', 'Turn off relief');
-			return actions;
-		case 'mapping-requires-metric-basis':
-			push('uv0', 'Use UV set 0');
-			return actions;
-	}
-}
-
-function issueKey(finishKey: string, code: AppearanceIssueCode, role: MapRole | null): string {
-	return `${finishKey}|${code}|${role ?? ''}`;
-}
-
-/**
- * Runtime callers name a project instance even when it is pristine.
- * A pristine instance renders exactly as its catalogue base, and
- * `inspectFinish` only lists users under that curated key, so the runtime key
- * must be canonicalised the same way or its issue is dropped.
- */
-function canonicalFinishKey(envelope: ProjectEnvelope, key: FinishKey): FinishKey {
-	if (!key.startsWith('project:')) return key;
-	const id = key.slice('project:'.length);
-	const instance = (envelope.units.scene.data.materials ?? []).find((entry) => entry.id === id);
-	if (instance === undefined || !isPristineInstance(instance)) return key;
-	const catalogue = catalogueBaseOf(instance);
-	return catalogue === null ? key : `curated:${catalogue}`;
-}
-
-function activeFinishKeys(envelope: ProjectEnvelope): readonly FinishKey[] {
-	const scene = envelope.units.scene.data;
-	const keys = new Set<FinishKey>();
-	for (const instance of scene.materials ?? []) {
-		keys.add(`project:${instance.id}`);
-		if (isPristineInstance(instance)) {
-			const catalogue = catalogueBaseOf(instance);
-			if (catalogue !== null) keys.add(`curated:${catalogue}`);
-		}
-	}
-	for (const entity of scene.entities) {
-		if (!isFinishPaintable(entity)) continue;
-		if (entity.materialInstanceId !== undefined) {
-			keys.add(`project:${entity.materialInstanceId}`);
-		} else if (entity.kind !== 'model' || entity.materialId !== undefined) {
-			const id = entity.materialId;
-			if (id !== undefined) keys.add(`curated:${id}`);
-		}
-	}
-	for (const assignment of scene.surfaceFinishes ?? []) {
-		keys.add(finishKeyOfSurface(scene, assignment));
-	}
-	return [...keys];
-}
-
-function pinForAsset(
-	envelope: ProjectEnvelope,
-	assetId: string | null,
-): { readonly pin: string | null; readonly file: string | null } {
-	if (assetId === null) return { pin: null, file: null };
-	const resource = (envelope.units.resources?.data.resources ?? []).find(
-		(entry) => entry.kind === 'texture' && entry.id === assetId,
-	);
-	if (resource === undefined) return { pin: null, file: assetId };
-	const record = resource as unknown as {
-		readonly pin?: { readonly hash?: string } | null;
-		readonly integrity?: { readonly hash?: string };
-		readonly sha256?: string;
-		readonly name?: string;
-		readonly label?: string;
-	};
-	return {
-		pin: record.pin?.hash ?? record.integrity?.hash ?? record.sha256 ?? null,
-		file: record.name ?? record.label ?? assetId,
-	};
-}
-
-function assetIdForFinishRole(
-	envelope: ProjectEnvelope,
-	finishKey: FinishKey,
-	role: MapRole | null,
-): string | null {
-	if (role === null || !finishKey.startsWith('project:')) return null;
-	const instanceId = finishKey.slice('project:'.length);
-	const instance = (envelope.units.scene.data.materials ?? []).find(
-		(entry) => entry.id === instanceId,
-	);
-	if (instance === undefined) return null;
-	const override = instance.overrides?.maps?.[role];
-	if (override !== undefined && override !== null && 'image' in override) {
-		const image = override.image;
-		if (image !== undefined && 'textureId' in image) return image.textureId;
-	}
-	if ('material' in instance.base) {
-		const materialHash = instance.base.material;
-		const def = (envelope.units.resources?.data.resources ?? []).find(
-			(entry) => entry.kind === 'material' && entry.id === materialHash,
-		) as unknown as
-			| {
-					readonly maps?: Partial<
-						Record<MapRole, { readonly image?: { readonly textureId?: string } }>
-					>;
-			  }
-			| undefined;
-		const map = def?.maps?.[role];
-		if (map?.image?.textureId !== undefined) return map.image.textureId;
-	}
-	return null;
-}
-
-/** Decode the canonical Layout surface key used in Finish issue targets. */
-export function repairSurfaceRef(
+/** The roles this exact incident target currently names, never another Finish's. */
+export function issueRolesForTarget(
+	issue: Pick<AppearanceIssue, 'associations' | 'role'>,
 	targetKey: string,
-): import('@portfolio/layout-core/plan').LayoutSurfaceRef | null {
-	if (!targetKey.startsWith('surface:')) return null;
-	try {
-		const parts: unknown = JSON.parse(targetKey.slice('surface:'.length));
-		if (!Array.isArray(parts) || typeof parts[1] !== 'string' || !parts[1]) return null;
-		if (
-			parts[0] === 'wall-side' &&
-			parts.length === 3 &&
-			(parts[2] === 'left' || parts[2] === 'right')
-		)
-			return { kind: 'wall-side', wallId: parts[1], side: parts[2] };
-		if (parts[0] === 'room-floor' && parts.length === 2)
-			return { kind: 'room-floor', roomId: parts[1] };
-		if (parts[0] === 'room-lid' && parts.length === 2)
-			return { kind: 'room-lid', roomId: parts[1] };
-		if (
-			parts[0] === 'region-face' &&
-			parts.length === 3 &&
-			(parts[2] === 'top' || parts[2] === 'underside')
-		)
-			return { kind: 'region-face', regionId: parts[1], face: parts[2] };
-	} catch {
-		/* Invalid target keys are not drawable surfaces. */
-	}
-	return null;
+): readonly MapRole[] {
+	const roles = issue.associations
+		.filter((association) => association.targetKey === targetKey && association.role !== null)
+		.map((association) => association.role!);
+	return roles.length === 0 ? (issue.role === null ? [] : [issue.role]) : sortRoles(roles);
 }
 
 export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// Runtime outcomes keyed by targetKey (`entity:<id>` | `surface:<key>`).
 	const runtimeByTarget = new Map<string, FinishTargetOutcome>();
+	// The newest request/view generation accepted per target. A slower outcome
+	// stamped by an older acquisition is superseded work, not a new diagnosis.
+	const latestOutcomeGeneration = new Map<string, number>();
 	let runtimeVersion = $state(0);
+	// The latest outcome for a target may preserve an older failed incident while
+	// still reporting budget pressure; keep that signal separately.
+	let budgetPressure = $state.raw<ReadonlySet<string>>(new Set());
 	let repairGeneration = 0;
 	const repairControllers = new Set<AbortController>();
 
@@ -392,23 +216,42 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// re-applies the edit but does not resurrect the entry; only a new fix notes it.
 	const droppedAuthored = new Set<string>();
 
-	const retrying = createRetryLedger();
+	const retrying = createRetryLedger({ windowMs: host.retryWindowMs });
+	const confirmation = createRelinkConfirmation({ windowMs: host.retryWindowMs });
+	// Relink is in flight for these issue ids; the action reads progress while the
+	// saved-base route validates and swaps the exact bytes.
+	let repairing = $state.raw<ReadonlySet<string>>(new Set());
 
 	// Inline refusal message for the last failed Relink / repair action, keyed by issue id.
 	let refusal = $state.raw<{ readonly issueId: string; readonly message: string } | null>(null);
 
-	function recordOutcome(outcome: FinishTargetOutcome): void {
-		const previous = runtimeByTarget.get(outcome.targetKey);
-		// Re-acquiring the same Finish is not a resolution: the failure stays
-		// until a current draw reports ready, budget or a failure.
-		if (
-			outcome.state === 'pending' &&
-			previous?.state === 'failed' &&
-			previous.finishKey === outcome.finishKey
-		)
-			return;
+	function recordOutcome(
+		input: Omit<FinishTargetOutcome, 'requestGeneration'> & {
+			readonly requestGeneration?: number;
+		},
+	): void {
+		const outcome: FinishTargetOutcome = {
+			...input,
+			requestGeneration: input.requestGeneration ?? beginFinishOutcomeRequest(),
+		};
+		const accepted = latestOutcomeGeneration.get(outcome.targetKey);
+		if (accepted !== undefined && outcome.requestGeneration < accepted) return;
+		latestOutcomeGeneration.set(outcome.targetKey, outcome.requestGeneration);
+		setBudgetPressure(outcome.targetKey, outcome.state === 'budget');
+		if (outcome.state === 'failed' || outcome.state === 'budget') {
+			confirmation.pause(outcome.targetKey);
+		}
 		if (outcome.state !== 'pending') retrying.settle(outcome.targetKey);
+		const previous = runtimeByTarget.get(outcome.targetKey);
+		// Re-acquiring the same Finish is not a resolution: a genuine failure
+		// stays until a current draw reports ready or a newer typed failure
+		// replaces its reason. Pending and budget outcomes never overwrite it.
+		const preservesFailure =
+			(outcome.state === 'pending' || outcome.state === 'budget') &&
+			previous?.state === 'failed' &&
+			previous.finishKey === outcome.finishKey;
 		if (
+			!preservesFailure &&
 			previous !== undefined &&
 			previous.finishKey === outcome.finishKey &&
 			previous.state === outcome.state &&
@@ -419,17 +262,76 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 					issue.role === outcome.issues[index]?.role &&
 					issue.phase === outcome.issues[index]?.phase &&
 					issue.httpStatus === outcome.issues[index]?.httpStatus &&
-					issue.uri === outcome.issues[index]?.uri,
-			)
+					issue.uri === outcome.issues[index]?.uri &&
+					issue.pin === outcome.issues[index]?.pin &&
+					issue.message === outcome.issues[index]?.message,
+			) &&
+			[...(previous.sampledPins ?? [])].join('|') === [...(outcome.sampledPins ?? [])].join('|')
 		) {
 			return;
 		}
-		runtimeByTarget.set(outcome.targetKey, outcome);
-		runtimeVersion += 1;
+		if (!preservesFailure) {
+			runtimeByTarget.set(outcome.targetKey, outcome);
+			runtimeVersion += 1;
+		}
+		confirmation.reconcile((issue, targetKey) => targetStillNamesIssue(issue, targetKey));
+		for (const issue of confirmation.settle(outcome.targetKey, {
+			requestGeneration: outcome.requestGeneration,
+			state: outcome.state,
+			sampledPins: outcome.sampledPins ?? [],
+			stillBound: (candidate) => targetStillNamesIssue(candidate, outcome.targetKey),
+		})) {
+			noteRelinkConfirmed(issue);
+		}
+	}
+
+	function setBudgetPressure(targetKey: string, pressured: boolean): void {
+		if (budgetPressure.has(targetKey) === pressured) return;
+		const next = new Set(budgetPressure);
+		if (pressured) next.add(targetKey);
+		else next.delete(targetKey);
+		budgetPressure = next;
+	}
+
+	function noteRelinkConfirmed(issue: RelinkIssue): void {
+		noteRepaired({
+			finishKey: issue.finishKey,
+			finishName: issue.finishName,
+			code: issue.code,
+			role: issue.role,
+			assetId: issue.assetId,
+			pin: issue.pin,
+			action: 'relinked',
+			history: 'none',
+		});
+	}
+
+	/** Whether one target still samples the incident's pinned binding in the accepted Scene. */
+	function targetStillNamesIssue(issue: RelinkIssue, targetKey: string): boolean {
+		const envelope = host.envelope();
+		if (envelope === null) return false;
+		for (const association of issue.associations) {
+			if (association.targetKey !== targetKey) continue;
+			if (association.role === null || association.assetId === null) continue;
+			if (!association.finishKey.startsWith('project:')) continue;
+			const ref = finishRefOfKey(association.finishKey);
+			if (ref === null || ref === 'model-own') continue;
+			const inspection = inspectFinish(envelope, ref);
+			if (inspection === null || !inspection.users.some((user) => user.key === targetKey)) continue;
+			const currentAsset = assetIdForFinishRole(envelope, association.finishKey, association.role);
+			if (currentAsset !== association.assetId) continue;
+			const currentPin = pinForAsset(envelope, currentAsset).pin;
+			if (association.pin !== null && currentPin !== null && currentPin !== association.pin)
+				continue;
+			return true;
+		}
+		return false;
 	}
 
 	function clearTargetOutcome(targetKey: string): void {
 		retrying.settle(targetKey);
+		confirmation.pause(targetKey);
+		latestOutcomeGeneration.delete(targetKey);
 		if (runtimeByTarget.delete(targetKey)) runtimeVersion += 1;
 	}
 
@@ -442,10 +344,14 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	function reset(): void {
 		cancelRepairs();
 		runtimeByTarget.clear();
+		latestOutcomeGeneration.clear();
+		budgetPressure = new Set();
 		runtimeVersion += 1;
 		repairedList = [];
 		droppedAuthored.clear();
 		refusal = null;
+		repairing = new Set();
+		confirmation.clear();
 		retrying.clear();
 	}
 
@@ -458,19 +364,74 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		const targetAnalysis = host.targetAnalysis?.();
 		const keys = activeFinishKeys(envelope);
 
-		type Bucket = {
-			finishKey: FinishKey;
-			finishName: string;
-			code: AppearanceIssueCode;
-			role: MapRole | null;
-			source: 'static' | 'runtime';
-			affected: Set<string>;
-			assetId: string | null;
-			hasMetricBasis: boolean;
-		};
 		const buckets = new Map<string, Bucket>();
 		const usersByFinish = new Map<FinishKey, readonly InspectedFinishUser[]>();
 		const nameByFinish = new Map<FinishKey, string>();
+
+		function bucketFor(input: {
+			readonly finishKey: FinishKey;
+			readonly finishName: string;
+			readonly code: AppearanceIssueCode;
+			readonly role: MapRole | null;
+			readonly source: 'static' | 'runtime';
+			readonly assetId: string | null;
+			readonly pin: string | null;
+			readonly targetKey?: string | null;
+		}): Bucket {
+			const id = incidentKey(input);
+			let bucket = buckets.get(id);
+			if (bucket === undefined) {
+				bucket = {
+					assetId: input.assetId,
+					targetKey: input.targetKey ?? null,
+					pin: input.pin,
+					finishKeys: new Set(),
+					finishNames: new Map(),
+					codes: new Set(),
+					roles: new Set(),
+					sources: new Set(),
+					affected: new Set(),
+					associations: new Map(),
+					metricBasisTargets: new Set(),
+					hasMetricBasis: false,
+				};
+				buckets.set(id, bucket);
+			}
+			bucket.finishKeys.add(input.finishKey);
+			bucket.finishNames.set(input.finishKey, input.finishName);
+			bucket.codes.add(input.code);
+			if (input.role !== null) bucket.roles.add(input.role);
+			bucket.sources.add(input.source);
+			if (bucket.pin === null && input.pin !== null) bucket.pin = input.pin;
+			return bucket;
+		}
+
+		function associate(input: {
+			readonly bucket: Bucket;
+			readonly finishKey: FinishKey;
+			readonly finishName: string;
+			readonly targetKey: string;
+			readonly role: MapRole | null;
+			readonly assetId: string | null;
+			readonly pin: string | null;
+		}): void {
+			const key = JSON.stringify([
+				input.finishKey,
+				input.targetKey,
+				input.role,
+				input.assetId,
+				input.pin,
+			]);
+			if (input.bucket.associations.has(key)) return;
+			input.bucket.associations.set(key, {
+				finishKey: input.finishKey,
+				finishName: input.finishName,
+				targetKey: input.targetKey,
+				role: input.role,
+				assetId: input.assetId,
+				pin: input.pin,
+			});
+		}
 
 		for (const finishKey of keys) {
 			const ref = finishRefOfKey(finishKey);
@@ -489,37 +450,71 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				userBySubject.set(analysisSubjectOf(user), user);
 			}
 
+			function usersForTarget(target: string): InspectedFinishUser[] {
+				const direct = userBySubject.get(target);
+				if (direct !== undefined) return [direct];
+				// `missing-uv` names `<analysis subject>#<draw key>`; the Card target
+				// is the analysis subject. Match the subject boundary, never a prefix
+				// of another entity id.
+				for (const [subject, user] of userBySubject) {
+					if (target === subject || target.startsWith(`${subject}#`)) return [user];
+				}
+				return [];
+			}
+
 			for (const issue of inspection.issues) {
 				if (!STATIC_REPAIR_CODES.has(issue.code)) continue;
-				const code = issue.code as StaticRepairCode;
+				const code = issue.code as AppearanceIssueCode;
 				const role = issue.role ?? null;
+				const contentIncident = isAssetContentIncident(code);
 				const affectedUsers: InspectedFinishUser[] =
 					issue.target !== undefined
-						? userBySubject.has(issue.target)
-							? [userBySubject.get(issue.target)!]
-							: []
-						: [...inspection.users];
+						? usersForTarget(issue.target)
+						: contentIncident
+							? [...inspection.users]
+							: [];
 				if (affectedUsers.length === 0) continue;
 
-				const id = issueKey(finishKey, code, role);
-				let bucket = buckets.get(id);
-				if (bucket === undefined) {
-					bucket = {
-						finishKey,
-						finishName: inspection.name,
-						code,
-						role,
-						source: 'static',
-						affected: new Set(),
-						assetId: assetIdForFinishRole(envelope, finishKey, role),
-						hasMetricBasis: false,
-					};
-					buckets.set(id, bucket);
+				const assetId = assetIdForFinishRole(envelope, finishKey, role);
+				const pin = pinForAsset(envelope, assetId).pin;
+				const targetKey = contentIncident ? null : affectedUsers[0]!.key;
+				const bucket = bucketFor({
+					finishKey,
+					finishName: inspection.name,
+					code,
+					role,
+					source: 'static',
+					assetId,
+					pin,
+					targetKey,
+				});
+				// A qualification failure names one role on one target. Only a byte
+				// failure may inherit every role that samples the same asset.
+				const staticRoles = contentIncident
+					? associatedRoles(envelope, finishKey, assetId, role)
+					: role === null
+						? []
+						: [role];
+				for (const associated of staticRoles) {
+					bucket.roles.add(associated);
 				}
-				for (const user of affectedUsers) {
+				const associations = staticRoles.length === 0 ? [role] : staticRoles;
+				for (const user of contentIncident ? affectedUsers : [affectedUsers[0]!]) {
 					bucket.affected.add(user.key);
+					for (const associated of associations) {
+						associate({
+							bucket,
+							finishKey,
+							finishName: inspection.name,
+							targetKey: user.key,
+							role: associated,
+							assetId,
+							pin,
+						});
+					}
 					if (user.kind === 'surface') {
 						bucket.hasMetricBasis = true;
+						bucket.metricBasisTargets.add(user.key);
 					} else if (targetAnalysis !== undefined) {
 						const facts = targetAnalysis([
 							{
@@ -529,7 +524,10 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 								expectedGeometryRevision: envelope.units.scene.header.contentRevision,
 							},
 						]);
-						if (facts?.[0]?.metricBasis !== undefined) bucket.hasMetricBasis = true;
+						if (facts?.[0]?.metricBasis !== undefined) {
+							bucket.hasMetricBasis = true;
+							bucket.metricBasisTargets.add(user.key);
+						}
 					}
 				}
 			}
@@ -546,50 +544,111 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 				const code = classifyRuntimeFailure(viewIssue);
 				if (code === null) continue;
 				const role: MapRole | null = viewIssue.role ?? null;
-				const id = issueKey(finishKey, code, role);
 				const uriAssetId = viewIssue.uri
 					? (PROJECT_ASSET_URI.exec(viewIssue.uri)?.[1] ?? null)
 					: null;
-				let bucket = buckets.get(id);
-				if (bucket === undefined) {
-					bucket = {
+				const assetId = uriAssetId ?? assetIdForFinishRole(envelope, finishKey, role);
+				// A failure whose current binding no longer names that asset (or pin)
+				// is obsolete: a replacement or removal already answered it.
+				if (role !== null && finishKey.startsWith('project:')) {
+					const currentAsset = assetIdForFinishRole(envelope, finishKey, role);
+					if (currentAsset !== assetId) continue;
+					const currentPin = pinForAsset(envelope, currentAsset).pin;
+					if (viewIssue.pin !== undefined && currentPin !== null && viewIssue.pin !== currentPin)
+						continue;
+				}
+				const pin = viewIssue.pin ?? pinForAsset(envelope, assetId).pin;
+				const bucket = bucketFor({
+					finishKey,
+					finishName,
+					code,
+					role,
+					source: 'runtime',
+					assetId,
+					pin,
+				});
+				const runtimeRoles = associatedRoles(envelope, finishKey, assetId, role);
+				for (const associated of runtimeRoles) {
+					bucket.roles.add(associated);
+				}
+				for (const associated of runtimeRoles.length === 0 ? [role] : runtimeRoles) {
+					associate({
+						bucket,
 						finishKey,
 						finishName,
-						code,
-						role,
-						source: 'runtime',
-						affected: new Set(),
-						assetId: uriAssetId ?? assetIdForFinishRole(envelope, finishKey, role),
-						hasMetricBasis: false,
-					};
-					buckets.set(id, bucket);
+						targetKey: outcome.targetKey,
+						role: associated,
+						assetId,
+						pin,
+					});
 				}
 				bucket.affected.add(outcome.targetKey);
 			}
 		}
 
+		function associatedRoles(
+			envelope: ProjectEnvelope,
+			finishKey: FinishKey,
+			assetId: string | null,
+			primary: MapRole | null,
+		): readonly MapRole[] {
+			if (assetId === null) return primary === null ? [] : [primary];
+			const roles = ROLE_ORDER.filter(
+				(role) => assetIdForFinishRole(envelope, finishKey, role) === assetId,
+			);
+			if (roles.length > 0) return roles;
+			return primary === null ? [] : [primary];
+		}
+
 		const result: AppearanceIssue[] = [];
-		for (const [id, bucket] of buckets) {
+		for (const [, bucket] of buckets) {
 			if (bucket.affected.size === 0) continue;
+			const finishKeys = [...bucket.finishKeys].sort();
+			const finishKey = finishKeys[0]!;
+			const finishNames = finishKeys.map((key) => bucket.finishNames.get(key) ?? key);
+			const roles = sortRoles(bucket.roles);
+			const code = primaryIncidentCode(bucket.codes);
+			if (code === null) continue;
+			const role = roles[0] ?? null;
 			const pinInfo = pinForAsset(envelope, bucket.assetId);
-			const copy = issueCopy(bucket.code, bucket.role);
+			const copy = issueCopy(code, role);
+			const affected = [...bucket.affected];
+			const associations = [...bucket.associations.values()];
+			const places = [
+				...new Set(affected.map((targetKey) => host.targetPlace?.(targetKey) ?? 'Surface')),
+			];
 			result.push({
-				id,
-				finishKey: bucket.finishKey,
-				finishName: bucket.finishName,
-				code: bucket.code,
-				role: bucket.role,
-				source: bucket.source,
-				affected: [...bucket.affected],
+				id: incidentKey({
+					assetId: bucket.assetId,
+					pin: bucket.pin,
+					finishKey,
+					code,
+					role,
+					targetKey: bucket.targetKey,
+				}),
+				finishKey,
+				finishName: bucket.finishNames.get(finishKey) ?? finishKey,
+				finishKeys,
+				finishNames,
+				code,
+				role,
+				roles,
+				source: bucket.sources.has('runtime') ? 'runtime' : 'static',
+				affected,
+				places,
+				associations,
+				metricBasisTargets: [...bucket.metricBasisTargets],
 				title: copy.title,
 				text: copy.text,
 				file: pinInfo.file,
 				assetId: bucket.assetId,
-				expectedPin: pinInfo.pin,
+				pin: bucket.pin ?? pinInfo.pin,
+				expectedPin: pinInfo.pin ?? bucket.pin,
 				actions: actionsForIssue({
-					code: bucket.code,
-					role: bucket.role,
-					hasPin: pinInfo.pin !== null,
+					code,
+					role,
+					roles: bucket.roles.size === 0 ? undefined : [...bucket.roles],
+					hasPin: pinInfo.pin !== null || bucket.pin !== null,
 					hasMetricBasis: bucket.hasMetricBasis,
 				}),
 			});
@@ -619,10 +678,13 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 
 	/** Targets currently in texture-budget state (not an issue; drives readiness line). */
 	const budgetTargets = $derived.by((): ReadonlySet<string> => {
-		void runtimeVersion;
+		const envelope = host.envelope();
+		const active = envelope === null ? null : activeTargetKeys(envelope);
 		const set = new Set<string>();
-		for (const outcome of runtimeByTarget.values()) {
-			if (outcome.state === 'budget') set.add(outcome.targetKey);
+		for (const targetKey of budgetPressure) {
+			// A removed or replaced target is untracked, even if its old outcome is
+			// still held for a later matching draw.
+			if (active === null || active.has(targetKey)) set.add(targetKey);
 		}
 		return set;
 	});
@@ -634,15 +696,46 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		readonly role: MapRole | null;
 		readonly action: string;
 		readonly history: 'none' | 'authored';
+		readonly assetId?: string | null;
+		readonly pin?: string | null;
+		readonly targetKey?: string | null;
 	}): void {
-		const id = issueKey(entry.finishKey, entry.code, entry.role);
+		const envelope = host.envelope();
+		const pin =
+			entry.pin ?? (envelope === null ? null : pinForAsset(envelope, entry.assetId ?? null).pin);
+		const id = incidentKey({
+			assetId: entry.assetId ?? null,
+			pin,
+			finishKey: entry.finishKey,
+			code: entry.code,
+			role: entry.role,
+			targetKey: entry.targetKey ?? null,
+		});
 		droppedAuthored.delete(id);
-		repairedList = [...repairedList.filter((item) => item.id !== id), { id, ...entry }];
+		const { assetId: _assetId, pin: _pin, targetKey: _targetKey, ...record } = entry;
+		repairedList = [...repairedList.filter((item) => item.id !== id), { id, ...record }];
 		if (refusal?.issueId === id) refusal = null;
 	}
 
 	function issuesForTarget(targetKey: string): readonly AppearanceIssue[] {
 		return openIssues.filter((issue) => issue.affected.includes(targetKey));
+	}
+
+	/** Action copy scoped to one target's authoritative roles, not the whole asset. */
+	function actionsForTarget(
+		issue: AppearanceIssue,
+		targetKey: string,
+	): readonly AppearanceIssueAction[] {
+		const roles = issueRolesForTarget(issue, targetKey);
+		return actionsForIssue({
+			code: issue.code,
+			role: roles[0] ?? issue.role,
+			roles,
+			hasPin: issue.expectedPin !== null || issue.pin !== null,
+			hasMetricBasis: isAssetContentIncident(issue.code)
+				? issue.metricBasisTargets.length === 0 || issue.metricBasisTargets.includes(targetKey)
+				: issue.metricBasisTargets.includes(targetKey),
+		});
 	}
 
 	function hasIssuesForTarget(targetKey: string): boolean {
@@ -667,6 +760,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			refusal = { issueId: issue.id, message };
 			return { ok: false, message };
 		}
+		repairing = new Set(repairing).add(issue.id);
 		const generation = repairGeneration;
 		const controller = new AbortController();
 		repairControllers.add(controller);
@@ -687,6 +781,9 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			return { ok: false, message };
 		} finally {
 			repairControllers.delete(controller);
+			const rest = new Set(repairing);
+			rest.delete(issue.id);
+			repairing = rest;
 			signal?.removeEventListener('abort', abort);
 		}
 		if (!outcome.ok) {
@@ -694,20 +791,10 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			return outcome;
 		}
 		refusal = null;
-		// Clear failing runtime entries for affected targets and re-acquire from repaired storage.
-		for (const targetKey of issue.affected) {
-			runtimeByTarget.delete(targetKey);
-		}
-		runtimeVersion += 1;
+		// The bytes are acknowledged; the incident is not repaired until every
+		// affected target draws the repaired pin successfully.
+		confirmation.begin(issue, issue.affected, beginFinishOutcomeRequest());
 		host.invalidateAndReloadAsset?.(issue.assetId);
-		noteRepaired({
-			finishKey: issue.finishKey,
-			finishName: issue.finishName,
-			code: issue.code,
-			role: issue.role,
-			action: 'relinked',
-			history: 'none',
-		});
 		return { ok: true };
 	}
 
@@ -749,8 +836,11 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 		recordOutcome,
 		clearTargetOutcome,
 		issuesForTarget,
+		actionsForTarget,
 		hasIssuesForTarget,
 		isRetrying: retrying.has,
+		isRepairing: (issueId: string): boolean => repairing.has(issueId),
+		isRecovering: (issueId: string): boolean => confirmation.has(issueId),
 		refusalFor,
 		setRefusal,
 		noteRepaired,

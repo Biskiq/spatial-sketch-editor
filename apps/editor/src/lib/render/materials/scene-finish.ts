@@ -532,7 +532,7 @@ export function sceneFinishFor(
 				complete = false;
 				break;
 			}
-			if (!unique.has(key)) unique.set(key, { view: key, uri, role: entry.role });
+			if (!unique.has(key)) unique.set(key, { view: key, uri, role: entry.role, pin: entry.hash });
 		}
 		if (complete && entries.length > 0) {
 			finish = {

@@ -268,7 +268,17 @@ async function boot(input: SceneInput) {
 			canonicalJson: admitted.canonicalJson,
 			sourceContentId: admitted.sourceContentId
 		},
-		planners: createFinishPlanners({ labelForMaterial: (id) => LABELS[id] ?? id }),
+		planners: createFinishPlanners({
+			labelForMaterial: (id) => LABELS[id] ?? id,
+			// Map removal touches sampling; the plan needs the host's geometry facts.
+			targetAnalysis: (requests) =>
+				requests.map((request) => ({
+					subject: request.subject,
+					geometryRevision: request.expectedGeometryRevision,
+					metricBasis: { uvMeters: [1, 1], surfaceMeters: [1, 1] },
+					draws: [{ drawKey: request.subject, uvSets: [0], normalFrameSets: [0] }]
+				})) as never
+		}),
 		mintRevisionId: (ordinal) => `revision-${ordinal + 1}`
 	});
 	return coordinator;
@@ -1291,6 +1301,140 @@ describe('scene-finish-from-image', () => {
 		expect(finishKeyOf(scene, 'a')).toBe('curated:plaster-warm');
 	});
 
+	it('releases a lost colour image in a tint-preserving entity replacement, and Undo restores it exactly', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000bb';
+		const OLD_URI = `/project-assets/${OLD_ASSET}`;
+		const OLD_PIN = {
+			hash: `sha256-${'b'.repeat(64)}`,
+			mime: 'image/png',
+			size: 1024,
+			locator: OLD_URI
+		};
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Tinted image',
+					base: { catalogue: 'paper-aged' },
+					overrides: {
+						color: '#ffccaa',
+						maps: { color: { image: { textureId: OLD_ASSET } } }
+					}
+				}
+			],
+			textures: [{ id: OLD_ASSET, name: 'Lost', uri: OLD_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: OLD_ASSET, contentRevision: OLD_PIN.hash, pin: OLD_PIN, unresolved: null }
+				]
+			}
+		});
+		const beforeScene = structuredClone(sourceScene(coordinator));
+		const beforeResources = structuredClone(
+			coordinator.current().source.units.resources.data.resources
+		);
+		const result = await accept(
+			coordinator,
+			intentOf(
+				coordinator,
+				'scene-finish-from-image',
+				{
+					...fromImagePayload([], 'Replacement'),
+					replaceFinishOf: { entityId: 'a', reach: 1, mode: 'in-place', release: [OLD_ASSET] }
+				},
+				['a'],
+				[]
+			)
+		);
+		const scene = acceptedScene(result);
+		const finish = scene.materials.find((material) => material.id === 'image-finish')!;
+		expect(finish.overrides?.color).toBe('#ffccaa');
+		expect(
+			(finish.overrides?.maps as { color: { image: { textureId: string } } }).color.image.textureId
+		).toBe(IMAGE_ASSET);
+		expect(scene.textures).toEqual([{ id: IMAGE_ASSET, name: 'Replacement', uri: IMAGE_URI }]);
+		expect(resourcesOf(result)).toEqual([
+			{
+				kind: 'texture',
+				id: IMAGE_ASSET,
+				contentRevision: IMAGE_PIN.hash,
+				pin: IMAGE_PIN,
+				unresolved: null
+			}
+		]);
+
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sourceScene(coordinator)).toEqual(beforeScene);
+		expect(coordinator.current().source.units.resources.data.resources).toEqual(beforeResources);
+	});
+
+	it('keeps a released colour image while another Finish still samples it', async () => {
+		const SHARED_ASSET = '00000000-0000-4000-8000-0000000000bc';
+		const SHARED_URI = `/project-assets/${SHARED_ASSET}`;
+		const SHARED_PIN = {
+			hash: `sha256-${'c'.repeat(64)}`,
+			mime: 'image/png',
+			size: 1024,
+			locator: SHARED_URI
+		};
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish'), box('b', 'paper-aged', 'other-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Tinted image',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { color: { image: { textureId: SHARED_ASSET } } } }
+				},
+				{
+					id: 'other-finish',
+					name: 'Other finish',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { color: { image: { textureId: SHARED_ASSET } } } }
+				}
+			],
+			textures: [{ id: SHARED_ASSET, name: 'Shared', uri: SHARED_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: SHARED_ASSET,
+						contentRevision: SHARED_PIN.hash,
+						pin: SHARED_PIN,
+						unresolved: null
+					}
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(
+				coordinator,
+				'scene-finish-from-image',
+				{
+					...fromImagePayload([], 'Replacement'),
+					replaceFinishOf: { entityId: 'a', reach: 1, mode: 'in-place', release: [SHARED_ASSET] }
+				},
+				['a'],
+				[]
+			)
+		);
+		const scene = acceptedScene(result);
+		expect(scene.textures.map((texture) => texture.id).sort()).toEqual(
+			[SHARED_ASSET, IMAGE_ASSET].sort()
+		);
+		expect(resourcesOf(result).map((resource) => resource.id).sort()).toEqual(
+			[SHARED_ASSET, IMAGE_ASSET].sort()
+		);
+		const other = scene.materials.find((material) => material.id === 'other-finish')!;
+		expect(
+			(other.overrides?.maps as { color: { image: { textureId: string } } }).color.image.textureId
+		).toBe(SHARED_ASSET);
+	});
+
 	it('replaces an image through the Finish edit rules: Just this clones and All N edits in place', async () => {
 		const coordinator = await boot({
 			entities: [box('a'), box('b')],
@@ -1377,6 +1521,81 @@ describe('scene-finish-from-image', () => {
 		// Orphan textures follow the asset's retention; the Scene write never
 		// deletes bytes it cannot see.
 		expect(scene.textures).toHaveLength(1);
+	});
+
+	it('releases a lost texture record and pin when recovery leaves no binding, and Undo restores both', async () => {
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Brick',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { roughness: { image: { textureId: IMAGE_ASSET }, component: 'g', invert: false } } }
+				}
+			],
+			textures: [{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(coordinator, 'scene-finish-patch', {
+				finish: { project: 'image-finish' },
+				mode: 'in-place',
+				selectedUsers: ['entity:a'],
+				expectedUsers: ['entity:a'],
+				edits: [{ field: 'maps.roughness', op: 'disable' }],
+				release: [IMAGE_ASSET]
+			}, [])
+		);
+		const scene = acceptedScene(result);
+		expect(scene.textures).toEqual([]);
+		expect(resourcesOf(result)).toEqual([]);
+		expect(scene.materials.find((material) => material.id === 'image-finish')?.overrides?.maps).toEqual({
+			roughness: null
+		});
+
+		const undone = await coordinator.undo();
+		expect(undone.kind).toBe('restored');
+		expect(sourceScene(coordinator).textures).toEqual([{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }]);
+		expect(coordinator.current().source.units.resources.data.resources).toEqual([
+			{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+		]);
+	});
+
+	it('keeps a released texture while another Finish still names it', async () => {
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'first'), box('b', 'paper-aged', 'second')],
+			materials: [
+				{ id: 'first', name: 'First', base: { catalogue: 'paper-aged' }, overrides: { maps: { roughness: { image: { textureId: IMAGE_ASSET }, component: 'g', invert: false } } } },
+				{ id: 'second', name: 'Second', base: { catalogue: 'paper-aged' }, overrides: { maps: { metalness: { image: { textureId: IMAGE_ASSET }, component: 'b', invert: false } } } }
+			],
+			textures: [{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(coordinator, 'scene-finish-patch', {
+				finish: { project: 'first' },
+				mode: 'in-place',
+				selectedUsers: ['entity:a'],
+				expectedUsers: ['entity:a'],
+				edits: [{ field: 'maps.roughness', op: 'disable' }],
+				release: [IMAGE_ASSET]
+			}, [])
+		);
+		expect(acceptedScene(result).textures).toEqual([{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }]);
+		expect(resourcesOf(result)).toHaveLength(1);
 	});
 });
 
@@ -1574,9 +1793,13 @@ describe('the textures record-scope grant', () => {
 		expect(checkSceneRecordScope(before(), changed, { ...baseScope, textures: { added: [] } }).length).toBeGreaterThan(0);
 	});
 
-	it('refuses removal and reordering', () => {
+	it('admits an explicitly granted removal and still refuses an ungranted one', () => {
 		const removed = { ...before(), textures: [] };
 		expect(checkSceneRecordScope(before(), removed, { ...baseScope, textures: { added: [] } }).length).toBeGreaterThan(0);
+		expect(checkSceneRecordScope(before(), removed, { ...baseScope, textures: { added: [], removed: ['one'] } })).toEqual([]);
+	});
+
+	it('refuses reordering', () => {
 		const reordered = {
 			...before(),
 			textures: [{ id: 'two', name: 'Two', uri: '/textures/two.png' }, ...before().textures]

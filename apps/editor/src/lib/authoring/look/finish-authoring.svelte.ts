@@ -87,11 +87,7 @@ import type { ImportedProjectImage } from '../artwork/project-artwork';
 import type { CoatReading } from './colour-coat-port';
 import { createFinishCard, type FinishCard, type FinishCardTarget } from './finish-card.svelte';
 import { finishTargetSubjectId } from './finish-card-contract';
-import {
-	createFinishEditor,
-	repairRoleMappingEdits,
-	type FinishEditor,
-} from './finish-editor.svelte';
+import { createFinishEditor, type FinishEditor } from './finish-editor.svelte';
 import { createFinishAlign, type FinishAlign } from './finish-align.svelte';
 import { createFinishLibraryAuthoring } from './finish-library.svelte';
 import {
@@ -113,6 +109,8 @@ import {
 	type AppearanceIssueActionKind,
 	type AppearanceIssuesService,
 } from './appearance-issues.svelte';
+import { createAppearanceRepairActions } from './appearance/repair-actions';
+import { finishTargetPlace } from './finish-target-labels';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { selectionEntriesOfFinishUsers } from '../library/library-target';
 import { predictDerivedAssign } from '../library/library-draft';
@@ -394,6 +392,20 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	}
 
 	/** The one Scene write an imported image performs when replacing a Finish. */
+	type RecoveryImageBinding = {
+		readonly assetId: string;
+		readonly pin: string | null;
+	};
+
+	/** Re-read the target's live colour binding after the upload, never the click snapshot. */
+	function colourStillNames(entityId: string, affected: RecoveryImageBinding): boolean {
+		const inspected = card.inspectedOf({ kind: 'entity', entityId });
+		const resolved = inspected?.images.color;
+		if (resolved === undefined || !('textureId' in resolved.image)) return false;
+		if (resolved.image.textureId !== affected.assetId) return false;
+		return affected.pin === null || resolved.hash === affected.pin;
+	}
+
 	async function applyImageReplace(
 		entityId: string,
 		image: ImportedProjectImage,
@@ -401,12 +413,26 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		mode: 'just-this' | 'all' | 'in-place',
 		warning: string | null,
 		context: ImageWriteContext,
+		options: {
+			readonly affected?: RecoveryImageBinding;
+			readonly releaseOld?: boolean;
+		} = {},
 	): Promise<FinishImageOutcome> {
 		if (!imageWriteIsCurrent(context)) return { kind: 'no-op' };
 		const view = viewFor(entityId);
 		if (view === null || !view.editable) {
 			return { kind: 'refused', message: "Model's own has no Finish to edit." };
 		}
+		if (options.affected !== undefined && !colourStillNames(entityId, options.affected)) {
+			return {
+				kind: 'refused',
+				message: 'That image changed. Reopen the repair and try again.',
+			};
+		}
+		const release =
+			options.releaseOld === true && options.affected !== undefined
+				? [options.affected.assetId]
+				: [];
 		const needsNew = view.ref !== 'model-own' && ('curated' in view.ref || mode === 'just-this');
 		busy = true;
 		try {
@@ -417,7 +443,12 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 						name: image.name,
 						texture: { assetId: image.assetId, pin: finishImagePin(image) },
 						entityIds: [],
-						replaceFinishOf: { entityId, reach, mode },
+						replaceFinishOf: {
+							entityId,
+							reach,
+							mode,
+							...(release.length === 0 ? {} : { release }),
+						},
 					},
 					entityIds: [entityId],
 					allocatedIds: needsNew ? [newId('scene-finish', crypto.randomUUID())] : [],
@@ -938,6 +969,10 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		entityId: string,
 		file: File,
 		mode: 'just-this' | 'all' | 'in-place',
+		options: {
+			readonly affected?: RecoveryImageBinding;
+			readonly releaseOld?: boolean;
+		} = {},
 	): Promise<FinishImageOutcome> {
 		const context = captureImageWrite();
 		if (context === null) {
@@ -953,7 +988,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 					message: "A model's own materials take no edits. Paint a material first.",
 				};
 			}
-			return applyImageReplace(entityId, image, latest.users, mode, warning, context);
+			return applyImageReplace(entityId, image, latest.users, mode, warning, context, options);
 		});
 	}
 
@@ -1056,6 +1091,19 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		repairAsset: host.repairAsset,
 		invalidateAndReloadAsset: host.invalidateAndReloadAsset,
 		retryTextures: host.retryTextures,
+		targetPlace: (targetKey) => {
+			const services = servicesNow();
+			const envelope = services === null ? null : stageEnvelope(services.stage.snapshot());
+			return envelope === null ? 'Surface' : finishTargetPlace(envelope, targetKey);
+		},
+	});
+	const repairActions = createAppearanceRepairActions({
+		card: () => card,
+		issues,
+		imageFlow,
+		captureImageWrite,
+		imageWriteIsCurrent,
+		onNotice: (message) => host.onNotice(message),
 	});
 
 	function targetFromKey(targetKey: string): FinishCardTarget | null {
@@ -1103,110 +1151,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		target: FinishCardTarget,
 		file?: File,
 	): Promise<boolean> {
-		if (kind === 'retry') {
-			issues.retry(issue);
-			return true;
-		}
-		if (kind === 'relink') {
-			if (file === undefined) return false;
-			const outcome = await issues.relink(issue, file);
-			if (outcome.ok) host.onNotice(`Relinked ${issue.file ?? 'image'}`);
-			return outcome.ok;
-		}
-		if (kind === 'replace') {
-			if (file === undefined) return false;
-			const role = issue.role ?? 'color';
-			let outcome: FinishImageOutcome;
-			if (role === 'color' && target.kind === 'entity') {
-				// An object's colour image: S4's own replace, with its tint rule.
-				outcome = await card.replaceImage(target, file);
-			} else {
-				// Any other role, or a surface: the S4 import, then one E4 patch that
-				// binds the image to exactly this role and registers its pin.
-				const context = captureImageWrite();
-				if (context === null) {
-					issues.setRefusal(issue.id, 'The Stage is still opening.');
-					return false;
-				}
-				outcome = await imageFlow.begin(file, async (image, warning) => {
-					if (!imageWriteIsCurrent(context)) return { kind: 'no-op' };
-					if (await card.replaceRoleImage(target, role, image)) {
-						if (warning !== null) host.onNotice(warning);
-						return { kind: 'accepted' };
-					}
-					return {
-						kind: 'refused',
-						message: card.refusalFor(target) ?? 'The image was not replaced.',
-					};
-				});
-			}
-			if (outcome.kind !== 'accepted') {
-				issues.setRefusal(issue.id, outcome.message ?? 'The image was not replaced.');
-				return false;
-			}
-			issues.noteRepaired({
-				finishKey: issue.finishKey,
-				finishName: issue.finishName,
-				code: issue.code,
-				role: issue.role,
-				action: 'replaced image',
-				history: 'authored',
-			});
-			return true;
-		}
-		if (kind === 'disable-role') {
-			const role = issue.role ?? 'color';
-			let ok = false;
-			if (role === 'color') {
-				ok = await card.setColourMode(target, 'painted');
-			} else {
-				ok = await card.edit(target, () => [{ field: `maps.${role}` as const, op: 'disable' }]);
-			}
-			if (ok) {
-				issues.noteRepaired({
-					finishKey: issue.finishKey,
-					finishName: issue.finishName,
-					code: issue.code,
-					role: issue.role,
-					action: role === 'color' ? 'used colour instead' : `turned off ${role}`,
-					history: 'authored',
-				});
-			}
-			return ok;
-		}
-		if (kind === 'uv0' || kind === 'surface-mapping') {
-			const mappingKind = kind === 'uv0' ? 'uv0' : 'surface';
-			let unwritable: string | null = null;
-			const ok = await card.edit(target, (source, recipes) => {
-				const edits = repairRoleMappingEdits(source, recipes, issue.role, mappingKind);
-				if (edits === null) {
-					unwritable =
-						'This map’s mapping comes from its material. Change it in the Material editor.';
-				} else if (edits.length === 0) {
-					unwritable =
-						kind === 'uv0'
-							? 'This map already uses UV set 0, which this object does not provide.'
-							: 'This map already uses surface mapping.';
-				}
-				return edits ?? [];
-			});
-			if (unwritable !== null) {
-				issues.setRefusal(issue.id, unwritable);
-				return false;
-			}
-			if (ok) {
-				issues.noteRepaired({
-					finishKey: issue.finishKey,
-					finishName: issue.finishName,
-					code: issue.code,
-					role: issue.role,
-					action: kind === 'uv0' ? 'UV set 0' : 'surface mapping',
-					history: 'authored',
-				});
-			}
-			return ok;
-		}
-		return false;
+		return repairActions.run(issue, kind, target, file);
 	}
 
 	function requestAlign(

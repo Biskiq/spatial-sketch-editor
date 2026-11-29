@@ -58,6 +58,8 @@ export type FinishViewIssue = {
 	readonly code: FinishViewIssueCode;
 	readonly view?: string;
 	readonly uri?: string;
+	/** The saved sha256 pin the source was acquired under, when one exists. */
+	readonly pin?: string;
 	readonly role?: MapRole;
 	readonly required?: number;
 	readonly available?: number;
@@ -70,6 +72,8 @@ export type FinishViewIssue = {
 export type FinishViewSource = {
 	readonly view: string;
 	readonly uri: string;
+	/** The immutable saved pin this source names, when the project has one. */
+	readonly pin?: string;
 	readonly role: MapRole;
 };
 
@@ -657,6 +661,7 @@ export async function acquireFinishViews(
 			issues.push({
 				code: 'image-load-failed',
 				view: source.view,
+				pin: source.pin,
 				role: source.role,
 				message: error instanceof Error ? error.message : String(error),
 				action: 'Retry the image or remove that role.',

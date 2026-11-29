@@ -16,7 +16,7 @@ export function createAppearanceFinishAuthority(
 		...input,
 		retryTextures: () => {
 			for (const issue of finishes.issues.open) {
-				if (issue.assetId !== null) input.retryTexture?.(`project-asset://${issue.assetId}`);
+				if (issue.assetId !== null) input.retryTexture?.(`/project-assets/${issue.assetId}`);
 			}
 		},
 	});

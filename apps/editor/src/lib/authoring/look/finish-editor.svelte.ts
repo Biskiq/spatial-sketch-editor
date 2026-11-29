@@ -23,8 +23,7 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import {
 	NEUTRAL_RECIPE,
-	shippedImage,
-	shippedImageIndex,
+	type LocalImage,
 	type MapRole,
 	type Mapping,
 	type Recipe,
@@ -37,6 +36,7 @@ import type {
 } from '@portfolio/project-model/scene';
 import type { FinishCard, FinishCardTarget, FinishReachChoice } from './finish-card.svelte';
 import { retargetMapping } from './finish-mapping-retarget';
+import { imageFileOf, imageIdentityOf, localImageOf } from './finish-image-facts';
 
 export type EditorDisplayMode =
 	| 'lit'
@@ -160,59 +160,6 @@ export function mapEditorRefusal(
 		default:
 			return fallback;
 	}
-}
-
-function imageFileOf(binding: { readonly image: unknown } | undefined): string {
-	if (!binding || binding.image == null) return '';
-	const img = binding.image;
-	if (typeof img === 'string') {
-		const resolved = shippedImageIndex().byHash(img as `sha256-${string}`);
-		if (resolved && 'shipped' in resolved.source) {
-			const info = shippedImage(resolved.source.shipped);
-			if (info?.uri) return info.uri.replace(/^\/textures\//, '');
-			return resolved.source.shipped;
-		}
-		return img.slice(0, 16);
-	}
-	if (
-		typeof img === 'object' &&
-		'shipped' in img &&
-		typeof (img as { shipped: unknown }).shipped === 'string'
-	) {
-		const id = (img as { shipped: string }).shipped;
-		const info = shippedImage(id);
-		if (info?.uri) return info.uri.replace(/^\/textures\//, '');
-		return id;
-	}
-	if (
-		typeof img === 'object' &&
-		'textureId' in img &&
-		typeof (img as { textureId: unknown }).textureId === 'string'
-	) {
-		return (img as { textureId: string }).textureId;
-	}
-	return '';
-}
-
-function imageIdentityOf(binding: { readonly image: unknown } | undefined): string | null {
-	if (!binding || binding.image == null) return null;
-	const img = binding.image;
-	if (typeof img === 'string') return `hash:${img}`;
-	if (
-		typeof img === 'object' &&
-		'shipped' in img &&
-		typeof (img as { shipped: unknown }).shipped === 'string'
-	) {
-		return `shipped:${(img as { shipped: string }).shipped}`;
-	}
-	if (
-		typeof img === 'object' &&
-		'textureId' in img &&
-		typeof (img as { textureId: unknown }).textureId === 'string'
-	) {
-		return `texture:${(img as { textureId: string }).textureId}`;
-	}
-	return null;
 }
 
 function buildRawRows(source: FinishSource, base: Recipe): EditorRawMapRow[] {
@@ -652,33 +599,121 @@ export function editorMappingKindEdits(
 	);
 }
 
+export type RoleMappingRepair =
+	| { readonly kind: 'edits'; readonly edits: readonly FinishPatchEdit[] }
+	| { readonly kind: 'refusal'; readonly message: string };
+
+export type RoleMappingRepairOptions = {
+	/** A model keeps its own UV chart; a metric mapping becomes identity UV0. */
+	readonly isModel?: boolean;
+	/**
+	 * The verified local source for each role's resolved image. A sparse
+	 * override must name bytes the project can pin, never a filename or a raw
+	 * hash the resolver cannot see.
+	 */
+	readonly images?: Partial<Readonly<Record<MapRole, LocalImage>>>;
+};
+
+const IDENTITY_UV0: Mapping = {
+	kind: 'uv',
+	set: 0,
+	repeat: [1, 1],
+	rotation: 0,
+	offset: [0, 0],
+};
+
+const UV_UNIT_REFUSAL =
+	'This map is sized in metres; switching it to a UV set would change its scale. Replace the image or use colour instead.';
+const SURFACE_UNIT_REFUSAL =
+	'This map uses a UV transform; switching it to surface mapping would change its scale. Use UV set 0 or replace the image.';
+
 /**
- * The repair for one map role's undrawable mapping: corrects the mapping the
- * role samples through (`binding.mapping ?? setMapping`), changing only its
- * kind or UV set; `null` when that is the base material's own binding.
+ * The repair for one map role's undrawable mapping.
+ *
+ * It corrects the mapping the role actually samples through
+ * (`binding.mapping ?? setMapping`) and changes only its kind/UV set. A binding
+ * that belongs to the Finish's material is materialised as a **sparse role
+ * override** with the same verified image, pin, colour convention and channel
+ * conversion; later edits then reach this role alone. Transforms are reused in
+ * compatible units. A metric↔UV change has no lossless conversion, so it refuses
+ * with a reason rather than silently resetting the authored mapping.
  */
 export function repairRoleMappingEdits(
 	source: FinishSource,
 	recipes: ReadonlyMap<string, Recipe>,
 	role: MapRole | null,
 	kind: 'uv0' | 'surface',
-): FinishPatchEdit[] | null {
+	options: RoleMappingRepairOptions = {},
+): RoleMappingRepair {
 	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const real = baseTileMeters(source, recipes) ?? [1, 1];
-	if (role !== null) {
-		const override = source.overrides?.maps?.[role];
-		if (override !== undefined && override !== null && override.mapping !== undefined) {
-			return [
-				{
-					field: `maps.${role}`,
-					op: 'set',
-					value: { ...override, mapping: retargetMapping(override.mapping, kind, real) },
-				},
-			];
-		}
-		if (override === undefined && base.maps[role]?.mapping !== undefined) return null;
+	if (role === null) {
+		return { kind: 'edits', edits: editorMappingKindEdits(source, recipes, kind) };
 	}
-	return editorMappingKindEdits(source, recipes, kind);
+	const override = source.overrides?.maps?.[role];
+	if (override === null) {
+		return {
+			kind: 'refusal',
+			message: 'That map is turned off. Turn it back on before repairing it.',
+		};
+	}
+	const baseBinding = base.maps[role];
+	const binding = override !== undefined ? override : baseBinding;
+	if (binding === undefined) {
+		return { kind: 'refusal', message: 'This Finish no longer has that map.' };
+	}
+	const setMapping = source.overrides?.mapping ?? base.mapping;
+	const effective = binding.mapping ?? setMapping;
+
+	let next: Mapping | null = null;
+	if (kind === 'surface') {
+		if (effective.kind === 'surface') return { kind: 'edits', edits: [] };
+		if (effective.kind === 'target') next = { kind: 'surface', metric: effective.metric };
+		else return { kind: 'refusal', message: SURFACE_UNIT_REFUSAL };
+	} else if (effective.kind === 'uv') {
+		if (effective.set === 0) return { kind: 'edits', edits: [] };
+		next = { ...effective, set: 0 };
+	} else if (effective.kind === 'target' && options.isModel === true) {
+		// A `target` mapping on an imported model is implicit UV0 with identity
+		// transforms; its metric offsets never applied to the model's own chart.
+		next = IDENTITY_UV0;
+	} else {
+		return { kind: 'refusal', message: UV_UNIT_REFUSAL };
+	}
+	if (next === null) return { kind: 'refusal', message: UV_UNIT_REFUSAL };
+
+	if (override !== undefined) {
+		return {
+			kind: 'edits',
+			edits: [{ field: `maps.${role}`, op: 'set', value: { ...override, mapping: next } as never }],
+		};
+	}
+	const existingImage =
+		typeof binding === 'object' && binding !== null && 'image' in binding
+			? (binding as { readonly image?: unknown }).image
+			: undefined;
+	const image = options.images?.[role] ?? localImageOf(existingImage);
+	if (image === null) {
+		return {
+			kind: 'refusal',
+			message:
+				'This map comes from its material and its image is not available here. Open the Material editor to change its mapping.',
+		};
+	}
+	const patch: Record<string, unknown> = { image, mapping: next };
+	if (role === 'normal') {
+		patch.convention =
+			(baseBinding as { readonly convention?: string } | undefined)?.convention ?? '+Y';
+	} else if (role !== 'color') {
+		const scalar = baseBinding as
+			| { readonly component?: string; readonly invert?: boolean }
+			| undefined;
+		patch.component = scalar?.component ?? 'r';
+		patch.invert = scalar?.invert === true;
+	}
+	return {
+		kind: 'edits',
+		edits: [{ field: `maps.${role}`, op: 'set', value: patch as never }],
+	};
 }
 
 export function editorResetGroupEdits(
