@@ -19,7 +19,7 @@ worktree API. Desktop runs at 1440 × 900; the iPad run uses 1024 × 1366 with `
 | `11-reload-drops.png` | A reload drops the Section; the source is unaffected. |
 | `12-preview.png` | Preview after a captured View: the authoring Section is gone. The visitor canvas was still grey when captured, so this shot proves the drop, not the visitor render. |
 
-The run's checks were 21/21: drawn affordances, extent, canonical pick, Card height edit, Undo and
+The run's checks were 22/22: drawn affordances, extent, canonical pick, Card height edit, Undo and
 Redo, the Measure drag refusal with no history, Plan/3D, Put back, reload, and Preview all passed.
 
 ## iPad width with a coarse pointer
