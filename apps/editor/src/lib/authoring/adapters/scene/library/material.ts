@@ -159,7 +159,8 @@ export async function uploadFinishThumbnailBytes(input: {
 }): Promise<boolean> {
 	let bytes = input.bytes;
 	for (const edge of THUMBNAIL_FALLBACK_EDGES) {
-		if (bytes.byteLength <= MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES || input.scaled === undefined) break;
+		if (bytes.byteLength <= MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES || input.scaled === undefined)
+			break;
 		const smaller = await input.scaled(edge);
 		if (smaller === null) return false;
 		bytes = smaller;

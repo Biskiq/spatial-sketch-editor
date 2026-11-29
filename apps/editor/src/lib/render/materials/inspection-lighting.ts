@@ -203,7 +203,9 @@ export function sampleTileEnvironmentPixels(
 ): Float32Array {
 	const low = sheen === 'low-strip';
 	const stripElevation = low ? SAMPLE_TILE_LOW_STRIP_ELEVATION : SAMPLE_TILE_STRIP_ELEVATION;
-	const stripSigma = low ? SAMPLE_TILE_LOW_STRIP_SIGMA_ELEVATION : SAMPLE_TILE_STRIP_SIGMA_ELEVATION;
+	const stripSigma = low
+		? SAMPLE_TILE_LOW_STRIP_SIGMA_ELEVATION
+		: SAMPLE_TILE_STRIP_SIGMA_ELEVATION;
 	const pixels = new Float32Array(width * height * 4);
 	const direction = new Vector3();
 	for (let y = 0; y < height; y += 1) {
