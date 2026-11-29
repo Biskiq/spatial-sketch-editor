@@ -1,5 +1,10 @@
 # T2 — Look & Atmosphere: product direction and capability batch
 
+> **Remaining work (29 November 2026).** The [production foundation proposal](./production-foundation.md)
+> reconciles current delivery, owner decisions and the scope proposed before the Chopin Museum
+> benchmark. The original baseline below records design intent and delivery history. Keep
+> [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405) open through integrated acceptance.
+
 **Status:** **approved planning baseline** (owner approval of the direction and first milestone,
 2026-11-11; revision 4 closes the last five questions under delegated design authority). It
 authorises the direction and the batch, **not** the implementation of any slice: each slice is

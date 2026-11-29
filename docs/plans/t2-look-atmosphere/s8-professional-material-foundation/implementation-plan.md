@@ -1,5 +1,10 @@
 # T2.S8 · Professional material foundation
 
+> **Current acceptance routing.** The [production foundation proposal](../production-foundation.md#2-independent-acceptance-and-production-ux-inventory)
+> reconciles the outstanding S8 obligations and owner rulings with #454–457. This plan retains the
+> original engineering requirements and delivered evidence. The current
+> [performance policy](../../../reference/rendering.md#measurement-policy) governs integrated measurement.
+
 **Status:** plan merged in #386; A (#387), B (#389), C (#388) and D (#390) have landed; E (#392, `git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-e-report.md`), G (#396, `git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-g-report.md`) and F's catalogue intake (#395) have since landed; F's remaining capability, E7, is delivered separately ([E7 report](../../../../broad-research/t2-s8-e7-material-inspection.md)). F's catalogue distinctness criterion failed on E7's references and is [deferred to U by the owner](#owner-approved-deferral-catalogue-distinctness-2026-11-21); it is not waived and F's catalogue intake is not fully accepted. By owner ruling Scene 12 / resources 3 is the sole canonical format: no Scene 11 → 12 migration, saved-head inventory or rollback campaign exists, and E removed D's conversion code (`git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-d-report.md` is kept as history). The plan was written against base `5d5f9858`, which includes the unified renderer cutover. The first deliverable is an opaque, metallic–roughness Finish that a creator can import, adjust, share, inspect under known light, save, and reuse in another project. A creator picking Walnut from the catalogue can still paint it in one action. The professional path earns its place when someone supplies their own wood grain, packed maps and physical tile dimensions and can reproduce the result on a second machine. [T2 planning baseline](../README.md)
 
 | Commitment | Scope |
@@ -267,13 +272,11 @@ U6's in-flight plan file was retired on merge as its own status required. Retire
 
 **Satisfied since 2026-11-26.** G's creator-uploaded texture-transfer exit is demonstrated in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426). A palette-following three-file ORM Finish (albedo, +Y normal, packed ORM) was imported into project A, painted, saved to **My library** and inserted into project B. The destination held exactly three ready image rows, every SHA-256 pin matched project A, and **Sphere + Grazing** readback matched all 480×480 RGBA pixels. Editing one inserted copy left the sibling unchanged; removing the saved item and deleting project A left project B cold-opening with both copies and all three project-owned images while the library endpoint was blocked.
 
-### Remaining owner design decisions (2026-11-27)
+### Owner design decisions (reconciled 2026-11-29)
 
-These need an owner ruling before their row can close. None authorizes further work in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426). Saved-item **Customise** is not among them: it stays deferred to Creator Experience Convergence as recorded above.
-
-| Decision | Evidence | Blocks |
-| --- | --- | --- |
-| 1024 px Import and the Index lane | The approved #399 Import is centred with a scrim, and production matches its 940 px width and modal hit testing. The shared #408 rule reserves the Index lanes; at `x=40,y=72` both the prototype scrim and the live backdrop intercept that lane. Rule whether the blocking-Import exception applies or the approved modal changes. | U6 Import parity at 1024 px |
+**Import at 1024 px.** The owner accepted Import as the one blocking exception to the ordinary
+Index lane, with captured target, trapped focus and return to its invoker. [#456](https://github.com/Biskiq/spatial-sketch-editor/pull/456)
+landed the decision; signed-in acceptance and touch remain integrated checks.
 
 **Decided 2026-11-29 — Paint and Library together.** Paint and the Library may stay active together, adopting the #399 behaviour. A Shift-pick from ordinary Browse arms Paint beside the open shelf; the shelf reads *Pick for Paint*, later picks arm Paint including project Finishes in use, only Stage presses paint, and Escape or the shelf's × closes it back to armed Paint with the same pick. [#457](https://github.com/Biskiq/spatial-sketch-editor/pull/457) implements the ruling and covers the armed Paint key, the tray beside the shelf and both closing paths with mounted-route tests.
 
