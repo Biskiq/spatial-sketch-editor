@@ -1,8 +1,8 @@
 # T2 renderer follow-ups (F1–F4)
 
-**Status:** deferred findings register, owned by T2 and retained independently of the
-[D8 fixtures and rigs plan](./d8-fixtures-rigs/implementation-plan.md). D8 cited these findings while
-qualifying fixtures; retiring that plan must not retire this file.
+**Status:** deferred findings register, owned by T2 and retained independently of the retired D8
+fixtures and rigs implementation plan. D8 cited these findings while qualifying fixtures; retiring
+that plan does not retire this file.
 
 These four renderer limits were demonstrated by the D8c.1 independent requalification
 ([probe report](../../../apps/editor/tests/e2e/d8c-probe/probe-report.md),
