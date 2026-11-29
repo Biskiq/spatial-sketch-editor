@@ -8,7 +8,7 @@
  * - **XS 64**: a tighter window (the master's central 62.5%), so the material
  *  detail that would shrink to noise at 44 CSS px stays legible;
  * - **S 112**: the whole master, scaled;
- * - **M 256**: the master itself.
+ * - **M 320**: the master itself.
  *
  * A derivative is chosen by `cssPx × devicePixelRatio`: the smallest one whose
  * edge covers the display size in device pixels, M when none does (a larger
@@ -47,7 +47,7 @@ export function tileDerivativeFor(cssPx: number, devicePixelRatio: number): Tile
 /** The source rectangle `[x, y, width, height]` of a derivative within a master. */
 export function tileCropRect(
 	masterEdge: number,
-	derivative: TileDerivative,
+	derivative: Pick<TileDerivative, 'crop'>,
 ): readonly [number, number, number, number] {
 	const size = Math.round(masterEdge * derivative.crop);
 	const offset = Math.floor((masterEdge - size) / 2);
@@ -61,7 +61,7 @@ export function tileCropRect(
  */
 export async function deriveTile(
 	master: ImageBitmap,
-	derivative: TileDerivative,
+	derivative: Pick<TileDerivative, 'edge' | 'crop'>,
 ): Promise<Blob | null> {
 	if (typeof OffscreenCanvas === 'undefined') return null;
 	const [sx, sy, sw, sh] = tileCropRect(master.width, derivative);
@@ -73,6 +73,24 @@ export async function deriveTile(
 	context.drawImage(master, sx, sy, sw, sh, 0, 0, derivative.edge, derivative.edge);
 	try {
 		return await canvas.convertToBlob({ type: 'image/png' });
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * A whole master PNG scaled to `edge` px, for the private library's
+ * smaller-thumbnail fallback. `null` without a canvas or on a failed decode.
+ */
+export async function scaleTilePng(master: Blob, edge: number): Promise<Blob | null> {
+	if (typeof createImageBitmap === 'undefined') return null;
+	try {
+		const bitmap = await createImageBitmap(master);
+		try {
+			return await deriveTile(bitmap, { edge, crop: 1 });
+		} finally {
+			bitmap.close();
+		}
 	} catch {
 		return null;
 	}

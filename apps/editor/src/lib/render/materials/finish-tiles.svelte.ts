@@ -5,7 +5,7 @@
  * One service per Stage. It owns three things and nothing else:
  *
  * 1. **Where a master comes from.** A catalogue entry with a current committed
- *  master (`catalogue-tiles.ts`) opens that one 256 px PNG and never a
+ *  master (`catalogue-tiles.ts`) opens that one 320 px PNG and never a
  *  texture. Any other Finish, and a catalogue entry whose master is stale, is
  *  drawn by the inspection host the Stage registers; with no host yet it
  *  has no picture and the shelf keeps its colour swatch.

@@ -12,6 +12,7 @@ import {
 	normalizeSampleTileFraming,
 	sampleTileKey,
 	sampleTileMetricFacts,
+	type NormalizedSampleTileFraming,
 	type SampleTileFraming,
 } from './sample-tile';
 import {
@@ -23,7 +24,7 @@ import {
 export type ResolvedSampleTile = {
 	/** The subject resolved against the window as its metric basis. */
 	readonly resolved: ResolvedInspectionSubject;
-	readonly framing: Required<SampleTileFraming>;
+	readonly framing: NormalizedSampleTileFraming;
 	/** Null when the Finish cannot resolve. */
 	readonly recipeKey: string | null;
 	readonly key: string | null;

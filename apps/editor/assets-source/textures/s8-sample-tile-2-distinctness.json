@@ -1,0 +1,393 @@
+{
+  "schema": "s8-sample-tile-2-distinctness/1",
+  "measuredAt": "2026-11-29T07:44:16+00:00",
+  "result": "passes",
+  "decision": "#454 owner decisions 1 and 2, corrected on #455: original sample-tile rig for every Finish; Brushed Stainless alone carries the bounded presentation hint sheen low-strip (in its thumbnail key); 320 px masters",
+  "criterion": "F catalogue plan, Qualify: no between-card pair has patch-mean dE00 < 3 and luminance SSIM > 0.95; under 1% of subject pixels clipped. The D1 Concrete variant pair is one card.",
+  "method": {
+    "input": "the committed sample-tile/2 masters, downscaled with Mitchell to each size",
+    "measure": "prototypes/appearance-ux/shared/measure.js (patch-mean CIEDE2000, Rec.601 luma SSIM)",
+    "regions": {
+      "full": [
+        0,
+        1
+      ],
+      "sample": [
+        0.08,
+        0.92
+      ],
+      "central": [
+        0.28125,
+        0.71875
+      ],
+      "xsCrop": "centre 0.625 of the master (the XS derivative)"
+    },
+    "pairs": 210
+  },
+  "recipe": "sample-tile/2",
+  "versions": {
+    "inspection": 2,
+    "lighting": 2,
+    "geometry": 1
+  },
+  "masters": [
+    {
+      "id": "wood-oak-veneer",
+      "key": "tile-99b97d1b2be1a1af",
+      "sha256": "a9da860589a5381a1b8daf136238a26854a4a3f08eb35fbbeeaca0e13928e5ad"
+    },
+    {
+      "id": "wood-walnut-veneer",
+      "key": "tile-d6ed4c5b1057b3af",
+      "sha256": "0422aa0e9f784ef191871a81985b0ff9a14ef2d4999e3ccf552ddd6bfd14313a"
+    },
+    {
+      "id": "wood-oak-planks",
+      "key": "tile-2e50d58ce84cdf40",
+      "sha256": "effd55d4f3db972acd1bc39c0105b905929fe86ab96a549f70d9c5750ddca982"
+    },
+    {
+      "id": "wood-herringbone-parquet",
+      "key": "tile-753d56d98c0b0f45",
+      "sha256": "98e3440d9e45660d941cf732e95a45f5cb11b9a1a8d8d680f8abeac5e0acc15a"
+    },
+    {
+      "id": "stone-travertine",
+      "key": "tile-99e1268c46426fe4",
+      "sha256": "81877bbb7d75a96cb5f0801df923f30d79ec06139de4acb557aa96d042cbbd45"
+    },
+    {
+      "id": "stone-terrazzo",
+      "key": "tile-224fe0d7fad917cb",
+      "sha256": "07aa01d4eaa1201dde87fc2b5628c48d37f059d1536a4a1eef2437a635268c76"
+    },
+    {
+      "id": "masonry-brick-red",
+      "key": "tile-0e6686daa2d2bffa",
+      "sha256": "5b0b0ca8c8faddcd415b2397288eed83e208836670a061dc345de1407ede5fe2"
+    },
+    {
+      "id": "plaster-painted",
+      "key": "tile-432a7ffe5172bac6",
+      "sha256": "0ec5405c35051ea26a2142a45b2d76e6f7c6de01e25b76447e83b58795dfcef4"
+    },
+    {
+      "id": "concrete-smooth",
+      "key": "tile-83b498556b209625",
+      "sha256": "7eafd7461d219aa5892ee64c336b7d3f0e4836691a18bc2693932cbc43c4ebfd"
+    },
+    {
+      "id": "concrete-polished",
+      "key": "tile-1dd88bbfbc95b2d3",
+      "sha256": "17e5a9201578e08e777771b0517cd1489eed8ac214f26f802edcef38669fc4fa"
+    },
+    {
+      "id": "tile-ceramic-white",
+      "key": "tile-603512160c7f2c8e",
+      "sha256": "781d110fb241909bc877c2495cd1c1630b4419896fb94a48355884c428189032"
+    },
+    {
+      "id": "metal-stainless-satin",
+      "key": "tile-25a37276374ccd5c",
+      "sha256": "0f37c3c2fa86aedc613a883d905dfd3711259633fc63c926d22654130fbfd146"
+    },
+    {
+      "id": "metal-brass-satin",
+      "key": "tile-83167ea0870df316",
+      "sha256": "f4fb9ab988ede7d4e51e4c9a47596a4ce981f5e992dff008ca09049085add0d7"
+    },
+    {
+      "id": "metal-copper-satin",
+      "key": "tile-892f13f4318e2e2e",
+      "sha256": "7ceb8711706d8e65755cc8ca76cff7cf6546e33a4a2b4cc430002385ceb3a6a5"
+    },
+    {
+      "id": "metal-gold-satin",
+      "key": "tile-d2e0a5d06ab7a9ce",
+      "sha256": "99d804c8ecad8ee909967a9c26a3532d549108a44c343af7f96eab4d0566e90d"
+    },
+    {
+      "id": "metal-stainless-brushed",
+      "key": "tile-e4670e52e1c1cdd0",
+      "sha256": "8fef85304a2adfcad53204849647b8faf6c49a2fb0833d7f8596cbca5f3c1121"
+    },
+    {
+      "id": "metal-aluminium-brushed",
+      "key": "tile-206754f933471229",
+      "sha256": "36c3baaaceb1f653e6e415b89374c3fd09b718f79164a9c7330baa1b14ce858c"
+    },
+    {
+      "id": "textile-linen",
+      "key": "tile-4a7f6023c21980a7",
+      "sha256": "59ecb0704145142d43d01783e42a90ac57ee68ec620d0e60e95418ef88a40c04"
+    },
+    {
+      "id": "textile-carpet-loop",
+      "key": "tile-8f1fc22035092c88",
+      "sha256": "9be07bd5f98531d22fae43346f3e88b22b737d34e529bfceea76bd8ee863e9c7"
+    },
+    {
+      "id": "leather-cognac",
+      "key": "tile-707240cad437930e",
+      "sha256": "bc9e8e3189e7a32d851dcb778c73fe28a138890936e50bb2b30116a45578ab2b"
+    },
+    {
+      "id": "synthetic-plastic-matte",
+      "key": "tile-c17d3998461dd8e4",
+      "sha256": "b50dd9252df20ab367e56749d75bc680dc3ebf7bdbf8f71f9078b24e83fb3ee7"
+    }
+  ],
+  "baseline": {
+    "recipe": "sample-tile/1",
+    "satinVsBrushedStainlessFull": {
+      "24": [
+        2.555,
+        0.963
+      ],
+      "32": [
+        2.557,
+        0.964
+      ],
+      "56": [
+        2.546,
+        0.954
+      ]
+    }
+  },
+  "readings": {
+    "full": {
+      "24": {
+        "satinVsBrushedStainless": [
+          11.33,
+          0.74
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "32": {
+        "satinVsBrushedStainless": [
+          11.32,
+          0.77
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "48": {
+        "satinVsBrushedStainless": [
+          11.36,
+          0.798
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0004
+      },
+      "56": {
+        "satinVsBrushedStainless": [
+          11.262,
+          0.809
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0003
+      },
+      "64": {
+        "satinVsBrushedStainless": [
+          11.259,
+          0.81
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0007
+      },
+      "256": {
+        "satinVsBrushedStainless": [
+          11.267,
+          0.732
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0008
+      },
+      "320": {
+        "satinVsBrushedStainless": [
+          11.244,
+          0.636
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0032
+      }
+    },
+    "sample": {
+      "24": {
+        "satinVsBrushedStainless": [
+          12.271,
+          0.758
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "32": {
+        "satinVsBrushedStainless": [
+          12.417,
+          0.785
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "48": {
+        "satinVsBrushedStainless": [
+          12.285,
+          0.805
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "56": {
+        "satinVsBrushedStainless": [
+          12.029,
+          0.812
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "64": {
+        "satinVsBrushedStainless": [
+          12.111,
+          0.813
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "256": {
+        "satinVsBrushedStainless": [
+          12.125,
+          0.729
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "320": {
+        "satinVsBrushedStainless": [
+          12.14,
+          0.637
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      }
+    },
+    "central": {
+      "24": {
+        "satinVsBrushedStainless": [
+          14.352,
+          0.759
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "32": {
+        "satinVsBrushedStainless": [
+          14.204,
+          0.774
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "48": {
+        "satinVsBrushedStainless": [
+          14.12,
+          0.8
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "56": {
+        "satinVsBrushedStainless": [
+          14.028,
+          0.826
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "64": {
+        "satinVsBrushedStainless": [
+          14.047,
+          0.812
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "256": {
+        "satinVsBrushedStainless": [
+          14.041,
+          0.759
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "320": {
+        "satinVsBrushedStainless": [
+          14.021,
+          0.653
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0.0001
+      }
+    },
+    "xsCrop": {
+      "24": {
+        "satinVsBrushedStainless": [
+          13.296,
+          0.784
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "32": {
+        "satinVsBrushedStainless": [
+          13.392,
+          0.819
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "48": {
+        "satinVsBrushedStainless": [
+          13.265,
+          0.814
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "56": {
+        "satinVsBrushedStainless": [
+          13.309,
+          0.82
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      },
+      "64": {
+        "satinVsBrushedStainless": [
+          13.304,
+          0.819
+        ],
+        "betweenCardFailures": 0,
+        "maxClippedFraction": 0
+      }
+    }
+  },
+  "unchangedCards": "every card except metal-stainless-brushed is within dE00 0.13 of its sample-tile/1 master at 56 px",
+  "privateThumbnailBytes": {
+    "cap": 262144,
+    "catalogueMax320": {
+      "id": "textile-carpet-loop",
+      "window": 1,
+      "bytes": 240066
+    },
+    "detailedImportSynthetic": {
+      "bytes": {
+        "192": 97100,
+        "256": 175315,
+        "320": 281042
+      },
+      "note": "multi-octave colour-grain 2048 px colour and normal draft through the inspection host, default framing; exceeds the cap at 320 and is saved at 256"
+    }
+  },
+  "beforeAfter": "s8-sample-tile-2-before-after.webp: metals, rows main (sample-tile/1, 256) / #455 first push (global low strip) / sample-tile/2 as committed; master plus 56, 32 and 24 px"
+}

@@ -14,6 +14,7 @@ import type { AcceptedRevision, SemanticReference } from '@portfolio/project-mod
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	finishLibraryDraftFromScene,
+	MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES,
 	MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE,
 	type FinishLibraryDraft,
 	type MaterialLibraryIssue,
@@ -135,22 +136,37 @@ export async function uploadFinishThumbnail(input: {
 	}
 	const bytes = await encodeInspectionPng(input.frame);
 	if (bytes === null) return false;
-	if (bytes.byteLength > 256 * 1024) return false;
+	if (bytes.byteLength > MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES) return false;
 	input.signal?.throwIfAborted();
 	await input.client.putThumbnail(input.item, bytes, input.signal);
 	return true;
 }
 
-/** Install an already-encoded master PNG; the API enforces the edge and bytes. */
+/** The smaller admitted edges a master over the byte cap falls back to, largest first. */
+const THUMBNAIL_FALLBACK_EDGES: readonly number[] = [256, 192];
+
+/**
+ * Install an already-encoded master PNG; the API enforces the edge and bytes.
+ * A detailed Finish's 320 px master can exceed the byte cap: `scaled` then
+ * redraws it at 256, and 192, px until one fits; without one it is skipped.
+ */
 export async function uploadFinishThumbnailBytes(input: {
 	readonly item: Pick<MaterialLibraryItemSummary, 'id' | 'contentId' | 'recipeHash'>;
 	readonly bytes: Uint8Array;
 	readonly client: MaterialLibraryClient;
 	readonly signal?: AbortSignal;
+	readonly scaled?: (edge: number) => Promise<Uint8Array | null>;
 }): Promise<boolean> {
-	if (input.bytes.byteLength > 256 * 1024) return false;
+	let bytes = input.bytes;
+	for (const edge of THUMBNAIL_FALLBACK_EDGES) {
+		if (bytes.byteLength <= MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES || input.scaled === undefined) break;
+		const smaller = await input.scaled(edge);
+		if (smaller === null) return false;
+		bytes = smaller;
+	}
+	if (bytes.byteLength > MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES) return false;
 	input.signal?.throwIfAborted();
-	await input.client.putThumbnail(input.item, input.bytes, input.signal);
+	await input.client.putThumbnail(input.item, bytes, input.signal);
 	return true;
 }
 

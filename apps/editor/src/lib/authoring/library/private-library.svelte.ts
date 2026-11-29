@@ -19,6 +19,7 @@ import { env } from '$env/dynamic/public';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { Finish } from '@portfolio/project-model/materials';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
+import { scaleTilePng } from '$lib/render/materials/sample-tile-derivatives';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
 import { finishRefOfKey } from '@portfolio/project-model/scene-planning';
@@ -241,6 +242,10 @@ export function createPrivateLibrarySession(input: {
 				bytes,
 				client,
 				signal,
+				scaled: async (edge) => {
+					const blob = await scaleTilePng(master, edge);
+					return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
+				},
 			});
 			if (!uploaded || disposed || signal.aborted) return;
 			const existing = items.find((item) => item.summary.id === summary.id);

@@ -697,7 +697,7 @@ export function createInspectionHost(options: {
 					activeRig = rigFor(current, lighting as InspectionRig);
 					if (turn !== 0) activeRig.group.rotation.y = turn;
 					scene.add(activeRig.group);
-					scene.environment = activeRig.environment(current.renderer);
+					scene.environment = activeRig.environment(current.renderer, sampleTile?.sheen);
 				}
 			}
 			if (sampleTile === undefined) {

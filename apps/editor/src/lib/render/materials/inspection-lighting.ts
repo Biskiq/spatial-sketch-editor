@@ -34,6 +34,7 @@ import {
 	type Texture,
 } from 'three';
 import { PMREMGenerator } from 'three/webgpu';
+import type { SampleTileSheen } from './sample-tile';
 
 export const INSPECTION_LIGHTING_VERSION = 2 as const;
 /** v2 = v1 studio radiances × this factor; recorded so G can cite the derivation. */
@@ -117,19 +118,22 @@ type Patch = {
  * +Z, so the field is a soft sky ramp plus a horizontal strip light whose
  * reflection crosses the upper part of a glossy sample as a sheen band, and one
  * raking key light from the upper left that gives relief to matte surfaces.
- *
- * Recipe 2 lowers the strip from 0.17 to 0.05 rad and narrows it from 0.07 to
- * 0.012 rad. Only reflective finishes see it: a satin metal's tighter lobe
- * leaves it a soft fall-off from the key, while a brushed metal's grain smears
- * it into a sheen across the middle, so the two read apart at small sizes.
  */
 export const SAMPLE_TILE_SKY_LOW = 0.05;
 export const SAMPLE_TILE_SKY_HIGH = 0.2;
 export const SAMPLE_TILE_STRIP_RADIANCE = 1.6;
 /** Strip centre elevation above the horizon, and its soft half-width (radians). */
-export const SAMPLE_TILE_STRIP_ELEVATION = 0.05;
-export const SAMPLE_TILE_STRIP_SIGMA_ELEVATION = 0.012;
+export const SAMPLE_TILE_STRIP_ELEVATION = 0.17;
+export const SAMPLE_TILE_STRIP_SIGMA_ELEVATION = 0.07;
 export const SAMPLE_TILE_STRIP_SIGMA_AZIMUTH = 0.9;
+/**
+ * The `low-strip` presentation hint (`SampleTileSheen`): the same strip, lower
+ * and narrower. A brushed metal's grain smears it into a sheen across the
+ * middle of the tile. Only a Finish whose framing hint names it is lit this
+ * way; every other thumbnail keeps the strip above.
+ */
+export const SAMPLE_TILE_LOW_STRIP_ELEVATION = 0.05;
+export const SAMPLE_TILE_LOW_STRIP_SIGMA_ELEVATION = 0.012;
 export const SAMPLE_TILE_KEY_INTENSITY = 2;
 export const SAMPLE_TILE_KEY_DIRECTION: readonly [number, number, number] = [-0.55, 0.6, 0.58];
 
@@ -195,7 +199,11 @@ export function studioEnvironmentPixels(
 export function sampleTileEnvironmentPixels(
 	width = STUDIO_ENVIRONMENT_WIDTH,
 	height = STUDIO_ENVIRONMENT_HEIGHT,
+	sheen?: SampleTileSheen,
 ): Float32Array {
+	const low = sheen === 'low-strip';
+	const stripElevation = low ? SAMPLE_TILE_LOW_STRIP_ELEVATION : SAMPLE_TILE_STRIP_ELEVATION;
+	const stripSigma = low ? SAMPLE_TILE_LOW_STRIP_SIGMA_ELEVATION : SAMPLE_TILE_STRIP_SIGMA_ELEVATION;
 	const pixels = new Float32Array(width * height * 4);
 	const direction = new Vector3();
 	for (let y = 0; y < height; y += 1) {
@@ -206,10 +214,10 @@ export function sampleTileEnvironmentPixels(
 			let radiance = SAMPLE_TILE_SKY_LOW + (SAMPLE_TILE_SKY_HIGH - SAMPLE_TILE_SKY_LOW) * ramp;
 			const elevation = Math.asin(Math.min(Math.max(direction.y, -1), 1));
 			const azimuth = Math.atan2(direction.x, direction.z);
-			const dE = elevation - SAMPLE_TILE_STRIP_ELEVATION;
+			const dE = elevation - stripElevation;
 			radiance +=
 				SAMPLE_TILE_STRIP_RADIANCE *
-				Math.exp(-(dE * dE) / (2 * SAMPLE_TILE_STRIP_SIGMA_ELEVATION ** 2)) *
+				Math.exp(-(dE * dE) / (2 * stripSigma ** 2)) *
 				Math.exp(-(azimuth * azimuth) / (2 * SAMPLE_TILE_STRIP_SIGMA_AZIMUTH ** 2));
 			const offset = (y * width + x) * 4;
 			pixels[offset] = radiance;
@@ -324,9 +332,9 @@ function environmentTexture(pixels: Float32Array): DataTexture {
 	return texture;
 }
 
-function createSampleTileEnvironmentTexture(): DataTexture {
+function createSampleTileEnvironmentTexture(sheen?: SampleTileSheen): DataTexture {
 	const texture = new DataTexture(
-		sampleTileEnvironmentPixels(),
+		sampleTileEnvironmentPixels(STUDIO_ENVIRONMENT_WIDTH, STUDIO_ENVIRONMENT_HEIGHT, sheen),
 		STUDIO_ENVIRONMENT_WIDTH,
 		STUDIO_ENVIRONMENT_HEIGHT,
 		RGBAFormat,
@@ -362,7 +370,7 @@ export function createStudioEnvironmentTexture(radianceScale = 1): DataTexture {
 const PRODUCT_RIGS: Record<
 	Exclude<InspectionRig, 'studio' | 'grazing'>,
 	{
-		environment(): DataTexture;
+		environment(sheen?: SampleTileSheen): DataTexture;
 		readonly intensity: number;
 		readonly direction: readonly [number, number, number];
 	}
@@ -392,20 +400,28 @@ export function libraryRigBackdrop(rig: InspectionRig): string | null {
 export type InspectionLighting = {
 	readonly rig: InspectionRig;
 	readonly group: Group;
-	/** The prefiltered environment, when the rig uses one. */
-	environment(renderer: unknown): Texture | null;
+	/**
+	 * The prefiltered environment, when the rig uses one. On the sample-tile rig
+	 * a known `sheen` hint selects its own variant; anything else is the base.
+	 */
+	environment(renderer: unknown, sheen?: SampleTileSheen): Texture | null;
 	dispose(): void;
 };
 
-/** One rig's lights and source; PMREM is lazy and owned by the caller's generation. */
+type EnvironmentVariant = {
+	readonly source: DataTexture;
+	prefiltered: { readonly texture: Texture; dispose(): void } | null;
+};
+
+/** One rig's lights and sources; PMREM is lazy and owned by the caller's generation. */
 export function createInspectionLighting(
 	rig: InspectionRig,
 	options: { readonly radianceScale?: number } = {},
 ): InspectionLighting {
 	const group = new Group();
 	group.name = `InspectionLighting:${rig}`;
-	let source: DataTexture | null = null;
-	let prefiltered: { readonly texture: Texture; dispose(): void } | null = null;
+	let makeSource: ((sheen?: SampleTileSheen) => DataTexture) | null = null;
+	const variants = new Map<SampleTileSheen | 'base', EnvironmentVariant>();
 	let generator: PMREMGenerator | null = null;
 
 	if (rig === 'grazing') {
@@ -417,7 +433,7 @@ export function createInspectionLighting(
 	} else if (rig !== 'studio') {
 		// The product rigs pair a soft environment with one key at a fixed direction.
 		const product = PRODUCT_RIGS[rig];
-		source = product.environment();
+		makeSource = product.environment;
 		const key = new DirectionalLight(0xffffff, product.intensity);
 		key.position
 			.set(...product.direction)
@@ -426,24 +442,33 @@ export function createInspectionLighting(
 		key.target.position.set(0, 0, 0);
 		group.add(key, key.target);
 	} else {
-		source = createStudioEnvironmentTexture(options.radianceScale ?? 1);
+		makeSource = () => createStudioEnvironmentTexture(options.radianceScale ?? 1);
 	}
 
 	return {
 		rig,
 		group,
-		environment(renderer) {
-			if (rig === 'grazing' || source === null) return null;
-			if (prefiltered !== null) return prefiltered.texture;
-			generator = new PMREMGenerator(renderer as never);
-			prefiltered = generator.fromEquirectangular(source);
-			return prefiltered.texture;
+		environment(renderer, sheen) {
+			if (makeSource === null) return null;
+			const id = rig === 'sample-tile' && sheen === 'low-strip' ? sheen : 'base';
+			let variant = variants.get(id);
+			if (variant === undefined) {
+				variant = { source: makeSource(id === 'base' ? undefined : id), prefiltered: null };
+				variants.set(id, variant);
+			}
+			if (variant.prefiltered === null) {
+				generator ??= new PMREMGenerator(renderer as never);
+				variant.prefiltered = generator.fromEquirectangular(variant.source);
+			}
+			return variant.prefiltered.texture;
 		},
 		dispose() {
-			source?.dispose();
-			source = null;
-			prefiltered?.dispose();
-			prefiltered = null;
+			makeSource = null;
+			for (const variant of variants.values()) {
+				variant.source.dispose();
+				variant.prefiltered?.dispose();
+			}
+			variants.clear();
 			generator?.dispose();
 			generator = null;
 		},
