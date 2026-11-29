@@ -18,9 +18,14 @@ const FOCUSABLE =
  */
 export function inertOutside(root: HTMLElement): () => void {
 	const marked: Element[] = [];
-	for (let node: HTMLElement | null = root; node !== null && node !== document.body; node = node.parentElement) {
+	for (
+		let node: HTMLElement | null = root;
+		node !== null && node !== document.body;
+		node = node.parentElement
+	) {
 		for (const sibling of node.parentElement?.children ?? []) {
-			if (sibling === node || sibling.hasAttribute('inert') || sibling.hasAttribute('aria-live')) continue;
+			if (sibling === node || sibling.hasAttribute('inert') || sibling.hasAttribute('aria-live'))
+				continue;
 			sibling.setAttribute('inert', '');
 			marked.push(sibling);
 		}
@@ -32,7 +37,7 @@ export function inertOutside(root: HTMLElement): () => void {
 
 export function modalFocusables(root: HTMLElement): HTMLElement[] {
 	return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-		(element) => element.closest('[hidden], [inert]') === null
+		(element) => element.closest('[hidden], [inert]') === null,
 	);
 }
 
