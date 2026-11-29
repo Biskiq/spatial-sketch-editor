@@ -7,7 +7,7 @@
  * insertion must allocate its own Finish id while naming the same vendored
  * bytes.
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	createEmptyCameraPayload,
@@ -27,7 +27,8 @@ import {
 import {
 	insertFinishFromLibrary,
 	saveFinishToLibrary,
-	uploadFinishThumbnail
+	uploadFinishThumbnail,
+	uploadFinishThumbnailBytes
 } from '$lib/authoring/adapters/scene/library/material';
 import { createMaterialProofRegistry } from '$lib/authoring/material-proof';
 import { recipeHash } from '@portfolio/project-model/materials';
@@ -518,10 +519,10 @@ describe('uploadFinishThumbnail', () => {
 				frame: { width: 128, height: 128, pixels: new Uint8Array(128 * 128 * 4), backend: 'webgl2' },
 				client
 			})
-		).rejects.toThrow(/256×256 master or a 192×192/);
+		).rejects.toThrow(/320×320 or 256×256 master or a 192×192/);
 
-		// The 256 px master and the pre-U1 192 px frame are both accepted.
-		for (const edge of [256, 192]) {
+		// The 320 px master, a sample-tile/1 256 px master and the pre-U1 192 px frame are accepted.
+		for (const edge of [320, 256, 192]) {
 			const uploaded = await uploadFinishThumbnail({
 				item,
 				frame: { width: edge, height: edge, pixels: new Uint8Array(edge * edge * 4), backend: 'webgl2' },
@@ -529,6 +530,51 @@ describe('uploadFinishThumbnail', () => {
 			});
 			expect(uploaded).toBe(false);
 		}
+	});
+});
+
+describe('uploadFinishThumbnailBytes', () => {
+	const item = {
+		id: 'item-thumb',
+		contentId: `sha256-${'a'.repeat(64)}`,
+		recipeHash: `sha256-${'b'.repeat(64)}`
+	};
+	const CAP = 256 * 1024;
+
+	function recording() {
+		const puts: number[] = [];
+		const client = {
+			async putThumbnail(_item: unknown, bytes: Uint8Array) {
+				puts.push(bytes.byteLength);
+			}
+		} as unknown as MaterialLibraryClient;
+		return { puts, client };
+	}
+
+	test('installs a master within the cap as it is, without scaling', async () => {
+		const { puts, client } = recording();
+		const scaled = vi.fn(async () => new Uint8Array(1));
+		expect(await uploadFinishThumbnailBytes({ item, bytes: new Uint8Array(CAP), client, scaled })).toBe(true);
+		expect(puts).toEqual([CAP]);
+		expect(scaled).not.toHaveBeenCalled();
+	});
+
+	test('falls back to 256 then 192 px when a detailed master exceeds the cap', async () => {
+		const { puts, client } = recording();
+		const sizes: Record<number, number> = { 256: CAP + 1, 192: 90_000 };
+		const scaled = vi.fn(async (edge: number) => new Uint8Array(sizes[edge]!));
+		expect(await uploadFinishThumbnailBytes({ item, bytes: new Uint8Array(281_042), client, scaled })).toBe(true);
+		expect(scaled.mock.calls.map(([edge]) => edge)).toEqual([256, 192]);
+		expect(puts).toEqual([90_000]);
+	});
+
+	test('skips the thumbnail when nothing fits or no fallback can draw', async () => {
+		const { puts, client } = recording();
+		const over = new Uint8Array(CAP + 1);
+		expect(await uploadFinishThumbnailBytes({ item, bytes: over, client })).toBe(false);
+		expect(await uploadFinishThumbnailBytes({ item, bytes: over, client, scaled: async () => null })).toBe(false);
+		expect(await uploadFinishThumbnailBytes({ item, bytes: over, client, scaled: async () => over })).toBe(false);
+		expect(puts).toEqual([]);
 	});
 });
 

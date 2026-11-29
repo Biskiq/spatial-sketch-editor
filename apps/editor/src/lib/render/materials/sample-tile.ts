@@ -1,7 +1,7 @@
 /**
  * The product material thumbnail: a flat, lit **sample tile**.
  *
- * Recipe `sample-tile/1` draws one Finish as a front-on square window onto the
+ * Recipe `sample-tile/2` draws one Finish as a front-on square window onto the
  * material, in the inspection host, on the inspection plane geometry, lit by the
  * `sample-tile` rig: a soft sky, a horizontal strip light whose reflection
  * crosses the upper part of a glossy sample as a sheen band, and one raking
@@ -15,10 +15,18 @@
  * project or imported Finish derives its window from its tile size. They are
  * part of the thumbnail's key, never of the recipe's identity.
  *
- * One 256 px master is rendered per Finish. XS, S and M derive from it (see
+ * One 320 px master is rendered per Finish. XS, S and M derive from it (see
  * `sample-tile-derivatives.ts`), so opening a list never opens a full-resolution
- * texture. The inspection recipe 2 sphere and its 192 px references stay as engineering
- * references; this recipe has its own key.
+ * texture. 320 covers twice the widest measured Library card (149.25 CSS px)
+ * in the fluid card grid.
+ *
+ * Version 2 (owner decisions 1 and 2 on #453/#454): the master grows from 256
+ * to 320 px, and a framing hint may carry one bounded presentation hint,
+ * `sheen` (`SampleTileSheen`). The rig itself is unchanged; `low-strip` lights
+ * only the hinted Finish with a lower, narrower strip, which keeps Brushed
+ * Stainless apart from Satin Stainless at 56, 32 and 24 px. The inspection
+ * recipe 2 sphere and its 192 px references stay as engineering references;
+ * this recipe has its own key.
  */
 import { BufferGeometry, PlaneGeometry } from 'three';
 import type { Mapping } from '@portfolio/project-model/materials';
@@ -32,9 +40,9 @@ import {
 import { INSPECTION_GEOMETRY_VERSION } from './inspection-geometry';
 
 /** Any change to the rig, pose, window rule or key is a new number here. */
-export const SAMPLE_TILE_RECIPE = 'sample-tile/1' as const;
+export const SAMPLE_TILE_RECIPE = 'sample-tile/2' as const;
 /** The one stored master, and the G slot's edge. */
-export const SAMPLE_TILE_MASTER_SIZE = 256;
+export const SAMPLE_TILE_MASTER_SIZE = 320;
 
 /** The rig this recipe lights with (a lighting-module name, versioned by the recipe). */
 export const SAMPLE_TILE_RIG = 'sample-tile' as const;
@@ -52,6 +60,19 @@ const PLANE_HALF = 1;
 export type SampleTileFraming = {
 	readonly windowMeters: number;
 	readonly centre?: readonly [number, number];
+	/** A presentation-only lighting hint; part of the key, never of the Finish. */
+	readonly sheen?: SampleTileSheen;
+};
+
+/** The bounded set of sheen hints the sample-tile rig honours (`inspection-lighting.ts`). */
+export const SAMPLE_TILE_SHEENS = ['low-strip'] as const;
+export type SampleTileSheen = (typeof SAMPLE_TILE_SHEENS)[number];
+
+/** A framing made safe: every field resolved, and a sheen only when it is a known one. */
+export type NormalizedSampleTileFraming = {
+	readonly windowMeters: number;
+	readonly centre: readonly [number, number];
+	readonly sheen?: SampleTileSheen;
 };
 
 function clampWindow(meters: number): number {
@@ -75,23 +96,26 @@ export function mappingTileMeters(mapping: Mapping): readonly [number, number] |
 	return mapping.kind === 'uv' ? null : mapping.metric.tileMeters;
 }
 
-/** A hint made safe: a finite window within bounds, a centre within the tile. */
+/** A hint made safe: a finite window within bounds, a centre within the tile, a known sheen. */
 export function normalizeSampleTileFraming(
 	framing: SampleTileFraming,
-): Required<SampleTileFraming> {
+): NormalizedSampleTileFraming {
 	const centre = framing.centre ?? [0.5, 0.5];
 	const unit = (value: number): number =>
 		Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.5;
+	const sheen = SAMPLE_TILE_SHEENS.find((known) => known === framing.sheen);
 	return {
 		windowMeters: clampWindow(Number.isFinite(framing.windowMeters) ? framing.windowMeters : 0.4),
 		centre: [unit(centre[0]), unit(centre[1])],
+		...(sheen === undefined ? {} : { sheen }),
 	};
 }
 
-/** The pixel-affecting facts the window contributes to a thumbnail key. */
+/** The pixel-affecting facts the window and its sheen hint contribute to a thumbnail key. */
 export function sampleTileFramingKey(framing: SampleTileFraming): string {
-	const { windowMeters, centre } = normalizeSampleTileFraming(framing);
-	return `window=${windowMeters.toFixed(4)}@${centre[0].toFixed(3)},${centre[1].toFixed(3)}`;
+	const { windowMeters, centre, sheen } = normalizeSampleTileFraming(framing);
+	const window = `window=${windowMeters.toFixed(4)}@${centre[0].toFixed(3)},${centre[1].toFixed(3)}`;
+	return sheen === undefined ? window : `${window};sheen=${sheen}`;
 }
 
 /**

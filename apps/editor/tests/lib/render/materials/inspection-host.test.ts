@@ -355,10 +355,10 @@ describe('thumbnails', () => {
 		const tile = (input: Record<string, unknown> = {}) =>
 			rig!.host.thumbnail({ subject: OAK, sampleTile: 'default', ...input } as never);
 
-		it('draws the 256 master on the plane, keyed apart from the E7 sphere', async () => {
+		it('draws the 320 master on the plane, keyed apart from the E7 sphere', async () => {
 			rig = harness();
 			const result = await tile();
-			expect(result).toMatchObject({ status: 'ready', frame: { width: 256, height: 256 } });
+			expect(result).toMatchObject({ status: 'ready', frame: { width: 320, height: 320 } });
 			const sphere = await rig.host.thumbnail({ subject: OAK });
 			expect(sphere.status === 'ready' && result.status === 'ready' && sphere.key !== result.key).toBe(true);
 			expect(result.status === 'ready' && result.key).toMatch(/^tile-/);

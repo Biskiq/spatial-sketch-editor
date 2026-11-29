@@ -2,7 +2,7 @@
 	"schemaVersion": 1,
 	"generatedBy": "apps/editor/scripts/generate-material-tiles.mjs",
 	"purpose": "product-sample-tile-master",
-	"recipe": "sample-tile/1",
+	"recipe": "sample-tile/2",
 	"backend": "webgpu",
 	"versions": {
 		"inspection": 2,
@@ -12,171 +12,171 @@
 	"tiles": [
 		{
 			"id": "wood-oak-veneer",
-			"key": "tile-454a543ed61d79e2",
-			"file": "wood-oak-veneer-tile-454a543ed61d79e2.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "c7517256466281341855490b35f8cba9e7a26c8e692946b49e84d77a57956054"
+			"key": "tile-99b97d1b2be1a1af",
+			"file": "wood-oak-veneer-tile-99b97d1b2be1a1af.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "a9da860589a5381a1b8daf136238a26854a4a3f08eb35fbbeeaca0e13928e5ad"
 		},
 		{
 			"id": "wood-walnut-veneer",
-			"key": "tile-e5437d62c0b4c902",
-			"file": "wood-walnut-veneer-tile-e5437d62c0b4c902.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "2819505b5569ce274bbc694bb41a075e2b675470e19d4d0abb3264d9b0cb0192"
+			"key": "tile-d6ed4c5b1057b3af",
+			"file": "wood-walnut-veneer-tile-d6ed4c5b1057b3af.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "0422aa0e9f784ef191871a81985b0ff9a14ef2d4999e3ccf552ddd6bfd14313a"
 		},
 		{
 			"id": "wood-oak-planks",
-			"key": "tile-272ced6d81b5daf1",
-			"file": "wood-oak-planks-tile-272ced6d81b5daf1.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "ec60ee24597b352599a7e117cc074a5f07689be9dfed5c7094386a30bb2457c0"
+			"key": "tile-2e50d58ce84cdf40",
+			"file": "wood-oak-planks-tile-2e50d58ce84cdf40.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "effd55d4f3db972acd1bc39c0105b905929fe86ab96a549f70d9c5750ddca982"
 		},
 		{
 			"id": "wood-herringbone-parquet",
-			"key": "tile-7e5df05c02f330a4",
-			"file": "wood-herringbone-parquet-tile-7e5df05c02f330a4.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "b11a8dc5f1111b1df9d048f381754895f4500622b5874dcc22e891904272c1af"
+			"key": "tile-753d56d98c0b0f45",
+			"file": "wood-herringbone-parquet-tile-753d56d98c0b0f45.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "98e3440d9e45660d941cf732e95a45f5cb11b9a1a8d8d680f8abeac5e0acc15a"
 		},
 		{
 			"id": "stone-travertine",
-			"key": "tile-87b14501f4c4e92d",
-			"file": "stone-travertine-tile-87b14501f4c4e92d.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "5e522a52c979a5d4a85dc97c1120eb8889699404f70a86e3c18bf87413b02990"
+			"key": "tile-99e1268c46426fe4",
+			"file": "stone-travertine-tile-99e1268c46426fe4.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "81877bbb7d75a96cb5f0801df923f30d79ec06139de4acb557aa96d042cbbd45"
 		},
 		{
 			"id": "stone-terrazzo",
-			"key": "tile-00667b16a28eb7fe",
-			"file": "stone-terrazzo-tile-00667b16a28eb7fe.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "71b6517f8a341290ebc0de81368f17eeddc943d73364fb77ec3e8bdfb7de2a14"
+			"key": "tile-224fe0d7fad917cb",
+			"file": "stone-terrazzo-tile-224fe0d7fad917cb.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "07aa01d4eaa1201dde87fc2b5628c48d37f059d1536a4a1eef2437a635268c76"
 		},
 		{
 			"id": "masonry-brick-red",
-			"key": "tile-b4ef01632ac19407",
-			"file": "masonry-brick-red-tile-b4ef01632ac19407.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "37518ac709dfc05f48b0ca5c980eb40fa90ee37bd02d6c20fc0015bb8029ffad"
+			"key": "tile-0e6686daa2d2bffa",
+			"file": "masonry-brick-red-tile-0e6686daa2d2bffa.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "5b0b0ca8c8faddcd415b2397288eed83e208836670a061dc345de1407ede5fe2"
 		},
 		{
 			"id": "plaster-painted",
-			"key": "tile-4e1fca37062da523",
-			"file": "plaster-painted-tile-4e1fca37062da523.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "5fcfc20b30bc0b6902e7767efd331f0ab3a2cfc7623739684b4cd480be80fcfe"
+			"key": "tile-432a7ffe5172bac6",
+			"file": "plaster-painted-tile-432a7ffe5172bac6.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "0ec5405c35051ea26a2142a45b2d76e6f7c6de01e25b76447e83b58795dfcef4"
 		},
 		{
 			"id": "concrete-smooth",
-			"key": "tile-8ab4c0c497944b5c",
-			"file": "concrete-smooth-tile-8ab4c0c497944b5c.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "13588208877d56b14f295aac2a927d5f4d7e8e55c6d5d1219d5bdce674dcf9a2"
+			"key": "tile-83b498556b209625",
+			"file": "concrete-smooth-tile-83b498556b209625.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "7eafd7461d219aa5892ee64c336b7d3f0e4836691a18bc2693932cbc43c4ebfd"
 		},
 		{
 			"id": "concrete-polished",
-			"key": "tile-80e22388f19efa66",
-			"file": "concrete-polished-tile-80e22388f19efa66.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "7b09bb8bae6db262ad4f076bf547edd48aaf278c65cd937e243176876fe89a3e"
+			"key": "tile-1dd88bbfbc95b2d3",
+			"file": "concrete-polished-tile-1dd88bbfbc95b2d3.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "17e5a9201578e08e777771b0517cd1489eed8ac214f26f802edcef38669fc4fa"
 		},
 		{
 			"id": "tile-ceramic-white",
-			"key": "tile-d26bb6ff95cdbc93",
-			"file": "tile-ceramic-white-tile-d26bb6ff95cdbc93.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "416c9469be1657d045afc37172ba8fe54c5eb604c08a4de6c65d19896f4a092b"
+			"key": "tile-603512160c7f2c8e",
+			"file": "tile-ceramic-white-tile-603512160c7f2c8e.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "781d110fb241909bc877c2495cd1c1630b4419896fb94a48355884c428189032"
 		},
 		{
 			"id": "metal-stainless-satin",
-			"key": "tile-969f00118914611d",
-			"file": "metal-stainless-satin-tile-969f00118914611d.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "216e406f68201b51c7e9936039b5b765398e3df7a82f21b0043e2ddffb1c0bdd"
+			"key": "tile-25a37276374ccd5c",
+			"file": "metal-stainless-satin-tile-25a37276374ccd5c.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "0f37c3c2fa86aedc613a883d905dfd3711259633fc63c926d22654130fbfd146"
 		},
 		{
 			"id": "metal-brass-satin",
-			"key": "tile-d3a246077b04326b",
-			"file": "metal-brass-satin-tile-d3a246077b04326b.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "bd7007fd7f79944d020a83014c71fb9b6a43b0e403d00730c3e858aac9642417"
+			"key": "tile-83167ea0870df316",
+			"file": "metal-brass-satin-tile-83167ea0870df316.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "f4fb9ab988ede7d4e51e4c9a47596a4ce981f5e992dff008ca09049085add0d7"
 		},
 		{
 			"id": "metal-copper-satin",
-			"key": "tile-71c5181fdee1ac2b",
-			"file": "metal-copper-satin-tile-71c5181fdee1ac2b.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "4453d139f9dcab78b14a45844e6d52b955e7a22f3de6ae19375b0db6f2496b1b"
+			"key": "tile-892f13f4318e2e2e",
+			"file": "metal-copper-satin-tile-892f13f4318e2e2e.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "7ceb8711706d8e65755cc8ca76cff7cf6546e33a4a2b4cc430002385ceb3a6a5"
 		},
 		{
 			"id": "metal-gold-satin",
-			"key": "tile-a409845f36618853",
-			"file": "metal-gold-satin-tile-a409845f36618853.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "74b6149b606e0a45334ae8c15245f138b1ee21fc99a5c6867211b0922fabd9d2"
+			"key": "tile-d2e0a5d06ab7a9ce",
+			"file": "metal-gold-satin-tile-d2e0a5d06ab7a9ce.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "99d804c8ecad8ee909967a9c26a3532d549108a44c343af7f96eab4d0566e90d"
 		},
 		{
 			"id": "metal-stainless-brushed",
-			"key": "tile-14fdb403af679737",
-			"file": "metal-stainless-brushed-tile-14fdb403af679737.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "d09e09bf04bbe207a23d638d1f821912937c70335ac25c34fa9205b6707577d9"
+			"key": "tile-e4670e52e1c1cdd0",
+			"file": "metal-stainless-brushed-tile-e4670e52e1c1cdd0.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "8fef85304a2adfcad53204849647b8faf6c49a2fb0833d7f8596cbca5f3c1121"
 		},
 		{
 			"id": "metal-aluminium-brushed",
-			"key": "tile-19ed2faafb6faa40",
-			"file": "metal-aluminium-brushed-tile-19ed2faafb6faa40.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "afe0b8fa0bb63873fda96fa30445a949bde0b2e4b82cdfce063bfe14bc92bade"
+			"key": "tile-206754f933471229",
+			"file": "metal-aluminium-brushed-tile-206754f933471229.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "36c3baaaceb1f653e6e415b89374c3fd09b718f79164a9c7330baa1b14ce858c"
 		},
 		{
 			"id": "textile-linen",
-			"key": "tile-03527ef6d0b14f22",
-			"file": "textile-linen-tile-03527ef6d0b14f22.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "edb7ba0bb1aaacf7cab1bfe72cd3cfb805c756393851e3e1d25c6aabe8be7eea"
+			"key": "tile-4a7f6023c21980a7",
+			"file": "textile-linen-tile-4a7f6023c21980a7.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "59ecb0704145142d43d01783e42a90ac57ee68ec620d0e60e95418ef88a40c04"
 		},
 		{
 			"id": "textile-carpet-loop",
-			"key": "tile-f6ca4cf14813d3d1",
-			"file": "textile-carpet-loop-tile-f6ca4cf14813d3d1.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "27f7f36cf0591b1aa6f77769c1863f97d86334981acf75f5dda4bfd3643ed1c6"
+			"key": "tile-8f1fc22035092c88",
+			"file": "textile-carpet-loop-tile-8f1fc22035092c88.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "9be07bd5f98531d22fae43346f3e88b22b737d34e529bfceea76bd8ee863e9c7"
 		},
 		{
 			"id": "leather-cognac",
-			"key": "tile-92334d4f2756658b",
-			"file": "leather-cognac-tile-92334d4f2756658b.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "d8da1997bdfb0588ce8bcafe3aaa693fdfd3a00a3625413e57dcfa80566c7ed6"
+			"key": "tile-707240cad437930e",
+			"file": "leather-cognac-tile-707240cad437930e.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "bc9e8e3189e7a32d851dcb778c73fe28a138890936e50bb2b30116a45578ab2b"
 		},
 		{
 			"id": "synthetic-plastic-matte",
-			"key": "tile-ae6f0f3deafc8ced",
-			"file": "synthetic-plastic-matte-tile-ae6f0f3deafc8ced.png",
-			"width": 256,
-			"height": 256,
-			"sha256": "316f69ffc598a911f880d9c2af4161f96d995910039afb6e8029edf6c2eb15ea"
+			"key": "tile-c17d3998461dd8e4",
+			"file": "synthetic-plastic-matte-tile-c17d3998461dd8e4.png",
+			"width": 320,
+			"height": 320,
+			"sha256": "b50dd9252df20ab367e56749d75bc680dc3ebf7bdbf8f71f9078b24e83fb3ee7"
 		}
 	]
 }

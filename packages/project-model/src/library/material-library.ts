@@ -55,11 +55,11 @@ export const MATERIAL_LIBRARY_MAX_CANONICAL_BYTES = 256 * 1024;
 export const MATERIAL_LIBRARY_MAX_IMAGES = 5;
 
 /**
- * One thumbnail is a PNG no larger than 256×256 and 256 KiB. The sample-tile
- * master is 256×256. Smaller images, including 192×192, also meet the cap.
+ * One thumbnail is a PNG no larger than 320×320 and 256 KiB: the `sample-tile/2`
+ * master. Earlier 256×256 (`sample-tile/1`) and 192×192 thumbnails also meet it.
  */
 export const MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES = 256 * 1024;
-export const MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE = 256;
+export const MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE = 320;
 
 export type MaterialLibraryKind = 'material';
 

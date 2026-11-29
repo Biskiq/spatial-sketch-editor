@@ -9,17 +9,23 @@ import {
 	normalizeSampleTileFraming,
 	sampleTileFramingKey,
 	sampleTileKey,
-	sampleTileMetricFacts
+	sampleTileMetricFacts,
+	type SampleTileFraming
 } from '$lib/render/materials/sample-tile';
 import { materials } from '$lib/content/materials';
 import { materialThumbnailFraming } from '$lib/content/material-presentation';
 import { resolveSampleTile } from '$lib/render/materials/sample-tile-resolve';
 import { INSPECTION_THUMBNAIL_SIZE, inspectionThumbnailKey } from '$lib/render/materials/inspection';
+import {
+	SAMPLE_TILE_STRIP_ELEVATION,
+	SAMPLE_TILE_STRIP_SIGMA_ELEVATION,
+	sampleTileEnvironmentPixels
+} from '$lib/render/materials/inspection-lighting';
 
 describe('the sample-tile recipe', () => {
-	it('is its own recipe at one 256 px master', () => {
-		expect(SAMPLE_TILE_RECIPE).toBe('sample-tile/1');
-		expect(SAMPLE_TILE_MASTER_SIZE).toBe(256);
+	it('is its own recipe at one 320 px master', () => {
+		expect(SAMPLE_TILE_RECIPE).toBe('sample-tile/2');
+		expect(SAMPLE_TILE_MASTER_SIZE).toBe(320);
 	});
 
 	it('frames a default window from the tile size alone: 40% of the smaller edge, within bounds', () => {
@@ -60,6 +66,7 @@ describe('the sample-tile recipe', () => {
 			['the recipe', { recipeKey: 'recipe-b' }],
 			['the window', { framing: { windowMeters: 0.3, centre: [0.5, 0.5] as const } }],
 			['the window centre', { framing: { windowMeters: 0.28, centre: [0.4, 0.5] as const } }],
+			['the sheen hint', { framing: { windowMeters: 0.28, centre: [0.5, 0.5] as const, sheen: 'low-strip' as const } }],
 			['the size', { width: 112 }],
 			['the lighting version', { lightingVersion: 3 }]
 		])('changes with %s', (_, change) => {
@@ -69,6 +76,13 @@ describe('the sample-tile recipe', () => {
 		it('hashes the normalized window, so equal pictures share a key', () => {
 			expect(sampleTileFramingKey({ windowMeters: 0.28 })).toBe(sampleTileFramingKey({ windowMeters: 0.28, centre: [0.5, 0.5] }));
 			expect(sampleTileKey({ ...base, framing: { windowMeters: 0.28 } })).toBe(sampleTileKey(base));
+		});
+
+		it('keeps the sheen hint bounded: an unknown one is dropped from the framing and the key', () => {
+			const unknown = { windowMeters: 0.28, sheen: 'mirror' } as unknown as SampleTileFraming;
+			expect(normalizeSampleTileFraming(unknown)).not.toHaveProperty('sheen');
+			expect(sampleTileFramingKey(unknown)).toBe(sampleTileFramingKey({ windowMeters: 0.28 }));
+			expect(sampleTileFramingKey({ windowMeters: 0.28, sheen: 'low-strip' })).toMatch(/;sheen=low-strip$/);
 		});
 	});
 
@@ -134,5 +148,24 @@ describe('the sample-tile recipe', () => {
 			expect(moved.key).not.toBe(hinted.key);
 			expect(resolveSampleTile({ kind: 'catalogue', id }, { ...materialThumbnailFraming[id]! }).key).toBe(hinted.key);
 		});
+	});
+});
+
+describe('the sample-tile rig field', () => {
+	const peakRow = (pixels: Float32Array) => {
+		// Column 96 looks along +Z, where the strip sits.
+		const rows = Array.from({ length: 64 }, (_, y) => pixels[(y * 128 + 96) * 4]!);
+		return rows.indexOf(Math.max(...rows));
+	};
+
+	it('keeps the original strip for every Finish and lowers it only for the low-strip hint', () => {
+		expect([SAMPLE_TILE_STRIP_ELEVATION, SAMPLE_TILE_STRIP_SIGMA_ELEVATION]).toEqual([0.17, 0.07]);
+		const base = sampleTileEnvironmentPixels();
+		const low = sampleTileEnvironmentPixels(128, 64, 'low-strip');
+		expect(low).not.toEqual(base);
+		expect(peakRow(low)).toBeLessThan(peakRow(base));
+		expect(materialThumbnailFraming['metal-stainless-brushed']?.sheen).toBe('low-strip');
+		const hinted = Object.entries(materialThumbnailFraming).filter(([, framing]) => framing?.sheen);
+		expect(hinted.map(([id]) => id)).toEqual(['metal-stainless-brushed']);
 	});
 });

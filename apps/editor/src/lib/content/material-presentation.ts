@@ -10,7 +10,8 @@
  *  frames a piece of the material (a few boards, a brick course, a few linen
  *  threads), never a repeat count. An entry without a hint, and every project
  *  or imported Finish, derives its window from its tile size
- *  (`defaultSampleTileFraming`).
+ *  (`defaultSampleTileFraming`). A hint may also name a bounded `sheen`
+ *  (`SampleTileSheen`), a presentation-only rig variant that joins the key.
  * - **Variants** (D1): two catalogue entries that differ only by a Finish
  *  factor on one image set present as ONE card with a variant chip. F's
  *  distinctness rule applies between cards, never between a card's variants.
@@ -44,7 +45,8 @@ export const materialThumbnailFraming: Readonly<Partial<Record<MaterialId, Sampl
 	'metal-brass-satin': frame(0.2),
 	'metal-copper-satin': frame(0.2),
 	'metal-gold-satin': frame(0.2),
-	'metal-stainless-brushed': frame(0.2),
+	// Owner correction on #455: a lower, narrower strip keeps it apart from Satin Stainless.
+	'metal-stainless-brushed': { ...frame(0.2), sheen: 'low-strip' },
 	'metal-aluminium-brushed': frame(0.2),
 	'textile-linen': frame(0.09),
 	'textile-carpet-loop': frame(0.24),

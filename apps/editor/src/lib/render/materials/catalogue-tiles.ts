@@ -1,7 +1,7 @@
 /**
- * The curated catalogue's 256×256 sample-tile masters.
+ * The curated catalogue's 320×320 sample-tile masters.
  *
- * One master per entry, drawn by the inspection host's `sample-tile/1` recipe
+ * One master per entry, drawn by the inspection host's `sample-tile/2` recipe
  * and committed with a manifest (`scripts/generate-material-tiles.mjs`). A row
  * is used only while its key equals the key the current entry, its framing
  * hint and every recipe version produce, so a changed entry has no master
@@ -36,7 +36,7 @@ export function catalogueTileKey(id: MaterialId): string | null {
 		.key;
 }
 
-/** The current 256 px master of one catalogue entry, or undefined when none is current. */
+/** The current master of one catalogue entry, or undefined when none is current. */
 export function catalogueTile(
 	id: MaterialId,
 ): { readonly key: string; readonly uri: string } | undefined {

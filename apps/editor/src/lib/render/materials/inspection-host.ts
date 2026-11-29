@@ -147,9 +147,9 @@ export type InspectionThumbnailRequest = {
 	readonly width?: number;
 	readonly height?: number;
 	/**
-	 * The product sample tile (`sample-tile/1`): a window of the given framing,
+	 * The product sample tile (`sample-tile/2`): a window of the given framing,
 	 * or `'default'` to derive it from the Finish's tile size. The size defaults
-	 * to the 256 px master and must be square.
+	 * to the 320 px master and must be square.
 	 */
 	readonly sampleTile?: SampleTileFraming | 'default';
 };
@@ -697,7 +697,7 @@ export function createInspectionHost(options: {
 					activeRig = rigFor(current, lighting as InspectionRig);
 					if (turn !== 0) activeRig.group.rotation.y = turn;
 					scene.add(activeRig.group);
-					scene.environment = activeRig.environment(current.renderer);
+					scene.environment = activeRig.environment(current.renderer, sampleTile?.sheen);
 				}
 			}
 			if (sampleTile === undefined) {
