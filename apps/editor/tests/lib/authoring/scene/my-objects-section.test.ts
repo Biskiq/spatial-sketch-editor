@@ -25,6 +25,7 @@ import {
 
 import MyObjectsSection from '$lib/authoring/adapters/scene/library/MyObjectsSection.svelte';
 import MyObjectsSectionLazy from '$lib/authoring/adapters/scene/library/MyObjectsSectionLazy.svelte';
+import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 import type { FormLibraryClient } from '$lib/authoring/adapters/scene/library/client';
 
 const USABLE_ID = '11111111-1111-4111-8111-111111111111';
@@ -169,6 +170,34 @@ describe('My Objects panel', () => {
 		expect(mock.list).toHaveBeenCalledTimes(1);
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
 		expect(target.querySelector(`[data-my-objects-item="${USABLE_ID}"]`)).not.toBeNull();
+	});
+
+	it('opens itself once when Library › My objects asks for it (#453)', async () => {
+		const mock = client();
+		const target = document.createElement('div');
+		document.body.append(target);
+		myObjectsReveal.request();
+		const component = mount(MyObjectsSectionLazy, {
+			target,
+			props: { client: mock, onArm: vi.fn(() => true), onClear: vi.fn() }
+		});
+		cleanup = () => {
+			void unmount(component);
+		};
+		await tick();
+		const toggle = target.querySelector<HTMLButtonElement>('[data-my-objects-toggle]')!;
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		for (let attempt = 0; attempt < 50 && mock.list.mock.calls.length === 0; attempt++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			await tick();
+		}
+		expect(mock.list).toHaveBeenCalledTimes(1);
+		// The request is consumed: the section's own toggle still closes it.
+		expect(myObjectsReveal.pending('forms')).toBe(false);
+		toggle.click();
+		await tick();
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		myObjectsReveal.consume('groups');
 	});
 
 	it('loads lazily and lists usable and older items with the right affordances', async () => {

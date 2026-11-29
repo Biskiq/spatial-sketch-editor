@@ -16,8 +16,8 @@
  *  before the role is stripped too.
  * 4. Group by the remaining stem.
  *
- * Standalone scalars read R. ORM is occlusion R, roughness G, metallic B; RMA
- * is roughness R, metallic G, occlusion B. Gloss proposes roughness with
+ * Standalone scalars read R. ORM (and the vendor spelling ARM) is occlusion R,
+ * roughness G, metallic B; RMA is roughness R, metallic G, occlusion B. Gloss proposes roughness with
  * inversion. A generic `normal` proposes `+Y` and must be acknowledged.
  */
 import {
@@ -54,6 +54,10 @@ const ALIASES: readonly { readonly tokens: readonly string[]; readonly family: F
 	{ tokens: ['basecolor'], family: 'color' },
 	{ tokens: ['base', 'color'], family: 'color' },
 	{ tokens: ['albedo'], family: 'color' },
+	// Approved D11 spellings of the sRGB base colour (`_diff` clean, `_Color` messy).
+	{ tokens: ['diff'], family: 'color' },
+	{ tokens: ['color'], family: 'color' },
+	{ tokens: ['colour'], family: 'color' },
 	{ tokens: ['roughness'], family: 'roughness' },
 	{ tokens: ['rough'], family: 'roughness' },
 	{ tokens: ['metallic'], family: 'metalness' },
@@ -64,14 +68,19 @@ const ALIASES: readonly { readonly tokens: readonly string[]; readonly family: F
 	{ tokens: ['glossiness'], family: 'gloss' },
 	{ tokens: ['normalgl'], family: 'normal-gl' },
 	{ tokens: ['normal', 'gl'], family: 'normal-gl' },
+	{ tokens: ['nor', 'gl'], family: 'normal-gl' },
 	{ tokens: ['normaldx'], family: 'normal-dx' },
 	{ tokens: ['normal', 'dx'], family: 'normal-dx' },
+	{ tokens: ['nor', 'dx'], family: 'normal-dx' },
 	{ tokens: ['normal'], family: 'normal' },
 	{ tokens: ['orm'], family: 'orm' },
+	// Vendor spelling of the same packing: AO R, roughness G, metallic B.
+	{ tokens: ['arm'], family: 'orm' },
 	{ tokens: ['rma'], family: 'rma' },
 	// Recognized signals this profile cannot represent: named, never guessed.
 	{ tokens: ['height'], family: 'unsupported' },
 	{ tokens: ['displacement'], family: 'unsupported' },
+	{ tokens: ['disp'], family: 'unsupported' },
 	{ tokens: ['bump'], family: 'unsupported' },
 	{ tokens: ['beauty'], family: 'unsupported' },
 ];

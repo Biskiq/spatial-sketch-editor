@@ -215,7 +215,7 @@
 			if (!alive) return;
 			saveRefused = outcome.kind !== 'accepted';
 			saveMessage =
-				outcome.message ?? (outcome.kind === 'accepted' ? 'Saved to My Objects.' : 'The save was not accepted.');
+				outcome.message ?? (outcome.kind === 'accepted' ? 'Saved to My Objects. Find it in Library › My objects.' : 'The save was not accepted.');
 		} catch {
 			if (alive) {
 				saveRefused = true;

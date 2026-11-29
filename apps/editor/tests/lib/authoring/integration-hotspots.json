@@ -1,515 +1,515 @@
 {
-  "src/lib/authoring/workspace/host/workspace-host.svelte.ts": {
-    "lines": 1002,
-    "imports": 72,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 313
-  },
-  "src/lib/authoring/workspace/host/wiring/project-session.ts": {
-    "lines": 38,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 2
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-input.ts": {
-    "lines": 76,
-    "imports": 2,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 14
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-keyboard.ts": {
-    "lines": 140,
-    "imports": 2,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 20
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-project-epoch.ts": {
-    "lines": 45,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-shell-commands.ts": {
-    "lines": 60,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-shell-state.ts": {
-    "lines": 39,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 2
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-viewport.ts": {
-    "lines": 46,
-    "imports": 3,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 13
-  },
-  "src/lib/authoring/look/appearance-feature.svelte.ts": {
-    "lines": 168,
-    "imports": 12,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 15
-  },
-  "src/lib/authoring/artwork/artwork-feature.svelte.ts": {
-    "lines": 34,
-    "imports": 2,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/experience/experience-feature.svelte.ts": {
-    "lines": 67,
-    "imports": 5,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 2
-  },
-  "src/lib/authoring/library/library-feature.svelte.ts": {
-    "lines": 14,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/look/light-inspection-feature.svelte.ts": {
-    "lines": 55,
-    "imports": 4,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 2
-  },
-  "src/lib/authoring/look/sky-feature.svelte.ts": {
-    "lines": 29,
-    "imports": 1,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/stage/readings/layout-readings-feature.svelte.ts": {
-    "lines": 99,
-    "imports": 7,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 0
-  },
-  "src/lib/authoring/studio/studio-feature.svelte.ts": {
-    "lines": 128,
-    "imports": 6,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 23
-  },
-  "src/lib/authoring/stage/route/stage-shell-state.svelte.ts": {
-    "lines": 865,
-    "imports": 27,
-    "state": 45,
-    "derived": 10,
-    "effects": 3,
-    "functions": 25,
-    "arrows": 40
-  },
-  "src/lib/authoring/stage/route/stage-shell-commands.ts": {
-    "lines": 749,
-    "imports": 18,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 24,
-    "arrows": 37
-  },
-  "src/lib/authoring/stage/route/stage-keyboard.ts": {
-    "lines": 491,
-    "imports": 11,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 6,
-    "arrows": 92
-  },
-  "src/lib/authoring/stage/route/stage-project-epoch.svelte.ts": {
-    "lines": 390,
-    "imports": 12,
-    "state": 4,
-    "derived": 0,
-    "effects": 0,
-    "functions": 7,
-    "arrows": 20
-  },
-  "src/lib/authoring/stage/stage-adapter-host.ts": {
-    "lines": 338,
-    "imports": 12,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 2,
-    "arrows": 10
-  },
-  "src/lib/authoring/stage/shell/StageViewportRegion.svelte": {
-    "lines": 563,
-    "imports": 14,
-    "state": 2,
-    "derived": 0,
-    "effects": 2,
-    "functions": 0,
-    "arrows": 52
-  },
-  "src/lib/authoring/stage/shell/StageCanvas.svelte": {
-    "lines": 698,
-    "imports": 58,
-    "state": 4,
-    "derived": 23,
-    "effects": 2,
-    "functions": 4,
-    "arrows": 27
-  },
-  "src/lib/authoring/stage/shell/EditorHead.svelte": {
-    "lines": 794,
-    "imports": 12,
-    "state": 5,
-    "derived": 9,
-    "effects": 1,
-    "functions": 14,
-    "arrows": 48
-  },
-  "src/lib/authoring/stage/shell/StageToolbars.svelte": {
-    "lines": 553,
-    "imports": 10,
-    "state": 1,
-    "derived": 0,
-    "effects": 1,
-    "functions": 1,
-    "arrows": 32
-  },
-  "src/lib/authoring/stage/shell/StagePanels.svelte": {
-    "lines": 263,
-    "imports": 6,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 13
-  },
-  "src/lib/authoring/project-session/project-session.svelte.ts": {
-    "lines": 1326,
-    "imports": 15,
-    "state": 8,
-    "derived": 0,
-    "effects": 0,
-    "functions": 23,
-    "arrows": 17
-  },
-  "src/lib/authoring/look/finish-authoring.svelte.ts": {
-    "lines": 1366,
-    "imports": 23,
-    "state": 6,
-    "derived": 0,
-    "effects": 0,
-    "functions": 39,
-    "arrows": 71
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
-    "lines": 84,
-    "imports": 8,
-    "state": 0,
-    "derived": 2,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 2
-  },
-  "src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts": {
-    "lines": 314,
-    "imports": 16,
-    "state": 0,
-    "derived": 9,
-    "effects": 0,
-    "functions": 2,
-    "arrows": 53
-  },
-  "src/lib/authoring/look/finish-library.svelte.ts": {
-    "lines": 847,
-    "imports": 22,
-    "state": 4,
-    "derived": 0,
-    "effects": 0,
-    "functions": 22,
-    "arrows": 31
-  },
-  "src/lib/authoring/look/finish-authoring-contract.ts": {
-    "lines": 262,
-    "imports": 10,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 4,
-    "arrows": 24
-  },
-  "src/lib/authoring/experience/experience-controller.svelte.ts": {
-    "lines": 889,
-    "imports": 18,
-    "state": 5,
-    "derived": 21,
-    "effects": 2,
-    "functions": 8,
-    "arrows": 102
-  },
-  "src/lib/authoring/experience/experience-removal-readings.ts": {
-    "lines": 195,
-    "imports": 3,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 8,
-    "arrows": 22
-  },
-  "src/lib/authoring/experience/commands-references.ts": {
-    "lines": 166,
-    "imports": 3,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 8,
-    "arrows": 1
-  },
-  "src/lib/authoring/experience/commands-structure.ts": {
-    "lines": 316,
-    "imports": 6,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 8,
-    "arrows": 7
-  },
-  "src/lib/authoring/experience/commands-presentation.ts": {
-    "lines": 276,
-    "imports": 6,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 7,
-    "arrows": 3
-  },
-  "src/lib/authoring/experience/experience-marks.ts": {
-    "lines": 674,
-    "imports": 6,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 12,
-    "arrows": 16
-  },
-  "src/lib/authoring/experience/experience-camera-mesh.ts": {
-    "lines": 215,
-    "imports": 0,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 8,
-    "arrows": 12
-  },
-  "src/lib/authoring/experience/experience-view-authoring.ts": {
-    "lines": 370,
-    "imports": 7,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 4,
-    "arrows": 33
-  },
-  "src/lib/authoring/experience/experience-stop-authoring.ts": {
-    "lines": 258,
-    "imports": 7,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 1,
-    "arrows": 32
-  },
-  "src/lib/authoring/experience/experience-camera-session.svelte.ts": {
-    "lines": 332,
-    "imports": 7,
-    "state": 2,
-    "derived": 1,
-    "effects": 1,
-    "functions": 7,
-    "arrows": 34
-  },
-  "src/lib/authoring/experience/experience-presentation-authoring.ts": {
-    "lines": 483,
-    "imports": 7,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 6,
-    "arrows": 60
-  },
-  "src/lib/authoring/experience/experience-level-authoring.svelte.ts": {
-    "lines": 268,
-    "imports": 12,
-    "state": 0,
-    "derived": 2,
-    "effects": 0,
-    "functions": 5,
-    "arrows": 37
-  },
-  "src/lib/authoring/experience/experience-lens.svelte.ts": {
-    "lines": 734,
-    "imports": 11,
-    "state": 4,
-    "derived": 2,
-    "effects": 9,
-    "functions": 25,
-    "arrows": 91
-  },
-  "src/lib/authoring/experience/experience-view-edit-session.svelte.ts": {
-    "lines": 433,
-    "imports": 7,
-    "state": 2,
-    "derived": 0,
-    "effects": 1,
-    "functions": 7,
-    "arrows": 13
-  },
-  "src/lib/authoring/experience/experience-lens-tools.svelte.ts": {
-    "lines": 448,
-    "imports": 6,
-    "state": 6,
-    "derived": 2,
-    "effects": 1,
-    "functions": 19,
-    "arrows": 6
-  },
-  "src/lib/authoring/stage/route/stage-height-state.svelte.ts": {
-    "lines": 120,
-    "imports": 1,
-    "state": 5,
-    "derived": 0,
-    "effects": 3,
-    "functions": 7,
-    "arrows": 10
-  },
-  "src/lib/authoring/stage/route/stage-shell-status.svelte.ts": {
-    "lines": 82,
-    "imports": 1,
-    "state": 6,
-    "derived": 0,
-    "effects": 0,
-    "functions": 7,
-    "arrows": 1
-  },
-  "src/lib/authoring/stage/route/stage-input.svelte.ts": {
-    "lines": 866,
-    "imports": 20,
-    "state": 1,
-    "derived": 0,
-    "effects": 0,
-    "functions": 14,
-    "arrows": 38
-  },
-  "src/lib/authoring/stage/route/stage-hover.svelte.ts": {
-    "lines": 296,
-    "imports": 6,
-    "state": 3,
-    "derived": 0,
-    "effects": 0,
-    "functions": 5,
-    "arrows": 6
-  },
-  "src/lib/authoring/adapters/scene/object-mark-session.ts": {
-    "lines": 712,
-    "imports": 15,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 7,
-    "arrows": 5
-  },
-  "src/lib/authoring/adapters/scene/object-mark-form-geometry.ts": {
-    "lines": 195,
-    "imports": 7,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 6,
-    "arrows": 2
-  },
-  "src/lib/authoring/stage/facade/contribution-view.ts": {
-    "lines": 709,
-    "imports": 12,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 15,
-    "arrows": 59
-  },
-  "src/lib/authoring/stage/facade/contribution-view-entries.ts": {
-    "lines": 58,
-    "imports": 2,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 4,
-    "arrows": 6
-  },
-  "src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts": {
-    "lines": 800,
-    "imports": 17,
-    "state": 4,
-    "derived": 1,
-    "effects": 0,
-    "functions": 19,
-    "arrows": 29
-  },
-  "src/lib/authoring/stage/route/stage-unfold-pick-geometry.ts": {
-    "lines": 84,
-    "imports": 5,
-    "state": 0,
-    "derived": 0,
-    "effects": 0,
-    "functions": 2,
-    "arrows": 0
-  }
+	"src/lib/authoring/workspace/host/workspace-host.svelte.ts": {
+		"lines": 1017,
+		"imports": 73,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 319
+	},
+	"src/lib/authoring/workspace/host/wiring/project-session.ts": {
+		"lines": 38,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 2
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-input.ts": {
+		"lines": 76,
+		"imports": 2,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 14
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-keyboard.ts": {
+		"lines": 140,
+		"imports": 2,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 20
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-project-epoch.ts": {
+		"lines": 45,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-shell-commands.ts": {
+		"lines": 60,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-shell-state.ts": {
+		"lines": 39,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 2
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-viewport.ts": {
+		"lines": 46,
+		"imports": 3,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 13
+	},
+	"src/lib/authoring/look/appearance-feature.svelte.ts": {
+		"lines": 168,
+		"imports": 12,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 15
+	},
+	"src/lib/authoring/artwork/artwork-feature.svelte.ts": {
+		"lines": 34,
+		"imports": 2,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/experience/experience-feature.svelte.ts": {
+		"lines": 67,
+		"imports": 5,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 2
+	},
+	"src/lib/authoring/library/library-feature.svelte.ts": {
+		"lines": 14,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/look/light-inspection-feature.svelte.ts": {
+		"lines": 55,
+		"imports": 4,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 2
+	},
+	"src/lib/authoring/look/sky-feature.svelte.ts": {
+		"lines": 29,
+		"imports": 1,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/stage/readings/layout-readings-feature.svelte.ts": {
+		"lines": 99,
+		"imports": 7,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 0
+	},
+	"src/lib/authoring/studio/studio-feature.svelte.ts": {
+		"lines": 128,
+		"imports": 6,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 23
+	},
+	"src/lib/authoring/stage/route/stage-shell-state.svelte.ts": {
+		"lines": 865,
+		"imports": 27,
+		"state": 45,
+		"derived": 10,
+		"effects": 3,
+		"functions": 25,
+		"arrows": 40
+	},
+	"src/lib/authoring/stage/route/stage-shell-commands.ts": {
+		"lines": 749,
+		"imports": 18,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 24,
+		"arrows": 37
+	},
+	"src/lib/authoring/stage/route/stage-keyboard.ts": {
+		"lines": 491,
+		"imports": 11,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 6,
+		"arrows": 92
+	},
+	"src/lib/authoring/stage/route/stage-project-epoch.svelte.ts": {
+		"lines": 390,
+		"imports": 12,
+		"state": 4,
+		"derived": 0,
+		"effects": 0,
+		"functions": 7,
+		"arrows": 20
+	},
+	"src/lib/authoring/stage/stage-adapter-host.ts": {
+		"lines": 339,
+		"imports": 12,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 2,
+		"arrows": 10
+	},
+	"src/lib/authoring/stage/shell/StageViewportRegion.svelte": {
+		"lines": 563,
+		"imports": 14,
+		"state": 2,
+		"derived": 0,
+		"effects": 2,
+		"functions": 0,
+		"arrows": 52
+	},
+	"src/lib/authoring/stage/shell/StageCanvas.svelte": {
+		"lines": 698,
+		"imports": 58,
+		"state": 4,
+		"derived": 23,
+		"effects": 2,
+		"functions": 4,
+		"arrows": 27
+	},
+	"src/lib/authoring/stage/shell/EditorHead.svelte": {
+		"lines": 794,
+		"imports": 12,
+		"state": 5,
+		"derived": 9,
+		"effects": 1,
+		"functions": 14,
+		"arrows": 48
+	},
+	"src/lib/authoring/stage/shell/StageToolbars.svelte": {
+		"lines": 553,
+		"imports": 10,
+		"state": 1,
+		"derived": 0,
+		"effects": 1,
+		"functions": 1,
+		"arrows": 32
+	},
+	"src/lib/authoring/stage/shell/StagePanels.svelte": {
+		"lines": 263,
+		"imports": 6,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 13
+	},
+	"src/lib/authoring/project-session/project-session.svelte.ts": {
+		"lines": 1339,
+		"imports": 15,
+		"state": 8,
+		"derived": 0,
+		"effects": 0,
+		"functions": 24,
+		"arrows": 17
+	},
+	"src/lib/authoring/look/finish-authoring.svelte.ts": {
+		"lines": 1367,
+		"imports": 24,
+		"state": 6,
+		"derived": 0,
+		"effects": 0,
+		"functions": 39,
+		"arrows": 70
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
+		"lines": 84,
+		"imports": 8,
+		"state": 0,
+		"derived": 2,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 2
+	},
+	"src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts": {
+		"lines": 314,
+		"imports": 16,
+		"state": 0,
+		"derived": 9,
+		"effects": 0,
+		"functions": 2,
+		"arrows": 53
+	},
+	"src/lib/authoring/look/finish-library.svelte.ts": {
+		"lines": 847,
+		"imports": 22,
+		"state": 4,
+		"derived": 0,
+		"effects": 0,
+		"functions": 22,
+		"arrows": 31
+	},
+	"src/lib/authoring/look/finish-authoring-contract.ts": {
+		"lines": 268,
+		"imports": 10,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 4,
+		"arrows": 25
+	},
+	"src/lib/authoring/experience/experience-controller.svelte.ts": {
+		"lines": 889,
+		"imports": 18,
+		"state": 5,
+		"derived": 21,
+		"effects": 2,
+		"functions": 8,
+		"arrows": 102
+	},
+	"src/lib/authoring/experience/experience-removal-readings.ts": {
+		"lines": 195,
+		"imports": 3,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 8,
+		"arrows": 22
+	},
+	"src/lib/authoring/experience/commands-references.ts": {
+		"lines": 166,
+		"imports": 3,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 8,
+		"arrows": 1
+	},
+	"src/lib/authoring/experience/commands-structure.ts": {
+		"lines": 316,
+		"imports": 6,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 8,
+		"arrows": 7
+	},
+	"src/lib/authoring/experience/commands-presentation.ts": {
+		"lines": 276,
+		"imports": 6,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 7,
+		"arrows": 3
+	},
+	"src/lib/authoring/experience/experience-marks.ts": {
+		"lines": 674,
+		"imports": 6,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 12,
+		"arrows": 16
+	},
+	"src/lib/authoring/experience/experience-camera-mesh.ts": {
+		"lines": 215,
+		"imports": 0,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 8,
+		"arrows": 12
+	},
+	"src/lib/authoring/experience/experience-view-authoring.ts": {
+		"lines": 370,
+		"imports": 7,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 4,
+		"arrows": 33
+	},
+	"src/lib/authoring/experience/experience-stop-authoring.ts": {
+		"lines": 258,
+		"imports": 7,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 1,
+		"arrows": 32
+	},
+	"src/lib/authoring/experience/experience-camera-session.svelte.ts": {
+		"lines": 332,
+		"imports": 7,
+		"state": 2,
+		"derived": 1,
+		"effects": 1,
+		"functions": 7,
+		"arrows": 34
+	},
+	"src/lib/authoring/experience/experience-presentation-authoring.ts": {
+		"lines": 483,
+		"imports": 7,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 6,
+		"arrows": 60
+	},
+	"src/lib/authoring/experience/experience-level-authoring.svelte.ts": {
+		"lines": 268,
+		"imports": 12,
+		"state": 0,
+		"derived": 2,
+		"effects": 0,
+		"functions": 5,
+		"arrows": 37
+	},
+	"src/lib/authoring/experience/experience-lens.svelte.ts": {
+		"lines": 734,
+		"imports": 11,
+		"state": 4,
+		"derived": 2,
+		"effects": 9,
+		"functions": 25,
+		"arrows": 91
+	},
+	"src/lib/authoring/experience/experience-view-edit-session.svelte.ts": {
+		"lines": 433,
+		"imports": 7,
+		"state": 2,
+		"derived": 0,
+		"effects": 1,
+		"functions": 7,
+		"arrows": 13
+	},
+	"src/lib/authoring/experience/experience-lens-tools.svelte.ts": {
+		"lines": 448,
+		"imports": 6,
+		"state": 6,
+		"derived": 2,
+		"effects": 1,
+		"functions": 19,
+		"arrows": 6
+	},
+	"src/lib/authoring/stage/route/stage-height-state.svelte.ts": {
+		"lines": 120,
+		"imports": 1,
+		"state": 5,
+		"derived": 0,
+		"effects": 3,
+		"functions": 7,
+		"arrows": 10
+	},
+	"src/lib/authoring/stage/route/stage-shell-status.svelte.ts": {
+		"lines": 82,
+		"imports": 1,
+		"state": 6,
+		"derived": 0,
+		"effects": 0,
+		"functions": 7,
+		"arrows": 1
+	},
+	"src/lib/authoring/stage/route/stage-input.svelte.ts": {
+		"lines": 866,
+		"imports": 20,
+		"state": 1,
+		"derived": 0,
+		"effects": 0,
+		"functions": 14,
+		"arrows": 38
+	},
+	"src/lib/authoring/stage/route/stage-hover.svelte.ts": {
+		"lines": 296,
+		"imports": 6,
+		"state": 3,
+		"derived": 0,
+		"effects": 0,
+		"functions": 5,
+		"arrows": 6
+	},
+	"src/lib/authoring/adapters/scene/object-mark-session.ts": {
+		"lines": 712,
+		"imports": 15,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 7,
+		"arrows": 5
+	},
+	"src/lib/authoring/adapters/scene/object-mark-form-geometry.ts": {
+		"lines": 195,
+		"imports": 7,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 6,
+		"arrows": 2
+	},
+	"src/lib/authoring/stage/facade/contribution-view.ts": {
+		"lines": 709,
+		"imports": 12,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 15,
+		"arrows": 59
+	},
+	"src/lib/authoring/stage/facade/contribution-view-entries.ts": {
+		"lines": 58,
+		"imports": 2,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 4,
+		"arrows": 6
+	},
+	"src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts": {
+		"lines": 800,
+		"imports": 17,
+		"state": 4,
+		"derived": 1,
+		"effects": 0,
+		"functions": 19,
+		"arrows": 29
+	},
+	"src/lib/authoring/stage/route/stage-unfold-pick-geometry.ts": {
+		"lines": 84,
+		"imports": 5,
+		"state": 0,
+		"derived": 0,
+		"effects": 0,
+		"functions": 2,
+		"arrows": 0
+	}
 }

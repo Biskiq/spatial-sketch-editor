@@ -52,7 +52,7 @@ export async function saveFormToMyObjects(
 		const summary = await client.save(formLibraryPayloadFromEntity(entity));
 		return {
 			kind: 'accepted',
-			message: `Saved “${summary.name}” to My Objects. It is available in every project.`,
+			message: `Saved “${summary.name}” to My Objects. Find it in Library › My objects, in every project.`,
 		};
 	} catch (cause) {
 		if (cause instanceof FormLibraryClientError) {

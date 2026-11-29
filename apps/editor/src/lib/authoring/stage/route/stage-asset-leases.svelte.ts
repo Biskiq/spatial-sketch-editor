@@ -74,6 +74,8 @@ export type StageAssetLeaseInput = {
 		digest: string,
 		bytes: Uint8Array,
 	) => Promise<void> | void;
+	/** Whether the host already holds the analysis for one derivative digest. */
+	readonly hasModelAnalysis?: (digest: string) => boolean;
 	readonly notice: StageAssetLeaseNotice;
 	/** Deterministic test seams; production uses the existing modules. */
 	readonly resolveModels?: typeof resolveApprovedModels;
@@ -263,6 +265,9 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 							? {}
 							: {
 									onBytes: ({ assetId, hash, bytes }) => input.analyzeModel!(assetId, hash, bytes),
+									...(input.hasModelAnalysis === undefined
+										? {}
+										: { needsBytes: (hash: string) => !input.hasModelAnalysis!(hash) }),
 								}),
 					});
 					return landed.value;

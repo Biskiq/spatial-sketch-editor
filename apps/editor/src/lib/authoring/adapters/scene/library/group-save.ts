@@ -257,7 +257,7 @@ export async function saveGroupToMyObjects(
 	return result.kind === 'saved'
 		? {
 				kind: 'accepted',
-				message: `Saved “${result.name}” to My Objects. It is available in every project.`,
+				message: `Saved “${result.name}” to My Objects. Find it in Library › My objects, in every project.`,
 			}
 		: { kind: 'refused', message: result.message };
 }

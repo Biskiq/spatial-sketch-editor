@@ -39,6 +39,7 @@ export { stageEnvelope, stageLayout, stageScene, stageUnitRevision } from './uni
 export { PAPER_LAYER, buildPaperPlan, unionOutline } from './paper-plan';
 export { compactMeasure } from './shell/compact-measure';
 export { indexLabels } from './shell/index-labels';
+export { workspaceRectFor, type GridRect } from './stage-grid';
 export { default as ShellIcon } from './shell/ShellIcon.svelte';
 export type {
 	StageAdapter,
@@ -149,7 +150,7 @@ export type StageFinishCardPort = {
 	readonly editor: Pick<FinishEditor, 'openFor'>;
 	readonly issues: Pick<
 		AppearanceIssuesService,
-		'hasIssuesForTarget' | 'issuesForTarget' | 'refusalFor'
+		'hasIssuesForTarget' | 'issuesForTarget' | 'refusalFor' | 'isRetrying'
 	>;
 	requestAlign(
 		target: FinishCardTarget,

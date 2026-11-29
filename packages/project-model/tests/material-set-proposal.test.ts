@@ -108,6 +108,42 @@ describe('T2.S8 E5 set grammar', () => {
 		]);
 	});
 
+	it('recognizes the approved vendor spellings nor_gl, nor_dx and arm (#453 finding 3)', () => {
+		expect(parseSetFileName('rock_wall_nor_gl_2k.png')).toMatchObject({ stem: 'rock wall', family: 'normal-gl', resolution: '2k' });
+		expect(parseSetFileName('rock_wall_nor_dx_2k.png')).toMatchObject({ stem: 'rock wall', family: 'normal-dx', resolution: '2k' });
+		expect(parseSetFileName('rock_wall_arm_2k.png')).toMatchObject({ stem: 'rock wall', family: 'orm', resolution: '2k' });
+		expect(parseSetFileName('rock_wall_disp_2k.png')).toMatchObject({ stem: 'rock wall', family: 'unsupported' });
+		const set = proposeMaterialSet(
+			[fact('c', 'rock_wall_basecolor_2k.png'), fact('n', 'rock_wall_nor_gl_2k.png'), fact('a', 'rock_wall_arm_2k.png')],
+			'r'
+		).candidates[0]!;
+		expect(set.conflicts).toEqual([]);
+		expect(set.roleChoices.map((choice) => [choice.role, choice.component ?? null])).toEqual(
+			expect.arrayContaining([['occlusion', 'r'], ['roughness', 'g'], ['metalness', 'b']])
+		);
+		// A named direction is read, not guessed: nothing is left to acknowledge.
+		expect(set.roleChoices.find((choice) => choice.role === 'normal')).toMatchObject({ convention: '+Y' });
+		expect(set.roleChoices.find((choice) => choice.role === 'normal')?.acknowledge).toBeUndefined();
+		expect(draftFromCandidate(set).ok).toBe(true);
+		// An explicit answer still wins over the name.
+		const answered = draftFromCandidate(set, { set: { normal: { role: 'normal', file: 'n', convention: '-Y' } } });
+		if (!answered.ok) throw new Error(JSON.stringify(answered.issues));
+		expect(answered.edits.roles.normal).toMatchObject({ convention: '-Y' });
+	});
+
+	it('reads the approved clean set rough_oak_diff/nor_gl/arm/disp as one three-image Finish', () => {
+		expect(parseSetFileName('rough_oak_diff_2k.jpg')).toMatchObject({ stem: 'rough oak', family: 'color', resolution: '2k' });
+		expect(parseSetFileName('RoughOak_Color.jpg')).toMatchObject({ stem: 'roughoak', family: 'color' });
+		const set = proposeMaterialSet(
+			[fact('c', 'rough_oak_diff_2k.jpg'), fact('n', 'rough_oak_nor_gl_2k.png'), fact('a', 'rough_oak_arm_2k.png'), fact('d', 'rough_oak_disp_2k.png')],
+			'r'
+		).candidates[0]!;
+		expect(set.conflicts).toEqual([]);
+		expect(new Set(set.roleChoices.map((choice) => choice.file))).toEqual(new Set(['c', 'n', 'a']));
+		expect(set.unassigned.map((entry) => entry.file)).toEqual(['d']);
+		expect(draftFromCandidate(set).ok).toBe(true);
+	});
+
 	it('reports packed/loose collisions and duplicate roles without picking a winner', () => {
 		const files = [fact('p', 'steel_orm.png'), fact('l', 'steel_roughness.png'), fact('x', 'steel_normalgl.png'), fact('y', 'steel_normaldx.png')];
 		const candidate = proposeMaterialSet(files, 'r').candidates[0]!;

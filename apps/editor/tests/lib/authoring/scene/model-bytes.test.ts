@@ -134,4 +134,36 @@ describe('approved model bytes: one object URL per hash, shared across live reso
 		before.dispose();
 		expect(revoked).toEqual([previousUrl]);
 	});
+	it('offers cached bytes to an observer that still lacks their analysis, without fetching again (#453)', async () => {
+		spyObjectUrls();
+		const client = fakeClient();
+		held.push(
+			await resolveApprovedModels({
+				envelope: envelopeWith([{ assetId: 'a', hash: HASH_A }]),
+				projectId: 'project-1',
+				apiOrigin: '',
+				client
+			})
+		);
+		const onBytes = vi.fn();
+		const analysed = new Set<string>();
+		const resolve = () =>
+			resolveApprovedModels({
+				envelope: envelopeWith([{ assetId: 'a', hash: HASH_A }]),
+				projectId: 'project-1',
+				apiOrigin: '',
+				client,
+				onBytes: ({ hash, bytes }) => {
+					onBytes(hash, Array.from(bytes));
+					analysed.add(hash);
+				},
+				needsBytes: (hash) => !analysed.has(hash)
+			});
+		held.push(await resolve());
+		held.push(await resolve());
+
+		expect(client.loadContent).toHaveBeenCalledTimes(1);
+		expect(onBytes).toHaveBeenCalledTimes(1);
+		expect(onBytes).toHaveBeenCalledWith(HASH_A, [HASH_A.length, 1, 2, 3]);
+	});
 });

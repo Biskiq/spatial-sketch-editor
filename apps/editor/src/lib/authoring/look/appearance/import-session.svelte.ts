@@ -8,8 +8,70 @@ import {
 	createMaterialImportSession,
 	type ImportTargetChoice,
 } from '../../library/material-import.svelte';
+import type { AcceptDraftHost } from '../../materials/material-set';
 import type { ImportSheetProps } from '../appearance-view';
 import type { FinishAuthoring } from '../finish-authoring.svelte';
+
+/**
+ * The material-set accept host for one installed Stage. It carries the Stage's
+ * target analysis so a targeted import is checked against the exact accepted
+ * geometry rather than read as still being analysed.
+ */
+export function importAcceptHost(
+	services: StageAdapterServices,
+	api: ProjectApi,
+	projectId: string,
+): AcceptDraftHost {
+	return {
+		api,
+		projectId,
+		current: () => {
+			const shot = services.stage.snapshot();
+			return { revision: shot.acceptedRevision, source: stageEnvelope(shot) };
+		},
+		accept: async (intent) => {
+			const outcome = await services.authoring.accept(intent);
+			if (outcome.kind === 'installed') return { kind: 'accepted' };
+			if (outcome.kind === 'refused')
+				return { kind: 'rejected', code: outcome.code, message: outcome.message };
+			return { kind: 'rejected', code: outcome.kind, message: 'No change was made.' };
+		},
+		// The Stage's own analysis of the exact accepted geometry: without it every
+		// targeted import would read as still being analysed and be refused.
+		targetAnalysis: services.targetAnalysis,
+		entityReference: (source, entityId) => ({
+			version: 1 as const,
+			domain: 'scene' as const,
+			revision: {
+				kind: 'exact' as const,
+				contentRevision: source.units.scene.header.contentRevision,
+			},
+			subject: { kind: 'entity' as const, id: entityId },
+			instancePath: [],
+			location: { kind: 'project-root' as const },
+			componentId: null,
+			capabilityId: null,
+		}),
+		surfaceReference: (source, surface) => ({
+			version: 1 as const,
+			domain: 'layout' as const,
+			revision: {
+				kind: 'exact' as const,
+				contentRevision: source.units.layout.header.contentRevision,
+			},
+			subject:
+				surface.kind === 'wall-side'
+					? { kind: 'wall' as const, id: surface.wallId }
+					: surface.kind === 'region-face'
+						? { kind: 'region' as const, id: surface.regionId }
+						: { kind: 'room' as const, id: surface.roomId },
+			instancePath: [],
+			location: { kind: 'project-root' as const },
+			componentId: null,
+			capabilityId: null,
+		}),
+	};
+}
 
 export function createAppearanceImportSession(input: {
 	readonly api: ProjectApi | null;
@@ -26,54 +88,8 @@ export function createAppearanceImportSession(input: {
 		acceptHost: () => {
 			if (input.snapshot() === null) return null;
 			const services = input.services();
-			const cloudApi = input.api;
-			if (services === null || cloudApi === null) return null;
-			return {
-				api: cloudApi,
-				projectId: input.projectId,
-				current: () => {
-					const shot = services.stage.snapshot();
-					return { revision: shot.acceptedRevision, source: stageEnvelope(shot) };
-				},
-				accept: async (intent) => {
-					const outcome = await services.authoring.accept(intent);
-					if (outcome.kind === 'installed') return { kind: 'accepted' };
-					if (outcome.kind === 'refused')
-						return { kind: 'rejected', code: outcome.code, message: outcome.message };
-					return { kind: 'rejected', code: outcome.kind, message: 'No change was made.' };
-				},
-				entityReference: (source, entityId) => ({
-					version: 1 as const,
-					domain: 'scene' as const,
-					revision: {
-						kind: 'exact' as const,
-						contentRevision: source.units.scene.header.contentRevision,
-					},
-					subject: { kind: 'entity' as const, id: entityId },
-					instancePath: [],
-					location: { kind: 'project-root' as const },
-					componentId: null,
-					capabilityId: null,
-				}),
-				surfaceReference: (source, surface) => ({
-					version: 1 as const,
-					domain: 'layout' as const,
-					revision: {
-						kind: 'exact' as const,
-						contentRevision: source.units.layout.header.contentRevision,
-					},
-					subject:
-						surface.kind === 'wall-side'
-							? { kind: 'wall' as const, id: surface.wallId }
-							: surface.kind === 'region-face'
-								? { kind: 'region' as const, id: surface.regionId }
-								: { kind: 'room' as const, id: surface.roomId },
-					instancePath: [],
-					location: { kind: 'project-root' as const },
-					componentId: null,
-					capabilityId: null,
-				}),
-			};
+			if (services === null || input.api === null) return null;
+			return importAcceptHost(services, input.api, input.projectId);
 		},
 		expectedRevision: () => input.snapshot()?.acceptedRevision ?? null,
 		materialProofs: () => input.materialProofs,

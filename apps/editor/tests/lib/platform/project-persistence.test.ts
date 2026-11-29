@@ -134,6 +134,23 @@ describe('client image repair transport', () => {
 			)).rejects.toMatchObject({ name: 'ProjectPersistenceError', code: expectedCode, status, serverCode: code });
 		}
 	});
+
+	it('reads missing stored bytes as a durable not-found, not a transport failure (#453)', async () => {
+		const api = createProjectApi({
+			apiOrigin: 'https://api.example',
+			fetch: async () =>
+				new Response(JSON.stringify({ error: { code: 'asset_content_missing', message: 'gone' } }), {
+					status: 410, headers: { 'content-type': 'application/json' }
+				})
+		});
+		if (!api) throw new Error('api was not created');
+		await expect(api.loadAssetContent(PROJECT_ID, '00000000-0000-4000-8000-000000000001')).rejects.toMatchObject({
+			name: 'ProjectPersistenceError',
+			code: 'not-found',
+			status: 410,
+			serverCode: 'asset_content_missing'
+		});
+	});
 });
 
 describe('client Save transport', () => {

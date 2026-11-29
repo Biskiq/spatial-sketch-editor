@@ -6,7 +6,8 @@
 	 * payload codec arrive when the creator first opens the section, so a project
 	 * that never uses saved groups pays none of it.
 	 */
-	import type { Component } from 'svelte';
+	import { tick, type Component } from 'svelte';
+	import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import type { GroupLibraryClient } from './group-client';
@@ -54,9 +55,21 @@
 		open = !open;
 		if (open) load();
 	}
+
+	let sectionElement = $state<HTMLElement | null>(null);
+
+	// Library › My objects asks for the saved sections: open this one and bring
+	// it into view, whether it was already shown or mounts with the request.
+	$effect(() => {
+		if (!myObjectsReveal.pending('groups')) return;
+		myObjectsReveal.consume('groups');
+		open = true;
+		load();
+		void tick().then(() => sectionElement?.scrollIntoView?.({ block: 'nearest' }));
+	});
 </script>
 
-<section class="groups-lazy" aria-label="Saved groups library">
+<section bind:this={sectionElement} class="groups-lazy" aria-label="Saved groups library">
 	<button
 		type="button"
 		class="toggle"

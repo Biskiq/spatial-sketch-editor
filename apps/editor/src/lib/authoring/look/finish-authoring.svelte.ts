@@ -86,7 +86,12 @@ import {
 import type { ImportedProjectImage } from '../artwork/project-artwork';
 import type { CoatReading } from './colour-coat-port';
 import { createFinishCard, type FinishCard, type FinishCardTarget } from './finish-card.svelte';
-import { createFinishEditor, type FinishEditor } from './finish-editor.svelte';
+import { finishTargetSubjectId } from './finish-card-contract';
+import {
+	createFinishEditor,
+	repairRoleMappingEdits,
+	type FinishEditor,
+} from './finish-editor.svelte';
 import { createFinishAlign, type FinishAlign } from './finish-align.svelte';
 import { createFinishLibraryAuthoring } from './finish-library.svelte';
 import {
@@ -1070,6 +1075,13 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (services === null || firstKey === undefined) return false;
 		const target = targetFromKey(firstKey);
 		if (target === null) return false;
+		if (host.selectSubject !== undefined) {
+			// The ordinary selection path: the Subject Card opens with its Finish
+			// parts, and the request below opens the affected part.
+			host.selectSubject(finishTargetSubjectId(target));
+			card.requestOpen(target);
+			return true;
+		}
 		const ref = finishRefOfKey(issue.finishKey);
 		const shot = services.stage.snapshot();
 		const envelope = stageEnvelope(shot);
@@ -1162,44 +1174,33 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			}
 			return ok;
 		}
-		if (kind === 'uv0') {
-			const ok = await card.edit(target, () => [
-				{
-					field: 'mapping',
-					op: 'set',
-					value: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
-				},
-			]);
-			if (ok) {
-				issues.noteRepaired({
-					finishKey: issue.finishKey,
-					finishName: issue.finishName,
-					code: issue.code,
-					role: issue.role,
-					action: 'UV set 0',
-					history: 'authored',
-				});
+		if (kind === 'uv0' || kind === 'surface-mapping') {
+			const mappingKind = kind === 'uv0' ? 'uv0' : 'surface';
+			let unwritable: string | null = null;
+			const ok = await card.edit(target, (source, recipes) => {
+				const edits = repairRoleMappingEdits(source, recipes, issue.role, mappingKind);
+				if (edits === null) {
+					unwritable =
+						'This map’s mapping comes from its material. Change it in the Material editor.';
+				} else if (edits.length === 0) {
+					unwritable =
+						kind === 'uv0'
+							? 'This map already uses UV set 0, which this object does not provide.'
+							: 'This map already uses surface mapping.';
+				}
+				return edits ?? [];
+			});
+			if (unwritable !== null) {
+				issues.setRefusal(issue.id, unwritable);
+				return false;
 			}
-			return ok;
-		}
-		if (kind === 'surface-mapping') {
-			const ok = await card.edit(target, () => [
-				{
-					field: 'mapping',
-					op: 'set',
-					value: {
-						kind: 'surface',
-						metric: { tileMeters: [1, 1], offset: [0, 0], rotation: 0 },
-					},
-				},
-			]);
 			if (ok) {
 				issues.noteRepaired({
 					finishKey: issue.finishKey,
 					finishName: issue.finishName,
 					code: issue.code,
 					role: issue.role,
-					action: 'surface mapping',
+					action: kind === 'uv0' ? 'UV set 0' : 'surface mapping',
 					history: 'authored',
 				});
 			}

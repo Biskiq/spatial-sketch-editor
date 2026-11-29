@@ -268,7 +268,7 @@ export function registerAssetRoutes(deps: RouteDeps): void {
 				if (!objectStore) throw new Error('Object storage is unavailable');
 				const stored = await objectStore.get(asset.objectKey);
 				if (!stored || stored.contentLength !== asset.byteSize) {
-					return reply.code(503).send(errorBody('service_unavailable', 'Service Unavailable'));
+					return assetContentMissing(reply, stored);
 				}
 				reply
 					.header('Content-Type', asset.mime)
@@ -280,6 +280,23 @@ export function registerAssetRoutes(deps: RouteDeps): void {
 			}
 		},
 	);
+}
+
+/**
+ * A ready row whose object is absent or the wrong length is a durable loss, not a
+ * transient outage: the caller offers exact-byte repair. A thrown storage read stays
+ * a 5xx the caller may retry. A 410 is heuristically cacheable, so it must never
+ * outlive an exact-byte repair.
+ */
+function assetContentMissing(
+	reply: FastifyReply,
+	stored: { body: { destroy?: () => void } } | null | undefined,
+) {
+	stored?.body.destroy?.();
+	return reply
+		.code(410)
+		.header('Cache-Control', 'private, no-store')
+		.send(errorBody('asset_content_missing', 'The stored image bytes are missing'));
 }
 
 function assetFailure(app: FastifyInstance, reply: FastifyReply, error: unknown, message: string) {

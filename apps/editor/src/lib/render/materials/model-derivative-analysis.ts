@@ -40,21 +40,34 @@ export function createModelAnalysisCache(): ModelAnalysisCache {
 	};
 }
 
+/**
+ * Copy one attribute as plain floats through the accessor, never its backing
+ * array. The meshopt recipe quantizes: POSITION is a strided int16 vec3 (an
+ * interleaved view whose array also holds the padding lane) and TEXCOORD is a
+ * normalized integer. `getComponent` reads the logical element and undoes the
+ * normalization, exactly as the renderer's shader sees it.
+ */
 function copyAttribute(geometry: BufferGeometry, name: string, width: number): Float32Array | null {
 	const attribute = geometry.getAttribute(name);
 	if (attribute === undefined || attribute.itemSize !== width) return null;
-	return Float32Array.from(attribute.array as ArrayLike<number>);
+	const out = new Float32Array(attribute.count * width);
+	for (let index = 0; index < attribute.count; index += 1) {
+		for (let component = 0; component < width; component += 1) {
+			out[index * width + component] = attribute.getComponent(index, component);
+		}
+	}
+	return out;
 }
 
 function drawGeometryOf(geometry: BufferGeometry): DrawGeometry {
-	const position = geometry.getAttribute('position');
-	if (position === undefined) {
+	const position = copyAttribute(geometry, 'position', 3);
+	if (position === null) {
 		return { positions: [], uvs: [null, null], indices: null };
 	}
 	const index = geometry.getIndex();
 	const range = geometry.drawRange;
 	return {
-		positions: Float32Array.from(position.array as ArrayLike<number>),
+		positions: position,
 		indices: index === null ? null : Uint32Array.from(index.array as ArrayLike<number>),
 		// Three's unbounded default is Infinity; it is not a serializable range
 		// and the summarizer's absent value already means "the whole buffer".
