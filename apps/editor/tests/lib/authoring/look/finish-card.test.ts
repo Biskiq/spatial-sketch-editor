@@ -11,7 +11,13 @@ import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-mode
 import { SHIPPED_MATERIAL_IMAGES } from '@portfolio/project-model/materials';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import { SCENE_UNIT_FORMAT_VERSION, type ScenePaletteSlot } from '@portfolio/project-model/units';
+import {
+	RESOURCE_UNIT_FORMAT_VERSION,
+	SCENE_UNIT_FORMAT_VERSION,
+	type CameraFreeSceneDocument,
+	type ProjectEnvelope,
+	type ScenePaletteSlot,
+} from '@portfolio/project-model/units';
 import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createFinishCard, finishCardTargetKey, finishWritePlan, roleImageBinding, type FinishCardTarget } from '$lib/authoring/look/finish-card.svelte';
 import { repairRoleMappingEdits } from '$lib/authoring/look/finish-editor.svelte';
@@ -46,6 +52,8 @@ async function harness(input: {
 	readonly entities: readonly SceneEntity[];
 	readonly materials?: readonly SceneMaterialInstance[];
 	readonly surfaces?: readonly { surface: LayoutSurfaceRef; finish: unknown }[];
+	readonly textures?: CameraFreeSceneDocument['textures'];
+	readonly resources?: ProjectEnvelope['units']['resources']['data'];
 }) {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = [{ id: 'a', point: [0, 0] }, { id: 'b', point: [4, 0] }];
@@ -54,10 +62,11 @@ async function harness(input: {
 	const project = await createUnitProject({
 		id: 'project-card', name: 'Card', layout,
 		scene: {
-			formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials: [...(input.materials ?? [])],
+			formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [...(input.textures ?? [])], materials: [...(input.materials ?? [])],
 			entities: [...input.entities], palette: [SAGE],
 			...(input.surfaces === undefined ? {} : { surfaceFinishes: input.surfaces as never })
-		}
+		},
+		...(input.resources === undefined ? {} : { resources: input.resources })
 	});
 	const revision = unitRevision(project.id);
 	const admitted = await admitUnitProject(project, revision);
@@ -429,5 +438,48 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 		expect(maps.metalness.image.textureId).toBe(ASSET);
 		expect(maps.occlusion.image.textureId).toBe(ASSET);
 		expect(scene().textures.filter((texture) => texture.id === ASSET)).toHaveLength(1);
+	});
+
+	it('releases a lost packed record only in recovery, and Undo restores it', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000b0';
+		const OLD_URI = `/project-assets/${OLD_ASSET}`;
+		const OLD_PIN = { hash: HASH, mime: 'image/png', size: 1024, locator: OLD_URI } as const;
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [],
+			materials: [
+				{
+					id: 'packed',
+					name: 'Packed',
+					base: { catalogue: 'paper-aged' },
+					overrides: {
+						maps: {
+							roughness: { image: { textureId: OLD_ASSET }, component: 'g', invert: false }
+						}
+					}
+				}
+			],
+			surfaces: [{ surface: LEFT, finish: { materialInstanceId: 'packed' } }],
+			textures: [{ id: OLD_ASSET, name: 'Packed old', uri: OLD_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: OLD_ASSET, contentRevision: HASH, pin: OLD_PIN, unresolved: null }
+				]
+			}
+		});
+		expect(
+			await card.replaceRoleImages(surface(LEFT), ['roughness'], IMAGE, { releaseOld: true })
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		expect(scene().textures.map((texture) => texture.id)).toEqual([ASSET]);
+		expect(
+			coordinator.current().source.units.resources.data.resources.map((resource) => resource.id)
+		).toEqual([ASSET]);
+
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(scene().textures.map((texture) => texture.id)).toEqual([OLD_ASSET]);
+		expect(
+			coordinator.current().source.units.resources.data.resources.map((resource) => resource.id)
+		).toEqual([OLD_ASSET]);
 	});
 });

@@ -268,7 +268,17 @@ async function boot(input: SceneInput) {
 			canonicalJson: admitted.canonicalJson,
 			sourceContentId: admitted.sourceContentId
 		},
-		planners: createFinishPlanners({ labelForMaterial: (id) => LABELS[id] ?? id }),
+		planners: createFinishPlanners({
+			labelForMaterial: (id) => LABELS[id] ?? id,
+			// Map removal touches sampling; the plan needs the host's geometry facts.
+			targetAnalysis: (requests) =>
+				requests.map((request) => ({
+					subject: request.subject,
+					geometryRevision: request.expectedGeometryRevision,
+					metricBasis: { uvMeters: [1, 1], surfaceMeters: [1, 1] },
+					draws: [{ drawKey: request.subject, uvSets: [0], normalFrameSets: [0] }]
+				})) as never
+		}),
 		mintRevisionId: (ordinal) => `revision-${ordinal + 1}`
 	});
 	return coordinator;
@@ -1378,6 +1388,81 @@ describe('scene-finish-from-image', () => {
 		// deletes bytes it cannot see.
 		expect(scene.textures).toHaveLength(1);
 	});
+
+	it('releases a lost texture record and pin when recovery leaves no binding, and Undo restores both', async () => {
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Brick',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { roughness: { image: { textureId: IMAGE_ASSET }, component: 'g', invert: false } } }
+				}
+			],
+			textures: [{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(coordinator, 'scene-finish-patch', {
+				finish: { project: 'image-finish' },
+				mode: 'in-place',
+				selectedUsers: ['entity:a'],
+				expectedUsers: ['entity:a'],
+				edits: [{ field: 'maps.roughness', op: 'disable' }],
+				release: [IMAGE_ASSET]
+			}, [])
+		);
+		const scene = acceptedScene(result);
+		expect(scene.textures).toEqual([]);
+		expect(resourcesOf(result)).toEqual([]);
+		expect(scene.materials.find((material) => material.id === 'image-finish')?.overrides?.maps).toEqual({
+			roughness: null
+		});
+
+		const undone = await coordinator.undo();
+		expect(undone.kind).toBe('restored');
+		expect(sourceScene(coordinator).textures).toEqual([{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }]);
+		expect(coordinator.current().source.units.resources.data.resources).toEqual([
+			{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+		]);
+	});
+
+	it('keeps a released texture while another Finish still names it', async () => {
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'first'), box('b', 'paper-aged', 'second')],
+			materials: [
+				{ id: 'first', name: 'First', base: { catalogue: 'paper-aged' }, overrides: { maps: { roughness: { image: { textureId: IMAGE_ASSET }, component: 'g', invert: false } } } },
+				{ id: 'second', name: 'Second', base: { catalogue: 'paper-aged' }, overrides: { maps: { metalness: { image: { textureId: IMAGE_ASSET }, component: 'b', invert: false } } } }
+			],
+			textures: [{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: IMAGE_ASSET, contentRevision: IMAGE_PIN.hash, pin: IMAGE_PIN, unresolved: null }
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(coordinator, 'scene-finish-patch', {
+				finish: { project: 'first' },
+				mode: 'in-place',
+				selectedUsers: ['entity:a'],
+				expectedUsers: ['entity:a'],
+				edits: [{ field: 'maps.roughness', op: 'disable' }],
+				release: [IMAGE_ASSET]
+			}, [])
+		);
+		expect(acceptedScene(result).textures).toEqual([{ id: IMAGE_ASSET, name: 'Packed', uri: IMAGE_URI }]);
+		expect(resourcesOf(result)).toHaveLength(1);
+	});
 });
 
 describe('scene-finish-edit — Scale and Direction', () => {
@@ -1574,9 +1659,13 @@ describe('the textures record-scope grant', () => {
 		expect(checkSceneRecordScope(before(), changed, { ...baseScope, textures: { added: [] } }).length).toBeGreaterThan(0);
 	});
 
-	it('refuses removal and reordering', () => {
+	it('admits an explicitly granted removal and still refuses an ungranted one', () => {
 		const removed = { ...before(), textures: [] };
 		expect(checkSceneRecordScope(before(), removed, { ...baseScope, textures: { added: [] } }).length).toBeGreaterThan(0);
+		expect(checkSceneRecordScope(before(), removed, { ...baseScope, textures: { added: [], removed: ['one'] } })).toEqual([]);
+	});
+
+	it('refuses reordering', () => {
 		const reordered = {
 			...before(),
 			textures: [{ id: 'two', name: 'Two', uri: '/textures/two.png' }, ...before().textures]

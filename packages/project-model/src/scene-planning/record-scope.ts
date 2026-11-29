@@ -64,13 +64,16 @@ export type SceneRecordScope = {
 	 */
 	readonly palette?: { readonly change: 'none' | 'slots' };
 	/**
-	 * The `scene.textures` grant (T2.S4b). A texture record may only be
-	 * **appended** on an id the accepted scene did not carry: an existing record
-	 * compares exactly and order is preserved. A texture is never removed by a
-	 * Finish write, because collecting an orphan record would need a remove grant
-	 * this slice deliberately does not add.
+	 * The `scene.textures` grant (T2.S4b). A texture record may be **appended** on
+	 * an id the accepted scene did not carry, or **removed** only when the
+	 * operation explicitly grants that id. Existing unremoved records compare
+	 * exactly and order is preserved. Recovery releases a lost image's record only
+	 * after its last binding leaves; an ordinary Finish write still retains one.
 	 */
-	readonly textures?: { readonly added: readonly string[] };
+	readonly textures?: {
+		readonly added: readonly string[];
+		readonly removed?: readonly string[];
+	};
 	/** Existing surface Finish assignments this operation may retarget in place. */
 	readonly surfaceFinishes?: {
 		readonly changedKeys: readonly string[];
@@ -393,13 +396,15 @@ function checkTextureScope(
 	if (scope.textures === undefined) return [];
 	const issues: ShapeIssue[] = [];
 	const added = new Set(scope.textures.added);
+	const removed = new Set(scope.textures.removed ?? []);
 	const beforeById = new Map(before.textures.map((texture) => [texture.id, texture]));
 	const afterById = new Map(after.textures.map((texture) => [texture.id, texture]));
 
-	// Order is carried state: the accepted order, then the granted appends. A
-	// texture record is immutable once it exists, so a reorder is never a grant.
+	// Order is carried state: the accepted order minus granted removals, then the
+	// granted appends. A texture record is immutable once it exists, so a reorder
+	// is never a grant.
 	const expectedIds = [
-		...before.textures.map((texture) => texture.id),
+		...before.textures.filter((texture) => !removed.has(texture.id)).map((texture) => texture.id),
 		...after.textures
 			.filter((texture) => added.has(texture.id) && !beforeById.has(texture.id))
 			.map((texture) => texture.id),
@@ -427,6 +432,29 @@ function checkTextureScope(
 			});
 		}
 	}
+	for (const id of removed) {
+		if (!beforeById.has(id)) {
+			issues.push({
+				path: `$.scene.textures.${id}`,
+				code: 'record-scope-violation',
+				message: `Removed texture "${id}" was not part of the accepted source`,
+			});
+		}
+		if (afterById.has(id)) {
+			issues.push({
+				path: `$.scene.textures.${id}`,
+				code: 'record-scope-violation',
+				message: `Removed texture "${id}" is still present`,
+			});
+		}
+		if (added.has(id)) {
+			issues.push({
+				path: `$.scene.textures.${id}`,
+				code: 'record-scope-violation',
+				message: `Texture "${id}" cannot be granted as both added and removed`,
+			});
+		}
+	}
 	for (const texture of after.textures) {
 		if (added.has(texture.id)) continue;
 		const previous = beforeById.get(texture.id);
@@ -448,10 +476,11 @@ function checkTextureScope(
 	}
 	for (const texture of before.textures) {
 		if (afterById.has(texture.id)) continue;
+		if (removed.has(texture.id)) continue;
 		issues.push({
 			path: `$.scene.textures.${texture.id}`,
 			code: 'record-scope-violation',
-			message: `Texture "${texture.id}" may not be removed by the ${scope.operationKind} operation`,
+			message: `Texture "${texture.id}" may not be removed without an explicit grant by the ${scope.operationKind} operation`,
 		});
 	}
 	return issues;

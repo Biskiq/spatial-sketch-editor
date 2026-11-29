@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1148,
+			"lines": 1196,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module."
 		},
 		{
@@ -402,7 +402,7 @@
 		},
 		{
 			"path": "packages/project-model/src/scene-planning/record-scope.ts",
-			"lines": 607,
+			"lines": 636,
 			"reason": "One Scene record-scope check: candidate finalization and scope comparison walk the same record graph."
 		},
 		{
@@ -653,7 +653,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1028,
+			"lines": 1076,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
@@ -842,7 +842,7 @@
 			"file": "packages/project-model/src/scene-planning/finish/plans/edit.ts",
 			"name": "planSceneFinishPatch",
 			"line": 122,
-			"lines": 449,
+			"lines": 468,
 			"reason": "One typed patch application: field edits, override pruning and naming resolve against one immutable base, in order."
 		},
 		{

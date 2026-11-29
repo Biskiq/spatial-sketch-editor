@@ -58,6 +58,7 @@ Run from the worktree root unless noted.
 | API types | `npm run check:api` | pass |
 | Editor types | `cd apps/editor && npm run check` | 0 errors, 6 pre-existing warnings (`StageToolbars.svelte`, `StagePanels.svelte`, `StudioRootPanel.svelte`, `VisitorPreviewSurface.svelte`); the `perf/sl-family/vite.config.ts` config-load notice is pre-existing |
 | Scoped editor/render tests | `npx vitest run` over the focused files below | 70 pass across 5 files |
+| Save-window regressions | `npx vitest run apps/editor/tests/lib/project-model/finish-planners.test.ts apps/editor/tests/lib/authoring/look/finish-card.test.ts` | 79 pass (59 planner, 20 card) |
 | Architecture | `npm run test:arch` | 460 tests, 16 files, pass |
 | DB-backed API suite | `DATABASE_URL=postgresql://biskiq:biskiq@127.0.0.1:5433/biskiq npm run test:api` | 172 pass, 0 fail, 0 skipped |
 
@@ -69,7 +70,10 @@ Focused files:
 - `apps/editor/tests/lib/render/materials/target-analysis.test.ts`
 - `apps/editor/tests/lib/authoring/look/appearance-issues.test.ts` (pinned identity, shared
   packed roles, generation floor, real entity producer → consumer)
-- `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (multi-role Replace)
+- `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (multi-role Replace, release and
+  Undo)
+- `apps/editor/tests/lib/project-model/finish-planners.test.ts` (release retention, Undo and
+  explicit texture-removal admission)
 - `apps/editor/tests/lib/authoring/look/finish-editor.test.ts`
 - `apps/editor/tests/lib/render/materials/finish-retry.test.ts`
 - `apps/editor/tests/lib/render/scene-entity-representation.test.ts` (texture-arrival Canvas
@@ -80,6 +84,9 @@ growth in `finish-authoring`, `finish-card`, `project-session`, `appearance-issu
 `FinishCardSection`, `material-import` and the hotspot baselines; `workspace-host` and
 `createWorkspaceHost` shrank and were lowered. `finish-editor` stayed under 1,000 lines by
 moving image identity/display facts to `finish-image-facts.ts`, so `filesOver1000` remains 13.
+The save-window release then raised four reviewed baselines (`record-scope.ts`,
+`finish-card.svelte.ts`, `createFinishCard`, `planSceneFinishPatch`) to their exact current
+sizes; no count changed and no new file crossed 1,000 lines.
 
 ## Exit coverage and limitations
 
@@ -95,7 +102,10 @@ Covered by unit/integration tests:
 - RMA (roughness R, metallic G, AO B), ORM/ARM (AO R, roughness G, metallic B), GL/DX
   selection, explicit correction precedence, exact-file acknowledgement and candidate choice;
 - imported-file provenance and no displacement assignment;
-- `private, no-store` on mutable asset failures with successful reuse still cacheable.
+- `private, no-store` on mutable asset failures with successful reuse still cacheable;
+- Save-window release: removing the last Finish/material-definition binding releases the
+  texture record and resource, still-referenced textures are retained, explicit removal is
+  admitted, and Undo restores the exact pre-recovery envelope.
 
 ## Signed-in Stage acceptance
 
@@ -142,8 +152,38 @@ Observed sequence:
    tests; this acceptance verifies the signed-in Stage render path, not a per-channel pixel
    decomposition.
 
-**Save-window limitation observed:** after Replace or Turn off, the old texture record stays
-registered for exact Undo, so the project image closure still names the deleted backing
-object. Save therefore refuses with *Project image “…” bytes are missing from storage* until
-those bytes are restored. This is the existing all-registered-images Save policy, not a
-relink/repair success; it is reported here rather than weakening the repair checks.
+## Save-window repair and signed-in reload regression
+
+The earlier acceptance exposed a Save-window gap: after Replace or Turn off, the old texture
+record stayed registered for exact Undo, so the project image closure still named the deleted
+backing object and Save refused with *Project image “…” bytes are missing from storage*. That
+gap is now closed without restoring the deleted bytes:
+
+- `releaseUnusedProjectTextures` removes the old Scene texture record and its matching
+  `texture` resource only after no Finish or material-definition binding still names it.
+- Recovery writes declare an explicit `release`; the Scene scope grants the matching
+  `textures.removed` admission. Ordinary Finish edits still retain an orphan record.
+- Undo remains one authored step: it restores the exact pre-recovery envelope, including the
+  old record, pin and binding. That undone state still carries the incident and is
+  intentionally unsaveable until repaired again.
+
+Signed-in regression run on 29 November 2026 against the isolated `npm run dev:local` stack,
+using the disposable registered account, normal registration and real local SeaweedFS deletion:
+
+1. A packed-ORM project was opened and the recovery box selected. The backing object for its
+   three role maps was removed from the local SeaweedFS bucket.
+2. WebGL context loss followed by Canvas *Retry* produced the real *Missing image* incident
+   for the roughness role, naming the asset and the *Turn off roughness, metal and occlusion*
+   action.
+3. *Turn off roughness, metal and occlusion* produced one authored write (*Unsaved changes*
+   plus one Undo step).
+4. **Save succeeded with HTTP 200 as version 3.** The saved source had `scene.textures: []`,
+   `resources: []`, and all three role maps `null`; the deleted object was not recreated. The
+   asset row remains `ready` but is no longer part of the project image closure.
+5. Reloading the saved project admitted it, and reselecting the box showed the recovered
+   material with no incident, no amber hatch and no role maps
+   (`signed-in-save-reload.png`). The incident tile stayed visible until this reload in the
+   headless WebGL recovery; the saved source and the reloaded project were clean.
+
+In short: Replace and Turn off can now be saved without restoring the lost texture bytes,
+while Undo still restores the pre-recovery record and binding for a later repair.

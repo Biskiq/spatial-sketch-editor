@@ -76,6 +76,7 @@ export function materialCandidateScopeProblem(
 	afterLock: readonly import('../../units/types').DependencyLockEntry[],
 	allowedResourceIds: ReadonlySet<string>,
 	addedLocks: readonly import('../../units/types').DependencyLockEntry[],
+	allowedRemovedResourceIds: ReadonlySet<string> = new Set(),
 ): string | null {
 	const resourceKey = (resource: TypedResource) => `${resource.kind}:${resource.id}`;
 	const beforeById = new Map(beforeResources.map((resource) => [resourceKey(resource), resource]));
@@ -83,7 +84,13 @@ export function materialCandidateScopeProblem(
 	if (afterById.size !== afterResources.length) return 'Two resources claim the same identity.';
 	for (const [key, resource] of beforeById) {
 		const next = afterById.get(key);
-		if (next === undefined || JSON.stringify(next) !== JSON.stringify(resource)) {
+		if (next === undefined) {
+			if (resource.kind !== 'texture' || !allowedRemovedResourceIds.has(resource.id)) {
+				return 'A material registration may not remove an undeclared resource.';
+			}
+			continue;
+		}
+		if (JSON.stringify(next) !== JSON.stringify(resource)) {
 			return 'A material registration may not change an existing resource.';
 		}
 	}
@@ -95,6 +102,11 @@ export function materialCandidateScopeProblem(
 	for (const id of allowedResourceIds) {
 		if (![...afterById.values()].some((resource) => resource.id === id)) {
 			return 'A material registration omitted one of its declared resources.';
+		}
+	}
+	for (const id of allowedRemovedResourceIds) {
+		if (beforeById.has(`texture:${id}`) && afterById.has(`texture:${id}`)) {
+			return 'A material registration did not remove one of its declared resources.';
 		}
 	}
 	const lockKey = (entry: import('../../units/types').DependencyLockEntry) => JSON.stringify(entry);

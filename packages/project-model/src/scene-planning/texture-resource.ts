@@ -23,6 +23,8 @@
  */
 import { ARTWORK_MAX_BYTES } from '../artwork-image';
 import { isArtworkAssetId } from '../artwork';
+import { finishTextureBindings } from '../materials/read';
+import type { SceneMaterialInstance, SceneTextureAsset } from '../scene';
 import type { ProjectEnvelope, ResourcePin, TypedResource } from '../units/types';
 
 /** The three image formats P20 and the Finish importer admit. */
@@ -133,5 +135,51 @@ export function withFinishTextureResource(
 				},
 			},
 		},
+	};
+}
+
+/**
+ * Drop the texture records and pins a recovery no longer needs. Only the
+ * caller's explicit release candidates are considered, and only when no Finish
+ * or material definition still names them. Returning the same arrays when
+ * nothing is safe to release keeps ordinary image replacement unchanged.
+ */
+export function releaseUnusedProjectTextures(input: {
+	readonly materials: readonly SceneMaterialInstance[];
+	readonly textures: readonly SceneTextureAsset[];
+	readonly resources: readonly TypedResource[];
+	readonly requested: readonly string[];
+}): {
+	readonly textures: SceneTextureAsset[];
+	readonly resources: TypedResource[];
+	readonly removed: readonly string[];
+} {
+	if (input.requested.length === 0) {
+		return { textures: [...input.textures], resources: [...input.resources], removed: [] };
+	}
+	const requested = new Set(input.requested);
+	const used = new Set<string>();
+	for (const material of input.materials) {
+		for (const binding of finishTextureBindings(material)) used.add(binding.textureId);
+	}
+	for (const resource of input.resources) {
+		if (resource.kind !== 'material' || resource.material === undefined) continue;
+		for (const image of resource.material.images) {
+			if ('textureId' in image.source) used.add(image.source.textureId);
+		}
+	}
+	const removed = input.textures
+		.filter((texture) => requested.has(texture.id) && !used.has(texture.id))
+		.map((texture) => texture.id);
+	if (removed.length === 0) {
+		return { textures: [...input.textures], resources: [...input.resources], removed };
+	}
+	const released = new Set(removed);
+	return {
+		textures: input.textures.filter((texture) => !released.has(texture.id)),
+		resources: input.resources.filter(
+			(resource) => !(resource.kind === 'texture' && released.has(resource.id)),
+		),
+		removed,
 	};
 }

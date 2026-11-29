@@ -568,6 +568,8 @@ export function createFinishCard(host: FinishCardHost) {
 			readonly base?: { readonly catalogue: MaterialId };
 			/** Image registrations the edits bind (the S4 import's record and pin). */
 			readonly images?: readonly unknown[];
+			/** Lost project textures this recovery may collect once unbound. */
+			readonly release?: readonly string[];
 		} | null,
 	): Promise<boolean> {
 		clearPreview();
@@ -596,6 +598,9 @@ export function createFinishCard(host: FinishCardHost) {
 					...(built.images === undefined || built.images.length === 0
 						? {}
 						: { images: built.images }),
+					...(built.release === undefined || built.release.length === 0
+						? {}
+						: { release: built.release }),
 				} as never,
 				capturedInputs: [],
 				allocatedIds: plan.allocates ? [{ kind: 'scene-finish', id: crypto.randomUUID() }] : [],
@@ -643,9 +648,15 @@ export function createFinishCard(host: FinishCardHost) {
 		}));
 	}
 
-	function setColourMode(target: FinishCardTarget, mode: FinishColourMode): Promise<boolean> {
+	function setColourMode(
+		target: FinishCardTarget,
+		mode: FinishColourMode,
+		options: { readonly releaseOld?: boolean } = {},
+	): Promise<boolean> {
 		return write(target, (inspected) => {
 			const source = sourceOf(inspected);
+			const release =
+				options.releaseOld && mode === 'painted' ? textureIdsFor(inspected, ['color']) : [];
 			if (mode === 'natural')
 				return { edits: colourModeEdits(source, 'natural', null, inspected.recipes) };
 			const current =
@@ -654,7 +665,10 @@ export function createFinishCard(host: FinishCardHost) {
 					: (source.overrides?.color ?? null);
 			const fallback: SceneColor =
 				inspected.palette[0] !== undefined ? { slot: inspected.palette[0].id } : '#9aa58c';
-			return { edits: colourModeEdits(source, mode, current ?? fallback, inspected.recipes) };
+			return {
+				edits: colourModeEdits(source, mode, current ?? fallback, inspected.recipes),
+				...(release.length === 0 ? {} : { release }),
+			};
 		});
 	}
 
@@ -918,6 +932,15 @@ export function createFinishCard(host: FinishCardHost) {
 	 * binds the S4-imported image and registers its record and pin, so it is one
 	 * undo and Undo restores the old binding (and its issue) exactly.
 	 */
+	function textureIdsFor(inspected: Inspected, roles: readonly MapRole[]): string[] {
+		const ids = new Set<string>();
+		for (const role of roles) {
+			const image = inspected.images[role]?.image;
+			if (image !== undefined && 'textureId' in image) ids.add(image.textureId);
+		}
+		return [...ids];
+	}
+
 	function replaceRoleImage(
 		target: FinishCardTarget,
 		role: MapRole,
@@ -935,6 +958,7 @@ export function createFinishCard(host: FinishCardHost) {
 		target: FinishCardTarget,
 		roles: readonly MapRole[],
 		image: FinishRoleImage,
+		options: { readonly releaseOld?: boolean } = {},
 	): Promise<boolean> {
 		return write(target, (inspected) => {
 			const scene = host.services()?.stage.snapshot().domain.scene;
@@ -950,6 +974,9 @@ export function createFinishCard(host: FinishCardHost) {
 					resource.pin?.hash === image.sha256,
 			);
 			const unique = [...new Set(roles)];
+			const release = options.releaseOld
+				? textureIdsFor(inspected, unique).filter((id) => id !== image.assetId)
+				: [];
 			return {
 				edits: unique.map((role) => ({
 					field: `maps.${role}` as const,
@@ -968,6 +995,26 @@ export function createFinishCard(host: FinishCardHost) {
 								},
 							}),
 				})),
+				...(release.length === 0 ? {} : { release }),
+			};
+		});
+	}
+
+	/**
+	 * Turn every role off in one authored write. Recovery also releases the lost
+	 * project textures once no Finish or material definition still names them;
+	 * Undo restores the exact pre-recovery record and its incident.
+	 */
+	function disableRoleImages(
+		target: FinishCardTarget,
+		roles: readonly MapRole[],
+	): Promise<boolean> {
+		return write(target, (inspected) => {
+			const unique = [...new Set(roles)];
+			const release = textureIdsFor(inspected, unique);
+			return {
+				edits: unique.map((role) => ({ field: `maps.${role}` as const, op: 'disable' as const })),
+				...(release.length === 0 ? {} : { release }),
 			};
 		});
 	}
@@ -1127,6 +1174,7 @@ export function createFinishCard(host: FinishCardHost) {
 		replaceImage,
 		replaceRoleImage,
 		replaceRoleImages,
+		disableRoleImages,
 		/** The Card's open user (`finishCardTargetKey`), or null when no user is open. */
 		get focusedKey(): string | null {
 			return focusKey;

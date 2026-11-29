@@ -58,7 +58,7 @@ export function createAppearanceRepairActions(input: {
 				}
 				outcome = await input.imageFlow.begin(file, async (image, warning) => {
 					if (!input.imageWriteIsCurrent(context)) return { kind: 'no-op' };
-					if (await cardApi.replaceRoleImages(target, roles, image)) {
+					if (await cardApi.replaceRoleImages(target, roles, image, { releaseOld: true })) {
 						if (warning !== null) input.onNotice(warning);
 						return { kind: 'accepted' };
 					}
@@ -89,11 +89,9 @@ export function createAppearanceRepairActions(input: {
 			const roles = issue.roles.length === 0 ? [role] : issue.roles;
 			let ok = false;
 			if (roles.length === 1 && role === 'color') {
-				ok = await cardApi.setColourMode(target, 'painted');
+				ok = await cardApi.setColourMode(target, 'painted', { releaseOld: true });
 			} else {
-				ok = await cardApi.edit(target, () =>
-					roles.map((entry) => ({ field: `maps.${entry}` as const, op: 'disable' as const })),
-				);
+				ok = await cardApi.disableRoleImages(target, roles);
 			}
 			if (ok) {
 				issues.noteRepaired({
