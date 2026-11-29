@@ -6,7 +6,8 @@
  * section/visibility.ts`; only the import paths and the exported name differ.
  * Do not edit: a reference that changes with the code under test proves
  * nothing. If the shipped classifier's output is meant to change, re-derive
- * this file from that commit and say so.
+ * this file from that commit and say so. The SL perf probe
+ * (`apps/editor/perf/sl-family/probe.ts`) times against this same copy.
  */
 import type { WorkObserver } from '../../src/kernel/work-observer';
 import { countWork, p2311Measure } from '../../src/kernel/work-observer';

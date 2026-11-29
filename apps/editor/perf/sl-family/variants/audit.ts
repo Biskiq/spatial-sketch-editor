@@ -1,21 +1,29 @@
 /**
  * Audit: is the residual classifier cost a harness artefact or the algorithm?
  *
- * The BVH removed the occluder scan (27 M visits -> 151 k) yet the classifier
- * only fell 4.7x, leaving ~68 ms on `wide`. This script decomposes that residue
- * instead of assuming it is irreducible:
+ * After the BVH removed the occluder scan, the classifier still cost far more
+ * than its visits suggest. This script decomposes that residue instead of
+ * assuming it is irreducible (results: `../FINDINGS.md`, "Audit"):
  *
  * 1. instrumentation — `classifySectionEdges` is timed inside the probe's
  *    `time()`, which installs a global work observer. Every pair calls
  *    `countWork` through it. Compare raw vs instrumented.
  * 2. scan — projection plus BVH traversal and the screening cascade, with the
  *    exact predicate stubbed out.
- * 3. predicate — the exact test alone, over the pairs the classifier actually
- *    visits, in three variants: shipped, sqrt/no-alloc scratch, convex clip.
+ * 3. predicate — the shipped exact test alone, over the pairs the classifier
+ *    actually visits. The faster predicate variants once measured here
+ *    (sqrt/scratch, convex + seam union) were unreviewed and are removed; their
+ *    source is pinned at `1303d35ed` and their numbers are in FINDINGS.
  * 4. subtraction — the two `subtractOverlaps` passes, which are inside the
  *    classifier but are not occlusion work.
  *
- * Run: SL_PROBE_LIB=1 SL_FIXTURE=wide npx vite-node -c .../vite.config.ts variants/audit.ts
+ * Two further modes are the slab probes for per-object caching and early
+ * depth rejection: `SL_SWEEP=1` sweeps `depthMeters`, and `SL_BUCKETS=<m>`
+ * buckets every face by its `w` range against a slab of that depth.
+ *
+ * Run from the repository root:
+ *   SL_PROBE_LIB=1 SL_FIXTURE=wide [SL_SWEEP=1 | SL_BUCKETS=4] npx vite-node \
+ *     -c apps/editor/perf/sl-family/vite.config.ts apps/editor/perf/sl-family/variants/audit.ts
  */
 import { performance } from 'node:perf_hooks';
 import { compileWallFirstLayoutGeometryFresh } from '@portfolio/layout-core/geometry';
@@ -41,9 +49,6 @@ import type {
 } from '../../../../../packages/layout-core/src/plan/section/types';
 import { slFixtures, type SlFixture } from '../fixtures';
 import { visibilityDetails, visibilityInputs } from '../probe';
-
-const EPS = 1e-9;
-const INSTRUMENT_EPS = 1e-6;
 
 type Pair = {
 	readonly start: SectionVec2;
@@ -130,7 +135,7 @@ function collectPairs(
 			pairs.push({ ...pair, occluder });
 			return false;
 		};
-		if (index !== null) index.query(start, end, box, wMax, visit);
+		if (index !== null) index.query(box, wMax, visit);
 		else
 			for (const occluder of occluders) {
 				if (occluder.wMin >= wMax - 1e-6 + 1e-12) break;
@@ -166,265 +171,9 @@ function scanOnly(
 			if (screened(pair, occluder)) touched += 1;
 			return false;
 		};
-		if (index !== null) index.query(start, end, box, wMax, visit);
+		if (index !== null) index.query(box, wMax, visit);
 	}
 	return touched;
-}
-
-// --- predicate variants ----------------------------------------------------
-
-function strictlyInsideSqrt(point: SectionVec2, polygon: readonly SectionVec2[]): boolean {
-	let inside = false;
-	let best = Number.POSITIVE_INFINITY;
-	for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
-		const a = polygon[index]!;
-		const b = polygon[previous]!;
-		if (a[1] > point[1] !== b[1] > point[1]) {
-			const x = ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0];
-			if (point[0] < x) inside = !inside;
-		}
-		const dx = a[0] - b[0];
-		const dz = a[1] - b[1];
-		const squared = dx * dx + dz * dz;
-		if (!(squared > 0)) continue;
-		const amount = Math.max(
-			0,
-			Math.min(1, ((point[0] - b[0]) * dx + (point[1] - b[1]) * dz) / squared),
-		);
-		const px = b[0] + dx * amount - point[0];
-		const pz = b[1] + dz * amount - point[1];
-		const distance = Math.sqrt(px * px + pz * pz);
-		if (distance < best) best = distance;
-	}
-	return inside && best > EPS;
-}
-
-const scratch = new Float64Array(64);
-
-function insideIntervalsSqrt(
-	start: SectionVec2,
-	end: SectionVec2,
-	polygon: readonly SectionVec2[],
-	interior: readonly (readonly [SectionVec2, SectionVec2])[],
-): Array<{ start: number; end: number }> {
-	if (interior.length > 0) return insideIntervals(start, end, polygon, interior);
-	if (polygon.length + 2 > scratch.length) return insideIntervals(start, end, polygon, interior);
-	let count = 0;
-	scratch[count++] = 0;
-	scratch[count++] = 1;
-	const dx = end[0] - start[0];
-	const dz = end[1] - start[1];
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		const ex = b[0] - a[0];
-		const ez = b[1] - a[1];
-		const denominator = dx * ez - dz * ex;
-		if (Math.abs(denominator) <= 1e-12) {
-			if (Math.abs((a[0] - start[0]) * dz - (a[1] - start[1]) * dx) > 1e-9) continue;
-			for (const point of [a, b]) {
-				const lengthSquared = dx * dx + dz * dz;
-				if (!(lengthSquared > 0)) continue;
-				const amount =
-					((point[0] - start[0]) * dx + (point[1] - start[1]) * dz) / lengthSquared;
-				if (amount >= -1e-9 && amount <= 1 + 1e-9)
-					scratch[count++] = Math.max(0, Math.min(1, amount));
-			}
-			continue;
-		}
-		const relativeX = a[0] - start[0];
-		const relativeZ = a[1] - start[1];
-		const amount = (relativeX * ez - relativeZ * ex) / denominator;
-		const alongEdge = (relativeX * dz - relativeZ * dx) / denominator;
-		if (amount < -1e-9 || amount > 1 + 1e-9) continue;
-		if (alongEdge < -1e-9 || alongEdge > 1 + 1e-9) continue;
-		scratch[count++] = Math.max(0, Math.min(1, amount));
-	}
-	// insertion sort, no comparator closure
-	for (let at = 1; at < count; at += 1) {
-		const value = scratch[at]!;
-		let scan = at - 1;
-		while (scan >= 0 && scratch[scan]! > value) {
-			scratch[scan + 1] = scratch[scan]!;
-			scan -= 1;
-		}
-		scratch[scan + 1] = value;
-	}
-	const intervals: Array<{ start: number; end: number }> = [];
-	let previous = -1;
-	for (let at = 0; at < count; at += 1) {
-		const value = scratch[at]!;
-		if (previous >= 0 && value - previous <= 1e-9) continue;
-		if (previous >= 0) {
-			const a = previous;
-			const b = value;
-			const mid = (a + b) / 2;
-			const point: SectionVec2 = [
-				start[0] + (end[0] - start[0]) * mid,
-				start[1] + (end[1] - start[1]) * mid,
-			];
-			if (strictlyInsideSqrt(point, polygon)) {
-				const last = intervals[intervals.length - 1];
-				if (last !== undefined && Math.abs(last.end - a) <= 1e-9) last.end = b;
-				else intervals.push({ start: a, end: b });
-			}
-		}
-		previous = value;
-	}
-	return intervals;
-}
-
-/** Convex half-plane clip, no boundary-parameter array. */
-function convexIntervals(
-	start: SectionVec2,
-	end: SectionVec2,
-	polygon: readonly SectionVec2[],
-	orientation: number,
-): Array<{ start: number; end: number }> {
-	let low = 0;
-	let high = 1;
-	const dx = end[0] - start[0];
-	const dz = end[1] - start[1];
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		const ex = (b[0] - a[0]) * orientation;
-		const ez = (b[1] - a[1]) * orientation;
-		// f(t) = cross(edge, p(t) - a); inside is f >= 0.
-		const f0 = ex * (start[1] - a[1]) - ez * (start[0] - a[0]);
-		const slope = ex * dz - ez * dx;
-		if (slope === 0) {
-			if (f0 < 0) return [];
-			continue;
-		}
-		const root = -f0 / slope;
-		if (slope > 0) {
-			if (root > low) low = root;
-		} else if (root < high) high = root;
-	}
-	if (!(high - low > 1e-9)) return [];
-	const mid = (low + high) / 2;
-	const point: SectionVec2 = [start[0] + dx * mid, start[1] + dz * mid];
-	if (!strictlyInsideSqrt(point, polygon)) return [];
-	return [{ start: low, end: high }];
-}
-
-function onInteriorSqrt(
-	point: SectionVec2,
-	segments: readonly (readonly [SectionVec2, SectionVec2])[],
-): boolean {
-	for (const [a, b] of segments) {
-		const dx = b[0] - a[0];
-		const dz = b[1] - a[1];
-		const squared = dx * dx + dz * dz;
-		if (!(squared > 0)) continue;
-		const amount = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dz) / squared;
-		if (amount < -1e-9 || amount > 1 + 1e-9) continue;
-		const px = a[0] + dx * amount - point[0];
-		const pz = a[1] + dz * amount - point[1];
-		if (Math.sqrt(px * px + pz * pz) <= 1e-9) return true;
-	}
-	return false;
-}
-
-/** The t-range where the edge runs along a seam segment, or null. */
-function seamSpan(
-	start: SectionVec2,
-	end: SectionVec2,
-	a: SectionVec2,
-	b: SectionVec2,
-): { start: number; end: number } | null {
-	const dx = end[0] - start[0];
-	const dz = end[1] - start[1];
-	const length = Math.hypot(dx, dz);
-	if (!(length > 0)) return null;
-	const ex = b[0] - a[0];
-	const ez = b[1] - a[1];
-	const denominator = dx * ez - dz * ex;
-	if (Math.abs(denominator) > 1e-12 * length * Math.hypot(ex, ez)) return null;
-	if (Math.abs((a[0] - start[0]) * dz - (a[1] - start[1]) * dx) / length > 1e-9) return null;
-	if (Math.abs((b[0] - start[0]) * dz - (b[1] - start[1]) * dx) / length > 1e-9) return null;
-	const squared = length * length;
-	const ta = ((a[0] - start[0]) * dx + (a[1] - start[1]) * dz) / squared;
-	const tb = ((b[0] - start[0]) * dx + (b[1] - start[1]) * dz) / squared;
-	const low = Math.max(0, Math.min(ta, tb));
-	const high = Math.min(1, Math.max(ta, tb));
-	return high - low > 1e-9 ? { start: low, end: high } : null;
-}
-
-/** Convex clip plus the seam rule, as a union of intervals, no boundary scan. */
-function convexSeamIntervals(
-	start: SectionVec2,
-	end: SectionVec2,
-	polygon: readonly SectionVec2[],
-	interior: readonly (readonly [SectionVec2, SectionVec2])[],
-	orientation: number,
-): Array<{ start: number; end: number }> {
-	let low = 0;
-	let high = 1;
-	const dx = end[0] - start[0];
-	const dz = end[1] - start[1];
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		const ex = (b[0] - a[0]) * orientation;
-		const ez = (b[1] - a[1]) * orientation;
-		const f0 = ex * (start[1] - a[1]) - ez * (start[0] - a[0]);
-		const slope = ex * dz - ez * dx;
-		if (slope === 0) {
-			if (f0 < 0) return [];
-			continue;
-		}
-		const root = -f0 / slope;
-		if (slope > 0) {
-			if (root > low) low = root;
-		} else if (root < high) high = root;
-	}
-	const collected: Array<{ start: number; end: number }> = [];
-	if (high - low > 1e-9) collected.push({ start: low, end: high });
-	for (const seam of interior) {
-		const span = seamSpan(start, end, seam[0], seam[1]);
-		if (span !== null) collected.push(span);
-	}
-	if (collected.length === 0) return [];
-	collected.sort((left, right) => left.start - right.start || left.end - right.end);
-	const merged: Array<{ start: number; end: number }> = [];
-	for (const interval of collected) {
-		const last = merged[merged.length - 1];
-		if (last !== undefined && interval.start <= last.end + 1e-9) {
-			if (interval.end > last.end) last.end = interval.end;
-		} else merged.push({ ...interval });
-	}
-	const kept: Array<{ start: number; end: number }> = [];
-	for (const interval of merged) {
-		const mid = (interval.start + interval.end) / 2;
-		const point: SectionVec2 = [start[0] + dx * mid, start[1] + dz * mid];
-		if (onInteriorSqrt(point, interior) || strictlyInsideSqrt(point, polygon))
-			kept.push(interval);
-	}
-	return kept;
-}
-
-function polygonOrientation(polygon: readonly SectionVec2[]): number {
-	let area = 0;
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		area += a[0] * b[1] - b[0] * a[1];
-	}
-	return area >= 0 ? 1 : -1;
-}
-
-function isConvex(polygon: readonly SectionVec2[], orientation: number): boolean {
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		const c = polygon[(index + 2) % polygon.length]!;
-		const crossValue =
-			(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-		if (crossValue * orientation < 0) return false;
-	}
-	return true;
 }
 
 // --- main ------------------------------------------------------------------
@@ -446,66 +195,6 @@ function audit(fixture: SlFixture): void {
 		lengths.set(pair.occluder.polygon.length, (lengths.get(pair.occluder.polygon.length) ?? 0) + 1);
 		if ((pair.occluder.interior?.length ?? 0) > 0) interiorPolygons += 1;
 	}
-	const orientation = new Map<SectionOccluder, number>();
-	const convex = new Map<SectionOccluder, boolean>();
-	for (const pair of pairs) {
-		if (orientation.has(pair.occluder)) continue;
-		const sign = polygonOrientation(pair.occluder.polygon);
-		orientation.set(pair.occluder, sign);
-		convex.set(pair.occluder, isConvex(pair.occluder.polygon, sign));
-	}
-	const convexPairs = pairs.filter((pair) => convex.get(pair.occluder) === true);
-
-	// Parity of the faster predicate variants, per pair, against the shipped one.
-	let sqrtMismatch = 0;
-	let convexMismatch = 0;
-	let maxDeviation = 0;
-	const mismatchDetail: string[] = [];
-	for (const pair of pairs) {
-		const reference = insideIntervals(pair.start, pair.end, pair.occluder.polygon, pair.occluder.interior);
-		const sqrtResult = insideIntervalsSqrt(pair.start, pair.end, pair.occluder.polygon, pair.occluder.interior);
-		if (reference.length !== sqrtResult.length) sqrtMismatch += 1;
-		else
-			for (let index = 0; index < reference.length; index += 1) {
-				const deviation = Math.max(
-					Math.abs(reference[index]!.start - sqrtResult[index]!.start),
-					Math.abs(reference[index]!.end - sqrtResult[index]!.end),
-				);
-				if (deviation > maxDeviation) maxDeviation = deviation;
-				if (deviation > 1e-9) sqrtMismatch += 1;
-			}
-		if (convex.get(pair.occluder) === true) {
-			const convexResult = convexSeamIntervals(
-				pair.start,
-				pair.end,
-				pair.occluder.polygon,
-				pair.occluder.interior ?? [],
-				orientation.get(pair.occluder)!,
-			);
-			if (reference.length !== convexResult.length) {
-				convexMismatch += 1;
-				if (mismatchDetail.length < 5)
-					mismatchDetail.push(
-						`len ${reference.length}->${convexResult.length}, polygon ${pair.occluder.polygon.length}, ref ${JSON.stringify(reference)}, convex ${JSON.stringify(convexResult)}`,
-					);
-			} else
-				for (let index = 0; index < reference.length; index += 1) {
-					const deviation = Math.max(
-						Math.abs(reference[index]!.start - convexResult[index]!.start),
-						Math.abs(reference[index]!.end - convexResult[index]!.end),
-					);
-					if (deviation > maxDeviation) maxDeviation = deviation;
-					if (deviation > 1e-9) {
-						convexMismatch += 1;
-						if (mismatchDetail.length < 5)
-							mismatchDetail.push(
-								`dt ${deviation.toExponential(2)}, polygon ${pair.occluder.polygon.length}, ref ${JSON.stringify(reference)}, convex ${JSON.stringify(convexResult)}`,
-							);
-					}
-				}
-		}
-	}
-
 	const raw = measure(() => {
 		classifySectionEdges(edges, occluders, frame);
 	});
@@ -526,24 +215,6 @@ function audit(fixture: SlFixture): void {
 	const predicateShipped = measure(() => {
 		for (const pair of pairs)
 			insideIntervals(pair.start, pair.end, pair.occluder.polygon, pair.occluder.interior);
-	});
-	const predicateSqrt = measure(() => {
-		for (const pair of pairs)
-			insideIntervalsSqrt(pair.start, pair.end, pair.occluder.polygon, pair.occluder.interior);
-	});
-	const predicateShippedConvex = measure(() => {
-		for (const pair of convexPairs)
-			insideIntervals(pair.start, pair.end, pair.occluder.polygon, pair.occluder.interior);
-	});
-	const predicateConvex = measure(() => {
-		for (const pair of convexPairs)
-			convexSeamIntervals(
-				pair.start,
-				pair.end,
-				pair.occluder.polygon,
-				pair.occluder.interior ?? [],
-				orientation.get(pair.occluder)!,
-			);
 	});
 	const classification = classifySectionEdges(edges, occluders, frame);
 	const subtract = measure(() => {
@@ -566,21 +237,7 @@ function audit(fixture: SlFixture): void {
 	console.log(line('classify instrumented', `${instrumented.toFixed(2)} ms`));
 	console.log(line('scan only (stub predicate)', `${scan.toFixed(2)} ms`));
 	console.log(line('predicate shipped', `${predicateShipped.toFixed(2)} ms`));
-	console.log(line('predicate sqrt + scratch', `${predicateSqrt.toFixed(2)} ms`));
-	console.log(
-		line(
-			`predicate convex+seam (${convexPairs.length})`,
-			`${predicateConvex.toFixed(2)} ms (shipped on same subset ${predicateShippedConvex.toFixed(2)} ms)`,
-		),
-	);
 	console.log(line('subtractOverlaps x2', `${subtract.toFixed(2)} ms`));
-	console.log(
-		line(
-			'parity sqrt / convex',
-			`${sqrtMismatch} / ${convexMismatch} of ${pairs.length} pairs, max dt ${maxDeviation.toExponential(2)}`,
-		),
-	);
-	for (const detail of mismatchDetail) console.log(`  mismatch: ${detail}`);
 }
 
 /**

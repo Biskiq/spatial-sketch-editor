@@ -95,7 +95,16 @@ They are not active instructions and must not be merged over this implementation
 | `lib/trace-*.ts`, `lib/save-trace.ts` | Diagnostics the project-lifecycle acceptance still uses |
 | `generate-workloads.ts`, `lib/workloads/grid.ts` | `grid-M` and `grid-L` only |
 | `bundle-report.mjs` | Route payload report (`npm run perf:bundle`) |
-| `regressions/` | Persistent-structure comparisons, not a timed suite |
+| `sl-family/` | Owner-initiated SL1–SL3 Section research probes; see below |
+
+## SL-family Section research
+
+`sl-family/` holds the Node probes and the evidence behind PR #458's two Section indexes and the
+converged next direction (per-object geometry caching, early slab rejection). It is research under the
+measurement policy above, not a gate and not another spot-check workload. Start with
+[`sl-family/FINDINGS.md`](./sl-family/FINDINGS.md): commands, what each number is, the decision record
+and the limitations. Exact-parity correctness lives in the committed layout-core and editor tests the
+findings name, not in the probes.
 
 ## Focused browser wiring regression
 

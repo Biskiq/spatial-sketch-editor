@@ -67,7 +67,9 @@ import {
 	type SectionEdgePiece,
 } from '../../../../packages/layout-core/src/plan/section/visibility';
 import type { SectionOccluder } from '../../../../packages/layout-core/src/plan/section/types';
-import { classifySectionEdgesBaseline } from './variants/baseline-classify';
+// The pre-index classifier, frozen once and shared with the committed
+// exact-parity regression in layout-core.
+import { classifySectionEdgesAt898bbf464 as classifySectionEdgesBaseline } from '../../../../packages/layout-core/tests/__fixtures__/section-classify-898bbf464';
 import { buildPaperPlan } from '$lib/authoring/stage/paper-plan';
 import { paperMarkSet } from '$lib/authoring/stage/paper-marks';
 import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';

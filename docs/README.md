@@ -68,7 +68,8 @@ history. Put a single-PR plan on its PR; keep a multi-PR blueprint here only whi
 
 ## Planning non-trivial work
 
-These are distilled from T1, T2 and S8; they are guidance, not a process gate.
+These are distilled from T1, T2, S8 and the SL3 Section work (#452, #458); they are guidance, not a
+process gate.
 
 1. **Separate wiring gaps from inventions first.** If the capability already exists in `packages/*`
   planners and only exposure is missing, ship the UI over the proven operation as a direct PR with no
@@ -90,3 +91,22 @@ These are distilled from T1, T2 and S8; they are guidance, not a process gate.
 5. **Preserve the non-obvious.** When consolidating, keep tolerances, rationale, named exceptions and
   open seams even when the implementation detail moves. A contract that merely restates a destination
   essay or a format integer duplicates code and will drift.
+6. **Accelerate exact geometry against a frozen reference.** For geometry, spatial-query and
+  performance work ([SL evidence](../apps/editor/perf/sl-family/FINDINGS.md)). These shape how an
+  investigation is done; they add no benchmark obligation, and the
+  [measurement policy](./reference/rendering.md#measurement-policy) still decides when to measure:
+  - Compare against the verbatim pre-change code at full precision — `Object.is`, emission order, no
+    rounding or sorting — and commit that differential where CI runs it. A probe's A/B ratio is not
+    parity evidence, and a reference copied by hand drifts.
+  - Name what each oracle covers. N13 certifies cut caps, not visibility or picking; a certified
+    oracle for one stream is no evidence for another.
+  - Prove an index's pruning bound per configuration, test the configuration where it is false
+    (orthographic for a perspective bound), and fall back to the exact unindexed path there — never a
+    widened guess or a safety factor.
+  - A fast path that changes a boundary convention (convex clip, Liang–Barsky) breaks exactness at
+    seams; treat seams as material and measure the fast path before keeping it.
+  - Decompose before optimizing and check the fixture against the claim: a census or depth sweep
+    shows which work cannot contribute and whether the workload is realistic. Quote same-process
+    ratios with their run, label component projections as projections, and measure end to end.
+  - Mutation-check each new regression: delete the guarded check and confirm the test fails.
+  - Keep rejected prototypes at a named commit with their numbers in the findings, not in the tree.

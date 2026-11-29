@@ -1,13 +1,16 @@
 # SL1–SL3 performance investigation — measurements and evidence
 
-Research worktree at `898bbf464` (`origin/main`, includes PR #452). Nothing here is
-production code except the two modules the PR ships; the probe and its baseline
-live under `apps/editor/perf/sl-family/` and are run with:
+Measured from `898bbf464` (`origin/main`, includes PR #452); reconciled with the
+adversarial review of PR #458 at `1303d35ed`. This is owner-initiated research
+under the [measurement policy](../../../../docs/reference/rendering.md#measurement-policy),
+not a gate. Nothing here is production code except the two modules #458 ships.
+Run from the repository root:
 
 ```
 npx vite-node -c apps/editor/perf/sl-family/vite.config.ts apps/editor/perf/sl-family/probe.ts
 SL_FIXTURE=wide npx vite-node …                 # one fixture
 SL_MODE=classify …                              # classifier only, interleaved A/B
+SL_PROBE_LIB=1 [SL_SWEEP=1 | SL_BUCKETS=4] npx vite-node … apps/editor/perf/sl-family/variants/audit.ts
 ```
 
 Report JSON is written to `$TMPDIR/biskiq-sl-family/report.json`
@@ -42,7 +45,7 @@ report:
 | `Plan (level cut)` — `evaluateLayoutPlan` | **Actual SL1 production entry point**, on a synthetic document (the Plan cut at 1.2 m) |
 | `mesh section` — `sectionMeshes` | **Actual SL1/SL2 cap algorithm**: the plan says SL1/SL2 caps *are* mesh sections (`slice/mesh-plane-section.ts`). The probe invokes it directly and rebuilds its input, so the algorithm is real and the invocation is a proxy |
 | `Section total` and its spans — `evaluateLayoutSection` | **Actual SL3 production entry point**, on a synthetic document |
-| `classify` rows — `classifySectionEdges` vs `variants/baseline-classify.ts` | **SL3 component, proxy invocation**: the probe rebuilds the evaluator's `visibilityInputs` by hand. Both sides consume the same edges and occluders, so the *ratio* is sound; the absolute number is not the evaluator's |
+| `classify` rows — `classifySectionEdges` vs the frozen 898bbf464 classifier | **SL3 component, proxy invocation**: the probe rebuilds the evaluator's `visibilityInputs` by hand. Both sides consume the same edges and occluders, so the *ratio* is sound; the absolute number is not the evaluator's |
 | `pick … per pointer` — `withSectionPick` vs `sectionPickCandidatesLinear` | **Actual SL3 input path**, and the *reference is the algorithm the index replaced* (the same function production falls back to), not a second product path |
 | SL2's drawn-cut session path | **Not measured.** SL2's own arithmetic is the same cap builder plus `slice-cut` masking; this PR makes no SL2 claim |
 | Fixtures | **Proxy workload** throughout. No real project is measured, and no user-perceived frame time is claimed |
@@ -91,13 +94,24 @@ abort as soon as the edge's parameter range is fully covered. Order never change
 the answer: interval union is commutative, the node tests are conservative, and a
 stopped traversal only happens once every parameter is covered.
 
-`variants/baseline-classify.ts` is the pre-optimization classifier **verbatim**
-(same cascade, same sorted scan and early break, same merge, same two
-`subtractOverlaps` passes, same work-observer reporting). `probe.ts` runs both
-inside the same `time()` block and compares them with `pieceMismatch`: every
-piece, in emission order, `Object.is` on both coordinates, both endpoint depths
-and both `w` values. **No rounding and no sorting** — a reordered emission is a
-failure, not a tolerated difference.
+The reference is the pre-index classifier frozen at
+`packages/layout-core/tests/__fixtures__/section-classify-898bbf464.ts`: verbatim
+lines of the 898bbf464 `visibility.ts`, observer calls included, with only
+imports and the export name changed. `probe.ts` runs both inside the same
+`time()` block and compares them with `pieceMismatch`: every piece, in emission
+order, `Object.is` on both coordinates, both endpoint depths and both `w`
+values. **No rounding and no sorting** — a reordered emission is a failure, not a
+tolerated difference. The permanent check is
+`packages/layout-core/tests/layout-section-occluder-index-differential.test.ts`,
+which holds the same exact parity in CI over 40 random convex-occluder seeds,
+tiles whose shared seams sit on the 1e-9 merge tolerance, and degenerate BVH
+inputs (identical boxes, one covering occluder, mixed huge/tiny). Loosening the
+node prune margin fails two of its three cases.
+
+Provenance: the table below was measured against an earlier hand copy that
+omitted the `section:edge-visit` count and the `section:classify-overlap` span.
+The review re-ran the classifier against the frozen copy: `wide` 3.38–3.63×,
+the other fixtures 1.24–1.50×, inside the variance stated below.
 
 | fixture | baseline ms | shipped ms | ratio | parity |
 | --- | --- | --- | --- | --- |
@@ -116,12 +130,12 @@ What it proves and what it does not: occluder visits fall by roughly two orders
 of magnitude on `wide`, yet the classifier only drops ~3.4× there — the remaining
 time is the exact per-pair clip plus same-source overlap subtraction.
 
-Substituting that measured delta into the Section span of the same run gives
-`wide` 153.2 → 81.3 ms (1.9×) and `common` 52.7 → 46.2 ms (1.14×). Those are
-projections from one component's delta, not a second Section measurement: the
-Section span also pays observer overhead the standalone classifier does not, so
-the true end-to-end ratio sits between the projection and 1.0. It is nowhere
-near the 10–19 ms the whole cold path was projected to reach.
+**Measured end to end** (the review, real `evaluateLayoutSection`, before and
+after in one process): `wide` 207–291 → 135–152 ms (≈1.5–1.9×); `common`,
+`dense`, `curved` and `oblique` within noise. This supersedes the earlier
+component-delta projection (`wide` 153 → 81 ms), which had the right direction
+and no end-to-end standing. It is nowhere near the 10–19 ms the whole cold path
+was once projected to reach.
 
 ## Accepted 2: the pick's fragment index
 
@@ -144,9 +158,15 @@ Three properties are load-bearing, and each has a committed regression
    lower bound on CSS pixels per local metre from the evaluation's own matrices
    (see its docblock for the derivation: `f · h / (wMax · distMax)`, with `w` the
    clip `w` the projection divides by). The previous `1.5×` safety factor is
-   gone. When no bound exists — a sheet point at or behind the eye, an eye in the
+   gone. The bound is **perspective-only**: under an orthographic projection the
+   image speed has no `1/w` floor, and a displacement parallel to the view ray
+   has zero image length, so the bound is false. When no bound exists — a
+   non-perspective projection, a sheet point at or behind the eye, an eye in the
    sheet's plane, a non-finite focal length — the pick scans linearly, which is
-   the pre-index algorithm, never a wider guess.
+   the pre-index algorithm, never a wider guess. Production presents a Section
+   only in the 3D perspective reading, so the refusal costs nothing today; a
+   future orthographic Section reading needs its own bound (`f · |n̂·v̂|`) or
+   keeps the scan.
 
 | fixture | scan µs/pointer | shipped µs/pointer | ratio | parity |
 | --- | --- | --- | --- | --- |
@@ -159,8 +179,16 @@ Three properties are load-bearing, and each has a committed regression
 Parity is the full result, not the source id: fragment, layer, `distanceCss`
 (bit-for-bit), local point and depth, on all 40 probe positions. The test suite
 additionally sweeps 529 positions per pose in three poses (head-on, oblique,
-steep) plus two coarse-tolerance positions each, and asserts the index is
-actually used (radius < extent span) in all three.
+steep) plus two coarse-tolerance positions each, asserts the index is actually
+used (radius < extent span) in all three, refuses an orthographic pose, and
+walks the cache through x-ray changes on **one** evaluation (a test that built a
+fresh evaluation per case passed with the cache's x-ray check deleted).
+
+The review's independent differential against the pre-#458 `section-pick.ts`:
+147 636 queries across perspective poses, 0 mismatches; the tightest measured
+image length was 1.0017× the claimed floor, never below it. The speedup is
+pose-dependent: when any sheet corner reaches the camera plane no bound exists
+and the pick scans (`wide` after a 12 m dolly and 0.3 rad orbit: 1.1×).
 
 ## Negative results (kept because they bound the direction)
 
@@ -214,7 +242,11 @@ plain convex clip is not enough: coverage on a seam extends past a polygon
 corner (8 of 26 306 pairs on `curved` disagreed until the seam's own `t`-span was
 unioned in). With that union the fast predicate is parity-exact everywhere. It is
 not in this PR: it is a second change to the predicate, and it needs its own
-review.
+review. The two variant predicates (sqrt + scratch, convex + seam union) were
+removed from `audit.ts` after the #458 review; their measured source is pinned at
+`1303d35ed:apps/editor/perf/sl-family/variants/audit.ts`. The remaining audit
+reproduces the shipped rows (`wide`: raw 29.7, scan 7.0, predicate 10.8,
+subtraction 1.5 ms).
 
 ## Fixture validity: the depth is the whole building
 
@@ -278,45 +310,67 @@ typical section: at 1–2 m depth the same sheet classifies in 0.1–0.3 ms and 
 whole Section is ~25 ms. The *ratios* (BVH ≈3.4× on `wide`, pick 18–42×) are
 unaffected.
 
-## What this implies
+## Direction (converged, and what falsified the alternatives)
 
-The structural recommendation was right and is now measured: replacing the linear
-occluder scan with a flat 2.5D SAH-BVH is exact, never regresses, and buys
-1.2–3.4× on the classifier across five fixtures. Its quantitative target was not:
-after the scan is gone, the exact clipping dominates `wide`. With the indexed
-pick, the realistic same-architecture stack is **~1.1–1.9× on Section plus
-18–42× on picking** (the Section range is the component-delta projection, `wide`
-at the top and `common` at the bottom) — useful, but not an order of magnitude.
+The two indexes are exact constants and never regress: classifier 1.2–3.4×,
+Section ≈1.5–1.9× on `wide` and noise elsewhere, pick 18–42× per pointer in
+perspective. An order of magnitude has to come from **not re-deriving the slab
+from semantic objects on every evaluation**: 31 walls cross the cut on `wide`,
+122 sit in the slab, and only 15 % of 17 682 in-slab faces ever become occluders.
 
-The measured shape of the problem says the order of magnitude has to come from
-**not re-deriving the slab from semantic objects on every frame**:
+The decision record (formerly `briefs/05-converge.md`, at `5be7b70db`):
 
-- 31 walls cross the cut line, 122 sit in the slab, 93 distinct depth layers,
-  5 170 output pieces, and only 15 % of the 17 682 in-slab faces ever become
-  occluders. Caching per-object derived faces, intrinsic feature edges and
-  prisms once per document edit removes the clip/edge/occluder rebuild.
-- On the expensive fixture, 94.5 % of the output is unchanged between two 5 mm
-  cut positions and no source enters or leaves the slab. An incremental drag
-  keyed on the cut orientation is the credible route to a 16 ms step there. It
-  does not help the grazing `oblique` cut, where churn exceeds the output size.
-- Exact layered 2D coverage is **not** the shared representation: it needs a
-  global depth order that sloped and faceted geometry does not have, and it
-  dissolves the open-interior seam rule. Keep the visibility classifier
-  view-specific and share the per-object geometry.
+- **Plan A — chosen next:** per-object world-space shell plus intrinsic feature
+  edges, cached per document revision; membership by a world BVH; clip only what
+  the slab touches; keep the classify pipeline. Its load-bearing assumption is
+  coplanar convex merging (≈145 → 10–20 faces per wall): ~8–15 ms at 4 m with
+  it, ~18–25 ms without. **Open:** the first merge failure to test (non-convex
+  joins, T-junctions, census churn) and the invariant to assert before touching
+  production.
+- **Plus a per-object depth-range reject.** The `outside` bucket costs 4–5 ms of
+  clip and most of `suppress` at 1–2 m for faces that cannot appear.
+- **Plan B — derived solid per object — falsified as a 4 m lever:** cut-plane
+  slicing is 0.4–1.8 ms on every fixture, and visibility would still need the
+  shell, so it adds a second representation for no measured gain.
+- **Incremental visibility — shelved:** worth ≤4.5 ms at 1–4 m and loses where
+  churn exceeds output (`oblique`).
+- **Exact layered 2D coverage is not the shared representation:** it needs a
+  global depth order sloped and faceted geometry lacks, and dissolves the
+  open-interior seam rule. Keep the classifier view-specific; share per-object
+  geometry across Level, Drawn and Section.
+- **Target and falsifier:** ≤16 ms cold at ≤4 m depth, any orientation; 8–13 m
+  may take 30–50 ms cold behind a worker; no incremental path. If 4 m cold
+  Section is still >16 ms after shell caching while classify is <2 ms, the
+  residue is clip + edges + suppress and the representation question reopens.
+- **Corrections that bound later claims:** the convex clip is 2.1× with the seam
+  union, not 20× (the 20× version failed parity); domination compaction is exact
+  but worth ~12 of 178 ms at 13 m and ~0 at 1–2 m; the seam clamp flips the 8
+  corner-bleed cases and is a semantic change for its own ticket, not a perf
+  change.
 
-The proposed direction is therefore three phases, in order: (0) ship the two
-indexes as constants — this PR; (1) a cached per-object derived solid shared by
-Level, Drawn and Section; (2) an incremental, orientation-keyed drag path for
-Section. Phase 1 and 2 are representation changes and are deliberately not in
-this PR.
+## Limitations
+
+- Synthetic proxy fixtures, and their depth is the whole building; absolute
+  milliseconds are worst-case and vary ~3× between processes. Quote ratios with
+  their run.
+- The pick bound is perspective-only and pose-dependent (above).
+- The convex + seam-union predicate (2.1×, 0/29 963 mismatches) is unreviewed,
+  not shipped and no longer in the tree (pinned at `1303d35ed`).
+- N13 certifies cut caps only; it says nothing about `projected`, `hidden`,
+  occluders, classification or picking, and is not evidence for this work.
+- SL2's drawn-cut session path is unmeasured.
 
 ## Retention
 
-Kept: `fixtures.ts`, `probe.ts`, `variants/audit.ts`, `variants/baseline-classify.ts`,
-this file, and `briefs/05-converge.md` (the converged direction and its
-corrections — the decision record a future reader needs).
+Kept: `fixtures.ts`, `probe.ts` (the A/B classifier and pick probe),
+`variants/audit.ts` (shipped-classifier decomposition, `SL_SWEEP` depth sweep and
+`SL_BUCKETS` four-bucket probe — the baselines for per-object caching and early
+slab rejection), `vite.config.ts` and this file.
 
-Dropped: the four rejected prototype implementations (`fast-classify`,
-`indexed-classify`, `bvh-classify`, `fast-pick`) and briefs 01–04. They remain at
-commit `bb1a87ae0` if anyone needs to re-run them, and every number they produced
-is in this file. They were review noise, not evidence.
+Removed after #458's review: `variants/baseline-classify.ts` (superseded by the
+frozen layout-core fixture, which the probe now imports) and
+`briefs/05-converge.md` (folded into "Direction"; both remain at `5be7b70db`), and
+the unreviewed predicate variants in `audit.ts` (at `1303d35ed`).
+Earlier: the four rejected prototypes (`fast-classify`, `indexed-classify`,
+`bvh-classify`, `fast-pick`) and briefs 01–04, at `bb1a87ae0`, where every number
+above that they produced was measured.
