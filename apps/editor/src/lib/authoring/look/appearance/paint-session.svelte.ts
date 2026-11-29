@@ -20,9 +20,7 @@ export function createPaintSession(input: {
 	const paintTrayState = createPaintTrayState();
 	// Paint's consequence line, read on the Stage view bar while the tray is up.
 	const paintLine = $derived(
-		shell.armedHostTool === 'paint' &&
-			!input.previewing() &&
-			input.finishes().libraryDraft === null
+		shell.armedHostTool === 'paint' && !input.previewing() && input.finishes().libraryDraft === null
 			? paintConsequence({
 					stroke: shell.paintTool?.stroke() ?? null,
 					dropper: paintTray.dropper,
@@ -72,11 +70,7 @@ export function createPaintSession(input: {
 	// is only a Shift-pick: the tray and Paint's line stay up beside the shelf.
 	function readTray(): PaintAppearanceProps | null {
 		const finishes = input.finishes();
-		if (
-			shell.armedHostTool !== 'paint' ||
-			input.previewing() ||
-			finishes.libraryDraft !== null
-		)
+		if (shell.armedHostTool !== 'paint' || input.previewing() || finishes.libraryDraft !== null)
 			return null;
 		return {
 			tray: paintTray,
