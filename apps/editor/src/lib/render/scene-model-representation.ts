@@ -453,14 +453,14 @@ export function createSceneModelRepresentation(
 			const controller = new AbortController();
 			entry.controller = controller;
 			const targetKey = `entity:${entry.id}`;
-		const requestGeneration = beginFinishOutcomeRequest();
+			const requestGeneration = beginFinishOutcomeRequest();
 			if (active.finishKey !== undefined) {
 				options.onFinishOutcome?.({
 					targetKey,
 					finishKey: active.finishKey,
 					state: 'pending',
 					issues: [],
-				requestGeneration,
+					requestGeneration,
 				});
 			}
 			track(

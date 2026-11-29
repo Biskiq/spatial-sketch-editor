@@ -81,13 +81,7 @@ const STATIC_REPAIR_CODES = new Set<string>([
 	'target-analysis-failed',
 ]);
 
-const ROLE_ORDER: readonly MapRole[] = [
-	'color',
-	'normal',
-	'roughness',
-	'metalness',
-	'occlusion',
-];
+const ROLE_ORDER: readonly MapRole[] = ['color', 'normal', 'roughness', 'metalness', 'occlusion'];
 
 export type AppearanceIssue = {
 	readonly id: string;
@@ -193,9 +187,11 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// Inline refusal message for the last failed Relink / repair action, keyed by issue id.
 	let refusal = $state.raw<{ readonly issueId: string; readonly message: string } | null>(null);
 
-	function recordOutcome(input: Omit<FinishTargetOutcome, 'requestGeneration'> & {
-		readonly requestGeneration?: number;
-	}): void {
+	function recordOutcome(
+		input: Omit<FinishTargetOutcome, 'requestGeneration'> & {
+			readonly requestGeneration?: number;
+		},
+	): void {
 		const outcome: FinishTargetOutcome = {
 			...input,
 			requestGeneration: input.requestGeneration ?? beginFinishOutcomeRequest(),
@@ -458,7 +454,9 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 			const pinInfo = pinForAsset(envelope, bucket.assetId);
 			const copy = issueCopy(code, role);
 			const affected = [...bucket.affected];
-			const places = [...new Set(affected.map((targetKey) => host.targetPlace?.(targetKey) ?? 'Surface'))];
+			const places = [
+				...new Set(affected.map((targetKey) => host.targetPlace?.(targetKey) ?? 'Surface')),
+			];
 			result.push({
 				id: incidentKey({ assetId: bucket.assetId, pin: bucket.pin, finishKey, code, role }),
 				finishKey,
@@ -534,8 +532,7 @@ export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	}): void {
 		const envelope = host.envelope();
 		const pin =
-			entry.pin ??
-			(envelope === null ? null : pinForAsset(envelope, entry.assetId ?? null).pin);
+			entry.pin ?? (envelope === null ? null : pinForAsset(envelope, entry.assetId ?? null).pin);
 		const id = incidentKey({
 			assetId: entry.assetId ?? null,
 			pin,

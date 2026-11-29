@@ -145,7 +145,12 @@ export function actionsForIssue(input: {
 	readonly hasMetricBasis: boolean;
 }): readonly AppearanceIssueAction[] {
 	const { code, role, hasPin, hasMetricBasis } = input;
-	const roles = input.roles === undefined || input.roles.length === 0 ? (role === null ? [] : [role]) : input.roles;
+	const roles =
+		input.roles === undefined || input.roles.length === 0
+			? role === null
+				? []
+				: [role]
+			: input.roles;
 	const actions: AppearanceIssueAction[] = [];
 	const push = (kind: AppearanceIssueActionKind, label: string) => {
 		actions.push({ kind, label, primary: actions.length === 0 });

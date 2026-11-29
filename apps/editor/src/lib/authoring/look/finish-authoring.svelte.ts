@@ -87,10 +87,7 @@ import type { ImportedProjectImage } from '../artwork/project-artwork';
 import type { CoatReading } from './colour-coat-port';
 import { createFinishCard, type FinishCard, type FinishCardTarget } from './finish-card.svelte';
 import { finishTargetSubjectId } from './finish-card-contract';
-import {
-	createFinishEditor,
-	type FinishEditor,
-} from './finish-editor.svelte';
+import { createFinishEditor, type FinishEditor } from './finish-editor.svelte';
 import { createFinishAlign, type FinishAlign } from './finish-align.svelte';
 import { createFinishLibraryAuthoring } from './finish-library.svelte';
 import {
