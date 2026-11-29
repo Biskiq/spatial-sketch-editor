@@ -354,8 +354,8 @@ import type { LookLibraryShelf } from '$lib/authoring/look/look-authoring.svelte
 			<button
 				type="button"
 				class="key"
-				class:armed={activeTool === tool.id && !libraryOpen}
-				aria-pressed={activeTool === tool.id && !libraryOpen}
+				class:armed={(activeTool === tool.id && !libraryOpen) || (tool.id === 'paint' && trayOwnsPlate)}
+				aria-pressed={(activeTool === tool.id && !libraryOpen) || (tool.id === 'paint' && trayOwnsPlate)}
 				aria-expanded={activeTool === tool.id && !libraryOpen ? plateOpen : undefined}
 				aria-controls={activeTool === tool.id && !libraryOpen ? plateId : undefined}
 				title={tool.summary}

@@ -96,6 +96,22 @@
 	let pickerPlace = $state<{ left: number; bottom: number; maxHeight: number } | null>(null);
 	const PICKER_WIDTH = 280;
 
+	// A Library shelf left open beside armed Paint (Shift-pick) stacks above the
+	// tray, as in the approved prototype: publish the tray's height to the Stage.
+	$effect(() => {
+		const tray = trayEl;
+		const host = tray?.offsetParent;
+		if (tray === undefined || !(host instanceof HTMLElement)) return;
+		const publish = () => host.style.setProperty('--paint-tray-height', `${tray.offsetHeight}px`);
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+		observer?.observe(tray);
+		publish();
+		return () => {
+			observer?.disconnect();
+			host.style.removeProperty('--paint-tray-height');
+		};
+	});
+
 	/**
 	 * *Paint colour* floats above its trigger inside the usable Stage: centred on
 	 * *Custom colour*, clamped to the Stage's side gutters, never under the dock.
@@ -308,7 +324,7 @@
 		position: absolute;
 		left: calc(12px + var(--index-cover, 0px));
 		bottom: calc(var(--lower-column-height, 0px) + 96px);
-		z-index: 14;
+		z-index: 52; /* above a Library shelf left open beside Paint */
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;

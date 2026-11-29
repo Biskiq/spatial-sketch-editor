@@ -54,6 +54,7 @@
 	let {
 		entries,
 		intent = 'browse',
+		paintArmed = false,
 		target = null,
 		swap = null,
 		view,
@@ -99,8 +100,10 @@
 		onInspection?: (next: LibraryInspectionSettings) => void;
 		onView: (view: StageLibraryView) => void;
 		onClose: () => void;
-		/** Arm Paint with this Finish: zero project writes. */
-		onPaint: (entry: LibraryFinishEntry, keepOpen: boolean) => void;
+		/** Paint is armed beside the open shelf: Stage presses paint, so no outside-click scrim. */
+		paintArmed?: boolean;
+		/** Arm Paint with this Finish key: zero project writes. */
+		onPaint: (finishKey: string, keepOpen: boolean) => void;
 		onReplace: (entry: LibraryFinishEntry, keepOpen: boolean) => Promise<Outcome>;
 		onSwap: (materialId: MaterialId, keepOpen: boolean) => Promise<Outcome>;
 		onSelectUsers: (entry: LibraryFinishEntry) => Promise<boolean>;
@@ -287,11 +290,8 @@
 				refusal = stale;
 				return;
 			}
-			if (entry.source === 'mine')
-				return void run(() => insertMine(entry, capturedTarget, keep)).then(() => {
-					if (keep && refusal === null) note = `${entry.name} · Library stays open`;
-				});
-			void run(() => onReplace(entry, keep)).then(() => {
+			const apply = () => (entry.source === 'mine' ? insertMine(entry, capturedTarget, keep) : onReplace(entry, keep));
+			void run(apply).then(() => {
 				if (keep && refusal === null) note = `${entry.name} · Library stays open`;
 			});
 			return;
@@ -307,7 +307,7 @@
 			return;
 		}
 		refusal = null;
-		onPaint(entry, keep);
+		onPaint(entry.key, keep);
 		if (keep) note = `${entry.name} · Library stays open`;
 	}
 	/** Inserting a saved item is one G transfer and one independent F4 Finish. */
@@ -321,13 +321,11 @@
 			if (stale !== null) return { ok: false, message: stale };
 		}
 		if (privateLibrary === null) return { ok: false, message: 'My library is unavailable here.' };
-		const outcome = await privateLibrary.insert(
-			entry.key,
-			mineTarget,
-			mineTarget === null ? 'paint' : 'apply',
-		);
+		const outcome = await privateLibrary.insert(entry.key, mineTarget);
 		if (!outcome.ok) return { ok: false, message: outcome.message };
-		if (!keep) onClose();
+		// Inserted for Paint: the new project Finish arms Paint like any other pick.
+		if (mineTarget === null && outcome.finishKey !== undefined) onPaint(outcome.finishKey, keep);
+		else if (mineTarget !== null && !keep) onClose();
 		return { ok: true };
 	}
 	async function saveMine(entry: LibraryFinishEntry): Promise<Outcome> {
@@ -392,7 +390,7 @@
 
 </script>
 
-<button class="scrim" type="button" tabindex="-1" aria-label="Close Library" onclick={onClose}></button>
+{#if !paintArmed}<button class="scrim" type="button" tabindex="-1" aria-label="Close Library" onclick={onClose}></button>{/if}
 
 <div
 	class="library"
@@ -527,7 +525,7 @@
 				onUseForPaint={(entry) =>
 					entry.source === 'mine'
 						? void run(() => insertMine(entry, null, false))
-						: onPaint(entry, false)}
+						: onPaint(entry.key, false)}
 				onApplyToTarget={(entry) =>
 					entry.source === 'mine'
 						? void run(() => insertMine(entry, capturedTarget ?? target, false))
@@ -595,7 +593,7 @@
 	.library {
 		--lane-l: calc(var(--library-index-cover, var(--index-cover, 0px)) + var(--sheet-lane-left, 0px));
 		--lane-r: max(var(--card-cover, 0px), var(--sheet-lane-right, 0px));
-		--lane-b: max(142px, calc(var(--lower-column-height, 0px) + 12px));
+		--lane-b: max(142px, calc(var(--lower-column-height, 0px) + 12px), calc(var(--lower-column-height, 0px) + var(--paint-tray-height, -100vh) + 26px));
 	}
 	.scrim {
 		position: absolute;

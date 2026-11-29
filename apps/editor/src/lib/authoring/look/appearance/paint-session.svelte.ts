@@ -22,7 +22,6 @@ export function createPaintSession(input: {
 	const paintLine = $derived(
 		shell.armedHostTool === 'paint' &&
 			!input.previewing() &&
-			!shell.libraryOpen &&
 			input.finishes().libraryDraft === null
 			? paintConsequence({
 					stroke: shell.paintTool?.stroke() ?? null,
@@ -69,12 +68,13 @@ export function createPaintSession(input: {
 		return paintTrayState.dismiss();
 	}
 
+	// Opening the Library puts Paint's task down, so Paint armed with the shelf open
+	// is only a Shift-pick: the tray and Paint's line stay up beside the shelf.
 	function readTray(): PaintAppearanceProps | null {
 		const finishes = input.finishes();
 		if (
 			shell.armedHostTool !== 'paint' ||
 			input.previewing() ||
-			shell.libraryOpen ||
 			finishes.libraryDraft !== null
 		)
 			return null;
@@ -116,7 +116,7 @@ export function createPaintSession(input: {
 			return readTray();
 		},
 		get ownsPlate() {
-			return shell.armedHostTool === 'paint' && !input.previewing() && !shell.libraryOpen;
+			return shell.armedHostTool === 'paint' && !input.previewing();
 		},
 		get chip(): PaintChip {
 			const swatch = paintTray.active;

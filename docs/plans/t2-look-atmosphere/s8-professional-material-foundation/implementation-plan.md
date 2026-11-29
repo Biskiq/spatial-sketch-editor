@@ -276,7 +276,8 @@ These need an owner ruling before their row can close. None authorizes further w
 | Small-size catalogue treatment | `metal-stainless-satin` / `metal-stainless-brushed` misses the E7 threshold at 56, 32 and 24 px; at 56 px it measures ΔE00 2.556 and SSIM 0.954. Apply an approved small-size treatment or take F's existing alternate. | Catalogue distinctness and the 20-card shelf |
 | D4 master density | The approved 256 px D4 master supplies fewer than 2 source pixels per CSS pixel on cards wider than 128 CSS px. Keep D4 with the approved fluid layout, or raise the master. | Thumbnail revalidation item 2 |
 | 1024 px Import and the Index lane | The approved #399 Import is centred with a scrim, and production matches its 940 px width and modal hit testing. The shared #408 rule reserves the Index lanes; at `x=40,y=72` both the prototype scrim and the live backdrop intercept that lane. Rule whether the blocking-Import exception applies or the approved modal changes. | U6 Import parity at 1024 px |
-| Paint and Library together | Shift-pick from ordinary Browse retains the previous active tool, while #399 arms Paint behind the shelf. Decide whether Paint and the Library may stay active together in this Stage shell. | U6 and Library interaction parity |
+
+**Decided 2026-11-29 — Paint and Library together.** Paint and the Library may stay active together, adopting the #399 behaviour. A Shift-pick from ordinary Browse arms Paint beside the open shelf; the shelf reads *Pick for Paint*, later picks arm Paint including project Finishes in use, only Stage presses paint, and Escape or the shelf's × closes it back to armed Paint with the same pick. [#457](https://github.com/Biskiq/spatial-sketch-editor/pull/457) implements the ruling and covers the armed Paint key, the tray beside the shelf and both closing paths with mounted-route tests.
 
 ## Integrated acceptance and handoff
 

@@ -120,7 +120,6 @@ describe('T2.S8 U7 — private-library session', () => {
 			services: () => stage,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint: vi.fn(),
 			client,
 		});
 		const outcome = await session.saveFinish({
@@ -152,7 +151,6 @@ describe('T2.S8 U7 — private-library session', () => {
 			services: () => null,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint: vi.fn(),
 			client,
 		});
 		session.ensureLoaded();
@@ -181,7 +179,6 @@ describe('T2.S8 U7 — private-library session', () => {
 			services: () => null,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint: vi.fn(),
 			client,
 		});
 		await session.load();
@@ -217,7 +214,6 @@ describe('T2.S8 U7 — private-library session', () => {
 			services: () => null,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint: vi.fn(),
 			client: fakeClient({ list, read }),
 		});
 		await session.load();
@@ -244,7 +240,6 @@ describe('T2.S8 U7 — private-library session', () => {
 			services: () => null,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint: vi.fn(),
 			client: fakeClient({ list }),
 		});
 		const pending = session.load();
@@ -256,14 +251,12 @@ describe('T2.S8 U7 — private-library session', () => {
 		expect(session.entries()).toEqual([]);
 	});
 
-	it('arms Paint with the key of the newly registered Finish', async () => {
+	it('returns the key of the newly registered Finish for Paint', async () => {
 		const stage = await services();
-		const armPaint = vi.fn();
 		const session = createPrivateLibrarySession({
 			services: () => stage,
 			onNotice: vi.fn(),
 			onInserted: vi.fn(),
-			armPaint,
 			client: fakeClient({
 				list: vi.fn(async () => [summary]),
 				transfer: vi.fn(async (_item, _destination, operationId) => ({
@@ -280,11 +273,9 @@ describe('T2.S8 U7 — private-library session', () => {
 		});
 		await session.load();
 
-		const outcome = await session.insert('mine:item-1', null, 'paint');
+		const outcome = await session.insert('mine:item-1', null);
 
 		expect(outcome).toMatchObject({ ok: true, finishKey: expect.stringMatching(/^project:finish-/) });
-		expect(armPaint).toHaveBeenCalledOnce();
-		expect(armPaint).toHaveBeenCalledWith(outcome.ok ? outcome.finishKey : undefined);
 	});
 
 	it('ignores an obsolete transfer completion after disposal', async () => {
@@ -299,17 +290,15 @@ describe('T2.S8 U7 — private-library session', () => {
 			}),
 		});
 		const onInserted = vi.fn();
-		const armPaint = vi.fn();
 		const session = createPrivateLibrarySession({
 			services: () => stage,
 			onNotice: vi.fn(),
 			onInserted,
-			armPaint,
 			client,
 		});
 		await session.load();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		const pending = session.insert('mine:item-1', null, 'paint');
+		const pending = session.insert('mine:item-1', null);
 		await vi.waitFor(() => expect(client.transfer).toHaveBeenCalled());
 		session.dispose();
 		transfer.resolve({
@@ -326,6 +315,5 @@ describe('T2.S8 U7 — private-library session', () => {
 		expect(outcome.ok).toBe(false);
 		expect(outcome.message).toMatch(/closed before the insert finished/);
 		expect(onInserted).not.toHaveBeenCalled();
-		expect(armPaint).not.toHaveBeenCalled();
 	});
 });

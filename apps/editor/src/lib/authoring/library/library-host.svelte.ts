@@ -99,8 +99,14 @@ export function createLibraryHost(input: {
 		get entries() {
 			return libraryEntries;
 		},
+		// Paint armed beside an open shelf (a Shift-pick) turns ordinary Browse into
+		// picking for Paint: the context reads so and every later pick arms Paint.
 		get intent() {
-			return shell.libraryInvocation.intent;
+			const { intent } = shell.libraryInvocation;
+			return intent === 'browse' && shell.armedHostTool === 'paint' ? 'paint' : intent;
+		},
+		get paintArmed() {
+			return shell.armedHostTool === 'paint';
 		},
 		get target() {
 			return libraryTarget;
@@ -132,9 +138,8 @@ export function createLibraryHost(input: {
 		onInspection: shell.setLibraryInspection,
 		onView: shell.setLibraryView,
 		onClose: closeLibrary,
-		onPaint(entry, keepOpen) {
-			if (entry.ref === null) return;
-			input.finishes().pickMaterialKey(entry.key);
+		onPaint(key, keepOpen) {
+			input.finishes().pickMaterialKey(key);
 			const keepShelf = keepOpen && shell.libraryOpen;
 			if (!keepOpen && shell.libraryOpen) input.commands().toggleWorldLibrary();
 			input.commands().armWorldTool('paint');
@@ -145,7 +150,6 @@ export function createLibraryHost(input: {
 			shell.setLibraryOpen(true);
 			shell.setActiveWorldTool('library');
 			shell.setToolBeforeLibrary('paint');
-			shell.setPaletteOpen(false);
 		},
 		async onReplace(entry, keepOpen) {
 			if (entry.ref === null)

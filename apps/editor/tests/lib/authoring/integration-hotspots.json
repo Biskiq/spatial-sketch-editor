@@ -72,13 +72,13 @@
 		"arrows": 13
 	},
 	"src/lib/authoring/look/appearance-feature.svelte.ts": {
-		"lines": 168,
+		"lines": 164,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 1,
-		"arrows": 15
+		"arrows": 14
 	},
 	"src/lib/authoring/artwork/artwork-feature.svelte.ts": {
 		"lines": 34,

@@ -517,6 +517,62 @@ it('arms Paint on a Shift-pick with the shelf open; only Stage presses reach the
 	expect(owner('finishes').activeKey).toBe(entry.key);
 });
 
+async function shiftPickForPaint() {
+	const shell = owner('shell');
+	owner('commands').toggleWorldLibrary('dock');
+	await tick();
+	const entry = owner('finishes').libraryBrowse().find(({ source }) => source === 'curated');
+	if (entry === undefined) throw new Error('Expected a curated Finish');
+	const card = await vi.waitFor(() => {
+		const found = target.querySelector<HTMLElement>(`[data-library-choose="${entry.key}"]`);
+		if (found === null) throw new Error('Expected the Library card');
+		return found;
+	});
+	press(card, 'pointerdown', { shiftKey: true });
+	card.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+	await tick();
+	expect(shell.armedHostTool).toBe('paint');
+	expect(shell.libraryOpen).toBe(true);
+	return entry;
+}
+
+it('keeps the Paint key armed and the tray beside the shelf while both are active', async () => {
+	await shiftPickForPaint();
+	const paintKey = [...target.querySelectorAll<HTMLButtonElement>('[data-world-toolbar] .dock .key')].find(
+		(node) => `${node.getAttribute('title') ?? ''} ${node.textContent ?? ''}`.includes('Paint')
+	);
+	if (paintKey === undefined) throw new Error('Expected the Paint key');
+	expect(paintKey.getAttribute('aria-pressed')).toBe('true');
+	expect(target.querySelector('[data-paint-tray]')).not.toBeNull();
+	expect(target.querySelector('[data-library-context]')?.textContent).toMatch(/Pick for Paint/);
+});
+
+it('Escape closes the shelf and leaves Paint armed with the same pick', async () => {
+	const entry = await shiftPickForPaint();
+	const shelf = target.querySelector('.library');
+	if (!(shelf instanceof HTMLElement)) throw new Error('Expected the open Library');
+	shelf.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	await tick();
+	const shell = owner('shell');
+	expect(shell.libraryOpen).toBe(false);
+	expect(shell.armedHostTool).toBe('paint');
+	expect(shell.activeWorldTool).toBe('paint');
+	expect(owner('finishes').activeKey).toBe(entry.key);
+	expect(target.querySelector('[data-paint-tray]')).not.toBeNull();
+});
+
+it('the Library × closes the shelf and leaves Paint armed with the same pick', async () => {
+	const entry = await shiftPickForPaint();
+	target.querySelector<HTMLButtonElement>('[data-library-close]')?.click();
+	await tick();
+	const shell = owner('shell');
+	expect(shell.libraryOpen).toBe(false);
+	expect(shell.armedHostTool).toBe('paint');
+	expect(shell.activeWorldTool).toBe('paint');
+	expect(owner('finishes').activeKey).toBe(entry.key);
+	expect(target.querySelector('[data-paint-tray]')).not.toBeNull();
+});
+
 it('an ordinary pick still closes the shelf and arms Paint', async () => {
 	const shell = owner('shell');
 	owner('commands').toggleWorldLibrary('dock');
