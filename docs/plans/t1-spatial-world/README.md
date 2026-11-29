@@ -20,15 +20,16 @@ that have not been tried by a creator. What still needs a check is listed once, 
 | [Creator journeys](./creator-journeys.md) | Where ordinary work stops today, and what each slice must make pass |
 | [UX proposals](../../design-system/t1-interaction-sketches.html) | Step-by-step interaction designs for the eleven consequential questions |
 | [Implementation slices](./implementation-prs.md) | Slice boundaries, dependencies, acceptance criteria, decision record |
+| [Multilevel foundation](./multilevel-foundation.md) | **Proposed.** Levels through a level projection: encoding, experiments, `ML0–ML7`, SP3/R/T2 sequencing |
 
 ## Verdict
 
 **At planning time (`97e208d7`), T1 had a wiring gap, not a design gap, in its fundamentals.** Split,
 join, isolated Room duplicate and Opening Repeat existed as tested layout-core planners that no editor
 intent reached, and Arc was disabled on the Walls plate. Those initial wiring slices (`A0–A8`), along
-with `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c` and `V3a–V3c`, have since landed;
-the sections below keep the planning baseline and design rationale intact for the remaining
-unshipped slices (`SL3`, `SP3` and `R`).
+with `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c`, `V3a–V3c` and `SL3a–SL3c`, have
+since landed; the sections below keep the planning baseline and design rationale intact for the
+remaining unshipped slices (`SP3` and `R`).
 
 Behind them sit five pieces of real design, now resolved to the level a plan can start from:
 
@@ -127,6 +128,7 @@ automatic cutaway is a guess about which Walls are in the way. The plane ships f
 them.
 
 **Verticality is four milestones, and three are in scope.** Levels, stairs and terrain are not.
+Levels are now proposed separately in the [multilevel foundation](./multilevel-foundation.md).
 
 ## Spaces
 
@@ -372,7 +374,8 @@ on Face. V1 does not merge before Lift exists, because an authored ceiling the c
 past is a regression.
 
 Levels, stairs and terrain are outside this batch. A suspended region at height is the probe for
-whether mezzanine demand is real.
+whether mezzanine demand is real. Levels are proposed in the
+[multilevel foundation](./multilevel-foundation.md); stairs and terrain stay outside it.
 
 ## T1–T2 contract
 
@@ -452,8 +455,9 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Spaces | **Ready for implementation once S2 reports.** Concept and rules are settled; the encoding is not, on purpose | SP-plan, then PR |
 | Verticality | **Landed (`V1a–V1d`, `V2a–V2c`, `V3a–V3c`).** Wall top profiles and shed and gable forms shipped | – |
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
-| Section (SL3) | **SL3a and SL3b landed; SL3c is review-ready in this PR.** Section reading, picking, dimensions and lifecycle follow [sl3-plan-section.md](sl3-plan-section.md) | Acceptance |
-| SP3 | **Sequenced, not planned.** It follows a slice that will inform it | Later |
+| Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
+| SP3 | **Sequenced, not planned.** It follows a slice that will inform it. Under the proposed level projection it is level-parametric and has no ordering constraint against Levels ([§6](./multilevel-foundation.md#6-sp3-and-r)) | Later |
+| Levels (`ML0–ML7`) | **Proposed for owner review.** [multilevel-foundation.md](./multilevel-foundation.md) | Owner authorization |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
 planning for Spaces, Reveal, Slice and verticality. It is deliberately **not** a technical plan for
