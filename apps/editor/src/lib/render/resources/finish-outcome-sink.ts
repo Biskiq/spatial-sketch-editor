@@ -14,6 +14,8 @@ export type FinishTargetOutcome = {
 	readonly finishKey: string;
 	readonly state: FinishTargetOutcomeState;
 	readonly issues: readonly FinishViewIssue[];
+	/** Pins this acquisition actually sampled (empty for an untextured look). */
+	readonly sampledPins?: readonly string[];
 	/**
 	 * The draw generation that produced this outcome. A newer outcome for the
 	 * same target supersedes an older one even if it arrives late. Every producer

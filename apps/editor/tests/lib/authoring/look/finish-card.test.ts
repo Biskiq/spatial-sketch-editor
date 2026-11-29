@@ -440,6 +440,178 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 		expect(scene().textures.filter((texture) => texture.id === ASSET)).toHaveLength(1);
 	});
 
+	it('touches only roles naming the affected pin, preserving a healthy sibling image', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000c0';
+		const HEALTHY_ASSET = '00000000-0000-4000-8000-0000000000c1';
+		const OLD_HASH = `sha256-${'b'.repeat(64)}`;
+		const HEALTHY_HASH = `sha256-${'c'.repeat(64)}`;
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'finish-a')],
+			materials: [
+				{
+					id: 'finish-a',
+					name: 'Finish A',
+					base: { catalogue: 'paper-aged' },
+					overrides: {
+						color: '#ffccaa',
+						maps: {
+							color: { image: { textureId: OLD_ASSET } },
+							normal: { image: { textureId: HEALTHY_ASSET }, convention: '+Y' }
+						}
+					}
+				}
+			],
+			textures: [
+				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
+				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
+			],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: OLD_ASSET,
+						contentRevision: OLD_HASH,
+						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
+						unresolved: null
+					},
+					{
+						kind: 'texture',
+						id: HEALTHY_ASSET,
+						contentRevision: HEALTHY_HASH,
+						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
+						unresolved: null
+					}
+				]
+			}
+		});
+		expect(
+			await card.replaceRoleImages(entity('a'), ['color', 'normal'], IMAGE, {
+				affected: { assetId: OLD_ASSET, pin: OLD_HASH },
+				releaseOld: true
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		const finish = scene().materials.find((material) => material.id === 'finish-a')!;
+		const maps = finish.overrides?.maps as Record<string, { image: { textureId: string } }>;
+		expect(maps.color.image.textureId).toBe(ASSET);
+		expect(maps.normal.image.textureId).toBe(HEALTHY_ASSET);
+		expect(finish.overrides?.color).toBe('#ffccaa');
+		expect(scene().textures.map((texture) => texture.id).sort()).toEqual(
+			[ASSET, HEALTHY_ASSET].sort()
+		);
+		expect(
+			coordinator.current().source.units.resources.data.resources.map((resource) => resource.id).sort()
+		).toEqual([ASSET, HEALTHY_ASSET].sort());
+	});
+
+	it('does not overwrite a role whose live binding already left the incident pin', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000c2';
+		const HEALTHY_ASSET = '00000000-0000-4000-8000-0000000000c3';
+		const OLD_HASH = `sha256-${'d'.repeat(64)}`;
+		const HEALTHY_HASH = `sha256-${'e'.repeat(64)}`;
+		const { card, accepted, scene } = await harness({
+			entities: [box('a', 'finish-a')],
+			materials: [
+				{
+					id: 'finish-a',
+					name: 'Finish A',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { color: { image: { textureId: HEALTHY_ASSET } } } }
+				}
+			],
+			textures: [
+				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
+				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
+			],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: OLD_ASSET,
+						contentRevision: OLD_HASH,
+						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
+						unresolved: null
+					},
+					{
+						kind: 'texture',
+						id: HEALTHY_ASSET,
+						contentRevision: HEALTHY_HASH,
+						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
+						unresolved: null
+					}
+				]
+			}
+		});
+		expect(
+			await card.replaceRoleImages(entity('a'), ['color'], IMAGE, {
+				affected: { assetId: OLD_ASSET, pin: OLD_HASH },
+				releaseOld: true
+			})
+		).toBe(false);
+		expect(accepted).toEqual([]);
+		const maps = scene().materials[0]!.overrides?.maps as Record<string, { image: { textureId: string } }>;
+		expect(maps.color.image.textureId).toBe(HEALTHY_ASSET);
+		expect(scene().textures.map((texture) => texture.id)).toEqual([OLD_ASSET, HEALTHY_ASSET]);
+	});
+
+	it('disables only the affected role and releases only its texture', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000c4';
+		const HEALTHY_ASSET = '00000000-0000-4000-8000-0000000000c5';
+		const OLD_HASH = `sha256-${'f'.repeat(64)}`;
+		const HEALTHY_HASH = `sha256-${'1'.repeat(64)}`;
+		const { card, accepted, scene } = await harness({
+			entities: [box('a', 'finish-a')],
+			materials: [
+				{
+					id: 'finish-a',
+					name: 'Finish A',
+					base: { catalogue: 'paper-aged' },
+					overrides: {
+						maps: {
+							color: { image: { textureId: OLD_ASSET } },
+							normal: { image: { textureId: HEALTHY_ASSET }, convention: '+Y' }
+						}
+					}
+				}
+			],
+			textures: [
+				{ id: OLD_ASSET, name: 'lost.png', uri: `/project-assets/${OLD_ASSET}` },
+				{ id: HEALTHY_ASSET, name: 'healthy.png', uri: `/project-assets/${HEALTHY_ASSET}` }
+			],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: OLD_ASSET,
+						contentRevision: OLD_HASH,
+						pin: { hash: OLD_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${OLD_ASSET}` },
+						unresolved: null
+					},
+					{
+						kind: 'texture',
+						id: HEALTHY_ASSET,
+						contentRevision: HEALTHY_HASH,
+						pin: { hash: HEALTHY_HASH, mime: 'image/png', size: 1024, locator: `/project-assets/${HEALTHY_ASSET}` },
+						unresolved: null
+					}
+				]
+			}
+		});
+		expect(
+			await card.disableRoleImages(entity('a'), ['color', 'normal'], {
+				affected: { assetId: OLD_ASSET, pin: OLD_HASH }
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		const maps = scene().materials[0]!.overrides?.maps as Record<string, { image: { textureId: string } } | null>;
+		expect(maps.color).toBeNull();
+		expect(maps.normal?.image.textureId).toBe(HEALTHY_ASSET);
+		expect(scene().textures.map((texture) => texture.id)).toEqual([HEALTHY_ASSET]);
+	});
+
 	it('releases a lost packed record only in recovery, and Undo restores it', async () => {
 		const OLD_ASSET = '00000000-0000-4000-8000-0000000000b0';
 		const OLD_URI = `/project-assets/${OLD_ASSET}`;

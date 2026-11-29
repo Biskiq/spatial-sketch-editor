@@ -27,13 +27,25 @@ file is part of this branch.
   relink is gated by project/readiness/Save state and returns a typed refusal rather than a
   raw network message.
 - **Shared packed-image recovery.** One ORM/ARM/RMA asset can feed roughness, metalness and
-  occlusion. Its incident carries all associated Finish/role/target facts, Replace binds every
-  role in one authored write, and Turn off disables every role in one write (the label names
-  them all). The exact-byte repair and retry retry the canonical `/project-assets/<id>` URI;
-  the earlier internal `project-asset://` spelling never matched the Stage's texture scope.
+  occlusion. Its incident still carries every associated Finish/target/role, but actions are
+  scoped to the Finish and target that opened them: Replace writes one authored patch for the
+  roles whose live binding names the affected asset and pin, and Turn off disables only those
+  roles. The card revalidates the live binding after the upload; a healthy sibling role that
+  uses another image is neither overwritten nor released. The exact-byte repair and retry use
+  the canonical `/project-assets/<id>` URI; the earlier internal `project-asset://` spelling
+  never matched the Stage's texture scope.
+- **Colour-only entity Replace.** `scene-finish-from-image` now accepts the explicit release
+  requested by an entity colour recovery, so the replacement no longer bypasses the Save-window
+  texture release. The write keeps the Finish tint, reach, target and pin identity, and Undo
+  restores the exact pre-recovery record and binding.
+- **Runtime incident reconciliation.** Runtime outcomes are reconciled with the accepted
+  bindings: pending and budget outcomes preserve a genuine failure, a newer typed failure
+  replaces its reason, and replaced or removed bindings drop their obsolete incident. A Finish
+  with no sampled image reports terminal `ready`, so Turn off does not leave a stale tile.
 - **Relink confirmation identity.** A Relink confirmation records a request-generation floor;
-  only a draw requested after that floor can convert the incident into a *Repaired* entry. A
-  queued ready outcome from before the Relink cannot settle it.
+  only a newer terminal draw that actually sampled the repaired pin can convert the incident
+  into a *Repaired* entry. A target whose binding changed or was removed is dropped; a partial
+  repair is never recorded as success.
 - **Texture-arrival invalidation.** The retained Scene entity representation notifies the
   Canvas when a sampled/effective texture look is bound, so an idle Stage shows the packed
   material immediately instead of waiting for selection to invalidate the frame.
@@ -54,30 +66,25 @@ Run from the worktree root unless noted.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Project-model types | `npm run check:project-model` | pass |
+| Project-model types | `npx tsc --noEmit -p packages/project-model/tsconfig.json` | pass |
 | API types | `npm run check:api` | pass |
 | Editor types | `cd apps/editor && npm run check` | 0 errors, 6 pre-existing warnings (`StageToolbars.svelte`, `StagePanels.svelte`, `StudioRootPanel.svelte`, `VisitorPreviewSurface.svelte`); the `perf/sl-family/vite.config.ts` config-load notice is pre-existing |
-| Scoped editor/render tests | `npx vitest run` over the focused files below | 70 pass across 5 files |
-| Save-window regressions | `npx vitest run apps/editor/tests/lib/project-model/finish-planners.test.ts apps/editor/tests/lib/authoring/look/finish-card.test.ts` | 79 pass (59 planner, 20 card) |
+| Final focused regressions | `npx vitest run` over the four files below | 120 pass across 4 files |
 | Architecture | `npm run test:arch` | 460 tests, 16 files, pass |
-| DB-backed API suite | `DATABASE_URL=postgresql://biskiq:biskiq@127.0.0.1:5433/biskiq npm run test:api` | 172 pass, 0 fail, 0 skipped |
+| DB-backed API suite | `DATABASE_URL=postgresql://biskiq:<local-password>@127.0.0.1:49140/biskiq npm run test:api` | 172 pass, 0 fail, 0 skipped |
+| Changed-file format/lint | `npx biome check` over the changed files | pass |
 
-Focused files:
+Final focused files:
 
-- `packages/project-model/tests/material-set-proposal.test.ts`
-- `packages/project-model/tests/materials/target-binding.test.ts`
-- `apps/editor/tests/lib/render/materials/model-derivative-analysis.test.ts`
-- `apps/editor/tests/lib/render/materials/target-analysis.test.ts`
-- `apps/editor/tests/lib/authoring/look/appearance-issues.test.ts` (pinned identity, shared
-  packed roles, generation floor, real entity producer → consumer)
-- `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (multi-role Replace, release and
-  Undo)
-- `apps/editor/tests/lib/project-model/finish-planners.test.ts` (release retention, Undo and
-  explicit texture-removal admission)
-- `apps/editor/tests/lib/authoring/look/finish-editor.test.ts`
-- `apps/editor/tests/lib/render/materials/finish-retry.test.ts`
-- `apps/editor/tests/lib/render/scene-entity-representation.test.ts` (texture-arrival Canvas
-  invalidation)
+- `apps/editor/tests/lib/authoring/look/appearance-issues.test.ts` (cross-Finish association
+  scoping, newer failure reason, pending preservation, stale binding/target retirement,
+  repaired-pin confirmation and changed targets, real entity producer → consumer)
+- `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (live-binding filtering, healthy
+  sibling preservation, scoped disable/release)
+- `apps/editor/tests/lib/project-model/finish-planners.test.ts` (entity colour release through
+  `scene-finish-from-image`, tint/reach/pin preservation, retention and exact Undo)
+- `apps/editor/tests/lib/render/scene-entity-representation.test.ts` (untextured Finish reports
+  terminal ready)
 
 The architecture ratchet and locality budgets were updated deliberately for the reviewed
 growth in `finish-authoring`, `finish-card`, `project-session`, `appearance-issues`,
@@ -86,7 +93,14 @@ growth in `finish-authoring`, `finish-card`, `project-session`, `appearance-issu
 moving image identity/display facts to `finish-image-facts.ts`, so `filesOver1000` remains 13.
 The save-window release then raised four reviewed baselines (`record-scope.ts`,
 `finish-card.svelte.ts`, `createFinishCard`, `planSceneFinishPatch`) to their exact current
-sizes; no count changed and no new file crossed 1,000 lines.
+sizes; no count changed and no new file crossed 1,000 lines. The final review follow-up raised
+exactly the affected exact-size baselines: `appearance-issues` 812/`createAppearanceIssues`
+620, `finish-authoring` 1311/`createFinishAuthoring` 1192, `finish-card` 1247/
+`createFinishCard` 1121, `FinishCardSection` 602, `register.ts` 818/
+`planSceneFinishFromImage` 314, `scene-model-representation` 791/
+`createSceneModelRepresentation` 527, `scene-entity-representation`
+354, and the `finish-authoring` hotspot (1312 lines, 40 functions, new `colourStillNames`).
+`stage-adapter-host` rose by the one line that exposes `actionsForTarget` (345).
 
 ## Exit coverage and limitations
 
@@ -103,9 +117,19 @@ Covered by unit/integration tests:
   selection, explicit correction precedence, exact-file acknowledgement and candidate choice;
 - imported-file provenance and no displacement assignment;
 - `private, no-store` on mutable asset failures with successful reuse still cacheable;
-- Save-window release: removing the last Finish/material-definition binding releases the
+- save-window release: removing the last Finish/material-definition binding releases the
   texture record and resource, still-referenced textures are retained, explicit removal is
-  admitted, and Undo restores the exact pre-recovery envelope.
+  admitted, and Undo restores the exact pre-recovery envelope;
+- target-scoped recovery: an asset-level incident keeps its Finish/target/role associations,
+  but Replace and disable write only roles whose live binding names that asset and pin, and a
+  healthy sibling image is preserved and never released;
+- colour-only entity Replace through `scene-finish-from-image`: tint, reach, pin and exact
+  Undo are preserved while the old colour binding is explicitly released;
+- runtime reconciliation: a newer failure updates its reason, pending does not clear a genuine
+  failure, replaced/removed bindings leave no obsolete incident, and an untextured Finish
+  reports terminal ready;
+- Relink confirmation: only a newer terminal draw that sampled the repaired pin confirms, and
+  a changed or removed target prevents a partial success.
 
 ## Signed-in Stage acceptance
 
@@ -182,8 +206,41 @@ using the disposable registered account, normal registration and real local Seaw
    asset row remains `ready` but is no longer part of the project image closure.
 5. Reloading the saved project admitted it, and reselecting the box showed the recovered
    material with no incident, no amber hatch and no role maps
-   (`signed-in-save-reload.png`). The incident tile stayed visible until this reload in the
-   headless WebGL recovery; the saved source and the reloaded project were clean.
+   (`signed-in-save-reload.png`). The earlier head left the incident tile visible until this
+   reload in the headless WebGL recovery. The final head reconciles runtime outcomes against
+   current bindings and emits `ready` for an untextured Finish; the new entity-colour run below
+   cleared the tile without a reload, and `scene-entity-representation.test.ts` covers the
+   untextured Turn-off path.
 
 In short: Replace and Turn off can now be saved without restoring the lost texture bytes,
 while Undo still restores the pre-recovery record and binding for a later repair.
+
+## Entity colour Save/Reopen and healthy sibling (final head)
+
+This run closes the remaining P1 exit evidence requested by the independent review. It used the
+same isolated stack (`localhost:5175`, API `127.0.0.1:49142`) and disposable registered
+account, not a fault seam.
+
+Seeded project `project:2a58b452-0bdf-45d1-9a84-ed48661e38e9` contained one tinted Finish
+`Colour + relief` (`#FFCCAA`, Stained, colour image `d3cce6fe…`) with a healthy normal image
+`10193c43…`, plus a second Finish using that healthy image as its colour. The healthy asset and
+pin therefore had to survive a repair that touched only the affected colour binding.
+
+1. The project was opened and the Finish selected while both images were present.
+2. Its colour object was deleted from the local SeaweedFS bucket; WebGL context loss and Canvas
+   *Retry* produced the live *Missing image* incident naming asset `d3cce6fe…` and only the
+   *Colour + relief* target.
+3. *Replace image…* with `swatch-rgba.png` revalidated the live colour binding, wrote the new
+   asset `26ea513a…` (pin `sha256-3b508c…`), preserved the tint, and produced one Undo step.
+4. **Save succeeded with HTTP 200 as version 3.** The saved source no longer contains
+   `d3cce6fe…` or `sha256-804eec…`; it contains the replacement texture/resource plus the
+   healthy `10193c43…` asset and `sha256-7722fb…` pin, still used by both the Finish's normal
+   role and the second Finish's colour role. The tint `#FFCCAA` is unchanged.
+5. Reloading the saved project admitted it with no Appearance issue, no amber hatch and no
+   stale repair tile. Reselecting *Colour + relief* showed the tinted Finish and the replacement
+   image (`signed-in-entity-colour-save-reopen.png`).
+
+Limitations: this signed-in run exercised one Finish's colour-only Replace and the persisted
+healthy sibling references. Cross-Finish role scoping, multi-target Relink, newer failure
+replacement and exact Undo are covered by the focused tests; the browser run did not repeat
+those combinations.

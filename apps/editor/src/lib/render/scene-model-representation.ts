@@ -453,6 +453,10 @@ export function createSceneModelRepresentation(
 			const controller = new AbortController();
 			entry.controller = controller;
 			const targetKey = `entity:${entry.id}`;
+			const sources = active.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const requestGeneration = beginFinishOutcomeRequest();
 			if (active.finishKey !== undefined) {
 				options.onFinishOutcome?.({
@@ -460,12 +464,13 @@ export function createSceneModelRepresentation(
 					finishKey: active.finishKey,
 					state: 'pending',
 					issues: [],
+					sampledPins,
 					requestGeneration,
 				});
 			}
 			track(
 				acquireFinishViews(
-					active.views ?? [],
+					sources,
 					look.scope,
 					controller.signal,
 					options.viewGeneration?.() ?? undefined,
@@ -485,6 +490,7 @@ export function createSceneModelRepresentation(
 								finishKey: active.finishKey,
 								state: classifyFinishViewIssues(lease.issues, complete),
 								issues: lease.issues,
+								sampledPins,
 								requestGeneration,
 							});
 						}
@@ -504,6 +510,18 @@ export function createSceneModelRepresentation(
 					.catch(() => undefined),
 			);
 			return;
+		}
+		if (active.finishKey !== undefined) {
+			// No sampled image remains (all roles turned off): report the healthy
+			// terminal state instead of leaving an older incident pinned.
+			options.onFinishOutcome?.({
+				targetKey: `entity:${entry.id}`,
+				finishKey: active.finishKey,
+				state: 'ready',
+				issues: [],
+				sampledPins: [],
+				requestGeneration: beginFinishOutcomeRequest(),
+			});
 		}
 		if (look.scope === null) show(entry, current, look, false);
 		track(

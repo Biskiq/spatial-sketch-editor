@@ -180,7 +180,7 @@
 		"arrows": 20
 	},
 	"src/lib/authoring/stage/stage-adapter-host.ts": {
-		"lines": 344,
+		"lines": 345,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
@@ -243,12 +243,12 @@
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1275,
+		"lines": 1312,
 		"imports": 26,
 		"state": 6,
 		"derived": 0,
 		"effects": 0,
-		"functions": 39,
+		"functions": 40,
 		"arrows": 70
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {

@@ -1301,6 +1301,140 @@ describe('scene-finish-from-image', () => {
 		expect(finishKeyOf(scene, 'a')).toBe('curated:plaster-warm');
 	});
 
+	it('releases a lost colour image in a tint-preserving entity replacement, and Undo restores it exactly', async () => {
+		const OLD_ASSET = '00000000-0000-4000-8000-0000000000bb';
+		const OLD_URI = `/project-assets/${OLD_ASSET}`;
+		const OLD_PIN = {
+			hash: `sha256-${'b'.repeat(64)}`,
+			mime: 'image/png',
+			size: 1024,
+			locator: OLD_URI
+		};
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Tinted image',
+					base: { catalogue: 'paper-aged' },
+					overrides: {
+						color: '#ffccaa',
+						maps: { color: { image: { textureId: OLD_ASSET } } }
+					}
+				}
+			],
+			textures: [{ id: OLD_ASSET, name: 'Lost', uri: OLD_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{ kind: 'texture', id: OLD_ASSET, contentRevision: OLD_PIN.hash, pin: OLD_PIN, unresolved: null }
+				]
+			}
+		});
+		const beforeScene = structuredClone(sourceScene(coordinator));
+		const beforeResources = structuredClone(
+			coordinator.current().source.units.resources.data.resources
+		);
+		const result = await accept(
+			coordinator,
+			intentOf(
+				coordinator,
+				'scene-finish-from-image',
+				{
+					...fromImagePayload([], 'Replacement'),
+					replaceFinishOf: { entityId: 'a', reach: 1, mode: 'in-place', release: [OLD_ASSET] }
+				},
+				['a'],
+				[]
+			)
+		);
+		const scene = acceptedScene(result);
+		const finish = scene.materials.find((material) => material.id === 'image-finish')!;
+		expect(finish.overrides?.color).toBe('#ffccaa');
+		expect(
+			(finish.overrides?.maps as { color: { image: { textureId: string } } }).color.image.textureId
+		).toBe(IMAGE_ASSET);
+		expect(scene.textures).toEqual([{ id: IMAGE_ASSET, name: 'Replacement', uri: IMAGE_URI }]);
+		expect(resourcesOf(result)).toEqual([
+			{
+				kind: 'texture',
+				id: IMAGE_ASSET,
+				contentRevision: IMAGE_PIN.hash,
+				pin: IMAGE_PIN,
+				unresolved: null
+			}
+		]);
+
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sourceScene(coordinator)).toEqual(beforeScene);
+		expect(coordinator.current().source.units.resources.data.resources).toEqual(beforeResources);
+	});
+
+	it('keeps a released colour image while another Finish still samples it', async () => {
+		const SHARED_ASSET = '00000000-0000-4000-8000-0000000000bc';
+		const SHARED_URI = `/project-assets/${SHARED_ASSET}`;
+		const SHARED_PIN = {
+			hash: `sha256-${'c'.repeat(64)}`,
+			mime: 'image/png',
+			size: 1024,
+			locator: SHARED_URI
+		};
+		const coordinator = await boot({
+			entities: [box('a', 'paper-aged', 'image-finish'), box('b', 'paper-aged', 'other-finish')],
+			materials: [
+				{
+					id: 'image-finish',
+					name: 'Tinted image',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { color: { image: { textureId: SHARED_ASSET } } } }
+				},
+				{
+					id: 'other-finish',
+					name: 'Other finish',
+					base: { catalogue: 'paper-aged' },
+					overrides: { maps: { color: { image: { textureId: SHARED_ASSET } } } }
+				}
+			],
+			textures: [{ id: SHARED_ASSET, name: 'Shared', uri: SHARED_URI }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: SHARED_ASSET,
+						contentRevision: SHARED_PIN.hash,
+						pin: SHARED_PIN,
+						unresolved: null
+					}
+				]
+			}
+		});
+		const result = await accept(
+			coordinator,
+			intentOf(
+				coordinator,
+				'scene-finish-from-image',
+				{
+					...fromImagePayload([], 'Replacement'),
+					replaceFinishOf: { entityId: 'a', reach: 1, mode: 'in-place', release: [SHARED_ASSET] }
+				},
+				['a'],
+				[]
+			)
+		);
+		const scene = acceptedScene(result);
+		expect(scene.textures.map((texture) => texture.id).sort()).toEqual(
+			[SHARED_ASSET, IMAGE_ASSET].sort()
+		);
+		expect(resourcesOf(result).map((resource) => resource.id).sort()).toEqual(
+			[SHARED_ASSET, IMAGE_ASSET].sort()
+		);
+		const other = scene.materials.find((material) => material.id === 'other-finish')!;
+		expect(
+			(other.overrides?.maps as { color: { image: { textureId: string } } }).color.image.textureId
+		).toBe(SHARED_ASSET);
+	});
+
 	it('replaces an image through the Finish edit rules: Just this clones and All N edits in place', async () => {
 		const coordinator = await boot({
 			entities: [box('a'), box('b')],

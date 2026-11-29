@@ -37,6 +37,7 @@ import { finalizeSceneCandidate, type SceneRecordScope } from '../../record-scop
 import {
 	finishTextureResource,
 	finishTextureUri,
+	releaseUnusedProjectTextures,
 	sameFinishTexturePin,
 } from '../../texture-resource';
 import { replaceUnitData } from '../../../units/envelope';
@@ -502,7 +503,8 @@ export function planSceneFinishRegister(context: FinishPlanContext): Result {
 }
 
 export function planSceneFinishFromImage(context: FinishPlanContext): Result {
-	const { request, options, envelope, before, header, reader, complete, materialGrant } = context;
+	const { request, options, envelope, before, header, reader, materialGrant, withResources } =
+		context;
 	// The one Finish write that stages creator bytes. The P20 upload happened
 	// before this intent and is never part of Undo; this write adds only the
 	// Scene records that name those bytes, together or not at all.
@@ -561,12 +563,14 @@ export function planSceneFinishFromImage(context: FinishPlanContext): Result {
 		readonly entityId: string;
 		readonly reach: number;
 		readonly mode: 'just-this' | 'all' | 'in-place';
+		readonly release: readonly string[];
 	} | null = null;
 	if (payload !== null && payload.replaceFinishOf !== undefined) {
 		const record = reader.object(payload.replaceFinishOf, '$.payload.replaceFinishOf', [
 			'entityId',
 			'reach',
 			'mode',
+			'release',
 		]);
 		const replaceEntityId =
 			record === null
@@ -584,10 +588,15 @@ export function planSceneFinishFromImage(context: FinishPlanContext): Result {
 						'all',
 						'in-place',
 					]);
+		const replaceRelease =
+			record === null || record.release === undefined
+				? []
+				: reader.opaqueIdArray(record.release, '$.payload.replaceFinishOf.release');
 		if (
 			replaceEntityId === null ||
 			replaceReach === null ||
 			replaceMode === null ||
+			replaceRelease === null ||
 			reader.issues.length > 0
 		) {
 			return refuse(reader.issues[0]?.message ?? 'The image replacement is incomplete.');
@@ -596,7 +605,12 @@ export function planSceneFinishFromImage(context: FinishPlanContext): Result {
 			entityId: replaceEntityId,
 			reach: replaceReach,
 			mode: replaceMode as 'just-this' | 'all' | 'in-place',
+			release: replaceRelease,
 		};
+	}
+
+	if (replace === null && payload !== null && payload.replaceFinishOf !== undefined) {
+		return refuse('An image replacement names its old bindings.');
 	}
 
 	if (replace === null) {
@@ -759,6 +773,27 @@ export function planSceneFinishFromImage(context: FinishPlanContext): Result {
 		removedMaterials = planned.removedMaterials;
 	}
 
+	// A colour-only Replace may explicitly release the old binding's texture
+	// once the edited Finish no longer names it. The ordinary removal retains
+	// its record; only this recovery names `release`. The helper still refuses
+	// to collect bytes any other Finish or material definition samples.
+	let releasedTextureIds: readonly string[] = [];
+	let finalResources = resources;
+	if (replace !== null && replace.release.length > 0) {
+		const released = releaseUnusedProjectTextures({
+			materials: scene.materials,
+			textures: scene.textures,
+			resources,
+			requested: replace.release,
+		});
+		if (released.removed.length > 0) {
+			scene = { ...scene, textures: released.textures };
+			releasedTextureIds = released.removed;
+			finalResources = released.resources;
+		}
+	}
+	const finalResourceList = [...finalResources];
+	if (resourceToAdd !== undefined) finalResourceList.push(resourceToAdd);
 	const grant: Partial<SceneRecordScope> = {
 		changedEntityIds,
 		changedEntityFields: ['materialId', 'materialInstanceId'],
@@ -767,13 +802,17 @@ export function planSceneFinishFromImage(context: FinishPlanContext): Result {
 			changed: changedMaterials,
 			removed: removedMaterials,
 		}),
-		...(texturesAdded ? { textures: { added: [assetId] } } : {}),
+		textures: {
+			added: texturesAdded ? [assetId] : [],
+			...(releasedTextureIds.length === 0 ? {} : { removed: releasedTextureIds }),
+		},
 	};
-	return complete(
+	return withResources(
 		scene,
 		grant,
-		subjectIds,
+		resourceToAdd === undefined && releasedTextureIds.length === 0 ? null : finalResourceList,
+		null,
+		[...subjectIds, ...releasedTextureIds],
 		['finish', 'texture', 'resource', 'maps', 'materials'],
-		resourceToAdd,
 	);
 }

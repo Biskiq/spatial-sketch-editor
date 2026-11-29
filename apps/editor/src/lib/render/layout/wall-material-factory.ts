@@ -48,6 +48,7 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
+		readonly sampledPins: readonly string[];
 		readonly requestGeneration: number;
 	} | null;
 };
@@ -149,9 +150,10 @@ export function createVisitorWallMaterialFactory(
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
+		sampledPins: readonly string[],
 		requestGeneration: number,
 	): void {
-		look.lastOutcome = { state, issues, requestGeneration };
+		look.lastOutcome = { state, issues, sampledPins, requestGeneration };
 		if (options.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
 			options.onFinishOutcome({
@@ -159,6 +161,7 @@ export function createVisitorWallMaterialFactory(
 				finishKey: look.finishKey,
 				state,
 				issues,
+				sampledPins,
 				requestGeneration,
 			});
 		}
@@ -180,6 +183,7 @@ export function createVisitorWallMaterialFactory(
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
+						sampledPins: existing.lastOutcome.sampledPins,
 						requestGeneration: existing.lastOutcome.requestGeneration,
 					});
 				}
@@ -196,12 +200,16 @@ export function createVisitorWallMaterialFactory(
 		const sampled =
 			candidate.material.kind === 'standard' && candidate.material.finish !== undefined;
 		if (sampled) {
+			const sources = candidate.textures?.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const controller = new AbortController();
 			candidate.controller = controller;
 			const requestGeneration = beginFinishOutcomeRequest();
-			emitOutcome(candidate, 'pending', [], requestGeneration);
+			emitOutcome(candidate, 'pending', [], sampledPins, requestGeneration);
 			void acquireFinishViews(
-				candidate.textures?.views ?? [],
+				sources,
 				scope,
 				controller.signal,
 				options.viewGeneration?.() ?? undefined,
@@ -219,6 +227,7 @@ export function createVisitorWallMaterialFactory(
 						candidate,
 						classifyFinishViewIssues(lease.issues, complete),
 						lease.issues,
+						sampledPins,
 						requestGeneration,
 					);
 					if (!complete) {
@@ -230,12 +239,18 @@ export function createVisitorWallMaterialFactory(
 					options.onMaterialChange?.();
 				})
 				.catch(() => undefined);
-		} else if (candidate.textures !== null) {
-			void loadEffectiveTextures(candidate.textures, scope).then((result) => {
-				if (disposed || result.status === 'failed' || result.status === 'fallback') return;
-				candidate.loaded = true;
-				options.onMaterialChange?.();
-			});
+		} else {
+			if (candidate.finishKey !== undefined) {
+				// No sampled image remains: a previous runtime incident is obsolete.
+				emitOutcome(candidate, 'ready', [], [], beginFinishOutcomeRequest());
+			}
+			if (candidate.textures !== null) {
+				void loadEffectiveTextures(candidate.textures, scope).then((result) => {
+					if (disposed || result.status === 'failed' || result.status === 'fallback') return;
+					candidate.loaded = true;
+					options.onMaterialChange?.();
+				});
+			}
 		}
 	}
 

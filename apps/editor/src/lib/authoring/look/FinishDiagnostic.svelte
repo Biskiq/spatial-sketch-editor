@@ -9,14 +9,16 @@
 	let {
 		issue,
 		issues,
+		actions,
 		target,
 		onAction
 	}: {
 		issue: AppearanceIssue;
 		issues: Pick<
 			AppearanceIssuesService,
-			'isRetrying' | 'isRepairing' | 'isRecovering' | 'refusalFor'
+			'isRetrying' | 'isRepairing' | 'isRecovering' | 'refusalFor' | 'actionsForTarget'
 		> | null;
+		actions: AppearanceIssue['actions'];
 		target: FinishCardTarget;
 		onAction: (
 			issue: AppearanceIssue,
@@ -66,7 +68,7 @@
 		<div class="diag-place" data-diag-place>{issue.places.join(' · ')}</div>
 	{/if}
 	<div class="diag-acts">
-		{#each issue.actions as action (action.kind)}
+		{#each actions as action (action.kind)}
 			{@const pending =
 				(action.kind === 'retry' && (issues?.isRetrying(issue.id) ?? false)) ||
 				(action.kind === 'relink' &&

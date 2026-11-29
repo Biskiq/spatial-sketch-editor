@@ -150,6 +150,7 @@ export type StageFinishCardPort = {
 	readonly editor: Pick<FinishEditor, 'openFor'>;
 	readonly issues: Pick<
 		AppearanceIssuesService,
+		| 'actionsForTarget'
 		| 'hasIssuesForTarget'
 		| 'issuesForTarget'
 		| 'refusalFor'

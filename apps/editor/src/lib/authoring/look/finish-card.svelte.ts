@@ -97,6 +97,12 @@ import {
 	subjectKeyOfSurface,
 	userKind,
 } from './finish-card-contract';
+/** The exact binding a recovery action is allowed to touch. */
+export type FinishRecoveryBinding = {
+	readonly assetId: string;
+	readonly pin: string | null;
+};
+
 export type {
 	FinishCardColour,
 	FinishCardHost,
@@ -651,12 +657,13 @@ export function createFinishCard(host: FinishCardHost) {
 	function setColourMode(
 		target: FinishCardTarget,
 		mode: FinishColourMode,
-		options: { readonly releaseOld?: boolean } = {},
+		options: { readonly affected?: FinishRecoveryBinding; readonly releaseOld?: boolean } = {},
 	): Promise<boolean> {
 		return write(target, (inspected) => {
 			const source = sourceOf(inspected);
-			const release =
-				options.releaseOld && mode === 'painted' ? textureIdsFor(inspected, ['color']) : [];
+			const roles = rolesNamingBinding(inspected, ['color'], options.affected);
+			if (options.affected !== undefined && roles.length === 0) return null;
+			const release = releaseIdsFor(inspected, roles, options);
 			if (mode === 'natural')
 				return { edits: colourModeEdits(source, 'natural', null, inspected.recipes) };
 			const current =
@@ -941,6 +948,37 @@ export function createFinishCard(host: FinishCardHost) {
 		return [...ids];
 	}
 
+	/**
+	 * Only the roles whose live binding still names the incident's exact asset
+	 * and pin may be repaired. A healthy sibling role that uses another image is
+	 * never overwritten or released by an asset-level incident.
+	 */
+	function rolesNamingBinding(
+		inspected: Inspected,
+		roles: readonly MapRole[],
+		affected: FinishRecoveryBinding | undefined,
+	): MapRole[] {
+		const unique = [...new Set(roles)];
+		if (affected === undefined) return unique;
+		return unique.filter((role) => {
+			const resolved = inspected.images[role];
+			if (resolved === undefined || !('textureId' in resolved.image)) return false;
+			if (resolved.image.textureId !== affected.assetId) return false;
+			return affected.pin === null || resolved.hash === affected.pin;
+		});
+	}
+
+	function releaseIdsFor(
+		inspected: Inspected,
+		roles: readonly MapRole[],
+		options: { readonly affected?: FinishRecoveryBinding; readonly releaseOld?: boolean },
+	): string[] {
+		if (!options.releaseOld || roles.length === 0) return [];
+		return options.affected === undefined
+			? textureIdsFor(inspected, roles)
+			: [options.affected.assetId];
+	}
+
 	function replaceRoleImage(
 		target: FinishCardTarget,
 		role: MapRole,
@@ -958,9 +996,11 @@ export function createFinishCard(host: FinishCardHost) {
 		target: FinishCardTarget,
 		roles: readonly MapRole[],
 		image: FinishRoleImage,
-		options: { readonly releaseOld?: boolean } = {},
+		options: { readonly affected?: FinishRecoveryBinding; readonly releaseOld?: boolean } = {},
 	): Promise<boolean> {
 		return write(target, (inspected) => {
+			const unique = rolesNamingBinding(inspected, roles, options.affected);
+			if (unique.length === 0) return null;
 			const scene = host.services()?.stage.snapshot().domain.scene;
 			const resources =
 				host.services() === null
@@ -973,10 +1013,9 @@ export function createFinishCard(host: FinishCardHost) {
 					resource.id === image.assetId &&
 					resource.pin?.hash === image.sha256,
 			);
-			const unique = [...new Set(roles)];
-			const release = options.releaseOld
-				? textureIdsFor(inspected, unique).filter((id) => id !== image.assetId)
-				: [];
+			const release = releaseIdsFor(inspected, unique, options).filter(
+				(id) => id !== image.assetId,
+			);
 			return {
 				edits: unique.map((role) => ({
 					field: `maps.${role}` as const,
@@ -1008,10 +1047,12 @@ export function createFinishCard(host: FinishCardHost) {
 	function disableRoleImages(
 		target: FinishCardTarget,
 		roles: readonly MapRole[],
+		options: { readonly affected?: FinishRecoveryBinding } = {},
 	): Promise<boolean> {
 		return write(target, (inspected) => {
-			const unique = [...new Set(roles)];
-			const release = textureIdsFor(inspected, unique);
+			const unique = rolesNamingBinding(inspected, roles, options.affected);
+			if (unique.length === 0) return null;
+			const release = releaseIdsFor(inspected, unique, { ...options, releaseOld: true });
 			return {
 				edits: unique.map((role) => ({ field: `maps.${role}` as const, op: 'disable' as const })),
 				...(release.length === 0 ? {} : { release }),
@@ -1022,6 +1063,7 @@ export function createFinishCard(host: FinishCardHost) {
 	function replaceImage(
 		target: FinishCardTarget,
 		file: File,
+		options: { readonly affected?: FinishRecoveryBinding; readonly releaseOld?: boolean } = {},
 	): Promise<import('./finish-image.svelte').FinishImageOutcome> {
 		if (target.kind !== 'entity' || host.replaceImage === undefined)
 			return Promise.resolve({
@@ -1032,6 +1074,14 @@ export function createFinishCard(host: FinishCardHost) {
 		if (inspected === null || !('ref' in inspected))
 			return Promise.resolve({ kind: 'refused', message: 'That Finish is no longer available.' });
 		const found = inspected as Inspected;
+		if (
+			options.affected !== undefined &&
+			rolesNamingBinding(found, ['color'], options.affected).length === 0
+		)
+			return Promise.resolve({
+				kind: 'refused',
+				message: 'That image changed. Reopen the repair and try again.',
+			});
 		const plan = planOf(found);
 		// The From-image flow names one object's reach: a D5 subset it cannot
 		// express narrows to *This*.
@@ -1041,6 +1091,7 @@ export function createFinishCard(host: FinishCardHost) {
 			target.entityId,
 			file,
 			found.users.length <= 1 && 'curated' in found.ref ? 'just-this' : mode,
+			options,
 		);
 	}
 

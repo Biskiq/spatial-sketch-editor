@@ -270,14 +270,30 @@ export function createSceneEntityRepresentation(
 
 	function loadTextures(entry: RetainedItem, item: SceneRenderItem): void {
 		const textures = item.textures;
-		if (textures === null) return;
 		const scope = options.scope?.() ?? null;
 		const finish = item.material.kind === 'standard' ? item.material.finish : undefined;
+		if ((finish === undefined || textures === null) && item.finishKey !== undefined) {
+			// A Finish that no longer samples any image (Turn off its last role) is
+			// healthy. Report that terminal state so an older runtime incident cannot
+			// outlive the look that produced it.
+			options.onFinishOutcome?.({
+				targetKey: `entity:${item.id}`,
+				finishKey: item.finishKey,
+				state: 'ready',
+				issues: [],
+				sampledPins: [],
+				requestGeneration: beginFinishOutcomeRequest(),
+			});
+		}
+		if (textures === null) return;
 		if (finish !== undefined) {
 			// The sampled path: acquire every view the plan names, then bind the
 			// node material in one switch. A budget refusal or a failed page keeps
 			// the plain resolved surface and reports the scoped diagnostic.
 			const sources = textures.views ?? [];
+			const sampledPins = [
+				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
+			];
 			const generation = entry.generation;
 			const controller = new AbortController();
 			entry.controller?.abort();
@@ -290,6 +306,7 @@ export function createSceneEntityRepresentation(
 					finishKey: item.finishKey,
 					state: 'pending',
 					issues: [],
+					sampledPins,
 					requestGeneration,
 				});
 			}
@@ -313,6 +330,7 @@ export function createSceneEntityRepresentation(
 							finishKey: item.finishKey,
 							state: classifyFinishViewIssues(lease.issues, complete),
 							issues: lease.issues,
+							sampledPins,
 							requestGeneration,
 						});
 					}

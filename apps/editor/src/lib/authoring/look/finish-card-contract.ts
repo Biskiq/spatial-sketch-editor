@@ -154,6 +154,10 @@ export type FinishCardHost = {
 		entityId: string,
 		file: File,
 		mode: 'in-place' | 'all' | 'just-this',
+		options?: {
+			readonly affected?: { readonly assetId: string; readonly pin: string | null };
+			readonly releaseOld?: boolean;
+		},
 	) => Promise<import('./finish-image.svelte').FinishImageOutcome>;
 	/** Called after any accepted write (e.g. to note the Finish as recently used). */
 	readonly onAccepted?: (finishKey: string) => void;

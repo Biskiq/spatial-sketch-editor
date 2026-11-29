@@ -22,6 +22,7 @@ import {
 	type SceneEntityRepresentation
 } from '$lib/render/scene-entity-representation';
 import type { SceneRenderDescription, SceneRenderItem } from '$lib/render/resources/scene-render-item';
+import type { FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
 import {
 	__resetDefaultSourceLoaderForTests,
 	acquireEffectiveVariant,
@@ -173,6 +174,29 @@ describe('E7/R4 — retained Scene entities', () => {
 		expect(store.stats().disposed).toBe(1);
 		expect(geometry.stats().disposed).toBe(1);
 		expect(() => representation.update(description(item('box-a')))).toThrow(/disposed/);
+	});
+
+	it('reports an untextured Finish ready so an old incident cannot outlive it', () => {
+		const outcomes: FinishTargetOutcome[] = [];
+		const store = createMaterialStore();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry: createGeometryStore(),
+			onFinishOutcome: (outcome) => outcomes.push(outcome)
+		});
+		representation.update(
+			description(item('box-a', { finishKey: 'project:finish-a', textures: null }))
+		);
+		expect(outcomes).toContainEqual(
+			expect.objectContaining({
+				targetKey: 'entity:box-a',
+				finishKey: 'project:finish-a',
+				state: 'ready',
+				sampledPins: []
+			})
+		);
+		representation.dispose();
+		store.dispose();
 	});
 
 	it('keeps two Canvases’ materials and buffers separate', () => {

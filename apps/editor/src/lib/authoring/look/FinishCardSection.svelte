@@ -352,6 +352,7 @@
 					<FinishDiagnostic
 						{issue}
 						{issues}
+						actions={issues?.actionsForTarget(issue, finishCardTargetKey(openPart.target)) ?? issue.actions}
 						target={openPart.target}
 						onAction={async (issue, kind, target, file) => {
 							await services.finishCard?.current?.runIssueAction(issue, kind, target, file);
