@@ -100,8 +100,14 @@ export function createLibraryHost(input: {
 		get entries() {
 			return libraryEntries;
 		},
+		// Paint armed beside an open shelf (a Shift-pick) turns ordinary Browse into
+		// picking for Paint: the context reads so and every later pick arms Paint.
 		get intent() {
-			return shell.libraryInvocation.intent;
+			const { intent } = shell.libraryInvocation;
+			return intent === 'browse' && shell.armedHostTool === 'paint' ? 'paint' : intent;
+		},
+		get paintArmed() {
+			return shell.armedHostTool === 'paint';
 		},
 		get target() {
 			return libraryTarget;
@@ -133,12 +139,18 @@ export function createLibraryHost(input: {
 		onInspection: shell.setLibraryInspection,
 		onView: shell.setLibraryView,
 		onClose: closeLibrary,
-		onPaint(entry, keepOpen) {
-			if (entry.ref === null) return;
-			input.finishes().pickMaterialKey(entry.key);
-			if (keepOpen) return;
-			if (shell.libraryOpen) input.commands().toggleWorldLibrary();
+		onPaint(key, keepOpen) {
+			input.finishes().pickMaterialKey(key);
+			const keepShelf = keepOpen && shell.libraryOpen;
+			if (!keepOpen && shell.libraryOpen) input.commands().toggleWorldLibrary();
 			input.commands().armWorldTool('paint');
+			// Shift-pick: Paint arms on the one World-tool path and the shelf stays open
+			// beside it. Only Stage gestures reach the painter; the shelf and the Index
+			// sit outside the Stage surface, and any close returns to armed Paint.
+			if (!keepShelf || shell.armedHostTool !== 'paint') return;
+			shell.setLibraryOpen(true);
+			shell.setActiveWorldTool('library');
+			shell.setToolBeforeLibrary('paint');
 		},
 		async onReplace(entry, keepOpen) {
 			if (entry.ref === null)

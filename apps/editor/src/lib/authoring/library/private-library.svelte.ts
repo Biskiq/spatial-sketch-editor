@@ -101,8 +101,6 @@ export function createPrivateLibrarySession(input: {
 	readonly onNotice: (message: string) => void;
 	/** Record the inserted Finish in recents. */
 	readonly onInserted: (finishKey: string) => void;
-	/** Pick the inserted Finish and arm Paint. */
-	readonly armPaint: (finishKey: string) => void;
 	/** The Stage's 256 px sample-tile master, when it can draw one. */
 	readonly thumbnailBytes?: (source: FinishTileSource) => Promise<Blob | null>;
 	readonly apiOrigin?: string;
@@ -352,7 +350,6 @@ export function createPrivateLibrarySession(input: {
 	async function insert(
 		entryKey: string,
 		target: LibraryTarget | null,
-		mode: 'paint' | 'apply',
 	): Promise<PrivateLibraryOutcome> {
 		if (disposed) return { ok: false, message: 'My library closed before the insert finished.' };
 		const id = entryKey.startsWith('mine:') ? entryKey.slice('mine:'.length) : entryKey;
@@ -394,7 +391,6 @@ export function createPrivateLibrarySession(input: {
 		if (!outcome.ok) return { ok: false, message: outcome.message };
 		const finishKey = `project:${outcome.finishId}`;
 		input.onInserted(finishKey);
-		if (mode === 'paint') input.armPaint(finishKey);
 		const message =
 			target === null
 				? `Inserted “${item.summary.name}” · an independent Finish`

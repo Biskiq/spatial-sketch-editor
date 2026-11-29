@@ -20,10 +20,7 @@ export function createPaintSession(input: {
 	const paintTrayState = createPaintTrayState();
 	// Paint's consequence line, read on the Stage view bar while the tray is up.
 	const paintLine = $derived(
-		shell.armedHostTool === 'paint' &&
-			!input.previewing() &&
-			!shell.libraryOpen &&
-			input.finishes().libraryDraft === null
+		shell.armedHostTool === 'paint' && !input.previewing() && input.finishes().libraryDraft === null
 			? paintConsequence({
 					stroke: shell.paintTool?.stroke() ?? null,
 					dropper: paintTray.dropper,
@@ -69,14 +66,11 @@ export function createPaintSession(input: {
 		return paintTrayState.dismiss();
 	}
 
+	// Opening the Library puts Paint's task down, so Paint armed with the shelf open
+	// is only a Shift-pick: the tray and Paint's line stay up beside the shelf.
 	function readTray(): PaintAppearanceProps | null {
 		const finishes = input.finishes();
-		if (
-			shell.armedHostTool !== 'paint' ||
-			input.previewing() ||
-			shell.libraryOpen ||
-			finishes.libraryDraft !== null
-		)
+		if (shell.armedHostTool !== 'paint' || input.previewing() || finishes.libraryDraft !== null)
 			return null;
 		return {
 			tray: paintTray,
@@ -116,7 +110,7 @@ export function createPaintSession(input: {
 			return readTray();
 		},
 		get ownsPlate() {
-			return shell.armedHostTool === 'paint' && !input.previewing() && !shell.libraryOpen;
+			return shell.armedHostTool === 'paint' && !input.previewing();
 		},
 		get chip(): PaintChip {
 			const swatch = paintTray.active;

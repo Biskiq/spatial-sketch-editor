@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { mountWithProps, settle } from '../../../kit/dom';
 import StageLibrary from '$lib/authoring/library/StageLibrary.svelte';
 import { getMaterial } from '$lib/content/materials';
@@ -11,6 +11,7 @@ import type { LibraryTarget } from '$lib/authoring/library/library-target';
 import { STAGE_LIBRARY_VIEW_DEFAULT } from '$lib/authoring/stage/route/stage-shell-state.svelte';
 import type { FinishSheenReading } from '@portfolio/project-model/scene-planning';
 import { reactiveProps } from '../__fixtures__/reactive-props.svelte';
+import { PRIVATE_LIBRARY_CONTEXT_KEY } from '$lib/authoring/library/private-library-provider';
 import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 
 const reading: FinishSheenReading = {
@@ -137,12 +138,58 @@ describe('Library browsing and activation', () => {
 		const chooseOak = fx.q<HTMLButtonElement>(`[data-library-choose="${oak.key}"]`);
 		expect(chooseOak?.getAttribute('aria-label')).toBe('Oak Veneer — pick for Paint');
 		chooseOak?.click();
-		expect(fx.onPaint).toHaveBeenCalledWith(oak, false);
+		expect(fx.onPaint).toHaveBeenCalledWith(oak.key, false);
 		fx.q<HTMLButtonElement>(`[data-library-choose="${walnut.key}"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
 		flushSync();
-		expect(fx.onPaint).toHaveBeenLastCalledWith(walnut, true);
+		expect(fx.onPaint).toHaveBeenLastCalledWith(walnut.key, true);
 		expect(fx.q('[data-library-note]')?.textContent).toMatch(/stays open/);
 		expect(fx.onReplace).not.toHaveBeenCalled();
+	});
+
+	it('picks for Paint once Paint is armed beside the shelf: no scrim, project Finishes with usage arm Paint', () => {
+		const fx = render({ intent: 'paint', paintArmed: true });
+		expect(fx.q('.scrim')).toBeNull();
+		fx.q<HTMLButtonElement>(`[data-library-choose="${project.key}"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		flushSync();
+		expect(fx.onPaint).toHaveBeenCalledWith(project.key, true);
+		expect(fx.onSelectUsers).not.toHaveBeenCalled();
+		fx.props.paintArmed = false;
+		flushSync();
+		expect(fx.q('.scrim')).not.toBeNull();
+	});
+
+	it('a My library Shift-pick for Paint arms Paint with the inserted Finish and keeps the shelf', async () => {
+		const saved: LibraryFinishEntry = {
+			...oak,
+			key: 'mine:saved',
+			source: 'mine',
+			ref: null,
+			curatedId: null,
+			projectId: null,
+			name: 'Saved oak',
+			libraryItem: { id: 'saved', savedAt: '2026-11-01', savedFrom: '', flattened: [], imageCount: 0 }
+		};
+		const insert = vi.fn(async () => ({ ok: true as const, message: 'Inserted', finishKey: 'project:finish-new' }));
+		const session = { entries: () => [saved], status: 'ready', error: null, ensureLoaded: vi.fn(), load: vi.fn(), insert };
+		const onPaint = vi.fn();
+		const onClose = vi.fn();
+		const target = document.createElement('div');
+		document.body.append(target);
+		const mounted = mount(StageLibrary, {
+			target,
+			props: { entries: [oak], intent: 'paint', paintArmed: true, view: STAGE_LIBRARY_VIEW_DEFAULT, tileSource: () => null, onView: vi.fn(), onPaint, onClose } as never,
+			context: new Map([[PRIVATE_LIBRARY_CONTEXT_KEY, session]])
+		});
+		cleanups.push(() => {
+			void unmount(mounted);
+			target.remove();
+		});
+		flushSync();
+		target.querySelector('[data-library-choose="mine:saved"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		await settle();
+		expect(insert).toHaveBeenCalledWith('mine:saved', null);
+		expect(onPaint).toHaveBeenCalledWith('project:finish-new', true);
+		expect(onClose).not.toHaveBeenCalled();
 	});
 
 	it('shows the measured tile size independently of a Finish card’s change count', () => {
@@ -285,7 +332,7 @@ describe('Library browsing and activation', () => {
 		await settle();
 		expect(fx.onSelectUsers).toHaveBeenCalledWith(project);
 		fx.q<HTMLButtonElement>(`[data-library-choose="${oak.key}"]`)?.click();
-		expect(fx.onPaint).toHaveBeenCalledWith(oak, false);
+		expect(fx.onPaint).toHaveBeenCalledWith(oak.key, false);
 	});
 
 	it('Customise… hands the Finish on from detail', () => {
