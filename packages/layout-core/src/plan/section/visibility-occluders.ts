@@ -256,59 +256,6 @@ function boxOf(points: readonly SectionVec2[]): SectionOccluder['box'] {
 	return { minU, maxU, minV, maxV };
 }
 
-/**
- * A convex polygon's inward edges, as five numbers each:
- * `[ex, ez, ax, az, length]`.
- *
- * `(ex, ez)` is the edge vector oriented so the interior is on its left, `a` is
- * its first vertex and `length` is `|(ex, ez)|`. `visibility.ts` evaluates the
- * same cross product the general boundary walk uses, so a crossing parameter is
- * bit-identical to the one the boundary walk would have produced; the stored
- * length turns the boundary test into a metre tolerance. A reflex turn, a
- * repeated vertex or a collinear-only ring reports `convex: false` and keeps the
- * exact general path.
- */
-function convexData(polygon: readonly SectionVec2[]): {
-	convex: boolean;
-	planes: number[];
-} {
-	const count = polygon.length;
-	if (count < 3) return { convex: false, planes: [] };
-	const area = signedArea(polygon);
-	if (!(Math.abs(area) > 1e-12)) return { convex: false, planes: [] };
-	const orientation = area >= 0 ? 1 : -1;
-	let turn = 0;
-	for (let index = 0; index < count; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % count]!;
-		const c = polygon[(index + 2) % count]!;
-		const e1x = b[0] - a[0];
-		const e1z = b[1] - a[1];
-		const e2x = c[0] - b[0];
-		const e2z = c[1] - b[1];
-		const l1 = Math.hypot(e1x, e1z);
-		const l2 = Math.hypot(e2x, e2z);
-		if (!(l1 > 1e-12) || !(l2 > 1e-12)) continue;
-		const sin = (e1x * e2z - e1z * e2x) / (l1 * l2);
-		if (Math.abs(sin) <= 1e-12) continue;
-		const next = Math.sign(sin);
-		if (turn === 0) turn = next;
-		else if (turn !== next) return { convex: false, planes: [] };
-	}
-	if (turn === 0) return { convex: false, planes: [] };
-	const planes: number[] = [];
-	for (let index = 0; index < count; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % count]!;
-		const ex = (b[0] - a[0]) * orientation;
-		const ez = (b[1] - a[1]) * orientation;
-		const length = Math.hypot(ex, ez);
-		if (!(length > 1e-12)) continue;
-		planes.push(ex, ez, a[0], a[1], length);
-	}
-	return planes.length >= 15 ? { convex: true, planes } : { convex: false, planes: [] };
-}
-
 type OccluderDraft = {
 	readonly sourceId: string;
 	readonly seam: string;
@@ -316,8 +263,6 @@ type OccluderDraft = {
 	readonly polygon: SectionVec2[];
 	readonly depth: SectionOccluder['depth'];
 	readonly meanDepth: number;
-	readonly convex: boolean;
-	readonly planes: number[];
 	readonly box: SectionOccluder['box'];
 	readonly interior: InteriorSegment[];
 };
@@ -405,11 +350,15 @@ function minDepthOver(box: SectionOccluder['box'], depth: SectionOccluder['depth
 function openSidesOf(draft: OccluderDraft): number {
 	const { minU, maxU, minV, maxV } = draft.box;
 	let mask = 15;
+	// Any seam that reaches within INTERIOR_EPS (1e-9) + the side strip
+	// (0.5e-9) of a side can cover a stroke just inside that side, so reach —
+	// not both endpoints — is what makes the side material. A tilted or
+	// diagonal seam that merely touches a side must clear it too.
 	for (const [a, b] of draft.interior) {
-		if (Math.abs(a[0] - minU) <= 1e-9 && Math.abs(b[0] - minU) <= 1e-9) mask &= ~1;
-		if (Math.abs(a[0] - maxU) <= 1e-9 && Math.abs(b[0] - maxU) <= 1e-9) mask &= ~2;
-		if (Math.abs(a[1] - minV) <= 1e-9 && Math.abs(b[1] - minV) <= 1e-9) mask &= ~4;
-		if (Math.abs(a[1] - maxV) <= 1e-9 && Math.abs(b[1] - maxV) <= 1e-9) mask &= ~8;
+		if (Math.min(a[0], b[0]) <= minU + 1.5e-9) mask &= ~1;
+		if (Math.max(a[0], b[0]) >= maxU - 1.5e-9) mask &= ~2;
+		if (Math.min(a[1], b[1]) <= minV + 1.5e-9) mask &= ~4;
+		if (Math.max(a[1], b[1]) >= maxV - 1.5e-9) mask &= ~8;
 	}
 	return mask;
 }
@@ -429,10 +378,20 @@ function markInteriorSeams(drafts: OccluderDraft[]): void {
 		}
 	}
 	const smooth = Math.cos(0.2);
+	const near = (a: SectionVec2, b: SectionVec2): boolean =>
+		Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9;
+	// The key is quantized to 1e-7, so it is a bucket selector only: two
+	// distinct edges can share it. Confirm the endpoints before calling an edge
+	// material, otherwise a nearby but unshared boundary becomes an interior
+	// seam and hides a real silhouette.
+	const sameEdge = (left: Occurrence, right: Occurrence): boolean =>
+		(near(left.a, right.a) && near(left.b, right.b)) ||
+		(near(left.a, right.b) && near(left.b, right.a));
 	for (const group of groups.values()) {
 		if (group.length < 2) continue;
 		for (let left = 0; left < group.length; left += 1) {
 			for (let right = left + 1; right < group.length; right += 1) {
+				if (!sameEdge(group[left]!, group[right]!)) continue;
 				const first = drafts[group[left]!.index]!;
 				const second = drafts[group[right]!.index]!;
 				if (first.sourceId !== second.sourceId) continue;
@@ -493,7 +452,6 @@ export function buildOccluders(
 				m[2] * (oz - plane.point[2])) /
 			mDotN;
 		const centroid = centroidOf(polygon);
-		const shape = convexData(polygon);
 		drafts.push({
 			sourceId: clipped.face.sourceId,
 			seam: clipped.face.seam,
@@ -501,8 +459,6 @@ export function buildOccluders(
 			polygon,
 			depth: { du, dv, c },
 			meanDepth: du * centroid[0] + dv * centroid[1] + c,
-			convex: shape.convex,
-			planes: shape.planes,
 			box: boxOf(polygon),
 			interior: [],
 		});
@@ -516,14 +472,11 @@ export function buildOccluders(
 		meanDepth: draft.meanDepth,
 		wMin: minDepthOver(draft.box, draft.depth),
 		openSides: openSidesOf(draft),
-		convex: draft.convex,
-		planes: draft.planes,
 		box: draft.box,
 		interior: draft.interior,
 	}));
 	for (const polygon of cutPolygons) {
 		if (polygon.length < 3 || Math.abs(signedArea(polygon)) < 1e-9) continue;
-		const shape = convexData(polygon);
 		occluders.push({
 			sourceId: '',
 			polygon,
@@ -531,8 +484,6 @@ export function buildOccluders(
 			meanDepth: SECTION_CONTACT_METERS,
 			wMin: SECTION_CONTACT_METERS,
 			openSides: 15,
-			convex: shape.convex,
-			planes: shape.planes,
 			box: boxOf(polygon),
 			interior: [],
 		});

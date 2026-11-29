@@ -33,9 +33,10 @@ function toFrame(body: readonly (readonly LayoutVec2[])[], frame: SectionFrame):
  * Whether a ring is convex or collinear at every vertex.
  *
  * The tolerance is on the cross product's sign only: a ring that turns both
- * ways takes the exact concave path, and a self-crossing ring necessarily does.
- * Collinear vertices are admitted because a compiled strip cell often splits a
- * straight edge into several points.
+ * ways takes the exact concave path. Collinear vertices are admitted because a
+ * compiled strip cell often splits a straight edge into several points. A
+ * self-crossing ring can pass a pure turn-sign test; compiled bodies are
+ * validated simple, so no such ring reaches Section.
  */
 function convexRing(points: readonly LayoutVec2[]): boolean {
 	if (points.length < 3) return false;
@@ -61,10 +62,24 @@ function convexRing(points: readonly LayoutVec2[]): boolean {
  * The two paths agree on area and extent for every convex input, which is all
  * membership reads.
  */
+function ringArea(points: readonly LayoutVec2[]): number {
+	let twice = 0;
+	for (let index = 0; index < points.length; index += 1) {
+		const a = points[index]!;
+		const b = points[(index + 1) % points.length]!;
+		twice += a[0] * b[1] - b[0] * a[1];
+	}
+	return twice / 2;
+}
+
 function clipRing(points: readonly LayoutVec2[], fields: readonly ClipField[]): LayoutVec2[][] {
 	if (convexRing(points)) {
 		const one = clipConvex2(points, fields);
-		return one.length >= 3 ? [one] : [];
+		// A body that only grazes the slab keeps its collinear boundary points
+		// through Sutherland–Hodgman. That is line contact, not area, and the
+		// concave path drops it; accepting it here would turn a depth miss into
+		// an included source with no cut geometry.
+		return one.length >= 3 && Math.abs(ringArea(one)) > 1e-12 ? [one] : [];
 	}
 	return clipConcave2(points, fields);
 }

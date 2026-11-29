@@ -58,7 +58,9 @@ function addSpan(spans: HiddenSpan[], start: number, end: number): void {
 }
 
 function spansCoverAll(spans: readonly HiddenSpan[]): boolean {
-	return spans.length === 1 && spans[0]!.start <= 1e-9 && spans[0]!.end >= 1 - 1e-9;
+	// Only an exact full span can end the occluder scan. Snapping a
+	// near-full span would move the emitted hidden endpoints by the inset.
+	return spans.length === 1 && spans[0]!.start <= 0 && spans[0]!.end >= 1;
 }
 
 /**
@@ -72,86 +74,6 @@ function spansCoverAll(spans: readonly HiddenSpan[]): boolean {
  * strict-boundary rules live. Every other case is exactly the open interval
  * between the two extreme crossings, so the result is unchanged.
  */
-type ConvexSpan = { start: number; end: number; boundary: boolean; outside: boolean };
-
-function convexInsideSpan(
-	planes: readonly number[],
-	start: SectionVec2,
-	end: SectionVec2,
-): ConvexSpan {
-	let enter = 0;
-	let exit = 1;
-	let boundary = false;
-	const startU = start[0];
-	const startV = start[1];
-	const endU = end[0];
-	const endV = end[1];
-	const dx = endU - startU;
-	const dz = endV - startV;
-	for (let index = 0; index + 4 < planes.length; index += 5) {
-		const ex = planes[index]!;
-		const ez = planes[index + 1]!;
-		const ax = planes[index + 2]!;
-		const az = planes[index + 3]!;
-		const length = planes[index + 4]!;
-		// Positive inside (the interior is on the left of the stored edge). The
-		// numerator, denominator and quotient are the exact expressions
-		// `boundaryParameters` evaluates, so a crossing parameter here is
-		// bit-identical to the general path's.
-		const relativeX = ax - startU;
-		const relativeZ = az - startV;
-		const atStart = relativeX * ez - relativeZ * ex;
-		const atEnd = (ax - endU) * ez - (az - endV) * ex;
-		if (atStart > 0 && atEnd > 0) continue;
-		const tolerance = 1e-9 * length;
-		if (
-			atStart >= -tolerance &&
-			atStart <= tolerance &&
-			atEnd >= -tolerance &&
-			atEnd <= tolerance
-		) {
-			boundary = true;
-			continue;
-		}
-		// Entirely outside (or on) this half-plane: no point is strictly inside.
-		if (atStart <= 0 && atEnd <= 0) {
-			return { start: 0, end: 0, boundary, outside: true };
-		}
-		const denominator = dx * ez - dz * ex;
-		const crossing = denominator === 0 ? atStart / (atStart - atEnd) : atStart / denominator;
-		if (atStart > 0) {
-			if (crossing < exit) exit = crossing;
-		} else if (crossing > enter) enter = crossing;
-	}
-	const lo = Math.max(0, enter);
-	const hi = Math.min(1, exit);
-	if (!(hi - lo > 1e-9)) {
-		return { start: 0, end: 0, boundary, outside: true };
-	}
-	// Strict containment is the general path's question, not the half-plane
-	// sign: `strictlyInside` demands a real interior margin of 1e-9 m, so an
-	// edge a nanometre or less inside a face is a boundary case. Without this
-	// second look the same edge flips between projected and hidden when a rigid
-	// motion rounds it to the other side of the face by 1e-16.
-	if (!boundary) {
-		const mid = (lo + hi) / 2;
-		for (let index = 0; index + 4 < planes.length; index += 5) {
-			const ex = planes[index]!;
-			const ez = planes[index + 1]!;
-			const ax = planes[index + 2]!;
-			const az = planes[index + 3]!;
-			const length = planes[index + 4]!;
-			const atStart = (ax - startU) * ez - (az - startV) * ex;
-			const atEnd = (ax - endU) * ez - (az - endV) * ex;
-			if (atStart + (atEnd - atStart) * mid <= 1e-9 * length) {
-				boundary = true;
-				break;
-			}
-		}
-	}
-	return { start: lo, end: hi, boundary, outside: false };
-}
-
 /** `depth(u, v) - w + 1e-6` at one parameter, with the general path's arithmetic. */
 function depthValueAt(
 	amount: number,
@@ -191,26 +113,6 @@ export function classifySectionEdges(
 		const test = (occluder: SectionOccluder): boolean => {
 			report('section:occlusion-test');
 			const depth = occluder.depth;
-			if (occluder.convex) {
-				const span = convexInsideSpan(occluder.planes, start, end);
-				if (span.outside) return false;
-				if (!span.boundary) {
-					report('section:occlusion-convex');
-					const a = depthValueAt(span.start, start, end, wStart, wEnd, depth);
-					const b = depthValueAt(span.end, start, end, wStart, wEnd, depth);
-					if (a < 0 && b < 0) {
-						addSpan(spans, span.start, span.end);
-					} else if (a < 0 || b < 0) {
-						const root = span.start + ((span.end - span.start) * a) / (a - b);
-						addSpan(spans, a < 0 ? span.start : root, a < 0 ? root : span.end);
-					}
-					if (spansCoverAll(spans)) {
-						report('section:occlusion-covered');
-						return true;
-					}
-					return false;
-				}
-			}
 			for (const interval of insideIntervals(start, end, occluder.polygon, occluder.interior)) {
 				const a = depthValueAt(interval.start, start, end, wStart, wEnd, depth);
 				const b = depthValueAt(interval.end, start, end, wStart, wEnd, depth);

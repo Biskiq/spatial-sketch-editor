@@ -209,17 +209,6 @@ export type SectionOccluder = {
 	 * seam, so a segment strictly outside that side cannot be covered at all.
 	 */
 	readonly openSides: number;
-	/**
-	 * Whether the polygon is convex. When it is, {@link planes} carries its
-	 * inward half-planes so an edge/occluder containment interval is one
-	 * allocation-free pass instead of a boundary walk plus midpoint tests.
-	 */
-	readonly convex: boolean;
-	/**
-	 * The inward edges as five numbers each: `[ex, ez, ax, az, length]`, with the
-	 * interior on the left of `(ex, ez)`. Empty when the polygon is not convex.
-	 */
-	readonly planes: readonly number[];
 	readonly box: {
 		readonly minU: number;
 		readonly maxU: number;

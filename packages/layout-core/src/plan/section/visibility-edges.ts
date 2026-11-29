@@ -112,6 +112,17 @@ export type SuppressedSegment = {
 	readonly b: Vec3;
 };
 
+/**
+ * Bucket padding for the tolerance scan.
+ *
+ * The world-box reject admits a point up to 1e-7 m outside the segment's box
+ * on each axis, so a candidate can sit up to sqrt(2)·1e-7 m outside the
+ * segment's projected u span. Padding both the insertion and the query by
+ * 2e-7 keeps a seam that lands exactly on a bucket boundary discoverable even
+ * when clipping reconstructs its endpoints one representable step away.
+ */
+const SUPPRESSION_BUCKET_PAD = 2e-7;
+
 /** The raw shared edges that must not be drawn, from the face adjacency rules. */
 export function suppressedFaceSegments(
 	faces: readonly SectionFace[],
@@ -312,8 +323,8 @@ function suppressionBuckets(
 	for (const segment of group.segments) {
 		const a = frame.sectionPoint(segment.a);
 		const b = frame.sectionPoint(segment.b);
-		const low = Math.floor(Math.min(a[0], b[0]) / group.bucketSize);
-		const high = Math.floor(Math.max(a[0], b[0]) / group.bucketSize);
+		const low = Math.floor((Math.min(a[0], b[0]) - SUPPRESSION_BUCKET_PAD) / group.bucketSize);
+		const high = Math.floor((Math.max(a[0], b[0]) + SUPPRESSION_BUCKET_PAD) / group.bucketSize);
 		for (let bucket = low; bucket <= high; bucket += 1) {
 			const list = buckets.get(bucket);
 			if (list === undefined) buckets.set(bucket, [segment]);
@@ -395,8 +406,14 @@ export function featureEdges(
 				let low = 0;
 				let high = 0;
 				if (projectedStart !== undefined && projectedEnd !== undefined) {
-					low = Math.floor(Math.min(projectedStart[0], projectedEnd[0]) / group.bucketSize);
-					high = Math.floor(Math.max(projectedStart[0], projectedEnd[0]) / group.bucketSize);
+					low = Math.floor(
+						(Math.min(projectedStart[0], projectedEnd[0]) - SUPPRESSION_BUCKET_PAD) /
+							group.bucketSize,
+					);
+					high = Math.floor(
+						(Math.max(projectedStart[0], projectedEnd[0]) + SUPPRESSION_BUCKET_PAD) /
+							group.bucketSize,
+					);
 				}
 				let hidden = false;
 				for (let bucket = low; bucket <= high && !hidden; bucket += 1) {

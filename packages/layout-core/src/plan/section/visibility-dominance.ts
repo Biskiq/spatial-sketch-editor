@@ -26,7 +26,7 @@ function sameProjection(left: DominanceFace, right: DominanceFace): boolean {
 	const count = left.polygon.length;
 	if (count !== right.polygon.length) return false;
 	const near = (a: SectionVec2, b: SectionVec2): boolean =>
-		Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9;
+		Math.abs(a[0] - b[0]) <= 1e-12 && Math.abs(a[1] - b[1]) <= 1e-12;
 	for (let offset = 0; offset < count; offset += 1) {
 		if (!near(left.polygon[0]!, right.polygon[offset]!)) continue;
 		let forward = true;
@@ -54,8 +54,34 @@ function sameProjection(left: DominanceFace, right: DominanceFace): boolean {
  * front face does it from a strictly smaller depth. The 1e-6 separation is the
  * classifier's own hiding margin, so every point the dropped face hid stays
  * hidden. A mitered, oblique or otherwise different projection never matches
- * and both faces stay: the check is an identity, not an approximation.
+ * and both faces stay: the check is an identity, not an approximation. The
+ * near face must also carry every interior seam of the far face, or dropping it
+ * would lose the material that seam represents.
  */
+function sameSegment(
+	left: readonly [SectionVec2, SectionVec2],
+	right: readonly [SectionVec2, SectionVec2],
+): boolean {
+	const near = (a: SectionVec2, b: SectionVec2): boolean =>
+		Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9;
+	return (
+		(near(left[0], right[0]) && near(left[1], right[1])) ||
+		(near(left[0], right[1]) && near(left[1], right[0]))
+	);
+}
+
+/**
+ * The dropped face may not carry material the surviving face lacks. A seam is
+ * material, so every interior segment of the far face must already be covered
+ * by the near face's interior set before the far face can be dropped.
+ */
+function coversInterior(near: DominanceFace, far: DominanceFace): boolean {
+	if (far.interior.length === 0) return true;
+	return far.interior.every((segment) =>
+		near.interior.some((other) => sameSegment(segment, other)),
+	);
+}
+
 export function dropDominatedFaces<T extends DominanceFace>(drafts: T[]): T[] {
 	const bySource = new Map<string, number[]>();
 	for (const [index, draft] of drafts.entries()) {
@@ -73,7 +99,7 @@ export function dropDominatedFaces<T extends DominanceFace>(drafts: T[]): T[] {
 				const nearIndex = group[nearAt]!;
 				if (dropped[nearIndex]) continue;
 				const near = drafts[nearIndex]!;
-				if (!sameProjection(near, far)) continue;
+				if (!sameProjection(near, far) || !coversInterior(near, far)) continue;
 				let covers = true;
 				for (const point of far.polygon) {
 					const nearDepth = near.depth.du * point[0] + near.depth.dv * point[1] + near.depth.c;
