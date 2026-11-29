@@ -520,15 +520,14 @@
 								{#each [['uv0', 'UV set 0'], ['uv1', 'UV set 1'], ['surface', 'Metres']] as const as [val, text] (val)}
 									<button
 										type="button"
-										aria-pressed={fields.mapping.value === val}
+										aria-pressed={fields.mapping.value === val} disabled={val === 'surface'}
+										title={val === 'surface' ? 'A model has no metric basis. Use its UV sets.' : undefined}
 										data-material-editor-mapping={val}
 										onclick={() => chooseMapping(val)}
 									>{text}</button>
 								{/each}
 							</span>
-						{:else}
-							<span class="rv">{fields.mapping.readOnlyText}</span>
-						{/if}
+						{:else}<span class="rv">{fields.mapping.readOnlyText}</span>{/if}
 						{#if errorFor('mapping') !== null}<p class="field-err" role="alert">{errorFor('mapping')}</p>{/if}
 					</div>
 				</div>
@@ -579,7 +578,7 @@
 		min-height: 24px;
 		cursor: pointer;
 	}
-	.mseg button:last-child { border-right: 0; }
+	.mseg button:last-child { border-right: 0; } .mseg button:disabled { cursor: not-allowed; opacity: 0.5; }
 	.mseg button[aria-pressed='true'] { background: var(--shell-action); color: var(--shell-on-action); }
 	.fldrow { display: flex; align-items: center; gap: 6px; }
 	.pchip {

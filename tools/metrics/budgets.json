@@ -432,7 +432,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/LibraryMaterialEditorFields.svelte",
-			"lines": 690,
+			"lines": 689,
 			"reason": "The exact Finish fields own the shared colour, surface and mapping controls and their live slider previews; the shell keeps maps, target and one write foot."
 		},
 		{

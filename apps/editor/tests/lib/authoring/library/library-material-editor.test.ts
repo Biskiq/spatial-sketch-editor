@@ -15,7 +15,7 @@ afterEach(() => {
 const editorFacts = materialTreatmentFacts((id: MaterialId) => (materialById.has(id) ? getMaterial(id).label : id));
 
 describe('Material Editor draft actions', () => {
-	function editor(status: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
+	function editor(status: Record<string, unknown> = {}, extra: Record<string, unknown> = {}, entityKind: 'model' | null = null) {
 		const callbacks = {
 			onCommit: vi.fn(),
 			onResetAll: vi.fn(),
@@ -29,7 +29,7 @@ describe('Material Editor draft actions', () => {
 			source,
 			recipes: new Map(),
 			palette: [],
-			entityKind: null,
+			entityKind,
 			facts: editorFacts,
 			materialLabel: 'Oak Veneer',
 			curated: false
@@ -90,5 +90,15 @@ describe('Material Editor draft actions', () => {
 		expect(fx.q('[data-material-editor-reason]')?.textContent).toMatch(/Pick a surface/);
 		fx.q('[data-material-editor]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		expect(fx.onCancelDraft).toHaveBeenCalledTimes(1);
+	});
+
+	it('offers a model its UV sets and disables Metres with the reason, so no raw refusal is reachable', () => {
+		const fx = editor({}, {}, 'model');
+		const metres = fx.q<HTMLButtonElement>('[data-material-editor-mapping="surface"]');
+		expect(metres?.disabled).toBe(true);
+		expect(metres?.title).toMatch(/no metric basis/);
+		metres?.click();
+		expect(fx.onCommit).not.toHaveBeenCalled();
+		expect(fx.q<HTMLButtonElement>('[data-material-editor-mapping="uv1"]')?.disabled).toBe(false);
 	});
 });
