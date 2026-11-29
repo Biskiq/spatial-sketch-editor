@@ -411,8 +411,8 @@ export function buildFinishEditorFields(input: {
 		Math.abs(angleRad - baseAngleRad) > EPS ||
 		Math.abs(normOffset[0] - baseNormOffset[0]) > EPS ||
 		Math.abs(normOffset[1] - baseNormOffset[1]) > EPS;
-
-	const isModel = entityKind === 'model', mappingValue = mappingKindKey(mapping, isModel);
+	const isModel = entityKind === 'model';
+	const mappingValue = mappingKindKey(mapping, isModel);
 	const mappingChanged = mappingValue !== mappingKindKey(baseMap, isModel);
 
 	const changedGroups: EditorFieldGroup[] = [];
