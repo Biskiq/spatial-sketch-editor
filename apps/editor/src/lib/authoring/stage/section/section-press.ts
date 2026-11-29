@@ -46,21 +46,30 @@ export function sectionPressClaim(input: {
 }
 
 /** Bind the arbiter's ports to one pointer event, so the route adds no body. */
-export function sectionPressClaimForEvent(input: {
-	readonly facade: () => StageFacade | null;
-	readonly stageCss: (event: PointerEvent) => readonly [number, number];
-	readonly armedHostTool: () => string | null;
-	readonly task: () => unknown;
-	readonly refuse: () => void;
-	readonly notice: (message: string) => void;
-	readonly selectHit: (hit: StageSourceHit, tap?: { readonly additive?: boolean }) => void;
-}, event: PointerEvent): boolean {
+export function sectionPressClaimForEvent(
+	input: {
+		readonly facade: () => StageFacade | null;
+		readonly stageCss: (event: PointerEvent) => readonly [number, number];
+		readonly armedHostTool: () => string | null;
+		readonly task: () => unknown;
+		readonly press: { refuse(pointerId: number): void };
+		readonly onNotice: (message: string) => void;
+		readonly selectHit: (hit: StageSourceHit, tap?: { readonly additive?: boolean }) => void;
+	},
+	event: PointerEvent,
+): boolean {
 	const stage = input.facade();
 	const evaluationId = stage?.evaluationId() ?? null;
 	if (stage === null || evaluationId === null) return false;
 	return sectionPressClaim({
-		stage, evaluationId, css: input.stageCss(event), shift: event.shiftKey,
-		armedHostTool: input.armedHostTool(), task: input.task(),
-		refuse: input.refuse, notice: input.notice, selectHit: input.selectHit,
+		stage,
+		evaluationId,
+		css: input.stageCss(event),
+		shift: event.shiftKey,
+		armedHostTool: input.armedHostTool(),
+		task: input.task(),
+		refuse: () => input.press.refuse(event.pointerId),
+		notice: input.onNotice,
+		selectHit: input.selectHit,
 	});
 }

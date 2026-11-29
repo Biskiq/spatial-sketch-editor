@@ -1,8 +1,8 @@
 import type { SettledLayoutRefusal } from './layout/manipulation-support';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
-import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
-import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
+import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
+import { withSectionPick } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	type StageAdapter,
@@ -64,7 +64,7 @@ import { createLayoutContributions } from './layout/layout-contributions';
 
 export const createAdapter: StageAdapterFactory = (services) => {
 	// The live Lift reading answers lifted outlines; the Section answers first while presented.
-	const pick = withSectionPick(createPlanPickProvider(() => services.stage.plan(), liftedSourcesNow));
+	const pick = withSectionPick(planPickProvider(() => services.stage.plan(), liftedSourcesNow));
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };

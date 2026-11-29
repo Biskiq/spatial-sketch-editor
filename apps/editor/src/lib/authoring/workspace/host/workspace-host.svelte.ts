@@ -119,8 +119,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const auth = env.PUBLIC_API_ORIGIN ? createProjectAuth(env.PUBLIC_API_ORIGIN) : null;
 	const session = createStageSession({ sessionEpoch: 'session:route-boot' });
 	const materialProofs = createMaterialProofRegistry();
-	// Finish target analysis reads the exact approved derivative bytes the Stage
-	// draws, keyed by their pin digest. It is host-owned and never authored.
+	// Finish target analysis reads the exact approved derivative bytes the Stage draws.
 	const modelAnalyses = createModelAnalysisCache();
 	const lightPreview = createStageLightPreview();
 	const scenePick = createScenePickSource();

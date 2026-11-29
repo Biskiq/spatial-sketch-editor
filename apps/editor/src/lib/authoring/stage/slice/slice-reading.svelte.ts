@@ -27,7 +27,7 @@ class SliceReadingStore {
 		return this.#section;
 	}
 
-	/** Section mounts only on a drawn cut; every replaced reading puts it away. */
+	/** Section mounts only on a drawn cut; a reading that ends puts it away. */
 	setSection(on: boolean): void {
 		if (on && this.#reading?.kind !== 'drawn') return;
 		this.#section = on;
@@ -41,10 +41,14 @@ class SliceReadingStore {
 		return this.#reading !== null;
 	}
 
-	/** Replace any live reading: there is one Slice at a time. */
+	/**
+	 * Replace any live reading: there is one Slice at a time. A drawn reading
+	 * replaces another drawn reading and keeps the Section on it (B.6); a Level
+	 * reading has no Section.
+	 */
 	set(reading: SliceReading): void {
 		this.#reading = reading;
-		this.#section = false;
+		if (reading.kind !== 'drawn') this.#section = false;
 	}
 
 	/** Arm Level: no reading becomes To the floor; an existing one is replaced. */
@@ -53,7 +57,7 @@ class SliceReadingStore {
 		this.#section = false;
 	}
 
-	/** Place or replace the one drawn reading. */
+	/** Place or replace the one drawn reading; a replaced drawn cut keeps Section (B.6). */
 	drawn(input: {
 		readonly start: SliceVec2;
 		readonly end: SliceVec2;
@@ -61,7 +65,6 @@ class SliceReadingStore {
 		readonly depthMeters: number;
 	}): void {
 		this.#reading = { kind: 'drawn', ...input };
-		this.#section = false;
 	}
 
 	/** Narrow or widen the live Level reading's depth. A no-op when not Level. */

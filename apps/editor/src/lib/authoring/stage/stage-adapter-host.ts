@@ -332,3 +332,6 @@ export function mountStageAdapter(
 		),
 	);
 }
+
+/** The Section pick joins the Layout provider through this one adapter bridge. */
+export { withSectionPick } from './section/section-pick';

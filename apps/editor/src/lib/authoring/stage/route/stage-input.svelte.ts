@@ -249,13 +249,47 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		// unfolded. Shift/secondary presses stay navigation, which is how the
 		// creator can still orbit the sheet.
 		if (event.button === 0 && !event.shiftKey && input.unfold.pointerPress(event)) return;
-		// A press on the Section sheet is a reading press (B.8): no adapter gesture
-		// starts, and even a Select press cannot become a drag; it selects in place.
-		if (sectionPressClaimForEvent({
-			facade: input.facade, stageCss: input.stageCss, armedHostTool: input.armedHostTool,
-			task: input.task, refuse: () => input.press.refuse(event.pointerId),
-			notice: input.onNotice, selectHit: input.selectHit,
-		}, event)) return;
+		if (input.activeLayer()?.pointerDown(event, input.viewMarkAt(event)) === 'claimed') return;
+		// Drawn Slice has its own gesture: place the segment or grab a grip. It runs
+		// before the Slice refusal, which exists for Level's press with nothing to place.
+		const sliceDrawTool = input.sliceDraw();
+		if (sliceDrawTool !== null) {
+			const pointerEvaluationId = stage.evaluationId();
+			if (pointerEvaluationId !== null) {
+				const css = input.stageCss(event);
+				const claimed = sliceDrawTool.down({
+					css,
+					evaluationId: pointerEvaluationId,
+					coarse: event.pointerType !== 'mouse',
+				});
+				if (claimed) {
+					if (!input.capturePointer(event.currentTarget as HTMLElement, event.pointerId)) {
+						sliceDrawTool.cancel();
+						return;
+					}
+					if (
+						input.press.begin({ x: event.clientX, y: event.clientY }, event.pointerId) === 'refused'
+					) {
+						sliceDrawTool.cancel();
+						return;
+					}
+					adapterEvaluationId = pointerEvaluationId;
+					drag = { x: event.clientX, y: event.clientY, mode: 'slice-draw' };
+					return;
+				}
+			}
+		}
+		const sliceRefusal = slicePressRefusal(input.sliceToolArmed());
+		if (sliceRefusal !== null) {
+			// §9's one Slice refusal, in words. An armed tool's press has nothing to
+			// place and must neither select nor start a gesture; a live cut under
+			// Select is not a refusal, because the creator edits below it as usual.
+			input.press.refuse(event.pointerId);
+			input.onNotice(sliceRefusal);
+			return;
+		}
+		// B.8: a press that begins on the Section is a reading press, never a gesture.
+		if (sectionPressClaimForEvent(input, event)) return;
 		const pointerEvaluationId = stage.evaluationId();
 		if (pointerEvaluationId !== null) {
 			const css = input.stageCss(event);

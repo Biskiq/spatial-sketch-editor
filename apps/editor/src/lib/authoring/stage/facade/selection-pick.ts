@@ -43,6 +43,12 @@ export function adapterForSelection(
 	return direct;
 }
 
+/** The presented Section's sheet depth; supplied by the composition root. */
+export type SectionOccluder = (
+	css: readonly [number, number],
+	evaluation: ViewportEvaluation,
+) => number | null;
+
 type SelectionPickPort = {
 	readonly adapters: ReadonlyMap<string, BoundAdapter>;
 	readonly adapterContext: () => AdapterContextHandle | null;
@@ -53,11 +59,7 @@ type SelectionPickPort = {
 	readonly selectionMarks: () => readonly StageMarkView[];
 	readonly idleMarks: () => readonly StageMarkView[];
 	readonly toolOwner: () => string | null;
-	/** The presented Section's sheet depth; supplied by the composition root. */
-	readonly sectionOccluder?: (
-		css: readonly [number, number],
-		evaluation: ViewportEvaluation,
-	) => number | null;
+	readonly sectionOccluder?: SectionOccluder;
 };
 
 /** Qualify hits against the live viewport and the current domain pick providers. */

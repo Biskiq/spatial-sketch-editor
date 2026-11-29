@@ -16,7 +16,7 @@ import {
 	type ViewportEvaluation,
 	type ViewportEvaluationToken,
 } from '@portfolio/camera-core/viewport';
-import type { SectionEvaluation, SectionFragment, SectionVec2 } from '@portfolio/layout-core/world';
+import type { SectionFragment, SectionVec2 } from '@portfolio/layout-core/world';
 import type { StageAdapterContext, StageDomainPick, StagePickQuery } from '../stage-facade';
 import {
 	sectionLocalHitAtCssOf,

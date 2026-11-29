@@ -47,7 +47,8 @@ import {
 } from '$lib/authoring/stage/section/section-evaluation';
 import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';
 import { sectionDimensionMarks } from '$lib/authoring/stage/section/section-dimensions';
-import { withSectionPick, SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-pick';
+import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
+import { SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-contracts';
 import { resolveStagePick } from '$lib/authoring/stage/stage-pick';
 import type { StageAdapterContext, StagePickQuery } from '$lib/authoring/stage/stage-facade';
 import { sectionPressClaim } from '$lib/authoring/stage/section/section-press';

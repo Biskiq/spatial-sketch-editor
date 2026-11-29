@@ -74,6 +74,8 @@ import {
 const STARTER_WALL_2 = layoutCapturedId(STARTER_TEMPLATE_ID_CAPTURE, 'wall-chain-2');
 import { sliceReading } from '$lib/authoring/stage/slice/slice-reading.svelte';
 import { resolvedSliceNow } from '$lib/authoring/stage/slice/slice-resolved';
+import { presentedSectionNow } from '$lib/authoring/stage/section/section-resolved';
+import { sectionWorldPoint } from '$lib/authoring/stage/section/section-frame';
 import Page from '../../../../src/routes/project/[projectId]/spatial/+page.svelte';
 const RECT = { left: 352, top: 73, width: 928, height: 720, right: 1280, bottom: 793, x: 352, y: 73, toJSON() { } };
 let component: ReturnType<typeof mount>;
@@ -316,9 +318,10 @@ describe('mounted stage selection and tools', () => {
 		const entry = facade().camera.state();
 		const face = target.querySelector<HTMLButtonElement>('[data-slice-face]');
 		expect(face).not.toBeNull();
-		// PLATE's order: depth · Flip · Face · Put back.
+		// PLATE's order: depth · Flip · Face · Section · Put back.
 		expect(face!.previousElementSibling?.matches('[data-slice-flip]')).toBe(true);
-		expect(face!.nextElementSibling?.matches('[data-slice-put-back]')).toBe(true);
+		expect(face!.nextElementSibling?.matches('[data-slice-section]')).toBe(true);
+		expect(face!.nextElementSibling?.nextElementSibling?.matches('[data-slice-put-back]')).toBe(true);
 
 		face!.click();
 		await settled();
@@ -369,6 +372,53 @@ describe('mounted stage selection and tools', () => {
 		}
 		expect(sliceReading.reading).toBeNull();
 		expect(facade().camera.state()).toEqual(entry);
+	});
+
+	it('reads a press-drag on the Section sheet without geometry, dirty state or history', async () => {
+		await drawDrawnCut();
+		const historyBefore = (harness.host as StageAcceptanceHost).history();
+		const sourceBefore = facade().snapshot().canonicalJson;
+		// The sheet is read-and-select: a plain Select press must not become a drag.
+		worldKey('Select').click();
+		await settled();
+		target.querySelector<HTMLButtonElement>('[data-slice-section]')!.click();
+		await settled();
+		expect(sliceReading.section).toBe(true);
+		expect(target.querySelector('[data-slice-section]')?.getAttribute('aria-pressed')).toBe('true');
+		const presented = presentedSectionNow();
+		if (presented === null || presented.css === null) throw new Error('the Section sheet is not projected');
+		const centre = presented.css.reduce(
+			(sum, point) => [sum[0] + point[0] / presented.css!.length, sum[1] + point[1] / presented.css!.length] as const,
+			[0, 0] as readonly [number, number],
+		);
+		// N16 on the mounted frame: through the Stage's own projection, +u is
+		// screen-right and +v is screen-up.
+		const projectSheet = (u: number, v: number) => {
+			const projectedPoint = facade().projectWorld(
+				sectionWorldPoint(presented.frame, u, v),
+				facade().evaluationId()!,
+			);
+			if (projectedPoint.kind !== 'projected') throw new Error('the sheet point is not projected');
+			return projectedPoint.css;
+		};
+		const origin = projectSheet(0, 1.5);
+		const right = projectSheet(1, 1.5);
+		const up = projectSheet(0, 2.5);
+		expect(right[0]).toBeGreaterThan(origin[0]);
+		expect(up[1]).toBeLessThan(origin[1]);
+		const press: [number, number] = [centre[0] + RECT.left, centre[1] + RECT.top];
+		pointer('pointerdown', press);
+		await frame();
+		expect(facade().session.gesture()).toBeNull();
+		pointer('pointermove', [press[0] + 140, press[1] + 80]);
+		await frame();
+		pointer('pointerup', [press[0] + 140, press[1] + 80]);
+		await settled();
+		expect(facade().session.gesture()).toBeNull();
+		expect((harness.host as StageAcceptanceHost).history()).toEqual(historyBefore);
+		// The Save payload (and therefore the dirty state it decides) is unchanged.
+		expect(facade().snapshot().canonicalJson).toBe(sourceBefore);
+		expect(sliceReading.section).toBe(true);
 	});
 
 	it('moves every registered task entry to Find or the dock and leaves the Index a locator', () => {
