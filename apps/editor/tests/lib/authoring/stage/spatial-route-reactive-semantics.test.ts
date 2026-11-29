@@ -458,3 +458,79 @@ it('retries Studio framing before publishing Camera bounds after a render root c
 		mesh.material.dispose();
 	}
 });
+
+function press(element: Element, type: string, init: MouseEventInit = {}) {
+	const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 480, clientY: 360, ...init });
+	Object.defineProperty(event, 'pointerId', { value: 1 });
+	Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+	element.dispatchEvent(event);
+}
+
+it('arms Paint on a Shift-pick with the shelf open; only Stage presses reach the painter', async () => {
+	// One deterministic Stage frame, so a Stage press has a live evaluation.
+	const frames: FrameRequestCallback[] = [];
+	vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+	vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(960);
+	vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+	await mountSource(await createUnitProject({
+		id: 'project-1', name: 'Paint project', layout: buildStarterEnclosureLayout()
+	}));
+	frames.splice(0).forEach((frame) => frame(16));
+	await tick();
+	const shell = owner('shell');
+	owner('commands').toggleWorldLibrary('dock');
+	await tick();
+	const entry = owner('finishes').libraryBrowse().find(({ source }) => source === 'curated');
+	if (entry === undefined) throw new Error('Expected a curated Finish');
+	const card = await vi.waitFor(() => {
+		const found = target.querySelector<HTMLElement>(`[data-library-choose="${entry.key}"]`);
+		if (found === null) throw new Error('Expected the Library card');
+		return found;
+	});
+	expect(shell.armedHostTool).not.toBe('paint');
+	press(card, 'pointerdown', { shiftKey: true });
+	card.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+	await tick();
+	expect(shell.armedHostTool).toBe('paint');
+	expect(shell.libraryOpen).toBe(true);
+	expect(shell.activeWorldTool).toBe('library');
+	expect(owner('finishes').activeKey).toBe(entry.key);
+	const painter = shell.paintTool;
+	if (painter === null) throw new Error('Expected the armed painter');
+	const down = vi.spyOn(painter, 'down');
+	frames.splice(0).forEach((frame) => frame(32));
+	expect(owner('stage').evaluationId()).not.toBeNull();
+	// The shelf and the Index are outside the Stage surface: neither paints.
+	press(card, 'pointerdown', { shiftKey: true });
+	press(target.querySelector('#plate-index') ?? document.body, 'pointerdown');
+	expect(down).not.toHaveBeenCalled();
+	// An ordinary Stage press is the eligible gesture: it reaches the painter.
+	press(target.querySelector('.stage')!, 'pointerdown', { button: 0 });
+	expect(down).toHaveBeenCalledTimes(1);
+	expect(down.mock.calls[0]![0]).toMatchObject({ shift: false });
+	// Closing the shelf returns to armed Paint with the same pick.
+	owner('commands').toggleWorldLibrary();
+	await tick();
+	expect(shell.libraryOpen).toBe(false);
+	expect(shell.activeWorldTool).toBe('paint');
+	expect(shell.armedHostTool).toBe('paint');
+	expect(owner('finishes').activeKey).toBe(entry.key);
+});
+
+it('an ordinary pick still closes the shelf and arms Paint', async () => {
+	const shell = owner('shell');
+	owner('commands').toggleWorldLibrary('dock');
+	await tick();
+	const entry = owner('finishes').libraryBrowse().find(({ source }) => source === 'curated');
+	if (entry === undefined) throw new Error('Expected a curated Finish');
+	const card = await vi.waitFor(() => {
+		const found = target.querySelector<HTMLElement>(`[data-library-choose="${entry.key}"]`);
+		if (found === null) throw new Error('Expected the Library card');
+		return found;
+	});
+	card.click();
+	await tick();
+	expect(shell.libraryOpen).toBe(false);
+	expect(shell.armedHostTool).toBe('paint');
+	expect(shell.activeWorldTool).toBe('paint');
+});

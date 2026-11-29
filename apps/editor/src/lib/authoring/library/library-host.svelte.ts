@@ -135,9 +135,17 @@ export function createLibraryHost(input: {
 		onPaint(entry, keepOpen) {
 			if (entry.ref === null) return;
 			input.finishes().pickMaterialKey(entry.key);
-			if (keepOpen) return;
-			if (shell.libraryOpen) input.commands().toggleWorldLibrary();
+			const keepShelf = keepOpen && shell.libraryOpen;
+			if (!keepOpen && shell.libraryOpen) input.commands().toggleWorldLibrary();
 			input.commands().armWorldTool('paint');
+			// Shift-pick: Paint arms on the one World-tool path and the shelf stays open
+			// beside it. Only Stage gestures reach the painter; the shelf and the Index
+			// sit outside the Stage surface, and any close returns to armed Paint.
+			if (!keepShelf || shell.armedHostTool !== 'paint') return;
+			shell.setLibraryOpen(true);
+			shell.setActiveWorldTool('library');
+			shell.setToolBeforeLibrary('paint');
+			shell.setPaletteOpen(false);
 		},
 		async onReplace(entry, keepOpen) {
 			if (entry.ref === null)
