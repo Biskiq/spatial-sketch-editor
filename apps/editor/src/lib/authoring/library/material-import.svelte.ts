@@ -29,6 +29,7 @@ import {
 } from '$lib/authoring/materials/material-set';
 import type { MaterialProofRegistry } from '$lib/authoring/material-proof';
 import { importRowNote, importRowReadsAs } from './material-import-rows';
+import { returnFocus } from './modal-blocking';
 
 export type ImportTargetChoice =
 	| { readonly kind: 'entity'; readonly id: string; readonly label: string }
@@ -565,9 +566,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 					targetKind: kindUsed,
 					firstTarget,
 				});
-				if (chosen.length === 0 && returnTo && returnTo.isConnected) {
-					queueMicrotask(() => returnTo.focus());
-				}
+				if (chosen.length === 0) returnFocus(returnTo);
 				return true;
 			}
 			if (result.code === 'stale-revision') {
@@ -601,9 +600,7 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		phase = 'idle';
 		invoker = null;
 		errorMessage = null;
-		if (restoreFocus && returnTo && returnTo.isConnected) {
-			queueMicrotask(() => returnTo.focus());
-		}
+		if (restoreFocus) returnFocus(returnTo);
 		return true;
 	}
 
