@@ -19,7 +19,7 @@ from earlier trees. Recover anything else by its pre-refactor path with
 | T1 S1 connected curves | [`t1-s1-connected-curves.md`](./t1-s1-connected-curves.md) |
 | T1 S2 space conversion | [`t1-s2-space-conversion.md`](./t1-s2-space-conversion.md) |
 | T1/T2 consolidation measurements | [`t1-t2-consolidation-measurements.md`](./t1-t2-consolidation-measurements.md) |
-| T1 multilevel Antigravity session (WIP, interrupted) | [`t1-multilevel-antigravity-session/`](./t1-multilevel-antigravity-session/README.md) |
+| T1 multilevel spatial authoring (research hand-off) | [`t1-multilevel-spatial-authoring-handoff.md`](./t1-multilevel-spatial-authoring-handoff.md) |
 | T2 S0 rendering gate | [`t2-s0-rendering-gate/`](./t2-s0-rendering-gate/report.md) |
 | T2 S8 E7 material inspection | [`t2-s8-e7-material-inspection.md`](./t2-s8-e7-material-inspection.md) |
 | Archive harvest: performance | [`archive-harvest/performance/`](./archive-harvest/performance/performance-method.md) |
