@@ -71,7 +71,7 @@ Focused files:
   packed roles, generation floor, real entity producer → consumer)
 - `apps/editor/tests/lib/authoring/look/finish-card.test.ts` (multi-role Replace)
 - `apps/editor/tests/lib/authoring/look/finish-editor.test.ts`
-- `apps/editor/tests/lib/authoring/look/finish-retry.test.ts`
+- `apps/editor/tests/lib/render/materials/finish-retry.test.ts`
 - `apps/editor/tests/lib/render/scene-entity-representation.test.ts` (texture-arrival Canvas
   invalidation)
 
