@@ -7,6 +7,11 @@
  * revealed x-ray > Space fill), then by distance, and returns the fragment's
  * own source ref so selection, marks and tools address the real source.
  *
+ * The exact predicate is per candidate, but the candidate set is not the whole
+ * sheet: a grid over fragment boxes (`section-pick-index.ts`) is built once per
+ * evaluation and queried within the pick radius. It is a broad phase only; the
+ * linear scan remains the fallback when the sheet cannot be projected.
+ *
  * A `tool` query on the sheet is a refusal: the Section is a reading. The
  * pressure's press guard stops the adapters' gestures before they start; this
  * refusal covers an armed tool's own target query.
@@ -16,7 +21,7 @@ import {
 	type ViewportEvaluation,
 	type ViewportEvaluationToken,
 } from '@portfolio/camera-core/viewport';
-import type { SectionFragment, SectionVec2 } from '@portfolio/layout-core/world';
+import type { SectionEvaluation, SectionVec2 } from '@portfolio/layout-core/world';
 import type { StageAdapterContext, StageDomainPick, StagePickQuery } from '../stage-facade';
 import {
 	sectionLocalHitAtCssOf,
@@ -26,85 +31,26 @@ import {
 import { sectionWorldPoint, type SectionSheetRayHit } from './section-frame';
 import { PLAN_HIT_TOLERANCE_CSS_PX } from '../../layout/plan-pick-geometry';
 import { SECTION_EDIT_REFUSAL } from './section-contracts';
+import {
+	closestOnSegment,
+	contains,
+	createSectionPickIndex,
+	layerOf,
+	segmentsOf,
+	type LocalProjection,
+	type SectionPickCandidate,
+	type SectionPickIndex,
+} from './section-pick-index';
 
 const SECTION_COARSE_TOLERANCE_CSS_PX = 44;
+/**
+ * The grid's radius comes from the sheet's CSS scale per metre. A projection is
+ * affine only locally, so widen the broad phase and let the exact CSS distance
+ * test decide; a wider radius costs candidates, a narrower one loses hits.
+ */
+const PICK_RADIUS_SAFETY = 1.5;
 
-/** D.2's rank: symbol > cut > projected > hidden > revealed x-ray > Space fill. */
-function layerOf(fragment: SectionFragment, xray: boolean): number {
-	if (fragment.role === 'space' && fragment.ref.stream === 'cut') return 10;
-	if (fragment.revealed || xray) return 15;
-	switch (fragment.ref.stream) {
-		case 'symbol':
-			return 50;
-		case 'cut':
-			return 40;
-		case 'projected':
-			return 30;
-		default:
-			return 20;
-	}
-}
-
-function pointsOf(fragment: SectionFragment): readonly SectionVec2[] {
-	const geometry = fragment.geometry;
-	if (geometry.kind === 'span') return [geometry.start, geometry.end];
-	if (geometry.kind === 'polyline') return geometry.polyline;
-	return geometry.polygon;
-}
-
-/** Closed ring for a polygon, chain otherwise. */
-function segmentsOf(fragment: SectionFragment): readonly (readonly [SectionVec2, SectionVec2])[] {
-	const points = pointsOf(fragment);
-	if (points.length < 2) return [];
-	const closed = fragment.geometry.kind === 'polygon';
-	const segments: (readonly [SectionVec2, SectionVec2])[] = [];
-	const last = closed ? points.length : points.length - 1;
-	for (let index = 0; index < last; index += 1) {
-		segments.push([points[index]!, points[(index + 1) % points.length]!]);
-	}
-	return segments;
-}
-
-function contains(polygon: readonly SectionVec2[], [u, v]: SectionVec2): boolean {
-	let inside = false;
-	for (
-		let index = 0, previous = polygon.length - 1;
-		index < polygon.length;
-		previous = index, index += 1
-	) {
-		const a = polygon[index]!;
-		const b = polygon[previous]!;
-		if (a[1] > v !== b[1] > v) {
-			const x = ((b[0] - a[0]) * (v - a[1])) / (b[1] - a[1]) + a[0];
-			if (u < x) inside = !inside;
-		}
-	}
-	return inside;
-}
-
-function closestOnSegment(
-	point: SectionVec2,
-	a: SectionVec2,
-	b: SectionVec2,
-): { distance: number; point: SectionVec2 } {
-	const dx = b[0] - a[0];
-	const dy = b[1] - a[1];
-	const squared = dx * dx + dy * dy;
-	const amount =
-		squared === 0
-			? 0
-			: Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / squared));
-	const closest: SectionVec2 = [a[0] + dx * amount, a[1] + dy * amount];
-	return { distance: Math.hypot(point[0] - closest[0], point[1] - closest[1]), point: closest };
-}
-
-type Candidate = {
-	readonly fragment: SectionFragment;
-	readonly layer: number;
-	readonly distanceCss: number;
-	readonly local: SectionVec2;
-	readonly depthMeters: number;
-};
+type Candidate = SectionPickCandidate & { readonly depthMeters: number };
 
 function projected(
 	local: SectionVec2,
@@ -119,7 +65,22 @@ function projected(
 		: null;
 }
 
-function candidatesAt(
+const indexes = new WeakMap<
+	SectionEvaluation,
+	{ readonly xrayIds: ReadonlySet<string>; readonly index: SectionPickIndex | null }
+>();
+
+/** The grid is a function of the evaluation and the x-ray set, not the pointer. */
+function pickIndexFor(section: PresentedSection): SectionPickIndex | null {
+	const cached = indexes.get(section.evaluation);
+	if (cached !== undefined && cached.xrayIds === section.xrayIds) return cached.index;
+	const index = createSectionPickIndex(section.evaluation, section.xrayIds);
+	indexes.set(section.evaluation, { xrayIds: section.xrayIds, index });
+	return index;
+}
+
+/** The shipped linear scan; also the fallback when the sheet is unprojectable. */
+function candidatesLinear(
 	css: readonly [number, number],
 	section: PresentedSection,
 	query: StagePickQuery,
@@ -181,6 +142,36 @@ function candidatesAt(
 			a.fragment.ref.sourceId.localeCompare(b.fragment.ref.sourceId),
 	);
 	return candidates;
+}
+
+function candidatesAt(
+	css: readonly [number, number],
+	section: PresentedSection,
+	query: StagePickQuery,
+	evaluation: ViewportEvaluation,
+	token: ViewportEvaluationToken,
+	localHit: SectionSheetRayHit,
+): Candidate[] {
+	const local: SectionVec2 = [localHit.u, localHit.v];
+	const tolerance = query.coarse ? SECTION_COARSE_TOLERANCE_CSS_PX : PLAN_HIT_TOLERANCE_CSS_PX;
+	const project: LocalProjection = (point) => projected(point, section, evaluation, token);
+	const base = project(local);
+	const alongU = project([local[0] + 1, local[1]]);
+	const alongV = project([local[0], local[1] + 1]);
+	if (base === null || alongU === null || alongV === null) {
+		return candidatesLinear(css, section, query, evaluation, token, localHit);
+	}
+	// CSS pixels per local metre near the pointer, in the two frame directions.
+	const perU = Math.hypot(alongU[0] - base[0], alongU[1] - base[1]);
+	const perV = Math.hypot(alongV[0] - base[0], alongV[1] - base[1]);
+	const metresPerCss = 1 / Math.max(1e-9, Math.min(perU, perV));
+	const radius = tolerance * metresPerCss * PICK_RADIUS_SAFETY;
+	const index = pickIndexFor(section);
+	if (index === null) {
+		return candidatesLinear(css, section, query, evaluation, token, localHit);
+	}
+	const hit = index.query(css, local, tolerance, radius, project);
+	return hit === null ? [] : [{ ...hit, depthMeters: localHit.depthMeters }];
 }
 
 /**
