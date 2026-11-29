@@ -22,8 +22,9 @@ Domain meaning and limits stay with [Scene](../../docs/reference/scene.md) and
 Library's conditional Fixtures row, ceiling, overhead and wall placement, group-first selection, the
 Group Card's Save to My Objects, and detached-copy insertion from My objects, all as one compound
 placement journey. `fixtures.js` and `fixtures.css` hold it; the Light Card is reused from §3
-unchanged. The owner accepted it under D8 P6 on 2026-11-28, together with recommendations O1–O3, and
-D8p's shared placement session landed against it. D8d and D8f are still unimplemented.
+unchanged. The owner accepted it under D8 P6 on 2026-11-28, together with recommendations O1–O3.
+D8p, D8d and D8f have landed (#447, #450); the integrated D8 creator journey is recorded in the
+closeout pull request.
 
 | Param | Effect |
 | --- | --- |

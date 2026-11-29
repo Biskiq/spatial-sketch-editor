@@ -14,9 +14,8 @@ bundle together.
 `groups.js` draws the *Groups* section (G1): group selection and drill, hover and Erase marks, rigid
 group transforms with the support refusal, sets with fine and coarse pointers, the group, member and
 set Cards, Index membership, *Group with …* and Showcase. It is a plain script with no build step. It
-reuses the sheet's inline drawing helpers, so it loads after them. The
-[G1 plan](../../plans/t2-look-atmosphere/g1-groups/implementation-plan.md) §2 owns the rules it
-illustrates.
+reuses the sheet's inline drawing helpers, so it loads after them. The durable group rules it
+illustrates are owned by the [Scene contract](../../reference/scene.md#entity-kinds).
 
 ## Rebuild the Opening specimen
 

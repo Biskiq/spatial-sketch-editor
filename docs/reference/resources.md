@@ -211,6 +211,38 @@ misread.
   advanced is `409 stale_revision`. The optional 192×192 PNG thumbnail is owner-only, capped at
   **256 KiB**, pinned to item content id and recipe key, and absent means 404 with the swatch
   fallback.
+- **Group item.** Payload `{formatVersion: 1, kind:'group', name, members}` uses the strict shared
+  `GroupTemplate` codec. The trimmed name is 1–120 characters; the 2–64 ordered members are Scene
+  entity sources without entity ids or `materialInstanceId`. It admits lights, admitted shipped
+  models with recorded contact, upright forms, and upright box/cylinder/sphere primitives. Artwork,
+  planes, creator models, and models without an admitted definition or contact are ineligible. Save
+  snapshots an eligible Scene cluster; edits to the source never update the immutable item, and Save
+  creates another item. The group has no image dependency, receipt, transfer route, staging or
+  thumbnail.
+
+  Insertion uses Scene's `place-group-copy` operation and creates new entity ids and a new cluster
+  from the saved source. The result is an ordinary editable Scene group with no library resource,
+  library lock entry, library id or other link to the item; editing either side cannot change the
+  other. Project Finish instances are dropped with a disclosure, while catalogue `materialId` values
+  and model materials remain. A shipped model member adds or reuses its immutable project asset
+  grant as described below.
+
+## Shipped model identity and grants
+
+A shipped model `assetId` names one byte revision for its lifetime. The `SHIPPED_MODELS` registry and
+`shipped-model-pins.json` ledger are append-only: a pin records the production file's SHA-256, byte
+size and MIME type, and tests verify both the ledger and the production bytes. A changed or
+reprocessed model gets a new id and pin; an existing id and its bytes are never replaced. Its typed
+resource uses `kind:'asset'`, the same id, and `contentRevision: 'sha256-<digest>'`; the associated
+`resource:asset` dependency lock names that same revision.
+
+When `place-object` or `place-group-copy` places an admitted catalogue model, the entity, any new
+typed asset resource and its lock are one accepted envelope write. An absent grant is added; a
+resolved matching resource is reused unchanged, with a missing lock added. A different revision, a
+lock for another revision, an unresolved record or a record without a revision refuses
+`incompatible-resource`; placement never rewrites or silently resolves a held record. Unused asset
+resources stay in the envelope, and Undo restores the complete envelope. This grant rule does not
+tighten resource closure or require a format change.
 
 ## Creator model staging and import
 

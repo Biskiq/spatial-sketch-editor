@@ -143,8 +143,12 @@ Decisions inside this:
 
 **Emitter versus fixture.** An *emitter* is the Scene light entity. Visitors never see it; they see
 its light. A *fixture* is a visible object grouped with an emitter. The model gains no new light
-type. Emitters ship now; fixture models are an asset decision (D8) on S8's separate fixture/rig
-track, planned with reusable rigs in the [D8 plan](./d8-fixtures-rigs/implementation-plan.md).
+type. D8 delivered two qualified ceiling fixtures—Hanging Industrial Lamp and Lantern Chandelier
+01—under Lights › Fixtures, plus reusable eligible groups through My Objects. A fixture remains an
+ordinary model and emitter in an ordinary Scene group; no mount relation is stored. Deferred
+fixture qualifications and renderer findings remain recorded in the
+[probe report](../../../apps/editor/tests/e2e/d8c-probe/probe-report.md) and
+[renderer follow-ups register](./renderer-follow-ups.md).
 
 **Free placement, camera-style.** A light is not bound to a ceiling or a wall. Like a Camera View
 it is a body somewhere in space plus the thing it looks at. Surfaces are a magnet during placement,
@@ -483,15 +487,15 @@ verification in the PR that implements it; the technical boundaries below are th
 | **A1 Artwork** | Import, the Artwork object, wall magnet and free placement, real-unit sizing, transparency, Visitor Preview, save and reopen, release pinning | P0 · S0 items 1 and 7 | **bump** |
 | **A2 Framing and hanging** | Four frame styles, Mat, frame colour; eye-line and neighbour guides; Replace image | A1 | — |
 | **S7 Light it** | Picture spot and Wash aimed at the selection, frustum fitted to an artwork's frame, one light for a multi-selection, one undo | S3 (richer with A1) | — |
-| **G1 Groups** | Group as one unit for every object kind: click group then member, rigid actions, group Card, *Group with …*; the Showcase rig. [Implementation plan](./g1-groups/implementation-plan.md) (G1a semantic foundation, approved specimen, G1b creator interaction with Showcase). Landed (#432, #434); the plan retires at D8 close | S3 · S7 | **bump** (Scene 13: admits Artwork members) |
-| **D8 Fixtures and rigs** | A small curated set of CC0 fixture models (one catalogue model grouped with one emitter), hung from a ceiling (through T1's overhead query) or a wall; any eligible group saved to My Objects and inserted as a detached, editable copy in any project; the shipped-asset closure catalogue models need. [Implementation plan](./d8-fixtures-rigs/implementation-plan.md) (D8a–D8f, D8p) | G1 · S8 My Objects | — (library `group` kind; API migration `002`) |
+| **G1 Groups** | Group as one unit for every object kind: click group then member, rigid actions, group Card, *Group with …*; the Showcase rig. Landed (#432, #434); its implementation plan retired in D8 closeout | S3 · S7 | **bump** (Scene 13: admits Artwork members) |
+| **D8 Fixtures and rigs** | Complete (#447, #450). Two qualified ceiling fixtures are ordinary model-plus-emitter groups; eligible groups save to owner-only My Objects and insert as detached editable copies. Shipped-model identity and grants are pinned. The Industrial Wall Sconce and Modern Ceiling Lamp 01 remain deferred; see the [qualification report](../../../apps/editor/tests/e2e/d8c-probe/probe-report.md) and [renderer follow-ups](./renderer-follow-ups.md). | G1 · S8 My Objects | — (library `group` kind; API migration `002`) |
 | **S1 Look schema** | Types, codec, validation for §4 and §6 fields | D2, D11 · S0 report | **bump** |
 | **S2 Sky dials** | Environment control, Sky panel, Celestial Dial, edited / Reset | P0 · S0 · S1 | Scene 9 |
 | **S4 Finish** | Card row, free colour, Sheen, Paint for objects (S4a, landed); From image, Scale, Direction, creator-image delivery (S4b, in review) | P0 · S0 · S1 | — |
 | **S6 Looks** | Atmosphere + Treatment for any World; palette, followers, Adopt palette | S2 · S4 | — |
 | **S5a Wall-face finishes** | Paint with Face and Space scope on Walls | S4 · D1 | **bump** |
 | **S5b Floors and overheads** | The same for T1's floor and overhead surfaces | S5a · T1 identity | Scene 11 |
-| **S8 Catalogue and depth** | Original milestone covers manual maps, set import, catalogue depth and gated optics. The [professional material foundation plan](./s8-professional-material-foundation/implementation-plan.md) (#386) delivers revisioned material assets, channel-aware sampling, mapping, reusable libraries and inspection. A–G and U1–U8 have landed. [Integrated acceptance](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remains open. | S4 · S5/S6 integration · merged WebGPU/WebGL2 cutover · D8 for assets · G1 on the separate fixture/rig track | Scene 12 / resources 3 (D, #390) |
+| **S8 Catalogue and depth** | Original milestone covers manual maps, set import, catalogue depth and gated optics. The [professional material foundation plan](./s8-professional-material-foundation/implementation-plan.md) (#386) delivers revisioned material assets, channel-aware sampling, mapping, reusable libraries and inspection. A–G and U1–U8 have landed. D8 and G1 are closed; [integrated acceptance](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remains open. | S4 · S5/S6 integration · merged WebGPU/WebGL2 cutover | Scene 12 / resources 3 (D, #390) |
 
 ```text
 now      P0 seams ─┬─▶ S3 Lights ──┬─▶ S7 Light it ─▶ G1 Groups   (Scene bump for Artwork members)
