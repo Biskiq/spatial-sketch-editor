@@ -2,7 +2,8 @@
 
 **Status:** deferred findings register, owned by T2 and retained independently of the retired D8
 fixtures and rigs implementation plan. D8 cited these findings while qualifying fixtures; retiring
-that plan does not retire this file.
+that plan does not retire this file. The [production foundation proposal](./production-foundation.md#4-implementation-sequence)
+sequences the renderer corrections and fixture requalification.
 
 These four renderer limits were demonstrated by the D8c.1 independent requalification
 ([probe report](../../../apps/editor/tests/e2e/d8c-probe/probe-report.md),
@@ -22,8 +23,8 @@ because doing so needs a renderer change.
 ## Why D8c.2 does not depend on these
 
 The two shipped fixtures use a template point light with shadow off and no baked emission. The
-Hanging shade is opaque metal; the Lantern glass uses the qualified specular-transmission response,
-not F4's diffuse-transmission remedy. F1 and F3 change how the World presents those bodies, not
+Hanging shade is opaque metal. The shipped Lantern uses the qualified Blender-derived alpha-blend
+glass, with specular transmission removed. F1 and F3 change how the World presents those bodies, not
 whether their admission geometry, emitter pose or group-copy placement is correct.
 
 ## Related deferred candidates

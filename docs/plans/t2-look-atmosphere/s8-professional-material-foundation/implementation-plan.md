@@ -1,5 +1,10 @@
 # T2.S8 · Professional material foundation
 
+> **Current acceptance routing.** The [production foundation proposal](../production-foundation.md#2-independent-acceptance-and-production-ux-inventory)
+> reconciles the outstanding S8 obligations and owner rulings with #454–457. This plan retains the
+> original engineering requirements and delivered evidence. The current
+> [performance policy](../../../reference/rendering.md#measurement-policy) governs integrated measurement.
+
 **Status:** plan merged in #386; A (#387), B (#389), C (#388) and D (#390) have landed; E (#392, `git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-e-report.md`), G (#396, `git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-g-report.md`) and F's catalogue intake (#395) have since landed; F's remaining capability, E7, is delivered separately ([E7 report](../../../../broad-research/t2-s8-e7-material-inspection.md)). F's catalogue distinctness criterion failed on E7's references and is [deferred to U by the owner](#owner-approved-deferral-catalogue-distinctness-2026-11-21); it is not waived and F's catalogue intake is not fully accepted. By owner ruling Scene 12 / resources 3 is the sole canonical format: no Scene 11 → 12 migration, saved-head inventory or rollback campaign exists, and E removed D's conversion code (`git show 2ca766335:docs/roadmap/t2-look-atmosphere/s8-professional-material-foundation/pr-d-report.md` is kept as history). The plan was written against base `5d5f9858`, which includes the unified renderer cutover. The first deliverable is an opaque, metallic–roughness Finish that a creator can import, adjust, share, inspect under known light, save, and reuse in another project. A creator picking Walnut from the catalogue can still paint it in one action. The professional path earns its place when someone supplies their own wood grain, packed maps and physical tile dimensions and can reproduce the result on a second machine. [T2 planning baseline](../README.md)
 
 | Commitment | Scope |
@@ -248,32 +253,31 @@ Extend the existing library listing and kind dispatch, preserving form format 1,
 
 **G exit.** In two owned projects save a palette-following three-file ORM Finish, insert twice, edit one instance, delete the item and source project and cold-open the destination. Assert one local definition, independent Finish IDs, identical image hashes and lit result, and zero runtime calls to a library URL. Cover other-owner reads/transfers, quota, unsupported format, missing derivative, item removal during copy, lost response after commit, same operation ID with different body, upload failure before metadata commit and concurrent inserts. Cross-project access always derives ownership from the authenticated session. Preserve form-only library behavior and isolation. [Library API tests](../../../../apps/api/tests/form-library.test.mjs)
 
-### Saved-item Customise: deferred to Creator Experience Convergence (2026-11-26)
+### Saved-item Customise
 
-U7 review found that a saved item has no **Customise…** action. G's format-1 payload carries a portable recipe but no Scene ref or base identity, so opening the existing Material-editor draft would need a transfer-derived draft architecture. The owner deferred that work to Creator Experience Convergence rather than adding it to U7. Save, browse, insert, apply and remove remain complete. The existing draft contract is unchanged: a draft previews and edits without writing a project, and Apply is its one write. The return of saved-item Customise is tracked in [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405); U7 adds no library payload, project format, dependency or testing-framework change for it.
+U7 review found that a saved item has no **Customise…** action. G's format-1 payload carries a portable recipe but no Scene ref or base identity, so opening the existing Material-editor draft would need a transfer-derived draft architecture. The owner deferred it from U7 on 2026-11-26 and has since accepted bringing it into the T2 production foundation. [P3](../production-foundation.md#p3--saved-finish-customise) defines the authoritative implementation plan and zero-project-write draft lifecycle. U7's Save, browse, insert, apply and remove behavior remains delivered.
 
 ### U6 acceptance remains open after plan retirement
 
 U6's in-flight plan file was retired on merge as its own status required. Retirement removes the plan, not its acceptance rule. Full visual, interaction and functional parity with the approved #399 design at desktop, 1024 and narrow/coarse-pointer viewports remains an outstanding U6 acceptance obligation, tracked through [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405). Passing functional tests alone did not accept U6, and any known U6 parity gap stays with U6 rather than moving to a later recovery PR.
 
-### Outstanding S8 acceptance obligations (updated 2026-11-27)
+### Outstanding S8 acceptance obligations
 
 [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remains the owner's acceptance ledger. The integrated pass in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426) does not close it, does not accept S8 as a whole and does not move any row below to another PR.
 
 - **U6 parity.** Full visual, interaction and functional parity with the approved #399 design at desktop, 1024 and narrow/coarse-pointer viewports remains outstanding, as stated above. [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426) compared representative states; that is not full U6 visual sign-off.
 - **Repair and UV mismatch.** The signed-in live repair drawer and the targeted UV-mismatch journey remain unexercised end to end. DB-backed missing/corrupt-object tests and the blocked-image boot panel do not replace those browser journeys.
-- **Physical iPad.** Chromium touch emulation exercised the `@media (pointer: coarse)` rules at 820×1180 — coarse pointer, five touch points and 44 px source buttons — but touch behaviour on physical iPad hardware remains unverified.
 - **Catalogue distinctness.** Revalidated on the `sample-tile/2` masters in [#455](https://github.com/Biskiq/spatial-sketch-editor/pull/455): no between-card pair fails F's rule (ΔE00 < 3 and SSIM > 0.95) at any size from 320 to 24 px, whole tile, sample and central regions, or the XS crop. The Concrete pair is D1's variant card. Owner acceptance of F's catalogue intake stays on [#405](https://github.com/Biskiq/spatial-sketch-editor/issues/405).
+
+**Tablet acceptance ruling (2026-11-29).** Matched simulated viewport sizes with coarse-pointer and touch emulation meet the milestone's input requirement. #426 demonstrated the 820×1180 media query, touch points and 44 px source buttons. The full functional and visual U6 matrix remains due. Physical iPad hardware is untested and is outside the acceptance gate.
 
 **Satisfied since 2026-11-26.** G's creator-uploaded texture-transfer exit is demonstrated in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426). A palette-following three-file ORM Finish (albedo, +Y normal, packed ORM) was imported into project A, painted, saved to **My library** and inserted into project B. The destination held exactly three ready image rows, every SHA-256 pin matched project A, and **Sphere + Grazing** readback matched all 480×480 RGBA pixels. Editing one inserted copy left the sibling unchanged; removing the saved item and deleting project A left project B cold-opening with both copies and all three project-owned images while the library endpoint was blocked.
 
-### Remaining owner design decisions (2026-11-27)
+### Owner design decisions (reconciled 2026-11-29)
 
-These need an owner ruling before their row can close. None authorizes further work in [#426](https://github.com/Biskiq/spatial-sketch-editor/pull/426). Saved-item **Customise** is not among them: it stays deferred to Creator Experience Convergence as recorded above.
-
-| Decision | Evidence | Blocks |
-| --- | --- | --- |
-| 1024 px Import and the Index lane | The approved #399 Import is centred with a scrim, and production matches its 940 px width and modal hit testing. The shared #408 rule reserves the Index lanes; at `x=40,y=72` both the prototype scrim and the live backdrop intercept that lane. Rule whether the blocking-Import exception applies or the approved modal changes. | U6 Import parity at 1024 px |
+**Import at 1024 px.** The owner accepted Import as the one blocking exception to the ordinary
+Index lane, with captured target, trapped focus and return to its invoker. [#456](https://github.com/Biskiq/spatial-sketch-editor/pull/456)
+landed the decision; signed-in acceptance and touch remain integrated checks.
 
 **Decided 2026-11-29 — Paint and Library together.** Paint and the Library may stay active together, adopting the #399 behaviour. A Shift-pick from ordinary Browse arms Paint beside the open shelf; the shelf reads *Pick for Paint*, later picks arm Paint including project Finishes in use, only Stage presses paint, and Escape or the shelf's × closes it back to armed Paint with the same pick. [#457](https://github.com/Biskiq/spatial-sketch-editor/pull/457) implements the ruling and covers the armed Paint key, the tray beside the shelf and both closing paths with mounted-route tests.
 
