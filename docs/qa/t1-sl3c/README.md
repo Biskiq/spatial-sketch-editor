@@ -42,3 +42,10 @@ are covered by the unit and N13 fixtures above, not by these screenshots. The st
 has no door or window, so the door/window poché, sill and head marks were not exercised live.
 Preview was entered with a captured View; its visitor canvas was not yet rendered when the shot
 was taken.
+
+## Known limitation observed in exploratory use
+
+Drawing a Wall in 3D at an arbitrary point after a Section produced
+`RangeError: Maximum call stack size exceeded` in `StageSelectionLayer.svelte`. The same Wall draw
+in Plan was clean. This pass did not establish whether the 3D stack overflow is Section-specific;
+it is outside the Section acceptance set and is called out for review rather than treated as a pass.
