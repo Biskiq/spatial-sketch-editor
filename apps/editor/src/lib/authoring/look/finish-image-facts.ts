@@ -2,7 +2,7 @@
 import {
 	shippedImage,
 	shippedImageIndex,
-	type LocalImage
+	type LocalImage,
 } from '@portfolio/project-model/materials';
 
 export function imageFileOf(binding: { readonly image: unknown } | undefined): string {

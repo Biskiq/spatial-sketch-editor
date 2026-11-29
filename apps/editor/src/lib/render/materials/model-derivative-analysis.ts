@@ -52,9 +52,8 @@ export function createModelAnalysisCache(): ModelAnalysisCache {
 			analyses.set(analysisCacheKey(analysis.digest), {
 				digest: analysis.digest,
 				status,
-				reason:
-					analysis.reason ?? 'The approved model has no drawable meshes this Finish can use.',
-				draws: []
+				reason: analysis.reason ?? 'The approved model has no drawable meshes this Finish can use.',
+				draws: [],
 			});
 			return;
 		}
@@ -81,10 +80,7 @@ export function createModelAnalysisCache(): ModelAnalysisCache {
 				} catch {
 					// The reason is deliberately fixed: a parser message is a raw
 					// implementation detail and must not reach the Card or Drawer.
-					registerFailure(
-						digest,
-						'The approved model bytes could not be read for qualification.'
-					);
+					registerFailure(digest, 'The approved model bytes could not be read for qualification.');
 				} finally {
 					inflight.delete(digest);
 				}
@@ -171,6 +167,6 @@ export async function analyzeModelDerivativeBytes(
 		...(draws.length === 0
 			? { reason: 'The approved model has no drawable meshes this Finish can use.' }
 			: {}),
-		draws
+		draws,
 	};
 }

@@ -398,7 +398,6 @@ function assetIdForFinishRole(
 	return null;
 }
 
-
 export function createAppearanceIssues(host: AppearanceIssuesHost) {
 	// Runtime outcomes keyed by targetKey (`entity:<id>` | `surface:<key>`).
 	const runtimeByTarget = new Map<string, FinishTargetOutcome>();

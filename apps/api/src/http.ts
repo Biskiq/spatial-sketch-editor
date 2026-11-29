@@ -43,7 +43,10 @@ export function unauthorized(reply: MutableFailureReply) {
 }
 
 export function notFound(reply: MutableFailureReply) {
-	return reply.header('Cache-Control', 'no-store').code(404).send(errorBody('not_found', 'Not Found'));
+	return reply
+		.header('Cache-Control', 'no-store')
+		.code(404)
+		.send(errorBody('not_found', 'Not Found'));
 }
 
 /** A mutable 404: the resource may appear after a repair or a fresh Save. */

@@ -646,13 +646,15 @@ export function repairRoleMappingEdits(
 	options: RoleMappingRepairOptions = {},
 ): RoleMappingRepair {
 	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const real = baseTileMeters(source, recipes) ?? [1, 1];
 	if (role === null) {
 		return { kind: 'edits', edits: editorMappingKindEdits(source, recipes, kind) };
 	}
 	const override = source.overrides?.maps?.[role];
 	if (override === null) {
-		return { kind: 'refusal', message: 'That map is turned off. Turn it back on before repairing it.' };
+		return {
+			kind: 'refusal',
+			message: 'That map is turned off. Turn it back on before repairing it.',
+		};
 	}
 	const baseBinding = base.maps[role];
 	const binding = override !== undefined ? override : baseBinding;
@@ -699,7 +701,8 @@ export function repairRoleMappingEdits(
 	}
 	const patch: Record<string, unknown> = { image, mapping: next };
 	if (role === 'normal') {
-		patch.convention = (baseBinding as { readonly convention?: string } | undefined)?.convention ?? '+Y';
+		patch.convention =
+			(baseBinding as { readonly convention?: string } | undefined)?.convention ?? '+Y';
 	} else if (role !== 'color') {
 		const scalar = baseBinding as
 			| { readonly component?: string; readonly invert?: boolean }

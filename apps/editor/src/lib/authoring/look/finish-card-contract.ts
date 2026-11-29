@@ -21,7 +21,13 @@ import type {
 	ScenePaletteSlot,
 	SceneSurfaceRef,
 } from '@portfolio/project-model/scene';
-import type { Hash, LocalImage, MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import type {
+	Hash,
+	LocalImage,
+	MapRole,
+	Mapping,
+	Recipe,
+} from '@portfolio/project-model/materials';
 import { type StageAdapterServices } from '../stage/stage-adapter-host';
 
 export type FinishCardTarget =
