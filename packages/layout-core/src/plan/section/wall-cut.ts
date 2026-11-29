@@ -192,6 +192,7 @@ function symbolFragment(
 	opening: CompiledOpening,
 	generationId: string,
 	geometry: SectionVec2[],
+	hostWallId: string,
 ): SectionFragment {
 	return {
 		ref: {
@@ -204,6 +205,7 @@ function symbolFragment(
 		geometry: { kind: 'polygon', polygon: geometry },
 		membership: 'included',
 		role: 'void',
+		hostWallId,
 		depth: { near: SECTION_CONTACT_METERS, far: SECTION_CONTACT_METERS },
 		revealed: false,
 	};
@@ -423,7 +425,8 @@ export function openingCutFragments(
 					],
 					frame.parameters.halfLength,
 				);
-				if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
+				if (clipped !== null)
+					fragments.push(symbolFragment(opening, generationId, clipped, wall.wallId));
 				continue;
 			}
 			const overlapStart = Math.max(low, run.start);
@@ -478,7 +481,8 @@ export function openingCutFragments(
 			}
 			if (lower.length < 2) continue;
 			const clipped = clipToCrop([...lower, ...upper.reverse()], frame.parameters.halfLength);
-			if (clipped !== null) fragments.push(symbolFragment(opening, generationId, clipped));
+			if (clipped !== null)
+				fragments.push(symbolFragment(opening, generationId, clipped, wall.wallId));
 		}
 	}
 	return fragments;

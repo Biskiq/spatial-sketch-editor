@@ -195,8 +195,14 @@ function parameterOn(piece: SectionEdgePiece, point: SectionVec2): number {
 	return ((point[0] - piece.start[0]) * dx + (point[1] - piece.start[1]) * dz) / squared;
 }
 
+const pieceIdentityCache = new WeakMap<SectionEdge, string>();
+
 function pieceIdentity(piece: SectionEdgePiece): string {
-	return `${piece.edge.role}|${piece.edge.hostWallId ?? ''}|${piece.edge.seam ?? ''}|${JSON.stringify(piece.edge.subRef)}`;
+	const cached = pieceIdentityCache.get(piece.edge);
+	if (cached !== undefined) return cached;
+	const identity = `${piece.edge.role}|${piece.edge.hostWallId ?? ''}|${piece.edge.seam ?? ''}|${JSON.stringify(piece.edge.subRef)}`;
+	pieceIdentityCache.set(piece.edge, identity);
+	return identity;
 }
 
 /** Nearer pieces win a coincident stroke; ties break on source-owned identity. */
@@ -239,7 +245,26 @@ function subtractWithinSource(
 	const kept: SectionEdgePiece[] = [];
 	for (const piece of sorted) {
 		const intervals: Array<{ start: number; end: number }> = [];
-		for (const other of [...kept, ...covers]) {
+		const minU = Math.min(piece.start[0], piece.end[0]);
+		const maxU = Math.max(piece.start[0], piece.end[0]);
+		const minV = Math.min(piece.start[1], piece.end[1]);
+		const maxV = Math.max(piece.start[1], piece.end[1]);
+		// Two lists, one index: spreading them into a new array for every kept
+		// piece was an allocation and a copy per piece in a hot subtraction pass.
+		const total = kept.length + covers.length;
+		for (let at = 0; at < total; at += 1) {
+			const other = at < kept.length ? kept[at]! : covers[at - kept.length]!;
+			// Two pieces whose boxes are separated by more than the coincidence
+			// tolerance cannot share a point, so they cannot contribute a covered
+			// interval. This is a strict reject, not a bucket: the exact predicate
+			// below still decides every pair that gets past it.
+			if (
+				Math.max(other.start[0], other.end[0]) < minU - COINCIDENT_EPS ||
+				Math.min(other.start[0], other.end[0]) > maxU + COINCIDENT_EPS ||
+				Math.max(other.start[1], other.end[1]) < minV - COINCIDENT_EPS ||
+				Math.min(other.start[1], other.end[1]) > maxV + COINCIDENT_EPS
+			)
+				continue;
 			count?.('section:overlap-compare');
 			if (!collinearPieces(piece, other)) continue;
 			const a = parameterOn(piece, other.start);

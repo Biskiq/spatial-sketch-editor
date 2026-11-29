@@ -185,7 +185,7 @@ pattern.
 | **Proposal** | One cobalt dashed line or outline with a white halo, no fill; one dashed centreline per changed Wall |
 | **Refusal** | Red dashed in the refusal ink with its reason in the live tag; "this won't stay" |
 | **Snap** | Relation shape at the winning location: filled dot free, hollow ring on a Wall/end, small square on the grid; ink only, no snap words |
-| **Temporary reading** | Explicit state pill and retained as-built relationship; the Slice is a translucent yellow plane and depth volume |
+| **Temporary reading** | Explicit state pill and retained as-built relationship; the Slice is a translucent yellow plane and depth volume. The Section is an opaque vellum sheet in the cut plane, drawn in Paper ink with selected measured dimensions; it is read-only and a press on it selects its canonical source |
 
 Transformation marks are white sticker glyphs, never axis-coloured: the axis is named by direction
 and live tag, and axis conventions never become selection colours. Ink glyphs carry a hairline white

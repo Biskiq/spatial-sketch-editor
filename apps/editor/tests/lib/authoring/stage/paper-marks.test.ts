@@ -679,6 +679,30 @@ describe('Paper mark overlay', () => {
 	}
 });
 
+	it('tests depth and leaves the overlay layer for a world mark set', () => {
+		const marks = paperMarkSet(DRAWING, entry('scene', 'primitive', ENTITY_ID), entry('layout', 'wall', WALL_ID));
+		const resources = createPaperMarkScene(marks, [800, 600], { depthTest: true });
+		try {
+			const lines = resources.group.children.filter(
+				(child): child is LineSegments2 => child instanceof LineSegments2
+			);
+			expect(lines).toHaveLength(4);
+			for (const line of lines) {
+				expect((line.material as Line2NodeMaterial).depthTest).toBe(true);
+				expect(line.layers.mask).toBe(1);
+			}
+			expect(resources.group.layers.mask).toBe(1);
+			const tint = resources.group.children.find(
+				(child): child is Mesh => child instanceof Mesh && child.material instanceof MeshBasicMaterial
+			);
+			expect(tint).toBeDefined();
+			expect((tint!.material as MeshBasicMaterial).depthTest).toBe(true);
+			expect(tint!.layers.mask).toBe(1);
+		} finally {
+			resources.dispose();
+		}
+	});
+
 	it('draws a Scene subject’s Paper fill from its retained polygons', () => {
 		const marks = paperMarkSet(DRAWING, entry('scene', 'form', CONCAVE_FORM_ID), null);
 		const resources = createPaperMarkScene(marks, [800, 600]);

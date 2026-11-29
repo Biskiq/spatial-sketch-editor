@@ -126,7 +126,7 @@
 		"arrows": 0
 	},
 	"src/lib/authoring/stage/readings/layout-readings-feature.svelte.ts": {
-		"lines": 98,
+		"lines": 99,
 		"imports": 7,
 		"state": 0,
 		"derived": 0,
@@ -180,7 +180,7 @@
 		"arrows": 20
 	},
 	"src/lib/authoring/stage/stage-adapter-host.ts": {
-		"lines": 336,
+		"lines": 339,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
@@ -199,7 +199,7 @@
 	},
 	"src/lib/authoring/stage/shell/StageCanvas.svelte": {
 		"lines": 698,
-		"imports": 57,
+		"imports": 58,
 		"state": 4,
 		"derived": 23,
 		"effects": 2,
@@ -252,7 +252,7 @@
 		"arrows": 70
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
-		"lines": 83,
+		"lines": 84,
 		"imports": 8,
 		"state": 0,
 		"derived": 2,
@@ -441,8 +441,8 @@
 		"arrows": 1
 	},
 	"src/lib/authoring/stage/route/stage-input.svelte.ts": {
-		"lines": 887,
-		"imports": 19,
+		"lines": 866,
+		"imports": 20,
 		"state": 1,
 		"derived": 0,
 		"effects": 0,

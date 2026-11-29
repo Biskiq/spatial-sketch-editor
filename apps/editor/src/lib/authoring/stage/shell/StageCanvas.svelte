@@ -26,6 +26,7 @@
 	import type { ResolvedSlice } from '$lib/authoring/stage/slice/slice-cut';
 	import type { SectionInput } from '$lib/authoring/stage/slice/mesh-plane-section';
 	import StageSliceLayer from './StageSliceLayer.svelte';
+	import StageSectionSheet from './StageSectionSheet.svelte';
 	import StageCutawayLayer from '../cutaway/StageCutawayLayer.svelte';
 	import StageClipPlanes from './StageClipPlanes.svelte';
 	import { onDestroy } from 'svelte';
@@ -138,6 +139,7 @@ import StageMatGround from './StageMatGround.svelte';
 		unfoldPinActive = false,
 		unfoldAnchorPin = null,
 		resolvedSlice = null,
+		presentedSection = null,
 		sliceDraft = null,
 		cutawayWallIds = [],
 		cutawayStubTopY = null,
@@ -211,6 +213,8 @@ import StageMatGround from './StageMatGround.svelte';
 		 * applies this to it; Preview is a separate Canvas and never passes it.
 		 */
 		resolvedSlice?: ResolvedSlice | null;
+		/** The presented Section (3d reading); its sheet replaces the Slice ink. */
+		presentedSection?: import('../section/section-resolved').PresentedSection | null;
 		/** The live drawn proposal, before it commits to the reading. */
 		sliceDraft?: { readonly start: readonly [number, number, number]; readonly end: readonly [number, number, number] } | null;
 		/**
@@ -602,25 +606,29 @@ import StageMatGround from './StageMatGround.svelte';
 		{/if}
 	{/if}
 	{#if !paperVisible && framedViewport === null}
-		<!--
-			The Slice's own ink: the yellow plane, the depth outline and the section caps.
-			Overlay-layer editor ink, never a pick root, never in a snapshot.
-		-->
-		<StageSliceLayer
-			resolved={resolvedSlice ?? null}
-			inputs={sectionInputs}
-			bounds={geometry.bounds ?? null}
-			revision={`${layoutRevision}:${sceneRootRevision + entityRenderRevision}`}
-			ghostSelection={sliceGhostSelection}
-			selectedIdentity={sliceSelectedIdentity}
-			width={evaluation?.rect.width ?? 0}
-			height={evaluation?.rect.height ?? 0}
-			draft={sliceDraft}
-		/>
-		<!--
-			The cutaway ink: the live stub top and its paper caps. Overlay-layer
-			editor ink, never a pick root and never in a snapshot.
-		-->
+		{#if presentedSection === null}
+			<StageSliceLayer
+				resolved={resolvedSlice ?? null}
+				inputs={sectionInputs}
+				bounds={geometry.bounds ?? null}
+				revision={`${layoutRevision}:${sceneRootRevision + entityRenderRevision}`}
+				ghostSelection={sliceGhostSelection}
+				selectedIdentity={sliceSelectedIdentity}
+				width={evaluation?.rect.width ?? 0}
+				height={evaluation?.rect.height ?? 0}
+				draft={sliceDraft}
+			/>
+		{:else}
+			<!-- The Section's own sheet: opaque vellum, Paper ink and its marks. -->
+			<StageSectionSheet
+				presented={presentedSection}
+				{selection}
+				{hover}
+				width={evaluation?.rect.width ?? 0}
+				height={evaluation?.rect.height ?? 0}
+			/>
+		{/if}
+		<!-- Cutaway ink: stub top and paper caps; overlay layer, never a pick root. -->
 		<StageCutawayLayer
 			wallIds={cutawayWallIds}
 			stubTopY={cutawayStubTopY}
@@ -636,11 +644,7 @@ import StageMatGround from './StageMatGround.svelte';
 		/>
 	{/if}
 	{#if framedViewport === null && evaluation !== null}
-		<!--
-			The lifted overheads' dashed outlines, and the selected one's ghost. Editor
-			ink on the overlay layer: never a pick root, never lit, never in a snapshot.
-			It draws nothing in Plan and is absent from a Look-through capture frame.
-		-->
+		<!-- Lifted overheads' dashed outlines and the selected ghost; overlay ink. -->
 		<StageLiftLayer
 			sources={liftSources}
 			selectedRoomId={liftSelectedRoomId}
@@ -661,11 +665,7 @@ import StageMatGround from './StageMatGround.svelte';
 			reading={evaluation.renderedReading}
 		/>
 	{/if}
-	<!--
-		Proposed-pose ghosts: the object's own shape at the captured pose, translucent
-		and depth-write-free so the accepted body stays readable underneath. They are
-		one more child of the same Canvas — never a second renderer or scene.
-	-->
+	<!-- Proposed-pose ghosts: one more child of the same Canvas, never a second scene. -->
 	{#if framedViewport === null && !paperVisible}
 		{#each ghosts as ghost (ghost.id)}
 			{#if ghost.shape.kind === 'form'}

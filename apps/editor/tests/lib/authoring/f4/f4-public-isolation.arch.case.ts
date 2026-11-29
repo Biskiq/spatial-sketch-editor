@@ -42,6 +42,30 @@ describe('F.4 editor-only isolation', () => {
 		}
 	});
 
+	it('keeps the Section reading out of visitor and public import closures', () => {
+		// T1 SL3c — Section is a session reading drawn by the editor's Stage. The
+		// sheet, pick and press guard must stay off the public route and Preview.
+		const section = join(EDITOR_SRC, 'lib', 'authoring', 'stage', 'section');
+		const pick = join(EDITOR_SRC, 'lib', 'authoring', 'layout', 'section-pick.ts');
+		const files = [
+			...readdirSync(section)
+				.filter((file) => file.endsWith('.ts'))
+				.map((file) => join(section, file)),
+			...(existsSync(pick) ? [pick] : [])
+		];
+		// Positive controls: the reading exists, and the pick is in the stage folder
+		// (the plan's `layout/section-pick.ts` path moved during implementation).
+		expect(files.length).toBeGreaterThan(5);
+		expect(files).toContain(join(section, 'section-pick.ts'));
+
+		const preview = join(EDITOR_SRC, 'lib', 'visitor', 'VisitorPreviewSurface.svelte');
+		for (const root of [PUBLIC_ROUTE_ROOT, preview]) {
+			const reached = importClosure([root]);
+			expect(reached.has(root)).toBe(true);
+			expect(files.filter((file) => reached.has(file))).toEqual([]);
+		}
+	});
+
 	it('keeps browser-local editor preferences out of visitor and public import closures', () => {
 		const preferences = join(EDITOR_SRC, 'lib', 'platform', 'app-preferences.ts');
 		expect(existsSync(preferences)).toBe(true);

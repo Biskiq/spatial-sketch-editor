@@ -30,6 +30,8 @@
 			onDepth: (item: SlicePillItem) => void;
 			onFlip?: () => void;
 			onFace?: () => void;
+			readonly sectionOn?: boolean;
+			onSection?: () => void;
 			onPutBack: () => void;
 		} | null;
 		lookThroughActive: boolean;
@@ -128,6 +130,15 @@
 			</button>
 			<button type="button" data-slice-face title="Square the view to the cut" onclick={() => slice.onFace?.()}>
 				Face
+			</button>
+			<button
+				type="button"
+				data-slice-section
+				aria-pressed={slice.sectionOn === true}
+				title="Read the cut's Section"
+				onclick={() => slice.onSection?.()}
+			>
+				Section
 			</button>
 		{:else}
 			<button

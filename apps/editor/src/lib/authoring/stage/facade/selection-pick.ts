@@ -43,6 +43,12 @@ export function adapterForSelection(
 	return direct;
 }
 
+/** The presented Section's sheet depth; supplied by the composition root. */
+export type SectionOccluder = (
+	css: readonly [number, number],
+	evaluation: ViewportEvaluation,
+) => number | null;
+
 type SelectionPickPort = {
 	readonly adapters: ReadonlyMap<string, BoundAdapter>;
 	readonly adapterContext: () => AdapterContextHandle | null;
@@ -53,6 +59,7 @@ type SelectionPickPort = {
 	readonly selectionMarks: () => readonly StageMarkView[];
 	readonly idleMarks: () => readonly StageMarkView[];
 	readonly toolOwner: () => string | null;
+	readonly sectionOccluder?: SectionOccluder;
 };
 
 /** Qualify hits against the live viewport and the current domain pick providers. */
@@ -86,6 +93,9 @@ export function createSelectionPick(input: SelectionPickPort) {
 				handle.context,
 				evaluation.renderedReading === 'plan' ? 'plan' : '3d',
 				toolOwner ?? input.toolOwner() ?? null,
+				evaluation.renderedReading === '3d'
+					? (input.sectionOccluder?.(query.css, evaluation) ?? null)
+					: null,
 			);
 			if (winner === null) return result;
 			return (result =
@@ -132,6 +142,10 @@ export function createSelectionPick(input: SelectionPickPort) {
 				[...adapters].map(([adapterId, entry]) => ({ adapterId, binding: entry.contributions })),
 				context,
 				evaluation.renderedReading === 'plan' ? 'plan' : '3d',
+				null,
+				evaluation.renderedReading === '3d'
+					? (input.sectionOccluder?.(query.css, evaluation) ?? null)
+					: null,
 			);
 			if (winner === null) return { kind: 'none', datumPoint };
 			return {

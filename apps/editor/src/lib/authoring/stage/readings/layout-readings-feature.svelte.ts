@@ -59,6 +59,7 @@ export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 		},
 		ports: {
 			resolvedSlice: slice.resolved,
+			sectionOccluder: slice.sectionOccluder,
 			levelSlice: slice.level,
 			drawSlice: slice.draw,
 			sliceDraw: slice.controller,

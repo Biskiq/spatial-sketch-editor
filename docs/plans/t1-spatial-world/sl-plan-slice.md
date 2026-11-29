@@ -499,6 +499,10 @@ measured Dimension lines; `layout.section@1` sits beside plan evaluation in
 come from the V3b strip with per-station bands (not `solidSpans`), Spaces and Regions replace Room
 floor/ceiling lines, and face-based visibility replaces silhouettes.
 
+**Landed.** `layout.section@1` is in `packages/layout-core/src/plan/section/`; the Stage's evaluation
+and pick are in `apps/editor/src/lib/authoring/stage/section/`, and the mounted sheet, pill and
+dimensions are `StageSectionSheet.svelte` and `StageSectionDimensions.svelte` in the Stage shell.
+
 ## 5. SL2 — Drawn cut (bounded outline; own plan)
 
 **Decided.**

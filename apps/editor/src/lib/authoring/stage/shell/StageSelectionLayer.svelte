@@ -56,6 +56,7 @@
 		visibleIdentityContour,
 		visibleRimContour,
 		wallSilhouetteHullScale,
+		appendNumbers,
 		OUTLINE_DEPTH_BIAS
 	} from './stage-outline';
 
@@ -442,11 +443,11 @@
 				const positions: number[] = [];
 				for (const mesh of group) {
 					if (wall) {
-						positions.push(...worldTriangles(mesh));
+						appendNumbers(positions, worldTriangles(mesh));
 					} else {
 						const edges = new EdgesGeometry(mesh.geometry, 30);
 						edges.applyMatrix4(matrixOf(mesh));
-						positions.push(...edges.getAttribute('position').array);
+						appendNumbers(positions, edges.getAttribute('position').array);
 						edges.dispose();
 					}
 				}

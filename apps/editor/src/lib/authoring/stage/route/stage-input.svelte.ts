@@ -1,32 +1,10 @@
 /**
- * The mounted Stage's one input arbiter.
- *
- * This controller owns the route's pointer, click, wheel, hover and interruption
- * dispatch. The **one** precedence order is preserved:
- *
- * 1. a second pointer hands off to the Experience posture's pinch, otherwise the
- *  first press is interrupted and navigation-owned pinch begins;
- * 2. the developed Unfold sheet (contract U) addresses primary presses;
- * 3. the active Experience posture;
- * 4. armed host tools (Measure / Eraser);
- * 5. specialized marks — a disclosure, then an adapter-claimed mark;
- * 6. adapters' idle/direct-manipulation intent;
- * 7. Stage navigation (pan / orbit) with its own gesture lease.
- *
- * Hover resolves once per frame and applies the same tiering. The press tracker
- * is the one drag-versus-click authority: a release ends the gesture but the
- * following click is still judged by distance, and every interruption refuses
- * that click. `pointercancel`, lost capture, Escape, blur, a hidden document, a
- * lens/reading change, replacement and unmount use the same interruption path.
- *
- * The controller is a dispatcher, not a second domain owner. It calls the
- * existing facade/adapter/session commands, the Unfold and Artwork controllers,
- * and the route's existing navigation commands. It implements no planner, no
- * acceptance write and no renderer resource.
- *
- * A `.svelte.ts` controller is created in the route's effect scope. It accepts
- * typed reads/callbacks only; it never imports the route, the acceptance host or
- * a domain planner.
+ * The mounted Stage's one input arbiter: pointer, click, wheel, hover and
+ * interruption dispatch in one precedence order — pinch, Unfold, the active
+ * posture, host tools, marks, adapter intent, navigation. The press tracker is
+ * the one drag-versus-click authority, and a `.svelte.ts` controller here takes
+ * typed reads/callbacks only: it never imports the route, the acceptance host
+ * or a domain planner.
  */
 import type {
 	ViewingIntent,
@@ -45,6 +23,7 @@ import type { StagePaintController } from '../stage-painter';
 import type { SliceDrawController } from '../slice/slice-draw.svelte';
 import { type StageSelectionEntry } from '../semantic-selection';
 import { clickClaim, isStageDrag, slicePressRefusal, type StagePressTracker } from '../stage-input';
+import { sectionPressClaimForEvent } from '../section/section-press';
 import { stageWheelZoom } from '../stage-wheel-zoom';
 import type { StageInterruptionReason } from '../stage-interruption';
 import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
@@ -271,9 +250,8 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		// creator can still orbit the sheet.
 		if (event.button === 0 && !event.shiftKey && input.unfold.pointerPress(event)) return;
 		if (input.activeLayer()?.pointerDown(event, input.viewMarkAt(event)) === 'claimed') return;
-		// Drawn Slice has its own gesture: a press either places the finite segment or
-		// grabs an endpoint/line/depth grip. It must run before the Slice refusal,
-		// which exists for the Level tool whose press has nothing to place.
+		// Drawn Slice has its own gesture: place the segment or grab a grip. It runs
+		// before the Slice refusal, which exists for Level's press with nothing to place.
 		const sliceDrawTool = input.sliceDraw();
 		if (sliceDrawTool !== null) {
 			const pointerEvaluationId = stage.evaluationId();
@@ -303,14 +281,15 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		}
 		const sliceRefusal = slicePressRefusal(input.sliceToolArmed());
 		if (sliceRefusal !== null) {
-			// §9's one Slice refusal, in words. A press has nothing to place while the
-			// tool is armed, and it must not select or start a gesture either; the press
-			// is refused so its click cannot select through it. A live cut under Select
-			// is **not** a refusal: the creator edits below it as usual.
+			// §9's one Slice refusal, in words. An armed tool's press has nothing to
+			// place and must neither select nor start a gesture; a live cut under
+			// Select is not a refusal, because the creator edits below it as usual.
 			input.press.refuse(event.pointerId);
 			input.onNotice(sliceRefusal);
 			return;
 		}
+		// B.8: a press that begins on the Section is a reading press, never a gesture.
+		if (sectionPressClaimForEvent(input, event)) return;
 		const pointerEvaluationId = stage.evaluationId();
 		if (pointerEvaluationId !== null) {
 			const css = input.stageCss(event);

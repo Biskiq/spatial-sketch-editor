@@ -9,6 +9,18 @@
  * face it sits on. A curved edge keeps its joints and relies on the bias.
  */
 
+/**
+ * Append a geometry buffer one value at a time.
+ *
+ * Spreading a large `Float32Array` into `push` hits the engine's argument-count
+ * limit and throws `RangeError: Maximum call stack size exceeded`. Selection ink
+ * is built from whatever the renderer drew, so the buffer's size is not bounded
+ * by this module.
+ */
+export function appendNumbers(target: number[], values: ArrayLike<number>): void {
+	for (let index = 0; index < values.length; index += 1) target.push(values[index]!);
+}
+
 /** Pulls a line toward the eye by far less than a surface in front of it. */
 export const OUTLINE_DEPTH_BIAS = {
 	polygonOffset: true,

@@ -42,7 +42,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1066,
+			"lines": 1064,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -132,7 +132,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-input.svelte.ts",
-			"lines": 886,
+			"lines": 865,
 			"reason": "The Stage input arbiter: pointer, click, wheel, hover and interruption share one precedence and press tracker."
 		},
 		{
@@ -737,7 +737,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
 			"name": "createAdapter",
 			"line": 64,
-			"lines": 602,
+			"lines": 601,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -1098,18 +1098,18 @@
 			"reason": "One wall document parser: the field walk and refusal order are the codec contract."
 		},
 		{
-			"file": "apps/editor/src/lib/authoring/stage/paper-scene.ts",
-			"name": "createPaperScene",
-			"line": 111,
-			"lines": 270,
-			"reason": "The Paper scene builder over one Plan evaluation and one drawing set."
-		},
-		{
 			"file": "packages/project-model/src/channels/negotiate.ts",
 			"name": "negotiateChannelContribution",
 			"line": 505,
 			"lines": 265,
 			"reason": "One channel merge: contribution, staleness and scope are resolved in one negotiation pass."
+		},
+		{
+			"file": "apps/editor/src/lib/authoring/stage/paper-scene.ts",
+			"name": "createPaperScene",
+			"line": 154,
+			"lines": 256,
+			"reason": "The Paper scene builder over one Plan evaluation and one drawing set."
 		},
 		{
 			"file": "apps/api/src/routes/library.ts",

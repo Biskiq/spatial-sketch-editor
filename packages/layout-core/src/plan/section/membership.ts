@@ -9,7 +9,7 @@
  * crop strip. They serve a later recovery action and have no UI in SL3.
  */
 import type { LayoutVec2 } from '../../geometry/coordinates';
-import { clipConcave2 } from './slab-clip';
+import { clipConcave2, clipConvex2, loopArea, type ClipField } from './slab-clip';
 import type { SectionFrame } from './frame';
 import { SECTION_CONTACT_METERS } from './frame';
 import type { SectionMembershipReason, SectionSource } from './types';
@@ -27,6 +27,51 @@ function toFrame(body: readonly (readonly LayoutVec2[])[], frame: SectionFrame):
 	return body.map((polygon) =>
 		polygon.map((point) => [frame.u(point), frame.w(point)] as LayoutVec2),
 	);
+}
+
+/**
+ * Whether a ring is convex or collinear at every vertex.
+ *
+ * The tolerance is on the cross product's sign only: a ring that turns both
+ * ways takes the exact concave path. Collinear vertices are admitted because a
+ * compiled strip cell often splits a straight edge into several points. A
+ * self-crossing ring can pass a pure turn-sign test; compiled bodies are
+ * validated simple, so no such ring reaches Section.
+ */
+function convexRing(points: readonly LayoutVec2[]): boolean {
+	if (points.length < 3) return false;
+	let sign = 0;
+	for (let index = 0; index < points.length; index += 1) {
+		const a = points[index]!;
+		const b = points[(index + 1) % points.length]!;
+		const c = points[(index + 2) % points.length]!;
+		const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+		if (Math.abs(cross) <= 1e-12) continue;
+		const next = Math.sign(cross);
+		if (sign === 0) sign = next;
+		else if (sign !== next) return false;
+	}
+	return sign !== 0;
+}
+
+/**
+ * Clip one framed ring by the slab half-planes.
+ *
+ * A convex ring is exact under Sutherland–Hodgman and cannot bridge, so it
+ * takes that path; only a genuinely concave ring pays the ear-clip partition.
+ * The two paths agree on area and extent for every convex input, which is all
+ * membership reads.
+ */
+function clipRing(points: readonly LayoutVec2[], fields: readonly ClipField[]): LayoutVec2[][] {
+	if (convexRing(points)) {
+		const one = clipConvex2(points, fields);
+		// A body that only grazes the slab keeps its collinear boundary points
+		// through Sutherland–Hodgman. That is line contact, not area, and the
+		// concave path drops it; accepting it here would turn a depth miss into
+		// an included source with no cut geometry.
+		return one.length >= 3 && Math.abs(loopArea(one)) > 1e-12 ? [one] : [];
+	}
+	return clipConcave2(points, fields);
 }
 
 /** The depth-only fields: `ε <= w <= depth`, at any `u`. */
@@ -58,13 +103,12 @@ function cropFields(frame: SectionFrame) {
 
 function clipBody(
 	body: readonly (readonly LayoutVec2[])[],
-	frame: SectionFrame,
 	fields: ReturnType<typeof slabFields>,
 ): LayoutVec2[][] {
 	const loops: LayoutVec2[][] = [];
-	for (const polygon of toFrame(body, frame)) {
+	for (const polygon of body) {
 		if (polygon.length < 3) continue;
-		loops.push(...clipConcave2(polygon, fields));
+		loops.push(...clipRing(polygon, fields));
 	}
 	return loops;
 }
@@ -83,14 +127,13 @@ function depthRangeOf(
 	return Number.isFinite(near) ? { near, far } : null;
 }
 
-function overhangOf(body: readonly (readonly LayoutVec2[])[], frame: SectionFrame): number | null {
+function overhangOf(body: readonly (readonly LayoutVec2[])[], halfLength: number): number | null {
 	if (body.length === 0) return null;
-	const halfLength = frame.parameters.halfLength;
 	let overhang = Infinity;
 	for (const polygon of body) {
 		for (let index = 0; index < polygon.length; index += 1) {
-			const a = frame.u(polygon[index]!);
-			const b = frame.u(polygon[(index + 1) % polygon.length]!);
+			const a = polygon[index]![0];
+			const b = polygon[(index + 1) % polygon.length]![0];
 			const closest = a * b <= 0 ? 0 : Math.min(Math.abs(a), Math.abs(b));
 			overhang = Math.min(overhang, closest - halfLength);
 		}
@@ -105,16 +148,14 @@ type BodyBox = {
 	readonly maxW: number;
 };
 
-/** The plan body's extent in the Section frame, or null when it has no points. */
-function boxOfBody(body: readonly (readonly LayoutVec2[])[], frame: SectionFrame): BodyBox | null {
+/** The framed body's extent, or null when it has no points. */
+function boxOfBody(body: readonly (readonly LayoutVec2[])[]): BodyBox | null {
 	let minU = Infinity;
 	let maxU = -Infinity;
 	let minW = Infinity;
 	let maxW = -Infinity;
 	for (const polygon of body) {
-		for (const point of polygon) {
-			const u = frame.u(point);
-			const w = frame.w(point);
+		for (const [u, w] of polygon) {
 			minU = Math.min(minU, u);
 			maxU = Math.max(maxU, u);
 			minW = Math.min(minW, w);
@@ -153,7 +194,10 @@ export function measureSectionSource(
 		return { reason: 'no-meaningful-projection', depthRange: null, cropOverhangMeters: null };
 	}
 	count?.('section:source-bbox');
-	const box = boxOfBody(source.body, frame);
+	// One frame transform, reused by every clip below: a source used to be
+	// re-projected once per candidate field set.
+	const framed = toFrame(source.body, frame);
+	const box = boxOfBody(framed);
 	if (box === null) {
 		return { reason: 'no-meaningful-projection', depthRange: null, cropOverhangMeters: null };
 	}
@@ -163,7 +207,7 @@ export function measureSectionSource(
 	const cropOverlap = box.maxU >= -halfLength - 1e-9 && box.minU <= halfLength + 1e-9;
 	const clip = (fields: ReturnType<typeof slabFields>): LayoutVec2[][] => {
 		count?.('section:source-clip');
-		return clipBody(source.body, frame, fields);
+		return clipBody(framed, fields);
 	};
 	if (depthOverlap && cropOverlap) count?.('section:source-candidate');
 	if (!depthOverlap) {
@@ -179,7 +223,7 @@ export function measureSectionSource(
 		return {
 			reason: 'outside-crop',
 			depthRange: null,
-			cropOverhangMeters: overhangOf(source.body, frame),
+			cropOverhangMeters: overhangOf(framed, halfLength),
 		};
 	}
 	// Depth first, at any `u`; only then the lateral crop of the full slab.
@@ -196,7 +240,7 @@ export function measureSectionSource(
 		return {
 			reason: 'outside-crop',
 			depthRange: depthRangeOf(clip(cropFields(frame))),
-			cropOverhangMeters: overhangOf(source.body, frame),
+			cropOverhangMeters: overhangOf(framed, halfLength),
 		};
 	}
 	const inCrop = clip(cropFields(frame));

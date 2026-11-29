@@ -20,6 +20,18 @@ import type { LevelDepth, SliceDrawnSide, SliceReading, SliceVec2 } from './slic
 
 class SliceReadingStore {
 	#reading = $state<SliceReading | null>(null);
+	/** The drawn cut's Section reading; session state, never authored. */
+	#section = $state(false);
+
+	get section(): boolean {
+		return this.#section;
+	}
+
+	/** Section mounts only on a drawn cut; a reading that ends puts it away. */
+	setSection(on: boolean): void {
+		if (on && this.#reading?.kind !== 'drawn') return;
+		this.#section = on;
+	}
 
 	get reading(): SliceReading | null {
 		return this.#reading;
@@ -29,17 +41,23 @@ class SliceReadingStore {
 		return this.#reading !== null;
 	}
 
-	/** Replace any live reading: there is one Slice at a time. */
+	/**
+	 * Replace any live reading: there is one Slice at a time. A drawn reading
+	 * replaces another drawn reading and keeps the Section on it (B.6); a Level
+	 * reading has no Section.
+	 */
 	set(reading: SliceReading): void {
 		this.#reading = reading;
+		if (reading.kind !== 'drawn') this.#section = false;
 	}
 
 	/** Arm Level: no reading becomes To the floor; an existing one is replaced. */
 	level(depth: LevelDepth = { kind: 'to-floor' }): void {
 		this.#reading = { kind: 'level', depth };
+		this.#section = false;
 	}
 
-	/** Place or replace the one drawn reading. */
+	/** Place or replace the one drawn reading; a replaced drawn cut keeps Section (B.6). */
 	drawn(input: {
 		readonly start: SliceVec2;
 		readonly end: SliceVec2;
@@ -85,11 +103,13 @@ class SliceReadingStore {
 	/** Put back: end the reading. Named for the control the creator presses. */
 	putBack(): void {
 		this.#reading = null;
+		this.#section = false;
 	}
 
 	/** End the reading without a control: a replaced project, or a teardown. */
 	clear(): void {
 		this.#reading = null;
+		this.#section = false;
 	}
 }
 

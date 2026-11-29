@@ -231,6 +231,9 @@ const allowed = new Map<string, readonly string[]>([
 			'./layout/region-planners',
 			'./layout/opening-repeat',
 			'./layout/precision',
+			// T1 SL3c — the Section's pick composes in front of the Plan provider
+			// while its sheet is presented; it owns no planner or acceptance write.
+			'$lib/authoring/stage/section/section-pick',
 			'./layout/precision-facts',
 			'./layout/precision-frames',
 			'./layout/precision-intents',

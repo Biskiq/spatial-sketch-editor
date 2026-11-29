@@ -1,11 +1,27 @@
 import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+import type { SectionEvaluation } from '@portfolio/layout-core/world';
 import type { WallFaceFrame } from '$lib/layout/wall-face';
+import type { StageSelectionEntry } from '../semantic-selection';
+import { sectionSelectionIds } from '../section/paper-section';
+import { createSectionEvaluator } from '../section/section-evaluation';
+import { sectionFaceOf, sectionFrameOf, sectionWorldPoint } from '../section/section-frame';
+import {
+	sectionOccluderDepthAtCss,
+	setPresentedSection,
+	type PresentedSection,
+} from '../section/section-resolved';
+import { sectionDimensionMarks, type SectionDimensionCssMark } from '../section/section-dimensions';
 import type { WallFaceReadingPort } from '../../layout/wall-face-store';
 import { contribution } from '../../workspace/region-ownership';
 import type { StageReadSnapshot } from '../accepted-read';
 import type { StageLens } from '../stage-session';
 import type { StageShellState } from '../route/stage-shell-state.svelte';
-import { resolveSlice, sliceDepthItems, type ResolvedSlice } from '../slice/slice-cut';
+import {
+	resolveSlice,
+	sectionParametersOf,
+	sliceDepthItems,
+	type ResolvedSlice,
+} from '../slice/slice-cut';
 import { createSliceDraw } from '../slice/slice-draw.svelte';
 import { SLICE_FACE_KEY, sliceFaceFrame, sliceVerticalRange } from '../slice/slice-face';
 import { sliceReading } from '../slice/slice-reading.svelte';
@@ -28,11 +44,14 @@ export function createSliceHost(input: {
 	/** A6's one Face reading, owned by its host; the Slice faces through this port. */
 	readonly face: WallFaceReadingPort;
 	readonly evaluation: () => ViewportEvaluation | null;
+	/** The canonical primary selection: Section's x-ray and dimensions read it. */
+	readonly selection: () => StageSelectionEntry | null;
 }) {
 	// The Slice's refusals go back through the same Stage notice the gesture uses.
 	const notice = input.draw.notice;
 	const { shell } = input;
 	const sliceDraw = createSliceDraw(input.draw);
+	const sectionEvaluator = createSectionEvaluator();
 	/**
 	 * The live Slice, resolved against the Sheet. World only: Preview is the visitor's
 	 * as-built world and never receives a cut.
@@ -50,16 +69,84 @@ export function createSliceHost(input: {
 	});
 
 	/**
+	 * The Section's evaluation (SL3c). One evaluation per accepted change: the memo
+	 * keys geometry identity, compile generation and value-equal parameters, reveal
+	 * included, so a drag step or an Undo re-admission never evaluates twice.
+	 */
+	const sectionParameters = $derived.by(() => {
+		if (!sliceReading.section || input.lens() !== 'world') return null;
+		const resolved = resolvedSlice;
+		if (resolved === null || resolved.kind !== 'drawn') return null;
+		const base = sectionParametersOf(resolved);
+		if (base === null) return null;
+		return { ...base, reveal: [...sectionSelectionIds(input.selection())] };
+	});
+	const sectionEvaluation = $derived.by((): SectionEvaluation | null => {
+		const parameters = sectionParameters;
+		if (parameters === null) return null;
+		const snapshot = input.snapshot();
+		if (snapshot === null) return null;
+		const result = sectionEvaluator.evaluate({
+			geometry: snapshot.domain.geometry,
+			generationId: snapshot.compileGeneration,
+			parameters,
+		});
+		return result.kind === 'evaluated' ? result.section : null;
+	});
+
+	/**
+	 * The selection's x-ray set. It deliberately reads no Camera value: an orbit
+	 * or a projection change must not mint a new set, or the sheet's Paper
+	 * resources would be rebuilt for a view-only change.
+	 */
+	const sectionXrayIds = $derived.by(() => sectionSelectionIds(input.selection()));
+
+	/** The presented Section, only in the 3d reading: Plan never mounts a sheet. */
+	const presentedSection = $derived.by((): PresentedSection | null => {
+		const evaluation = sectionEvaluation;
+		if (evaluation === null) return null;
+		if (input.evaluation()?.renderedReading !== '3d') return null;
+		const frame = sectionFrameOf(evaluation.parameters);
+		const range = sliceVerticalRange(
+			input.snapshot()?.domain.geometry ?? null,
+			evaluation.parameters.datumMeters,
+		);
+		const face = sectionFaceOf(evaluation.parameters, range);
+		const xrayIds = sectionXrayIds;
+		const stage = input.draw.facade();
+		const id = stage?.evaluationId() ?? null;
+		const rect = input.evaluation()?.rect ?? null;
+		if (stage === null || stage === undefined || id === null || rect === null) {
+			return { evaluation, frame, face, css: null, xrayIds };
+		}
+		const corners: (readonly [number, number])[] = [];
+		for (const [u, v] of [
+			[face.uMin, face.vMin],
+			[face.uMax, face.vMin],
+			[face.uMax, face.vMax],
+			[face.uMin, face.vMax],
+		] as const) {
+			const projected = stage.projectWorld(sectionWorldPoint(frame, u, v), id);
+			if (projected.kind !== 'projected') return { evaluation, frame, face, css: null, xrayIds };
+			corners.push([projected.css[0] - rect.left, projected.css[1] - rect.top]);
+		}
+		return { evaluation, frame, face, css: corners, xrayIds };
+	});
+
+	/**
 	 * Publish the resolved reading to the plain-module pick providers.
 	 *
 	 * `layout.adapter.ts` is created by an adapter factory, not by a component, so it
 	 * reads the same value through this mirror (the shape `liftedSourcesNow` already
 	 * uses). Written here — the one place the value is derived — so no consumer can
-	 * hold a cut the Canvas is not drawing.
+	 * hold a cut the Canvas is not drawing. The Section mirror follows the same rule.
 	 */
 	function attachMirror(): void {
 		$effect(() => {
 			setResolvedSlice(resolvedSlice);
+		});
+		$effect(() => {
+			setPresentedSection(presentedSection);
 		});
 	}
 
@@ -81,6 +168,8 @@ export function createSliceHost(input: {
 				onDepth: () => {},
 				onFlip: () => flipSlice(),
 				onFace: () => faceSlice(),
+				sectionOn: sliceReading.section,
+				onSection: () => toggleSection(),
 				onPutBack: () => putBackSlice(),
 			};
 		}
@@ -152,6 +241,27 @@ export function createSliceHost(input: {
 		notice('');
 	}
 
+	/** Section squares the cut's face, then mounts the reading on it. */
+	function toggleSection(): void {
+		if (sliceReading.section) {
+			sliceReading.setSection(false);
+			return;
+		}
+		const frame = faceFrame();
+		if (frame === null) {
+			notice(SLICE_FACE_REFUSAL);
+			return;
+		}
+		if (!input.face.isActive(SLICE_FACE_KEY)) {
+			if (input.face.face({ wallId: SLICE_FACE_KEY, frame }).kind === 'refused') {
+				notice(SLICE_FACE_REFUSAL);
+				return;
+			}
+		}
+		sliceReading.setSection(true);
+		notice('');
+	}
+
 	/** Flip reverses the removed side, and re-faces when the cut is faced. */
 	function flipSlice(): void {
 		sliceDraw.flip();
@@ -209,6 +319,7 @@ export function createSliceHost(input: {
 		if (input.face.isActive(SLICE_FACE_KEY)) input.face.clear();
 		sliceReading.clear();
 		setResolvedSlice(null);
+		setPresentedSection(null);
 	}
 
 	function level(): void {
@@ -250,9 +361,39 @@ export function createSliceHost(input: {
 		});
 	}
 
+	/** The sheet's dimensions, projected through the evaluation it was drawn with. */
+	const sectionDimensions = $derived.by((): readonly SectionDimensionCssMark[] => {
+		const presented = presentedSection;
+		if (presented === null || presented.css === null) return [];
+		const stage = input.draw.facade();
+		const id = stage?.evaluationId() ?? null;
+		const rect = input.evaluation()?.rect ?? null;
+		if (stage === null || stage === undefined || id === null || rect === null) return [];
+		const selected = presented.xrayIds.size === 1 ? [...presented.xrayIds][0]! : null;
+		const out: SectionDimensionCssMark[] = [];
+		for (const mark of sectionDimensionMarks(presented.evaluation, selected)) {
+			const project = (point: readonly [number, number]): readonly [number, number] | null => {
+				const projected = stage.projectWorld(
+					sectionWorldPoint(presented.frame, point[0], point[1]),
+					id,
+				);
+				return projected.kind === 'projected'
+					? [projected.css[0] - rect.left, projected.css[1] - rect.top]
+					: null;
+			};
+			const a = project(mark.a);
+			const b = project(mark.b);
+			if (a !== null && b !== null) out.push({ ...mark, a, b });
+		}
+		return out;
+	});
+
 	const canvas = contribution<'layout-readings', 'canvas'>()({
 		get resolvedSlice() {
 			return resolvedSlice;
+		},
+		get presentedSection() {
+			return presentedSection;
 		},
 		get sliceDraft() {
 			return sliceDraftWorld;
@@ -266,6 +407,9 @@ export function createSliceHost(input: {
 	const overlay = contribution<'layout-readings', 'overlay'>()({
 		get sliceDraft() {
 			return sliceDraftOverlay;
+		},
+		get sectionDimensions() {
+			return sectionDimensions;
 		},
 	});
 
@@ -286,5 +430,10 @@ export function createSliceHost(input: {
 			return sliceReading.reading?.kind ?? null;
 		},
 		putBack: putBackSlice,
+		sectionOn: () => sliceReading.section,
+		toggleSection,
+		presentedSection: () => presentedSection,
+		sectionOccluder: (css: readonly [number, number], evaluation: ViewportEvaluation) =>
+			sectionOccluderDepthAtCss(css, evaluation, evaluation.token),
 	};
 }

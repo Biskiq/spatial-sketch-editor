@@ -2509,7 +2509,10 @@ describe('SL3b §F — per-call work census', () => {
 		expect(first.counts['section:occlusion-pair']).toBeLessThanOrEqual(
 			8 * first.counts['section:edge']!,
 		);
-		// The pair count is the brute-force box census on the same faces.
+		// The pair count is bounded by the brute-force box census on the same faces.
+		// It is lower when the front-to-back depth break and the exact screening
+		// cascade stop the scan before every box-overlapping occluder; output
+		// equality above is what proves the screens did not drop a real occlusion.
 		const frame = createSectionFrame(parametersFor);
 		const faces = [...compiled.walls]
 			.sort((left, right) => (left.wallId < right.wallId ? -1 : left.wallId > right.wallId ? 1 : 0))
@@ -2539,7 +2542,7 @@ describe('SL3b §F — per-call work census', () => {
 					box.maxV >= Math.min(a[1], b[1]),
 			).length;
 		}
-		expect(first.counts['section:occlusion-pair']).toBe(pairs);
+		expect(first.counts['section:occlusion-pair']).toBeLessThanOrEqual(pairs);
 		const narrow = tally();
 		const narrowResult = evaluateLayoutSection(
 			compiled,

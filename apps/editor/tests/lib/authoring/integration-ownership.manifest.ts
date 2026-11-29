@@ -435,13 +435,13 @@ export const SINGLETON_MEMBERS = {
 		lifecycle: ['clear'],
 		sync: ['setScope'],
 		intent: ['lift', 'putBack'],
-		read: ['reading', 'isActive']
+		read: ['reading', 'isActive', 'section']
 	},
 	wallFace: {
 		lifecycle: ['clear', 'setCameraPort'],
 		sync: [],
 		intent: ['face', 'faceFloor', 'reframe', 'putBack'],
-		read: ['reading', 'isActive']
+		read: ['reading', 'isActive', 'section']
 	},
 	wallUnfold: {
 		lifecycle: ['setCameraExecutor'],
@@ -452,8 +452,8 @@ export const SINGLETON_MEMBERS = {
 	sliceReading: {
 		lifecycle: ['clear'],
 		sync: [],
-		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack'],
-		read: ['reading', 'isActive']
+		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack', 'setSection'],
+		read: ['reading', 'isActive', 'section']
 	},
 	nearWallCutaway: {
 		lifecycle: ['reset'],

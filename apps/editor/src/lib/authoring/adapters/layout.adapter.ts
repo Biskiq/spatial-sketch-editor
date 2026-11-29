@@ -1,7 +1,8 @@
 import type { SettledLayoutRefusal } from './layout/manipulation-support';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
-import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
+import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
+import { withSectionPick } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	type StageAdapter,
@@ -62,9 +63,8 @@ import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
 import { createLayoutContributions } from './layout/layout-contributions';
 
 export const createAdapter: StageAdapterFactory = (services) => {
-	// The pick provider asks the live Lift reading which overheads it lifted, so a
-	// lifted outline answers the pointer without Layout learning about Stage state.
-	const pick = createPlanPickProvider(() => services.stage.plan(), liftedSourcesNow);
+	// The live Lift reading answers lifted outlines; the Section answers first while presented.
+	const pick = withSectionPick(planPickProvider(() => services.stage.plan(), liftedSourcesNow));
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };

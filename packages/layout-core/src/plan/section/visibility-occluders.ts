@@ -11,6 +11,7 @@ import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { Vec3 } from '../../kernel/types';
 import { clipConcave2, clipConvex2, markClipEdges, type ClipField } from './slab-clip';
 import { SECTION_CONTACT_METERS, signedArea, type SectionFrame } from './frame';
+import { dropDominatedFaces } from './visibility-dominance';
 import {
 	type ClippedSectionFace,
 	type SectionFace,
@@ -261,9 +262,21 @@ type OccluderDraft = {
 	readonly normal: Vec3;
 	readonly polygon: SectionVec2[];
 	readonly depth: SectionOccluder['depth'];
+	readonly meanDepth: number;
 	readonly box: SectionOccluder['box'];
 	readonly interior: InteriorSegment[];
 };
+
+function centroidOf(points: readonly SectionVec2[]): SectionVec2 {
+	let u = 0;
+	let v = 0;
+	for (const point of points) {
+		u += point[0];
+		v += point[1];
+	}
+	const count = points.length === 0 ? 1 : points.length;
+	return [u / count, v / count];
+}
 
 function centroid(points: readonly Vec3[]): Vec3 {
 	let x = 0;
@@ -317,6 +330,39 @@ function edgeKey2D(a: SectionVec2, b: SectionVec2): string {
  * A tiling's internal seam is material on both sides; a gap edge or a front/back
  * silhouette is not, because it is not shared by faces of the same seam group.
  */
+/** Whether two clipped faces fill exactly the same sheet region. */
+/** Smallest affine depth over a box (a lower bound on the polygon's depth). */
+function minDepthOver(box: SectionOccluder['box'], depth: SectionOccluder['depth']): number {
+	return Math.min(
+		depth.du * box.minU + depth.dv * box.minV + depth.c,
+		depth.du * box.maxU + depth.dv * box.minV + depth.c,
+		depth.du * box.minU + depth.dv * box.maxV + depth.c,
+		depth.du * box.maxU + depth.dv * box.maxV + depth.c,
+	);
+}
+
+/**
+ * Sides that carry no interior seam, as bits 1/2/4/8 for minU/maxU/minV/maxV.
+ *
+ * A seam is material, not a silhouette, so a stroke just outside a seam side
+ * can still be covered; only a seam-free side supports strict separation.
+ */
+function openSidesOf(draft: OccluderDraft): number {
+	const { minU, maxU, minV, maxV } = draft.box;
+	let mask = 15;
+	// Any seam that reaches within INTERIOR_EPS (1e-9) + the side strip
+	// (0.5e-9) of a side can cover a stroke just inside that side, so reach —
+	// not both endpoints — is what makes the side material. A tilted or
+	// diagonal seam that merely touches a side must clear it too.
+	for (const [a, b] of draft.interior) {
+		if (Math.min(a[0], b[0]) <= minU + 1.5e-9) mask &= ~1;
+		if (Math.max(a[0], b[0]) >= maxU - 1.5e-9) mask &= ~2;
+		if (Math.min(a[1], b[1]) <= minV + 1.5e-9) mask &= ~4;
+		if (Math.max(a[1], b[1]) >= maxV - 1.5e-9) mask &= ~8;
+	}
+	return mask;
+}
+
 function markInteriorSeams(drafts: OccluderDraft[]): void {
 	type Occurrence = { readonly index: number; readonly a: SectionVec2; readonly b: SectionVec2 };
 	const groups = new Map<string, Occurrence[]>();
@@ -332,10 +378,20 @@ function markInteriorSeams(drafts: OccluderDraft[]): void {
 		}
 	}
 	const smooth = Math.cos(0.2);
+	const near = (a: SectionVec2, b: SectionVec2): boolean =>
+		Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9;
+	// The key is quantized to 1e-7, so it is a bucket selector only: two
+	// distinct edges can share it. Confirm the endpoints before calling an edge
+	// material, otherwise a nearby but unshared boundary becomes an interior
+	// seam and hides a real silhouette.
+	const sameEdge = (left: Occurrence, right: Occurrence): boolean =>
+		(near(left.a, right.a) && near(left.b, right.b)) ||
+		(near(left.a, right.b) && near(left.b, right.a));
 	for (const group of groups.values()) {
 		if (group.length < 2) continue;
 		for (let left = 0; left < group.length; left += 1) {
 			for (let right = left + 1; right < group.length; right += 1) {
+				if (!sameEdge(group[left]!, group[right]!)) continue;
 				const first = drafts[group[left]!.index]!;
 				const second = drafts[group[right]!.index]!;
 				if (first.sourceId !== second.sourceId) continue;
@@ -378,13 +434,16 @@ export function buildOccluders(
 	const U: Vec3 = [0, 1, 0];
 	const N: Vec3 = [sectionNormal[0], 0, sectionNormal[1]];
 	for (const clipped of faces) {
+		// Project and reject before the plane, centroid and convexity work: an
+		// edge-on face has no projected area, and the rejection is the same exact
+		// area test it would have reached below.
+		const polygon = clipped.vertices.map((point) => frame.sectionPoint(point));
+		if (Math.abs(signedArea(polygon)) < 1e-9) continue;
 		const plane = facePlane(clipped.face, clipped.vertices);
 		if (plane === null) continue;
 		const m = plane.normal;
 		const mDotN = m[0] * N[0] + m[1] * N[1] + m[2] * N[2];
 		if (Math.abs(mDotN) <= 1e-12) continue;
-		const polygon = clipped.vertices.map((point) => frame.sectionPoint(point));
-		if (Math.abs(signedArea(polygon)) < 1e-9) continue;
 		const du = (m[0] * A[0] + m[1] * A[1] + m[2] * A[2]) / mDotN;
 		const dv = (m[0] * U[0] + m[1] * U[1] + m[2] * U[2]) / mDotN;
 		const c =
@@ -392,21 +451,27 @@ export function buildOccluders(
 				m[1] * (datumMeters - plane.point[1]) +
 				m[2] * (oz - plane.point[2])) /
 			mDotN;
+		const centroid = centroidOf(polygon);
 		drafts.push({
 			sourceId: clipped.face.sourceId,
 			seam: clipped.face.seam,
 			normal: m,
 			polygon,
 			depth: { du, dv, c },
+			meanDepth: du * centroid[0] + dv * centroid[1] + c,
 			box: boxOf(polygon),
 			interior: [],
 		});
 	}
 	markInteriorSeams(drafts);
-	const occluders: SectionOccluder[] = drafts.map((draft) => ({
+	const kept = dropDominatedFaces(drafts);
+	const occluders: SectionOccluder[] = kept.map((draft) => ({
 		sourceId: draft.sourceId,
 		polygon: draft.polygon,
 		depth: draft.depth,
+		meanDepth: draft.meanDepth,
+		wMin: minDepthOver(draft.box, draft.depth),
+		openSides: openSidesOf(draft),
 		box: draft.box,
 		interior: draft.interior,
 	}));
@@ -416,10 +481,18 @@ export function buildOccluders(
 			sourceId: '',
 			polygon,
 			depth: { du: 0, dv: 0, c: SECTION_CONTACT_METERS },
+			meanDepth: SECTION_CONTACT_METERS,
+			wMin: SECTION_CONTACT_METERS,
+			openSides: 15,
 			box: boxOf(polygon),
 			interior: [],
 		});
 	}
+	// Front-to-back by the nearest depth the occluder can reach: the cut poché at
+	// `w = ε` and the nearest faces are tested first, so an edge behind them
+	// breaks out of the scan before far material is touched. The union of hidden
+	// spans is order-independent, so this changes work, never output.
+	occluders.sort((left, right) => left.wMin - right.wMin);
 	return occluders;
 }
 

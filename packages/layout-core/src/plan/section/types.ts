@@ -96,6 +96,12 @@ export type SectionFragment = {
 	readonly membership: SectionMembershipReason;
 	/** Presentation and dimension rules; never identity. */
 	readonly role: SectionFragmentRole;
+	/**
+	 * On an Opening's `void` symbol: the Wall whose body hosts the void. It is
+	 * the host's Section source id, so a selected Wall measures its own Openings
+	 * without re-deriving the host from plan proximity.
+	 */
+	readonly hostWallId?: string;
 	/** `w` range; `< 0` only when revealed. */
 	readonly depth: { readonly near: number; readonly far: number };
 	/** B.10 x-ray; never occludes, never occluded. */
@@ -194,6 +200,15 @@ export type SectionOccluder = {
 	readonly polygon: readonly SectionVec2[];
 	/** `w(u, v) = du * u + dv * v + c`, from `m · (P − P₀) = 0` with `m · N` signed. */
 	readonly depth: { readonly du: number; readonly dv: number; readonly c: number };
+	/** `w` at the polygon's vertex centroid; diagnostic only. */
+	readonly meanDepth: number;
+	/** Smallest affine depth over the occluder's box; the screening order. */
+	readonly wMin: number;
+	/**
+	 * Bits 1/2/4/8 are set when the minU/maxU/minV/maxV side carries no interior
+	 * seam, so a segment strictly outside that side cannot be covered at all.
+	 */
+	readonly openSides: number;
 	readonly box: {
 		readonly minU: number;
 		readonly maxU: number;

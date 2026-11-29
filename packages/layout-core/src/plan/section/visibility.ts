@@ -1,12 +1,8 @@
-import type { Vec3 } from '../../kernel/types';
 import type { WorkObserver } from '../../kernel/work-observer';
-import { countWork } from '../../kernel/work-observer';
-import { createPlanBoxIndex, type PlanBox } from '../../world/plan-box-index';
+import { countWork, p2311Measure } from '../../kernel/work-observer';
 import { type SectionFrame } from './frame';
 import {
-	type ClippedSectionFace,
 	type SectionEdge,
-	type SectionFace,
 	type SectionFragment,
 	type SectionOccluder,
 	type SectionVec2,
@@ -15,7 +11,6 @@ import {
 	insideIntervals,
 	pieceOf,
 	subtractOverlaps,
-	unionIntervals,
 	type SectionEdgePiece,
 	type SectionWorkCount,
 } from './visibility-occlusion';
@@ -25,163 +20,61 @@ export { buildOccluders, clipSectionFace } from './visibility-occluders';
 
 const COINCIDENT_EPS = 1e-6;
 
-function normalize(vector: Vec3): Vec3 {
-	const length = Math.hypot(vector[0], vector[1], vector[2]);
-	return length > 0 ? [vector[0] / length, vector[1] / length, vector[2] / length] : [0, 0, 0];
-}
+export {
+	featureEdges,
+	suppressedFaceSegments,
+	type SuppressedSegment,
+} from './visibility-edges';
 
-function pointKey(point: Vec3): string {
-	const round = (value: number): number => Math.round(value * 1e7);
-	return `${round(point[0])},${round(point[1])},${round(point[2])}`;
-}
-
-function edgeKey(a: Vec3, b: Vec3): string {
-	const left = pointKey(a);
-	const right = pointKey(b);
-	return left < right ? `${left}|${right}` : `${right}|${left}`;
-}
-
-function pointOnSegment(point: Vec3, a: Vec3, b: Vec3): boolean {
-	const dx = b[0] - a[0];
-	const dy = b[1] - a[1];
-	const dz = b[2] - a[2];
-	const lengthSquared = dx * dx + dy * dy + dz * dz;
-	if (!(lengthSquared > 0)) {
-		return Math.hypot(point[0] - a[0], point[1] - a[1], point[2] - a[2]) <= 1e-7;
-	}
-	const amount =
-		((point[0] - a[0]) * dx + (point[1] - a[1]) * dy + (point[2] - a[2]) * dz) / lengthSquared;
-	if (amount < -1e-6 || amount > 1 + 1e-6) return false;
-	const x = a[0] + dx * amount;
-	const y = a[1] + dy * amount;
-	const z = a[2] + dz * amount;
-	return Math.hypot(point[0] - x, point[1] - y, point[2] - z) <= 1e-7;
-}
+type HiddenSpan = { start: number; end: number };
 
 /**
- * A shared edge that must not be drawn, owned by the source it suppresses.
+ * Insert a parameter span into a sorted, merged span list.
  *
- * Suppression is never global: two different compiled sources that happen to
- * share a world-space edge each keep their own stroke (C.8).
+ * The merge rule is the one `unionIntervals` documents: two spans that meet
+ * within `1e-9` are one covered span, so a tessellated boundary never leaks a
+ * zero-length projected sliver through a seam.
  */
-export type SuppressedSegment = {
-	readonly sourceId: string;
-	readonly a: Vec3;
-	readonly b: Vec3;
-};
-
-/** The raw shared edges that must not be drawn, from the face adjacency rules. */
-export function suppressedFaceSegments(
-	faces: readonly SectionFace[],
-	frame: SectionFrame,
-): SuppressedSegment[] {
-	type Occurrence = { readonly face: SectionFace; readonly index: number };
-	const groups = new Map<string, { a: Vec3; b: Vec3; occurrences: Occurrence[] }>();
-	for (const face of faces) {
-		for (let index = 0; index < face.vertices.length; index += 1) {
-			const a = face.vertices[index]!;
-			const b = face.vertices[(index + 1) % face.vertices.length]!;
-			if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) <= 1e-9) continue;
-			const key = edgeKey(a, b);
-			const group = groups.get(key);
-			if (group === undefined) groups.set(key, { a, b, occurrences: [{ face, index }] });
-			else group.occurrences.push({ face, index });
+function addSpan(spans: HiddenSpan[], start: number, end: number): void {
+	let at = 0;
+	while (at < spans.length && spans[at]!.start < start) at += 1;
+	spans.splice(at, 0, { start, end });
+	if (at > 0) {
+		const before = spans[at - 1]!;
+		const current = spans[at]!;
+		if (current.start <= before.end + 1e-9) {
+			if (current.end > before.end) before.end = current.end;
+			spans.splice(at, 1);
+			at -= 1;
 		}
 	}
-	const suppressed: SuppressedSegment[] = [];
-	const sectionNormal: Vec3 = [frame.parameters.normal[0], 0, frame.parameters.normal[1]];
-	for (const group of groups.values()) {
-		if (group.occurrences.length < 2) continue;
-		let owner: string | null = null;
-		for (let left = 0; left < group.occurrences.length && owner === null; left += 1) {
-			for (let right = left + 1; right < group.occurrences.length && owner === null; right += 1) {
-				const first = group.occurrences[left]!.face;
-				const second = group.occurrences[right]!.face;
-				if (first.sourceId === second.sourceId) {
-					const n1 = normalize(first.normal);
-					const n2 = normalize(second.normal);
-					const dot = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
-					const c1 = first.vertices[0]!;
-					const c2 = second.vertices[0]!;
-					const offset = Math.abs(
-						n1[0] * (c2[0] - c1[0]) + n1[1] * (c2[1] - c1[1]) + n1[2] * (c2[2] - c1[2]),
-					);
-					if (Math.abs(dot) >= 1 - 1e-9 && offset <= 1e-6) {
-						owner = first.sourceId;
-						break;
-					}
-					const sameSeam = first.seam === second.seam;
-					const smooth = dot >= Math.cos(0.2);
-					const facing = (value: number): number =>
-						Math.abs(value) <= 1e-9 ? 0 : Math.sign(value);
-					const sign1 = facing(
-						n1[0] * sectionNormal[0] + n1[1] * sectionNormal[1] + n1[2] * sectionNormal[2],
-					);
-					const sign2 = facing(
-						n2[0] * sectionNormal[0] + n2[1] * sectionNormal[1] + n2[2] * sectionNormal[2],
-					);
-					if (sameSeam && smooth && sign1 === sign2) owner = first.sourceId;
-				} else if (
-					first.sourceKind === 'opening' &&
-					second.sourceKind === 'wall' &&
-					first.hostWallId === second.sourceId
-				) {
-					// Explicit ownership: the host Wall yields the shared stroke to the
-					// Opening, so the void's jamb, sill and head stay selectable.
-					owner = second.sourceId;
-				} else if (
-					second.sourceKind === 'opening' &&
-					first.sourceKind === 'wall' &&
-					second.hostWallId === first.sourceId
-				) {
-					owner = first.sourceId;
-				}
-			}
-		}
-		if (owner !== null) suppressed.push({ sourceId: owner, a: group.a, b: group.b });
+	while (at + 1 < spans.length) {
+		const current = spans[at]!;
+		const after = spans[at + 1]!;
+		if (after.start > current.end + 1e-9) break;
+		if (after.end > current.end) current.end = after.end;
+		spans.splice(at + 1, 1);
 	}
-	return suppressed;
 }
 
-/** The surviving feature edges of the clipped faces. */
-export function featureEdges(
-	faces: readonly ClippedSectionFace[],
-	suppressed: readonly SuppressedSegment[],
-): SectionEdge[] {
-	const edges: SectionEdge[] = [];
-	const seen = new Set<string>();
-	for (const clipped of faces) {
-		for (let index = 0; index < clipped.vertices.length; index += 1) {
-			if (clipped.clipEdges[index]) continue;
-			const a = clipped.vertices[index]!;
-			const b = clipped.vertices[(index + 1) % clipped.vertices.length]!;
-			if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) <= 1e-9) continue;
-			if (
-				suppressed.some(
-					(segment) =>
-						segment.sourceId === clipped.face.sourceId &&
-						pointOnSegment(a, segment.a, segment.b) &&
-						pointOnSegment(b, segment.a, segment.b),
-				)
-			) {
-				continue;
-			}
-			const key = `${clipped.face.sourceId}|${edgeKey(a, b)}`;
-			if (seen.has(key)) continue;
-			seen.add(key);
-			edges.push({
-				sourceId: clipped.face.sourceId,
-				sourceKind: clipped.face.sourceKind,
-				role: clipped.face.role,
-				subRef: clipped.face.subRef,
-				seam: clipped.face.seam,
-				...(clipped.face.hostWallId === undefined ? {} : { hostWallId: clipped.face.hostWallId }),
-				a,
-				b,
-			});
-		}
-	}
-	return edges;
+function spansCoverAll(spans: readonly HiddenSpan[]): boolean {
+	// Only an exact full span can end the occluder scan. Snapping a
+	// near-full span would move the emitted hidden endpoints by the inset.
+	return spans.length === 1 && spans[0]!.start <= 0 && spans[0]!.end >= 1;
+}
+
+/** `depth(u, v) - w + 1e-6` at one parameter, with the general path's arithmetic. */
+function depthValueAt(
+	amount: number,
+	start: SectionVec2,
+	end: SectionVec2,
+	wStart: number,
+	wEnd: number,
+	depth: SectionOccluder['depth'],
+): number {
+	const u = start[0] + (end[0] - start[0]) * amount;
+	const v = start[1] + (end[1] - start[1]) * amount;
+	return depth.du * u + depth.dv * v + depth.c - (wStart + (wEnd - wStart) * amount) + 1e-6;
 }
 
 export function classifySectionEdges(
@@ -194,15 +87,9 @@ export function classifySectionEdges(
 		observer?.count(name, 1);
 		countWork(name);
 	};
-	const boxes: PlanBox[] = occluders.map((occluder) => ({
-		minX: occluder.box.minU,
-		maxX: occluder.box.maxU,
-		minZ: occluder.box.minV,
-		maxZ: occluder.box.maxV,
-	}));
-	const index = createPlanBoxIndex(boxes);
 	const projected: SectionEdgePiece[] = [];
 	const hidden: SectionEdgePiece[] = [];
+	const spans: HiddenSpan[] = [];
 	for (const edge of edges) {
 		countWork('section:edge-visit');
 		const start = frame.sectionPoint(edge.a);
@@ -211,77 +98,113 @@ export function classifySectionEdges(
 		const wEnd = frame.depth(edge.b);
 		if (Math.hypot(end[0] - start[0], end[1] - start[1]) <= 1e-12) continue;
 		report('section:edge');
-		const query: PlanBox = {
-			minX: Math.min(start[0], end[0]),
-			maxX: Math.max(start[0], end[0]),
-			minZ: Math.min(start[1], end[1]),
-			maxZ: Math.max(start[1], end[1]),
+		spans.length = 0;
+		const test = (occluder: SectionOccluder): boolean => {
+			report('section:occlusion-test');
+			const depth = occluder.depth;
+			for (const interval of insideIntervals(start, end, occluder.polygon, occluder.interior)) {
+				const a = depthValueAt(interval.start, start, end, wStart, wEnd, depth);
+				const b = depthValueAt(interval.end, start, end, wStart, wEnd, depth);
+				if (a < 0 && b < 0) {
+					addSpan(spans, interval.start, interval.end);
+				} else if (a < 0 || b < 0) {
+					const root = interval.start + ((interval.end - interval.start) * a) / (a - b);
+					addSpan(spans, a < 0 ? interval.start : root, a < 0 ? root : interval.end);
+				}
+			}
+			if (spansCoverAll(spans)) {
+				report('section:occlusion-covered');
+				return true;
+			}
+			return false;
 		};
-		const candidates = index.overlaps(query);
-		const hiddenIntervals: Array<{ start: number; end: number }> = [];
-		for (const candidate of candidates) {
-			const occluder = occluders[candidate]!;
+		const minU = Math.min(start[0], end[0]);
+		const maxU = Math.max(start[0], end[0]);
+		const minV = Math.min(start[1], end[1]);
+		const maxV = Math.max(start[1], end[1]);
+		const wMax = Math.max(wStart, wEnd);
+		for (const occluder of occluders) {
+			// Occluders are wMin-sorted: once the nearest possible depth is behind
+			// the deepest point of the edge, none of the rest can hide any of it.
+			if (occluder.wMin >= wMax - 1e-6 + 1e-12) break;
 			if (
-				occluder.box.maxU < query.minX ||
-				occluder.box.minU > query.maxX ||
-				occluder.box.maxV < query.minZ ||
-				occluder.box.minV > query.maxZ
+				occluder.box.maxU < minU ||
+				occluder.box.minU > maxU ||
+				occluder.box.maxV < minV ||
+				occluder.box.minV > maxV
 			) {
 				continue;
 			}
+			// A pair is counted once its boxes overlap: that is the census the
+			// screening cascade is measured against, independently of how many of
+			// those pairs the exact test then sees.
 			report('section:occlusion-pair');
-			for (const interval of insideIntervals(start, end, occluder.polygon, occluder.interior)) {
-				const valueAt = (amount: number): number => {
-					const u = start[0] + (end[0] - start[0]) * amount;
-					const v = start[1] + (end[1] - start[1]) * amount;
-					const depth = occluder.depth.du * u + occluder.depth.dv * v + occluder.depth.c;
-					const w = wStart + (wEnd - wStart) * amount;
-					return depth - w + 1e-6;
-				};
-				const a = valueAt(interval.start);
-				const b = valueAt(interval.end);
-				if (a < 0 && b < 0) {
-					hiddenIntervals.push({ start: interval.start, end: interval.end });
-				} else if (a < 0 || b < 0) {
-					const root = interval.start + ((interval.end - interval.start) * a) / (a - b);
-					hiddenIntervals.push(
-						a < 0 ? { start: interval.start, end: root } : { start: root, end: interval.end },
-					);
-				}
+			// Strict side separation is only sound on a side without an interior
+			// seam: on a seam the boundary is material and a stroke just outside the
+			// box can still be covered. 0.5e-9 keeps the edge inside the 1e-9
+			// interior margin, so no point of it is strictly covered.
+			if (
+				((occluder.openSides & 1) !== 0 && maxU <= occluder.box.minU + 0.5e-9) ||
+				((occluder.openSides & 2) !== 0 && minU >= occluder.box.maxU - 0.5e-9) ||
+				((occluder.openSides & 4) !== 0 && maxV <= occluder.box.minV + 0.5e-9) ||
+				((occluder.openSides & 8) !== 0 && minV >= occluder.box.maxV - 0.5e-9)
+			) {
+				continue;
 			}
+			// Exact endpoint depth screen: the gap is affine along the edge, so both
+			// endpoints below the hiding margin means no point can be hidden.
+			const depth = occluder.depth;
+			const gapStart = wStart - (depth.du * start[0] + depth.dv * start[1] + depth.c);
+			const gapEnd = wEnd - (depth.du * end[0] + depth.dv * end[1] + depth.c);
+			if (gapStart <= 1e-6 - 1e-12 && gapEnd <= 1e-6 - 1e-12) continue;
+			if (test(occluder)) break;
 		}
-		const merged = unionIntervals(hiddenIntervals);
-		const pointAt = (amount: number): SectionVec2 => [
+		const at = (amount: number): SectionVec2 => [
 			start[0] + (end[0] - start[0]) * amount,
 			start[1] + (end[1] - start[1]) * amount,
 		];
-		const wAt = (amount: number): number => wStart + (wEnd - wStart) * amount;
 		let cursor = 0;
-		for (const interval of merged) {
-			if (interval.start - cursor > 1e-9) {
+		for (const span of spans) {
+			if (span.start - cursor > 1e-9) {
 				projected.push(
-					pieceOf(edge, pointAt(cursor), pointAt(interval.start), wAt(cursor), wAt(interval.start)),
+					pieceOf(
+						edge,
+						at(cursor),
+						at(span.start),
+						wStart + (wEnd - wStart) * cursor,
+						wStart + (wEnd - wStart) * span.start,
+					),
 				);
 			}
 			hidden.push(
 				pieceOf(
 					edge,
-					pointAt(interval.start),
-					pointAt(interval.end),
-					wAt(interval.start),
-					wAt(interval.end),
+					at(span.start),
+					at(span.end),
+					wStart + (wEnd - wStart) * span.start,
+					wStart + (wEnd - wStart) * span.end,
 				),
 			);
-			cursor = Math.max(cursor, interval.end);
+			cursor = Math.max(cursor, span.end);
 		}
 		if (1 - cursor > 1e-9)
-			projected.push(pieceOf(edge, pointAt(cursor), pointAt(1), wAt(cursor), wAt(1)));
+			projected.push(
+				pieceOf(
+					edge,
+					at(cursor),
+					at(1),
+					wStart + (wEnd - wStart) * cursor,
+					wStart + (wEnd - wStart) * 1,
+				),
+			);
 	}
-	const projectedUnique = subtractOverlaps(projected, [], report);
-	return {
-		projected: projectedUnique,
-		hidden: subtractOverlaps(hidden, projectedUnique, report),
-	};
+	return p2311Measure('section:classify-overlap', () => {
+		const projectedUnique = subtractOverlaps(projected, [], report);
+		return {
+			projected: projectedUnique,
+			hidden: subtractOverlaps(hidden, projectedUnique, report),
+		};
+	});
 }
 
 function _pointOnSpan(point: SectionVec2, start: SectionVec2, end: SectionVec2): boolean {
