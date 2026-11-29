@@ -63,17 +63,6 @@ function spansCoverAll(spans: readonly HiddenSpan[]): boolean {
 	return spans.length === 1 && spans[0]!.start <= 0 && spans[0]!.end >= 1;
 }
 
-/**
- * The open parameter interval of one edge inside one convex occluder.
- *
- * This is the same containment the general boundary walk establishes, but the
- * polygon's half-planes are precomputed and unit-normalized, so it is one
- * allocation-free pass: no boundary array, no sort, no midpoint membership
- * test. A segment that lies along a boundary edge reports `boundary: true` and
- * the caller keeps the general path, which is where the interior-seam and
- * strict-boundary rules live. Every other case is exactly the open interval
- * between the two extreme crossings, so the result is unchanged.
- */
 /** `depth(u, v) - w + 1e-6` at one parameter, with the general path's arithmetic. */
 function depthValueAt(
 	amount: number,

@@ -9,7 +9,7 @@
  * crop strip. They serve a later recovery action and have no UI in SL3.
  */
 import type { LayoutVec2 } from '../../geometry/coordinates';
-import { clipConcave2, clipConvex2, type ClipField } from './slab-clip';
+import { clipConcave2, clipConvex2, loopArea, type ClipField } from './slab-clip';
 import type { SectionFrame } from './frame';
 import { SECTION_CONTACT_METERS } from './frame';
 import type { SectionMembershipReason, SectionSource } from './types';
@@ -62,16 +62,6 @@ function convexRing(points: readonly LayoutVec2[]): boolean {
  * The two paths agree on area and extent for every convex input, which is all
  * membership reads.
  */
-function ringArea(points: readonly LayoutVec2[]): number {
-	let twice = 0;
-	for (let index = 0; index < points.length; index += 1) {
-		const a = points[index]!;
-		const b = points[(index + 1) % points.length]!;
-		twice += a[0] * b[1] - b[0] * a[1];
-	}
-	return twice / 2;
-}
-
 function clipRing(points: readonly LayoutVec2[], fields: readonly ClipField[]): LayoutVec2[][] {
 	if (convexRing(points)) {
 		const one = clipConvex2(points, fields);
@@ -79,7 +69,7 @@ function clipRing(points: readonly LayoutVec2[], fields: readonly ClipField[]): 
 		// through Sutherland–Hodgman. That is line contact, not area, and the
 		// concave path drops it; accepting it here would turn a depth miss into
 		// an included source with no cut geometry.
-		return one.length >= 3 && Math.abs(ringArea(one)) > 1e-12 ? [one] : [];
+		return one.length >= 3 && Math.abs(loopArea(one)) > 1e-12 ? [one] : [];
 	}
 	return clipConcave2(points, fields);
 }
