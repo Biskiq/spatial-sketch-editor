@@ -200,6 +200,26 @@ export type SectionOccluder = {
 	readonly polygon: readonly SectionVec2[];
 	/** `w(u, v) = du * u + dv * v + c`, from `m · (P − P₀) = 0` with `m · N` signed. */
 	readonly depth: { readonly du: number; readonly dv: number; readonly c: number };
+	/** `w` at the polygon's vertex centroid; diagnostic only. */
+	readonly meanDepth: number;
+	/** Smallest affine depth over the occluder's box; the screening order. */
+	readonly wMin: number;
+	/**
+	 * Bits 1/2/4/8 are set when the minU/maxU/minV/maxV side carries no interior
+	 * seam, so a segment strictly outside that side cannot be covered at all.
+	 */
+	readonly openSides: number;
+	/**
+	 * Whether the polygon is convex. When it is, {@link planes} carries its
+	 * inward half-planes so an edge/occluder containment interval is one
+	 * allocation-free pass instead of a boundary walk plus midpoint tests.
+	 */
+	readonly convex: boolean;
+	/**
+	 * The inward edges as five numbers each: `[ex, ez, ax, az, length]`, with the
+	 * interior on the left of `(ex, ez)`. Empty when the polygon is not convex.
+	 */
+	readonly planes: readonly number[];
 	readonly box: {
 		readonly minU: number;
 		readonly maxU: number;

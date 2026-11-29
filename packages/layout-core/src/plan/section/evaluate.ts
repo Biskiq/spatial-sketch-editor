@@ -389,7 +389,7 @@ export function evaluateLayoutSection(
 			}),
 		);
 		const edges = p2311Measure('section:visibility-edges', () =>
-			featureEdges(clipped, suppressed, count),
+			featureEdges(clipped, suppressed, count, frame),
 		);
 		const cutPolygons = cutPolygonsOf(
 			included
@@ -417,7 +417,7 @@ export function evaluateLayoutSection(
 		if (!entry.revealed || entry.reason !== 'outside-depth') continue;
 		const ownSuppressed = suppressedFaceSegments(record.faces, frame);
 		const ownClipped = record.faces.flatMap((face) => clipSectionFace(face, frame, 'crop'));
-		const ownEdges = featureEdges(ownClipped, ownSuppressed, count);
+		const ownEdges = featureEdges(ownClipped, ownSuppressed, count, frame);
 		revealedPieces.push(...revealedEdgePieces(ownEdges, frame));
 	}
 	// N12 applies to x-ray ink too: reveal is not an exemption from the

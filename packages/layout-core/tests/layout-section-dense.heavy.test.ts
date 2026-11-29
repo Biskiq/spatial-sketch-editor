@@ -155,7 +155,10 @@ describe('SL3c dense Section census', () => {
 		expect(full.counts['section:wall']).toBe(76);
 		expect(full.counts['section:face']).toBe(5767);
 		expect(full.counts['section:feature-candidate']).toBe(19615);
-		expect(full.counts['section:suppression-segment']).toBe(6025);
+		// 6025 shared world edges before view-parallel segments were skipped: an
+		// edge that projects to a point can never be a feature edge, so it can
+		// never need suppressing.
+		expect(full.counts['section:suppression-segment']).toBe(5099);
 		// The old global scan paid feature-candidate × suppression-segment. The
 		// per-source index pays under 2% of it; this bound fails if it regresses.
 		expect(full.counts['section:suppression-compare']).toBeLessThanOrEqual(
