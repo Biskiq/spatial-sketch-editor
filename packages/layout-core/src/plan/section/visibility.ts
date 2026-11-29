@@ -14,6 +14,7 @@ import {
 	type SectionEdgePiece,
 	type SectionWorkCount,
 } from './visibility-occlusion';
+import { buildOccluderIndex } from './visibility-occluder-index';
 
 export type { SectionEdgePiece } from './visibility-occlusion';
 export { buildOccluders, clipSectionFace } from './visibility-occluders';
@@ -90,6 +91,9 @@ export function classifySectionEdges(
 	const projected: SectionEdgePiece[] = [];
 	const hidden: SectionEdgePiece[] = [];
 	const spans: HiddenSpan[] = [];
+	// One index per evaluation; each edge then asks only about the occluders
+	// that can actually reach it.
+	const index = buildOccluderIndex(occluders);
 	for (const edge of edges) {
 		countWork('section:edge-visit');
 		const start = frame.sectionPoint(edge.a);
@@ -118,22 +122,24 @@ export function classifySectionEdges(
 			}
 			return false;
 		};
-		const minU = Math.min(start[0], end[0]);
-		const maxU = Math.max(start[0], end[0]);
-		const minV = Math.min(start[1], end[1]);
-		const maxV = Math.max(start[1], end[1]);
+		const box = {
+			minU: Math.min(start[0], end[0]),
+			maxU: Math.max(start[0], end[0]),
+			minV: Math.min(start[1], end[1]),
+			maxV: Math.max(start[1], end[1]),
+		};
 		const wMax = Math.max(wStart, wEnd);
-		for (const occluder of occluders) {
-			// Occluders are wMin-sorted: once the nearest possible depth is behind
-			// the deepest point of the edge, none of the rest can hide any of it.
-			if (occluder.wMin >= wMax - 1e-6 + 1e-12) break;
+		// Screening cascade, unchanged. Returns true when the edge is fully hidden
+		// and no further occluder can add anything.
+		const examine = (occluder: SectionOccluder): boolean => {
+			if (occluder.wMin >= wMax - 1e-6 + 1e-12) return false;
 			if (
-				occluder.box.maxU < minU ||
-				occluder.box.minU > maxU ||
-				occluder.box.maxV < minV ||
-				occluder.box.minV > maxV
+				occluder.box.maxU < box.minU ||
+				occluder.box.minU > box.maxU ||
+				occluder.box.maxV < box.minV ||
+				occluder.box.minV > box.maxV
 			) {
-				continue;
+				return false;
 			}
 			// A pair is counted once its boxes overlap: that is the census the
 			// screening cascade is measured against, independently of how many of
@@ -144,20 +150,30 @@ export function classifySectionEdges(
 			// box can still be covered. 0.5e-9 keeps the edge inside the 1e-9
 			// interior margin, so no point of it is strictly covered.
 			if (
-				((occluder.openSides & 1) !== 0 && maxU <= occluder.box.minU + 0.5e-9) ||
-				((occluder.openSides & 2) !== 0 && minU >= occluder.box.maxU - 0.5e-9) ||
-				((occluder.openSides & 4) !== 0 && maxV <= occluder.box.minV + 0.5e-9) ||
-				((occluder.openSides & 8) !== 0 && minV >= occluder.box.maxV - 0.5e-9)
+				((occluder.openSides & 1) !== 0 && box.maxU <= occluder.box.minU + 0.5e-9) ||
+				((occluder.openSides & 2) !== 0 && box.minU >= occluder.box.maxU - 0.5e-9) ||
+				((occluder.openSides & 4) !== 0 && box.maxV <= occluder.box.minV + 0.5e-9) ||
+				((occluder.openSides & 8) !== 0 && box.minV >= occluder.box.maxV - 0.5e-9)
 			) {
-				continue;
+				return false;
 			}
 			// Exact endpoint depth screen: the gap is affine along the edge, so both
 			// endpoints below the hiding margin means no point can be hidden.
 			const depth = occluder.depth;
 			const gapStart = wStart - (depth.du * start[0] + depth.dv * start[1] + depth.c);
 			const gapEnd = wEnd - (depth.du * end[0] + depth.dv * end[1] + depth.c);
-			if (gapStart <= 1e-6 - 1e-12 && gapEnd <= 1e-6 - 1e-12) continue;
-			if (test(occluder)) break;
+			if (gapStart <= 1e-6 - 1e-12 && gapEnd <= 1e-6 - 1e-12) return false;
+			return test(occluder);
+		};
+		if (index !== null) {
+			index.query(box, wMax, examine);
+		} else {
+			for (const occluder of occluders) {
+				// Occluders are wMin-sorted: once the nearest possible depth is behind
+				// the deepest point of the edge, none of the rest can hide any of it.
+				if (occluder.wMin >= wMax - 1e-6 + 1e-12) break;
+				if (examine(occluder)) break;
+			}
 		}
 		const at = (amount: number): SectionVec2 => [
 			start[0] + (end[0] - start[0]) * amount,

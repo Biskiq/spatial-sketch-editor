@@ -441,6 +441,17 @@ objects and Spaces are read through the compiler and the Plan/Region partition s
   point; clipping and ear partitioning are deterministic. The evaluation is pure and depends only
   on the compiled geometry and the parameters, so a Flip that mirrors the plan and reverses
   `along`/`normal` maps every fragment by `u → -u` and keeps `v`.
+- **Visibility is exact under acceleration.** Occluder and fragment indexes narrow candidates; they
+  never change output. Classification must equal the unindexed scan piece for piece, in emission
+  order, bit for bit. Coverage is an order-independent union whose spans merge within `1e-9`; a
+  traversal stops early only on an exact `[0, 1]` cover. Interior seams are material: a side within
+  `1e-9 + 0.5e-9` of a seam is never separable, and a dominated face is dropped only when the
+  nearer face carries every interior seam of the farther one. Overlap subtraction stays after
+  classification, because hidden-minus-projected depends on the labels.
+- **Section pick** has one exact per-fragment test and one rank: layer descending, CSS distance,
+  source id, emission order. A spatial index may only cut candidates by a radius proven from the
+  evaluation's own projection. With no proof, it scans linearly: a non-perspective projection, a
+  sheet point at or behind the eye, or an eye in the sheet's plane.
 
 ## Editing-path rules
 
