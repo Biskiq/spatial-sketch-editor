@@ -103,6 +103,10 @@
 			invalidate();
 			onModelDrawn?.();
 		},
+		onItemDrawn: () => {
+			invalidate();
+			onModelDrawn?.();
+		},
 		onFinishOutcome: (outcome) => onFinishOutcome?.(outcome)
 	});
 

@@ -265,6 +265,34 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		representation.dispose();
 	});
 
+	it('notifies the Canvas when an arrived texture look is bound', async () => {
+		setDefaultTextureSourceLoader(async () => new Texture());
+		const onItemDrawn = vi.fn();
+		const store = createMaterialStore();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry: createGeometryStore(),
+			onItemDrawn
+		});
+		representation.update(
+			description(
+				item('box-a', {
+					textures: {
+						variantSeed: 'seed-arrival',
+						slotUris: { map: '/textures/arrival.png' },
+						repeat: [1, 1],
+						rotation: 0,
+						offset: [0, 0]
+					}
+				})
+			)
+		);
+		await representation.idle();
+		expect(onItemDrawn).toHaveBeenCalledWith('box-a');
+		representation.dispose();
+		store.dispose();
+	});
+
 	it('re-acquires a released variant inside one update instead of re-uploading it', async () => {
 		setDefaultTextureSourceLoader(async () => new Texture());
 		const source = { variantSeed: 'seed-deferred', slotUris: { map: '/textures/one.png' } };

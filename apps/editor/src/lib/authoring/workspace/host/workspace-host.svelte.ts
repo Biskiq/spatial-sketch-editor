@@ -452,7 +452,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			repairAsset: (assetId, bytes, expectedPin, signal) =>
 				projectSession.repairProjectAsset(assetId, bytes, expectedPin, signal),
 			invalidateAndReloadAsset: (assetId) => {
-				const uri = `project-asset://${assetId}`;
+				const uri = `/project-assets/${assetId}`;
 				const scopeId = stageAssets.textureScope?.scopeId ?? null;
 				if (scopeId !== null) invalidateFinishViewsForSource(scopeId, uri);
 				invalidateTextureSource(scopeId, uri);

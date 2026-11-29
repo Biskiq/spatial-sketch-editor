@@ -415,4 +415,19 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 		expect((finish?.overrides?.maps as Record<string, { image: unknown }>).normal.image).toEqual({ textureId: ASSET });
 		expect(scene().textures.map((texture) => texture.id)).toContain(ASSET);
 	});
+
+	it('replaces every role of a shared packed image in one Finish patch', async () => {
+		const { card, accepted, scene } = await harness({
+			entities: [],
+			surfaces: [{ surface: LEFT, finish: { materialId: 'wood-walnut' } }]
+		});
+		expect(await card.replaceRoleImages(surface(LEFT), ['roughness', 'metalness', 'occlusion'], IMAGE)).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		const finish = scene().materials.find((material) => (material.overrides?.maps as Record<string, unknown> | undefined)?.roughness !== undefined);
+		const maps = finish?.overrides?.maps as Record<string, { image: { textureId: string } }>;
+		expect(maps.roughness.image.textureId).toBe(ASSET);
+		expect(maps.metalness.image.textureId).toBe(ASSET);
+		expect(maps.occlusion.image.textureId).toBe(ASSET);
+		expect(scene().textures.filter((texture) => texture.id === ASSET)).toHaveLength(1);
+	});
 });

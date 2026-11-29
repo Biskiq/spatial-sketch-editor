@@ -56,6 +56,7 @@ import {
 } from '$lib/authoring/save';
 
 import { repairRefusalFor } from './repair-refusal';
+import { relinkSavedImage } from './image-repair';
 
 export function createProjectSession(host: {
 	readonly projectId: string;
@@ -1235,29 +1236,17 @@ export function createProjectSession(host: {
 		expectedPin: string,
 		signal?: AbortSignal,
 	): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-		if (api === null) {
-			return { ok: false, message: 'Cloud storage is unavailable in this session.' };
-		}
-		if (!activeProject()) {
-			return { ok: false, message: 'Open a saved Cloud project before relinking saved images.' };
-		}
-		const save = headSave?.snapshot();
-		if (save?.busy === true || save?.pending === true) {
-			return {
-				ok: false,
-				message: 'Wait for the current Save to finish before relinking saved images.',
-			};
-		}
-		const savedBaseToken = pendingSavedBase?.token ?? null;
-		if (savedBaseToken === null) {
-			return { ok: false, message: 'Save this project to Cloud before relinking saved images.' };
-		}
-		try {
-			await api.repairAsset(projectId, assetId, bytes, { expectedPin, savedBaseToken }, signal);
-			return { ok: true };
-		} catch (error) {
-			return { ok: false, message: repairRefusalFor(error) };
-		}
+		return relinkSavedImage({
+			api,
+			projectId,
+			activeProject: activeProject(),
+			save: headSave?.snapshot() ?? null,
+			savedBaseToken: pendingSavedBase?.token ?? null,
+			assetId,
+			bytes,
+			expectedPin,
+			signal,
+		});
 	}
 
 	async function repairBootImage(

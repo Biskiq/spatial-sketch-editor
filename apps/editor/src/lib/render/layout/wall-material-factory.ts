@@ -24,6 +24,7 @@ import {
 	type FinishViewLease,
 } from '$lib/render/resources/finish-views';
 import {
+	beginFinishOutcomeRequest,
 	classifyFinishViewIssues,
 	type FinishOutcomeSink,
 	type FinishTargetOutcomeState,
@@ -47,12 +48,9 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
-		readonly generation: number;
+		readonly requestGeneration: number;
 	} | null;
 };
-
-/** Monotone draw generation for this factory's outcome sink. */
-let outcomeSequence = 0;
 
 /**
  * The one descriptor-backed Wall material factory used by Stage and visitor.
@@ -151,9 +149,9 @@ export function createVisitorWallMaterialFactory(
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
+		requestGeneration: number,
 	): void {
-		const generation = ++outcomeSequence;
-		look.lastOutcome = { state, issues, generation };
+		look.lastOutcome = { state, issues, requestGeneration };
 		if (options.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
 			options.onFinishOutcome({
@@ -161,7 +159,7 @@ export function createVisitorWallMaterialFactory(
 				finishKey: look.finishKey,
 				state,
 				issues,
-				requestGeneration: generation,
+				requestGeneration,
 			});
 		}
 	}
@@ -182,7 +180,7 @@ export function createVisitorWallMaterialFactory(
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
-						requestGeneration: existing.lastOutcome.generation,
+						requestGeneration: existing.lastOutcome.requestGeneration,
 					});
 				}
 			}
@@ -200,7 +198,8 @@ export function createVisitorWallMaterialFactory(
 		if (sampled) {
 			const controller = new AbortController();
 			candidate.controller = controller;
-			emitOutcome(candidate, 'pending', []);
+			const requestGeneration = beginFinishOutcomeRequest();
+			emitOutcome(candidate, 'pending', [], requestGeneration);
 			void acquireFinishViews(
 				candidate.textures?.views ?? [],
 				scope,
@@ -216,7 +215,12 @@ export function createVisitorWallMaterialFactory(
 					const named = new Set((candidate.textures?.views ?? []).map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(candidate, classifyFinishViewIssues(lease.issues, complete), lease.issues);
+					emitOutcome(
+						candidate,
+						classifyFinishViewIssues(lease.issues, complete),
+						lease.issues,
+						requestGeneration,
+					);
 					if (!complete) {
 						lease.release();
 						return;

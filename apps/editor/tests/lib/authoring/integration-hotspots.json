@@ -180,7 +180,7 @@
 		"arrows": 20
 	},
 	"src/lib/authoring/stage/stage-adapter-host.ts": {
-		"lines": 339,
+		"lines": 344,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
@@ -234,8 +234,8 @@
 		"arrows": 13
 	},
 	"src/lib/authoring/project-session/project-session.svelte.ts": {
-		"lines": 1347,
-		"imports": 16,
+		"lines": 1336,
+		"imports": 17,
 		"state": 8,
 		"derived": 0,
 		"effects": 0,
@@ -243,13 +243,13 @@
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1386,
+		"lines": 1278,
 		"imports": 26,
 		"state": 6,
 		"derived": 0,
 		"effects": 0,
 		"functions": 39,
-		"arrows": 71
+		"arrows": 70
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
 		"lines": 84,

@@ -18,6 +18,7 @@ import {
 	type FinishViewLease,
 } from '$lib/render/resources/finish-views';
 import {
+	beginFinishOutcomeRequest,
 	classifyFinishViewIssues,
 	type FinishOutcomeSink,
 	type FinishTargetOutcomeState,
@@ -33,7 +34,7 @@ type SurfaceLook = SceneSurfaceLook & {
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
 		readonly issues: readonly FinishViewIssue[];
-		readonly generation: number;
+		readonly requestGeneration: number;
 	} | null;
 };
 type Variant = {
@@ -66,15 +67,14 @@ export function createSceneSurfaceMaterials(input: {
 	const variants = new Map<string, Variant>();
 	const looks = new Map<string, SurfaceLook>();
 	let disposed = false;
-	let outcomeSequence = 0;
 
 	function emitOutcome(
 		look: SurfaceLook,
 		state: FinishTargetOutcomeState,
 		issues: readonly FinishViewIssue[],
+		requestGeneration: number,
 	): void {
-		const generation = ++outcomeSequence;
-		look.lastOutcome = { state, issues, generation };
+		look.lastOutcome = { state, issues, requestGeneration };
 		if (input.onFinishOutcome === undefined || look.finishKey === undefined) return;
 		for (const targetKey of look.targets) {
 			input.onFinishOutcome({
@@ -82,7 +82,7 @@ export function createSceneSurfaceMaterials(input: {
 				finishKey: look.finishKey,
 				state,
 				issues,
-				requestGeneration: generation,
+				requestGeneration,
 			});
 		}
 	}
@@ -102,7 +102,7 @@ export function createSceneSurfaceMaterials(input: {
 						finishKey: existing.finishKey,
 						state: existing.lastOutcome.state,
 						issues: existing.lastOutcome.issues,
-						requestGeneration: existing.lastOutcome.generation,
+						requestGeneration: existing.lastOutcome.requestGeneration,
 					});
 				}
 			}
@@ -127,7 +127,8 @@ export function createSceneSurfaceMaterials(input: {
 			const sources = look.textures?.views ?? [];
 			const controller = new AbortController();
 			look.controller = controller;
-			emitOutcome(look, 'pending', []);
+			const requestGeneration = beginFinishOutcomeRequest();
+			emitOutcome(look, 'pending', [], requestGeneration);
 			void acquireFinishViews(
 				sources,
 				input.scope,
@@ -143,7 +144,12 @@ export function createSceneSurfaceMaterials(input: {
 					const named = new Set(sources.map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(look, classifyFinishViewIssues(lease.issues, complete), lease.issues);
+					emitOutcome(
+						look,
+						classifyFinishViewIssues(lease.issues, complete),
+						lease.issues,
+						requestGeneration,
+					);
 					if (!complete) {
 						lease.release();
 						return;

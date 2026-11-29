@@ -68,7 +68,11 @@ import {
 	type FinishViewGeneration,
 	type FinishViewLease,
 } from './resources/finish-views';
-import { classifyFinishViewIssues, type FinishOutcomeSink } from './resources/finish-outcome-sink';
+import {
+	beginFinishOutcomeRequest,
+	classifyFinishViewIssues,
+	type FinishOutcomeSink,
+} from './resources/finish-outcome-sink';
 
 /** What one update did, as counts — tests read these, never a stopwatch. */
 export type SceneEntityRepresentationStats = {
@@ -119,6 +123,8 @@ export type SceneEntityRepresentationOptions = {
 	readonly modelUrls?: () => ReadonlyMap<string, string> | null;
 	/** A model instance was drawn or restyled. */
 	readonly onModelDrawn?: (id: string) => void;
+	/** A primitive/Form item drew its arrived texture look. */
+	readonly onItemDrawn?: (id: string) => void;
 	/** A model's load status changed. */
 	readonly onModelState?: (id: string, state: SceneModelState) => void;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */
@@ -277,13 +283,14 @@ export function createSceneEntityRepresentation(
 			entry.controller?.abort();
 			entry.controller = controller;
 			const targetKey = `entity:${item.id}`;
+			const requestGeneration = beginFinishOutcomeRequest();
 			if (item.finishKey !== undefined) {
 				options.onFinishOutcome?.({
 					targetKey,
 					finishKey: item.finishKey,
 					state: 'pending',
 					issues: [],
-					requestGeneration: generation,
+					requestGeneration,
 				});
 			}
 			const job: Promise<void> = acquireFinishViews(
@@ -306,7 +313,7 @@ export function createSceneEntityRepresentation(
 							finishKey: item.finishKey,
 							state: classifyFinishViewIssues(lease.issues, complete),
 							issues: lease.issues,
-							requestGeneration: generation,
+							requestGeneration,
 						});
 					}
 					if (!complete) {
@@ -332,6 +339,7 @@ export function createSceneEntityRepresentation(
 					entry.texturesReady = true;
 					entry.mesh.material = next.material;
 					base.release();
+					options.onItemDrawn?.(item.id);
 				})
 				.catch(() => {
 					/* A failed view load keeps the resolved untextured surface. */
@@ -375,6 +383,7 @@ export function createSceneEntityRepresentation(
 				// The untextured surface is no longer this item's look. Another entity
 				// still holding it keeps the instance alive.
 				base.release();
+				options.onItemDrawn?.(item.id);
 			})
 			.catch(() => {
 				/* A failed load keeps the untextured surface, as the component did. */

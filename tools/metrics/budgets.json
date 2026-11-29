@@ -12,12 +12,12 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1385,
+			"lines": 1277,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
-			"lines": 1346,
+			"lines": 1335,
 			"reason": "The project session root: load, replacement, lifecycle and Save share one epoch and one admission path."
 		},
 		{
@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1137,
+			"lines": 1148,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module."
 		},
 		{
@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 766,
+			"lines": 773,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation."
 		},
 		{
@@ -312,12 +312,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
-			"lines": 816,
+			"lines": 668,
 			"reason": "The appearance-issues service: two sources merge into one session model for the Head, drawer and Card."
 		},
 		{
 			"path": "apps/editor/src/lib/render/resources/finish-views.ts",
-			"lines": 738,
+			"lines": 743,
 			"reason": "Generation-bound Finish views: upload, decode policy and disposal share one generation token."
 		},
 		{
@@ -342,7 +342,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/FinishCardSection.svelte",
-			"lines": 744,
+			"lines": 601,
 			"reason": "The Finish Card body: every row writes one target through the one Finish Card adapter and shares its reach and refusal state."
 		},
 		{
@@ -382,7 +382,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 707,
+			"lines": 708,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
 		},
 		{
@@ -417,7 +417,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
-			"lines": 698,
+			"lines": 678,
 			"reason": "The Material import session: bytes, slow-read progress and E5 proposals share one session-local import."
 		},
 		{
@@ -646,14 +646,14 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1262,
+			"lines": 1155,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1017,
+			"lines": 1028,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
@@ -744,7 +744,7 @@
 			"file": "apps/editor/src/lib/authoring/library/material-import.svelte.ts",
 			"name": "createMaterialImportSession",
 			"line": 89,
-			"lines": 606,
+			"lines": 587,
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{
@@ -793,7 +793,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 506,
+			"lines": 509,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
@@ -961,7 +961,7 @@
 			"file": "apps/editor/src/lib/authoring/look/appearance-issues.svelte.ts",
 			"name": "createAppearanceIssues",
 			"line": 381,
-			"lines": 414,
+			"lines": 499,
 			"reason": "The appearance-issues service over its two merged sources and one session model."
 		},
 		{
@@ -989,7 +989,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 333,
+			"lines": 336,
 			"reason": "One retained entity representation over its mounted scene items."
 		},
 		{
@@ -1206,7 +1206,7 @@
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
 			"line": 354,
-			"lines": 237,
+			"lines": 238,
 			"reason": "The Scene Finish projection over one canonical material contract."
 		},
 		{
@@ -1234,7 +1234,7 @@
 			"file": "apps/editor/src/lib/render/resources/finish-views.ts",
 			"name": "acquireFinishViews",
 			"line": 515,
-			"lines": 224,
+			"lines": 225,
 			"reason": "The Finish view acquisition over one generation token and one decode policy."
 		},
 		{

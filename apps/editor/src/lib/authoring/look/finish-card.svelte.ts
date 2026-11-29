@@ -923,6 +923,19 @@ export function createFinishCard(host: FinishCardHost) {
 		role: MapRole,
 		image: FinishRoleImage,
 	): Promise<boolean> {
+		return replaceRoleImages(target, [role], image);
+	}
+
+	/**
+	 * One authored replacement for every role a shared packed image feeds. A
+	 * per-role sequence would leave the other channels on disappearing bytes and
+	 * cost more than one Undo.
+	 */
+	function replaceRoleImages(
+		target: FinishCardTarget,
+		roles: readonly MapRole[],
+		image: FinishRoleImage,
+	): Promise<boolean> {
 		return write(target, (inspected) => {
 			const scene = host.services()?.stage.snapshot().domain.scene;
 			const resources =
@@ -936,28 +949,25 @@ export function createFinishCard(host: FinishCardHost) {
 					resource.id === image.assetId &&
 					resource.pin?.hash === image.sha256,
 			);
+			const unique = [...new Set(roles)];
 			return {
-				edits: [
-					{
-						field: `maps.${role}` as const,
-						op: 'set',
-						value: roleImageBinding(sourceOf(inspected), inspected.recipes, role, image.assetId),
-					},
-				],
-				images: [
-					{
-						hash: image.sha256,
-						source: { textureId: image.assetId },
-						...(recorded && pinned
-							? {}
-							: {
-									texture: {
-										name: image.name,
-										pin: { hash: image.sha256, mime: image.mime, size: image.byteSize },
-									},
-								}),
-					},
-				],
+				edits: unique.map((role) => ({
+					field: `maps.${role}` as const,
+					op: 'set' as const,
+					value: roleImageBinding(sourceOf(inspected), inspected.recipes, role, image.assetId),
+				})),
+				images: unique.map(() => ({
+					hash: image.sha256,
+					source: { textureId: image.assetId },
+					...(recorded && pinned
+						? {}
+						: {
+								texture: {
+									name: image.name,
+									pin: { hash: image.sha256, mime: image.mime, size: image.byteSize },
+								},
+							}),
+				})),
 			};
 		});
 	}
@@ -1116,6 +1126,7 @@ export function createFinishCard(host: FinishCardHost) {
 		rename,
 		replaceImage,
 		replaceRoleImage,
+		replaceRoleImages,
 		/** The Card's open user (`finishCardTargetKey`), or null when no user is open. */
 		get focusedKey(): string | null {
 			return focusKey;

@@ -28,8 +28,8 @@
 	import { finishCardTargetKey, type FinishCardView } from './finish-card.svelte';
 	import FinishTile from './FinishTile.svelte';
 	import FinishCardRows from './FinishCardRows.svelte';
+	import FinishDiagnostic from './FinishDiagnostic.svelte';
 	import type { PaintColour } from './paint-pick';
-	import type { AppearanceIssue, AppearanceIssueActionKind } from './appearance-issues.svelte';
 
 	let {
 		services,
@@ -65,35 +65,6 @@
 	const editor = $derived(services.finishCard?.current?.editor ?? null);
 	const issues = $derived(services.finishCard?.current?.issues ?? null);
 	const partsKey = $derived(parts.map((part) => finishCardTargetKey(part.target)).join('|'));
-
-	let repairFileInput = $state<HTMLInputElement>();
-	let pendingFileAction = $state<{
-		readonly issue: AppearanceIssue;
-		readonly kind: 'relink' | 'replace';
-		readonly target: FinishCardTarget;
-	} | null>(null);
-
-	function triggerIssueAction(issue: AppearanceIssue, kind: AppearanceIssueActionKind, target: FinishCardTarget): void {
-		if (kind === 'relink' || kind === 'replace') {
-			pendingFileAction = { issue, kind, target };
-			if (repairFileInput !== undefined) {
-				repairFileInput.value = '';
-				repairFileInput.click();
-			}
-			return;
-		}
-		void services.finishCard?.current?.runIssueAction(issue, kind, target);
-	}
-
-	async function onRepairFileChosen(event: Event): Promise<void> {
-		const input = event.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		const pending = pendingFileAction;
-		pendingFileAction = null;
-		if (file === undefined || pending === null) return;
-		await services.finishCard?.current?.runIssueAction(pending.issue, pending.kind, pending.target, file);
-		revision += 1;
-	}
 
 	// A new subject starts on its surface list (or its one surface).
 	// A Paint click asks for the painted surface; it opens once this subject lists it.
@@ -378,59 +349,16 @@
 
 				{@const targetIssues = openPart === null || issues === null ? [] : issues.issuesForTarget(finishCardTargetKey(openPart.target))}
 				{#each targetIssues as issue (issue.id)}
-					<div class="diag" role="alert" data-finish-diag={issue.code}>
-						<b class="diag-title">
-							<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-								<path d="M8 2.2 14.2 13.4H1.8Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-								<path d="M8 6.4v3.3M8 11.4v.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-							</svg>
-							{issue.title}
-						</b>
-						<div class="diag-text">{issue.text}</div>
-						{#if issue.file}
-							<div class="diag-file">{issue.file}</div>
-						{/if}
-						{#if issue.places.length > 0}
-							<div class="diag-place" data-diag-place>{issue.places.join(' · ')}</div>
-						{/if}
-						<div class="diag-acts">
-							{#each issue.actions as action (action.kind)}
-								{@const pending =
-									(action.kind === 'retry' && (issues?.isRetrying(issue.id) ?? false)) ||
-									(action.kind === 'relink' && (issues?.isRepairing(issue.id) ?? false))}
-								<button
-									type="button"
-									class="diag-btn"
-									class:pri={action.primary}
-									data-diag-action={action.kind}
-									disabled={pending}
-									aria-busy={pending}
-									onclick={() => triggerIssueAction(issue, action.kind, openPart.target)}
-								>
-									{pending
-										? action.kind === 'relink'
-											? 'Relinking…'
-											: 'Retrying…'
-										: action.label}
-								</button>
-							{/each}
-						</div>
-						{#if issues?.refusalFor(issue.id)}
-							<div class="diag-refusal" data-diag-refusal>{issues.refusalFor(issue.id)}</div>
-						{/if}
-						<div class="diag-note">
-							Surfaces keep an amber hatch until repaired. Every authored repair is one undo.
-						</div>
-					</div>
+					<FinishDiagnostic
+						{issue}
+						{issues}
+						target={openPart.target}
+						onAction={async (issue, kind, target, file) => {
+							await services.finishCard?.current?.runIssueAction(issue, kind, target, file);
+							revision += 1;
+						}}
+					/>
 				{/each}
-				<input
-					bind:this={repairFileInput}
-					type="file"
-					accept="image/*"
-					class="sr-only"
-					tabindex="-1"
-					onchange={(event) => void onRepairFileChosen(event)}
-				/>
 
 				<FinishCardRows
 					{view}
@@ -663,77 +591,6 @@
 		font-size: 11px;
 		font-weight: 500;
 		color: var(--shell-caution);
-	}
-	.diag {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		padding: 9px 10px;
-		margin: 4px 0 6px;
-		border-radius: 8px;
-		border: 1px solid color-mix(in srgb, var(--shell-caution) 36%, transparent);
-		background: var(--shell-caution-bg);
-		color: var(--shell-ink);
-		font-size: 12px;
-		line-height: 1.4;
-	}
-	.diag-title {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--shell-caution);
-	}
-	.diag-file {
-		font-family: var(--shell-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-		font-size: 11px;
-		overflow-wrap: anywhere;
-		color: var(--shell-ink-2);
-	}
-	.diag-place { font-size: 11px; color: var(--shell-ink-2); }
-	.diag-acts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 5px;
-		margin-top: 2px;
-	}
-	.diag-btn {
-		padding: 4px 9px;
-		border: 1px solid var(--shell-hairline);
-		border-radius: 6px;
-		background: var(--shell-surface);
-		color: var(--shell-ink);
-		font: 500 11.5px/1.2 var(--shell-font);
-		cursor: pointer;
-	}
-	.diag-btn.pri {
-		border-color: var(--shell-caution);
-		background: var(--shell-caution);
-		color: #fff;
-	}
-	.diag-btn:disabled {
-		cursor: progress;
-		opacity: 0.72;
-	}
-	.diag-refusal {
-		font-size: 11.5px;
-		color: var(--shell-danger, #9e2a2b);
-	}
-	.diag-note {
-		font-size: 11px;
-		color: var(--shell-caution);
-	}
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
 	}
 	@media (pointer: coarse) {
 		.seg button,

@@ -51,7 +51,11 @@ import {
 	type FinishViewGeneration,
 	type FinishViewLease,
 } from './resources/finish-views';
-import { classifyFinishViewIssues, type FinishOutcomeSink } from './resources/finish-outcome-sink';
+import {
+	beginFinishOutcomeRequest,
+	classifyFinishViewIssues,
+	type FinishOutcomeSink,
+} from './resources/finish-outcome-sink';
 import {
 	createArrivalGate,
 	modelLookFor,
@@ -449,12 +453,14 @@ export function createSceneModelRepresentation(
 			const controller = new AbortController();
 			entry.controller = controller;
 			const targetKey = `entity:${entry.id}`;
+		const requestGeneration = beginFinishOutcomeRequest();
 			if (active.finishKey !== undefined) {
 				options.onFinishOutcome?.({
 					targetKey,
 					finishKey: active.finishKey,
 					state: 'pending',
 					issues: [],
+				requestGeneration,
 				});
 			}
 			track(
@@ -479,6 +485,7 @@ export function createSceneModelRepresentation(
 								finishKey: active.finishKey,
 								state: classifyFinishViewIssues(lease.issues, complete),
 								issues: lease.issues,
+								requestGeneration,
 							});
 						}
 						if (!complete && import.meta.env.DEV) {

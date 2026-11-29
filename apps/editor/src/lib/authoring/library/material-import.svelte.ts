@@ -8,10 +8,8 @@
  * Accept succeeds.
  */
 import {
-	draftRoleEditOf,
 	proposeMaterialSet,
 	type DraftEdits,
-	type DraftRoleEdit,
 	type SetCandidate,
 	type SetFileFact,
 	type SetProposal,
@@ -30,6 +28,7 @@ import {
 } from '$lib/authoring/materials/material-set';
 import type { MaterialProofRegistry } from '$lib/authoring/material-proof';
 import { importRowNote, importRowReadsAs } from './material-import-rows';
+import { roleBindingsForCandidate } from './material-import-bindings';
 import { returnFocus } from './modal-blocking';
 
 export type ImportTargetChoice =
@@ -170,27 +169,8 @@ export function createMaterialImportSession(host: MaterialImportHost) {
 		const nameCheck = validateImportName(nameText);
 		if (!sizeCheck.ok || !nameCheck.ok) return null;
 
-		const roles: Partial<Record<MapRole, DraftRoleEdit>> = {};
-
-		for (const choice of candidate.roleChoices) {
-			roles[choice.role] =
-				choice.role === 'normal'
-					? { role: 'normal', file: choice.file, convention: normalConvention }
-					: draftRoleEditOf(choice);
-		}
-
-		for (const conflict of candidate.conflicts) {
-			const pickedFile = conflictChoices[conflict.role];
-			if (!pickedFile) return null;
-			const choice = conflict.alternatives.find((entry) => entry.file === pickedFile);
-			if (choice === undefined) return null;
-			roles[conflict.role] =
-				conflict.role === 'normal'
-					? { role: 'normal', file: choice.file, convention: normalConvention }
-					: draftRoleEditOf(choice);
-		}
-
-		if (Object.keys(roles).length === 0) return null;
+		const roles = roleBindingsForCandidate({ candidate, conflictChoices, normalConvention });
+		if (roles === null) return null;
 
 		return {
 			name: nameCheck.value,

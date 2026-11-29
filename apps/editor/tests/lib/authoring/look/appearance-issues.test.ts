@@ -1,11 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Texture } from 'three';
 import { createEmptyUnitEnvelope, type ProjectEnvelope } from '@portfolio/project-model/units';
 import {
 	actionsForIssue,
 	classifyRuntimeFailure,
 	createAppearanceIssues
 } from '$lib/authoring/look/appearance-issues.svelte';
-import { classifyFinishViewIssues } from '$lib/render/resources/finish-outcome-sink';
+import { classifyFinishViewIssues, type FinishTargetOutcome } from '$lib/render/resources/finish-outcome-sink';
+import { createRelinkConfirmation } from '$lib/authoring/look/appearance/relink-confirmation.svelte';
+import { createSceneEntityRepresentation } from '$lib/render/scene-entity-representation';
+import { createMaterialStore } from '$lib/render/resources/material-store';
+import { createGeometryStore } from '$lib/render/resources/geometry-store';
+import { ImageLoadFailure } from '$lib/render/resources/image-load-failure';
+import {
+	flushDeferredTextureReleases,
+	invalidateTextureSource,
+	resetTextureCachesForTests
+} from '$lib/render/resources/texture-store';
+import { invalidateFinishViewsForSource, resetFinishViewsForTests } from '$lib/render/resources/finish-views';
 
 async function makeEnvelopeWithTwoUsers(options: { readonly overrides?: boolean } = {}): Promise<ProjectEnvelope> {
 	const base = await createEmptyUnitEnvelope({
@@ -97,6 +109,27 @@ async function makeEnvelopeWithTwoUsers(options: { readonly overrides?: boolean 
 }
 
 describe('appearance-issues service (T2.S8 · U6)', () => {
+	it('does not let a draw requested before Relink confirm the repaired pin', () => {
+		const confirmation = createRelinkConfirmation({ windowMs: 50 });
+		const issue = {
+			id: 'incident',
+			finishKey: 'project:fin-tile' as const,
+			finishName: 'Client Tile',
+			finishKeys: ['project:fin-tile' as const],
+			finishNames: ['Client Tile'],
+			code: 'image-unavailable' as const,
+			role: 'color' as const,
+			roles: ['color' as const],
+			assetId: 'tex-tile',
+			pin: 'sha256-abc123'
+		};
+		confirmation.begin(issue, ['entity:box-1'], 5);
+		expect(confirmation.settle('entity:box-1', 5)).toEqual([]);
+		expect(confirmation.has(issue.id)).toBe(true);
+		expect(confirmation.settle('entity:box-1', 6)).toEqual([issue]);
+		expect(confirmation.has(issue.id)).toBe(false);
+	});
+
 	it('classifies FinishViewIssue outcomes cleanly and never counts pending or budget as failed', () => {
 		expect(classifyFinishViewIssues([], true)).toBe('ready');
 		expect(classifyFinishViewIssues([], false)).toBe('pending');
@@ -189,6 +222,53 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		]);
 	});
 
+	it('associates every packed ORM role when one texture fails', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const scene = envelope.units.scene.data as unknown as {
+			textures: unknown[];
+			materials: { overrides?: { maps?: Record<string, unknown> } }[];
+		};
+		scene.textures.push({
+			id: 'tex-orm',
+			name: 'distinct-orm.png',
+			uri: '/project-assets/tex-orm',
+			mimeType: 'image/png',
+			sha256: 'sha256-orm',
+			pixelWidth: 256,
+			pixelHeight: 256,
+			byteLength: 128
+		});
+		scene.materials[0]!.overrides = {
+			maps: {
+				color: { image: { textureId: 'tex-tile' } },
+				roughness: { image: { textureId: 'tex-orm' } },
+				metalness: { image: { textureId: 'tex-orm' } },
+				occlusion: { image: { textureId: 'tex-orm' } }
+			}
+		};
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{
+					code: 'image-load-failed',
+					role: 'roughness',
+					uri: '/project-assets/tex-orm',
+					phase: 'acquire',
+					httpStatus: 404
+				}
+			]
+		});
+		expect(service.open[0]?.assetId).toBe('tex-orm');
+		expect(service.open[0]?.roles).toEqual(['roughness', 'metalness', 'occlusion']);
+		expect(service.open[0]?.affected).toEqual(['entity:box-1']);
+		expect(service.open[0]?.actions.map((action) => action.label)).toContain(
+			'Turn off roughness, metal and occlusion'
+		);
+	});
+
 	it('canonicalises a pristine project instance to its curated Finish before merging', async () => {
 		// A pristine instance renders exactly as its catalogue base; the Stage
 		// still names `project:<id>` when it reports a failed image. The issue must
@@ -246,6 +326,18 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(outcome.ok).toBe(true);
 		expect(repairAsset).toHaveBeenCalledWith('tex-tile', expect.any(Uint8Array), 'sha256-abc123', expect.any(AbortSignal));
 		expect(invalidateAndReloadAsset).toHaveBeenCalledWith('tex-tile');
+		// The bytes are back, but the incident is not repaired until a current
+		// successful draw proves that the target recovered.
+		expect(service.count).toBe(1);
+		expect(service.repaired).toHaveLength(0);
+		expect(service.isRepairing(issue.id)).toBe(false);
+		expect(service.isRecovering(issue.id)).toBe(true);
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'ready',
+			issues: []
+		});
 		expect(service.count).toBe(0);
 		expect(service.repaired).toHaveLength(1);
 		expect(service.repaired[0]?.history).toBe('none');
@@ -289,6 +381,7 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 			role: 'color',
 			assetId: 'tex-tile',
 			action: 'used colour instead',
+			pin: 'sha256-abc123',
 			history: 'authored'
 		});
 		expect(service.repaired).toHaveLength(1);
@@ -447,5 +540,174 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		expect(new Set(service.open.map((issue) => issue.assetId))).toEqual(new Set(['tex-a', 'tex-b']));
 		service.reset();
 		expect(service.count).toBe(0);
+	});
+
+	it('keeps one incident per pinned asset and records every associated Finish, target and role', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 404 }
+			]
+		});
+		service.recordOutcome({
+			targetKey: 'entity:box-2',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'normal', uri: 'project-asset://tex-tile', phase: 'acquire', httpStatus: 404 }
+			]
+		});
+
+		expect(service.count).toBe(1);
+		const [incident] = service.open;
+		expect(incident?.assetId).toBe('tex-tile');
+		expect(incident?.pin).toBe('sha256-abc123');
+		expect(incident?.roles).toEqual(['color', 'normal']);
+		expect(incident?.finishKeys).toEqual(['project:fin-tile']);
+		expect(incident?.finishNames).toEqual(['Client Tile']);
+		expect(incident?.affected).toEqual(['entity:box-1', 'entity:box-2']);
+	});
+
+	it('keeps incidents from different pins of the same asset distinct', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', pin: 'sha-old', phase: 'acquire', httpStatus: 404 }
+			]
+		});
+		service.recordOutcome({
+			targetKey: 'entity:box-2',
+			finishKey: 'project:fin-tile',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'color', uri: 'project-asset://tex-tile', pin: 'sha-new', phase: 'acquire', httpStatus: 404 }
+			]
+		});
+
+		expect(service.count).toBe(2);
+		expect(service.open.map((issue) => issue.pin).sort()).toEqual(['sha-new', 'sha-old']);
+		expect(service.open.map((issue) => issue.affected)).toEqual([['entity:box-1'], ['entity:box-2']]);
+	});
+
+	it('preserves an unresolved failure through pending and texture-budget outcomes', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		const failed = {
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'failed' as const,
+			issues: [
+				{ code: 'image-load-failed' as const, role: 'color' as const, uri: 'project-asset://tex-tile', phase: 'acquire' as const, httpStatus: 503 }
+			]
+		};
+		service.recordOutcome(failed);
+		expect(service.count).toBe(1);
+
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-tile',
+			state: 'budget',
+			issues: [{ code: 'texture-budget', role: 'color', uri: 'project-asset://tex-tile' }]
+		});
+		expect(service.count).toBe(1);
+		expect(service.open[0]?.code).toBe('image-unreachable');
+		expect(service.budgetTargets.has('entity:box-1')).toBe(true);
+
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'pending', issues: [] });
+		expect(service.count).toBe(1);
+		service.recordOutcome({ targetKey: 'entity:box-1', finishKey: 'project:fin-tile', state: 'ready', issues: [] });
+		expect(service.count).toBe(0);
+	});
+
+	it('drives a runtime incident from the real entity producer and clears it on a real ready draw', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		let failing = true;
+		const scope = {
+			scopeId: 'project:producer',
+			loader: async () => {
+				if (failing) throw new ImageLoadFailure('backing object removed', 'acquire', 404);
+				const texture = new Texture();
+				(texture as unknown as { image: object }).image = { width: 8, height: 8 };
+				return texture;
+			}
+		};
+		const outcomes: FinishTargetOutcome[] = [];
+		const store = createMaterialStore();
+		const geometry = createGeometryStore();
+		const representation = createSceneEntityRepresentation({
+			store,
+			geometry,
+			scope: () => scope,
+			onFinishOutcome: (outcome) => outcomes.push(outcome)
+		});
+		representation.update({
+			items: [
+				{
+					id: 'box-1',
+					key: 'box-1',
+					geometry: { kind: 'unit', shape: 'box' },
+					geometryScale: [1, 1, 1],
+					material: {
+						kind: 'standard',
+						color: '#c4b4a0',
+						roughness: 0.6,
+						metalness: 0,
+						finish: {
+							profile: 'pbr-metallic-roughness/v1',
+							entries: [
+								{ role: 'color', view: 'colour', uvSet: 0, origin: 'legacy', repeat: [1, 1], rotation: 0, offset: [0, 0] }
+							],
+							occlusionStrength: 1,
+							normalScale: 1
+						}
+					},
+					textures: {
+						variantSeed: 'producer',
+						slotUris: {},
+						repeat: [1, 1],
+						rotation: 0,
+						offset: [0, 0],
+						views: [{ view: 'colour', uri: '/project-assets/tex-tile', role: 'color' }]
+					},
+					finishKey: 'project:fin-tile',
+					transform: { position: [0, 0.5, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+					castShadow: true,
+					receiveShadow: true
+				}
+			],
+			artworks: [],
+			models: []
+		});
+		for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(outcomes.some((outcome) => outcome.state === 'failed')).toBe(true);
+
+		const service = createAppearanceIssues({ envelope: () => envelope });
+		for (const outcome of outcomes) service.recordOutcome(outcome);
+		expect(service.count).toBe(1);
+		expect(service.open[0]?.assetId).toBe('tex-tile');
+		expect(service.open[0]?.affected).toEqual(['entity:box-1']);
+
+		failing = false;
+		invalidateFinishViewsForSource(scope.scopeId, '/project-assets/tex-tile');
+		invalidateTextureSource(scope.scopeId, '/project-assets/tex-tile');
+		representation.reloadTextures();
+		for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(outcomes.some((outcome) => outcome.state === 'ready')).toBe(true);
+		for (const outcome of outcomes) service.recordOutcome(outcome);
+		expect(service.count).toBe(0);
+
+		representation.dispose();
+		store.dispose();
+		resetTextureCachesForTests();
+		resetFinishViewsForTests();
+		flushDeferredTextureReleases();
 	});
 });

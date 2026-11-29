@@ -151,6 +151,8 @@ export type SceneFinishViewSource = {
 	readonly view: string;
 	/** The verified image URI the view is loaded from. */
 	readonly uri: string;
+	/** The saved sha256 pin the sampled entry names. */
+	readonly pin?: string;
 	readonly role: 'color' | 'normal' | 'roughness' | 'metalness' | 'occlusion';
 };
 
