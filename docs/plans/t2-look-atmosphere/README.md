@@ -497,6 +497,9 @@ verification in the PR that implements it; the technical boundaries below are th
 | **S5b Floors and overheads** | The same for T1's floor and overhead surfaces | S5a · T1 identity | Scene 11 |
 | **S8 Catalogue and depth** | Original milestone covers manual maps, set import, catalogue depth and gated optics. The [professional material foundation plan](./s8-professional-material-foundation/implementation-plan.md) (#386) delivers revisioned material assets, channel-aware sampling, mapping, reusable libraries and inspection. A–G and U1–U8 have landed. D8 and G1 are closed; [integrated acceptance](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remains open. | S4 · S5/S6 integration · merged WebGPU/WebGL2 cutover | Scene 12 / resources 3 (D, #390) |
 
+The [independent T2 integrated acceptance review](../../qa/t2-integrated-acceptance/README.md)
+records the product evidence, open findings, and owner decisions for #405.
+
 ```text
 now      P0 seams ─┬─▶ S3 Lights ──┬─▶ S7 Light it ─▶ G1 Groups   (Scene bump for Artwork members)
          S0 gate ──┤               │
