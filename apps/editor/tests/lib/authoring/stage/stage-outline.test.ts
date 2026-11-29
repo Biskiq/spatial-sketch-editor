@@ -12,6 +12,7 @@ import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall, type Lay
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import {
+	appendNumbers,
 	contourPolylines,
 	mergeStraightEdgeRuns,
 	visibleIdentityContour,
@@ -127,6 +128,17 @@ describe('straight outline runs', () => {
 
 describe('the outline in the Stage', () => {
 	const source = readFileSync(resolve(EDITOR_ROOT, 'src/lib/authoring/stage/shell/StageSelectionLayer.svelte'), 'utf8');
+
+	it('appends a rendered buffer larger than the argument limit without a spread', () => {
+		const values = new Float32Array(200_000);
+		for (let index = 0; index < values.length; index += 1) values[index] = index;
+		const target: number[] = [];
+		expect(() => appendNumbers(target, values)).not.toThrow();
+		expect(target).toHaveLength(values.length);
+		expect(target.at(-1)).toBe(values.length - 1);
+		// A spread of this buffer into `push` is exactly the reported stack overflow.
+		expect(source).not.toContain('positions.push(...');
+	});
 
 	it('draws selection, hover and erase through one merged, biased pair of lines', () => {
 		expect(source).toContain('visibleIdentityContour(positions, eye)');
