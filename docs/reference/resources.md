@@ -1,9 +1,9 @@
 # Resources — typed source, images and licences
 
 **Owns:** the typed-resource unit and its dependency-lock closure, the material family grammar and
-immutable recipe identity, P20 project image admission and closure, My Objects library transfers,
-creator model staging and dependency licensing. Evaluated pixels and renderer resources are
-[rendering](./rendering.md)'s concern; Finish assignment is [Scene](./scene.md)'s.
+immutable recipe identity, P20 project image admission and closure, creator model staging and
+dependency licensing. Evaluated pixels and renderer resources are [rendering](./rendering.md)'s
+concern; Finish assignment is [Scene](./scene.md)'s.
 
 ## Typed resource system
 
@@ -14,6 +14,9 @@ or content identity; delivery copies of one immutable revision are not competing
 definitions. A library update is an offered revision requiring acceptance and impact review;
 existing projects and releases keep their locked revisions, and detaching for independent editing
 creates a new authored identity.
+
+My Objects is a separate owner-scoped Library. Its items are project-independent and live outside
+the Resources unit and every project envelope.
 
 - **Closure.** Every project use resolves through an exact locked revision and provenance. A
   portable export carries its full closure. No project depends on a fragile pointer into a
@@ -180,8 +183,9 @@ texture. Regenerate with `node scripts/generate-material-thumbnails.mjs` from `a
 
 ## My Objects library
 
-The implemented library scope is owner-only, project-independent and reachable by no project,
-release, visitor or publication route. A strict shared reader/writer in
+The implemented Library scope is owner-only, project-independent and reachable by no project,
+release, visitor or publication route. Items live outside the Resources unit and project envelope. A
+strict shared reader/writer in
 `@portfolio/project-model/library` is used by editor and API; it refuses unknown keys, other format
 numbers and an unevaluable body. The server recomputes canonical bytes and the `sha256` content
 identity, stores at most **256 KiB** per item and **1,000 items** per owner, and refuses a mismatch.
@@ -211,6 +215,39 @@ misread.
   advanced is `409 stale_revision`. The optional 192×192 PNG thumbnail is owner-only, capped at
   **256 KiB**, pinned to item content id and recipe key, and absent means 404 with the swatch
   fallback.
+- **Group item.** Payload `{formatVersion: 1, kind:'group', name, members}` uses the strict shared
+  `GroupTemplate` codec. The trimmed name is 1–120 characters; the 2–64 ordered members are Scene
+  entity sources without entity ids or `materialInstanceId`. It admits lights, admitted upright-only
+  shipped models with recorded contact, upright forms, and upright box/cylinder/sphere primitives.
+  Artwork, planes, creator models, and models without an admitted upright-only definition or contact
+  are ineligible. Save
+  snapshots an eligible Scene cluster; edits to the source never update the immutable item, and Save
+  creates another item. The group has no image dependency, receipt, transfer route, staging or
+  thumbnail.
+
+  Insertion uses Scene's `place-group-copy` operation and creates new entity ids and a new cluster
+  from the saved source. The result is an ordinary editable Scene group with no library resource,
+  library lock entry, library id or other link to the item; editing either side cannot change the
+  other. Project Finish instances are dropped with a disclosure, while catalogue `materialId` values
+  and model materials remain. A shipped model member adds or reuses its immutable project asset
+  grant as described below.
+
+## Shipped model identity and grants
+
+A shipped model `assetId` names one byte revision for its lifetime. The `SHIPPED_MODELS` registry and
+`shipped-model-pins.json` ledger are append-only: a pin records the production file's SHA-256, byte
+size and MIME type, and tests verify both the ledger and the production bytes. A changed or
+reprocessed model gets a new id and pin; an existing id and its bytes are never replaced. Its typed
+resource uses `kind:'asset'`, the same id, and `contentRevision: 'sha256-<digest>'`; the associated
+`resource:asset` dependency lock names that same revision.
+
+When `place-object` or `place-group-copy` places an admitted catalogue model, the entity, any new
+typed asset resource and its lock are one accepted envelope write. An absent grant is added; a
+resolved matching resource is reused unchanged, with a missing lock added. A different revision, a
+lock for another revision, an unresolved record or a record without a revision refuses
+`incompatible-resource`; placement never rewrites or silently resolves a held record. Unused asset
+resources stay in the envelope, and Undo restores the complete envelope. This grant rule does not
+tighten resource closure or require a format change.
 
 ## Creator model staging and import
 

@@ -85,9 +85,11 @@ a rejected outline refuses with its issue code and anchor keys. A form refuses a
 
 **Clusters.** Named member-id groups rendered flat by the visitor. They are **not** a durable
 assembly/instance model: membership only, one group maximum, no nesting, no Three parenting as an
-authored hierarchy, no prefab library. A Scene 13 cluster is the G1 group record: `id`, `name` and
-at least two ordered `memberIds`. Deleting entities cleans references and selection through one
-Scene authority; no dangling member survives.
+authored hierarchy, and no linked prefab or instance model. Reusable group templates live in the
+owner-scoped, project-independent My Objects Library, outside the project envelope and the
+Resources unit; Scene stores no template, library id or provenance link. A Scene 13 cluster is the
+G1 group record: `id`, `name` and at least two ordered `memberIds`. Deleting entities cleans
+references and selection through one Scene authority; no dangling member survives.
 
 - **Create, ungroup and rename** write exactly one cluster. Create captures the cluster id, member
   order and name; every member must be ungrouped and individually movable. Ungroup removes only the
@@ -117,6 +119,28 @@ Scene authority; no dangling member survives.
   a group operation) is an independent, ungrouped entity and does not change the source cluster.
 - **Create light rig** appends exactly three lights validated by the single-light gates and one
   cluster, with every captured id in the payload. Nothing is allocated by F4.
+
+**Reusable group placement (`place-group-copy`).** A strict group template is composed as a rigid
+copy about one captured, axis-aligned origin. The intent carries one captured entity id per template
+member and one captured cluster id; the planner validates and consumes those ids rather than
+allocating identity. It revalidates each support-bearing member against the accepted Layout and
+appends ordinary Scene entities plus one ordinary cluster in one accepted write and one Undo. A
+failure refuses the whole copy. Lights do not need support; models use their admitted, recorded
+contact rather than live bounds. The placed group has no link to its library item.
+
+- `support` resolves the ordinary floor support at `worldXZ` (or the Layout datum) with the same
+  support-choice rules as `place-object`. Saved groups use this origin, preserving each member's
+  height above the destination support.
+- `overhead` resolves that floor support first, then uses T1's `queryOverheadSupports` on the same
+  compiled snapshot and generation. The lowest overhead candidate above the floor support sets the
+  origin Y. No pointer-hit Y, ceiling field or rendered mesh supplies height; no candidate refuses
+  `no-overhead-support` and query errors remain their own refusal codes.
+- `wall` takes the editor-derived world position and yaw from a near-vertical wall hit, as
+  `artwork-place` does. Members are support-validated, but no wall relation is stored.
+
+Each member position and rotation is composed rigidly with the captured yaw. Model members grant or
+reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
+incompatible grant refuses the whole placement; the planner never rewrites it.
 
 Scene 13 is the group format. Another Scene version refuses with `unsupported_format_version`; no
 reader converts a Scene 12 cluster into a group.
