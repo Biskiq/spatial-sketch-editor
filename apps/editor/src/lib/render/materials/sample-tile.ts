@@ -1,7 +1,7 @@
 /**
  * The product material thumbnail: a flat, lit **sample tile**.
  *
- * Recipe `sample-tile/1` draws one Finish as a front-on square window onto the
+ * Recipe `sample-tile/2` draws one Finish as a front-on square window onto the
  * material, in the inspection host, on the inspection plane geometry, lit by the
  * `sample-tile` rig: a soft sky, a horizontal strip light whose reflection
  * crosses the upper part of a glossy sample as a sheen band, and one raking
@@ -15,9 +15,16 @@
  * project or imported Finish derives its window from its tile size. They are
  * part of the thumbnail's key, never of the recipe's identity.
  *
- * One 256 px master is rendered per Finish. XS, S and M derive from it (see
+ * One 320 px master is rendered per Finish. XS, S and M derive from it (see
  * `sample-tile-derivatives.ts`), so opening a list never opens a full-resolution
- * texture. The inspection recipe 2 sphere and its 192 px references stay as engineering
+ * texture. 320 covers twice the widest measured Library card (149.25 CSS px)
+ * in the fluid card grid.
+ *
+ * Version 2 (owner decisions 1 and 2 on #453/#454): the master grows from 256
+ * to 320 px, and the strip light moves lower and narrows (see
+ * `inspection-lighting.ts`) so a satin metal shows a soft, grain-free fall-off
+ * and a brushed metal a sheen smeared along its grain, which keeps Satin and
+ * Brushed Stainless apart at 56, 32 and 24 px. The inspection recipe 2 sphere and its 192 px references stay as engineering
  * references; this recipe has its own key.
  */
 import { BufferGeometry, PlaneGeometry } from 'three';
@@ -32,9 +39,9 @@ import {
 import { INSPECTION_GEOMETRY_VERSION } from './inspection-geometry';
 
 /** Any change to the rig, pose, window rule or key is a new number here. */
-export const SAMPLE_TILE_RECIPE = 'sample-tile/1' as const;
+export const SAMPLE_TILE_RECIPE = 'sample-tile/2' as const;
 /** The one stored master, and the G slot's edge. */
-export const SAMPLE_TILE_MASTER_SIZE = 256;
+export const SAMPLE_TILE_MASTER_SIZE = 320;
 
 /** The rig this recipe lights with (a lighting-module name, versioned by the recipe). */
 export const SAMPLE_TILE_RIG = 'sample-tile' as const;

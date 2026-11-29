@@ -7,7 +7,7 @@ import thumbnails from '$lib/content/material-thumbnails.json';
 import { materials } from '$lib/content/materials';
 import { catalogueTile, catalogueTileKey } from '$lib/render/materials/catalogue-tiles';
 import { catalogueThumbnailUri } from '$lib/render/materials/catalogue-thumbnails';
-import { SAMPLE_TILE_RECIPE } from '$lib/render/materials/sample-tile';
+import { SAMPLE_TILE_MASTER_SIZE, SAMPLE_TILE_RECIPE } from '$lib/render/materials/sample-tile';
 import type { MaterialId } from '$lib/types/materials';
 import { MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES, MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE } from '@portfolio/project-model/library';
 import { EDITOR_ROOT } from '../../../helpers/import-closure';
@@ -15,7 +15,7 @@ import { EDITOR_ROOT } from '../../../helpers/import-closure';
 const directory = join(EDITOR_ROOT, 'static', 'material-tiles');
 const rows = manifest.tiles;
 
-describe('the 256×256 sample-tile masters', () => {
+describe('the 320×320 sample-tile masters', () => {
 	it('declares a product master of the current recipe', () => {
 		expect(manifest.purpose).toBe('product-sample-tile-master');
 		expect(manifest.recipe).toBe(SAMPLE_TILE_RECIPE);
@@ -30,8 +30,9 @@ describe('the 256×256 sample-tile masters', () => {
 		const bytes = readFileSync(join(directory, row.file));
 		expect(createHash('sha256').update(new Uint8Array(bytes)).digest('hex')).toBe(row.sha256);
 		expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
-		expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([256, 256]);
-		expect([row.width, row.height]).toEqual([256, 256]);
+		const edge = SAMPLE_TILE_MASTER_SIZE;
+		expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([edge, edge]);
+		expect([row.width, row.height]).toEqual([edge, edge]);
 		// The same file would be a valid private-library thumbnail.
 		expect(bytes.byteLength).toBeLessThanOrEqual(MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES);
 		expect(row.width).toBeLessThanOrEqual(MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE);
@@ -53,8 +54,9 @@ describe('the 256×256 sample-tile masters', () => {
 		expect(rows.some((row) => references.has(row.key))).toBe(false);
 	});
 
-	it('shares the G slot: the master edge is the library thumbnail cap, and 192 stays valid', () => {
-		expect(MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE).toBe(256);
+	it('shares the G slot: the master edge is the library thumbnail cap, and 256 and 192 stay valid', () => {
+		expect(MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE).toBe(SAMPLE_TILE_MASTER_SIZE);
+		expect(256).toBeLessThanOrEqual(MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE);
 		expect(192).toBeLessThanOrEqual(MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE);
 	});
 });

@@ -17,9 +17,9 @@ import { resolveSampleTile } from '$lib/render/materials/sample-tile-resolve';
 import { INSPECTION_THUMBNAIL_SIZE, inspectionThumbnailKey } from '$lib/render/materials/inspection';
 
 describe('the sample-tile recipe', () => {
-	it('is its own recipe at one 256 px master', () => {
-		expect(SAMPLE_TILE_RECIPE).toBe('sample-tile/1');
-		expect(SAMPLE_TILE_MASTER_SIZE).toBe(256);
+	it('is its own recipe at one 320 px master', () => {
+		expect(SAMPLE_TILE_RECIPE).toBe('sample-tile/2');
+		expect(SAMPLE_TILE_MASTER_SIZE).toBe(320);
 	});
 
 	it('frames a default window from the tile size alone: 40% of the smaller edge, within bounds', () => {

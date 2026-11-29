@@ -1,7 +1,7 @@
 /**
  * Responsive display sizes of a sample tile.
  *
- * One 256 px master is the only stored picture. XS, S and M derive from it, so
+ * One 320 px master is the only stored picture. XS, S and M derive from it, so
  * a list never opens a full-resolution texture and a Retina display is covered
  * without a second render:
  *

@@ -116,12 +116,12 @@ export async function saveFinishToLibrary(input: {
 	return { ok: true, summary, draft: draft.draft };
 }
 
-/** The sample-tile master and the 192 px thumbnail size. */
-const THUMBNAIL_EDGES: readonly number[] = [MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE, 192];
+/** The current sample-tile master, the `sample-tile/1` master and the 192 px thumbnail size. */
+const THUMBNAIL_EDGES: readonly number[] = [MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE, 256, 192];
 
 /**
- * Encode and install the square thumbnail for one saved item: the 256×256
- * sample-tile master or a 192×192 frame. The render happens outside this function; a failed encode or upload
+ * Encode and install the square thumbnail for one saved item: the 320×320
+ * sample-tile master, a 256×256 `sample-tile/1` master or a 192×192 frame. The render happens outside this function; a failed encode or upload
  * leaves the item usable with the swatch fallback.
  */
 export async function uploadFinishThumbnail(input: {
@@ -131,7 +131,7 @@ export async function uploadFinishThumbnail(input: {
 	readonly signal?: AbortSignal;
 }): Promise<boolean> {
 	if (input.frame.width !== input.frame.height || !THUMBNAIL_EDGES.includes(input.frame.width)) {
-		throw new Error('A material thumbnail must be a 256×256 master or a 192×192 frame.');
+		throw new Error('A material thumbnail must be a 320×320 or 256×256 master or a 192×192 frame.');
 	}
 	const bytes = await encodeInspectionPng(input.frame);
 	if (bytes === null) return false;
@@ -141,7 +141,7 @@ export async function uploadFinishThumbnail(input: {
 	return true;
 }
 
-/** Install an already-encoded 256×256 PNG; the API enforces the edge and bytes. */
+/** Install an already-encoded master PNG; the API enforces the edge and bytes. */
 export async function uploadFinishThumbnailBytes(input: {
 	readonly item: Pick<MaterialLibraryItemSummary, 'id' | 'contentId' | 'recipeHash'>;
 	readonly bytes: Uint8Array;

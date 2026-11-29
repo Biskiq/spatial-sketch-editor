@@ -49,7 +49,7 @@ export const GRAZING_KEY_INTENSITY = 2;
 export const GRAZING_AMBIENT_INTENSITY = 0.15;
 
 /**
- * `sample-tile` is the product thumbnail rig (recipe `sample-tile/1`, see
+ * `sample-tile` is the product thumbnail rig (recipe `sample-tile/2`, see
  * `sample-tile.ts`). It is a third rig beside the two engineering references:
  * studio and grazing, their constants and their 192 px derivatives stay as inspection
  * froze them.
@@ -117,13 +117,18 @@ type Patch = {
  * +Z, so the field is a soft sky ramp plus a horizontal strip light whose
  * reflection crosses the upper part of a glossy sample as a sheen band, and one
  * raking key light from the upper left that gives relief to matte surfaces.
+ *
+ * Recipe 2 lowers the strip from 0.17 to 0.05 rad and narrows it from 0.07 to
+ * 0.012 rad. Only reflective finishes see it: a satin metal's tighter lobe
+ * leaves it a soft fall-off from the key, while a brushed metal's grain smears
+ * it into a sheen across the middle, so the two read apart at small sizes.
  */
 export const SAMPLE_TILE_SKY_LOW = 0.05;
 export const SAMPLE_TILE_SKY_HIGH = 0.2;
 export const SAMPLE_TILE_STRIP_RADIANCE = 1.6;
 /** Strip centre elevation above the horizon, and its soft half-width (radians). */
-export const SAMPLE_TILE_STRIP_ELEVATION = 0.17;
-export const SAMPLE_TILE_STRIP_SIGMA_ELEVATION = 0.07;
+export const SAMPLE_TILE_STRIP_ELEVATION = 0.05;
+export const SAMPLE_TILE_STRIP_SIGMA_ELEVATION = 0.012;
 export const SAMPLE_TILE_STRIP_SIGMA_AZIMUTH = 0.9;
 export const SAMPLE_TILE_KEY_INTENSITY = 2;
 export const SAMPLE_TILE_KEY_DIRECTION: readonly [number, number, number] = [-0.55, 0.6, 0.58];

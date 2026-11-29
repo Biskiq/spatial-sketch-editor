@@ -467,7 +467,7 @@ export function createFinishTiles(
 			if (lease === null) reap(entry);
 			return lease;
 		},
-		/** The 256 px master PNG, for installing a saved item's thumbnail. */
+		/** The 320 px master PNG, for installing a saved item's thumbnail. */
 		async masterBytes(source: FinishTileSource, signal?: AbortSignal): Promise<Blob | null> {
 			const master = await masterOf(source, signal ?? new AbortController().signal);
 			return master?.bytes ?? null;
