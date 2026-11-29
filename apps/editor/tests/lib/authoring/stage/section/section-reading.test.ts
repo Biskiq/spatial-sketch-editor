@@ -22,6 +22,7 @@ import {
 	type SectionEvaluation,
 	type SectionFragment,
 	type SectionParameters,
+	type SectionVec2,
 } from '@portfolio/layout-core/world';
 import {
 	createViewportCameraState,
@@ -46,6 +47,8 @@ import {
 	sectionParameterKey,
 } from '$lib/authoring/stage/section/section-evaluation';
 import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';
+import { paperMarkSet } from '$lib/authoring/stage/paper-marks';
+import { createSectionSheetScene } from '$lib/authoring/stage/section/section-sheet-scene';
 import { sectionDimensionMarks } from '$lib/authoring/stage/section/section-dimensions';
 import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
 import { SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-contracts';
@@ -357,7 +360,7 @@ describe('SL3c frame', () => {
 });
 
 describe('SL3c evaluation memo', () => {
-	it('hits the same geometry, generation and values, and misses a reveal change', () => {
+	it('hits the same geometry, generation and values, and only evaluates a reveal that can change ink', () => {
 		const geometry = compiled();
 		const evaluator = createSectionEvaluator();
 		const first = evaluator.evaluate({
@@ -369,18 +372,34 @@ describe('SL3c evaluation memo', () => {
 		expect(evaluator.stats()).toEqual({ hits: 0, misses: 1 });
 		evaluator.evaluate({ geometry, generationId: GEN.generationId, parameters: parameters() });
 		expect(evaluator.stats()).toEqual({ hits: 1, misses: 1 });
+		// w1 is included; selecting it must not re-evaluate the Section. The base
+		// result is the same object, so the presented sheet keeps its identity.
+		const includedReveal = evaluator.evaluate({
+			geometry,
+			generationId: GEN.generationId,
+			parameters: parameters({ reveal: ['w1'] }),
+		});
+		expect(includedReveal).toBe(first);
+		expect(evaluator.stats()).toEqual({ hits: 2, misses: 1 });
+		// w2 is outside depth: its x-ray needs the revealed evaluation, once.
 		evaluator.evaluate({
 			geometry,
 			generationId: GEN.generationId,
 			parameters: parameters({ reveal: ['w2'] }),
 		});
-		expect(evaluator.stats()).toEqual({ hits: 1, misses: 2 });
+		expect(evaluator.stats()).toEqual({ hits: 3, misses: 2 });
+		evaluator.evaluate({
+			geometry,
+			generationId: GEN.generationId,
+			parameters: parameters({ reveal: ['w2'] }),
+		});
+		expect(evaluator.stats()).toEqual({ hits: 5, misses: 2 });
 		evaluator.evaluate({
 			geometry: compiled(),
 			generationId: GEN.generationId,
-			parameters: parameters(),
+			parameters: parameters({ reveal: ['w2'] }),
 		});
-		expect(evaluator.stats()).toEqual({ hits: 1, misses: 3 });
+		expect(evaluator.stats()).toEqual({ hits: 5, misses: 4 });
 	});
 
 	it('keys parameters by value, reveal order included', () => {
@@ -455,6 +474,32 @@ describe('SL3c Paper mapping', () => {
 		}
 		expect(perSource.get('w1')).toBe(3);
 		expect(perSource.get('door-1')).toBe(1);
+	});
+
+	it('keeps the Paper base when only the marks are replaced, and mounts marks in world depth', () => {
+		const { section } = presented(compiled());
+		const drawing = sectionPaperDrawing(section.evaluation, new Set());
+		const resources = createSectionSheetScene({
+			drawing,
+			marks: paperMarkSet(drawing, null, null),
+			frame: section.frame,
+			face: section.face,
+			width: 900,
+			height: 600
+		});
+		try {
+			const paperBase = resources.paper.group;
+			const firstMarks = resources.marks.group;
+			resources.replaceMarks(paperMarkSet(drawing, null, null));
+			expect(resources.paper.group).toBe(paperBase);
+			expect(resources.group.children).toContain(paperBase);
+			expect(resources.marks.group).not.toBe(firstMarks);
+			// Section marks keep the default layer: they are part of the world, not
+			// the Plan's depth-free overlay pass.
+			expect(resources.marks.group.layers.mask).toBe(1);
+		} finally {
+			resources.dispose();
+		}
 	});
 
 	it('draws hidden ink only for an x-ray id or a revealed source', () => {
@@ -669,6 +714,138 @@ describe('SL3c dimensions', () => {
 		expect(marks[1]!.b[0] - marks[1]!.a[0]).toBeCloseTo(0.9, 9);
 	});
 
+	it('measures a pointed Opening’s crown from its own arched void, width at the sill', () => {
+		const document = rectangleDocument();
+		document.openings = [
+			{
+				id: 'arch-1',
+				wallId: 'w1',
+				kind: 'door',
+				offset: 1.2,
+				width: 1.4,
+				height: 2,
+				sillHeight: 0,
+				profile: 'pointed',
+			},
+		];
+		const section = evaluated(compiledFrom(document), {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 1,
+		});
+		const arch = included(section, 'opening');
+		const marks = sectionDimensionMarks(section, arch.sourceId);
+		const width = marks.find((mark) => mark.axis === 'horizontal');
+		expect(width).toBeDefined();
+		expect(width!.b[0] - width!.a[0]).toBeCloseTo(1.4, 9);
+		expect(width!.a[1]).toBe(0);
+		// The crown is the arched void's own maximum, not the authored head box.
+		expect(marks[0]!.axis).toBe('vertical');
+		expect(marks[0]!.b[1]).toBeCloseTo(2, 9);
+	});
+
+	it('measures a gable top at the apex station, not only at its eaves', () => {
+		const document = rectangleDocument();
+		document.walls[0] = {
+			...document.walls[0]!,
+			height: 2,
+			top: { kind: 'gable', startRise: 0, endRise: 0, apexRise: 1.5, apexOffset: 2 },
+		};
+		const section = evaluated(compiledFrom(document), {
+			origin: [2, 0],
+			along: [0, 1],
+			normal: [1, 0],
+			halfLength: 0.5,
+			depthMeters: 4,
+		});
+		const wall = included(section, 'wall');
+		const marks = sectionDimensionMarks(section, wall.sourceId);
+		expect(marks.map((mark) => mark.label)).toEqual(['0.2 m', '3.5 m']);
+		// The evaluated plane sits the contact offset before the exact apex, so
+		// the sampled point is 0.075 mm low; the label rounds to the authored top.
+		expect(marks[1]!.b[1]).toBeCloseTo(3.5, 3);
+	});
+
+	it('measures a gable Region’s thickness at the ridge, not its gable rise', () => {
+		const document = regionDocument({
+			id: 'roof',
+			role: 'overhead',
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[1, 1],
+					[7, 1],
+					[7, 5],
+					[1, 5],
+				] as LayoutVec2[],
+			},
+			elevation: 3,
+			thickness: 0.2,
+			form: { kind: 'gable', rise: 1.2, azimuth: 0, ridgeOffset: 0 },
+			intendedGaps: [],
+		});
+		const section = evaluated(compiledFrom(document), {
+			origin: [4, 3],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 6,
+		});
+		const region = included(section, 'region');
+		const marks = sectionDimensionMarks(section, region.sourceId);
+		// The middle station is the ridge (4.2); its corresponding top is 4.4, so
+		// the thickness stays 0.2 rather than the 1.4 m bounding rise.
+		const thickness = marks.find((mark) => Math.abs(mark.b[1] - mark.a[1] - 0.2) <= 1e-6);
+		expect(thickness).toBeDefined();
+		expect(thickness!.axis).toBe('vertical');
+		expect(marks.some((mark) => Math.abs(mark.b[1] - mark.a[1] - 1.2) <= 1e-6)).toBe(false);
+	});
+
+	it('measures each arm of a concave U Region on its own interval', () => {
+		const document = regionDocument({
+			id: 'court',
+			role: 'floor',
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[0, 0],
+					[5, 0],
+					[5, 5],
+					[4, 5],
+					[4, 1],
+					[1, 1],
+					[1, 5],
+					[0, 5],
+				] as LayoutVec2[],
+			},
+			elevation: 1,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+		});
+		const section = evaluated(compiledFrom(document), {
+			origin: [0, 2.5],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 6,
+			depthMeters: 6,
+		});
+		const region = included(section, 'region');
+		const marks = sectionDimensionMarks(section, region.sourceId);
+		// Two disconnected arms: no width may span the open court between them.
+		expect(marks.some((mark) => mark.axis === 'horizontal')).toBe(false);
+		const thicknesses = marks.filter(
+			(mark) => mark.axis === 'vertical' && Math.abs(mark.b[1] - mark.a[1] - 0.2) <= 1e-6,
+		);
+		expect(thicknesses).toHaveLength(2);
+		for (const mark of thicknesses) {
+			expect(mark.b[1] - mark.a[1]).toBeCloseTo(0.2, 9);
+		}
+		expect(marks.every((mark) => Math.abs(mark.b[0] - mark.a[0]) < 1)).toBe(true);
+	});
+
 	it('measures a closed Space’s clear height and an open Space’s floor level', () => {
 		const closed = evaluated(compiled(), {
 			origin: [2, 0],
@@ -765,6 +942,73 @@ describe('SL3c dimensions', () => {
 		expect(marks[2]!.b[1]).toBeCloseTo(4.2, 9);
 		expect(marks[3]!.b[1]).toBeCloseTo(4.4, 9);
 		expect(marks[4]!.b[1] - marks[4]!.a[1]).toBeCloseTo(0.2, 9);
+	});
+
+	it('measures each disconnected crossing of one Wall on its own span', () => {
+		// A bowed cubic Wall is crossed twice by one straight cut. The two cut
+		// polygons are separated by empty vellum: a width over their union bounds
+		// would label that empty space as Wall.
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'c1', point: [0, 0] as LayoutVec2 },
+				{ id: 'c2', point: [4, 0] as LayoutVec2 },
+			],
+			walls: [
+				{
+					id: 'curve',
+					startJunctionId: 'c1',
+					endJunctionId: 'c2',
+					thickness: 0.2,
+					height: 3,
+					top: { kind: 'level' },
+					centerline: {
+						kind: 'cubic-chain',
+						knots: [],
+						spans: [{ handleOut: [1.2, 1.6], handleIn: [2.8, 1.6] }],
+					},
+				},
+			],
+		};
+		const section = evaluated(compiledFrom(document), {
+			origin: [2, 1],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 4,
+		});
+		const wall = included(section, 'wall');
+		const cut = section.fragments.filter(
+			(fragment) =>
+				fragment.ref.sourceId === wall.sourceId &&
+				fragment.ref.stream === 'cut' &&
+				fragment.geometry.kind === 'polygon',
+		);
+		// The curved strip emits several cells per crossing; each crossing is the
+		// merged run of those pieces, not one fragment.
+		const spans: Array<[number, number]> = [];
+		for (const fragment of cut) {
+			const polygon = (fragment.geometry as { readonly polygon: readonly SectionVec2[] }).polygon;
+			const us = polygon.map(([u]) => u);
+			spans.push([Math.min(...us), Math.max(...us)]);
+		}
+		spans.sort((left, right) => left[0] - right[0]);
+		const runs: Array<[number, number]> = [];
+		for (const span of spans) {
+			const last = runs[runs.length - 1];
+			if (last !== undefined && span[0] <= last[1] + 1e-9) last[1] = Math.max(last[1], span[1]);
+			else runs.push([...span]);
+		}
+		expect(runs).toHaveLength(2);
+		expect(runs[1]![0] - runs[0]![1]).toBeGreaterThan(0.1);
+		const marks = sectionDimensionMarks(section, wall.sourceId);
+		const widths = marks.filter((mark) => mark.axis === 'horizontal');
+		expect(widths).toHaveLength(2);
+		expect(widths.map((mark) => Math.abs(mark.b[0] - mark.a[0]))).toEqual(
+			runs.map(([start, end]) => expect.closeTo(end - start, 9)),
+		);
+		// Neither width reaches across the gap between the two crossings.
+		expect(widths.every((mark) => Math.abs(mark.b[0] - mark.a[0]) < 1)).toBe(true);
 	});
 
 	it('measures a Wall beyond the cut at each u extreme, not its gable apex', () => {

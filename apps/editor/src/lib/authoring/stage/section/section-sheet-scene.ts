@@ -31,6 +31,8 @@ export type SectionSheetSceneResources = {
 	readonly group: Group;
 	readonly paper: PaperSceneResources;
 	readonly marks: PaperMarkSceneResources;
+	/** Swap only the selection/hover marks; the vellum and Paper ink stay mounted. */
+	replaceMarks(marks: PaperMarkSet): void;
 	dispose(): void;
 };
 
@@ -78,14 +80,29 @@ export function createSectionSheetScene(input: {
 	});
 	group.add(paper.group);
 
-	const marks = createPaperMarkScene(input.marks, [input.width, input.height]);
-	marks.group.position.y = SECTION_MARK_IN_FRONT_METERS;
+	const buildMarks = (marks: PaperMarkSet): PaperMarkSceneResources => {
+		// The Section is mounted in the world: its marks obey foreground occlusion.
+		const resources = createPaperMarkScene(marks, [input.width, input.height], {
+			depthTest: true,
+		});
+		resources.group.position.y = SECTION_MARK_IN_FRONT_METERS;
+		return resources;
+	};
+	let marks = buildMarks(input.marks);
 	group.add(marks.group);
 
 	return {
 		group,
 		paper,
-		marks,
+		get marks(): PaperMarkSceneResources {
+			return marks;
+		},
+		replaceMarks(next: PaperMarkSet): void {
+			group.remove(marks.group);
+			marks.dispose();
+			marks = buildMarks(next);
+			group.add(marks.group);
+		},
 		dispose(): void {
 			group.clear();
 			vellumGeometry.dispose();

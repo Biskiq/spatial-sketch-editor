@@ -355,16 +355,31 @@ function linePositions(geometry: PaperMarkGeometry): number[][] {
  * Build the overlay group for one mark set.
  *
  * Lines are one fat-line batch per tone, fills one batch at their original elevations. Every object
- * is on `STAGE_OVERLAY_LAYER`, has `depthTest: false`, and is ordered above the
- * Paper sheet, so the re-stroke can never be hidden by the drawing it annotates.
+ * is ordered above the drawing it annotates. Paper's own marks are on
+ * `STAGE_OVERLAY_LAYER` with `depthTest: false`, so the re-stroke can never be
+ * hidden by the sheet it annotates.
+ *
+ * A **world** mark set (the Section sheet) instead keeps the default layer and
+ * tests depth. The Section is a physical reading mounted in the world: when a
+ * Scene body stands between the eye and the vellum, a selection or hover mark
+ * on the hidden part of the sheet must be occluded with it, not float over the
+ * obstruction. The mark still sits in front of the vellum and the ink, so it is
+ * never hidden by the drawing it annotates.
  */
+export type PaperMarkSceneOptions = {
+	/** Depth-test marks against the world; false (Paper's own default) is the overlay pass. */
+	readonly depthTest?: boolean;
+};
+
 export function createPaperMarkScene(
 	marks: PaperMarkSet,
 	_resolution: readonly [number, number],
+	options: PaperMarkSceneOptions = {},
 ): PaperMarkSceneResources {
+	const depthTest = options.depthTest === true;
 	const group = new Group();
 	group.name = 'StagePaperMarks';
-	group.layers.set(STAGE_OVERLAY_LAYER);
+	if (!depthTest) group.layers.set(STAGE_OVERLAY_LAYER);
 	const disposables: { dispose(): void }[] = [];
 	const fades: FadeEntry[] = [];
 
@@ -385,7 +400,7 @@ export function createPaperMarkScene(
 				linewidth: widthCssPx,
 				transparent: true,
 				opacity,
-				depthTest: false,
+				depthTest,
 				depthWrite: false,
 				// PLATE inks are semantic colors; tone mapping would shift the gold.
 				toneMapped: false,
@@ -397,7 +412,7 @@ export function createPaperMarkScene(
 			if (dashed) object.computeLineDistances();
 			object.renderOrder = renderOrder;
 			object.frustumCulled = false;
-			object.layers.set(STAGE_OVERLAY_LAYER);
+			if (!depthTest) object.layers.set(STAGE_OVERLAY_LAYER);
 			group.add(object);
 			disposables.push(lineGeometry, material);
 			fades.push({ material, baseOpacity: material.opacity });
@@ -427,14 +442,14 @@ export function createPaperMarkScene(
 			side: DoubleSide,
 			transparent: true,
 			opacity: 0.08,
-			depthTest: false,
+			depthTest,
 			depthWrite: false,
 			toneMapped: false,
 		});
 		const mesh = new Mesh(roomHoverGeometry, material);
 		mesh.renderOrder = PAPER_MARK_LAYER.selectionTint;
 		mesh.frustumCulled = false;
-		mesh.layers.set(STAGE_OVERLAY_LAYER);
+		if (!depthTest) mesh.layers.set(STAGE_OVERLAY_LAYER);
 		group.add(mesh);
 		disposables.push(roomHoverGeometry, material);
 		fades.push({ material, baseOpacity: material.opacity });
@@ -450,14 +465,14 @@ export function createPaperMarkScene(
 			side: DoubleSide,
 			transparent: true,
 			opacity: 0.22,
-			depthTest: false,
+			depthTest,
 			depthWrite: false,
 			toneMapped: false,
 		});
 		const mesh = new Mesh(tintGeometry, material);
 		mesh.renderOrder = PAPER_MARK_LAYER.selectionTint;
 		mesh.frustumCulled = false;
-		mesh.layers.set(STAGE_OVERLAY_LAYER);
+		if (!depthTest) mesh.layers.set(STAGE_OVERLAY_LAYER);
 		group.add(mesh);
 		disposables.push(tintGeometry, material);
 		fades.push({ material, baseOpacity: material.opacity });
@@ -472,14 +487,14 @@ export function createPaperMarkScene(
 			side: DoubleSide,
 			transparent: true,
 			opacity: 1,
-			depthTest: false,
+			depthTest,
 			depthWrite: false,
 			toneMapped: false,
 		});
 		const mesh = new Mesh(cutGeometry, material);
 		mesh.renderOrder = PAPER_MARK_LAYER.selectionHalo - 0.1;
 		mesh.frustumCulled = false;
-		mesh.layers.set(STAGE_OVERLAY_LAYER);
+		if (!depthTest) mesh.layers.set(STAGE_OVERLAY_LAYER);
 		group.add(mesh);
 		disposables.push(cutGeometry, material);
 		fades.push({ material, baseOpacity: 1 });

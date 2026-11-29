@@ -89,11 +89,15 @@ function unique(marks: readonly SectionDimensionMark[]): SectionDimensionMark[] 
 function polygonBounds(polygon: readonly SectionVec2[]) {
 	let uMin = Infinity;
 	let uMax = -Infinity;
-	for (const [u] of polygon) {
+	let vMin = Infinity;
+	let vMax = -Infinity;
+	for (const [u, v] of polygon) {
 		if (u < uMin) uMin = u;
 		if (u > uMax) uMax = u;
+		if (v < vMin) vMin = v;
+		if (v > vMax) vMax = v;
 	}
-	return { uMin, uMax };
+	return { uMin, uMax, vMin, vMax };
 }
 
 function polygonsOf(fragments: readonly SectionFragment[], stream: string): SectionVec2[][] {
@@ -102,6 +106,43 @@ function polygonsOf(fragments: readonly SectionFragment[], stream: string): Sect
 			? [[...fragment.geometry.polygon]]
 			: [],
 	);
+}
+
+type CrossingRun = {
+	readonly uMin: number;
+	readonly uMax: number;
+	readonly polygons: readonly (readonly SectionVec2[])[];
+};
+
+/**
+ * Merge cut polygons into the disconnected `u` runs they actually occupy.
+ *
+ * A Wall crossed twice by one cut (a bowed Wall, or two separate solids) emits
+ * two cut polygons whose `u` extents may be far apart. A width taken over the
+ * union of both bounds would label the empty space between them; each run is a
+ * crossing of its own and is measured on its own span. Pieces that share a `u`
+ * interval because they are vertically stacked (a sill band and its lintel)
+ * merge into one run.
+ */
+function crossingRuns(polygons: readonly (readonly SectionVec2[])[]): CrossingRun[] {
+	const sorted = polygons
+		.map((polygon) => ({ ...polygonBounds(polygon), polygon }))
+		.sort((left, right) => left.uMin - right.uMin || left.uMax - right.uMax);
+	const runs: Array<{
+		uMin: number;
+		uMax: number;
+		polygons: Array<readonly SectionVec2[]>;
+	}> = [];
+	for (const entry of sorted) {
+		const last = runs[runs.length - 1];
+		if (last !== undefined && entry.uMin <= last.uMax + STATION_EPSILON) {
+			last.uMax = Math.max(last.uMax, entry.uMax);
+			last.polygons.push(entry.polygon);
+		} else {
+			runs.push({ uMin: entry.uMin, uMax: entry.uMax, polygons: [entry.polygon] });
+		}
+	}
+	return runs;
 }
 
 type VerticalExtent = { readonly low: number; readonly high: number };
@@ -186,7 +227,7 @@ function topAtGeometry(fragment: SectionFragment, u: number): number | null {
 	return topAtPoints(pointsOf(fragment), closed, u);
 }
 
-/** A Wall crossed: width, its top at each crossing end, and its hosted voids. */
+/** A Wall crossed: width and top per disconnected crossing, and its hosted voids. */
 function wallMarks(
 	fragments: readonly SectionFragment[],
 	hostedVoids: readonly SectionFragment[],
@@ -196,39 +237,35 @@ function wallMarks(
 	const marks: SectionDimensionMark[] = [];
 	let priority = start;
 	if (polygons.length > 0) {
-		let uMin = Infinity;
-		let uMax = -Infinity;
-		for (const polygon of polygons) {
-			const bounds = polygonBounds(polygon);
-			uMin = Math.min(uMin, bounds.uMin);
-			uMax = Math.max(uMax, bounds.uMax);
-		}
-		const startExtent = unionExtentAt(polygons, uMin);
-		const endExtent = unionExtentAt(polygons, uMax);
-		if (startExtent === null || endExtent === null) return [];
-		// The cut width is the crossing's `u` span, read along the bottom chain.
-		marks.push(span([uMin, startExtent.low], [uMax, startExtent.low], 'horizontal', priority++));
-		const startTop = startExtent.high;
-		const endTop = endExtent.high;
-		const top = elevationMark(uMin, startTop, priority++);
-		if (top !== null) marks.push(top);
-		if (Math.abs(startTop - endTop) > SAME_LEVEL_METERS) {
-			const far = elevationMark(uMax, endTop, priority++);
-			if (far !== null) marks.push(far);
+		for (const run of crossingRuns(polygons)) {
+			if (!(run.uMax - run.uMin > STATION_EPSILON)) continue;
+			const startExtent = unionExtentAt(run.polygons, run.uMin);
+			const endExtent = unionExtentAt(run.polygons, run.uMax);
+			if (startExtent === null || endExtent === null) continue;
+			// The cut width is this crossing's own `u` span, read along the bottom chain.
+			marks.push(
+				span([run.uMin, startExtent.low], [run.uMax, startExtent.low], 'horizontal', priority++),
+			);
+			const startTop = startExtent.high;
+			const endTop = endExtent.high;
+			const top = elevationMark(run.uMin, startTop, priority++);
+			if (top !== null) marks.push(top);
+			if (Math.abs(startTop - endTop) > SAME_LEVEL_METERS) {
+				const far = elevationMark(run.uMax, endTop, priority++);
+				if (far !== null) marks.push(far);
+			}
 		}
 		// Sill and head of every crossed Opening this Wall hosts. The void's own
 		// source is the Opening, so it is read from the evaluation, not from the
-		// selected Wall's fragment list.
+		// selected Wall's fragment list. A void's own boundary carries its crown,
+		// which a centre section of the polygon would miss on a partial arch.
 		for (const fragment of hostedVoids) {
 			if (fragment.ref.stream !== 'symbol' || fragment.geometry.kind !== 'polygon') continue;
-			const polygon = fragment.geometry.polygon;
-			const bounds = polygonBounds(polygon);
+			const bounds = polygonBounds(fragment.geometry.polygon);
 			const center = (bounds.uMin + bounds.uMax) / 2;
-			const extent = verticalExtentAt(polygon, center);
-			if (extent === null) continue;
-			const sill = elevationMark(center, extent.low, priority++);
+			const sill = elevationMark(center, bounds.vMin, priority++);
 			if (sill !== null) marks.push(sill);
-			const head = elevationMark(center, extent.high, priority++);
+			const head = elevationMark(center, bounds.vMax, priority++);
 			if (head !== null) marks.push(head);
 		}
 		return marks;
@@ -259,42 +296,38 @@ function wallMarks(
 	return out;
 }
 
-/** An Opening: sill, head (crown for an arch) and width along `u` at the sill. */
+/** An Opening: per void run, its sill, crown and width along `u` at the sill. */
 function openingMarks(
 	fragments: readonly SectionFragment[],
 	start: number,
 ): SectionDimensionMark[] {
-	const voids = fragments.filter(
-		(fragment) =>
-			fragment.ref.stream === 'symbol' &&
-			fragment.role === 'void' &&
-			fragment.geometry.kind === 'polygon',
-	);
+	const voids = fragments
+		.filter(
+			(fragment) =>
+				fragment.ref.stream === 'symbol' &&
+				fragment.role === 'void' &&
+				fragment.geometry.kind === 'polygon',
+		)
+		.map((fragment) => (fragment.geometry as { readonly polygon: readonly SectionVec2[] }).polygon);
 	if (voids.length === 0) return [];
-	let uMin = Infinity;
-	let uMax = -Infinity;
-	let sill = Infinity;
-	let head = -Infinity;
-	for (const fragment of voids) {
-		const polygon = (fragment.geometry as { readonly polygon: readonly SectionVec2[] }).polygon;
-		const bounds = polygonBounds(polygon);
-		uMin = Math.min(uMin, bounds.uMin);
-		uMax = Math.max(uMax, bounds.uMax);
-		const center = (bounds.uMin + bounds.uMax) / 2;
-		const extent = verticalExtentAt(polygon, center);
-		if (extent === null) continue;
-		sill = Math.min(sill, extent.low);
-		head = Math.max(head, extent.high);
-	}
-	if (!Number.isFinite(sill) || !Number.isFinite(head)) return [];
-	const center = (uMin + uMax) / 2;
 	const marks: SectionDimensionMark[] = [];
 	let priority = start;
-	const sillMark = elevationMark(center, sill, priority++);
-	if (sillMark !== null) marks.push(sillMark);
-	const headMark = elevationMark(center, head, priority++);
-	if (headMark !== null) marks.push(headMark);
-	marks.push(span([uMin, sill], [uMax, sill], 'horizontal', priority++));
+	for (const run of crossingRuns(voids)) {
+		let sill = Infinity;
+		let head = -Infinity;
+		for (const polygon of run.polygons) {
+			const bounds = polygonBounds(polygon);
+			sill = Math.min(sill, bounds.vMin);
+			head = Math.max(head, bounds.vMax);
+		}
+		if (!Number.isFinite(sill) || !Number.isFinite(head)) continue;
+		const center = (run.uMin + run.uMax) / 2;
+		const sillMark = elevationMark(center, sill, priority++);
+		if (sillMark !== null) marks.push(sillMark);
+		const headMark = elevationMark(center, head, priority++);
+		if (headMark !== null) marks.push(headMark);
+		marks.push(span([run.uMin, sill], [run.uMax, sill], 'horizontal', priority++));
+	}
 	return marks;
 }
 

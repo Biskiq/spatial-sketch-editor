@@ -143,28 +143,58 @@ export function suppressedFaceSegments(
 	return suppressed;
 }
 
-/** The surviving feature edges of the clipped faces. */
+/**
+ * The surviving feature edges of the clipped faces.
+ *
+ * Suppression is per canonical source: a segment may only hide an edge of its
+ * own source. Indexing by that id turns the scan from `edges × all suppressed`
+ * into `edges × that source's suppressed`. The comparison and its result are
+ * unchanged; a global scan was the dominant cost of a full-width cut on a
+ * dense project.
+ */
 export function featureEdges(
 	faces: readonly ClippedSectionFace[],
 	suppressed: readonly SuppressedSegment[],
+	count?: SectionWorkCount,
 ): SectionEdge[] {
+	const bySource = new Map<string, SuppressedSegment[]>();
+	for (const segment of suppressed) {
+		count?.('section:suppression-segment');
+		const group = bySource.get(segment.sourceId);
+		if (group === undefined) bySource.set(segment.sourceId, [segment]);
+		else group.push(segment);
+	}
 	const edges: SectionEdge[] = [];
 	const seen = new Set<string>();
 	for (const clipped of faces) {
+		const own = bySource.get(clipped.face.sourceId);
 		for (let index = 0; index < clipped.vertices.length; index += 1) {
 			if (clipped.clipEdges[index]) continue;
 			const a = clipped.vertices[index]!;
 			const b = clipped.vertices[(index + 1) % clipped.vertices.length]!;
 			if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) <= 1e-9) continue;
-			if (
-				suppressed.some(
-					(segment) =>
-						segment.sourceId === clipped.face.sourceId &&
-						pointOnSegment(a, segment.a, segment.b) &&
-						pointOnSegment(b, segment.a, segment.b),
-				)
-			) {
-				continue;
+			count?.('section:feature-candidate');
+			if (own !== undefined) {
+				let hidden = false;
+				for (const segment of own) {
+					count?.('section:suppression-compare');
+					// A cheap world-box reject before the two point-on-segment tests: the
+					// edge must lie inside the segment's box to lie on the segment.
+					if (
+						Math.min(a[0], b[0]) < Math.min(segment.a[0], segment.b[0]) - 1e-7 ||
+						Math.max(a[0], b[0]) > Math.max(segment.a[0], segment.b[0]) + 1e-7 ||
+						Math.min(a[1], b[1]) < Math.min(segment.a[1], segment.b[1]) - 1e-7 ||
+						Math.max(a[1], b[1]) > Math.max(segment.a[1], segment.b[1]) + 1e-7 ||
+						Math.min(a[2], b[2]) < Math.min(segment.a[2], segment.b[2]) - 1e-7 ||
+						Math.max(a[2], b[2]) > Math.max(segment.a[2], segment.b[2]) + 1e-7
+					)
+						continue;
+					if (pointOnSegment(a, segment.a, segment.b) && pointOnSegment(b, segment.a, segment.b)) {
+						hidden = true;
+						break;
+					}
+				}
+				if (hidden) continue;
 			}
 			const key = `${clipped.face.sourceId}|${edgeKey(a, b)}`;
 			if (seen.has(key)) continue;

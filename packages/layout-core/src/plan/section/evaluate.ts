@@ -42,6 +42,7 @@ import {
 	type SectionEdgePiece,
 } from './visibility';
 import { subtractOverlaps } from './visibility-occlusion';
+import { p2311Measure } from '../../kernel/work-observer';
 
 type MeasuredSource = {
 	readonly source: SectionSource;
@@ -173,13 +174,18 @@ function openingHosts(compiled: CompiledLayoutGeometry): Map<string, CompiledOpe
 	return openings;
 }
 
-function collectSources(compiled: CompiledLayoutGeometry, _frame: SectionFrame): SectionSource[] {
+function collectSources(
+	compiled: CompiledLayoutGeometry,
+	_frame: SectionFrame,
+	count: (name: string) => void,
+): SectionSource[] {
 	const floors = floorElevations(compiled);
 	const junctions: readonly CompiledJunction[] | undefined = compiled.junctions;
 	const joins = legJoinsByWall(junctions);
 	const sources: SectionSource[] = [];
 	for (const wall of [...compiled.walls].sort(compareSourceIds((entry) => entry.wallId))) {
 		const elevation = floors.get(wall.floorId) ?? 0;
+		count('section:source-body');
 		sources.push({
 			sourceId: wall.wallId,
 			sourceKind: 'wall',
@@ -193,6 +199,7 @@ function collectSources(compiled: CompiledLayoutGeometry, _frame: SectionFrame):
 			| CompiledPhysicalWall
 			| undefined;
 		const elevation = wall === undefined ? 0 : (floors.get(wall.floorId) ?? 0);
+		count('section:source-body');
 		sources.push({
 			sourceId: opening.openingId,
 			sourceKind: 'opening',
@@ -200,6 +207,7 @@ function collectSources(compiled: CompiledLayoutGeometry, _frame: SectionFrame):
 		});
 	}
 	for (const region of [...compiled.regions].sort(compareSourceIds((entry) => entry.regionId))) {
+		count('section:source-body');
 		sources.push({
 			sourceId: region.regionId,
 			sourceKind: 'region',
@@ -207,6 +215,7 @@ function collectSources(compiled: CompiledLayoutGeometry, _frame: SectionFrame):
 		});
 	}
 	for (const room of [...compiled.rooms].sort(compareSourceIds((entry) => entry.roomId))) {
+		count('section:source-body');
 		sources.push({
 			sourceId: room.roomId,
 			sourceKind: 'room-floor',
@@ -214,6 +223,7 @@ function collectSources(compiled: CompiledLayoutGeometry, _frame: SectionFrame):
 		});
 	}
 	for (const object of [...compiled.objects].sort(compareSourceIds((entry) => entry.objectId))) {
+		count('section:source-body');
 		sources.push({
 			sourceId: object.objectId,
 			sourceKind: 'object',
@@ -310,49 +320,54 @@ export function evaluateLayoutSection(
 	const joins = legJoinsByWall(compiled.junctions);
 	const filter = parameters.sourceKindFilter === null ? null : new Set(parameters.sourceKindFilter);
 	const reveal = new Set(parameters.reveal);
-	const sources = collectSources(compiled, frame);
-	const measured: MeasuredSource[] = sources.map((source) => {
-		count('section:source');
-		const base = measureSectionSource(source, frame, count);
-		const filtered = filter !== null && !filter.has(source.sourceKind);
-		const outside =
-			!filtered && (base.reason === 'outside-depth' || base.reason === 'outside-crop');
-		const revealed = outside && reveal.has(source.sourceId);
-		const reason: SectionMembershipReason = filtered ? 'filtered-type' : base.reason;
-		return { source, measured: base, revealed, reason };
-	});
+	const sources = p2311Measure('section:collect', () => collectSources(compiled, frame, count));
+	const measured: MeasuredSource[] = p2311Measure('section:measure', () =>
+		sources.map((source) => {
+			count('section:source');
+			const base = measureSectionSource(source, frame, count);
+			const filtered = filter !== null && !filter.has(source.sourceKind);
+			const outside =
+				!filtered && (base.reason === 'outside-depth' || base.reason === 'outside-crop');
+			const revealed = outside && reveal.has(source.sourceId);
+			const reason: SectionMembershipReason = filtered ? 'filtered-type' : base.reason;
+			return { source, measured: base, revealed, reason };
+		}),
+	);
 	const byId = new Map(measured.map((entry) => [entry.source.sourceId, entry]));
 
-	const records: SectionSourceGeometry[] = [];
-	const generatedWalls = new Set<string>();
-	for (const wall of [...compiled.walls].sort(compareSourceIds((entry) => entry.wallId))) {
-		const wallEntry = byId.get(wall.wallId);
-		const openEntries = wall.openings
-			.map((opening) => byId.get(opening.openingId))
-			.filter((entry): entry is MeasuredSource => entry !== undefined);
-		const needed =
-			wallEntry?.reason === 'included' ||
-			wallEntry?.revealed === true ||
-			openEntries.some((entry) => entry.reason === 'included' || entry.revealed);
-		if (!needed || generatedWalls.has(wall.wallId)) continue;
-		generatedWalls.add(wall.wallId);
-		count('section:wall');
-		records.push(...wallGeometryFor(wall, joins, floors, frame, context.generationId));
-	}
-	for (const entry of measured) {
-		if (entry.source.sourceKind === 'wall' || entry.source.sourceKind === 'opening') continue;
-		if (entry.reason !== 'included' && !entry.revealed) continue;
-		count('section:shape');
-		const geometry = geometryFor(
-			entry.source,
-			compiled,
-			joins,
-			floors,
-			frame,
-			context.generationId,
-		);
-		if (geometry !== null) records.push(geometry);
-	}
+	const records = p2311Measure('section:geometry', () => {
+		const generated: SectionSourceGeometry[] = [];
+		const generatedWalls = new Set<string>();
+		for (const wall of [...compiled.walls].sort(compareSourceIds((entry) => entry.wallId))) {
+			const wallEntry = byId.get(wall.wallId);
+			const openEntries = wall.openings
+				.map((opening) => byId.get(opening.openingId))
+				.filter((entry): entry is MeasuredSource => entry !== undefined);
+			const needed =
+				wallEntry?.reason === 'included' ||
+				wallEntry?.revealed === true ||
+				openEntries.some((entry) => entry.reason === 'included' || entry.revealed);
+			if (!needed || generatedWalls.has(wall.wallId)) continue;
+			generatedWalls.add(wall.wallId);
+			count('section:wall');
+			generated.push(...wallGeometryFor(wall, joins, floors, frame, context.generationId));
+		}
+		for (const entry of measured) {
+			if (entry.source.sourceKind === 'wall' || entry.source.sourceKind === 'opening') continue;
+			if (entry.reason !== 'included' && !entry.revealed) continue;
+			count('section:shape');
+			const geometry = geometryFor(
+				entry.source,
+				compiled,
+				joins,
+				floors,
+				frame,
+				context.generationId,
+			);
+			if (geometry !== null) generated.push(geometry);
+		}
+		return generated;
+	});
 
 	const included = records.filter((record) => byId.get(record.sourceId)?.reason === 'included');
 	const revealedRecords = records.filter((record) => byId.get(record.sourceId)?.revealed === true);
@@ -360,21 +375,35 @@ export function evaluateLayoutSection(
 	const fragments: SectionFragment[] = [];
 	for (const record of included) fragments.push(...record.cut, ...record.symbol);
 
-	const faces = included.flatMap((record) => record.faces);
-	const suppressed = suppressedFaceSegments(faces, frame);
-	const clipped = faces.flatMap((face) => {
-		count('section:face');
-		return clipSectionFace(face, frame);
+	const classified = p2311Measure('section:visibility', () => {
+		const faces = p2311Measure('section:visibility-faces', () =>
+			included.flatMap((record) => record.faces),
+		);
+		const suppressed = p2311Measure('section:visibility-suppress', () =>
+			suppressedFaceSegments(faces, frame),
+		);
+		const clipped = p2311Measure('section:visibility-clip', () =>
+			faces.flatMap((face) => {
+				count('section:face');
+				return clipSectionFace(face, frame);
+			}),
+		);
+		const edges = p2311Measure('section:visibility-edges', () =>
+			featureEdges(clipped, suppressed, count),
+		);
+		const cutPolygons = cutPolygonsOf(
+			included
+				.filter((record) => record.sourceKind !== 'room-floor')
+				.flatMap((record) => record.cut)
+				.filter((fragment) => fragment.role !== 'space'),
+		);
+		const occluders = p2311Measure('section:visibility-occluders', () =>
+			buildOccluders(clipped, cutPolygons, frame),
+		);
+		return p2311Measure('section:visibility-classify', () =>
+			classifySectionEdges(edges, occluders, frame, observer),
+		);
 	});
-	const edges = featureEdges(clipped, suppressed);
-	const cutPolygons = cutPolygonsOf(
-		included
-			.filter((record) => record.sourceKind !== 'room-floor')
-			.flatMap((record) => record.cut)
-			.filter((fragment) => fragment.role !== 'space'),
-	);
-	const occluders = buildOccluders(clipped, cutPolygons, frame);
-	const classified = classifySectionEdges(edges, occluders, frame, observer);
 	for (const piece of classified.projected) {
 		fragments.push(edgeFragment(piece, context.generationId, 'projected', 'included', false));
 	}
@@ -388,7 +417,7 @@ export function evaluateLayoutSection(
 		if (!entry.revealed || entry.reason !== 'outside-depth') continue;
 		const ownSuppressed = suppressedFaceSegments(record.faces, frame);
 		const ownClipped = record.faces.flatMap((face) => clipSectionFace(face, frame, 'crop'));
-		const ownEdges = featureEdges(ownClipped, ownSuppressed);
+		const ownEdges = featureEdges(ownClipped, ownSuppressed, count);
 		revealedPieces.push(...revealedEdgePieces(ownEdges, frame));
 	}
 	// N12 applies to x-ray ink too: reveal is not an exemption from the
@@ -398,40 +427,41 @@ export function evaluateLayoutSection(
 		fragments.push(edgeFragment(piece, context.generationId, 'hidden', entry.reason, true));
 	}
 
-	const deduped = dedupeFragments(fragments);
-	const counts = new Map<string, number>();
-	for (const fragment of deduped) {
-		counts.set(fragment.ref.sourceId, (counts.get(fragment.ref.sourceId) ?? 0) + 1);
-	}
-	const finalized: SectionFragment[] = deduped.map((fragment) => {
-		const entry = byId.get(fragment.ref.sourceId)!;
-		return {
-			...fragment,
-			membership: entry.revealed && fragment.revealed ? entry.reason : fragment.membership,
+	const { finalized, streams, membership } = p2311Measure('section:finalize', () => {
+		const deduped = dedupeFragments(fragments);
+		const counted = new Map<string, number>();
+		for (const fragment of deduped) {
+			counted.set(fragment.ref.sourceId, (counted.get(fragment.ref.sourceId) ?? 0) + 1);
+		}
+		const sorted: SectionFragment[] = deduped.map((fragment) => {
+			const entry = byId.get(fragment.ref.sourceId)!;
+			return {
+				...fragment,
+				membership: entry.revealed && fragment.revealed ? entry.reason : fragment.membership,
+			};
+		});
+		sorted.sort(compareFragments);
+		const orderedStreams: SectionStreams = {
+			cut: sorted.filter((fragment) => fragment.ref.stream === 'cut'),
+			projected: sorted.filter((fragment) => fragment.ref.stream === 'projected'),
+			hidden: sorted.filter((fragment) => fragment.ref.stream === 'hidden'),
+			symbol: sorted.filter((fragment) => fragment.ref.stream === 'symbol'),
 		};
-	});
-	finalized.sort(compareFragments);
-
-	const streams: SectionStreams = {
-		cut: finalized.filter((fragment) => fragment.ref.stream === 'cut'),
-		projected: finalized.filter((fragment) => fragment.ref.stream === 'projected'),
-		hidden: finalized.filter((fragment) => fragment.ref.stream === 'hidden'),
-		symbol: finalized.filter((fragment) => fragment.ref.stream === 'symbol'),
-	};
-
-	const membership: SectionSourceMembership[] = measured.map((entry) => {
-		const noFragments = (counts.get(entry.source.sourceId) ?? 0) === 0;
-		const reason: SectionMembershipReason =
-			entry.reason === 'included' && noFragments ? 'no-meaningful-projection' : entry.reason;
-		return {
-			sourceId: entry.source.sourceId,
-			sourceKind: entry.source.sourceKind,
-			reason,
-			eligible: reason === 'included' || entry.revealed,
-			revealed: entry.revealed,
-			depthRange: entry.measured.depthRange,
-			cropOverhangMeters: entry.measured.cropOverhangMeters,
-		};
+		const rows: SectionSourceMembership[] = measured.map((entry) => {
+			const noFragments = (counted.get(entry.source.sourceId) ?? 0) === 0;
+			const reason: SectionMembershipReason =
+				entry.reason === 'included' && noFragments ? 'no-meaningful-projection' : entry.reason;
+			return {
+				sourceId: entry.source.sourceId,
+				sourceKind: entry.source.sourceKind,
+				reason,
+				eligible: reason === 'included' || entry.revealed,
+				revealed: entry.revealed,
+				depthRange: entry.measured.depthRange,
+				cropOverhangMeters: entry.measured.cropOverhangMeters,
+			};
+		});
+		return { finalized: sorted, streams: orderedStreams, membership: rows };
 	});
 	const known = new Set(sources.map((source) => source.sourceId));
 	const unmatchedRevealIds = [...reveal].filter((id) => !known.has(id)).sort();

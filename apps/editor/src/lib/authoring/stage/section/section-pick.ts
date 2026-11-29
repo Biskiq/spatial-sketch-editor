@@ -23,7 +23,7 @@ import {
 	presentedSectionNow,
 	type PresentedSection,
 } from './section-resolved';
-import { sectionWorldPoint } from './section-frame';
+import { sectionWorldPoint, type SectionSheetRayHit } from './section-frame';
 import { PLAN_HIT_TOLERANCE_CSS_PX } from '../../layout/plan-pick-geometry';
 import { SECTION_EDIT_REFUSAL } from './section-contracts';
 
@@ -125,9 +125,8 @@ function candidatesAt(
 	query: StagePickQuery,
 	evaluation: ViewportEvaluation,
 	token: ViewportEvaluationToken,
+	localHit: SectionSheetRayHit,
 ): Candidate[] {
-	const localHit = sectionLocalHitAtCssOf(section, css, evaluation, token);
-	if (localHit === null) return [];
 	const local: SectionVec2 = [localHit.u, localHit.v];
 	const tolerance = query.coarse ? SECTION_COARSE_TOLERANCE_CSS_PX : PLAN_HIT_TOLERANCE_CSS_PX;
 	const candidates: Candidate[] = [];
@@ -199,7 +198,7 @@ export function withSectionPick<C extends Pick<StageAdapterContext, 'evaluation'
 		const token = evaluation.token;
 		const localHit = sectionLocalHitAtCssOf(section, query.css, evaluation, token);
 		if (localHit === null) return inner(query, context);
-		const best = candidatesAt(query.css, section, query, evaluation, token)[0];
+		const best = candidatesAt(query.css, section, query, evaluation, token, localHit)[0];
 		if (best === undefined) {
 			// Blank vellum is opaque, but only to what is behind it: a pick the
 			// arbitration places nearer than the sheet keeps its press and its

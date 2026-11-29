@@ -109,13 +109,13 @@ blank vellum still blocks content behind it but defers to a pick the arbitration
 the sheet (plus 1 mm). The mounted Section's no-authoring/no-history refusal is unchanged, and the
 coarse-pointer route is asserted through `sectionPressClaimForEvent` in `section-reading.test.ts`.
 - **Rebuild scheduling.** `sectionXrayIds` is a camera-independent derived set, and
-`StageSectionSheet` memoises its Paper rebuild by the evaluation identity (plus x-ray, size and
-selection/hover), so a camera-only orbit or projection change no longer mints a new drawing. The
-mount keeps the single `presented` prop.
-- **N13.** The differential now uses genuine three-/four-way sectors (junction keel patches) on the
-Junction assembly union mesh, densified to 5 mm and named `sampledHausdorff`. It establishes the
-approved `2τ = 1e-4 m` bound for the samples taken; it is a sampled comparison, not a continuous
-proof, and it is not claimed per source Wall.
+`StageSectionSheet` splits its scene into a base (vellum + Paper ink) keyed by evaluation identity,
+x-ray set and CSS size, and a mark scene replaced by `replaceMarks` for selection/hover only. A
+camera-only orbit or projection change keeps the base; hover and selection do not reconstruct the
+ink. Reveal is normalised to ids whose membership can actually change, so selecting included ink
+reuses the base evaluation object. The mount keeps the single `presented` prop.
+- **N13.** The differential now uses the certified test oracle described below; it is no longer a
+5 mm sampled bound. The guarantees and their exact limits are stated in the next section.
 - **Junction selection.** At an exact shared station the visible fill is coincident ink and the pick
 returns one deterministic owning Wall. Re-running the live fixtures at this head reaches Wall 1 for
 L, Walls 1/2 for T, Walls 4/1 for X and Walls 3/1/2 for Y. Where the arms have distinct pieces, the
@@ -123,6 +123,112 @@ live offset L cut (`21`) selects each owning Wall; the per-source L/T/X/Y pieces
 asserted geometrically by F9/F10 and N13, not by a live pick of every arm. There is no separate
 piece to pick for the arms whose faces coincide at the exact station. The square-on Opening case is
 now `31`: the measured width equals the authored 1.0 m.
+
+## Deep engineering pass — certified geometry, dimensions, scalability
+
+### N13 is certified, not sampled
+
+`tests/lib/authoring/stage/section/n13-geometry.ts` is a test-only oracle. It changes no production
+mesh, cap, mesh-section or Section code.
+
+- **Filled membership is even-odd across all cap rings**, so an Opening's cap hole is a hole, not
+material. `intervalsAt` pairs crossings from all rings together for the same reason.
+- **Boundary comparison is certified by adaptive subdivision.** Distance to a closed set is
+1-Lipschitz, so a subsegment of length `L` whose endpoints are within `d` certifies the whole
+subsegment within `d + L/2`. Subdivision stops only inside `2τ = 1e-4 m`. Segments are first split at
+boundary crossings; inside stretches certify at distance zero. A `BoundaryGrid` keeps point queries
+local; the comparison is run in both directions.
+- **Symmetric-difference area is integrated exactly on vertical slabs.** Slab breaks are every
+vertex and every proper cross-set edge intersection; inside a slab the interval endpoints are
+affine, so the midpoint rule is exact. The bound is `2τ · perimeter`.
+- **Topology:** every analytic and cap ring must be simple; signed cap area must equal the analytic
+area within the same bound. The ownership partition separately requires
+`Σ analytic area − union area ≤ 1e-6 m²`, so two sources cannot double-cover one cut piece.
+
+There are 17 differential fixtures: straight Wall, rectangular door/window, pointed arch, gable
+apex, L/T/X/Y Junctions, exact shared station, a curved Wall crossed twice, a curved Wall hosting an
+Opening, a rigid rotation offset 250 m, a cut 0.05 mm inside a face, just-outside (no material), and
+a concave Region. Five oracle self-tests in `n13-geometry.test.ts` prove the checker can fail: a
+contained ring is a hole, a 0.5 mm square offset fails, a sub-millimetre spike fails, a self-crossing
+ring is rejected, and the symmetric-difference area is exact for offset squares and for a ring with
+a hole.
+
+**Per-source Junction verification is not possible with the production meshes as they are.** A
+per-Wall mesh suppresses its end at a Junction, so its cut is open there. The three-way test now
+asserts this directly (`unmatchedVertices > 0`) rather than assuming it. What is established without
+changing production meshes is: the assembly cap matches the analytic union, and the ownership
+partition proves no per-source double cover. A per-Wall cap comparison would require a different
+production mesh contract; it is not proposed here.
+
+**Limits.** The oracle compares simple polygonal rings; a genus change that preserves area and
+boundary distance would not be named separately. Cuts closer than the 0.05 mm weld tolerance are not
+admitted; the 0.05 mm inside-face case is the strongest near-coincident case tested. Curved Walls are
+compared as their compiled chordal bodies, not analytic curves. Symmetric-difference integration is
+pairwise over cross-set edges and is test-only (the two 250 m/rotation and near-coincident cases take
+2–3 s each under load; both have an explicit 20 s test budget so a full-suite run does not turn that
+cost into a timeout).
+
+### Dimensions
+
+- `wallMarks` merges cut polygons into disconnected `u` runs before measuring. A bowed Wall crossed
+twice reports two widths and two tops; the empty space between the crossings is never labelled. The
+curved-Wall regression covers this.
+- An Opening reads its own `void` polygon's `v` bounds: sill and crown. A pointed arch cut square-on
+reports its arch crown (`2 m`) and width at the sill (`1.4 m`), not an authored head box.
+- A gable-topped Wall crossed at the apex station reports its true apex top (`3.5 m` label). The
+evaluated plane sits the contact offset before the exact apex, so the sampled point is 0.075 mm low;
+the label and the contract tolerance are unaffected.
+- A gable Region reports thickness `0.2 m` at the ridge, never the `1.2 m` gable rise. A concave U
+Region crossed through its open court reports two separate arms, each with its own underside, top and
+`0.2 m` thickness; no horizontal mark spans the court.
+
+### Section marks and occlusion
+
+Section marks now opt into `depthTest: true` on the default layer, so foreground Scene content
+occludes them like the sheet's own ink. Paper's selection/hover marks keep their depth-free overlay
+behaviour; the Section's own marks are the ones that must respect world occlusion. `replaceMarks`
+removes and disposes only the previous mark scene, never the vellum or Paper base.
+
+### Measured scalability
+
+The Section-specific investigation used a 9 × 9 grid: 144 Walls, 60 Openings, 21 Regions, 225
+compiled sources. A full-width cut crosses 76 Walls and produces 5,767 clipped faces and 2,019
+fragments; a 1 m narrow cut rejects all but 13 candidates and produces 73 fragments.
+
+A controlled same-process A/B on 400 clipped faces, 8,784 suppressed segments and 304 feature edges
+measured the old global suppression scan at **51.5 ms** and the per-source scan at **2.4 ms** (last
+of four warm runs), with identical output. The old scan could compare up to 12.9 M
+candidate × suppressed pairs; the new one compares 990,255 on the full dense cut. Counts are
+deterministic (`section:suppression-compare`, `section:feature-candidate`,
+`section:suppression-segment`) and are guarded by `layout-section-dense.heavy.test.ts`.
+
+Phase observation on the dense fixture (one warm pass; wall-clock varied 0.25–0.64 s under host
+load): `collect` 2–3 ms, `measure` 46 ms, `geometry` 9 ms, `visibility` 210 ms of which
+`featureEdges` 42 ms and `classifySectionEdges` 127 ms, `finalize` 2.6 ms. A 13 × 13 grid (312 Walls,
+490 sources) took 414 ms median for an 8,528-face full cut and 27.8 ms for a narrow cut. Every source
+body is still constructed before membership: on the narrow 13 × 13 cut that is 490 bodies and
+6.8 ms of 27.8 ms. Lazy body construction would therefore remove a small, bounded cost; it is not
+implemented because the evidence does not justify the extra state.
+
+The pick now computes the pointer's sheet ray/plane hit once per event instead of twice. Segment
+projection for visible spans remains proportional to the visible fragment count; no measurement
+showed it as a dominant cost. Camera-only changes do not call the evaluator: the memo is keyed by
+geometry identity, compile generation and value-equal parameters, and `sectionXrayIds` reads no
+Camera value.
+
+### Remaining risks and unmeasured cases
+
+- Component-level scheduling is asserted by the base-identity/`replaceMarks` test and by code
+  structure, not by an instrumented production counter. Paper construction's absolute cost is not
+  separately benchmarked; the test proves the base is not reconstructed, not how long its first
+  build takes.
+- Per-source Junction caps remain unprovable without a production mesh change; ownership and the
+  assembly differential are the available guarantees.
+- The N13 oracle does not classify genus beyond simple rings and the symmetric-difference bound.
+- Grazing cuts at or below the weld/contact tolerances are excluded from the admitted domain.
+- The mature dense projection/occlusion pass remains the dominant full-cut cost; no approximate
+  culling or spatial index was added because the exact pass is bounded and the narrow interaction
+  path is fast.
 
 ## Stack overflow after Section
 
@@ -142,10 +248,15 @@ fix is a bounded hardening plus regression rather than a demonstrated Section-sp
 
 ## Automated coverage vs. this pass
 
-Already green at this re-review head: `section-reading.test.ts` (28), `section-n13.test.ts` (10),
-`layout-section-representation.test.ts` (74), the mounted press-drag guard, the A-S1 rendered
-fixture, `test:arch` (460), `check` and Biome. The `appendNumbers` regression is in
-`stage-outline.test.ts` (17/17). The re-review's 16–27 evidence remains valid.
+Already green at this head: `section-reading.test.ts` (34), `section-n13.test.ts` (17),
+`n13-geometry.test.ts` (5), `paper-marks.test.ts` (23), `layout-section-representation.test.ts` (74),
+`layout-section-dense.heavy.test.ts` (2), the mounted press-drag guard, the A-S1 rendered fixture,
+`test:arch`, `check` and Biome. The `appendNumbers` regression is in `stage-outline.test.ts`
+(17/17). The re-review's 16–27 evidence remains valid.
+
+The §G 41/42 frames differ by 0 px, but the structural proof of Camera restoration is the mounted
+`expect(facade().camera.state()).toEqual(entry)` in the Face → Put back and Escape journeys. The
+pixel comparison is consistent visual evidence, not the only evidence.
 
 This browser pass now also covers floor and overhead Regions, flat/shed/gable forms, closed,
 open-to-sky and open-sided Spaces, square-on Opening sill/head/width, Flip with a selected sloped

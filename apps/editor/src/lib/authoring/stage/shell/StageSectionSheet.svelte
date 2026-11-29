@@ -4,19 +4,21 @@
 	 *
 	 * Mounted only while Section is presented: the 3d reading, Section on, no
 	 * Plan Sheet, no Face frame. It draws the opaque vellum, the Section's Paper
-	 * ink and its own selection/hover marks in one group; a selection change
-	 * rebuilds the group (≤1 per change) because marks always match the ink.
+	 * ink and its own selection/hover marks in one group.
 	 *
 	 * The presented object gains a new projected quad on every Camera update.
-	 * The group is rebuilt only when its **ink** changes — the memoised
-	 * evaluation, its x-ray set, the selection/hover marks or the CSS size — so
-	 * a Camera-only orbit or projection change keeps the Paper resources.
+	 * The base (vellum + Paper ink) is rebuilt only when its **content** changes
+	 * — the memoised evaluation, its x-ray set, or the CSS size — so a Camera-only
+	 * orbit or projection change keeps the Paper resources. A selection or hover
+	 * change that leaves the evaluation intact swaps only the small mark scene:
+	 * the ink is not reconstructed for a pointer move.
 	 */
 	import { onDestroy } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
 	import { Group } from 'three';
 	import type { SectionEvaluation } from '@portfolio/layout-core/world';
 	import { paperMarkSet } from '../paper-marks';
+	import type { PaperPlanDrawing } from '../paper-plan';
 	import type { StageSelectionEntry } from '../semantic-selection';
 	import { presentedSectionPaperDrawing } from '../section/section-paper-drawing';
 	import type { PresentedSection } from '../section/section-resolved';
@@ -48,6 +50,7 @@
 		readonly xrayIds: ReadonlySet<string>;
 		readonly width: number;
 		readonly height: number;
+		readonly drawing: PaperPlanDrawing;
 		readonly selection: StageSelectionEntry | null;
 		readonly hover: StageSelectionEntry | null;
 		readonly resources: SectionSheetSceneResources;
@@ -57,16 +60,19 @@
 	$effect(() => {
 		const evaluation = presented.evaluation;
 		const xrayIds = presented.xrayIds;
-		if (
-			built !== null &&
-			built.evaluation === evaluation &&
-			built.xrayIds === xrayIds &&
-			built.width === width &&
-			built.height === height &&
-			built.selection === selection &&
-			built.hover === hover
-		)
+		const baseChanged =
+			built === null ||
+			built.evaluation !== evaluation ||
+			built.xrayIds !== xrayIds ||
+			built.width !== width ||
+			built.height !== height;
+		if (!baseChanged && built !== null) {
+			if (built.selection === selection && built.hover === hover) return;
+			built.resources.replaceMarks(paperMarkSet(built.drawing, selection, hover));
+			built = { ...built, selection, hover };
+			invalidate();
 			return;
+		}
 		if (built !== null) {
 			root.remove(built.resources.group);
 			built.resources.dispose();
@@ -88,6 +94,7 @@
 			xrayIds,
 			width,
 			height,
+			drawing,
 			selection,
 			hover,
 			resources

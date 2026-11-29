@@ -3,16 +3,20 @@
  *
  * Each fixture compiles once, then cuts the same compiled body twice: once with
  * SL3b's analytic evaluator, once with SL2's plane section of the drawn mesh.
- * The per-source Hausdorff distance between the analytic cut polygons and the
- * cap loops must stay within 2τ, τ = `SECTION_WELD_TOLERANCE_METERS`. Both sides
- * read the same compiled body; no value is read from a property or re-derived
- * from a Plan.
+ * The per-source comparison is **certified**, not sampled: every boundary point
+ * of each set is proved within 2τ of the other filled set by adaptive
+ * subdivision (`n13-geometry.ts`), the shared boundary is simple, the
+ * symmetric-difference area is within `2τ · perimeter`, and the signed cap area
+ * equals the analytic area. τ = `SECTION_WELD_TOLERANCE_METERS`. Both sides read
+ * the same compiled body; no value is read from a property or re-derived from a
+ * Plan.
  *
  * The same-body subset is the plan's: straight Walls, rectangular and arched
  * Openings on straight Walls, Junction patches, profiled tops on straight Walls,
- * and flat and sloped Regions. Curved Walls are compared by point-to-surface
- * distance only (no area or along-line comparison), because their compiled body
- * is a chordal approximation.
+ * flat, sloped, gable and concave Regions, rigid rotation at a 250 m project
+ * offset, near-coincident faces, and a curved host with an Opening. Curved Walls
+ * are additionally compared by point-to-surface distance only (no area or
+ * along-line claim), because their compiled body is a chordal approximation.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -45,12 +49,20 @@ import {
 	sectionLocalPoint,
 	sectionWorldPoint,
 } from '$lib/authoring/stage/section/section-frame';
+import {
+	certifyWithin,
+	distanceToRings,
+	distanceToSegment,
+	ringArea,
+	ringIsSimple,
+	symmetricDifferenceArea,
+	unionArea,
+	type Point,
+} from './n13-geometry';
 
 const GEN = { generationId: 'gen-n13' };
 const TAU = SECTION_WELD_TOLERANCE_METERS;
 
-
-type Point = readonly [number, number];
 type Vec3 = readonly [number, number, number];
 
 type MeshInput = {
@@ -201,81 +213,71 @@ function capRings(
 	);
 }
 
-function distanceToSegment(point: Point, a: Point, b: Point): number {
-	const dx = b[0] - a[0];
-	const dy = b[1] - a[1];
-	const squared = dx * dx + dy * dy;
-	const t =
-		squared === 0
-			? 0
-			: Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / squared));
-	return Math.hypot(point[0] - (a[0] + dx * t), point[1] - (a[1] + dy * t));
-}
-
-function distanceToRings(point: Point, rings: readonly Point[][]): number {
-	let best = Infinity;
-	for (const ring of rings) {
-		for (let index = 0; index < ring.length; index += 1) {
-			best = Math.min(best, distanceToSegment(point, ring[index]!, ring[(index + 1) % ring.length]!));
-		}
-	}
-	return best;
-}
-
-function contains(ring: readonly Point[], [x, y]: Point): boolean {
-	let inside = false;
-	for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index, index += 1) {
-		const a = ring[index]!;
-		const b = ring[previous]!;
-		if (a[1] > y !== b[1] > y) {
-			const crossX = ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0];
-			if (x < crossX) inside = !inside;
-		}
-	}
-	return inside;
-}
-
-/** Distance to the filled union: a point inside any ring is at distance 0. */
-function distanceToRegion(point: Point, rings: readonly Point[][]): number {
-	if (rings.some((ring) => contains(ring, point))) return 0;
-	return distanceToRings(point, rings);
-}
-
-/** Interior sampling step of the differential: 5 mm along every edge. */
-const SAMPLE_STEP_METERS = 0.005;
-
-/**
- * Vertices plus interior points at most `SAMPLE_STEP_METERS` apart. N13 is a
- * **sampled** comparison: it establishes no continuum Hausdorff distance, and
- * the 5 mm step is reported so the claim is not read as one.
- */
-function samples(rings: readonly Point[][]): Point[] {
-	const out: Point[] = [];
+function perimeterOf(rings: readonly Point[][]): number {
+	let total = 0;
 	for (const ring of rings) {
 		for (let index = 0; index < ring.length; index += 1) {
 			const a = ring[index]!;
 			const b = ring[(index + 1) % ring.length]!;
-			const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-			const steps = Math.max(1, Math.ceil(length / SAMPLE_STEP_METERS));
-			for (let step = 0; step < steps; step += 1) {
-				const amount = step / steps;
-				out.push([a[0] + (b[0] - a[0]) * amount, a[1] + (b[1] - a[1]) * amount]);
-			}
+			total += Math.hypot(b[0] - a[0], b[1] - a[1]);
 		}
 	}
-	return out;
+	return total;
+}
+
+/** Sum of the analytic cut pieces' areas; each piece is a simple ring. */
+function analyticArea(rings: readonly Point[][]): number {
+	return rings.reduce((sum, ring) => sum + Math.abs(ringArea(ring)), 0);
 }
 
 /**
- * Sampled Hausdorff between the **filled** cut bodies. Interior seams between
- * adjacent cut pieces of one source are not a boundary of the crossed material,
- * so a sample inside the other body is at distance 0.
+ * N13's comparison of one source's analytic cut with its mesh caps.
+ *
+ * Four independent claims, all test-side:
+ *
+ * 1. every boundary point of each set is within `2τ` of the other filled set,
+ *    certified by adaptive subdivision, not sampled;
+ * 2. the shared boundary is simple (no self-crossing ring);
+ * 3. the symmetric-difference area is within `2τ · perimeter` (a boundary
+ *    within ε can displace at most ε·P of area);
+ * 4. the signed cap area equals the analytic area within the same bound.
+ *
+ * A hole is material's absence in both membership and the scanline integration,
+ * so an Opening's void cannot pass by being counted as filled.
  */
-function sampledHausdorff(a: readonly Point[][], b: readonly Point[][]): number {
-	let worst = 0;
-	for (const point of samples(a)) worst = Math.max(worst, distanceToRegion(point, b));
-	for (const point of samples(b)) worst = Math.max(worst, distanceToRegion(point, a));
-	return worst;
+function expectRingsMatch(
+	rings: readonly Point[][],
+	caps: readonly Point[][],
+	capArea: number,
+	label: string,
+): void {
+	expect(rings.length, `${label}: analytic cut is empty`).toBeGreaterThan(0);
+	expect(caps.length, `${label}: cap is empty`).toBeGreaterThan(0);
+	for (const ring of rings) expect(ringIsSimple(ring), `${label}: analytic ring is not simple`).toBe(true);
+	for (const ring of caps) expect(ringIsSimple(ring), `${label}: cap ring is not simple`).toBe(true);
+
+	const outward = certifyWithin(rings, caps, 2 * TAU);
+	const inward = certifyWithin(caps, rings, 2 * TAU);
+	expect(
+		outward.within,
+		`${label}: analytic boundary leaves the cap at ${JSON.stringify(outward.witness)}`,
+	).toBe(true);
+	expect(
+		inward.within,
+		`${label}: cap boundary leaves the analytic cut at ${JSON.stringify(inward.witness)}`,
+	).toBe(true);
+	expect(Math.max(outward.bound, inward.bound)).toBeLessThanOrEqual(2 * TAU);
+
+	const perimeter = perimeterOf(rings) + perimeterOf(caps);
+	const areaTolerance = 2 * TAU * perimeter + 1e-9;
+	const symmetric = symmetricDifferenceArea(rings, caps);
+	expect(symmetric, `${label}: symmetric-difference area ${symmetric}`).toBeLessThanOrEqual(
+		areaTolerance,
+	);
+	expect(
+		Math.abs(analyticArea(rings) - capArea),
+		`${label}: analytic ${analyticArea(rings)} vs cap ${capArea}`,
+	).toBeLessThanOrEqual(areaTolerance);
 }
 
 /** A cut fragment of a Junction patch: the strip emits it with no `subRef`. */
@@ -342,11 +344,10 @@ function expectSameBody(
 	const frame = sectionFrameOf(section.parameters);
 	for (const [sourceId, mesh] of meshes) {
 		const rings = sourceRings(section, sourceId);
-		expect(rings.length, `${sourceId} should be cut`).toBeGreaterThan(0);
 		const { loops, basis } = meshSection(mesh, section);
 		const caps = capRings(loops, basis, frame);
-		const distance = sampledHausdorff(rings, caps);
-		expect(distance, `${sourceId} sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
+		const capArea = loops.reduce((sum, loop) => sum + loop.signedArea, 0);
+		expectRingsMatch(rings, caps, capArea, sourceId);
 	}
 }
 
@@ -389,6 +390,19 @@ function regionMesh(compiled: CompiledLayoutGeometry, regionId: string): MeshInp
 		positions: positions.array as Float32Array,
 		index,
 	};
+}
+
+/**
+ * Ownership partition: the analytic cut pieces of several sources may not
+ * double-cover material. This is independent of the assembly differential —
+ * it reads only the per-source pieces — so a duplicated keel patch or the same
+ * Wall emitted under two ids is caught even when the union cap still closes.
+ */
+function expectOwnershipPartition(section: SectionEvaluation, sourceIds: readonly string[]): void {
+	const rings = sourceIds.flatMap((sourceId) => sourceRings(section, sourceId));
+	expect(rings.length).toBeGreaterThan(0);
+	const overlap = analyticArea(rings) - unionArea(rings);
+	expect(overlap, `per-source cut area is double-covered by ${overlap} m²`).toBeLessThanOrEqual(1e-6);
 }
 
 describe('SL3c N13: analytic Section against SL2 caps', () => {
@@ -500,6 +514,18 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			0,
 		);
 		expect(patches, 'the three-way cut crosses at least one keel patch').toBeGreaterThan(0);
+		expectOwnershipPartition(section, cutIds);
+		// Establish, rather than assume, why ownership needs its own check: one
+		// Wall's mesh ends open at the suppressed Junction, so its cap at this
+		// plane is not a closed oracle. Only the assembly can compare to the
+		// analytic union; per-source correctness must come from the partition.
+		const single = sectionMeshes([meshes.get(cutIds[0]!)!], planeOf(section), {
+			weldToleranceMeters: TAU,
+		});
+		expect(
+			single.issues.some((issue) => issue.unmatchedVertices > 0),
+			`per-Wall cap unexpectedly closed at the suppressed Junction: ${JSON.stringify(single.issues)}`,
+		).toBe(true);
 		// A per-Wall mesh is open at a suppressed Junction end, so the caps that
 		// close around a keel patch exist only on the assembly. This is a
 		// same-body comparison of the Junction assembly, never a per-source claim.
@@ -509,8 +535,8 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			section,
 		);
 		const caps = capRings(loops, basis, sectionFrameOf(section.parameters));
-		const distance = sampledHausdorff(rings, caps);
-		expect(distance, `three-way assembly sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
+		const capArea = loops.reduce((sum, loop) => sum + loop.signedArea, 0);
+		expectRingsMatch(rings, caps, capArea, 'three-way assembly');
 	});
 
 	it('a four-way Junction: the cut crosses a genuine keel patch and matches each Wall’s caps', () => {
@@ -551,14 +577,62 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			0,
 		);
 		expect(patches, 'the four-way cut crosses at least one keel patch').toBeGreaterThan(0);
+		expectOwnershipPartition(section, cutIds);
 		const rings = cutIds.flatMap((id) => sourceRings(section, id));
 		const { loops, basis } = meshSection(
 			combinedMesh(cutIds.map((id) => meshes.get(id)!)),
 			section,
 		);
 		const caps = capRings(loops, basis, sectionFrameOf(section.parameters));
-		const distance = sampledHausdorff(rings, caps);
-		expect(distance, `four-way assembly sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
+		const capArea = loops.reduce((sum, loop) => sum + loop.signedArea, 0);
+		expectRingsMatch(rings, caps, capArea, 'four-way assembly');
+	});
+
+	it('exact shared station: the assembly still closes and each patch has one owner', () => {
+		const legs: Array<[string, LayoutVec2]> = [
+			['north', [0, 3]],
+			['southwest', [-2.598076211353316, -1.5]],
+			['southeast', [2.598076211353316, -1.5]],
+		];
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'center', point: [0, 0] as LayoutVec2 },
+				...legs.map(([id, point]) => ({ id, point })),
+			],
+			walls: legs.map(([id], index) => ({
+				id: `w${index}`,
+				startJunctionId: 'center',
+				endJunctionId: id,
+				thickness: 0.2,
+				height: 3,
+				top: { kind: 'level' as const },
+				centerline: { kind: 'line' as const },
+			})),
+		};
+		const compiled = compile(document);
+		const overrides: Partial<SectionParameters> = {
+			origin: [0, 0],
+			along: [Math.SQRT1_2, Math.SQRT1_2],
+			normal: [Math.SQRT1_2, -Math.SQRT1_2],
+			halfLength: 3,
+			depthMeters: 4,
+		};
+		const section = analytic(compiled, overrides);
+		const meshes = wallMeshes(compiled);
+		const cutIds = compiled.walls
+			.filter((wall) => sourceRings(section, wall.wallId).length > 0)
+			.map((wall) => wall.wallId);
+		expect(cutIds.length).toBeGreaterThanOrEqual(2);
+		expectOwnershipPartition(section, cutIds);
+		const rings = cutIds.flatMap((id) => sourceRings(section, id));
+		const { loops, basis } = meshSection(
+			combinedMesh(cutIds.map((id) => meshes.get(id)!)),
+			section,
+		);
+		const caps = capRings(loops, basis, sectionFrameOf(section.parameters));
+		const capArea = loops.reduce((sum, loop) => sum + loop.signedArea, 0);
+		expectRingsMatch(rings, caps, capArea, 'exact-station assembly');
 	});
 
 	it('flat floor Region: its cut rectangle matches the Region mesh', () => {
@@ -641,6 +715,172 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			halfLength: 4,
 			depthMeters: 6,
 		});
+	});
+
+	it('gable Region: the ridge split matches the Region mesh on both slopes', () => {
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			regions: [
+				{
+					id: 'gable',
+					role: 'overhead',
+					footprint: {
+						kind: 'polygon',
+						points: [
+							[1, 1],
+							[7, 1],
+							[7, 5],
+							[1, 5],
+						] as LayoutVec2[],
+					},
+					elevation: 3,
+					thickness: 0.2,
+					form: { kind: 'gable', rise: 1.2, azimuth: 0, ridgeOffset: 0 },
+					intendedGaps: [],
+				},
+			],
+		};
+		const compiled = compile(document);
+		const section = analytic(compiled, {
+			origin: [4, 3],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 6,
+		});
+		const sourceId = sourceIdOf(section, 'gable');
+		expect(sourceRings(section, sourceId).length).toBeGreaterThan(1);
+		expectSameBody(compiled, new Map([[sourceId, regionMesh(compiled, 'gable')]]), {
+			origin: [4, 3],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 6,
+		});
+	});
+
+	it('concave Region: a cut through both arms matches the Region mesh piece for piece', () => {
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			regions: [
+				{
+					id: 'courtyard',
+					role: 'floor',
+					footprint: {
+						kind: 'polygon',
+						points: [
+							[0, 0],
+							[6, 0],
+							[6, 4],
+							[4, 4],
+							[4, 3],
+							[2, 3],
+							[2, 4],
+							[0, 4],
+						] as LayoutVec2[],
+					},
+					elevation: 0.2,
+					thickness: 0.2,
+					form: { kind: 'flat' },
+					intendedGaps: [],
+				},
+			],
+		};
+		const compiled = compile(document);
+		const section = analytic(compiled, {
+			origin: [3, 3.5],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 6,
+		});
+		const sourceId = sourceIdOf(section, 'courtyard');
+		expect(sourceRings(section, sourceId)).toHaveLength(2);
+		expectSameBody(compiled, new Map([[sourceId, regionMesh(compiled, 'courtyard')]]), {
+			origin: [3, 3.5],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 6,
+		});
+	});
+
+	it('rigid rotation and a 250 m project offset: the same Wall still matches its mesh', () => {
+		const angle = Math.PI / 5;
+		const cosine = Math.cos(angle);
+		const sine = Math.sin(angle);
+		const offset: LayoutVec2 = [250, -180];
+		const at = (x: number, z: number): LayoutVec2 => [
+			offset[0] + x * cosine - z * sine,
+			offset[1] + x * sine + z * cosine,
+		];
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'j1', point: at(0, 0) },
+				{ id: 'j2', point: at(5, 0) },
+			],
+			walls: [
+				{
+					id: 'rotated',
+					startJunctionId: 'j1',
+					endJunctionId: 'j2',
+					thickness: 0.2,
+					height: 3,
+					top: { kind: 'level' },
+					centerline: { kind: 'line' },
+				},
+			],
+			openings: [
+				{
+					id: 'rotated-door',
+					wallId: 'rotated',
+					kind: 'door',
+					offset: 2,
+					width: 0.9,
+					height: 2.1,
+					sillHeight: 0,
+					profile: 'rectangular',
+				},
+			],
+		};
+		const compiled = compile(document);
+		const overrides: Partial<SectionParameters> = {
+			// Parallel to the Wall and just inside its face: both the rotation and
+			// the 250 m origin exercise the frame without leaving double precision.
+			origin: at(2.5, 0.05),
+			along: [cosine, sine],
+			normal: [-sine, cosine],
+			halfLength: 3,
+			depthMeters: 4,
+		};
+		expectSameBody(compiled, wallMeshes(compiled), overrides);
+	}, 20_000);
+
+	it('near-coincident face: a cut 0.05 mm inside the Wall still matches the caps', () => {
+		const compiled = compile(wallDocument({ door: true }));
+		// L_ε is 0.1 mm behind the authored origin; 0.10005 puts it 0.00005 m
+		// inside the 0.1 m face, below the 0.0001 m weld tolerance.
+		expectSameBody(compiled, wallMeshes(compiled), {
+			origin: [2.5, 0.10005],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 1,
+		});
+	}, 20_000);
+
+	it('a cut just outside the face emits no material for the Wall', () => {
+		const compiled = compile(wallDocument());
+		const section = analytic(compiled, {
+			// L_ε lands 0.0001 m beyond the +0.1 m face: no intersection at all.
+			origin: [2.5, 0.1002],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 3,
+			depthMeters: 1,
+		});
+		expect(sourceRings(section, 'w1')).toHaveLength(0);
 	});
 });
 
@@ -803,5 +1043,53 @@ describe('SL3c N13: curved Wall point-to-surface', () => {
 			worstCaps = Math.max(worstCaps, distanceToRings(point, rings));
 		}
 		expect(worstCaps, `cap-to-strip ${worstCaps}`).toBeLessThanOrEqual(tolerance);
+	});
+});
+
+describe('SL3c N13: curved Wall hosting an Opening', () => {
+	it('a cut across the bow and the void matches the compiled mesh, not a chord', () => {
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'j1', point: [0, 0] as LayoutVec2 },
+				{ id: 'j2', point: [4, 0] as LayoutVec2 },
+			],
+			walls: [
+				{
+					id: 'curve',
+					startJunctionId: 'j1',
+					endJunctionId: 'j2',
+					thickness: 0.2,
+					height: 3,
+					top: { kind: 'level' },
+					centerline: {
+						kind: 'cubic-chain',
+						knots: [],
+						spans: [{ handleOut: [1.2, 1.6], handleIn: [2.8, 1.6] }],
+					},
+				},
+			],
+			openings: [
+				{
+					id: 'curve-door',
+					wallId: 'curve',
+					kind: 'door',
+					offset: 1.2,
+					width: 0.8,
+					height: 2.1,
+					sillHeight: 0,
+					profile: 'rectangular',
+				},
+			],
+		};
+		const compiled = compile(document);
+		const overrides: Partial<SectionParameters> = {
+			origin: [2, 0.8],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 5,
+			depthMeters: 3,
+		};
+		expectSameBody(compiled, wallMeshes(compiled), overrides);
 	});
 });
