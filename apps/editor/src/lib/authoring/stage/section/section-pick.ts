@@ -102,13 +102,16 @@ function pickIndexFor(section: PresentedSection): SectionPickIndex | null {
  * points of the box, and `tolerance / (f · h / (wMax · distMax))` is a local
  * radius that cannot exclude a stroke the exact CSS test would accept.
  *
- * The same expression covers both readings: `w` is the clip `w` the projection
- * itself divides by — camera depth for perspective, `1` for the orthographic
- * Plan — and an orthographic eye sits at a finite distance along the view
- * direction, so `h / distMax` there is exactly the sheet's tilt.
+ * The derivation is perspective-only: `w` is camera depth and `r̂` is a ray from
+ * the projection centre. An orthographic image speed is bounded by the view
+ * direction (`f · |n̂ · v̂|`), not by `h / distMax` — a vertical sheet seen from
+ * a top-down Plan has zero speed along `v` — so any other projection kind
+ * returns `null`. The Slice host presents a Section only in the settled 3d
+ * reading, which is pure perspective, so the guard never fires in production.
  *
- * Returns `null` when the bound does not exist: a sheet point at or behind the
- * eye (`w ≤ 0`, where the projection is a mirror), an eye in the sheet's plane
+ * Returns `null` when the bound does not exist: a non-perspective projection, a
+ * sheet point at or behind the eye (`w ≤ 0`, where the projection is a mirror),
+ * an eye in the sheet's plane
  * (`h = 0`, where a CSS tolerance covers an unbounded local strip), or a
  * degenerate focal length. The caller then scans linearly; the fallback is the
  * pre-index algorithm, never a wider guess.
@@ -119,6 +122,7 @@ export function sectionPickRadiusMeters(
 	toleranceCss: number,
 	extent: SectionPickExtent,
 ): number | null {
+	if (evaluation.projectionKind !== 'perspective-3d') return null;
 	const { rect, projectionMatrix, viewProjectionMatrix, eye } = evaluation;
 	const focal = 0.5 * rect.height * projectionMatrix[5]!;
 	if (!(focal > 0) || !Number.isFinite(focal)) return null;
@@ -257,14 +261,7 @@ export function withSectionPick<C extends Pick<StageAdapterContext, 'evaluation'
 		const token = evaluation.token;
 		const localHit = sectionLocalHitAtCssOf(section, query.css, evaluation, token);
 		if (localHit === null) return inner(query, context);
-		const best = sectionPickCandidateAt(
-			query.css,
-			section,
-			query,
-			evaluation,
-			token,
-			localHit,
-		);
+		const best = sectionPickCandidateAt(query.css, section, query, evaluation, token, localHit);
 		if (best === null) {
 			// Blank vellum is opaque, but only to what is behind it: a pick the
 			// arbitration places nearer than the sheet keeps its press and its

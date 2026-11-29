@@ -199,7 +199,10 @@ export function pickOnFragment(
 		const amount =
 			squared === 0
 				? 0
-				: Math.max(0, Math.min(1, ((css[0] - worldA[0]) * dx + (css[1] - worldA[1]) * dy) / squared));
+				: Math.max(
+						0,
+						Math.min(1, ((css[0] - worldA[0]) * dx + (css[1] - worldA[1]) * dy) / squared),
+					);
 		const distanceCss = Math.hypot(
 			css[0] - (worldA[0] + dx * amount),
 			css[1] - (worldA[1] + dy * amount),
@@ -319,19 +322,13 @@ export function createSectionPickIndex(
 		extent: { minU, maxU, minV, maxV },
 		grid: { minU, minV, cellSize, columns, rows },
 		query(css, local, toleranceCss, radius, project) {
-			const columnFrom = Math.max(
-				0,
-				Math.floor((local[0] - radius - pad - minU) / cellSize),
-			);
+			const columnFrom = Math.max(0, Math.floor((local[0] - radius - pad - minU) / cellSize));
 			const columnTo = Math.min(
 				columns - 1,
 				Math.floor((local[0] + radius + pad - minU) / cellSize),
 			);
 			const rowFrom = Math.max(0, Math.floor((local[1] - radius - pad - minV) / cellSize));
-			const rowTo = Math.min(
-				rows - 1,
-				Math.floor((local[1] + radius + pad - minV) / cellSize),
-			);
+			const rowTo = Math.min(rows - 1, Math.floor((local[1] + radius + pad - minV) / cellSize));
 			const seen = new Set<number>();
 			let best: SectionPickCandidate | null = null;
 			const consider = (placed: Placed): void => {

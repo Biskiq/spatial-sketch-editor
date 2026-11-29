@@ -649,21 +649,35 @@ describe('SL3c pick broad phase — equivalence', () => {
 				],
 			}),
 		];
+		// One evaluation for every presentation: the grid is cached per
+		// SectionEvaluation, so only a shared evaluation reaches the x-ray check.
 		const plain = presentedSynthetic(fragments, parameters(), camera);
-		const xrayed = presentedSynthetic(fragments, parameters(), camera, ['revealed-by-xray']);
+		const withXray = (xray: readonly string[]): PresentedSection => ({
+			...plain,
+			xrayIds: new Set(xray),
+		});
+		const xrayed = withXray(['revealed-by-xray']);
 		const probe: SectionVec2 = [-0.7, 0.5];
 		const probeCss = cssOf(sectionWorldPoint(plain.frame, probe[0], probe[1]), camera);
 		const at = (target: PresentedSection) => {
+			expect(target.evaluation).toBe(plain.evaluation);
 			const query = queryAt(probeCss);
 			const localHit = sectionLocalHitAtCssOf(target, query.css, camera, camera.token);
-			return localHit === null
-				? null
-				: sectionPickCandidateAt(query.css, target, query, camera, camera.token, localHit);
+			expect(localHit).not.toBeNull();
+			// The grid path, not the fallback scan, must be the one under test.
+			const index = createSectionPickIndex(target.evaluation, target.xrayIds)!;
+			const radius = sectionPickRadiusMeters(target, camera, FINE_CSS_PX, index.extent);
+			expect(radius !== null && radius < index.extent.maxU - index.extent.minU).toBe(true);
+			return sectionPickCandidateAt(query.css, target, query, camera, camera.token, localHit!);
 		};
+		// plain -> x-ray -> plain (the first Set object again) -> an equal fresh Set.
 		expect(at(plain)).toBeNull();
 		expect(at(xrayed)?.fragment.ref.sourceId).toBe('revealed-by-xray');
 		// A revealed x-ray ranks below cut/projected and above Space fill.
 		expect(at(xrayed)?.layer).toBe(15);
+		expect(at(plain)).toBeNull();
+		expect(at(withXray(['revealed-by-xray']))?.fragment.ref.sourceId).toBe('revealed-by-xray');
+		expect(at(withXray([]))).toBeNull();
 	});
 });
 
@@ -752,5 +766,35 @@ describe('SL3c pick broad phase — the radius is a lower bound', () => {
 				expect(cssDistance).toBeGreaterThanOrEqual(scale * localDistance - 1e-9);
 			}
 		}
+	});
+
+	it('refuses an orthographic projection, where the perspective bound is false', () => {
+		const evaluation = evaluated();
+		// Top-down Plan, target off the sheet plane so the eye is not in it: a
+		// vertical sheet is edge-on, so a pure-v displacement has zero image length.
+		const state = createViewportCameraState({
+			outputId: 'output-sl3c-pick-index',
+			sessionEpoch: 'session-sl3c-pick-index',
+			sourceRevision: 'content-sl3c-pick-index',
+			reading: 'plan',
+			pose: {
+				target: [2, 0, 5],
+				azimuthRadians: 0,
+				elevationRadians: Math.PI / 2,
+				targetPlaneHeightMeters: 12,
+			},
+			sceneRadiusMeters: 10,
+		});
+		const result = evaluateViewport(state, RECT, 0, 1);
+		if (result.kind !== 'evaluated') throw new Error(result.reason);
+		const camera = result.evaluation;
+		expect(camera.projectionKind).toBe('plan-orthographic');
+		const frame = sectionFrameOf(evaluation.parameters);
+		const low = cssOf(sectionWorldPoint(frame, 1, 0.5), camera);
+		const high = cssOf(sectionWorldPoint(frame, 1, 2.5), camera);
+		expect(Math.hypot(low[0] - high[0], low[1] - high[1])).toBeLessThan(1e-6);
+		const section = presentedOf(evaluation, camera);
+		const index = createSectionPickIndex(evaluation, section.xrayIds)!;
+		expect(sectionPickRadiusMeters(section, camera, FINE_CSS_PX, index.extent)).toBeNull();
 	});
 });
