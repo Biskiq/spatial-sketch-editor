@@ -6,6 +6,16 @@
  * no value is read from a compiled property. A level (the datum) is the one
  * marker that is not a span: it names `±0.00 m` at `v = 0`.
  *
+ * Marks measure the evaluated fragments only:
+ *
+ * - a Wall's top is the fragment's top chain at the crossing's own `u`, not the
+ *   polygon's vertical bounding range;
+ * - a Wall's hosted Openings are the `void` symbols whose `hostWallId` names it;
+ * - a Region's underside and top are the two chains' `v` **at the same `u`**, so
+ *   a sloped slab reports its end elevations and its vertical thickness rather
+ *   than one global minimum and maximum;
+ * - an Opening's head is its crown and its width is read at the sill.
+ *
  * Priority is the B.4 table's order. The CSS component drops a label whose box
  * overlaps a higher-priority one; this module only orders and caps.
  */
@@ -36,6 +46,8 @@ export type SectionDimensionCssMark = {
 export const SECTION_DIMENSION_MAX = 6;
 
 const SAME_LEVEL_METERS = 1e-3;
+const STATION_EPSILON = 1e-6;
+const ELEVATION_EPSILON = 1e-9;
 
 function span(
 	a: SectionVec2,
@@ -56,6 +68,12 @@ function level(v: number, priority: number): SectionDimensionMark {
 	return { a: [0, v], b: [0, v], label: '±0.00 m', axis: 'level', priority };
 }
 
+/** A vertical chain from the datum to one elevation; the label is that elevation. */
+function elevationMark(u: number, v: number, priority: number): SectionDimensionMark | null {
+	if (Math.abs(v) <= ELEVATION_EPSILON) return null;
+	return span([u, 0], [u, v], 'vertical', priority);
+}
+
 function unique(marks: readonly SectionDimensionMark[]): SectionDimensionMark[] {
 	const seen = new Set<string>();
 	const out: SectionDimensionMark[] = [];
@@ -71,15 +89,11 @@ function unique(marks: readonly SectionDimensionMark[]): SectionDimensionMark[] 
 function polygonBounds(polygon: readonly SectionVec2[]) {
 	let uMin = Infinity;
 	let uMax = -Infinity;
-	let vMin = Infinity;
-	let vMax = -Infinity;
-	for (const [u, v] of polygon) {
+	for (const [u] of polygon) {
 		if (u < uMin) uMin = u;
 		if (u > uMax) uMax = u;
-		if (v < vMin) vMin = v;
-		if (v > vMax) vMax = v;
 	}
-	return { uMin, uMax, vMin, vMax };
+	return { uMin, uMax };
 }
 
 function polygonsOf(fragments: readonly SectionFragment[], stream: string): SectionVec2[][] {
@@ -90,32 +104,132 @@ function polygonsOf(fragments: readonly SectionFragment[], stream: string): Sect
 	);
 }
 
-/** A Wall crossed: width, and its top at each crossing end (one when equal). */
-function wallMarks(fragments: readonly SectionFragment[], start: number): SectionDimensionMark[] {
+type VerticalExtent = { readonly low: number; readonly high: number };
+
+/**
+ * The solid vertical extent of one polygon at `u`: the underside and the top
+ * where the line `x = u` meets the boundary. A vertical boundary at `u`
+ * contributes its whole span, so an interval's own end is exact.
+ */
+function verticalExtentAt(polygon: readonly SectionVec2[], u: number): VerticalExtent | null {
+	let low = Infinity;
+	let high = -Infinity;
+	for (let index = 0; index < polygon.length; index += 1) {
+		const a = polygon[index]!;
+		const b = polygon[(index + 1) % polygon.length]!;
+		const du = b[0] - a[0];
+		if (Math.abs(du) <= STATION_EPSILON) {
+			if (Math.abs(u - a[0]) <= STATION_EPSILON) {
+				low = Math.min(low, a[1], b[1]);
+				high = Math.max(high, a[1], b[1]);
+			}
+			continue;
+		}
+		const min = Math.min(a[0], b[0]);
+		const max = Math.max(a[0], b[0]);
+		if (u < min - STATION_EPSILON || u > max + STATION_EPSILON) continue;
+		const v = a[1] + ((b[1] - a[1]) * (u - a[0])) / du;
+		low = Math.min(low, v);
+		high = Math.max(high, v);
+	}
+	return Number.isFinite(low) ? { low, high } : null;
+}
+
+/** The filled extent of several stacked bands of one source at `u`. */
+function unionExtentAt(
+	polygons: readonly (readonly SectionVec2[])[],
+	u: number,
+): VerticalExtent | null {
+	let low = Infinity;
+	let high = -Infinity;
+	for (const polygon of polygons) {
+		const extent = verticalExtentAt(polygon, u);
+		if (extent === null) continue;
+		low = Math.min(low, extent.low);
+		high = Math.max(high, extent.high);
+	}
+	return Number.isFinite(low) ? { low, high } : null;
+}
+
+function pointsOf(fragment: SectionFragment): readonly SectionVec2[] {
+	const geometry = fragment.geometry;
+	if (geometry.kind === 'span') return [geometry.start, geometry.end];
+	if (geometry.kind === 'polyline') return geometry.polyline;
+	return geometry.polygon;
+}
+
+/** The highest boundary point of a projected chain or ring at `u`. */
+function topAtPoints(points: readonly SectionVec2[], closed: boolean, u: number): number | null {
+	let top: number | null = null;
+	const last = closed ? points.length : points.length - 1;
+	for (let index = 0; index < last; index += 1) {
+		const a = points[index]!;
+		const b = points[(index + 1) % points.length]!;
+		const du = b[0] - a[0];
+		if (Math.abs(du) <= STATION_EPSILON) {
+			if (Math.abs(u - a[0]) <= STATION_EPSILON) {
+				top = Math.max(top ?? -Infinity, a[1], b[1]);
+			}
+			continue;
+		}
+		const min = Math.min(a[0], b[0]);
+		const max = Math.max(a[0], b[0]);
+		if (u < min - STATION_EPSILON || u > max + STATION_EPSILON) continue;
+		const v = a[1] + ((b[1] - a[1]) * (u - a[0])) / du;
+		top = Math.max(top ?? -Infinity, v);
+	}
+	return top;
+}
+
+function topAtGeometry(fragment: SectionFragment, u: number): number | null {
+	const closed = fragment.geometry.kind === 'polygon';
+	return topAtPoints(pointsOf(fragment), closed, u);
+}
+
+/** A Wall crossed: width, its top at each crossing end, and its hosted voids. */
+function wallMarks(
+	fragments: readonly SectionFragment[],
+	hostedVoids: readonly SectionFragment[],
+	start: number,
+): SectionDimensionMark[] {
 	const polygons = polygonsOf(fragments, 'cut');
+	const marks: SectionDimensionMark[] = [];
+	let priority = start;
 	if (polygons.length > 0) {
-		const marks: SectionDimensionMark[] = [];
-		let priority = start;
+		let uMin = Infinity;
+		let uMax = -Infinity;
 		for (const polygon of polygons) {
 			const bounds = polygonBounds(polygon);
-			marks.push(
-				span([bounds.uMin, bounds.vMin], [bounds.uMax, bounds.vMin], 'horizontal', priority++),
-			);
-			const topAt = (u: number): number => {
-				let top = bounds.vMin;
-				for (const [vertexU, vertexV] of polygon) {
-					if (Math.abs(vertexU - u) <= 1e-6 && vertexV > top) top = vertexV;
-				}
-				return top;
-			};
-			const leftTop = topAt(bounds.uMin);
-			const rightTop = topAt(bounds.uMax);
-			marks.push(span([bounds.uMin, bounds.vMin], [bounds.uMin, leftTop], 'vertical', priority++));
-			if (Math.abs(leftTop - rightTop) > SAME_LEVEL_METERS) {
-				marks.push(
-					span([bounds.uMax, bounds.vMin], [bounds.uMax, rightTop], 'vertical', priority++),
-				);
-			}
+			uMin = Math.min(uMin, bounds.uMin);
+			uMax = Math.max(uMax, bounds.uMax);
+		}
+		const startExtent = unionExtentAt(polygons, uMin);
+		const endExtent = unionExtentAt(polygons, uMax);
+		if (startExtent === null || endExtent === null) return [];
+		// The cut width is the crossing's `u` span, read along the bottom chain.
+		marks.push(span([uMin, startExtent.low], [uMax, startExtent.low], 'horizontal', priority++));
+		const startTop = startExtent.high;
+		const endTop = endExtent.high;
+		const top = elevationMark(uMin, startTop, priority++);
+		if (top !== null) marks.push(top);
+		if (Math.abs(startTop - endTop) > SAME_LEVEL_METERS) {
+			const far = elevationMark(uMax, endTop, priority++);
+			if (far !== null) marks.push(far);
+		}
+		// Sill and head of every crossed Opening this Wall hosts. The void's own
+		// source is the Opening, so it is read from the evaluation, not from the
+		// selected Wall's fragment list.
+		for (const fragment of hostedVoids) {
+			if (fragment.ref.stream !== 'symbol' || fragment.geometry.kind !== 'polygon') continue;
+			const polygon = fragment.geometry.polygon;
+			const bounds = polygonBounds(polygon);
+			const center = (bounds.uMin + bounds.uMax) / 2;
+			const extent = verticalExtentAt(polygon, center);
+			if (extent === null) continue;
+			const sill = elevationMark(center, extent.low, priority++);
+			if (sill !== null) marks.push(sill);
+			const head = elevationMark(center, extent.high, priority++);
+			if (head !== null) marks.push(head);
 		}
 		return marks;
 	}
@@ -125,97 +239,129 @@ function wallMarks(fragments: readonly SectionFragment[], start: number): Sectio
 	);
 	let uMin = Infinity;
 	let uMax = -Infinity;
-	let vMax = 0;
 	for (const fragment of projected) {
-		const points =
-			fragment.geometry.kind === 'span'
-				? [fragment.geometry.start, fragment.geometry.end]
-				: fragment.geometry.kind === 'polyline'
-					? fragment.geometry.polyline
-					: fragment.geometry.polygon;
-		for (const [u, v] of points) {
+		for (const [u] of pointsOf(fragment)) {
 			if (u < uMin) uMin = u;
 			if (u > uMax) uMax = u;
-			if (v > vMax) vMax = v;
 		}
 	}
 	if (!Number.isFinite(uMin) || !Number.isFinite(uMax)) return [];
-	return [
-		span([uMin, 0], [uMin, vMax], 'vertical', start),
-		span([uMax, 0], [uMax, vMax], 'vertical', start + 1),
-	];
+	const out: SectionDimensionMark[] = [];
+	for (const u of [uMin, uMax]) {
+		let top: number | null = null;
+		for (const fragment of projected) {
+			const at = topAtGeometry(fragment, u);
+			if (at !== null) top = Math.max(top ?? -Infinity, at);
+		}
+		const mark = top === null ? null : elevationMark(u, top, priority++);
+		if (mark !== null) out.push(mark);
+	}
+	return out;
 }
 
-/** An Opening: sill, head and width, from its own void outline. */
+/** An Opening: sill, head (crown for an arch) and width along `u` at the sill. */
 function openingMarks(
 	fragments: readonly SectionFragment[],
 	start: number,
 ): SectionDimensionMark[] {
 	const voids = fragments.filter(
-		(fragment) => fragment.ref.stream === 'symbol' && fragment.role === 'void',
+		(fragment) =>
+			fragment.ref.stream === 'symbol' &&
+			fragment.role === 'void' &&
+			fragment.geometry.kind === 'polygon',
 	);
+	if (voids.length === 0) return [];
+	let uMin = Infinity;
+	let uMax = -Infinity;
+	let sill = Infinity;
+	let head = -Infinity;
+	for (const fragment of voids) {
+		const polygon = (fragment.geometry as { readonly polygon: readonly SectionVec2[] }).polygon;
+		const bounds = polygonBounds(polygon);
+		uMin = Math.min(uMin, bounds.uMin);
+		uMax = Math.max(uMax, bounds.uMax);
+		const center = (bounds.uMin + bounds.uMax) / 2;
+		const extent = verticalExtentAt(polygon, center);
+		if (extent === null) continue;
+		sill = Math.min(sill, extent.low);
+		head = Math.max(head, extent.high);
+	}
+	if (!Number.isFinite(sill) || !Number.isFinite(head)) return [];
+	const center = (uMin + uMax) / 2;
 	const marks: SectionDimensionMark[] = [];
 	let priority = start;
-	for (const fragment of voids) {
-		const polygon = fragment.geometry.kind === 'polygon' ? fragment.geometry.polygon : null;
-		if (polygon === null) continue;
-		const bounds = polygonBounds(polygon);
-		if (bounds.vMin > 0) {
-			marks.push(span([bounds.uMin, 0], [bounds.uMin, bounds.vMin], 'vertical', priority++));
-		}
-		marks.push(
-			span([bounds.uMax, bounds.vMax], [bounds.uMin, bounds.vMax], 'horizontal', priority++),
-		);
-		marks.push(span([bounds.uMin, 0], [bounds.uMin, bounds.vMax], 'vertical', priority++));
-	}
+	const sillMark = elevationMark(center, sill, priority++);
+	if (sillMark !== null) marks.push(sillMark);
+	const headMark = elevationMark(center, head, priority++);
+	if (headMark !== null) marks.push(headMark);
+	marks.push(span([uMin, sill], [uMax, sill], 'horizontal', priority++));
 	return marks;
 }
 
-/** A Region crossed: underside and top at the interval's ends, and its thickness. */
+/** A Region crossed: underside and top at each interval end, then its thickness. */
 function regionMarks(fragments: readonly SectionFragment[], start: number): SectionDimensionMark[] {
 	const polygons = polygonsOf(fragments, 'cut');
 	const marks: SectionDimensionMark[] = [];
 	let priority = start;
 	for (const polygon of polygons) {
-		const bounds = polygonBounds(polygon);
-		marks.push(span([bounds.uMin, 0], [bounds.uMin, bounds.vMin], 'vertical', priority++));
-		marks.push(span([bounds.uMin, 0], [bounds.uMin, bounds.vMax], 'vertical', priority++));
-		const center = (bounds.uMin + bounds.uMax) / 2;
-		marks.push(span([center, bounds.vMin], [center, bounds.vMax], 'vertical', priority++));
+		const { uMin, uMax } = polygonBounds(polygon);
+		const startExtent = verticalExtentAt(polygon, uMin);
+		const endExtent = verticalExtentAt(polygon, uMax);
+		const center = (uMin + uMax) / 2;
+		const middleExtent = verticalExtentAt(polygon, center);
+		if (startExtent === null || endExtent === null || middleExtent === null) continue;
+		const underside = elevationMark(uMin, startExtent.low, priority++);
+		if (underside !== null) marks.push(underside);
+		const top = elevationMark(uMin, startExtent.high, priority++);
+		if (top !== null) marks.push(top);
+		const flat =
+			Math.abs(startExtent.low - endExtent.low) <= SAME_LEVEL_METERS &&
+			Math.abs(startExtent.high - endExtent.high) <= SAME_LEVEL_METERS;
+		if (!flat) {
+			const farUnderside = elevationMark(uMax, endExtent.low, priority++);
+			if (farUnderside !== null) marks.push(farUnderside);
+			const farTop = elevationMark(uMax, endExtent.high, priority++);
+			if (farTop !== null) marks.push(farTop);
+		}
+		// Vertical thickness: the corresponding underside and top at the same `u`.
 		marks.push(
-			span([bounds.uMin, bounds.vMin], [bounds.uMax, bounds.vMin], 'horizontal', priority++),
+			span([center, middleExtent.low], [center, middleExtent.high], 'vertical', priority++),
 		);
-		break;
 	}
 	return marks;
 }
 
 /** A Space crossed: clear height floor→lid, or the floor level when open. */
 function spaceMarks(fragments: readonly SectionFragment[], start: number): SectionDimensionMark[] {
-	let floorV = 0;
+	let floorV: number | null = null;
 	let lidV: number | null = null;
 	let uMin = Infinity;
 	let uMax = -Infinity;
 	for (const fragment of fragments) {
-		const points =
-			fragment.geometry.kind === 'span'
-				? [fragment.geometry.start, fragment.geometry.end]
-				: fragment.geometry.kind === 'polygon'
-					? fragment.geometry.polygon
-					: [];
-		for (const [u, v] of points) {
+		const points = pointsOf(fragment);
+		for (const [u] of points) {
 			if (u < uMin) uMin = u;
 			if (u > uMax) uMax = u;
-			if (fragment.role === 'lid' && v > (lidV ?? -Infinity)) lidV = v;
-			if (fragment.role === 'floor' && v < floorV) floorV = v;
+		}
+		if (fragment.geometry.kind !== 'span') continue;
+		const elevation = fragment.geometry.start[1];
+		if (fragment.role === 'floor') {
+			floorV = floorV === null ? elevation : Math.min(floorV, elevation);
+		}
+		if (fragment.role === 'lid') {
+			lidV = lidV === null ? elevation : Math.max(lidV, elevation);
 		}
 	}
 	if (!Number.isFinite(uMin) || !Number.isFinite(uMax)) return [];
 	const center = (uMin + uMax) / 2;
-	if (lidV !== null) {
+	if (floorV !== null && lidV !== null) {
 		return [span([center, floorV], [center, lidV], 'vertical', start)];
 	}
-	return floorV > 0 ? [span([center, 0], [center, floorV], 'vertical', start)] : [level(0, start)];
+	if (floorV !== null) {
+		const mark = elevationMark(center, floorV, start);
+		return mark === null ? [level(0, start)] : [mark];
+	}
+	return [level(0, start)];
 }
 
 /**
@@ -241,7 +387,13 @@ export function sectionDimensionMarks(
 	let marks: SectionDimensionMark[] = [];
 	switch (membership.sourceKind) {
 		case 'wall':
-			marks = wallMarks(fragments, 20);
+			marks = wallMarks(
+				fragments,
+				evaluation.fragments.filter(
+					(fragment) => fragment.hostWallId === selectedSourceId && fragment.role === 'void',
+				),
+				20,
+			);
 			break;
 		case 'opening':
 			marks = openingMarks(fragments, 20);

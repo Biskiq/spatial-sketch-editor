@@ -6,9 +6,12 @@
  * `PresentedSection`.
  */
 import type { PaperPlanDrawing } from '../paper-plan';
+import type { SectionEvaluation } from '@portfolio/layout-core/world';
 import { sectionPaperDrawing } from './paper-section';
-import type { PresentedSection } from './section-resolved';
 
-export function presentedSectionPaperDrawing(presented: PresentedSection): PaperPlanDrawing {
-	return sectionPaperDrawing(presented.evaluation, presented.xrayIds);
+export function presentedSectionPaperDrawing(
+	evaluation: SectionEvaluation,
+	xrayIds: ReadonlySet<string>,
+): PaperPlanDrawing {
+	return sectionPaperDrawing(evaluation, xrayIds);
 }

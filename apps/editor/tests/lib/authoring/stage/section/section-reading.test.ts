@@ -51,7 +51,10 @@ import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
 import { SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-contracts';
 import { resolveStagePick } from '$lib/authoring/stage/stage-pick';
 import type { StageAdapterContext, StagePickQuery } from '$lib/authoring/stage/stage-facade';
-import { sectionPressClaim } from '$lib/authoring/stage/section/section-press';
+import {
+	sectionPressClaim,
+	sectionPressClaimForEvent,
+} from '$lib/authoring/stage/section/section-press';
 import {
 	setPresentedSection,
 	type PresentedSection,
@@ -131,10 +134,14 @@ function rectangleDocument(): LayoutDocumentWallFirst {
 	};
 }
 
-function compiled(): CompiledLayoutGeometry {
-	const result = compileWallFirstLayoutGeometry(rectangleDocument());
+function compiledFrom(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
+}
+
+function compiled(): CompiledLayoutGeometry {
+	return compiledFrom(rectangleDocument());
 }
 
 function parameters(overrides: Partial<SectionParameters> = {}): SectionParameters {
@@ -596,14 +603,25 @@ describe('SL3c pick and occluder', () => {
 });
 
 describe('SL3c dimensions', () => {
+	function regionDocument(
+		region: LayoutDocumentWallFirst['regions'][number],
+	): LayoutDocumentWallFirst {
+		return { ...createEmptyWallFirstLayoutDocument(), regions: [region] };
+	}
+
+	function included(section: SectionEvaluation, sourceKind: string) {
+		const entry = section.membership.find(
+			(candidate) => candidate.reason === 'included' && candidate.sourceKind === sourceKind,
+		);
+		expect(entry).toBeDefined();
+		return entry!;
+	}
+
 	it('labels every span with formatMeters of its two fragment points, priority-ordered', () => {
 		const geometry = compiled();
 		const section = evaluated(geometry);
-		const wall = section.membership.find(
-			(entry) => entry.reason === 'included' && entry.sourceKind === 'wall',
-		);
-		expect(wall).toBeDefined();
-		const marks = sectionDimensionMarks(section, wall!.sourceId);
+		const wall = included(section, 'wall');
+		const marks = sectionDimensionMarks(section, wall.sourceId);
 		expect(marks.length).toBeGreaterThan(0);
 		expect(marks.length).toBeLessThanOrEqual(6);
 		for (const mark of marks) {
@@ -615,6 +633,187 @@ describe('SL3c dimensions', () => {
 		expect(marks.map((mark) => mark.priority)).toEqual(
 			[...marks.map((mark) => mark.priority)].sort((a, b) => a - b),
 		);
+	});
+
+	it('measures a crossed Wall’s cut width and top elevation, and its door head', () => {
+		const section = evaluated(compiled(), {
+			origin: [1.5, 0],
+			along: [0, 1],
+			normal: [1, 0],
+		});
+		const wall = included(section, 'wall');
+		const marks = sectionDimensionMarks(section, wall.sourceId);
+		// Perpendicular through the door: the cut is the wall's thickness, the top
+		// is the full height and the void's head is the door's 2.1 m.
+		expect(marks.map((mark) => mark.label)).toEqual(['0.2 m', '3 m', '2.1 m']);
+		expect(marks[0]!.axis).toBe('horizontal');
+		expect(marks[1]!.a[1]).toBe(0);
+		expect(marks[1]!.b[1]).toBeCloseTo(3, 9);
+		expect(marks[2]!.b[1]).toBeCloseTo(2.1, 9);
+	});
+
+	it('measures an Opening’s crown and its width at the sill', () => {
+		const section = evaluated(compiled(), {
+			origin: [0, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 1,
+		});
+		const door = included(section, 'opening');
+		const marks = sectionDimensionMarks(section, door.sourceId);
+		expect(marks.map((mark) => mark.label)).toEqual(['2.1 m', '0.9 m']);
+		expect(marks[0]!.b[1]).toBeCloseTo(2.1, 9);
+		// Two fragment points at the sill elevation: the label is the plan width.
+		expect(marks[1]!.a[1]).toBe(marks[1]!.b[1]);
+		expect(marks[1]!.b[0] - marks[1]!.a[0]).toBeCloseTo(0.9, 9);
+	});
+
+	it('measures a closed Space’s clear height and an open Space’s floor level', () => {
+		const closed = evaluated(compiled(), {
+			origin: [2, 0],
+			along: [0, 1],
+			normal: [1, 0],
+		});
+		const room = included(closed, 'room-floor');
+		const marks = sectionDimensionMarks(closed, room.sourceId);
+		expect(marks).toHaveLength(1);
+		expect(marks[0]!.axis).toBe('vertical');
+		expect(marks[0]!.a[1]).toBeCloseTo(0, 9);
+		expect(marks[0]!.b[1]).toBeCloseTo(3, 9);
+
+		const openDocument = rectangleDocument();
+		openDocument.rooms[0]!.overhead = 'open-to-sky';
+		const open = evaluated(compiledFrom(openDocument), {
+			origin: [2, 0],
+			along: [0, 1],
+			normal: [1, 0],
+		});
+		const openRoom = included(open, 'room-floor');
+		const openMarks = sectionDimensionMarks(open, openRoom.sourceId);
+		expect(openMarks).toHaveLength(1);
+		expect(openMarks[0]!.axis).toBe('level');
+		expect(openMarks[0]!.label).toBe('±0.00 m');
+	});
+
+	it('measures a flat Region’s top at the interval end and its thickness at the cut', () => {
+		const document = regionDocument({
+			id: 'terrace',
+			role: 'floor',
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[1, 1],
+					[5, 1],
+					[5, 4],
+					[1, 4],
+				] as LayoutVec2[],
+			},
+			elevation: 0.2,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+		});
+		const section = evaluated(compiledFrom(document), {
+			origin: [3, 0],
+			along: [0, 1],
+			normal: [1, 0],
+			halfLength: 5,
+			depthMeters: 6,
+		});
+		const region = included(section, 'region');
+		const marks = sectionDimensionMarks(section, region.sourceId);
+		// The top is 0.2 above the datum; the underside is on it, so only the top
+		// and the corresponding 0→0.2 thickness are marked.
+		expect(marks.map((mark) => mark.label)).toEqual(['0.2 m', '0.2 m']);
+		expect(marks[0]!.b[1]).toBeCloseTo(0.2, 9);
+		expect(marks[1]!.b[1] - marks[1]!.a[1]).toBeCloseTo(0.2, 9);
+	});
+
+	it('measures a shed Region’s two end elevations and the vertical thickness at the same u', () => {
+		const document = regionDocument({
+			id: 'shed',
+			role: 'overhead',
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[1, 1],
+					[7, 1],
+					[7, 5],
+					[1, 5],
+				] as LayoutVec2[],
+			},
+			elevation: 3,
+			thickness: 0.2,
+			form: { kind: 'shed', rise: 1.2, azimuth: 0 },
+			intendedGaps: [],
+		});
+		const section = evaluated(compiledFrom(document), {
+			origin: [4, 3],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 4,
+			depthMeters: 6,
+		});
+		const region = included(section, 'region');
+		const marks = sectionDimensionMarks(section, region.sourceId);
+		// x = 1 → underside 3, top 3.2; x = 7 → underside 4.2, top 4.4. The
+		// thickness is the 0.2 at one u, never the 1.4 bounding range.
+		expect(marks.map((mark) => mark.label)).toEqual(['3 m', '3.2 m', '4.2 m', '4.4 m', '0.2 m']);
+		expect(marks[0]!.b[1]).toBeCloseTo(3, 9);
+		expect(marks[1]!.b[1]).toBeCloseTo(3.2, 9);
+		expect(marks[2]!.b[1]).toBeCloseTo(4.2, 9);
+		expect(marks[3]!.b[1]).toBeCloseTo(4.4, 9);
+		expect(marks[4]!.b[1] - marks[4]!.a[1]).toBeCloseTo(0.2, 9);
+	});
+
+	it('measures a Wall beyond the cut at each u extreme, not its gable apex', () => {
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'a1', point: [0, 0] as LayoutVec2 },
+				{ id: 'a2', point: [5, 0] as LayoutVec2 },
+				{ id: 'b1', point: [0, -1] as LayoutVec2 },
+				{ id: 'b2', point: [5, -1] as LayoutVec2 },
+			],
+			walls: [
+				{
+					id: 'near',
+					startJunctionId: 'a1',
+					endJunctionId: 'a2',
+					thickness: 0.2,
+					height: 2.4,
+					top: { kind: 'level' },
+					centerline: { kind: 'line' },
+				},
+				{
+					id: 'beyond',
+					startJunctionId: 'b1',
+					endJunctionId: 'b2',
+					thickness: 0.2,
+					height: 3,
+					top: { kind: 'gable', startRise: 0, endRise: 0, apexRise: 1.2, apexOffset: 2.5 },
+					centerline: { kind: 'line' },
+				},
+			],
+		};
+		const section = evaluated(compiledFrom(document), {
+			origin: [2.5, 0],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 2.5,
+			depthMeters: 4,
+		});
+		// The line crosses `near`; `beyond` is projected only.
+		const target = section.membership.find(
+			(entry) => entry.sourceId === 'beyond' && entry.reason === 'included',
+		)!;
+		const marks = sectionDimensionMarks(section, target.sourceId);
+		expect(marks).toHaveLength(2);
+		// Both u extremes are eaves at 3 m; the apex (4.2 m) is not an endpoint.
+		expect(marks[0]!.b[1]).toBeCloseTo(3, 9);
+		expect(marks[1]!.b[1]).toBeCloseTo(3, 9);
+		expect(marks.every((mark) => mark.label === '3 m')).toBe(true);
 	});
 
 	it('offers no marks for an excluded or unknown selection', () => {
@@ -656,7 +855,7 @@ describe('SL3c Reveal', () => {
 });
 
 describe('SL3c press guard', () => {
-	it('refuses an editing tool in words and never reaches the stage pick', () => {
+	it('refuses an editing tool in words and starts no gesture', () => {
 		const { section, camera } = presented(compiled());
 		setPresentedSection(section);
 		try {
@@ -664,11 +863,13 @@ describe('SL3c press guard', () => {
 			let refused = 0;
 			const claimed = sectionPressClaim({
 				stage: {
-					resolveSourceHit: () => {
-						throw new Error('an editing press must not pick');
-					},
+					// Depth arbitration reads the pick; no adapter gesture may start.
+					resolvePick: () => ({ kind: 'none', reason: 'no-fragment' }),
 				} as never,
+				evaluation: camera,
+				coarse: false,
 				evaluationId: 'eval-sl3c',
+				section,
 				css: [
 					section.css!.reduce((sum, point) => sum + point[0], 0) / section.css!.length,
 					section.css!.reduce((sum, point) => sum + point[1], 0) / section.css!.length,
@@ -688,7 +889,6 @@ describe('SL3c press guard', () => {
 		} finally {
 			setPresentedSection(null);
 		}
-		void camera;
 	});
 
 	it('lets a plain Select press select in place but never start a drag', () => {
@@ -708,12 +908,18 @@ describe('SL3c press guard', () => {
 			const selected: string[] = [];
 			const claimed = sectionPressClaim({
 				stage: {
-					resolveSourceHit: (candidate: { readonly css: readonly [number, number] }) => {
+					resolvePick: (candidate: { readonly css: readonly [number, number] }) => {
 						expect(candidate.css).toEqual(css);
-						return { kind: 'resolved', hit: { sourceId: wall.ref.sourceId } };
+						return {
+							kind: 'resolved',
+							hit: { sourceId: wall.ref.sourceId, worldPoint: world },
+						};
 					},
 				} as never,
+				evaluation: camera,
+				coarse: false,
 				evaluationId: 'eval-sl3c',
+				section,
 				css,
 				shift: false,
 				armedHostTool: 'select',
@@ -730,5 +936,115 @@ describe('SL3c press guard', () => {
 		} finally {
 			setPresentedSection(null);
 		}
+	});
+
+	it('does not claim a back-side ray: the sheet is not drawn from behind', () => {
+		const { section, camera } = presented(compiled());
+		const behind = cameraOf(sheetPose(section.evaluation.parameters, true));
+		const wall = section.evaluation.fragments.find(
+			(candidate) => candidate.ref.stream === 'cut' && candidate.ref.sourceKind === 'wall',
+		)!;
+		const point = polygonCentroid(fragmentPolygon(wall)!);
+		const world = sectionWorldPoint(section.frame, point[0], point[1]);
+		let refused = 0;
+		const claimed = sectionPressClaim({
+			stage: { resolvePick: () => ({ kind: 'none', reason: 'no-fragment' }) } as never,
+			evaluation: behind,
+			coarse: false,
+			evaluationId: 'eval-sl3c',
+			section,
+			css: cssOf(world, behind),
+			shift: false,
+			armedHostTool: 'select',
+			task: null,
+			refuse: () => {
+				refused += 1;
+			},
+			notice: () => {},
+			selectHit: () => {},
+		});
+		expect(claimed).toBe(false);
+		expect(refused).toBe(0);
+	});
+
+	it('yields to content the arbitration places nearer than the sheet', () => {
+		const { section, camera } = presented(compiled());
+		const wall = section.evaluation.fragments.find(
+			(candidate) => candidate.ref.stream === 'cut' && candidate.ref.sourceKind === 'wall',
+		)!;
+		const point = polygonCentroid(fragmentPolygon(wall)!);
+		const onSheet = sectionWorldPoint(section.frame, point[0], point[1]);
+		// One metre toward the eye: a model in front of the vellum.
+		const inFront: readonly [number, number, number] = [
+			onSheet[0] + section.evaluation.parameters.normal[0],
+			onSheet[1],
+			onSheet[2] + section.evaluation.parameters.normal[1],
+		];
+		let refused = 0;
+		const selected: string[] = [];
+		const claimed = sectionPressClaim({
+			stage: {
+				resolvePick: () => ({
+					kind: 'resolved',
+					hit: { sourceId: 'entity-1', worldPoint: inFront },
+				}),
+			} as never,
+			evaluation: camera,
+			coarse: false,
+			evaluationId: 'eval-sl3c',
+			section,
+			css: cssOf(onSheet, camera),
+			shift: false,
+			armedHostTool: 'select',
+			task: null,
+			refuse: () => {
+				refused += 1;
+			},
+			notice: () => {},
+			selectHit: (hit) => selected.push(hit.sourceId),
+		});
+		expect(claimed).toBe(false);
+		expect(refused).toBe(0);
+		expect(selected).toEqual([]);
+	});
+
+	it('propagates a coarse pointer through the real press route', () => {
+		const { section, camera, evaluation } = presented(compiled());
+		setPresentedSection(section);
+		const wall = section.evaluation.fragments.find(
+			(candidate) => candidate.ref.stream === 'cut' && candidate.ref.sourceKind === 'wall',
+		)!;
+		const point = polygonCentroid(fragmentPolygon(wall)!);
+		const world = sectionWorldPoint(section.frame, point[0], point[1]);
+		const css = cssOf(world, camera);
+		const seen: Array<boolean | undefined> = [];
+		const refused: number[] = [];
+		const claimed = sectionPressClaimForEvent(
+			{
+				facade: () =>
+					({
+						evaluationId: () => 'eval-sl3c',
+						resolvePick: (query: { readonly coarse?: boolean }) => {
+							seen.push(query.coarse);
+							return {
+								kind: 'resolved',
+								hit: { sourceId: wall.ref.sourceId, worldPoint: world },
+							};
+						},
+					}) as never,
+				evaluation: () => evaluation,
+				stageCss: () => css,
+				armedHostTool: () => null,
+				task: () => null,
+				press: { refuse: (id) => refused.push(id) },
+				onNotice: () => {},
+				selectHit: () => {},
+			},
+			{ pointerType: 'touch', shiftKey: false, pointerId: 11 } as unknown as PointerEvent,
+		);
+		setPresentedSection(null);
+		expect(claimed).toBe(true);
+		expect(seen).toEqual([true]);
+		expect(refused).toEqual([11]);
 	});
 });

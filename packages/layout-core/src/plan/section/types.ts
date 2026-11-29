@@ -96,6 +96,12 @@ export type SectionFragment = {
 	readonly membership: SectionMembershipReason;
 	/** Presentation and dimension rules; never identity. */
 	readonly role: SectionFragmentRole;
+	/**
+	 * On an Opening's `void` symbol: the Wall whose body hosts the void. It is
+	 * the host's Section source id, so a selected Wall measures its own Openings
+	 * without re-deriving the host from plan proximity.
+	 */
+	readonly hostWallId?: string;
 	/** `w` range; `< 0` only when revealed. */
 	readonly depth: { readonly near: number; readonly far: number };
 	/** B.10 x-ray; never occludes, never occluded. */

@@ -6,9 +6,16 @@
 	 * Plan Sheet, no Face frame. It draws the opaque vellum, the Section's Paper
 	 * ink and its own selection/hover marks in one group; a selection change
 	 * rebuilds the group (≤1 per change) because marks always match the ink.
+	 *
+	 * The presented object gains a new projected quad on every Camera update.
+	 * The group is rebuilt only when its **ink** changes — the memoised
+	 * evaluation, its x-ray set, the selection/hover marks or the CSS size — so
+	 * a Camera-only orbit or projection change keeps the Paper resources.
 	 */
+	import { onDestroy } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
 	import { Group } from 'three';
+	import type { SectionEvaluation } from '@portfolio/layout-core/world';
 	import { paperMarkSet } from '../paper-marks';
 	import type { StageSelectionEntry } from '../semantic-selection';
 	import { presentedSectionPaperDrawing } from '../section/section-paper-drawing';
@@ -36,12 +43,38 @@
 	const { invalidate } = useThrelte();
 	const root = new Group();
 	root.name = 'StageSectionReading';
-	let resources: SectionSheetSceneResources | null = null;
+	type Built = {
+		readonly evaluation: SectionEvaluation;
+		readonly xrayIds: ReadonlySet<string>;
+		readonly width: number;
+		readonly height: number;
+		readonly selection: StageSelectionEntry | null;
+		readonly hover: StageSelectionEntry | null;
+		readonly resources: SectionSheetSceneResources;
+	};
+	let built: Built | null = null;
 
 	$effect(() => {
-		const drawing = presentedSectionPaperDrawing(presented);
+		const evaluation = presented.evaluation;
+		const xrayIds = presented.xrayIds;
+		if (
+			built !== null &&
+			built.evaluation === evaluation &&
+			built.xrayIds === xrayIds &&
+			built.width === width &&
+			built.height === height &&
+			built.selection === selection &&
+			built.hover === hover
+		)
+			return;
+		if (built !== null) {
+			root.remove(built.resources.group);
+			built.resources.dispose();
+			built = null;
+		}
+		const drawing = presentedSectionPaperDrawing(evaluation, xrayIds);
 		const marks = paperMarkSet(drawing, selection, hover);
-		const built = createSectionSheetScene({
+		const resources = createSectionSheetScene({
 			drawing,
 			marks,
 			frame: presented.frame,
@@ -49,14 +82,22 @@
 			width,
 			height
 		});
-		root.add(built.group);
-		resources = built;
-		invalidate();
-		return () => {
-			resources?.dispose();
-			resources = null;
-			invalidate();
+		root.add(resources.group);
+		built = {
+			evaluation,
+			xrayIds,
+			width,
+			height,
+			selection,
+			hover,
+			resources
 		};
+		invalidate();
+	});
+
+	onDestroy(() => {
+		built?.resources.dispose();
+		built = null;
 	});
 </script>
 

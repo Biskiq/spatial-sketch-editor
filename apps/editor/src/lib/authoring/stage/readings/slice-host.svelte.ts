@@ -94,6 +94,13 @@ export function createSliceHost(input: {
 		return result.kind === 'evaluated' ? result.section : null;
 	});
 
+	/**
+	 * The selection's x-ray set. It deliberately reads no Camera value: an orbit
+	 * or a projection change must not mint a new set, or the sheet's Paper
+	 * resources would be rebuilt for a view-only change.
+	 */
+	const sectionXrayIds = $derived.by(() => sectionSelectionIds(input.selection()));
+
 	/** The presented Section, only in the 3d reading: Plan never mounts a sheet. */
 	const presentedSection = $derived.by((): PresentedSection | null => {
 		const evaluation = sectionEvaluation;
@@ -105,7 +112,7 @@ export function createSliceHost(input: {
 			evaluation.parameters.datumMeters,
 		);
 		const face = sectionFaceOf(evaluation.parameters, range);
-		const xrayIds = sectionSelectionIds(input.selection());
+		const xrayIds = sectionXrayIds;
 		const stage = input.draw.facade();
 		const id = stage?.evaluationId() ?? null;
 		const rect = input.evaluation()?.rect ?? null;

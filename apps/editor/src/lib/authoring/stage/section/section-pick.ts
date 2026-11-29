@@ -200,7 +200,18 @@ export function withSectionPick<C extends Pick<StageAdapterContext, 'evaluation'
 		const localHit = sectionLocalHitAtCssOf(section, query.css, evaluation, token);
 		if (localHit === null) return inner(query, context);
 		const best = candidatesAt(query.css, section, query, evaluation, token)[0];
-		if (best === undefined) return null;
+		if (best === undefined) {
+			// Blank vellum is opaque, but only to what is behind it: a pick the
+			// arbitration places nearer than the sheet keeps its press and its
+			// hover. A null depth cannot be shown to be in front, so it stays out.
+			const behind = inner(query, context);
+			if (behind === null) return null;
+			return behind.depthMeters !== null &&
+				Number.isFinite(behind.depthMeters) &&
+				behind.depthMeters <= localHit.depthMeters + 0.001
+				? behind
+				: null;
+		}
 		const worldPoint = sectionWorldPoint(section.frame, best.local[0], best.local[1]);
 		const hit = { ...best.fragment.ref, worldPoint };
 		return {

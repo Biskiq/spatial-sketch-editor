@@ -241,28 +241,68 @@ function distanceToRegion(point: Point, rings: readonly Point[][]): number {
 	return distanceToRings(point, rings);
 }
 
+/** Interior sampling step of the differential: 5 mm along every edge. */
+const SAMPLE_STEP_METERS = 0.005;
+
+/**
+ * Vertices plus interior points at most `SAMPLE_STEP_METERS` apart. N13 is a
+ * **sampled** comparison: it establishes no continuum Hausdorff distance, and
+ * the 5 mm step is reported so the claim is not read as one.
+ */
 function samples(rings: readonly Point[][]): Point[] {
 	const out: Point[] = [];
 	for (const ring of rings) {
 		for (let index = 0; index < ring.length; index += 1) {
 			const a = ring[index]!;
 			const b = ring[(index + 1) % ring.length]!;
-			out.push(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+			const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+			const steps = Math.max(1, Math.ceil(length / SAMPLE_STEP_METERS));
+			for (let step = 0; step < steps; step += 1) {
+				const amount = step / steps;
+				out.push([a[0] + (b[0] - a[0]) * amount, a[1] + (b[1] - a[1]) * amount]);
+			}
 		}
 	}
 	return out;
 }
 
 /**
- * Hausdorff between the **filled** cut bodies. Interior seams between adjacent
- * cut pieces of one source are not a boundary of the crossed material, so a
- * sample inside the other body is at distance 0.
+ * Sampled Hausdorff between the **filled** cut bodies. Interior seams between
+ * adjacent cut pieces of one source are not a boundary of the crossed material,
+ * so a sample inside the other body is at distance 0.
  */
-function hausdorff(a: readonly Point[][], b: readonly Point[][]): number {
+function sampledHausdorff(a: readonly Point[][], b: readonly Point[][]): number {
 	let worst = 0;
 	for (const point of samples(a)) worst = Math.max(worst, distanceToRegion(point, b));
 	for (const point of samples(b)) worst = Math.max(worst, distanceToRegion(point, a));
 	return worst;
+}
+
+/** A cut fragment of a Junction patch: the strip emits it with no `subRef`. */
+function patchCutCount(section: SectionEvaluation, sourceId: string): number {
+	return section.fragments.filter(
+		(fragment) =>
+			fragment.ref.sourceId === sourceId &&
+			fragment.ref.stream === 'cut' &&
+			fragment.ref.subRef === null,
+	).length;
+}
+
+/** One mesh from several, for a Junction assembly whose per-Wall ends are open. */
+function combinedMesh(meshes: Iterable<MeshInput>): MeshInput {
+	const positions: number[] = [];
+	const index: number[] = [];
+	let base = 0;
+	for (const mesh of meshes) {
+		for (const value of mesh.positions) positions.push(value);
+		for (const value of mesh.index) index.push(value + base);
+		base += mesh.positions.length / 3;
+	}
+	return {
+		identity: 'junction-assembly',
+		positions: Float32Array.from(positions),
+		index: Uint32Array.from(index),
+	};
 }
 
 /**
@@ -305,8 +345,8 @@ function expectSameBody(
 		expect(rings.length, `${sourceId} should be cut`).toBeGreaterThan(0);
 		const { loops, basis } = meshSection(mesh, section);
 		const caps = capRings(loops, basis, frame);
-		const distance = hausdorff(rings, caps);
-		expect(distance, `${sourceId} Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
+		const distance = sampledHausdorff(rings, caps);
+		expect(distance, `${sourceId} sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
 	}
 }
 
@@ -376,7 +416,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 		expectSameBody(compiled, wallMeshes(compiled));
 	});
 
-	it('Junction patches: an L mitre cut through its apex matches each Wall’s caps', () => {
+	it('an L mitre cut through its apex matches each Wall’s caps', () => {
 		const document: LayoutDocumentWallFirst = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
@@ -413,6 +453,112 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			halfLength: 2,
 			depthMeters: 4,
 		});
+	});
+
+	it('a three-way Junction: the cut crosses a genuine keel patch and matches each Wall’s caps', () => {
+		const legs: Array<[string, LayoutVec2]> = [
+			['north', [0, 3]],
+			['southwest', [-2.598076211353316, -1.5]],
+			['southeast', [2.598076211353316, -1.5]],
+		];
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [
+				{ id: 'center', point: [0, 0] as LayoutVec2 },
+				...legs.map(([id, point]) => ({ id, point })),
+			],
+			walls: legs.map(([id], index) => ({
+				id: `w${index}`,
+				startJunctionId: 'center',
+				endJunctionId: id,
+				thickness: 0.2,
+				height: 3,
+				top: { kind: 'level' as const },
+				centerline: { kind: 'line' as const },
+			})),
+		};
+		const compiled = compile(document);
+		const overrides: Partial<SectionParameters> = {
+			// Just off the Junction point: the plane still crosses the keel patch,
+			// while SL2's mesh section does not pass through the shared vertex.
+			origin: [0.02, 0.02],
+			along: [Math.SQRT1_2, Math.SQRT1_2],
+			normal: [Math.SQRT1_2, -Math.SQRT1_2],
+			halfLength: 3,
+			depthMeters: 4,
+		};
+		const section = analytic(compiled, overrides);
+		// A straight line through an odd-degree Junction crosses two legs; the
+		// third begins at the line's own point and is legitimately uncut.
+		const meshes = wallMeshes(compiled);
+		const cutIds = compiled.walls
+			.filter((wall) => sourceRings(section, wall.wallId).length > 0)
+			.map((wall) => wall.wallId);
+		expect(cutIds.length).toBeGreaterThanOrEqual(2);
+		const patches = cutIds.reduce(
+			(sum, wallId) => sum + patchCutCount(section, wallId),
+			0,
+		);
+		expect(patches, 'the three-way cut crosses at least one keel patch').toBeGreaterThan(0);
+		// A per-Wall mesh is open at a suppressed Junction end, so the caps that
+		// close around a keel patch exist only on the assembly. This is a
+		// same-body comparison of the Junction assembly, never a per-source claim.
+		const rings = cutIds.flatMap((id) => sourceRings(section, id));
+		const { loops, basis } = meshSection(
+			combinedMesh(cutIds.map((id) => meshes.get(id)!)),
+			section,
+		);
+		const caps = capRings(loops, basis, sectionFrameOf(section.parameters));
+		const distance = sampledHausdorff(rings, caps);
+		expect(distance, `three-way assembly sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
+	});
+
+	it('a four-way Junction: the cut crosses a genuine keel patch and matches each Wall’s caps', () => {
+		const angles = [Math.PI / 9, (5 * Math.PI) / 9, (7 * Math.PI) / 6, (5 * Math.PI) / 3];
+		const legs = angles.map((angle, index) => ({
+			id: `g${index}`,
+			point: [3 * Math.cos(angle), 3 * Math.sin(angle)] as LayoutVec2,
+		}));
+		const document: LayoutDocumentWallFirst = {
+			...createEmptyWallFirstLayoutDocument(),
+			junctions: [{ id: 'center', point: [0, 0] as LayoutVec2 }, ...legs],
+			walls: legs.map((leg, index) => ({
+				id: `w${index}`,
+				startJunctionId: 'center',
+				endJunctionId: leg.id,
+				thickness: 0.2,
+				height: 3,
+				top: { kind: 'level' as const },
+				centerline: { kind: 'line' as const },
+			})),
+		};
+		const compiled = compile(document);
+		const overrides: Partial<SectionParameters> = {
+			origin: [0.02, 0.02],
+			along: [Math.cos(Math.PI / 3), Math.sin(Math.PI / 3)],
+			normal: [Math.sin(Math.PI / 3), -Math.cos(Math.PI / 3)],
+			halfLength: 3,
+			depthMeters: 4,
+		};
+		const section = analytic(compiled, overrides);
+		const meshes = wallMeshes(compiled);
+		const cutIds = compiled.walls
+			.filter((wall) => sourceRings(section, wall.wallId).length > 0)
+			.map((wall) => wall.wallId);
+		expect(cutIds.length).toBeGreaterThanOrEqual(2);
+		const patches = cutIds.reduce(
+			(sum, wallId) => sum + patchCutCount(section, wallId),
+			0,
+		);
+		expect(patches, 'the four-way cut crosses at least one keel patch').toBeGreaterThan(0);
+		const rings = cutIds.flatMap((id) => sourceRings(section, id));
+		const { loops, basis } = meshSection(
+			combinedMesh(cutIds.map((id) => meshes.get(id)!)),
+			section,
+		);
+		const caps = capRings(loops, basis, sectionFrameOf(section.parameters));
+		const distance = sampledHausdorff(rings, caps);
+		expect(distance, `four-way assembly sampled Hausdorff ${distance}`).toBeLessThanOrEqual(2 * TAU);
 	});
 
 	it('flat floor Region: its cut rectangle matches the Region mesh', () => {
