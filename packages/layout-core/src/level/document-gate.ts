@@ -1,5 +1,6 @@
 import type { WallFirstLayoutValidationResult } from '../wall/codec/schema';
 import { validateWallFirstLayoutStructure } from '../wall/codec/document';
+import { invalidJsonMessage } from '../wall/codec/readers';
 import { validateWallFirstTopology } from '../topology/wall-first';
 import { regionGeometryIssues } from '../room/region-validation';
 import type { LayoutDocumentIssue } from '../plan/issue';
@@ -60,4 +61,26 @@ export function validateLayoutDocument(input: unknown): WallFirstLayoutValidatio
 	);
 	if (physical.length > 0) return { success: false, issues: physical };
 	return structural;
+}
+
+/**
+ * The public JSON reader uses the same full gate as stored writes and payload
+ * reads. A syntax error is the only failure this wrapper adds; a valid JSON
+ * document that cannot be admitted is refused by `validateLayoutDocument`.
+ */
+export function parseWallFirstLayoutDocumentJson(json: string): WallFirstLayoutValidationResult {
+	try {
+		return validateLayoutDocument(JSON.parse(json) as unknown);
+	} catch (error) {
+		return {
+			success: false,
+			issues: [
+				{
+					path: '$',
+					code: 'invalid_json',
+					message: invalidJsonMessage(error, json),
+				},
+			],
+		};
+	}
 }

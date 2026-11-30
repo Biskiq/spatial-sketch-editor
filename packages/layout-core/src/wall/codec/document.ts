@@ -5,7 +5,6 @@ import { emptyLayoutIdentityLedger } from '../../plan/identity';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { layoutDimensionLimitIssues } from '../../geometry/limits';
 import { parseDocument } from './parse-document';
-import { invalidJsonMessage } from './readers';
 import type { WallFirstLayoutValidationResult } from './schema';
 import { UNITS } from './schema';
 
@@ -90,23 +89,6 @@ function readLayoutDocument(input: unknown, physical: boolean): WallFirstLayoutV
 			return memoizedCanonicalJson;
 		},
 	};
-}
-
-export function parseWallFirstLayoutDocumentJson(json: string): WallFirstLayoutValidationResult {
-	try {
-		return validateWallFirstLayoutDocument(JSON.parse(json) as unknown);
-	} catch (error) {
-		return {
-			success: false,
-			issues: [
-				{
-					path: '$',
-					code: 'invalid_json',
-					message: invalidJsonMessage(error, json),
-				},
-			],
-		};
-	}
 }
 
 /**

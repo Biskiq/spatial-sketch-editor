@@ -168,6 +168,21 @@ describe('ML1 · format 13 document gate', () => {
 		expect(validateLayoutDocument(twoLevelDocument()).success).toBe(true);
 	});
 
+	it('runs the full gate through the public JSON reader', () => {
+		const document = twoLevelDocument();
+		document.junctions.push(
+			{ id: 'upper-long-a', point: [20, 0] },
+			{ id: 'upper-long-b', point: [26, 0] },
+			{ id: 'upper-short-a', point: [23, 0] },
+		);
+		document.walls.push(
+			wallBetween('upper-long', UPPER.id, 'upper-long-a', 'upper-long-b'),
+			wallBetween('upper-short', UPPER.id, 'upper-short-a', 'upper-long-b'),
+		);
+		const result = parseWallFirstLayoutDocumentJson(JSON.stringify(document));
+		expect(codes(result)).toContain('unsupported_wall_topology');
+	});
+
 	it('refuses empty Levels (empty_levels)', () => {
 		const result = validateLayoutDocument({ ...oneLevelDocument(), levels: [] });
 		expect(codes(result)).toContain('empty_levels');
