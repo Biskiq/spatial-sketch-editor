@@ -11,6 +11,7 @@ import type { Recipe } from '@portfolio/project-model/materials';
 import type { PaintableSurface } from './finish-authoring-contract';
 import type { FinishEntityView } from './finish-authoring-contract';
 import type { PaintItemDraftPick } from './paint-pick';
+import { ITEM_DRAFT_MODEL_REFUSAL } from './item-draft-policy';
 
 export type ItemDraftPaintResult =
 	| { readonly kind: 'accepted'; readonly finishId: string }
@@ -61,7 +62,7 @@ async function runItemDraftReach(input: ReachInput): Promise<ItemDraftPaintResul
 			.map((id) => input.viewFor(id))
 			.filter((view): view is FinishEntityView => view !== null);
 		if (views.some((view) => view.kind === 'model')) {
-			input.notice('A model keeps its own material here. Choose a primitive, a Form or a surface.');
+			input.notice(ITEM_DRAFT_MODEL_REFUSAL);
 			return { kind: 'refused' };
 		}
 		if (views.length === 0) {

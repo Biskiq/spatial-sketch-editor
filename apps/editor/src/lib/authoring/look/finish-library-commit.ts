@@ -14,6 +14,7 @@ import {
 	type LibraryDraft,
 } from '../library/library-draft';
 import type { LibraryTarget } from '../library/library-target';
+import { ITEM_DRAFT_MODEL_REFUSAL } from './item-draft-policy';
 import {
 	entityReference,
 	newId,
@@ -135,7 +136,7 @@ export function planLibraryDraft(input: {
 		if (target.kind === 'entity' && input.entityKind(target.entityId) === 'model') {
 			return {
 				kind: 'refused',
-				message: 'A model keeps its own material here. Choose a primitive, a Form or a surface.',
+				message: ITEM_DRAFT_MODEL_REFUSAL,
 			};
 		}
 		return { kind: 'item', target };

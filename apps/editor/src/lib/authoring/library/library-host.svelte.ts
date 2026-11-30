@@ -226,7 +226,9 @@ export function createLibraryHost(input: {
 					.privateLibrary()
 					.customise(entry.key)
 					.then((outcome) => {
-						if (!outcome.ok) shell.setNotice(outcome.message);
+						if (outcome.ok) return;
+						input.commands().selectTool();
+						shell.setNotice(outcome.message);
 					});
 				return;
 			}
