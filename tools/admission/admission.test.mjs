@@ -165,6 +165,28 @@ test('a dead client releases its lease instead of leaking capacity', async (t) =
 	next.socket.destroy();
 });
 
+test('first use creates a missing socket parent directory', async (t) => {
+	// Keep the path short: macOS caps a Unix socket at 104 bytes.
+	const directory = mkdtempSync(join(tmpdir(), 'bq-fresh-'));
+	const parent = join(directory, 'new');
+	const socketPath = join(parent, 'a.sock');
+	const previous = process.env.BISKIQ_ADMISSION_IDLE_MS;
+	process.env.BISKIQ_ADMISSION_IDLE_MS = '300';
+	t.after(() => {
+		if (previous === undefined) delete process.env.BISKIQ_ADMISSION_IDLE_MS;
+		else process.env.BISKIQ_ADMISSION_IDLE_MS = previous;
+		rmSync(directory, { recursive: true, force: true, maxRetries: 2 });
+	});
+
+	assert.equal(existsSync(parent), false);
+	const resolved = await ensureService({ socketPath, deadlineMs: 8000 });
+	assert.equal(resolved, socketPath);
+	assert.equal(existsSync(parent), true, 'the socket parent must exist after startup');
+	const status = await request(socketPath, { op: 'status' });
+	assert.ok(status.capacity.cpus >= 1);
+	await waitFor(() => !existsSync(socketPath), 6000);
+});
+
 test('concurrent clients start exactly one service from a fresh socket', async (t) => {
 	const directory = mkdtempSync(join(tmpdir(), 'biskiq-admission-start-'));
 	const socketPath = join(directory, 'admission.sock');

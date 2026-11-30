@@ -115,6 +115,10 @@ export async function ensureService({
 } = {}) {
 	if (await canConnect(socketPath)) return socketPath;
 	if (!start) throw new Error(`admission: no service at ${socketPath}`);
+	// First use may name a socket in a directory that does not exist yet. The
+	// service creates it before listening, but the startup lock beside the
+	// socket needs the parent first.
+	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
 	const lockPath = `${socketPath}.lock`;
 	const deadline = Date.now() + deadlineMs;
 	for (;;) {
