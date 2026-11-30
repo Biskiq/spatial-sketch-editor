@@ -164,6 +164,10 @@ describe('ML1 · format 13 document gate', () => {
 		}
 	});
 
+	it('admits a valid two-Level document', () => {
+		expect(validateLayoutDocument(twoLevelDocument()).success).toBe(true);
+	});
+
 	it('refuses empty Levels (empty_levels)', () => {
 		const result = validateLayoutDocument({ ...oneLevelDocument(), levels: [] });
 		expect(codes(result)).toContain('empty_levels');
@@ -349,6 +353,30 @@ describe('ML1 · document-scoped identity (R1)', () => {
 		}
 		expect(codes(validateLayoutDocument(document))).toContain('duplicate_id');
 		expect(() => serializeWallFirstLayoutDocument(document)).toThrow(/duplicate_id/);
+	});
+
+	it('refuses a projection Junction owned by another Level virtual edge', () => {
+		const document = twoLevelDocument();
+		document.junctions.push({ id: 'upper-isolated', point: [12, 2] });
+		document.rooms = document.rooms.map((room) =>
+			room.id === 'upper-room'
+				? {
+						...room,
+						virtualEdges: [
+							{ startJunctionId: 'upper-j1', endJunctionId: 'upper-isolated' },
+						],
+					}
+				: room,
+		);
+		const projection = projectLevel(document, GROUND.id);
+		const collision = {
+			...projection,
+			junctions: [
+				...projection.junctions,
+				{ id: 'upper-isolated', point: [12, 2] as [number, number] },
+			],
+		};
+		expect(() => spliceLevel(document, GROUND.id, collision)).toThrow(/another Level/);
 	});
 
 	it('keeps a projection out of identity promotion at the type boundary (R1)', () => {

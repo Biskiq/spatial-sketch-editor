@@ -34,7 +34,8 @@ export function createEmptyWallFirstLayoutDocument(): LayoutDocument {
  * Strict **structural** read of a format-13 document: steps 1–5 and 7 of the
  * document gate. The per-Level topology pass is `validateLayoutDocument` in
  * `level/document-gate.ts`; this function stays the one shape/identity/reference
- * reader every planner and projection can call without running topology.
+ * reader every planner and projection can call without running topology. Final
+ * admission, Save/Load and serialization use `validateLayoutDocument` instead.
  *
  * Reference rules enforced here:
  * - IDs are unique across Levels and every family, in one document-scoped
