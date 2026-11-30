@@ -50,6 +50,12 @@ export function createLibraryHost(input: {
 		invoker?: HTMLElement | null,
 	) => Promise<unknown>;
 	readonly pickLook: NonNullable<LibraryProps['onLook']>;
+	/** My library: Customise… reads the item and its verified dependencies. */
+	readonly privateLibrary: () => {
+		customise(
+			entryKey: string,
+		): Promise<{ readonly ok: true; readonly message: string } | { readonly ok: false; readonly message: string }>;
+	};
 }) {
 	const { shell } = input;
 	const libraryEntries = $derived.by(() => {
@@ -210,6 +216,14 @@ export function createLibraryHost(input: {
 			return selected;
 		},
 		onCustomise(entry) {
+			if (entry.source === 'mine') {
+				closeLibrary(false);
+				void input.privateLibrary().customise(entry.key).then((outcome) => {
+					if (outcome.ok) input.commands().armWorldTool('paint');
+					else shell.setNotice(outcome.message);
+				});
+				return;
+			}
 			if (entry.ref === null) return;
 			closeLibrary(false);
 			if (input.finishes().openLibraryDraft(entry.ref)) input.commands().armWorldTool('paint');

@@ -26,7 +26,7 @@ export type LibraryItemSummary =
 	| GroupLibraryItemSummary;
 
 export class FormLibraryInputError extends Error {
-	readonly statusCode: 400 | 409 | 413 | 415 | 422;
+	readonly statusCode: 400 | 409 | 410 | 413 | 415 | 422 | 503;
 	readonly code:
 		| 'invalid_library_item'
 		| 'content_id_mismatch'
@@ -38,6 +38,8 @@ export class FormLibraryInputError extends Error {
 		| 'unsupported_format_version'
 		| 'unsupported_image'
 		| 'image_unavailable'
+		| 'content_missing'
+		| 'storage_unavailable'
 		| 'invalid_transfer';
 
 	constructor(
@@ -168,6 +170,50 @@ export function materialSummaryOf(row: LibraryRow): MaterialLibraryItemSummary {
 	const summary = summaryOf(row);
 	if (summary.kind !== 'material') throw new Error('Library row was not a material item');
 	return summary;
+}
+
+/**
+ * One admitted private image row, as the transfer and the image routes read it.
+ * Storage keys stay inside the API; callers see a semantic dependency only.
+ */
+export type MaterialDependencyRow = {
+	readonly hash: string;
+	readonly mime: ReadyImageMime;
+	readonly byteSize: number;
+	readonly sourceKind: 'object' | 'shipped';
+	readonly objectKey: string | null;
+	readonly sourceUri: string | null;
+};
+
+export function isReadyImageMime(value: unknown): value is ReadyImageMime {
+	return typeof value === 'string' && (READY_IMAGE_MIMES as readonly string[]).includes(value);
+}
+
+/**
+ * Read one admitted image row into a semantic dependency.
+ *
+ * A malformed row is a server invariant breach, never a client refusal: the
+ * writer only ever commits these fields together.
+ */
+export function readMaterialDependencyRow(row: MaterialImageRow): MaterialDependencyRow {
+	const sourceKind =
+		row.sourceKind === 'object' || row.sourceKind === 'shipped' ? row.sourceKind : null;
+	if (sourceKind === null || !isReadyImageMime(row.mime)) {
+		throw new Error('Library image row contained an invalid source');
+	}
+	const byteSize = readSafeInteger(row.byteSize);
+	if (byteSize < 1 || byteSize > 25 * 1024 * 1024) {
+		throw new Error('Library image row contained an invalid size');
+	}
+	const objectKey = readNullableString(row.objectKey);
+	const sourceUri = readNullableString(row.sourceUri);
+	if (
+		(sourceKind === 'object' && (objectKey === null || sourceUri !== null)) ||
+		(sourceKind === 'shipped' && (objectKey !== null || sourceUri === null))
+	) {
+		throw new Error('Library image row contained an inconsistent source');
+	}
+	return { hash: readString(row.hash), mime: row.mime, byteSize, sourceKind, objectKey, sourceUri };
 }
 
 export async function readRequestDigest(value: unknown): Promise<string> {

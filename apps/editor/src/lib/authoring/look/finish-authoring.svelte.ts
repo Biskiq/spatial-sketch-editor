@@ -1069,6 +1069,20 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			activeDraft = draft;
 			dropper = false;
 		},
+		transferItemDraft: (input) =>
+			host.transferItemDraft === undefined
+				? Promise.resolve({
+						ok: false as const,
+						message: 'Sign in to apply a saved material.',
+					})
+				: host.transferItemDraft(input),
+		saveItemDraft: (input) =>
+			host.saveItemDraft === undefined
+				? Promise.resolve({
+						ok: false as const,
+						message: 'Sign in to save a copy.',
+					})
+				: host.saveItemDraft(input),
 	});
 
 	/** The Material editor facet: Finish mode over the Card adapter. */
@@ -1249,6 +1263,9 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		selectFinishUsers,
 		applyLibraryFinish: library.applyLibraryFinish,
 		openLibraryDraft: library.openLibraryDraft,
+		openItemLibraryDraft: library.openItemLibraryDraft,
+		libraryItemDraftView: library.libraryItemDraftView,
+		saveLibraryDraftItem: library.saveLibraryDraftItem,
 		setLibraryDraftStep: library.setLibraryDraftStep,
 		patchLibraryDraft: library.patchLibraryDraft,
 		setLibraryDraftEdits: library.setLibraryDraftEdits,

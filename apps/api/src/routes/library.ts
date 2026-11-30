@@ -5,6 +5,8 @@ import {
 	expireAbandonedLibraryStaging,
 	listLibraryItems,
 	readLibraryItem,
+	readMaterialLibraryImageManifest,
+	openMaterialLibraryImage,
 	readMaterialLibraryThumbnail,
 	removeFormLibraryItem,
 	saveFormLibraryItem,
@@ -23,6 +25,9 @@ import {
 	type FastifyRequest as FastifyRequest,
 } from 'fastify';
 import { Readable } from 'node:stream';
+import {
+	isContentId,
+} from '../form-library/images.js';
 import {
 	errorBody,
 	unauthorized,
@@ -136,6 +141,76 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 				return reply.code(204).send();
 			} catch (error) {
 				return libraryFailure(app, reply, error, 'Library remove failed');
+			}
+		},
+	);
+
+	// The owner-only dependency manifest of one saved Finish. It names digests,
+	// MIME, lengths and shipped URIs, never a storage key; a foreign, missing or
+	// nameless item is the same opaque 404.
+	app.get(
+		'/library/items/:itemId/images',
+		{ onRequest: requireLibrarySession },
+		async (request, reply) => {
+			const userId = sessionUserId(request, sessionsEnabled);
+			const itemId = (request.params as { itemId?: unknown }).itemId;
+			const contentId = (request.query as { contentId?: unknown }).contentId;
+			if (!userId) return unauthorized(reply);
+			if (!isValidLibraryItemId(itemId)) return notFound(reply);
+			if (!isContentId(contentId)) {
+				return reply
+					.code(400)
+					.send(errorBody('invalid_library_item', 'Expected contentId pinning the item revision'));
+			}
+			try {
+				reply.header('Cache-Control', 'private, no-store');
+				return await readMaterialLibraryImageManifest(pool, userId, itemId, contentId);
+			} catch (error) {
+				return libraryFailure(app, reply, error, 'Library image manifest read failed');
+			}
+		},
+	);
+
+	// One named private dependency, streamed with the immutable verified MIME and
+	// length. A shipped dependency redirects to its frozen catalogue URI once the
+	// manifest proves the exact digest, MIME and size.
+	app.get(
+		'/library/items/:itemId/images/:hash',
+		{
+			onRequest: requireLibrarySession,
+			handlerTimeout: lifecyclePolicy.handlerTimeoutMs,
+		},
+		async (request, reply) => {
+			const userId = sessionUserId(request, sessionsEnabled);
+			const itemId = (request.params as { itemId?: unknown }).itemId;
+			const hash = (request.params as { hash?: unknown }).hash;
+			const contentId = (request.query as { contentId?: unknown }).contentId;
+			if (!userId) return unauthorized(reply);
+			if (!isValidLibraryItemId(itemId)) return notFound(reply);
+			if (!isContentId(hash) || !isContentId(contentId)) return notFound(reply);
+			try {
+				const image = await openMaterialLibraryImage({
+					pool,
+					ownerId: userId,
+					itemId,
+					hash,
+					contentId,
+					objectStore,
+				});
+				if (image.kind === 'shipped') {
+					return reply
+						.code(302)
+						.header('Location', image.uri)
+						.header('Cache-Control', 'private, no-store')
+						.send();
+				}
+				return reply
+					.header('Content-Type', image.mime)
+					.header('Content-Length', String(image.byteSize))
+					.header('Cache-Control', 'private, no-store')
+					.send(image.body);
+			} catch (error) {
+				return libraryFailure(app, reply, error, 'Library image read failed');
 			}
 		},
 	);

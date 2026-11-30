@@ -3,11 +3,14 @@ import {
 	MATERIAL_LIBRARY_MAX_CANONICAL_BYTES,
 	MATERIAL_LIBRARY_NAME_MAX_LENGTH,
 	canonicalMaterialLibraryBytes,
+	composeFinishLibraryRecipe,
 	finishLibraryDraftFromScene,
 	flattenFinishForLibrary,
 	materialLibraryContentId,
 	materialLibraryImageBindings,
 	materialLibraryRecipeHash,
+	materialLibraryRecipeImages,
+	materialLibraryRecipeSubset,
 	readMaterialLibraryBytes,
 	readMaterialLibraryPayload,
 	type MaterialLibraryPayload
@@ -252,5 +255,116 @@ describe('flattenFinishForLibrary & finishLibraryDraftFromScene', () => {
 		if (!longName.ok) {
 			expect(longName.issues.some((issue) => issue.code === 'name_too_long')).toBe(true);
 		}
+	});
+});
+
+describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', () => {
+	test('composes a saved item base with an edit into a strict subset recipe', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Three maps',
+			recipe: {
+				...baseRecipe,
+				maps: {
+					color: { image: hashA },
+					normal: { image: hashB, convention: '-Y' },
+					roughness: { image: hashC, component: 'g', invert: false }
+				}
+			}
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+
+		const index = materialImageIndex([
+			{ hash: hashA, source: { textureId: 't-a' } },
+			{ hash: hashB, source: { textureId: 't-b' } },
+			{ hash: hashC, source: { textureId: 't-c' } }
+		]);
+		const composed = composeFinishLibraryRecipe({
+			name: 'Three maps, smooth',
+			base: { material: stored.payload.recipe },
+			overrides: { roughness: 0.08 },
+			imageIndex: index
+		});
+		expect(composed.ok).toBe(true);
+		if (!composed.ok) return;
+		expect(composed.recipe.roughness).toBe(0.08);
+		expect(composed.recipe.maps.normal?.image).toBe(hashB);
+		expect([...materialLibraryRecipeImages(composed.recipe)].sort()).toEqual([hashA, hashB, hashC]);
+		expect(materialLibraryRecipeSubset(composed.recipe, stored.payload.recipe)).toEqual({
+			ok: true
+		});
+
+		// No images at all is also a subset: the effective closure is empty.
+		const untextured = composeFinishLibraryRecipe({
+			name: 'Painted only',
+			base: { material: baseRecipe },
+			imageIndex: materialImageIndex([])
+		});
+		expect(untextured.ok).toBe(true);
+		if (!untextured.ok) return;
+		expect(materialLibraryRecipeImages(untextured.recipe)).toEqual([]);
+		expect(materialLibraryRecipeSubset(untextured.recipe, stored.payload.recipe)).toEqual({
+			ok: true
+		});
+	});
+
+	test('refuses a recipe that binds an image the saved item does not carry', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'One map',
+			recipe: { ...baseRecipe, maps: { color: { image: hashA } } }
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+
+		const foreign = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Foreign',
+			recipe: { ...baseRecipe, maps: { color: { image: hashD } } }
+		});
+		expect(foreign.success).toBe(true);
+		if (!foreign.success) return;
+
+		const subset = materialLibraryRecipeSubset(foreign.payload.recipe, stored.payload.recipe);
+		expect(subset.ok).toBe(false);
+		if (subset.ok) return;
+		expect(subset.issues.map((issue) => issue.code)).toContain('image_outside_item');
+
+		// A missing verified pin still refuses composition rather than inventing bytes.
+		const missing = composeFinishLibraryRecipe({
+			name: 'Missing pin',
+			base: { material: { ...baseRecipe, maps: { color: { image: hashD } } } },
+			imageIndex: materialImageIndex([])
+		});
+		expect(missing.ok).toBe(false);
+	});
+
+	test('a composed saved-item edit is a distinct canonical identity from its source', async () => {
+		const source = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Canon',
+			recipe: { ...baseRecipe, maps: { color: { image: hashA } } }
+		});
+		expect(source.success).toBe(true);
+		if (!source.success) return;
+		const edited = composeFinishLibraryRecipe({
+			name: 'Canon, edited',
+			base: { material: source.payload.recipe },
+			overrides: { metalness: 0.9 },
+			imageIndex: materialImageIndex([{ hash: hashA, source: { textureId: 't-a' } }])
+		});
+		expect(edited.ok).toBe(true);
+		if (!edited.ok) return;
+		expect(edited.recipe.maps.color?.image).toBe(hashA);
+		const [sourceId, editedId] = await Promise.all([
+			materialLibraryContentId(source.payload),
+			materialLibraryContentId(edited.payload)
+		]);
+		expect(editedId).not.toBe(sourceId);
 	});
 });

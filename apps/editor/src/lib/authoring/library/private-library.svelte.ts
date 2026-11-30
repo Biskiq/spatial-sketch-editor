@@ -32,12 +32,19 @@ import {
 import {
 	insertFinishFromLibrary,
 	saveFinishToLibrary,
+	saveLibraryItemCopy,
 	uploadFinishThumbnailBytes,
 } from '../adapters/scene/library/material';
 import type { DraftTargets } from '../materials/material-set';
 import type { LibraryTarget } from './library-target';
 import type { LibraryFinishEntry } from './library-catalogue';
+import type { LibraryDraftImageSource, LibraryItemDraft } from './library-draft';
 import { privateLibraryEntry, type PrivateLibraryItem } from './private-library-entries';
+import { imageSha256 } from '$lib/render/artwork/image-digest';
+import type {
+	MaterialLibraryImageDependency,
+	MaterialLibraryPayload,
+} from '@portfolio/project-model/library';
 
 export type PrivateLibraryStatus = 'idle' | 'loading' | 'ready' | 'offline';
 
@@ -101,6 +108,8 @@ export function createPrivateLibrarySession(input: {
 	readonly onNotice: (message: string) => void;
 	/** Record the inserted Finish in recents. */
 	readonly onInserted: (finishKey: string) => void;
+	/** Hand a fully verified item draft to the Appearance authority. */
+	readonly onDraftReady?: (draft: LibraryItemDraft) => boolean;
 	/** The Stage's 256 px sample-tile master, when it can draw one. */
 	readonly thumbnailBytes?: (source: FinishTileSource) => Promise<Blob | null>;
 	readonly apiOrigin?: string;
@@ -203,6 +212,172 @@ export function createPrivateLibrarySession(input: {
 
 	function entries(): LibraryFinishEntry[] {
 		return items.map((item) => privateLibraryEntry(item, thumbnails[item.summary.id] ?? null));
+	}
+
+	/**
+	 * One verified dependency reader for a saved item's draft.
+	 *
+	 * Private bytes come from the owner-only image route and are re-hashed,
+	 * re-length-checked and MIME-checked before any decode; a shipped dependency
+	 * is the frozen catalogue path the editor itself serves. Neither reads a
+	 * project asset, a storage key or the source item's object.
+	 */
+	function draftSource(
+		summary: Pick<PrivateLibraryItem['summary'], 'id' | 'contentId'>,
+		dependency: MaterialLibraryImageDependency,
+	): LibraryDraftImageSource {
+		const verify = (bytes: Uint8Array, mime: string): Uint8Array => {
+			if (bytes.byteLength !== dependency.byteSize) {
+				throw new Error('That saved material image is the wrong length.');
+			}
+			if (mime !== dependency.mime) {
+				throw new Error('That saved material image is not the admitted kind.');
+			}
+			return bytes;
+		};
+		return {
+			hash: dependency.hash,
+			mime: dependency.mime,
+			length: dependency.byteSize,
+			async read(readSignal?: AbortSignal): Promise<Uint8Array> {
+				if (dependency.source.kind === 'shipped') {
+					const response = await fetch(dependency.source.uri, {
+						signal: readSignal ?? null,
+						credentials: 'same-origin',
+					});
+					if (!response.ok) throw new Error('That saved material image is unavailable.');
+					const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim() ?? '';
+					const bytes = verify(new Uint8Array(await response.arrayBuffer()), mime);
+					if (`sha256-${await imageSha256(bytes)}` !== dependency.hash) {
+						throw new Error('That saved material image does not match its digest.');
+					}
+					return bytes;
+				}
+				const fetched = await client.image(summary, dependency.hash, readSignal);
+				const bytes = verify(fetched.bytes, fetched.mime);
+				if (`sha256-${await imageSha256(bytes)}` !== dependency.hash) {
+					throw new Error('That saved material image does not match its digest.');
+				}
+				return bytes;
+			},
+		};
+	}
+
+	/**
+	 * Customise…: read the item, its dependency manifest and verified sources,
+	 * then hand the immutable draft to the Appearance authority. Nothing is
+	 * written to the project or the library.
+	 */
+	async function customise(entryKey: string): Promise<PrivateLibraryOutcome> {
+		if (disposed) return { ok: false, message: 'My library closed before it could open.' };
+		const id = entryKey.startsWith('mine:') ? entryKey.slice('mine:'.length) : entryKey;
+		const listed = items.find((candidate) => candidate.summary.id === id);
+		if (listed === undefined) return { ok: false, message: 'That saved material is no longer listed.' };
+		try {
+			const read = await client.read(listed.summary, signal);
+			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
+			const dependencies = await client.images(listed.summary, signal);
+			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
+			const sources = new Map<string, ReturnType<typeof draftSource>>();
+			for (const dependency of dependencies) {
+				sources.set(dependency.hash, draftSource(listed.summary, dependency));
+			}
+			const ready = input.onDraftReady?.({
+				itemId: listed.summary.id,
+				contentId: listed.summary.contentId,
+				originalName: read.payload.name,
+				originalRecipe: read.payload.recipe,
+				recipeHash: read.recipeHash,
+				images: dependencies,
+				sources,
+			}) ?? false;
+			if (!ready) return { ok: false, message: 'The Material editor is not available here.' };
+			return { ok: true, message: `Customising “${read.payload.name}” · nothing is written` };
+		} catch (cause) {
+			return { ok: false, message: messageOf(cause, 'That saved material could not be opened.') };
+		}
+	}
+
+	/** The targets a transfer addresses for one requalified Library target. */
+	function targetsOf(target: LibraryTarget): DraftTargets {
+		return target.kind === 'entity'
+			? { entityIds: [target.entityId], surfaces: [] }
+			: { entityIds: [], surfaces: [target.surface] };
+	}
+
+	/**
+	 * Apply one saved item's draft: the API vendors exactly the edited closure
+	 * under one operation id, then the ordinary F4 register assigns the stable
+	 * returned Finish id. One Undo; no second Finish and no rewritten source.
+	 */
+	async function applyDraft(inputApply: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly recipeHash: string;
+		readonly name: string;
+		readonly recipe: import('@portfolio/project-model/materials').Recipe;
+		readonly target: LibraryTarget;
+	}): Promise<{ readonly ok: true; readonly finishId: string } | { readonly ok: false; readonly message: string }> {
+		if (disposed) return { ok: false, message: 'My library closed before the apply finished.' };
+		const services = input.services();
+		if (services === null) return { ok: false, message: 'The Stage is still opening.' };
+		const snapshot = services.stage.snapshot();
+		const source = stageEnvelope(snapshot);
+		const operationId = crypto.randomUUID();
+		const targets = targetsOf(inputApply.target);
+		const outcome = await insertFinishFromLibrary({
+			item: {
+				id: inputApply.itemId,
+				contentId: inputApply.contentId,
+				recipeHash: inputApply.recipeHash,
+			},
+			destinationProjectId: source.id,
+			operationId,
+			expectedRevision: snapshot.acceptedRevision,
+			targets,
+			client,
+			host: {
+				current: () => ({
+					source: stageEnvelope(services.stage.snapshot()),
+					revision: services.stage.snapshot().acceptedRevision,
+				}),
+				accept: (intent) => services.authoring.accept(intent),
+				entityReference: entityReferenceOf,
+				surfaceReference: surfaceReferenceOf,
+				materialProofs: services.materialProofs,
+			},
+			signal,
+			edit: { name: inputApply.name, recipe: inputApply.recipe },
+		});
+		if (outcome.ok) return { ok: true, finishId: outcome.finishId };
+		return { ok: false, message: outcome.message };
+	}
+
+	/** Save as new from a saved item: an independent item, no project write. */
+	async function saveDraftCopy(inputSave: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly payload: MaterialLibraryPayload;
+	}): Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }> {
+		if (disposed) return { ok: false, message: 'My library closed before the save finished.' };
+		const operationId = crypto.randomUUID();
+		try {
+			const summary = await saveLibraryItemCopy({
+				payload: inputSave.payload,
+				sourceItemId: inputSave.itemId,
+				sourceContentId: inputSave.contentId,
+				operationId,
+				client,
+				signal,
+			});
+			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
+			const item: PrivateLibraryItem = { summary, payload: inputSave.payload };
+			items = [item, ...items.filter((entry) => entry.summary.id !== item.summary.id)];
+			void installThumbnail(summary, null);
+			return { ok: true, name: summary.name };
+		} catch (cause) {
+			return { ok: false, message: messageOf(cause, 'That saved material could not be saved.') };
+		}
 	}
 
 	function finishOf(
@@ -431,6 +606,9 @@ export function createPrivateLibrarySession(input: {
 		load,
 		saveFinish,
 		saveDraft,
+		customise,
+		applyDraft,
+		saveDraftCopy,
 		insert,
 		remove,
 		thumbnail(id: string): string | null {

@@ -1,4 +1,5 @@
 import { tick, untrack } from 'svelte';
+import { createDraftTextureOverlay } from '$lib/render/materials/inspection-subject';
 import { getMaterial, materialById } from '$lib/content/materials';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
@@ -18,6 +19,10 @@ type TextureScope = NonNullable<Extract<FinishTileSource, { kind: 'finish' }>['s
 export function createLibraryDraftSession(input: {
 	readonly snapshot: () => StageReadSnapshot | null;
 	readonly textureScope: () => TextureScope;
+	/** Mount the open saved-item draft's synthetic texture ids on the route scope. */
+	readonly setDraftTextureOverlay?: (
+		overlay: import('$lib/render/materials/inspection-subject').DraftTextureOverlay | null,
+	) => void;
 	readonly finishes: () => FinishAuthoring;
 	readonly selection: () => StageSelectionEntry | null;
 	readonly shell: StageShellState;
@@ -93,10 +98,40 @@ export function createLibraryDraftSession(input: {
 		return input.finishes().editor.view();
 	});
 
+	/**
+	 * The saved item's original picture: the item's own recipe in its isolated
+	 * verified scope. It never reaches the project or the accepted Scene.
+	 */
+	function itemOriginalSource(): FinishTileSource | null {
+		const item = input.finishes().libraryDraft?.item;
+		if (item === undefined) return null;
+		return {
+			kind: 'draft',
+			subject: {
+				kind: 'draft',
+				draft: {
+					name: item.originalName,
+					recipe: item.originalRecipe,
+					recipeHash: item.recipeHash,
+					sources: item.sources,
+				},
+			},
+		};
+	}
+
 	/** The draft's own render subject for Compare: the patched Finish in a draft-only document. */
 	const libraryDraftRender = $derived.by(
 		(): { source: FinishTileSource | null; reason: string | null } => {
 			void shell.contributionsVersion;
+			// A saved item draws through the isolated draft scope: its definition and
+			// bindings never enter the project or the accepted Scene.
+			const itemView = input.finishes().libraryItemDraftView();
+			if (itemView !== null) {
+				return {
+					reason: null,
+					source: { kind: 'draft', subject: { kind: 'draft', draft: itemView } },
+				};
+			}
 			const drafted = input.finishes().libraryDraftInstance();
 			if (drafted === null) return { source: null, reason: null };
 			if (!drafted.ok) return { source: null, reason: drafted.reason };
@@ -141,6 +176,19 @@ export function createLibraryDraftSession(input: {
 	});
 
 	function attachGuards(): void {
+		/**
+		 * The saved item's bytes live only in its isolated draft readers. While the
+		 * draft is open the route scope may load its synthetic ids; closing it (or
+		 * replacing the draft) removes the overlay, so no project id changes.
+		 */
+		$effect(() => {
+			if (input.setDraftTextureOverlay === undefined) return;
+			const sources = input.finishes().libraryDraft?.item?.sources ?? null;
+			input.setDraftTextureOverlay(
+				sources === null ? null : createDraftTextureOverlay(sources),
+			);
+			return () => input.setDraftTextureOverlay?.(null);
+		});
 		/**
 		 * The Customise… draft lives in the Material editor while Paint is armed for
 		 * its Stage retarget; putting Paint down discards it. Only Apply writes.
@@ -215,7 +263,7 @@ export function createLibraryDraftSession(input: {
 		const fields = finishes.libraryDraftFields();
 		const scene = input.snapshot()?.domain.scene;
 		if (fields === null || instance === null || !instance.ok || scene === undefined) return null;
-		const original = entry === null ? null : input.tileSource(entry);
+		const original = entry === null ? itemOriginalSource() : input.tileSource(entry);
 		const selected = input.selection();
 		const draftTarget: WorldAnchorSubject | null =
 			selected === null ? null : { kind: 'subject', sourceId: selected.reference.subject.id };
@@ -250,12 +298,19 @@ export function createLibraryDraftSession(input: {
 			},
 			onPaintDraft: finishes.paintLibraryDraft,
 			onCancelDraft: endLibraryDraft,
-			onSaveDraft: () =>
-				input.privateLibrary.saveDraft({
+			onSaveDraft: async () => {
+				if (draft.item !== undefined) {
+					const saved = await input.finishes().saveLibraryDraftItem();
+					return saved
+						? { ok: true as const, message: 'Saved a new copy' }
+						: { ok: false as const, message: 'That copy could not be saved.' };
+				}
+				return input.privateLibrary.saveDraft({
 					name: draft.name,
 					instance: instance.instance,
 					tileSource: libraryDraftRender.source ?? original,
-				}),
+				});
+			},
 		};
 	}
 

@@ -480,6 +480,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		draft: {
 			snapshot: ready.snapshot,
 			textureScope: () => stageAssets.textureScope,
+			setDraftTextureOverlay: (overlay) => stageAssets.setDraftOverlay(overlay),
 			selection: selected.get,
 			shell,
 			canShowEditor: () =>
@@ -554,6 +555,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		importArtwork: (files) => artwork.ports.importFiles(files),
 		importMaterial: (files, invoker) => appearance.ports.importMaterial(files, invoker),
 		pickLook: (id) => sky.ports.pickLibraryEntry(id),
+		privateLibrary: () => appearance.ports.privateLibrary(),
 	});
 
 	const heightSheet = session.heightSheet();

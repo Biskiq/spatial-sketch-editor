@@ -13,9 +13,11 @@ import {
 	materialLibraryContentId,
 	readMaterialLibraryBytes,
 	type MaterialLibraryImageBinding,
+	type MaterialLibraryImageDependency,
 	type MaterialLibraryItemSummary,
 	type MaterialLibraryPayload,
 	type MaterialLibraryTransfer,
+	readMaterialLibraryImageManifest,
 } from '@portfolio/project-model/library';
 import { readRecipe, recipeHash, type Recipe } from '@portfolio/project-model/materials';
 
@@ -57,6 +59,17 @@ export type MaterialLibrarySaveInput = {
 
 export type MaterialLibraryClient = {
 	list(signal?: AbortSignal): Promise<MaterialLibraryItemSummary[]>;
+	/** The item's at-most-five admitted dependencies, digest-ascending. */
+	images(
+		item: Pick<MaterialLibraryItemSummary, 'id' | 'contentId'>,
+		signal?: AbortSignal,
+	): Promise<readonly MaterialLibraryImageDependency[]>;
+	/** One dependency's exact bytes, or its frozen shipped URI redirected by the API. */
+	image(
+		item: Pick<MaterialLibraryItemSummary, 'id' | 'contentId'>,
+		hash: string,
+		signal?: AbortSignal,
+	): Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
 	read(
 		item: Pick<MaterialLibraryItemSummary, 'id' | 'contentId' | 'formatVersion'>,
 		signal?: AbortSignal,
@@ -78,7 +91,17 @@ export type MaterialLibraryClient = {
 		destinationProjectId: string,
 		operationId: string,
 		signal?: AbortSignal,
+		edit?: { readonly name?: string; readonly recipe?: unknown },
 	): Promise<MaterialLibraryTransfer>;
+	/** Save as new from one of the owner's own items: no project is involved. */
+	saveCopy(
+		input: {
+			readonly payload: MaterialLibraryPayload;
+			readonly operationId: string;
+			readonly source: { readonly itemId: string; readonly contentId: string };
+		},
+		signal?: AbortSignal,
+	): Promise<MaterialLibraryItemSummary>;
 };
 
 type FetchLike = typeof fetch;
@@ -190,7 +213,6 @@ function readTransfer(
 		typeof value.finishId !== 'string' ||
 		typeof value.name !== 'string' ||
 		typeof value.recipeHash !== 'string' ||
-		value.recipeHash !== item.recipeHash ||
 		(value.savedBase !== null && typeof value.savedBase !== 'string') ||
 		!Array.isArray(value.images)
 	) {
@@ -229,6 +251,48 @@ export function createMaterialLibraryClient(input: {
 			const body: unknown = await response.json().catch(() => invalidResponse());
 			if (!isRecord(body) || !Array.isArray(body.items)) invalidResponse();
 			return body.items.map(readSummary);
+		},
+
+		async images(item, signal) {
+			const query = new URLSearchParams({ contentId: item.contentId });
+			const response = await request(`${itemUrl(item.id)}/images?${query.toString()}`, {
+				method: 'GET',
+				credentials: 'include',
+				...(signal === undefined ? {} : { signal }),
+			});
+			if (!response.ok) throw readError(await response.json().catch(() => null), response.status);
+			const parsed = readMaterialLibraryImageManifest(
+				await response.json().catch(() => invalidResponse()),
+			);
+			if (!parsed.ok) {
+				throw new MaterialLibraryClientError(
+					'invalid-response',
+					parsed.issues[0]?.message ?? 'The saved material dependencies are not readable.',
+				);
+			}
+			return parsed.images;
+		},
+
+		async image(item, hash, signal) {
+			const query = new URLSearchParams({ contentId: item.contentId });
+			const response = await request(
+				`${itemUrl(item.id)}/images/${encodeURIComponent(hash)}?${query.toString()}`,
+				{
+					method: 'GET',
+					credentials: 'include',
+					...(signal === undefined ? {} : { signal }),
+				},
+			);
+			if (!response.ok) throw readError(await response.json().catch(() => null), response.status);
+			const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim() ?? '';
+			const bytes = new Uint8Array(await response.arrayBuffer());
+			if (!/^image\/(png|jpeg|webp)$/.test(mime) || bytes.byteLength === 0) {
+				throw new MaterialLibraryClientError(
+					'invalid-response',
+					'That saved material image returned no admitted bytes.',
+				);
+			}
+			return { bytes, mime };
 		},
 
 		async read(item, signal) {
@@ -336,12 +400,17 @@ export function createMaterialLibraryClient(input: {
 			if (!response.ok) throw readError(await response.json().catch(() => null), response.status);
 		},
 
-		async transfer(item, destinationProjectId, operationId, signal) {
+		async transfer(item, destinationProjectId, operationId, signal, edit) {
 			const response = await request(`${itemUrl(item.id)}/transfers`, {
 				method: 'POST',
 				credentials: 'include',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ destinationProjectId, contentId: item.contentId, operationId }),
+				body: JSON.stringify({
+					destinationProjectId,
+					contentId: item.contentId,
+					operationId,
+					...(edit === undefined ? {} : edit),
+				}),
 				...(signal === undefined ? {} : { signal }),
 			});
 			if (!response.ok) throw readError(await response.json().catch(() => null), response.status);
@@ -356,6 +425,25 @@ export function createMaterialLibraryClient(input: {
 				);
 			}
 			return transfer;
+		},
+
+		async saveCopy(input, signal) {
+			const contentId = await materialLibraryContentId(input.payload);
+			const canonical = new TextDecoder().decode(canonicalMaterialLibraryBytes(input.payload));
+			const response = await request(url('/library/items'), {
+				method: 'POST',
+				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					contentId,
+					operationId: input.operationId,
+					payload: JSON.parse(canonical),
+					source: { kind: 'library', itemId: input.source.itemId, contentId: input.source.contentId },
+				}),
+				...(signal === undefined ? {} : { signal }),
+			});
+			if (!response.ok) throw readError(await response.json().catch(() => null), response.status);
+			return readSummary(await response.json().catch(() => invalidResponse()));
 		},
 	};
 }

@@ -13,15 +13,28 @@ import { resolveLayoutSurface } from '@portfolio/layout-core/plan';
 import type { AcceptedRevision, SemanticReference } from '@portfolio/project-model/references';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
+	composeFinishLibraryRecipe,
 	finishLibraryDraftFromScene,
 	MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES,
 	MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE,
 	type FinishLibraryDraft,
+	type FinishRecipeComposition,
+	type MaterialLibraryImageDependency,
 	type MaterialLibraryIssue,
 	type MaterialLibraryItemSummary,
+	type MaterialLibraryPayload,
 	type MaterialLibraryTransfer,
 } from '@portfolio/project-model/library';
-import type { Finish, Recipe } from '@portfolio/project-model/materials';
+import {
+	mergeImageIndexes,
+	materialImageIndex,
+	shippedImageIndex,
+	type Finish,
+	type FinishOverrides,
+	type PaletteSlot,
+	type Recipe,
+} from '@portfolio/project-model/materials';
+import { draftAssetId } from '$lib/render/materials/inspection-subject';
 import { isFinishTarget, SCENE_FINISH_REGISTER } from '@portfolio/project-model/scene-planning';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { draftFinishId, type DraftTargets } from '../../../materials/material-set';
@@ -191,6 +204,65 @@ export type InsertFinishResult =
 			}[];
 	  };
 
+/**
+ * Compose the effective recipe of a saved item plus local edits.
+ *
+ * The saved recipe is the base, so the composition is exactly the one a Save of
+ * the same Finish would produce: resolved factors, palette literals and each
+ * role's own mapping, with the item's verified digests as the only images it can
+ * bind. The transfer then copies that closure only.
+ */
+export function composeSavedItemRecipe(input: {
+	readonly name: string;
+	readonly recipe: Recipe;
+	readonly overrides?: FinishOverrides;
+	readonly palette?: readonly PaletteSlot[];
+	readonly images: readonly MaterialLibraryImageDependency[];
+}): FinishRecipeComposition {
+	return composeFinishLibraryRecipe({
+		name: input.name,
+		base: { material: input.recipe },
+		...(input.overrides === undefined ? {} : { overrides: input.overrides }),
+		...(input.palette === undefined ? {} : { palette: input.palette }),
+		imageIndex: mergeImageIndexes(
+			shippedImageIndex(),
+			materialImageIndex(
+				input.images.map((image) => ({
+					hash: image.hash,
+					source:
+						image.source.kind === 'shipped'
+							? { shipped: image.source.uri }
+							: { textureId: draftAssetId(image.hash) },
+				})),
+			),
+		),
+	});
+}
+
+/**
+ * Copy one saved item into a new independent item, without naming a project.
+ *
+ * The API re-proves the closure subset and copies the chosen bytes into the new
+ * item's own storage; this function only recomputes the canonical identity.
+ */
+export async function saveLibraryItemCopy(input: {
+	readonly payload: MaterialLibraryPayload;
+	readonly sourceItemId: string;
+	readonly sourceContentId: string;
+	readonly operationId: string;
+	readonly client: MaterialLibraryClient;
+	readonly signal?: AbortSignal;
+}): Promise<MaterialLibraryItemSummary> {
+	return input.client.saveCopy(
+		{
+			payload: input.payload,
+			operationId: input.operationId,
+			source: { itemId: input.sourceItemId, contentId: input.sourceContentId },
+		},
+		input.signal,
+	);
+}
+
 export type InsertFinishHost = {
 	readonly current: () => {
 		readonly source: ProjectEnvelope;
@@ -231,6 +303,11 @@ export async function insertFinishFromLibrary(input: {
 	readonly client: MaterialLibraryClient;
 	readonly host: InsertFinishHost;
 	readonly signal: AbortSignal;
+	/**
+	 * A Customise… edit. The API normalizes it, proves it is inside the item,
+	 * copies exactly its closure and returns the prepared recipe revision.
+	 */
+	readonly edit?: { readonly name?: string; readonly recipe?: unknown };
 }): Promise<InsertFinishResult> {
 	if (input.signal.aborted) return refused('aborted', 'Cancelled. Nothing was inserted.');
 	if (input.targets.entityIds.length > 0 && input.targets.surfaces.length > 0) {
@@ -274,6 +351,7 @@ export async function insertFinishFromLibrary(input: {
 			input.destinationProjectId,
 			input.operationId,
 			input.signal,
+			input.edit,
 		);
 	} catch (error) {
 		if (input.signal.aborted) return refused('aborted', 'Cancelled. Nothing was inserted.');

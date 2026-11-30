@@ -10,10 +10,12 @@ import { describe, expect, it } from 'vitest';
 import type { FinishSheenReading } from '@portfolio/project-model/scene-planning';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
 import {
+	beginItemLibraryDraft,
 	beginLibraryDraft,
 	libraryDraftChanged,
 	predictDerivedAssign,
-	type LibraryDraftEntry
+	type LibraryDraftEntry,
+	type LibraryItemDraft
 } from '$lib/authoring/library/library-draft';
 
 function reading(current: 'matte' | 'satin' | 'gloss' = 'satin'): FinishSheenReading {
@@ -121,5 +123,65 @@ describe('T2.S8 U6 — Library draft & derived prediction', () => {
 			includesModel: false
 		});
 		expect(bad).toMatchObject({ ok: false, code: 'invalid-value' });
+	});
+});
+
+describe('T2 P3 — saved item drafts', () => {
+	const recipe = {
+		profile: 'pbr-metallic-roughness/v1' as const,
+		color: '#c8a078',
+		roughness: 0.55,
+		metalness: 0.1,
+		occlusionStrength: 0.9,
+		normalScale: 1,
+		mapping: {
+			kind: 'uv' as const,
+			set: 0 as const,
+			repeat: [1, 1] as const,
+			rotation: 0,
+			offset: [0, 0] as const
+		},
+		maps: { color: { image: `sha256-${'a'.repeat(64)}` } }
+	};
+	const item: LibraryItemDraft = {
+		itemId: '11111111-1111-4111-8111-111111111111',
+		contentId: `sha256-${'b'.repeat(64)}`,
+		originalName: 'Lobby oak',
+		originalRecipe: recipe,
+		recipeHash: `sha256-${'c'.repeat(64)}`,
+		images: [],
+		sources: new Map()
+	};
+
+	it('opens a saved item with no Scene ref, no edits and no users', () => {
+		const draft = beginItemLibraryDraft(item);
+		expect(draft.ref).toBeNull();
+		expect(draft.source).toBe('mine');
+		expect(draft.finishKey).toBe(`mine:${item.itemId}`);
+		expect(draft.name).toBe('Lobby oak');
+		expect(draft.edits).toEqual([]);
+		expect(draft.users).toEqual([]);
+		expect(draft.item).toBe(item);
+		// Opening is local: the immutable original is still the stored recipe.
+		expect(item.originalRecipe).toBe(recipe);
+		expect(libraryDraftChanged(draft)).toBe(false);
+	});
+
+	it('counts an edit or a rename as a change and a reset as unchanged', () => {
+		const draft = beginItemLibraryDraft(item);
+		expect(
+			libraryDraftChanged({
+				...draft,
+				edits: [{ field: 'roughness', op: 'set', value: 0.2 }]
+			})
+		).toBe(true);
+		expect(libraryDraftChanged({ ...draft, name: 'Lobby oak, customised' })).toBe(true);
+		const edited = { ...draft, edits: [{ field: 'roughness' as const, op: 'set' as const, value: 0.2 }] };
+		expect(libraryDraftChanged(beginItemLibraryDraft(item))).toBe(false);
+		expect(libraryDraftChanged(edited)).toBe(true);
+		// Reopening the same item discards local edits; the item is untouched.
+		const reopened = beginItemLibraryDraft(item);
+		expect(reopened.edits).toEqual([]);
+		expect(reopened.item).toBe(item);
 	});
 });

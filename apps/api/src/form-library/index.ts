@@ -2,9 +2,9 @@
  * Owner-scoped form and material library.
  *
  * `shared` owns the row vocabulary, receipts, staging and image keys; `form`
- * and `material` write each item kind; `thumbnails` and `transfer` own their
- * derivative and destination flows; `items` serves the generic list, read,
- * remove and staging sweep over both kinds.
+ * and `material` write each item kind; `thumbnails`, `images` and `transfer`
+ * own their derivative, dependency and destination flows; `items` serves the
+ * generic list, read, remove and staging sweep over both kinds.
  */
 export { FormLibraryInputError, FormLibraryNotFoundError } from './shared';
 export type { LibraryItemSummary, LibraryKind, LibraryListKind } from './shared';
@@ -19,3 +19,5 @@ export type { LibraryThumbnail } from './thumbnails';
 export { transferMaterialLibraryItem } from './transfer';
 export type { MaterialLibraryTransferBody } from './transfer';
 export { expireAbandonedLibraryStaging } from './items';
+export { readMaterialLibraryImageManifest, openMaterialLibraryImage } from './images';
+export type { OpenedLibraryImage } from './images';

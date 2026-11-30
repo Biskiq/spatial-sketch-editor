@@ -12,6 +12,7 @@ import type { FinishCardTarget, FinishReachChoice } from './finish-card.svelte';
 import type { CoatReading } from './colour-coat-port';
 import type { PaintColour } from './paint-pick';
 import type { PaintPreferenceStore } from './paint-preferences';
+import type { LibraryTarget } from '../library/library-target';
 
 export type PaintableSurface = SceneSurfaceRef;
 
@@ -139,6 +140,25 @@ export type FinishAuthoringHost = {
 	readonly textureFailed?: (uri: string) => boolean;
 	/** Targeted Retry: drop one source failure and reload that image. */
 	readonly retryTexture?: (uri: string) => void;
+	/**
+	 * Customise… — Apply for one saved item. The private library owns the
+	 * transfer, its client and its cancellation; absent outside a signed-in
+	 * Library route, where a saved item cannot be opened at all.
+	 */
+	readonly transferItemDraft?: (input: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly recipeHash: string;
+		readonly name: string;
+		readonly recipe: import('@portfolio/project-model/materials').Recipe;
+		readonly target: LibraryTarget;
+	}) => Promise<{ readonly ok: true; readonly finishId: string } | { readonly ok: false; readonly message: string }>;
+	/** Customise… — Save as new, without touching the active project. */
+	readonly saveItemDraft?: (input: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
+	}) => Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }>;
 };
 
 export type FinishEntityView = {

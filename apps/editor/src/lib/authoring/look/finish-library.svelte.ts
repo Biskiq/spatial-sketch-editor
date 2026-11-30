@@ -44,12 +44,15 @@ import {
 	type LibraryTarget,
 } from '../library/library-target';
 import {
+	beginItemLibraryDraft,
 	beginLibraryDraft,
 	draftEntryOf,
 	libraryDraftChanged,
 	predictDerivedAssign,
 	type LibraryDraft,
+	type LibraryItemDraft,
 } from '../library/library-draft';
+import { composeSavedItemRecipe } from '../adapters/scene/library/material';
 import { stageEnvelope, type StageAdapterServices } from '../stage/stage-adapter-host';
 import {
 	entityReference,
@@ -150,6 +153,25 @@ export type FinishLibraryPorts = {
 	readonly definitionOf: (instance: SceneMaterialInstance) => { readonly metalness: number } | null;
 	readonly pickMaterialKey: (key: string) => void;
 	readonly armDraft: (draft: PaintDraftPick) => void;
+	/**
+	 * Customise… — Apply for a saved item. The private library owns the transfer,
+	 * its client and its cancellation; the draft only locks recipe, name, target
+	 * and revision and consumes the stable returned Finish id.
+	 */
+	readonly transferItemDraft: (input: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly recipeHash: string;
+		readonly name: string;
+		readonly recipe: Recipe;
+		readonly target: LibraryTarget;
+	}) => Promise<{ readonly ok: true; readonly finishId: string } | { readonly ok: false; readonly message: string }>;
+	/** Customise… — Save as new, without touching the active project. */
+	readonly saveItemDraft: (input: {
+		readonly itemId: string;
+		readonly contentId: string;
+		readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
+	}) => Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }>;
 };
 
 export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
@@ -415,6 +437,47 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		return true;
 	}
 
+	/**
+	 * Open a saved item as an editable preview.
+	 *
+	 * The item's recipe and verified dependency closure are already read by the
+	 * private library; this call only starts view state. The draft target starts
+	 * on the qualified selection and never becomes the canonical selection.
+	 */
+	function openItemLibraryDraft(item: LibraryItemDraft): boolean {
+		if (ports.services() === null) {
+			ports.host.onNotice('The Stage is still opening.');
+			return false;
+		}
+		libraryDraft = beginItemLibraryDraft(item);
+		const target = libraryTarget();
+		libraryDraftPick =
+			target === null
+				? null
+				: target.kind === 'entity'
+					? { kind: 'entity', entityId: target.entityId }
+					: { kind: 'surface', surface: target.surface };
+		draftRefusal = null;
+		return true;
+	}
+
+	/** The draft's synthetic item instance: base recipe plus its own overrides. */
+	function itemDraftInstance(draft: LibraryDraft): SceneMaterialInstance | null {
+		const item = draft.item;
+		if (item === undefined) return null;
+		return { id: 'library-item-draft', name: draft.name, base: { material: item.recipeHash } };
+	}
+
+	/** The draft's recipe map: an item draft's base recipe plus every project recipe. */
+	function draftRecipes(draft: LibraryDraft): ReadonlyMap<string, Recipe> {
+		const current = ports.scene();
+		const recipes = new Map<string, Recipe>(
+			current?.materialIndex?.definitions ?? ([] as [string, Recipe][]),
+		);
+		if (draft.item !== undefined) recipes.set(draft.item.recipeHash, draft.item.originalRecipe);
+		return recipes;
+	}
+
 	function setLibraryDraftStep(step: LibraryDraft['step']): void {
 		if (libraryDraft === null) return;
 		const entry = libraryBrowse().find((candidate) => candidate.key === libraryDraft!.finishKey);
@@ -449,16 +512,26 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	/** Back to the Finish's own recipe: a local reset, no write. */
 	function resetLibraryDraftStep(): void {
 		if (libraryDraft === null) return;
+		if (libraryDraft.item !== undefined) {
+			libraryDraft = beginItemLibraryDraft(libraryDraft.item);
+			draftRefusal = null;
+			return;
+		}
+		const ref = libraryDraft.ref;
+		if (ref === null) {
+			cancelLibraryDraft();
+			return;
+		}
 		const entry = draftEntryOf(
 			libraryBrowse().find((candidate) => candidate.key === libraryDraft!.finishKey),
 		);
 		libraryDraft = beginLibraryDraft(
 			entry ?? {
 				key: libraryDraft.finishKey,
-				ref: libraryDraft.ref,
+				ref,
 				name: libraryDraft.name,
 				materialLabel: libraryDraft.baseLabel,
-				source: libraryDraft.source,
+				source: libraryDraft.source === 'curated' ? 'curated' : 'project',
 				reading: libraryDraft.reading,
 				userKeys: libraryDraft.users,
 			},
@@ -506,6 +579,8 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	function draftSourceInstance(draft: LibraryDraft): SceneMaterialInstance | null {
 		const current = ports.scene();
 		if (current === null) return null;
+		if (draft.item !== undefined) return itemDraftInstance(draft);
+		if (draft.ref === null) return null;
 		return 'curated' in draft.ref
 			? {
 					id: `curated:${draft.ref.curated}`,
@@ -518,6 +593,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	/** What the draft would write, as a plan or a reason; no host call. */
 	function draftPlanNow():
 		| { readonly kind: 'assign'; readonly target: LibraryTarget }
+		| { readonly kind: 'item'; readonly target: LibraryTarget }
 		| {
 				readonly kind: 'derive';
 				readonly target: LibraryTarget;
@@ -534,6 +610,16 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		const source = draftSourceInstance(draft);
 		if (current === null || source === null)
 			return { kind: 'refused', message: 'That Finish is no longer in this project.' };
+		if (draft.item !== undefined) {
+			if (target.kind === 'entity' && ports.entityOf(target.entityId)?.kind === 'model') {
+				return {
+					kind: 'refused',
+					message:
+						'A model keeps its own material here. Choose a primitive, a Form or a surface.',
+				};
+			}
+			return { kind: 'item', target };
+		}
 		if (!libraryDraftChanged(draft)) {
 			if (target.finishKey === draft.finishKey) {
 				return {
@@ -579,6 +665,8 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		readonly reason: string | null;
 		readonly canPaint: boolean;
 		readonly paintReason: string | null;
+		readonly canSave: boolean;
+		readonly saveReason: string | null;
 	} {
 		const draft = libraryDraft;
 		if (draft === null) {
@@ -590,19 +678,26 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				reason: null,
 				canPaint: false,
 				paintReason: null,
+				canSave: false,
+				saveReason: null,
 			};
 		}
 		const target = libraryDraftTarget();
 		const changed = libraryDraftChanged(draft);
 		const plan = draftPlanNow();
+		const item = draft.item !== undefined;
 		return {
 			active: true,
 			canApply: plan.kind !== 'refused' && !ports.busy(),
 			changed,
 			targetLabel: target?.label ?? null,
 			reason: draftRefusal ?? (plan.kind === 'refused' ? plan.message : null),
-			canPaint: !ports.busy(),
-			paintReason: null,
+			// A saved item's draft has no local Finish to arm Paint with: the first
+			// stroke would have to vendor bytes mid-gesture. Apply is the one commit.
+			canPaint: !ports.busy() && !item,
+			paintReason: item ? 'Apply creates the project Finish; then Paint it.' : null,
+			canSave: !ports.busy() && item,
+			saveReason: item ? null : 'Save as new is for a saved item.',
 		};
 	}
 
@@ -617,11 +712,11 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		if (draft === null || target === null || current === null) return null;
 		const instance = draftSourceInstance(draft);
 		if (instance === null) return null;
-		const recipes = (current.materialIndex?.definitions ?? new Map()) as ReadonlyMap<
-			string,
-			import('@portfolio/project-model/materials').Recipe
-		>;
+		const recipes = draftRecipes(draft);
 		if (draft.edits.length === 0) {
+			// A saved item has no accepted Finish yet, so its unchanged recipe is
+			// still a real proposal on the target.
+			if (draft.item !== undefined) return { users: [target.key], instance };
 			return target.finishKey === draft.finishKey ? null : { users: [target.key], instance };
 		}
 		const result = applyFinishPatch(instance, draft.edits, baseRecipeOf(instance, recipes));
@@ -645,10 +740,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		if (instance === null) {
 			return { ok: false, reason: 'The Finish is no longer in the project.' };
 		}
-		const recipes = (current.materialIndex?.definitions ?? new Map()) as ReadonlyMap<
-			string,
-			import('@portfolio/project-model/materials').Recipe
-		>;
+		const recipes = draftRecipes(draft);
 		if (draft.edits.length === 0) return { ok: true, changed: false, instance };
 		const result = applyFinishPatch(instance, draft.edits, baseRecipeOf(instance, recipes));
 		if (!result.ok) {
@@ -671,10 +763,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				? ((ports.entityOf(target.entityId)?.kind as 'primitive' | 'form' | 'model' | undefined) ??
 					null)
 				: null;
-		const recipes = (current.materialIndex?.definitions ?? new Map()) as ReadonlyMap<
-			string,
-			import('@portfolio/project-model/materials').Recipe
-		>;
+		const recipes = draftRecipes(draft);
 		return buildFinishEditorFields({
 			source: { base: resolved.instance.base, overrides: resolved.instance.overrides },
 			recipes,
@@ -691,6 +780,92 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	 * `derive: { edits, identity: 'reuse' }` on the named target only, never
 	 * mutating any Finish definition or unrelated shared user.
 	 */
+	/**
+	 * The composed recipe of the saved item plus its local edits, or a reason.
+	 *
+	 * Apply and Save as new share this one composition, so the recipe the
+	 * transfer vendors and the recipe the new item stores are the same value.
+	 */
+	function composedItemDraft():
+		| {
+				readonly ok: true;
+				readonly recipe: Recipe;
+				readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
+		  }
+		| { readonly ok: false; readonly message: string } {
+		const draft = libraryDraft;
+		const item = draft?.item;
+		if (draft === null || item === undefined) return { ok: false, message: 'No saved item is open.' };
+		const view = libraryDraftInstance();
+		if (view === null || !view.ok) {
+			return { ok: false, message: view?.ok === false ? view.reason : 'The draft cannot be resolved.' };
+		}
+		const current = ports.scene();
+		const composed = composeSavedItemRecipe({
+			name: draft.name,
+			recipe: item.originalRecipe,
+			...(view.instance.overrides === undefined ? {} : { overrides: view.instance.overrides }),
+			...(current?.palette === undefined ? {} : { palette: current.palette }),
+			images: item.images,
+		});
+		if (!composed.ok) {
+			return {
+				ok: false,
+				message: composed.issues[0]?.message ?? 'That change cannot be saved.',
+			};
+		}
+		return { ok: true, recipe: composed.recipe, payload: composed.payload };
+	}
+
+	/** The render-only draft subject for the Material editor's sample tile. */
+	function libraryItemDraftView(): {
+		readonly name: string;
+		readonly recipe: Recipe;
+		readonly recipeHash: string;
+		readonly sources: LibraryItemDraft['sources'];
+	} | null {
+		const draft = libraryDraft;
+		const item = draft?.item;
+		if (draft === null || item === undefined) return null;
+		const composed = composedItemDraft();
+		if (!composed.ok) return null;
+		return {
+			name: draft.name,
+			recipe: composed.recipe,
+			// A definition key only: edits and the item identity make a new picture.
+			recipeHash: `draft-item:${item.contentId}:${JSON.stringify(draft.edits)}`,
+			sources: item.sources,
+		};
+	}
+
+	/** Save as new: one independent private item, no project change. */
+	async function saveLibraryDraftItem(): Promise<boolean> {
+		const draft = libraryDraft;
+		const item = draft?.item;
+		if (draft === null || item === undefined || ports.busy()) return false;
+		const composed = composedItemDraft();
+		if (!composed.ok) {
+			draftRefusal = composed.message;
+			return false;
+		}
+		ports.setBusy(true);
+		try {
+			const saved = await ports.saveItemDraft({
+				itemId: item.itemId,
+				contentId: item.contentId,
+				payload: composed.payload,
+			});
+			if (!saved.ok) {
+				draftRefusal = saved.message;
+				return false;
+			}
+			ports.host.onNotice(`Saved “${saved.name}” to My library · no project change`);
+			return true;
+		} finally {
+			ports.setBusy(false);
+		}
+	}
+
 	async function applyLibraryDraft(): Promise<boolean> {
 		const draft = libraryDraft;
 		if (draft === null || ports.busy()) return false;
@@ -699,12 +874,46 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 			draftRefusal = plan.message;
 			return false;
 		}
+		if (plan.kind === 'item') {
+			const item = draft.item!;
+			const composed = composedItemDraft();
+			if (!composed.ok) {
+				draftRefusal = composed.message;
+				return false;
+			}
+			ports.setBusy(true);
+			try {
+				const transferred = await ports.transferItemDraft({
+					itemId: item.itemId,
+					contentId: item.contentId,
+					recipeHash: item.recipeHash,
+					name: draft.name,
+					recipe: composed.recipe,
+					target: plan.target,
+				});
+				if (!transferred.ok) {
+					draftRefusal = transferred.message;
+					return false;
+				}
+				ports.noteUsed(`project:${transferred.finishId}`);
+				ports.host.onNotice(`Applied ${draft.name} to ${plan.target.label} · one undo`);
+				cancelLibraryDraft();
+				return true;
+			} finally {
+				ports.setBusy(false);
+			}
+		}
+		const sceneRef = draft.ref;
+		if (sceneRef === null) {
+			draftRefusal = 'That Finish is no longer available in this project.';
+			return false;
+		}
 		if (plan.kind === 'assign') {
 			const target = plan.target;
 			const accepted =
 				target.kind === 'entity'
-					? await ports.assign([target.entityId], draft.ref)
-					: await ports.assignSurfaces([target.surface], draft.ref);
+					? await ports.assign([target.entityId], sceneRef)
+					: await ports.assignSurfaces([target.surface], sceneRef);
 			if (!accepted) {
 				draftRefusal = 'That change could not be made. Nothing changed.';
 				return false;
@@ -747,12 +956,12 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				kind: isEntity ? 'scene-finish-assign' : 'scene-surface-finish-assign',
 				payload: isEntity
 					? {
-							finish: draft.ref,
+							finish: sceneRef,
 							entityIds: [target.entityId],
 							derive: { edits: draft.edits, identity: 'reuse' },
 						}
 					: {
-							finish: draft.ref,
+							finish: sceneRef,
 							surfaces: [target.surface],
 							derive: { edits: draft.edits, identity: 'reuse' },
 						},
@@ -778,6 +987,11 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	function paintLibraryDraft(): boolean {
 		const draft = libraryDraft;
 		if (draft === null) return false;
+		if (draft.item !== undefined) {
+			ports.host.onNotice('Apply creates the project Finish; then Paint it anywhere.');
+			return false;
+		}
+		if (draft.ref === null) return false;
 		if (!libraryDraftChanged(draft)) {
 			ports.pickMaterialKey(draft.finishKey);
 			cancelLibraryDraft();
@@ -897,6 +1111,9 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		libraryDraftTarget,
 		libraryDraftPreview,
 		libraryDraftInstance,
+		openItemLibraryDraft,
+		libraryItemDraftView,
+		saveLibraryDraftItem,
 		retargetLibraryDraft,
 		resetLibraryDraftStep,
 		paintLibraryDraft,
