@@ -23,6 +23,21 @@ import {
 const GROUND: LayoutLevel = { id: 'ground', name: 'Ground', elevation: 0 };
 const UPPER: LayoutLevel = { id: 'upper', name: 'Upper', elevation: 3 };
 
+/** Freeze a candidate's records without freezing the document root, so a test
+ * can still replace a family array while exercising the gate's proof path. */
+function freezeRecords<T>(value: T): T {
+	if (typeof value === 'object' && value !== null) {
+		for (const child of Object.values(value as Record<string, unknown>)) freezeNested(child);
+	}
+	return value;
+}
+
+function freezeNested(value: unknown): void {
+	if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+	for (const child of Object.values(value as Record<string, unknown>)) freezeNested(child);
+	Object.freeze(value);
+}
+
 type RoomRecord = LayoutDocumentWallFirst['rooms'][number];
 
 function openRectangle(levelId: string, prefix: string, x: number, z: number): {
@@ -69,13 +84,13 @@ function twoLevelOpenDocument(): LayoutDocument {
 	const base = createEmptyWallFirstLayoutDocument();
 	const ground = openRectangle(GROUND.id, 'ground', 0, 0);
 	const upper = openRectangle(UPPER.id, 'upper', 10, 0);
-	return {
+	return freezeRecords({
 		...base,
 		levels: [GROUND, UPPER],
 		junctions: [...ground.junctions, ...upper.junctions],
 		walls: [...ground.walls, ...upper.walls],
 		rooms: [ground.room, upper.room],
-	};
+	});
 }
 
 function objectOn(levelId: string, id: string, roomId?: string): LayoutObject {
@@ -119,10 +134,10 @@ function region(
 }
 
 function withRegions(document: LayoutDocument): LayoutDocument {
-	return {
+	return freezeRecords({
 		...document,
 		regions: [region('ground-region', GROUND.id, 0, 0), region('upper-region', UPPER.id, 0, 0)],
-	};
+	});
 }
 
 function codes(result: ReturnType<typeof validateLayoutDocument>): string[] {
@@ -629,6 +644,85 @@ describe('ML1 · incremental document gate', () => {
 		}
 	});
 
+	it('detects a duplicate ID repeated through the same retained reference', () => {
+		const base = twoLevelOpenDocument();
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		const duplicate = {
+			...base,
+			walls: [base.walls[0]!, base.walls[0]!],
+		};
+		const before = gate.stats();
+		const result = gate.validate(duplicate);
+		sameGateResult(result, validateLayoutDocument(duplicate));
+		expect(codes(result)).toContain('duplicate_id');
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(0);
+		expect(gate.stats().recordsReused - before.recordsReused).toBeGreaterThan(0);
+	});
+
+	it('uses the full gate when a retained reference is not provably immutable', () => {
+		const base = JSON.parse(JSON.stringify(twoLevelOpenDocument())) as LayoutDocument;
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		base.walls[0]!.startJunctionId = 'missing-junction';
+		const before = gate.stats();
+		const result = gate.validate(base);
+		sameGateResult(result, validateLayoutDocument(base));
+		expect(codes(result)).toContain('missing_reference');
+		expect(gate.stats().fullCalls - before.fullCalls).toBe(1);
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(1);
+	});
+
+	it('does not bless a mutation that is frozen after admission', () => {
+		const base = JSON.parse(JSON.stringify(twoLevelOpenDocument())) as LayoutDocument;
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		base.walls[0]!.startJunctionId = 'missing-junction';
+		Object.freeze(base.walls[0]!);
+		const before = gate.stats();
+		const result = gate.validate(base);
+		sameGateResult(result, validateLayoutDocument(base));
+		expect(codes(result)).toContain('missing_reference');
+		expect(gate.stats().fullCalls - before.fullCalls).toBe(1);
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(1);
+	});
+
+	it('resolves retained dependencies by ID across reordered families', () => {
+		const opening = (id: string, wallId: string) => ({
+			id,
+			wallId,
+			kind: 'window' as const,
+			offset: 1,
+			width: 0.8,
+			height: 1,
+			sillHeight: 1,
+			profile: 'rectangular' as const,
+		});
+		const base = freezeRecords({
+			...twoLevelOpenDocument(),
+			openings: [opening('ground-opening', 'ground-w0'), opening('upper-opening', 'upper-w0')],
+			objects: [
+				objectOn(GROUND.id, 'ground-object', 'ground-room'),
+				objectOn(UPPER.id, 'upper-object', 'upper-room'),
+			],
+		});
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		const compound = {
+			...base,
+			walls: base.walls.filter((wall) => wall.id !== 'ground-w0'),
+			rooms: base.rooms.filter((room) => room.id !== 'ground-room'),
+			openings: [base.openings[1]!, base.openings[0]!],
+			objects: [base.objects[1]!, base.objects[0]!],
+		};
+		const before = gate.stats();
+		const result = gate.validate(compound);
+		sameGateResult(result, validateLayoutDocument(compound));
+		expect(codes(result)).toContain('missing_reference');
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(0);
+		expect(gate.stats().recordsReused - before.recordsReused).toBeGreaterThan(0);
+	});
+
 	it('falls back cleanly for malformed or extra-root candidates', () => {
 		const base = twoLevelOpenDocument();
 		const gate = createLayoutDocumentGateSession();
@@ -708,7 +802,7 @@ describe('ML1 · incremental document gate', () => {
 	});
 
 	it('keeps the one-Level acceptance projection free of a second structural read', () => {
-		const base = createEmptyWallFirstLayoutDocument();
+		const base = freezeRecords(createEmptyWallFirstLayoutDocument());
 		const levelId = base.levels[0]!.id;
 		const gate = createLayoutDocumentGateSession();
 		sameGateResult(gate.validate(base), validateLayoutDocument(base));

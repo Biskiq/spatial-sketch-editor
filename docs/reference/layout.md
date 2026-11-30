@@ -140,6 +140,10 @@ Space's virtual edges, that Space names it. The two routes must agree; otherwise
 splice and validation share this one rule, so an open Space cannot claim another Level's virtual
 edge. The incremental gate reuses a Level's step 6 result by projection identity and re-admits only
 changed Regions and the bands they reach; the full gate remains the reference for untrusted input.
+Reference reuse needs an admission-time immutable proof, otherwise the candidate takes the full
+gate. Duplicate IDs are checked while diffing, including a retained reference repeated twice, and
+retained Opening/Object dependencies are resolved by record ID rather than by an earlier array
+index.
 
 ## Spaces (persisted Room records)
 

@@ -332,25 +332,27 @@ export function createLayoutDocumentGateSession(): LayoutDocumentGateSession {
 
 			countWork('validation:gate:incremental');
 			const structure = incrementalStructure(state.structure, document);
-			let parsed: LayoutDocument;
-			let structureState: GateStructureState;
 			if (structure.fallback) {
-				counted({ fallbacks: 1 });
-				const structural = validateWallFirstLayoutStructure(document);
-				if (!structural.success) {
-					record({ incrementalCalls: 1 });
-					return structural;
-				}
-				parsed = structural.document;
-				structureState = createGateStructureState(document, parsed);
-			} else if (structure.issues.length > 0) {
+				// A reference cannot be trusted, so this candidate leaves the
+				// incremental path entirely. The full gate is the authority.
+				counted({ fallbacks: 1, incrementalCalls: 1 });
+				countWork('validation:gate:full');
+				const full = validateLayoutDocument(document);
+				record({
+					fullCalls: 1,
+					levelsEvaluated: document.levels.length,
+					regionsEvaluated: document.regions.length,
+				});
+				if (full.success) state = seedState(document, full.document);
+				return full;
+			}
+			if (structure.issues.length > 0) {
 				counted(structureCounters(structure.counters));
 				record({ incrementalCalls: 1 });
 				return { success: false, issues: structure.issues };
-			} else {
-				parsed = structure.document!;
-				structureState = createGateStructureState(document, parsed);
 			}
+			const parsed = structure.document!;
+			const structureState: GateStructureState = createGateStructureState(document, parsed);
 			counted(structureCounters(structure.counters));
 
 			const limitIssues = layoutDimensionLimitIssues(parsed);

@@ -32,8 +32,8 @@ export type ChangedCheckContext = {
 
 export type ChangedScopes = {
 	readonly recheckRoomIds: Set<string>;
-	readonly recheckOpeningIds: Set<number>;
-	readonly recheckObjectIds: Set<number>;
+	readonly recheckOpeningIds: Set<string>;
+	readonly recheckObjectIds: Set<string>;
 };
 
 function preface(context: ChangedCheckContext) {
@@ -84,7 +84,7 @@ function preface(context: ChangedCheckContext) {
 
 export function checkChangedReferences(context: ChangedCheckContext): ChangedScopes {
 	const p = preface(context);
-	const { walls, openings, gateIndex, previousIndex, counters, issues } = p;
+	const { walls, gateIndex, previousIndex, counters, issues } = p;
 	const levelIds = new Set(context.levels.map((level) => level.id));
 	const {
 		changedWalls,
@@ -97,11 +97,8 @@ export function checkChangedReferences(context: ChangedCheckContext): ChangedSco
 		removedLevels,
 	} = p;
 	const recheckRoomIds = new Set<string>(changedRooms);
-	const recheckOpeningIds = new Set<number>();
-	for (const [index, opening] of openings.entries()) {
-		if (changedOpenings.has(opening.id)) recheckOpeningIds.add(index);
-	}
-	const recheckObjectIds = new Set<number>();
+	const recheckOpeningIds = new Set<string>(changedOpenings);
+	const recheckObjectIds = new Set<string>();
 	// Step 4 — references and document-global Room side ownership.
 
 	for (const [index, wall] of walls.entries()) {
@@ -172,10 +169,10 @@ export function checkChangedReferences(context: ChangedCheckContext): ChangedSco
 	}
 	for (const roomId of removedRooms) {
 		recheckRoomIds.delete(roomId);
-		for (const openingIndex of previousIndex.openingsByRoom.get(roomId) ?? [])
-			recheckOpeningIds.add(openingIndex);
-		for (const objectIndex of previousIndex.objectsByRoom.get(roomId) ?? [])
-			recheckObjectIds.add(objectIndex);
+		for (const openingId of previousIndex.openingsByRoom.get(roomId) ?? [])
+			recheckOpeningIds.add(openingId);
+		for (const objectId of previousIndex.objectsByRoom.get(roomId) ?? [])
+			recheckObjectIds.add(objectId);
 	}
 
 	return { recheckRoomIds, recheckOpeningIds, recheckObjectIds };
@@ -288,14 +285,14 @@ function checkChangedRegionsAndObjects(context: ChangedCheckContext, scopes: Cha
 		}
 	}
 	for (const roomId of recheckRoomIds) {
-		for (const objectIndex of gateIndex.objectsByRoom.get(roomId) ?? [])
-			recheckObjectIds.add(objectIndex);
+		for (const objectId of gateIndex.objectsByRoom.get(roomId) ?? [])
+			recheckObjectIds.add(objectId);
 	}
 	for (const [index, object] of objects.entries()) {
 		if (
 			!changedObjects.has(object.id) &&
 			!removedLevels.has(object.levelId) &&
-			!recheckObjectIds.has(index)
+			!recheckObjectIds.has(object.id)
 		)
 			continue;
 		counters.objectsChecked += 1;
@@ -345,19 +342,19 @@ function checkChangedOpenings(context: ChangedCheckContext, scopes: ChangedScope
 	const { changedWalls, removedWalls } = p;
 	const { recheckRoomIds, recheckOpeningIds } = scopes;
 	for (const wallId of changedWalls) {
-		for (const openingIndex of gateIndex.openingsByWall.get(wallId) ?? [])
-			recheckOpeningIds.add(openingIndex);
+		for (const openingId of gateIndex.openingsByWall.get(wallId) ?? [])
+			recheckOpeningIds.add(openingId);
 	}
 	for (const wallId of removedWalls) {
-		for (const openingIndex of previousIndex.openingsByWall.get(wallId) ?? [])
-			recheckOpeningIds.add(openingIndex);
+		for (const openingId of previousIndex.openingsByWall.get(wallId) ?? [])
+			recheckOpeningIds.add(openingId);
 	}
 	for (const roomId of recheckRoomIds) {
-		for (const openingIndex of gateIndex.openingsByRoom.get(roomId) ?? [])
-			recheckOpeningIds.add(openingIndex);
+		for (const openingId of gateIndex.openingsByRoom.get(roomId) ?? [])
+			recheckOpeningIds.add(openingId);
 	}
 	for (const [openingIndex, opening] of openings.entries()) {
-		if (!recheckOpeningIds.has(openingIndex)) continue;
+		if (!recheckOpeningIds.has(opening.id)) continue;
 		counters.openingsChecked += 1;
 		if (!gateIndex.wallById.has(opening.wallId)) {
 			issues.push({
@@ -408,7 +405,7 @@ function checkChangedObjectCrossLevels(context: ChangedCheckContext, scopes: Cha
 			!object.roomId ||
 			(!changedObjects.has(object.id) &&
 				!removedLevels.has(object.levelId) &&
-				!recheckObjectIds.has(index))
+				!recheckObjectIds.has(object.id))
 		)
 			continue;
 		const roomLevel = gateIndex.roomLevelById.get(object.roomId);

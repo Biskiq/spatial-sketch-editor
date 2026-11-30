@@ -12,6 +12,7 @@ import { parseObject, parseOpening } from '../wall/codec/parse-contents';
 import { parseJunction, parseRegion, parseRoom, parseWall } from '../wall/codec/parse-structure';
 import type { ParsedValue } from '../wall/codec/schema';
 import { roomLevelOf } from '../wall/junction-ownership';
+import { hasImmutableJsonProof, rememberImmutableJsonNode } from '../kernel/immutable-json';
 
 export const FAMILIES = [
 	'levels',
@@ -49,6 +50,10 @@ export type GateStructureState = {
 	readonly input: LayoutDocument;
 	readonly parsed: LayoutDocument;
 	readonly index: GateIndex;
+	/** Records proven deeply immutable when this state was admitted. */
+	readonly inputProof: WeakSet<object>;
+	/** True when the admitted identity ledger was immutable at admission. */
+	readonly identityProof: boolean;
 };
 
 export type GateStructureResult = {
@@ -74,9 +79,9 @@ export type GateIndex = {
 	readonly roomsByWall: Map<string, Set<string>>;
 	readonly roomsByJunction: Map<string, Set<string>>;
 	readonly sideOwners: Map<string, number[]>;
-	readonly openingsByWall: Map<string, Set<number>>;
-	readonly openingsByRoom: Map<string, Set<number>>;
-	readonly objectsByRoom: Map<string, Set<number>>;
+	readonly openingsByWall: Map<string, Set<string>>;
+	readonly openingsByRoom: Map<string, Set<string>>;
+	readonly objectsByRoom: Map<string, Set<string>>;
 };
 
 /**
@@ -88,7 +93,43 @@ export function createGateStructureState(
 	input: LayoutDocument,
 	parsed: LayoutDocument,
 ): GateStructureState {
-	return { input, parsed, index: buildIndex(parsed) };
+	// The retained canonical copy is session-owned state. Freezing it makes the
+	// immutability proof independent of a caller that still holds the document
+	// returned by the first full read. Input records are proven at admission,
+	// not when a later candidate happens to share the same reference.
+	const inputProof = new WeakSet<object>();
+	for (const family of FAMILIES) {
+		for (const record of input[family]) {
+			if (isImmutableJson(record)) inputProof.add(record);
+		}
+	}
+	const identityProof = input.identity === undefined || isImmutableJson(input.identity);
+	freezeJsonTree(parsed);
+	return { input, parsed, index: buildIndex(parsed), inputProof, identityProof };
+}
+
+/** Deeply frozen plain JSON. Reference reuse is sound only under this proof. */
+export function isImmutableJson(value: unknown): boolean {
+	if (typeof value !== 'object' || value === null) return true;
+	if (hasImmutableJsonProof(value)) return true;
+	if (!Object.isFrozen(value)) return false;
+	const prototype = Object.getPrototypeOf(value);
+	if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) {
+		return false;
+	}
+	for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(value))) {
+		if (descriptor.get !== undefined || descriptor.set !== undefined) return false;
+		if (descriptor.value !== undefined && !isImmutableJson(descriptor.value)) return false;
+	}
+	return rememberImmutableJsonNode(value);
+}
+
+function freezeJsonTree(value: unknown): void {
+	if (typeof value !== 'object' || value === null) return;
+	// Prove children even when a parent arrived frozen; a shallow frozen root
+	// with mutable children must not become canonical state.
+	for (const child of Object.values(value as Record<string, unknown>)) freezeJsonTree(child);
+	Object.freeze(value);
 }
 
 export function buildIndex(document: LayoutDocument): GateIndex {
@@ -111,9 +152,9 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 	const roomsByWall = new Map<string, Set<string>>();
 	const roomsByJunction = new Map<string, Set<string>>();
 	const sideOwners = new Map<string, number[]>();
-	const openingsByWall = new Map<string, Set<number>>();
-	const openingsByRoom = new Map<string, Set<number>>();
-	const objectsByRoom = new Map<string, Set<number>>();
+	const openingsByWall = new Map<string, Set<string>>();
+	const openingsByRoom = new Map<string, Set<string>>();
+	const objectsByRoom = new Map<string, Set<string>>();
 
 	for (const [index, level] of document.levels.entries())
 		locate('levels', level.id, index, `$.levels[${index}].id`);
@@ -153,12 +194,13 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 	}
 	for (const [index, opening] of document.openings.entries()) {
 		locate('openings', opening.id, index, `$.openings[${index}].id`);
-		addToSet(openingsByWall, opening.wallId, index);
-		for (const roomId of opening.connectsRoomIds ?? []) addToSet(openingsByRoom, roomId, index);
+		addToSet(openingsByWall, opening.wallId, opening.id);
+		for (const roomId of opening.connectsRoomIds ?? [])
+			addToSet(openingsByRoom, roomId, opening.id);
 	}
 	for (const [index, object] of document.objects.entries()) {
 		locate('objects', object.id, index, `$.objects[${index}].id`);
-		if (object.roomId) addToSet(objectsByRoom, object.roomId, index);
+		if (object.roomId) addToSet(objectsByRoom, object.roomId, object.id);
 	}
 	for (const [index, region] of document.regions.entries()) {
 		locate('regions', region.id, index, `$.regions[${index}].id`);
@@ -212,18 +254,36 @@ export function diffFamily<T extends { id: string }>(
 	previousInput: readonly T[],
 	previousParsed: readonly T[],
 	next: readonly T[],
-): { readonly change: FamilyChange; readonly parsed: T[] } {
+	inputProof: WeakSet<object>,
+): { readonly change: FamilyChange; readonly parsed: T[]; readonly fallback: boolean } {
 	const previousInputById = identityMap(previousInput);
 	const previousParsedById = identityMap(previousParsed);
 	const changed = new Set<string>();
 	const removed = new Set<string>();
 	const parsed: T[] = [];
+	let fallback = false;
+	const seen = new Set<string>();
 	for (const record of next) {
+		// A repeated ID is a duplicate even when both entries are the same
+		// retained reference. Put it through the ID ledger instead of letting the
+		// reference fast path hide it.
+		if (seen.has(record.id)) changed.add(record.id);
+		else seen.add(record.id);
 		const previous = previousInputById.get(record.id);
 		const canonical = previousParsedById.get(record.id);
-		if (previous === record || (canonical !== undefined && canonical === record)) {
-			if (canonical === undefined) {
-				changed.add(record.id);
+		const retained = previous === record || (canonical !== undefined && canonical === record);
+		if (retained) {
+			// The input object must have been proven immutable at admission. A
+			// caller can mutate a retained record and only freeze it afterwards;
+			// proving it now would bless that stale mutation. The canonical copy
+			// is session-owned and can be proven directly.
+			const previousProven = previous !== undefined && inputProof.has(previous);
+			// A canonical proof only covers a candidate that is itself the
+			// retained canonical object. Otherwise previous === record is the
+			// claim being made, and only admission-time proof supports it.
+			const canonicalProven = canonical === record && isImmutableJson(canonical);
+			if (canonical === undefined || !(previousProven || canonicalProven)) {
+				fallback = true;
 				parsed.push(record);
 				continue;
 			}
@@ -235,7 +295,7 @@ export function diffFamily<T extends { id: string }>(
 	}
 	const nextIds = new Set(next.map((record) => record.id));
 	for (const record of previousInput) if (!nextIds.has(record.id)) removed.add(record.id);
-	return { change: { changed, removed }, parsed };
+	return { change: { changed, removed }, parsed, fallback };
 }
 
 export function parseChanged(
@@ -287,12 +347,22 @@ export function assembleFamilies(
 		regions: LayoutRegion[];
 	};
 	const diffs = {
-		junctions: diffFamily(state.input.junctions, state.parsed.junctions, next.junctions),
-		walls: diffFamily(state.input.walls, state.parsed.walls, next.walls),
-		rooms: diffFamily(state.input.rooms, state.parsed.rooms, next.rooms),
-		openings: diffFamily(state.input.openings, state.parsed.openings, next.openings),
-		objects: diffFamily(state.input.objects, state.parsed.objects, next.objects),
-		regions: diffFamily(state.input.regions, state.parsed.regions, next.regions),
+		junctions: diffFamily(
+			state.input.junctions,
+			state.parsed.junctions,
+			next.junctions,
+			state.inputProof,
+		),
+		walls: diffFamily(state.input.walls, state.parsed.walls, next.walls, state.inputProof),
+		rooms: diffFamily(state.input.rooms, state.parsed.rooms, next.rooms, state.inputProof),
+		openings: diffFamily(
+			state.input.openings,
+			state.parsed.openings,
+			next.openings,
+			state.inputProof,
+		),
+		objects: diffFamily(state.input.objects, state.parsed.objects, next.objects, state.inputProof),
+		regions: diffFamily(state.input.regions, state.parsed.regions, next.regions, state.inputProof),
 	};
 	changes.junctions = diffs.junctions.change;
 	changes.walls = diffs.walls.change;
@@ -301,6 +371,9 @@ export function assembleFamilies(
 	changes.objects = diffs.objects.change;
 	changes.regions = diffs.regions.change;
 	changes.levels = levelChange;
+	for (const family of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {
+		if (diffs[family].fallback) return undefined;
+	}
 	const parsers = {
 		junctions: parseJunction,
 		walls: parseWall,

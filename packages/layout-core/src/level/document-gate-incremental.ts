@@ -85,6 +85,9 @@ export function incrementalStructure(
 	const identity = next.identity;
 	const previousIdentity = state.input.identity;
 	let parsedIdentity = state.parsed.identity;
+	if (identity !== undefined && identity === previousIdentity && identity !== parsedIdentity) {
+		if (!state.identityProof) return fallbackResult(issues, counters);
+	}
 	if (identity !== previousIdentity && identity !== parsedIdentity) {
 		counters.recordsParsed += 1;
 		parsedIdentity = parseIdentityLedger(identity, '$.identity', issues) ?? undefined;
@@ -109,7 +112,13 @@ export function incrementalStructure(
 
 	// Step 1/2 — shape and Levels. Levels are a short table, so re-reading it is
 	// cheap and keeps elevation order exact; changed records are parsed below.
-	const levelDiff = diffFamily(state.input.levels, state.parsed.levels, next.levels);
+	const levelDiff = diffFamily(
+		state.input.levels,
+		state.parsed.levels,
+		next.levels,
+		state.inputProof,
+	);
+	if (levelDiff.fallback) return fallbackResult(issues, counters);
 	const levels = parseChanged(
 		levelDiff.parsed,
 		levelDiff.change,
