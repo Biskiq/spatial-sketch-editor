@@ -216,3 +216,8 @@ export async function release(socketPath, id) {
 	if (!id) return;
 	await request(socketPath, { op: 'release', id });
 }
+
+/** Attach the spawned workload so the lease outlives a killed wrapper. */
+export async function attach(socketPath, { id, pid, startToken }) {
+	return request(socketPath, { op: 'attach', id, pid, startToken });
+}

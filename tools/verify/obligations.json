@@ -1,0 +1,465 @@
+{
+	"schemaVersion": 1,
+	"manifestVersion": 1,
+	"policyEpoch": 1,
+	"collectionSemantics": "vitest-json-v1",
+	"docsProjection": {
+		"id": "docs-v1",
+		"paths": ["^(docs|broad-research)/.*\\.md$", "^README\\.md$"]
+	},
+	"verifierPaths": [
+		".github/workflows/merge-gate.yml",
+		"tools/harness/**",
+		"tools/verify/**",
+		"tools/admission/**",
+		"vitest.config.ts",
+		"apps/editor/vitest.config.ts",
+		"apps/editor/vitest.fast.config.ts",
+		"apps/editor/vitest.arch.config.ts",
+		"apps/editor/vitest.heavy.config.ts",
+		"apps/editor/vitest.cohort.config.ts",
+		"apps/editor/vitest.tooling.config.ts",
+		"apps/editor/vitest.shared.ts",
+		"apps/editor/tests/helpers/**",
+		"apps/editor/tests/kit/**",
+		"apps/editor/tests/arch/global-setup.ts",
+		"packages/*/vitest.config.ts",
+		"packages/*/tsconfig.json",
+		"apps/editor/tsconfig.json",
+		"tsconfig.json",
+		"biome.json",
+		"package.json",
+		"apps/editor/package.json",
+		"apps/api/package.json"
+	],
+	"suites": [
+		{ "name": "npm run check", "lane": "checks", "inventory": "command", "required": true },
+		{ "name": "npm run test:arch", "lane": "arch", "inventory": "cases", "required": true },
+		{ "name": "npm run test:fast", "lane": "fast", "inventory": "cases", "required": true },
+		{ "name": "npm run test:heavy", "lane": "heavy", "inventory": "cases", "required": true },
+		{ "name": "npm run test:cohort", "lane": "cohort", "inventory": "cases", "required": true },
+		{ "name": "npm run build", "lane": "build", "inventory": "command", "required": true },
+		{ "name": "npm run check:api", "lane": "checks", "inventory": "command", "required": true },
+		{ "name": "npm run test:api", "lane": "tap", "inventory": "tap", "required": true },
+		{
+			"name": "npm run check:camera-core",
+			"lane": "checks",
+			"inventory": "command",
+			"required": true
+		},
+		{
+			"name": "npm run check:layout-core",
+			"lane": "checks",
+			"inventory": "command",
+			"required": true
+		},
+		{
+			"name": "npm run check:geometry-core",
+			"lane": "checks",
+			"inventory": "command",
+			"required": true
+		},
+		{
+			"name": "npm run check:project-model",
+			"lane": "checks",
+			"inventory": "command",
+			"required": true
+		},
+		{
+			"name": "npm run test:tooling",
+			"lane": "tooling",
+			"inventory": "command",
+			"required": false
+		},
+		{ "name": "docs-check", "lane": "docs", "inventory": "command", "required": false }
+	],
+	"obligations": [
+		{
+			"id": "editor.arch",
+			"owner": "editor-architecture",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "arch": "npm run test:arch" },
+			"tests": ["**/*.arch.test.ts", "apps/editor/tests/arch/**"],
+			"envelope": [
+				"apps/editor/src/**",
+				"apps/editor/tests/helpers/**",
+				"apps/editor/tests/kit/**",
+				"apps/editor/vitest.shared.ts",
+				"packages/**"
+			],
+			"edges": [
+				{
+					"from": "apps/editor/src/lib/visitor/VisitorPreviewSurface.svelte",
+					"to": ["apps/editor/tests/arch/visitor.arch.test.ts"],
+					"why": "catalog 39: the visitor guard reads source instead of importing it"
+				},
+				{
+					"from": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
+					"to": ["apps/editor/tests/arch/authoring-f4.arch.test.ts"],
+					"why": "catalog 40: the Camera authority guard reads source instead of importing it"
+				}
+			]
+		},
+		{
+			"id": "packages.project-model.history",
+			"owner": "packages-project-model",
+			"harmClass": "consequential",
+			"freshness": "history",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["packages/project-model/tests/shipped-model-pins.test.ts"],
+			"envelope": ["packages/project-model/shipped-model-pins.json"],
+			"declaredInputs": [
+				{
+					"name": "main-ledger",
+					"path": "packages/project-model/shipped-model-pins.json",
+					"source": "main"
+				}
+			]
+		},
+		{
+			"id": "packages.project-model",
+			"owner": "packages-project-model",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["packages/project-model/tests/**"],
+			"envelope": [
+				"packages/project-model/src/**",
+				"packages/project-model/shipped-model-pins.json"
+			]
+		},
+		{
+			"id": "packages.layout-core",
+			"owner": "packages-layout",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast", "heavy": "npm run test:heavy" },
+			"tests": ["packages/layout-core/tests/**"],
+			"envelope": ["packages/layout-core/src/**"]
+		},
+		{
+			"id": "packages.camera-core",
+			"owner": "packages-camera",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast", "heavy": "npm run test:heavy" },
+			"tests": ["packages/camera-core/tests/**"],
+			"envelope": ["packages/camera-core/src/**"],
+			"edges": [
+				{
+					"from": "packages/camera-core/src/camera/motion.ts",
+					"to": ["packages/camera-core/tests/navigation/**"],
+					"why": "catalog 32/33: the navigation directory is a partial target outside the literal import closure"
+				}
+			]
+		},
+		{
+			"id": "packages.geometry-core",
+			"owner": "packages-geometry",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["packages/geometry-core/tests/**"],
+			"envelope": ["packages/geometry-core/src/**"]
+		},
+		{
+			"id": "editor.authoring",
+			"owner": "editor-authoring",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": {
+				"fast": "npm run test:fast",
+				"heavy": "npm run test:heavy",
+				"cohort": "npm run test:cohort"
+			},
+			"tests": ["apps/editor/tests/lib/authoring/**", "apps/editor/tests/kit/**"],
+			"envelope": [
+				"apps/editor/src/lib/authoring/**",
+				"apps/editor/src/lib/platform/**",
+				"apps/editor/src/lib/types/**",
+				"apps/editor/src/routes/**",
+				"apps/editor/src/hooks.*"
+			]
+		},
+		{
+			"id": "editor.layout",
+			"owner": "editor-layout",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast", "heavy": "npm run test:heavy" },
+			"tests": ["apps/editor/tests/lib/layout/**"],
+			"envelope": [
+				"apps/editor/src/lib/layout/**",
+				"apps/editor/src/lib/types/**",
+				"packages/layout-core/src/**",
+				"packages/geometry-core/src/**"
+			]
+		},
+		{
+			"id": "editor.render",
+			"owner": "editor-render",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast", "heavy": "npm run test:heavy" },
+			"tests": ["apps/editor/tests/lib/render/**"],
+			"envelope": [
+				"apps/editor/src/lib/render/**",
+				"apps/editor/src/lib/types/**",
+				"packages/camera-core/src/**",
+				"packages/geometry-core/src/**",
+				"packages/layout-core/src/**",
+				"packages/project-model/src/**"
+			]
+		},
+		{
+			"id": "editor.experience",
+			"owner": "editor-experience",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/experience/**"],
+			"envelope": ["apps/editor/src/lib/authoring/experience/**", "packages/project-model/src/**"]
+		},
+		{
+			"id": "editor.content",
+			"owner": "editor-content",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast", "heavy": "npm run test:heavy" },
+			"tests": ["apps/editor/tests/lib/content/**"],
+			"envelope": ["apps/editor/src/lib/content/**"]
+		},
+		{
+			"id": "editor.platform",
+			"owner": "editor-platform",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/platform/**"],
+			"envelope": ["apps/editor/src/lib/platform/**"]
+		},
+		{
+			"id": "editor.visitor",
+			"owner": "editor-visitor",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/visitor/**"],
+			"envelope": ["apps/editor/src/lib/visitor/**", "apps/editor/src/routes/**"],
+			"edges": [
+				{
+					"from": "apps/editor/src/lib/visitor/**",
+					"to": ["apps/editor/tests/arch/visitor.arch.test.ts"],
+					"why": "catalog 39: source-reading visitor guard"
+				}
+			]
+		},
+		{
+			"id": "editor.design",
+			"owner": "editor-design",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/design/**"],
+			"envelope": ["apps/editor/src/lib/design/**"]
+		},
+		{
+			"id": "editor.camera",
+			"owner": "editor-camera",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/camera-core/**"],
+			"envelope": ["apps/editor/src/lib/render/**", "packages/camera-core/src/**"]
+		},
+		{
+			"id": "editor.project-model.bridge",
+			"owner": "editor-project-model",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/lib/project-model/**"],
+			"envelope": ["apps/editor/src/lib/authoring/save/**", "packages/project-model/src/**"]
+		},
+		{
+			"id": "editor.vite",
+			"owner": "editor-tooling",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/vite/**"],
+			"envelope": ["apps/editor/vite/**", "apps/editor/vite.config.ts", "apps/editor/scripts/**"]
+		},
+		{
+			"id": "editor.e2e",
+			"owner": "editor-release",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "fast": "npm run test:fast" },
+			"tests": ["apps/editor/tests/e2e/**"],
+			"envelope": ["apps/editor/tests/e2e/**", "apps/editor/scripts/**"]
+		},
+		{
+			"id": "api.db-contracts",
+			"owner": "api",
+			"harmClass": "consequential",
+			"freshness": "service",
+			"readsDocs": false,
+			"producers": { "tap": "npm run test:api" },
+			"tests": ["apps/api/tests/**"],
+			"envelope": [
+				"apps/api/src/**",
+				"apps/api/migrations/**",
+				"packages/layout-core/src/**",
+				"packages/project-model/src/**",
+				"packages/camera-core/src/**",
+				"packages/geometry-core/src/**"
+			],
+			"edges": [
+				{
+					"from": "apps/api/src/app.ts",
+					"to": ["apps/api/tests/auth-session-origin.test.mjs"],
+					"why": "catalog 27/28: request wiring is outside the literal API test import closure"
+				},
+				{
+					"from": "apps/api/src/form-library/items.ts",
+					"to": ["apps/api/tests/material-library.test.mjs"],
+					"why": "catalog 29: the material handler is outside the literal API test import closure"
+				}
+			]
+		},
+		{
+			"id": "tooling.static",
+			"owner": "editor-tooling",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": true,
+			"producers": { "tooling": "npm run test:tooling" },
+			"tests": ["apps/editor/tooling-tests/**"],
+			"envelope": [
+				"apps/editor/tooling-tests/**",
+				"apps/editor/scripts/**",
+				"apps/editor/perf/**",
+				"apps/editor/vite.config.ts",
+				"tools/**",
+				"docs/**",
+				"broad-research/**",
+				"README.md"
+			]
+		},
+		{
+			"id": "docs.links",
+			"owner": "editor-tooling",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": true,
+			"producers": { "docs": "docs-check" },
+			"tests": [],
+			"envelope": ["docs/**", "broad-research/**", "README.md", "AGENTS.md", "apps/api/AGENTS.md"]
+		},
+		{
+			"id": "checks.editor",
+			"owner": "editor",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check" },
+			"tests": [],
+			"envelope": [
+				"apps/editor/src/**",
+				"apps/editor/static/**",
+				"apps/editor/tests/**",
+				"apps/editor/*.config.*",
+				"apps/editor/tsconfig.json",
+				"packages/**"
+			]
+		},
+		{
+			"id": "checks.api",
+			"owner": "api",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check:api" },
+			"tests": [],
+			"envelope": ["apps/api/**", "packages/**"]
+		},
+		{
+			"id": "checks.camera-core",
+			"owner": "packages-camera",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check:camera-core" },
+			"tests": [],
+			"envelope": ["packages/camera-core/**"]
+		},
+		{
+			"id": "checks.layout-core",
+			"owner": "packages-layout",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check:layout-core" },
+			"tests": [],
+			"envelope": ["packages/layout-core/**"]
+		},
+		{
+			"id": "checks.geometry-core",
+			"owner": "packages-geometry",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check:geometry-core" },
+			"tests": [],
+			"envelope": ["packages/geometry-core/**"]
+		},
+		{
+			"id": "checks.project-model",
+			"owner": "packages-project-model",
+			"harmClass": "recoverable",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "checks": "npm run check:project-model" },
+			"tests": [],
+			"envelope": ["packages/project-model/**"]
+		},
+		{
+			"id": "build.editor",
+			"owner": "editor-release",
+			"harmClass": "consequential",
+			"freshness": "tree",
+			"readsDocs": false,
+			"producers": { "build": "npm run build" },
+			"tests": [],
+			"envelope": [
+				"apps/editor/src/**",
+				"apps/editor/static/**",
+				"apps/editor/vite/**",
+				"apps/editor/vite.config.ts",
+				"apps/editor/svelte.config.js",
+				"apps/editor/package.json",
+				"packages/**"
+			]
+		}
+	]
+}

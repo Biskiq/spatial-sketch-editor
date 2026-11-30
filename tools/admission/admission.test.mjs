@@ -8,13 +8,19 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { acquire, ensureService, release, request } from './client.mjs';
-import { capacity, createAdmissionService, estimateMemoryMiB } from './service.mjs';
+import { acquire, attach, ensureService, release, request } from './client.mjs';
+import {
+	capacity,
+	createAdmissionService,
+	estimateMemoryMiB,
+	processStartToken,
+} from './service.mjs';
 import { requestShape, runAdmitted } from './vitest.mjs';
 
 const MIB = 1024 * 1024;
@@ -260,7 +266,7 @@ function fakeChild({ ignoreTerm = false } = {}) {
 	return child;
 }
 
-function runFixture({ child, order }) {
+function runFixture({ child, order, attach: attachFn }) {
 	const signals = new EventEmitter();
 	const deps = {
 		ensureService: async () => '/tmp/fake-admission.sock',
@@ -274,6 +280,14 @@ function runFixture({ child, order }) {
 		release: async () => {
 			order.push('release');
 		},
+		...(attachFn
+			? {
+					attach: async (...args) => {
+						order.push('attached');
+						return attachFn(...args);
+					},
+				}
+			: {}),
 		spawnChild: () => child,
 		signals,
 		graceMs: 20,
@@ -281,15 +295,114 @@ function runFixture({ child, order }) {
 	return { deps, signals };
 }
 
-test('a normal run releases only after the child exits', async () => {
+test('a normal run attaches the worker, then releases only after the child exits', async () => {
 	const order = [];
 	const child = fakeChild();
+	child.pid = 4242;
 	child.on('exit', () => order.push('exit'));
-	const { deps } = runFixture({ child, order });
+	const { deps } = runFixture({ child, order, attach: async () => ({ op: 'attached' }) });
 	setTimeout(() => child.emit('exit', 0), 10);
 	const code = await runAdmitted(['run', '--mode', 'fast'], deps);
 	assert.equal(code, 0);
+	assert.ok(order.indexOf('attached') < order.indexOf('exit'));
 	assert.ok(order.indexOf('release') > order.indexOf('exit'));
+});
+
+test('a killed wrapper leaves its worker holding capacity until the worker exits', async (t) => {
+	const { directory, service } = serviceFixture({ capacity: { cpus: 1, memoryMiB: 4096 } });
+	await service.listen();
+	const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+	t.after(async () => {
+		if (child.exitCode === null) child.kill('SIGKILL');
+		await service.close();
+		rmSync(directory, { recursive: true, force: true });
+	});
+	const token = await waitFor(() => Promise.resolve(Boolean(processStartToken(child.pid)))).then(
+		() => processStartToken(child.pid),
+	);
+	const grant = await acquire(service.socketPath, { class: 'pure', cpus: 1 });
+	assert.deepEqual(
+		await attach(service.socketPath, { id: grant.id, pid: child.pid, startToken: token }),
+		{ op: 'attached', id: grant.id },
+	);
+	// The wrapper died: only the lease socket closes. The worker is still alive.
+	grant.socket.destroy();
+	await waitFor(async () => {
+		const status = await request(service.socketPath, { op: 'status' });
+		return status.leases === 1 && status.orphaned === 1;
+	});
+	const pending = acquire(service.socketPath, { class: 'pure', cpus: 1 });
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	assert.equal((await request(service.socketPath, { op: 'status' })).queued, 1);
+	child.kill('SIGKILL');
+	await once(child, 'exit');
+	const next = await pending;
+	assert.ok(next.id);
+	await release(service.socketPath, next.id);
+	next.socket.destroy();
+});
+
+test('a reused pid with a different start token does not hold capacity', async (t) => {
+	const { directory, service } = serviceFixture({ capacity: { cpus: 1, memoryMiB: 4096 } });
+	await service.listen();
+	const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+	t.after(async () => {
+		if (child.exitCode === null) child.kill('SIGKILL');
+		await service.close();
+		rmSync(directory, { recursive: true, force: true });
+	});
+	const grant = await acquire(service.socketPath, { class: 'pure', cpus: 1 });
+	await attach(service.socketPath, {
+		id: grant.id,
+		pid: child.pid,
+		startToken: 'ps:not-the-worker-that-held-this-lease',
+	});
+	grant.socket.destroy();
+	await waitFor(async () => {
+		const status = await request(service.socketPath, { op: 'status' });
+		return status.leases === 0;
+	});
+});
+
+test('a service restart recovers a live orphan from its journal', async (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'biskiq-admission-journal-'));
+	const socketPath = join(directory, 'admission.sock');
+	const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+	const first = createAdmissionService({
+		socketPath,
+		capacity: { cpus: 1, memoryMiB: 4096 },
+		idleMs: 60_000,
+	});
+	await first.listen();
+	const token = await waitFor(() => Promise.resolve(Boolean(processStartToken(child.pid)))).then(
+		() => processStartToken(child.pid),
+	);
+	const grant = await acquire(socketPath, { class: 'pure', cpus: 1 });
+	await attach(socketPath, { id: grant.id, pid: child.pid, startToken: token });
+	await first.close();
+	const second = createAdmissionService({
+		socketPath,
+		capacity: { cpus: 1, memoryMiB: 4096 },
+		idleMs: 60_000,
+	});
+	await second.listen();
+	t.after(async () => {
+		if (child.exitCode === null) child.kill('SIGKILL');
+		await second.close();
+		rmSync(directory, { recursive: true, force: true });
+	});
+	const recovered = await request(socketPath, { op: 'status' });
+	assert.equal(recovered.leases, 1);
+	assert.equal(recovered.orphaned, 1);
+	const pending = acquire(socketPath, { class: 'pure', cpus: 1 });
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	assert.equal((await request(socketPath, { op: 'status' })).queued, 1);
+	child.kill('SIGKILL');
+	await once(child, 'exit');
+	const next = await pending;
+	assert.ok(next.id);
+	await release(socketPath, next.id);
+	next.socket.destroy();
 });
 
 test('cancellation waits for the child, then releases; a stuck child is killed', async () => {

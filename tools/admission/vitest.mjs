@@ -17,8 +17,8 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { acquire, ensureService, release, request } from './client.mjs';
-import { CLASS_MEMORY_MIB } from './service.mjs';
+import { acquire, attach, ensureService, release, request } from './client.mjs';
+import { CLASS_MEMORY_MIB, processStartToken } from './service.mjs';
 
 export function requestShape(args, status, env = process.env) {
 	const modeIndex = args.indexOf('--mode');
@@ -77,6 +77,30 @@ export async function runAdmitted(args, deps = {}) {
 		child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
 		child.once('error', () => resolve(1));
 	});
+
+	// From here the lease belongs to the worker, not to this wrapper. If the
+	// wrapper is killed without running its handlers, the service keeps the
+	// capacity until the worker actually exits instead of handing it to a
+	// second job while the first is still running.
+	if (child.pid) {
+		try {
+			const attached = await (deps.attach ?? attach)(socketPath, {
+				id: grant.id,
+				pid: child.pid,
+				startToken: processStartToken(child.pid),
+			});
+			if (attached.op !== 'attached') throw new Error(`admission: ${attached.op}`);
+		} catch (error) {
+			try {
+				child.kill('SIGKILL');
+			} catch {
+				// Already gone.
+			}
+			await exited;
+			await finish();
+			throw error;
+		}
+	}
 
 	let stopping = false;
 	const stop = async (signal) => {

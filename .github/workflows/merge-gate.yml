@@ -63,6 +63,26 @@ jobs:
           node-version: 22
       - id: plan
         run: node tools/harness/plan.mjs
+      - name: Plan the incremental population (shadow, non-blocking)
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            node tools/verify/cli.mjs plan --base "$BASE" --head "$HEAD" --shadow --out .harness/verify/plan.json
+          else
+            node tools/verify/cli.mjs plan --head "$HEAD" --shadow --out .harness/verify/plan.json
+          fi
+      - name: Upload the shadow plan
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-plan
+          path: .harness/verify/plan.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify Minimal delta and documentation references
         if: steps.plan.outputs.profile == 'minimal'
         env:
@@ -118,6 +138,9 @@ jobs:
             fi
           done
           node tools/harness/discover.mjs --lane complete --out ".harness/evidence/discover.complete.json"
+      - name: Seal canonical discovery identities (shadow, non-blocking)
+        continue-on-error: true
+        run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence
       - uses: actions/upload-artifact@v4
         with:
           name: evidence-discover
@@ -288,6 +311,51 @@ jobs:
           pattern: evidence-*
           path: .harness/evidence
           merge-multiple: true
+      - name: Download the shadow plan
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: verify-plan
+          path: .harness/verify
+      - name: Seal receipts from the fresh manifests (shadow, non-blocking)
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
+      - name: Upload the sealed fast receipt parts (shadow)
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-test-fast-receipts
+          path: .harness/evidence/*.receipt-part.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Account for every obligation (shadow, non-blocking)
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --out .harness/verify/accounting.json
+      - name: Compare the shadow plan with the executed population
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs shadow-compare --plan .harness/verify/plan.json --evidence .harness/evidence
+      - name: Shadow fast reuse (non-blocking)
+        if: needs.prepare.outputs.profile != 'minimal' && github.event_name == 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || true
+          node tools/verify/cli.mjs shadow-reuse --evidence .harness/evidence --out .harness/verify/reuse-shadow.json
+      - name: Upload the shadow decisions
+        if: always() && needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-shadow
+          path: .harness/verify
+          if-no-files-found: warn
+          retention-days: 14
       - name: Require the exact population
         if: needs.prepare.outputs.profile != 'minimal'
         env:

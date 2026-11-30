@@ -17,7 +17,16 @@
  * closes its socket and the capacity is recovered; there is no lease that can
  * leak after its owner has gone.
  */
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,6 +43,44 @@ export const CLASS_MEMORY_MIB = {
 
 export function defaultSocketPath(uid = process.getuid?.() ?? 'user') {
 	return join(tmpdir(), `biskiq-admission-${uid}`, 'admission.sock');
+}
+
+/**
+ * A portable process-start token. PID reuse is real on a busy machine: the
+ * start time distinguishes the worker that held a lease from a later process
+ * that inherited its pid.
+ */
+export function processStartToken(pid) {
+	if (!Number.isInteger(pid) || pid <= 1) return null;
+	try {
+		const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+		const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+		// Field 22 of /proc/<pid>/stat is starttime, in clock ticks.
+		const start = fields[19];
+		if (start) return `linux:${start}`;
+	} catch {
+		// Not Linux, or the process is already gone.
+	}
+	try {
+		const start = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		}).trim();
+		return start ? `ps:${start}` : null;
+	} catch {
+		return null;
+	}
+}
+
+export function processIsAlive(pid, token = null) {
+	if (!Number.isInteger(pid) || pid <= 1) return false;
+	try {
+		process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+	if (token === null) return true;
+	return processStartToken(pid) === token;
 }
 
 /** The admission budget, after the interactive reserve, not a quarter of RAM. */
@@ -74,6 +121,7 @@ function socketIsLive(path, timeoutMs = 250) {
 
 export function createAdmissionService(options = {}) {
 	const socketPath = options.socketPath ?? defaultSocketPath();
+	const journalPath = options.journalPath ?? `${socketPath}.journal.json`;
 	const limits = options.capacity ?? capacity();
 	const idleMs = options.idleMs ?? Number(process.env.BISKIQ_ADMISSION_IDLE_MS ?? 30_000);
 	const now = options.now ?? (() => Date.now());
@@ -88,12 +136,56 @@ export function createAdmissionService(options = {}) {
 	let socketIno = null;
 	let closing = false;
 
+	function persistJournal() {
+		const rows = [...state.leases.values()]
+			.filter((lease) => lease.workloadPid && lease.workloadStart)
+			.map((lease) => ({
+				id: lease.id,
+				cpus: lease.cpus,
+				memoryMiB: lease.memoryMiB,
+				worktree: lease.worktree,
+				workloadPid: lease.workloadPid,
+				workloadStart: lease.workloadStart,
+			}));
+		try {
+			if (rows.length === 0) rmSync(journalPath, { force: true });
+			else {
+				writeFileSync(journalPath, JSON.stringify({ schemaVersion: 1, leases: rows }), {
+					mode: 0o600,
+				});
+			}
+		} catch {
+			// The journal is a recovery aid, never the admission decision. A
+			// write failure must not turn a grant into a refusal.
+		}
+	}
+
+	function watchOrphan(lease) {
+		if (lease.timer) return;
+		lease.timer = setInterval(() => {
+			if (processIsAlive(lease.workloadPid, lease.workloadStart)) return;
+			clearInterval(lease.timer);
+			lease.timer = null;
+			release(lease.id, { force: true });
+		}, 250);
+		lease.timer.unref?.();
+	}
+
+	function orphan(lease) {
+		lease.orphaned = true;
+		if (lease.socket && !lease.socket.destroyed) lease.socket.destroy();
+		lease.socket = null;
+		persistJournal();
+		watchOrphan(lease);
+	}
+
 	function status() {
 		return {
 			op: 'status',
 			capacity: limits,
 			used: { cpus: state.usedCpu, memoryMiB: state.usedMemoryMiB },
 			leases: state.leases.size,
+			orphaned: [...state.leases.values()].filter((lease) => lease.orphaned).length,
 			queued: state.waiters.length,
 		};
 	}
@@ -104,10 +196,15 @@ export function createAdmissionService(options = {}) {
 		);
 	}
 
-	function release(id) {
+	function release(id, { force = false } = {}) {
 		const lease = state.leases.get(id);
 		if (!lease) return;
+		if (!force && lease.workloadPid && processIsAlive(lease.workloadPid, lease.workloadStart)) {
+			orphan(lease);
+			return;
+		}
 		state.leases.delete(id);
+		if (lease.timer) clearInterval(lease.timer);
 		state.usedCpu -= lease.cpus;
 		state.usedMemoryMiB -= lease.memoryMiB;
 		if (lease.socket && !lease.socket.destroyed) {
@@ -118,6 +215,7 @@ export function createAdmissionService(options = {}) {
 				// The peer is already gone; the close handler released the lease.
 			}
 		}
+		persistJournal();
 		pump();
 	}
 
@@ -132,7 +230,15 @@ export function createAdmissionService(options = {}) {
 		state.leases.set(lease.id, lease);
 		state.usedCpu += lease.cpus;
 		state.usedMemoryMiB += lease.memoryMiB;
-		waiter.socket.write(`${JSON.stringify({ op: 'granted', ...lease })}\n`);
+		waiter.socket.write(
+			`${JSON.stringify({
+				op: 'granted',
+				id: lease.id,
+				cpus: lease.cpus,
+				memoryMiB: lease.memoryMiB,
+				worktree: lease.worktree,
+			})}\n`,
+		);
 	}
 
 	function pump() {
@@ -221,7 +327,17 @@ export function createAdmissionService(options = {}) {
 					send(status());
 				} else if (request.op === 'release') {
 					release(request.id);
-					send({ op: 'released', id: request.id });
+					send({ op: state.leases.has(request.id) ? 'deferred' : 'released', id: request.id });
+				} else if (request.op === 'attach') {
+					const lease = state.leases.get(request.id);
+					if (!lease) {
+						send({ op: 'error', message: `unknown lease ${String(request.id)}` });
+						continue;
+					}
+					lease.workloadPid = Number(request.pid);
+					lease.workloadStart = request.startToken ?? processStartToken(lease.workloadPid);
+					persistJournal();
+					send({ op: 'attached', id: lease.id });
 				} else if (request.op === 'acquire') {
 					const className = Object.hasOwn(CLASS_MEMORY_MIB, request.class)
 						? request.class
@@ -259,6 +375,35 @@ export function createAdmissionService(options = {}) {
 		});
 		socket.on('error', () => socket.destroy());
 	});
+
+	function recoverJournal() {
+		let rows = [];
+		try {
+			rows = JSON.parse(readFileSync(journalPath, 'utf8')).leases ?? [];
+		} catch {
+			return;
+		}
+		for (const row of rows) {
+			if (!processIsAlive(row.workloadPid, row.workloadStart)) continue;
+			const match = /^lease-(\d+)$/.exec(row.id);
+			if (match) state.nextId = Math.max(state.nextId, Number(match[1]) + 1);
+			const lease = {
+				id: row.id,
+				cpus: row.cpus,
+				memoryMiB: row.memoryMiB,
+				worktree: row.worktree,
+				socket: null,
+				workloadPid: row.workloadPid,
+				workloadStart: row.workloadStart,
+				orphaned: true,
+			};
+			state.leases.set(lease.id, lease);
+			state.usedCpu += lease.cpus;
+			state.usedMemoryMiB += lease.memoryMiB;
+			watchOrphan(lease);
+		}
+		persistJournal();
+	}
 
 	function listenOnce() {
 		return new Promise((resolve, reject) => {
@@ -303,6 +448,7 @@ export function createAdmissionService(options = {}) {
 			}
 			chmodSync(socketPath, 0o600);
 			socketIno = statSync(socketPath).ino;
+			recoverJournal();
 			return socketPath;
 		},
 		close() {
@@ -310,8 +456,15 @@ export function createAdmissionService(options = {}) {
 			clearIdle();
 			for (const waiter of state.waiters.splice(0)) waiter.socket.destroy();
 			for (const lease of state.leases.values()) {
+				if (lease.timer) clearInterval(lease.timer);
 				if (lease.socket && !lease.socket.destroyed) lease.socket.destroy();
+				// A live worker outlives this service instance. Its capacity is
+				// kept in the journal and recovered by the next instance.
+				if (!lease.workloadPid || !processIsAlive(lease.workloadPid, lease.workloadStart)) {
+					state.leases.delete(lease.id);
+				}
 			}
+			persistJournal();
 			state.leases.clear();
 			state.usedCpu = 0;
 			state.usedMemoryMiB = 0;
