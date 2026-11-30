@@ -12,23 +12,27 @@
 	import FinishTile from '$lib/authoring/look/FinishTile.svelte';
 	import type { EditorDisplayMode } from '$lib/authoring/look/finish-editor.svelte';
 	import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
-	import type {
-		InspectionDisplay,
-		InspectionLightingMode,
-		InspectionState
-	} from '$lib/render/materials/inspection-host';
-	type InspectionFrame = NonNullable<Extract<InspectionState, { readonly status: 'ready' }>['frame']>;
-	import { inspectionSubjectIdentity, type InspectionSubject } from '$lib/render/materials/inspection-subject';
+	import { inspectionSubjectIdentity } from '$lib/render/materials/inspection-subject';
 	import {
-	worldLightSampleKey,
-	type WorldLightSample,
-} from '$lib/render/materials/inspection-world';
+		paintInspectionSingle,
+		paintInspectionSplit,
+		type InspectionFrame
+	} from './finish-inspection-paint';
+	import {
+		worldLightSampleKey,
+		type WorldLightSample,
+	} from '$lib/render/materials/inspection-world';
 	import {
 		LIBRARY_INSPECTION_DEFAULT,
 		type LibraryInspectionGeometry,
 		type LibraryInspectionLighting,
 		type LibraryInspectionSettings
 	} from './library-inspection';
+	import {
+		inspectionDisplayOf,
+		inspectionLightingOf,
+		inspectionSubjectOf
+	} from './finish-inspection-request';
 
 	let {
 		source,
@@ -102,23 +106,14 @@
 	let pending = $state(false);
 	let shownCaption = $state<string | null>(null);
 	let probeText = $state('hover to probe');
+	let retryVersion = $state(0);
 
 	/** Cached original frame for split Compare, keyed to view parameters. */
 	let origCache = $state.raw<{ readonly viewKey: string; readonly frame: InspectionFrame } | null>(null);
 	let splitReadyKey = $state<string | null>(null);
 
-	function toSubject(s: FinishTileSource | null): InspectionSubject | null {
-		if (s === null) return null;
-		return s.kind === 'catalogue' ? { kind: 'catalogue', id: s.id } : s.subject;
-	}
-
-	function toInspectionDisplay(mode: EditorDisplayMode): InspectionDisplay {
-		if (mode === 'lit' || mode === 'unlit-color') return mode;
-		return { solo: mode };
-	}
-
-	const subject = $derived(toSubject(source));
-	const origSubject = $derived(toSubject(originalSource));
+	const subject = $derived(inspectionSubjectOf(source));
+	const origSubject = $derived(inspectionSubjectOf(originalSource));
 	const key = $derived(materialKey ?? (subject === null ? null : inspectionSubjectIdentity(subject)));
 	const live = $derived(tiles !== null && subject !== null);
 
@@ -127,7 +122,7 @@
 	// both Compare sides new, never mix an old original with a newer Now.
 	const worldKey = $derived(world === null ? 'no-world' : worldLightSampleKey(world));
 	const viewKey = $derived(
-		`${geometry}|${lighting}|${worldKey}|${lightTurnRadians}|${display}|${SIZE}|${subject === null ? '' : inspectionSubjectIdentity(subject)}|${origSubject ? inspectionSubjectIdentity(origSubject) : ''}`
+		`${tiles?.epoch ?? 0}|${geometry}|${lighting}|${worldKey}|${lightTurnRadians}|${display}|${SIZE}|${subject === null ? '' : inspectionSubjectIdentity(subject)}|${origSubject ? inspectionSubjectIdentity(origSubject) : ''}`
 	);
 	const needsOrigFrame = $derived(compareActive && origCache?.viewKey !== viewKey);
 
@@ -142,40 +137,13 @@
 		if (lighting === 'world' && world === null) lighting = 'studio';
 	});
 
-	function paintSingle(frame: InspectionFrame): void {
-		const context = canvas?.getContext('2d') ?? null;
-		if (canvas === undefined || context === null) return;
-		canvas.width = frame.width;
-		canvas.height = frame.height;
-		context.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels), frame.width, frame.height), 0, 0);
-	}
-
-	function paintSplit(origFrame: InspectionFrame, liveFrame: InspectionFrame): void {
-		const context = canvas?.getContext('2d') ?? null;
-		if (canvas === undefined || context === null) return;
-		const w = liveFrame.width;
-		const h = liveFrame.height;
-		canvas.width = w;
-		canvas.height = h;
-		const half = Math.floor(w / 2);
-		const composite = new Uint8ClampedArray(liveFrame.pixels);
-		if (origFrame.width === w && origFrame.height === h) {
-			for (let row = 0; row < h; row += 1) {
-				const rowStart = row * w * 4;
-				composite.set(origFrame.pixels.subarray(rowStart, rowStart + half * 4), rowStart);
-			}
+	/** Reload only this view's failed reads; Import's sibling keeps its slot. */
+	function retryPreview(): void {
+		if (mode === 'finite') {
+			retryVersion += 1;
+			return;
 		}
-		context.putImageData(new ImageData(composite, w, h), 0, 0);
-		context.fillStyle = '#ffffff';
-		context.fillRect(half - 1, 0, 2, h);
-	}
-
-	function lightingMode(): InspectionLightingMode {
-		return lighting === 'world' && world !== null
-			? { world }
-			: lighting === 'grazing'
-				? 'library-grazing'
-				: 'library-studio';
+		tiles?.retry();
 	}
 
 	// Import's two samples are finite, independent slots. Neither replaces the
@@ -185,12 +153,13 @@
 		if (mode !== 'finite') return;
 		const current = subject;
 		const material = key;
-		const requestLighting = lightingMode();
+		const requestLighting = inspectionLightingOf(lighting, world);
 		const shape = geometry;
-		const disp = toInspectionDisplay(display);
+		const disp = inspectionDisplayOf(display);
 		const turn = lightTurnRadians;
 		const cap = caption;
 		void tiles?.epoch;
+		void retryVersion;
 		if (current === null || tiles === null || material === null) return;
 		pending = true;
 		const controller = new AbortController();
@@ -215,7 +184,7 @@
 					splitReadyKey = null;
 					return;
 				}
-				paintSingle(next.frame);
+				paintInspectionSingle(canvas, next.frame);
 				refused = null;
 				partial = next.status === 'partial';
 				shownKey = material;
@@ -231,9 +200,9 @@
 		if (mode === 'finite') return;
 		const current = needsOrigFrame ? origSubject : subject;
 		const material = key;
-		const requestLighting = lightingMode();
+		const requestLighting = inspectionLightingOf(lighting, world);
 		const shape = geometry;
-		const disp = toInspectionDisplay(display);
+		const disp = inspectionDisplayOf(display);
 		const turn = lightTurnRadians;
 		const cap = caption;
 		const currentViewKey = viewKey;
@@ -265,10 +234,10 @@
 					return;
 				}
 				if (isSplit && cachedOrig !== null && cachedOrig.viewKey === currentViewKey) {
-					paintSplit(cachedOrig.frame, next.frame);
+					paintInspectionSplit(canvas, cachedOrig.frame, next.frame);
 					splitReadyKey = currentViewKey;
 				} else {
-					paintSingle(next.frame);
+					paintInspectionSingle(canvas, next.frame);
 					splitReadyKey = null;
 				}
 				refused = null;
@@ -385,7 +354,7 @@
 
 	{#if isBudgetRefusal}
 		<p class="note budget" data-inspect-budget>
-			Too many large textures open · <button type="button" class="linkb" onclick={() => tiles?.retry()}>Retry</button>
+			Too many large textures open · <button type="button" class="linkb" onclick={retryPreview}>Retry</button>
 		</p>
 	{/if}
 
@@ -611,7 +580,19 @@
 	.budget { color: var(--shell-caution); }
 	.linkb { border: 0; padding: 0; background: transparent; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; }
 	@media (pointer: coarse) {
-		.seg button, .stepb, .sel { min-height: var(--shell-touch-target); }
+		.seg button,
+		.stepb,
+		.sel {
+			min-height: var(--shell-touch-target);
+		}
 		.seg button { padding: 0 11px; }
+		.seg button,
+		.stepb { min-width: var(--shell-touch-target); }
+		.linkb {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--shell-touch-target);
+			padding: 0 4px;
+		}
 	}
 </style>

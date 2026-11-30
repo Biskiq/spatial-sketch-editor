@@ -387,6 +387,7 @@
 			min-width: 44px;
 			min-height: 44px;
 		}
+		.viewing label { min-height: 44px; }
 		.gear {
 			min-width: 44px;
 			width: 44px;

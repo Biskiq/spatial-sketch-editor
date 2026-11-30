@@ -755,5 +755,33 @@
 		.x {
 			min-height: var(--shell-touch-target);
 		}
+		.linkb {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			min-width: var(--shell-touch-target);
+			min-height: var(--shell-touch-target);
+			padding: 0 4px;
+		}
+		.switch {
+			width: var(--shell-touch-target);
+			height: var(--shell-touch-target);
+			border: 0;
+			background: transparent;
+		}
+		.switch::before {
+			content: '';
+			position: absolute;
+			inset: 12px 4px;
+			border: 1px solid var(--shell-hairline-strong);
+			border-radius: 999px;
+			background: var(--shell-surface-sunken);
+		}
+		.switch::after { top: 15px; left: 6px; }
+		.switch[aria-checked='true'] { border-color: transparent; background: transparent; }
+		.switch[aria-checked='true']::before {
+			border-color: var(--shell-action);
+			background: var(--shell-action);
+		}
 	}
 </style>

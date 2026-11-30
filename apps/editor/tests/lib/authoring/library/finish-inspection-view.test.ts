@@ -12,8 +12,14 @@ import FinishInspectionView from '$lib/authoring/library/FinishInspectionView.sv
 import { FINISH_TILES_CONTEXT_KEY } from '$lib/authoring/look/finish-tiles-context';
 import type { InspectionRequest, InspectionState } from '$lib/render/materials/inspection-host';
 import { reactiveProps } from '../__fixtures__/reactive-props.svelte';
+import { settle } from '../../../kit/dom';
 
 type Call = { request: InspectionRequest; onState: (state: InspectionState) => void; stopped: boolean };
+type PreviewCall = {
+	request: InspectionRequest;
+	signal: AbortSignal;
+	resolve: (state: InspectionState) => void;
+};
 
 const mounted: ReturnType<typeof mount>[] = [];
 afterEach(() => {
@@ -25,8 +31,14 @@ const ready = { status: 'ready', frame: { width: 1, height: 1, pixels: new Uint8
 
 function render(initial: Record<string, unknown> = {}) {
 	const calls: Call[] = [];
-	const preview = vi.fn(() => new Promise<InspectionState>(() => {}));
-	const tiles = {
+	const previewCalls: PreviewCall[] = [];
+	const preview = vi.fn(
+		(request: InspectionRequest, signal: AbortSignal) =>
+			new Promise<InspectionState>((resolve) => {
+				previewCalls.push({ request, signal, resolve });
+			})
+	);
+	const tiles = reactiveProps({
 		epoch: 0,
 		// The refusal fallback's sample tile: never ready in this harness.
 		leaseNow: () => null,
@@ -39,7 +51,7 @@ function render(initial: Record<string, unknown> = {}) {
 				call.stopped = true;
 			};
 		}
-	};
+	});
 	const onSettings = vi.fn();
 	const props = reactiveProps({
 		source: { kind: 'catalogue', id: 'wood-oak-veneer' },
@@ -62,7 +74,24 @@ function render(initial: Record<string, unknown> = {}) {
 		call.onState(ready);
 		flushSync();
 	};
-	return { host, q, state, calls, last, answer, props, onSettings, preview };
+	const answerPreview = async (state: InspectionState, call: PreviewCall = previewCalls[previewCalls.length - 1]!) => {
+		call.resolve(state);
+		await settle();
+	};
+	return {
+		host,
+		q,
+		state,
+		calls,
+		last,
+		answer,
+		props,
+		tiles,
+		onSettings,
+		preview,
+		previewCalls,
+		answerPreview,
+	};
 }
 
 const world = (targetKey: string) =>
@@ -82,6 +111,46 @@ describe('T2.S8 U5 Library inspection', () => {
 		expect(fx.preview).toHaveBeenCalledTimes(1);
 		expect(fx.calls).toHaveLength(0);
 		expect(fx.state()).toBe('loading');
+	});
+
+	it('retries one finite slot without restarting its sibling', async () => {
+		const first = render({ mode: 'finite' });
+		const second = render({ mode: 'finite' });
+		expect(first.preview).toHaveBeenCalledTimes(1);
+		expect(second.preview).toHaveBeenCalledTimes(1);
+		await first.answerPreview({
+			status: 'refused',
+			issues: [{ code: 'texture-budget', message: 'Too many large textures open' }],
+		} as unknown as InspectionState);
+		expect(first.state()).toBe('refused');
+
+		first.q<HTMLButtonElement>('[data-inspect-budget] button')!.click();
+		flushSync();
+		expect(first.preview).toHaveBeenCalledTimes(2);
+		expect(first.previewCalls[1]!.request).toEqual(first.previewCalls[0]!.request);
+		expect(first.previewCalls[0]!.signal.aborted).toBe(true);
+		expect(second.preview).toHaveBeenCalledTimes(1);
+		expect(second.previewCalls[0]!.signal.aborted).toBe(false);
+	});
+
+	it('re-pairs Compare when the Canvas generation changes', () => {
+		const fx = render({
+			compare: true,
+			originalSource: { kind: 'catalogue', id: 'wood-walnut-veneer' },
+			settings: { geometry: 'sphere', lighting: 'studio' },
+		});
+		expect(fx.calls[0]!.request.subject).toEqual({ kind: 'catalogue', id: 'wood-walnut-veneer' });
+		fx.answer();
+		expect(fx.calls[1]!.request.subject).toEqual({ kind: 'catalogue', id: 'wood-oak-veneer' });
+		fx.answer();
+		expect(fx.state()).toBe('ready');
+
+		fx.tiles.epoch += 1;
+		flushSync();
+		expect(fx.calls).toHaveLength(3);
+		expect(fx.calls[1]!.stopped).toBe(true);
+		expect(fx.last().request.subject).toEqual({ kind: 'catalogue', id: 'wood-walnut-veneer' });
+		expect(fx.q('[data-inspect-updating]')?.getAttribute('data-inspect-updating')).toBe('true');
 	});
 
 	it('re-pairs Compare when the World sample changes', () => {

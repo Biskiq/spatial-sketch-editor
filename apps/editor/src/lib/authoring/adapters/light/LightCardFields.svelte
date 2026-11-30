@@ -310,11 +310,10 @@
 				type="button"
 				class="swatch-button"
 				data-field="colour-swatch"
-				style:background={shown.color}
 				aria-label={`Light colour ${shown.color}: open the colour dial`}
 				aria-expanded={dialOpen}
 				onclick={toggleDial}
-			></button>
+			><span class="swatch-face" style:background={shown.color}></span></button>
 		</div>
 
 		<div class="cr" class:pinned={brightnessPinned} data-row="brightness">
@@ -482,12 +481,21 @@
 		font: 10.5px var(--shell-mono);
 	}
 	.swatch-button {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		border: 0;
+		cursor: pointer;
+		padding: 0;
+		background: transparent;
+	}
+	.swatch-face {
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
 		border: 1px solid rgb(18 38 29 / 0.28);
-		cursor: pointer;
-		padding: 0;
 	}
 	.swatch-button:focus-visible,
 	.mseg button:focus-visible,
@@ -594,8 +602,27 @@
 		margin: 0 0 6px;
 	}
 	@media (pointer: coarse) {
-		.switch {
-			min-height: 20px;
+		.swatch-button { width: var(--shell-touch-target); height: var(--shell-touch-target); }
+		.mseg button {
+			min-width: var(--shell-touch-target);
+			min-height: var(--shell-touch-target);
 		}
+		.switch {
+			width: var(--shell-touch-target);
+			height: var(--shell-touch-target);
+			background: transparent;
+			box-shadow: none;
+		}
+		.switch::before {
+			content: '';
+			position: absolute;
+			inset: 12px 4px;
+			border-radius: 999px;
+			background: var(--shell-surface-sunken);
+			box-shadow: inset 0 0 0 1px rgb(18 38 29 / 0.18);
+		}
+		.switch::after { top: 14px; left: 6px; }
+		.switch[aria-checked='true'] { background: transparent; }
+		.switch[aria-checked='true']::before { background: var(--shell-forest); }
 	}
 </style>
