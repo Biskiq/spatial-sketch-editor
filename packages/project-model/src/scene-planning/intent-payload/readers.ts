@@ -89,13 +89,22 @@ export function readSupportChoice(
 	reader: ShapeReader,
 	input: unknown,
 	path: string,
+	options?: { readonly allowFreePlacement?: boolean },
 ): { readonly choice?: SceneSupportChoice } | undefined {
 	if (input === undefined) return {};
 	const record = reader.object(input, path, ['kind', 'orderKey', 'elevation', 'generationId']);
 	if (record === null) return undefined;
-	const kind = reader.tag(record.kind, `${path}.kind`, ['order-key', 'elevation']);
+	const kind = reader.tag(record.kind, `${path}.kind`, ['order-key', 'elevation', 'free']);
 	const generationId = reader.opaqueId(record.generationId, `${path}.generationId`);
 	if (kind === null || generationId === null) return undefined;
+	if (kind === 'free' && options?.allowFreePlacement !== true) {
+		reader.problem(
+			path,
+			'unknown-choice',
+			'Free placement belongs only to placing a new Scene object.',
+		);
+		return undefined;
+	}
 	if (kind === 'order-key') {
 		const orderKey = reader.opaqueId(record.orderKey, `${path}.orderKey`);
 		if (record.elevation !== undefined) {
@@ -108,6 +117,17 @@ export function readSupportChoice(
 		return orderKey === null
 			? undefined
 			: { choice: { kind: 'order-key', orderKey, generationId } };
+	}
+	if (kind === 'free') {
+		const elevation = reader.number(record.elevation, `${path}.elevation`);
+		if (record.orderKey !== undefined) {
+			reader.problem(
+				`${path}.orderKey`,
+				'unknown-key',
+				`${path}.orderKey belongs to an order-key choice`,
+			);
+		}
+		return elevation === null ? undefined : { choice: { kind: 'free', elevation, generationId } };
 	}
 	const elevation = reader.number(record.elevation, `${path}.elevation`);
 	if (record.orderKey !== undefined) {

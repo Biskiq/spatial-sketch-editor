@@ -266,6 +266,29 @@ describe('place-form-copy', () => {
 		expect(firstCopy.form.generator.outline).not.toBe(secondCopy.form.generator.outline);
 	});
 
+	it('inserts a copy in the air at a captured free-placement horizon', () => {
+		const base = context();
+		const result = planPlaceFormCopy({
+			context: base,
+			entityId: 'copy-free',
+			item: payload(),
+			worldXZ: [2.5, 3.5],
+			yaw: 0,
+			contactMinY: 0,
+			choice: {
+				kind: 'free',
+				elevation: 2.4,
+				generationId: `scene-support@${base.sourceContentId}`
+			}
+		});
+		expect(result.kind).toBe('candidate');
+		if (result.kind !== 'candidate') return;
+		const copy = result.scene.entities[0];
+		expect(copy?.kind).toBe('form');
+		if (copy?.kind !== 'form') return;
+		expect(copy.position).toEqual([2.5, 2.4, 3.5]);
+	});
+
 	it('refuses a captured contact that disagrees with the saved source', () => {
 		const result = planPlaceFormCopy({
 			context: context(),

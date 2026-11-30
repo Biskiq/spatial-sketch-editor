@@ -1,4 +1,4 @@
-import type { StageReadSnapshot } from '../accepted-read';
+import type { StageLayoutLevelBounds, StageReadSnapshot } from '../accepted-read';
 import type { StageFacade } from '../stage-facade';
 import type { createScenePickSource } from '../../scene/scene-pick-source';
 import type { GridRect } from '../stage-grid';
@@ -33,6 +33,23 @@ export function readStageContentBounds(stage: StageFacade): {
 					];
 	}
 	return min === null || max === null ? null : { min, max };
+}
+
+/**
+ * The destination's own compiled bounds for navigation visibility and Fit.
+ * Never widen this to the whole document: a far-off Level must not make an
+ * empty or tightly framed destination look visible.
+ */
+export function readStageLevelBounds(
+	stage: StageFacade,
+	levelId: string,
+): StageLayoutLevelBounds | null {
+	const bounds = stage.snapshot().domain.levelBounds?.[levelId];
+	if (bounds === undefined) return null;
+	return {
+		min: [bounds.min[0], bounds.min[1], bounds.min[2]],
+		max: [bounds.max[0], bounds.max[1], bounds.max[2]],
+	};
 }
 
 export function createStageContentBounds(input: {

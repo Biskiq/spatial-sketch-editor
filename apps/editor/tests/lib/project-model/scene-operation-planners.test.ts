@@ -573,6 +573,58 @@ describe('scene operation planners — poses and ownership', () => {
 		expect(placed.position).toEqual([3, 1.1, 2]);
 	});
 
+	it('places in the air at the captured free-placement horizon without a floor witness', async () => {
+		const project = await projectWith(sceneWith([]), ELEVATION);
+		const snapshot = await snapshotOf(project);
+		const result = prepare(
+			'place-object',
+			snapshot,
+			intent({
+				kind: 'place-object',
+				operationId: 'op-place-free',
+				snapshot,
+				payload: placePayload({
+					supportChoice: {
+						kind: 'free',
+						elevation: ELEVATION + 2.4,
+						generationId: sceneSupportGenerationId(snapshot.sourceContentId)
+					}
+				}),
+				allocatedIds: [{ kind: 'scene-entity', id: 'entity-free' }]
+			}),
+			[nativeBoxDefinition()]
+		);
+		expect(result.kind).toBe('prepared');
+		if (result.kind !== 'prepared') return;
+		const placed = result.candidate.source.units.scene.data.entities.at(-1)!;
+		// The box's local contact is -0.5 m, so it rests on the horizon at +2.4 m.
+		expect(placed.position).toEqual([3, ELEVATION + 2.9, 2]);
+	});
+
+	it('refuses a free placement captured against another support generation', async () => {
+		const project = await projectWith(sceneWith([]), ELEVATION);
+		const snapshot = await snapshotOf(project);
+		const result = prepare(
+			'place-object',
+			snapshot,
+			intent({
+				kind: 'place-object',
+				operationId: 'op-place-free-stale',
+				snapshot,
+				payload: placePayload({
+					supportChoice: {
+						kind: 'free',
+						elevation: ELEVATION + 2.4,
+						generationId: 'scene-support@another-source'
+					}
+				}),
+				allocatedIds: [{ kind: 'scene-entity', id: 'entity-free-stale' }]
+			}),
+			[nativeBoxDefinition()]
+		);
+		expect(result).toMatchObject({ kind: 'rejected', code: 'stale-generation' });
+	});
+
 	it('moves horizontally while preserving Y, rotation, scale, dimensions and material', async () => {
 		const entity = box('entity-a', [3, ELEVATION + 0.7, 2], {
 			scale: 1.4,

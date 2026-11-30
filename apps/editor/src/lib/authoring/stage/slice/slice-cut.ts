@@ -24,7 +24,7 @@ import { LAYOUT_SLICE_CONTACT_METERS } from '@portfolio/layout-core/room';
 import type { SectionParameters } from '@portfolio/layout-core/world';
 import type { PlanParameterOverrides } from '../plan-parameters';
 import { PLAN_DEFAULT_DEPTH_METERS } from '../plan-parameters';
-import type { StageHeightTick } from '../stage-height-sheet';
+import type { StageHorizonTick } from '../stage-height-sheet';
 import type { ClipHalfPlane } from './slice-clip-2d';
 
 export type SliceVec2 = readonly [number, number];
@@ -474,7 +474,7 @@ export const SLICE_DEPTH_ITEM_TOLERANCE_METERS = 1e-3;
 export function sliceDepthItems(input: {
 	readonly reading: Extract<SliceReading, { kind: 'level' }>;
 	readonly sheetHeightMeters: number;
-	readonly ticks: readonly StageHeightTick[];
+	readonly ticks: readonly StageHorizonTick[];
 }): readonly SliceDepthItem[] {
 	const sheetHeight = Number.isFinite(input.sheetHeightMeters)
 		? Math.max(0, input.sheetHeightMeters)

@@ -22,7 +22,7 @@ import { isStageDrag, stageUnitRevision } from '$lib/authoring/stage/stage-adapt
 import type { InkRoofForm } from './ink';
 import type { LayoutSessionPorts } from './session-ports';
 import { candidatePreviewOf } from './candidate-preview';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import {
@@ -76,6 +76,14 @@ export function createRegionInkSession(
 	let capture: LayoutIdCapture | null = null;
 	let lease: GestureAcquisition | null = null;
 	let committing = false;
+	/**
+	 * The elevation the shape was begun at. A Region is born on the horizon the
+	 * creator pressed at, not on whatever the Sheet reads when the last corner
+	 * lands: the Sheet is a session fact and may be keyboarded between clicks.
+	 */
+	let birthElevation: number | null = null;
+	/** The same birth plane in world metres, captured with the first press. */
+	let birthWorldElevation: number | null = null;
 
 	function publish(): void {
 		services.stage.notifySurfaceChange();
@@ -93,6 +101,8 @@ export function createRegionInkSession(
 		hoverPoint = null;
 		press = null;
 		refusal = null;
+		birthElevation = null;
+		birthWorldElevation = null;
 		capture = null;
 		endLease();
 	}
@@ -105,12 +115,52 @@ export function createRegionInkSession(
 				: 'Flat Roof';
 	}
 
+	function horizonHeight(): number {
+		return services.stage.heightSheet?.().height() ?? 0;
+	}
+
+	function horizonLevelName(): string {
+		const levels = services.stage.snapshot().domain.levels;
+		const levelId = services.stage.heightSheet?.().levelId() ?? '';
+		return levels.find((level) => level.id === levelId)?.name ?? levels[0]?.name ?? 'this level';
+	}
+
+	/**
+	 * The horizon is signed, but a Region is not: a floor needs a top at or above
+	 * its Level's datum and an overhead an underside above it. Both tools refuse
+	 * below the datum with the one sentence that names the Level.
+	 */
+	function belowDatumRefusal(): string | null {
+		if (horizonHeight() >= 0) return null;
+		return `Floors below ${horizonLevelName()}'s floor belong to a level below. Add a level below, or raise the sheet.`;
+	}
+
 	function elevationNow(): number {
-		const sheet = services.stage.heightSheet?.().height() ?? 0;
-		if (ports.role() === 'floor') return Math.max(0, Number(sheet.toFixed(9)));
+		const sheet = horizonHeight();
+		if (ports.role() === 'floor') return Number(sheet.toFixed(9));
 		// An overhead at the datum takes the Wall creation default: a slab at the
 		// floor would be a floor region, not a roof.
 		return sheet > 0 ? Number(sheet.toFixed(9)) : REGION_OVERHEAD_DATUM_DEFAULT_METERS;
+	}
+
+	function birthElevationNow(): number {
+		return birthElevation ?? elevationNow();
+	}
+
+	/**
+	 * The world plane every ring point is sampled on. The Sheet is a session
+	 * fact and can be keyboarded between taps, so the first press captures this
+	 * plane once; later points never follow the moving Sheet or the document
+	 * datum under the same pixel.
+	 */
+	function birthWorldElevationNow(): number {
+		if (birthWorldElevation !== null) return birthWorldElevation;
+		const sheet = services.stage.heightSheet?.();
+		const datumMeters =
+			sheet === undefined
+				? services.stage.snapshot().domain.datumMeters
+				: sheet.worldHeightMeters() - sheet.height();
+		return datumMeters + elevationNow();
 	}
 
 	function signedArea(ring: readonly LayoutVec2[]): number {
@@ -143,7 +193,7 @@ export function createRegionInkSession(
 	function nearFirstPoint(ctx: StageAdapterContext, css: readonly [number, number]): boolean {
 		const first = points[0];
 		if (first === undefined) return false;
-		const projected = ctx.project([first[0], ctx.snapshot.domain.datumMeters, first[1]]);
+		const projected = ctx.project([first[0], birthWorldElevationNow(), first[1]]);
 		if (projected === null) return false;
 		const { left, top } = ctx.evaluation.rect;
 		return (
@@ -182,7 +232,7 @@ export function createRegionInkSession(
 			const contentRevision = stageUnitRevision(snapshot, 'layout');
 			const regionCapture = capture ?? mintLayoutIdCapture();
 			const regionId = regionIdFromCapture(document, regionCapture);
-			const elevation = elevationNow();
+			const elevation = birthElevationNow();
 			const outcome = await services.authoring.accept(
 				regionCreateIntent({
 					regionId,
@@ -230,8 +280,20 @@ export function createRegionInkSession(
 			return true;
 		}
 		if (intent.phase === 'down') {
-			const point = pointerDatumPoint(ctx, intent.css);
+			if (points.length === 0) {
+				const refused = belowDatumRefusal();
+				if (refused !== null) {
+					refusal = refused;
+					publish();
+					return true;
+				}
+			}
+			const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 			if (point === null) return true;
+			if (points.length === 0) {
+				birthElevation = Number(elevationNow().toFixed(9));
+				birthWorldElevation = birthWorldElevationNow();
+			}
 			// A region press is authored work and must own the pointer for the whole
 			// drag: the Stage cancels an adapter gesture that has no live lease before
 			// its first move.
@@ -279,7 +341,7 @@ export function createRegionInkSession(
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 			if (point !== null) hoverPoint = [point[0], point[1]];
 			if (press !== null && intent.evaluationId === press.evaluationId) {
 				press.dragging =
@@ -308,7 +370,7 @@ export function createRegionInkSession(
 
 	function hover(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
 		if (intent.phase !== 'move') return false;
-		const point = pointerDatumPoint(ctx, intent.css);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 		if (point === null) return false;
 		hoverPoint = [point[0], point[1]];
 		publish();
@@ -342,7 +404,7 @@ export function createRegionInkSession(
 			form: ports.form(),
 			mode: ports.mode(),
 			points: positiveRing(points),
-			elevation: elevationNow(),
+			elevation: birthElevationNow(),
 			thickness: REGION_BIRTH_THICKNESS_METERS,
 			hint:
 				ports.mode() === 'box'
@@ -356,11 +418,11 @@ export function createRegionInkSession(
 		const ring = workRing();
 		if (ring.length < 2) return [];
 		const { world } = previewCoordinates(y);
-		const elevation = y + elevationNow();
+		const elevation = y + birthElevationNow();
 		const label =
 			ports.role() === 'floor'
-				? `Terrace · ${elevationNow().toFixed(2)} m`
-				: `${roofWords()} · ${elevationNow().toFixed(2)} m underside`;
+				? `Terrace · ${birthElevationNow().toFixed(2)} m`
+				: `${roofWords()} · ${birthElevationNow().toFixed(2)} m underside`;
 		const first = ring[0]!;
 		const last = ring.at(-1)!;
 		return [

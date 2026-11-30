@@ -55,7 +55,8 @@ const ALLOWED_IMPORTS: Readonly<Record<string, ReadonlySet<string>>> = {
 		'./region-ink-session',
 		'./session-ports',
 		'./snap',
-		'./stage-pointer'
+		'./stage-pointer',
+		'./wall-horizon'
 	]),
 	[OPENING]: new Set([
 		'@portfolio/layout-core',

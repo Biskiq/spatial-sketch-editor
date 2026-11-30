@@ -26,6 +26,11 @@ import {
 } from '$lib/platform/app-preferences';
 import { createEditorMotionClock } from '$lib/platform/editor-motion-clock';
 import { createStageHeightState } from './stage-height-state.svelte';
+import {
+	createStageHorizonControls,
+	withHorizonReadState,
+	type HorizonNavigation,
+} from './stage-horizon-controls';
 import { createStageShellStatus } from './stage-shell-status.svelte';
 import { untrack } from 'svelte';
 import type { StageSelectionEntry } from '../semantic-selection';
@@ -117,6 +122,7 @@ export type StageShellStateInput = {
 	readonly finishes: () => FinishAuthoring | null;
 	/** A click that painted one subject: select it and open that Finish. */
 	readonly onPaintedOne?: (target: StagePaintCandidate) => void;
+	readonly navigateHorizon?: HorizonNavigation;
 };
 
 export function createStageShellState(input: StageShellStateInput) {
@@ -513,25 +519,19 @@ export function createStageShellState(input: StageShellStateInput) {
 		patchDrafting({ snapSuspended: suspended });
 	}
 
-	function setHeight(heightMetersValue: number, cause: 'drag' | 'key' | 'tick'): void {
-		height.setHeight(heightMetersValue, cause);
-	}
-
-	/** Session-only pin creation; pin removal is intentionally unexposed. */
-	function addHeightPin(): void {
-		height.addPin();
-	}
-
-	function setHeightPlaneActive(active: boolean): void {
-		height.setPlaneActive(active);
-	}
+	const horizonControls = createStageHorizonControls({
+		height,
+		session: input.session,
+		setNotice,
+		navigate: input.navigateHorizon,
+	});
 
 	function toggleReducedMotion(): void {
 		reducedMotion = !reducedMotion;
 		updatePreferences({ ...preferences, reducedMotion });
 	}
 
-	return {
+	return withHorizonReadState(height)({
 		get notice() {
 			return status.notice;
 		},
@@ -831,9 +831,7 @@ export function createStageShellState(input: StageShellStateInput) {
 		get heightSnapIncrement() {
 			return heightSnapIncrement;
 		},
-		setHeight,
-		addHeightPin,
-		setHeightPlaneActive,
+		...horizonControls,
 		get drafting() {
 			return drafting;
 		},
@@ -858,7 +856,7 @@ export function createStageShellState(input: StageShellStateInput) {
 		nowSeconds,
 		start,
 		dispose,
-	};
+	});
 }
 
 export type StageShellState = ReturnType<typeof createStageShellState>;

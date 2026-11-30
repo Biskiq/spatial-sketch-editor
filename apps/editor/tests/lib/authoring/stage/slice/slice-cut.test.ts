@@ -32,6 +32,7 @@ import {
 	STAGE_CLIP_PLANE_COUNT
 } from '$lib/authoring/stage/slice/stage-clip';
 import { PLAN_DEFAULT_DEPTH_METERS } from '$lib/authoring/stage/plan-parameters';
+import type { StageHorizonTick } from '$lib/authoring/stage/stage-height-sheet';
 
 const LEVEL_TO_FLOOR: Extract<SliceReading, { kind: 'level' }> = { kind: 'level', depth: { kind: 'to-floor' } };
 const levelBelow = (meters: number): Extract<SliceReading, { kind: 'level' }> => ({
@@ -125,12 +126,15 @@ describe('planOverridesOf', () => {
 });
 
 describe('sliceDepthItems', () => {
-	const ticks = [
-		{ kind: 'datum' as const, heightMeters: 0, label: 'Floor' },
-		{ kind: 'found' as const, heightMeters: 0.9, label: 'Sill' },
-		{ kind: 'found' as const, heightMeters: 1.2, label: 'Head' },
-		{ kind: 'found' as const, heightMeters: 2.1, label: 'Lintel' }
-	];
+	const tick = (heightMeters: number, label: string): StageHorizonTick => ({
+		kind: 'surface',
+		heightMeters,
+		worldElevationMeters: heightMeters,
+		label,
+		levelId: 'floor',
+		owners: [{ levelId: 'floor', name: 'Floor', heightMeters }]
+	});
+	const ticks = [tick(0, 'Floor'), tick(0.9, 'Sill'), tick(1.2, 'Head'), tick(2.1, 'Lintel')];
 
 	it('offers To the floor and only ticks strictly below the cut', () => {
 		const items = sliceDepthItems({ reading: LEVEL_TO_FLOOR, sheetHeightMeters: 1.2, ticks });

@@ -143,6 +143,16 @@ export function isStagePointerDrag(
 	return isStageDrag({ x: origin[0], y: origin[1] }, { x: point[0], y: point[1] });
 }
 
+export function supportPointerRefusalMessage(support: FloorSupport, horizonMeters: number): string {
+	if (support.kind === 'occluded') {
+		return `Floor support is obscured by ${support.occluderId}. Hold Alt to place in the air at ${horizonMeters.toFixed(2)} m.`;
+	}
+	if (support.kind === 'none' && support.reason !== 'degenerate') {
+		return `Nothing to stand on here. Hold Alt to place in the air at ${horizonMeters.toFixed(2)} m.`;
+	}
+	return 'More than one floor could support this pointer position.';
+}
+
 export function moveSupportRefusal(
 	support: Exclude<ReturnType<typeof floorSupport>, { readonly kind: 'floor' }>,
 ): SceneSessionOutcome {
@@ -267,6 +277,7 @@ export function pointerPlaceSupport(
 	context: StageAdapterContext,
 	css: readonly [number, number],
 	snapStep: number | null,
+	freeHorizonMeters: number | null = null,
 ): {
 	readonly x: number;
 	readonly z: number;
@@ -274,14 +285,56 @@ export function pointerPlaceSupport(
 	readonly choice: SceneSupportChoice;
 } | null {
 	const visible = pointerFloorSupport(context, css, null);
-	if (visible.kind !== 'floor') return null;
-	return snappedPlaceSupport({
-		geometry: context.snapshot.domain.geometry,
-		generationId: sceneSupportGenerationId(context.snapshot.sourceContentId),
-		hitElevation: visible.worldPoint[1],
-		hitX: visible.worldPoint[0],
-		hitZ: visible.worldPoint[2],
-		hitSurface: visible.surface,
-		snapStep,
-	});
+	if (visible.kind === 'floor') {
+		const supported = snappedPlaceSupport({
+			geometry: context.snapshot.domain.geometry,
+			generationId: sceneSupportGenerationId(context.snapshot.sourceContentId),
+			hitElevation: visible.worldPoint[1],
+			hitX: visible.worldPoint[0],
+			hitZ: visible.worldPoint[2],
+			hitSurface: visible.surface,
+			snapStep,
+		});
+		if (supported !== null) return supported;
+	}
+	return freeHorizonMeters === null
+		? null
+		: pointerFreePlacement(context, css, freeHorizonMeters, snapStep);
+}
+
+/**
+ * Alt free placement at the working horizon.
+ *
+ * This is used only after the pointer's normal support query refuses: the ray is
+ * intersected with the horizon plane instead of a floor face, and the created
+ * object rests on that plane. The choice carries the same generation as a floor
+ * choice, so a commit against another snapshot still refuses rather than placing
+ * at a horizon the creator never saw.
+ */
+function pointerFreePlacement(
+	context: StageAdapterContext,
+	css: readonly [number, number],
+	horizonMeters: number,
+	snapStep: number | null,
+): {
+	readonly x: number;
+	readonly z: number;
+	readonly elevation: number;
+	readonly choice: SceneSupportChoice;
+} | null {
+	if (!Number.isFinite(horizonMeters)) return null;
+	const point = pointerPlanePoint(context, css, horizonMeters);
+	if (point === null) return null;
+	const snapped = snapFreePlacement([point[0], point[2]], snapStep);
+	if (!Number.isFinite(snapped.x) || !Number.isFinite(snapped.z)) return null;
+	return {
+		x: snapped.x,
+		z: snapped.z,
+		elevation: horizonMeters,
+		choice: {
+			kind: 'free',
+			elevation: horizonMeters,
+			generationId: sceneSupportGenerationId(context.snapshot.sourceContentId),
+		},
+	};
 }

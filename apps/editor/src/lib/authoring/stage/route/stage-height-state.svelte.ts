@@ -1,4 +1,10 @@
-import type { StageHeightSheet, StageHeightTick } from '../stage-height-sheet';
+import {
+	levelRemovalNotice,
+	type StageHeightCause,
+	type StageHeightSheet,
+	type StageHorizonLevel,
+	type StageHorizonTick,
+} from '../stage-height-sheet';
 
 export type StageHeightStatePorts = {
 	readonly sheet: StageHeightSheet;
@@ -6,31 +12,69 @@ export type StageHeightStatePorts = {
 	readonly reducedMotion: () => boolean;
 };
 
+/** A finite fallback range while the source's own extent is not yet read. */
+const UNSET_MIN_METERS = -5;
+const UNSET_MAX_METERS = 6;
+
 export function createStageHeightState(ports: StageHeightStatePorts) {
 	let heightMeters = $state(ports.sheet.height());
-	let heightTicks = $state<readonly StageHeightTick[]>([]);
+	let heightLevelId = $state(ports.sheet.levelId());
+	let heightLevels = $state<readonly StageHorizonLevel[]>(ports.sheet.levels());
+	let heightWorldMeters = $state(ports.sheet.worldHeightMeters());
+	let heightMinMeters = $state(UNSET_MIN_METERS);
+	let heightMaxMeters = $state(UNSET_MAX_METERS);
+	let heightTicks = $state<readonly StageHorizonTick[]>([]);
 	let heightPins = $state<readonly number[]>(ports.sheet.pins());
 	let heightSheetSide = $state<'left' | 'right'>('right');
 	let heightPlaneVisible = $state(false);
 	let heightPlaneTimer: ReturnType<typeof setTimeout> | null = null;
+	let levelNotice = $state<string | null>(null);
+	let levelNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function readRange(): void {
+		const range = ports.sheet.range();
+		heightMinMeters = Number.isFinite(range.minMeters) ? range.minMeters : UNSET_MIN_METERS;
+		heightMaxMeters = Number.isFinite(range.maxMeters) ? range.maxMeters : UNSET_MAX_METERS;
+	}
 
 	$effect(() => {
 		heightMeters = ports.sheet.height();
+		heightLevelId = ports.sheet.levelId();
+		heightWorldMeters = ports.sheet.worldHeightMeters();
 		heightPins = ports.sheet.pins();
-		const unsubscribeHeight = ports.sheet.subscribe('route-height-sheet', (height) => {
-			heightMeters = height;
+		readRange();
+		const unsubscribeHorizon = ports.sheet.subscribeHorizon('route-height-horizon', (horizon) => {
+			heightMeters = horizon.heightMeters;
+			heightLevelId = horizon.levelId;
+			heightWorldMeters = horizon.worldHeightMeters;
+			// A catalog install can rehome the working Level before a tick read.
+			heightLevels = ports.sheet.levels();
+			readRange();
 		});
 		const unsubscribePins = ports.sheet.subscribePins('route-height-sheet-pins', (pins) => {
 			heightPins = pins;
 		});
+		const unsubscribeLevelRemoval = ports.sheet.subscribeLevelRemoval(
+			'route-height-level-removal',
+			(change) => {
+				if (levelNoticeTimer !== null) clearTimeout(levelNoticeTimer);
+				levelNotice = levelRemovalNotice(change);
+				levelNoticeTimer = setTimeout(() => {
+					levelNotice = null;
+					levelNoticeTimer = null;
+				}, 8000);
+			},
+		);
 		return () => {
-			unsubscribeHeight();
+			unsubscribeHorizon();
 			unsubscribePins();
+			unsubscribeLevelRemoval();
 		};
 	});
 
 	$effect(() => () => {
 		if (heightPlaneTimer !== null) clearTimeout(heightPlaneTimer);
+		if (levelNoticeTimer !== null) clearTimeout(levelNoticeTimer);
 	});
 
 	$effect(() => {
@@ -49,17 +93,31 @@ export function createStageHeightState(ports: StageHeightStatePorts) {
 		heightPlaneVisible = false;
 	}
 
-	function setTicks(next: readonly StageHeightTick[]): void {
+	function setTicks(next: readonly StageHorizonTick[]): void {
 		heightTicks = next;
+		// The facade installs the Level catalog and range while it merges the
+		// ticks, so the mirror reads them after the merge, not before.
+		heightLevelId = ports.sheet.levelId();
+		heightWorldMeters = ports.sheet.worldHeightMeters();
+		heightLevels = ports.sheet.levels();
+		readRange();
 	}
 
 	function setSide(value: 'left' | 'right'): void {
 		heightSheetSide = value;
 	}
 
-	function setHeight(heightMetersValue: number, cause: 'drag' | 'key' | 'tick'): void {
+	/** A scrub on the current Level. */
+	function setHeight(heightMetersValue: number, cause: StageHeightCause): void {
 		ports.sheet.set(heightMetersValue, cause);
-		heightMeters = ports.sheet.height();
+	}
+
+	/** A detent release or navigation: ownership and height in one step. */
+	function setHorizon(
+		next: { readonly levelId: string; readonly heightMeters: number },
+		cause: StageHeightCause,
+	): void {
+		ports.sheet.setHorizon(next, cause);
 	}
 
 	/** Session-only pin creation; pin removal is intentionally unexposed. */
@@ -97,6 +155,21 @@ export function createStageHeightState(ports: StageHeightStatePorts) {
 		get meters() {
 			return heightMeters;
 		},
+		get levelId() {
+			return heightLevelId;
+		},
+		get levels() {
+			return heightLevels;
+		},
+		get worldMeters() {
+			return heightWorldMeters;
+		},
+		get minMeters() {
+			return heightMinMeters;
+		},
+		get maxMeters() {
+			return heightMaxMeters;
+		},
 		get ticks() {
 			return heightTicks;
 		},
@@ -109,11 +182,17 @@ export function createStageHeightState(ports: StageHeightStatePorts) {
 		get planeVisible() {
 			return heightPlaneVisible;
 		},
+		get levelNotice() {
+			return levelNotice;
+		},
 		setTicks,
 		setSide,
 		setHeight,
+		setHorizon,
 		addPin,
 		setPlaneActive,
 		cancelPlane,
 	};
 }
+
+export type StageHeightState = ReturnType<typeof createStageHeightState>;

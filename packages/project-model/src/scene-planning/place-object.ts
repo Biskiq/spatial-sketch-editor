@@ -28,11 +28,7 @@
  * query's code), then staleness (`stale-generation`). Snapshot/frame qualification
  * is checked with captured inputs; stale support query refusals keep their code.
  */
-import {
-	DATUM_SUPPORT_ORDER_KEY,
-	FLOOR_SUPPORT_TOLERANCES,
-	type FloorSupportCandidate,
-} from '@portfolio/layout-core/room';
+import { FLOOR_SUPPORT_TOLERANCES, type FloorSupportCandidate } from '@portfolio/layout-core/room';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { validateCameraFreeScenePayload } from '../units/validate';
 import { validateFrameReference, validateSnapshotIdentity } from '../references/validate';
@@ -47,6 +43,7 @@ import type {
 	Vec3,
 } from '../scene';
 import type { CameraFreeSceneDocument as SceneDocument } from '../units/types';
+import { witnesslessSupportAllowed } from './support';
 import { framePointToWorld, frameYawToWorld, isFinitePlacementFrame } from './frame';
 import type { LocalInputFrame, NormalizedPlacementDefinition } from './types';
 
@@ -191,7 +188,7 @@ export function preparePlaceObjectCandidate(input: PlaceObjectInput): PlaceObjec
 		);
 	}
 
-	if (support.witnesses.length === 0 && support.orderKey !== DATUM_SUPPORT_ORDER_KEY) {
+	if (support.witnesses.length === 0 && !witnesslessSupportAllowed(support.orderKey)) {
 		return refuse(
 			'invalid-value',
 			'A resolved floor support carries no compiled source witness, so its evidence is unqualified.',

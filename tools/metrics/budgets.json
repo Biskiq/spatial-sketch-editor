@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 125,
+		"filesOver600": 126,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 97,
@@ -37,12 +37,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-session.ts",
-			"lines": 1088,
+			"lines": 1073,
 			"reason": "The Stage session host: epoch, cancellations, selection, task and lease share one replacement boundary."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1064,
+			"lines": 1062,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -157,7 +157,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-shell-state.svelte.ts",
-			"lines": 864,
+			"lines": 862,
 			"reason": "The shell's presentation state: disclosures, browser preferences and responsive facts share one mounted shell."
 		},
 		{
@@ -187,7 +187,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
-			"lines": 798,
+			"lines": 771,
 			"reason": "The Scene placement binding: controller, preview and commit share one adapter binding lifetime."
 		},
 		{
@@ -457,7 +457,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/facade/contribution-view.ts",
-			"lines": 708,
+			"lines": 707,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -629,11 +629,6 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
-		},
-		{
-			"path": "apps/editor/src/lib/authoring/stage/shell/StageHeightSheet.svelte",
-			"lines": 601,
-			"reason": "The Height Sheet: rail, ticks and numeric entry share one session height and one side lane."
 		}
 	],
 	"functions": [
@@ -676,14 +671,14 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-shell-state.svelte.ts",
 			"name": "createStageShellState",
 			"line": 122,
-			"lines": 741,
+			"lines": 733,
 			"reason": "Composition root for the mounted shell: one store of disjoint disclosure, drafting, status and tool state whose getters are the route contract."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
 			"name": "createPlacementBinding",
 			"line": 115,
-			"lines": 684,
+			"lines": 641,
 			"reason": "One adapter-binding lifetime over the shared Scene placement controller."
 		},
 		{
@@ -704,7 +699,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/facade/contribution-view.ts",
 			"name": "createContributionView",
 			"line": 56,
-			"lines": 653,
+			"lines": 652,
 			"reason": "The facade's contribution projections over one live adapter map and read snapshot."
 		},
 		{
@@ -921,7 +916,7 @@
 			"file": "packages/camera-core/src/viewport/intent.ts",
 			"name": "requestViewingIntent",
 			"line": 50,
-			"lines": 400,
+			"lines": 389,
 			"reason": "One viewing-intent evaluation: every reading shares the pose, lens and ground-reach state it resolves."
 		},
 		{

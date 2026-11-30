@@ -692,17 +692,18 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		mounted.facade.session.heightSheet().set(0.45, 'key');
 		settle(mounted);
 		const depth = mounted.host.history().depth;
+		const creationPlaneY = ELEVATION + 0.45;
 
-		expect(press(mounted, [8, 6]).claimed).toBe(true);
+		expect(press(mounted, [8, 6], undefined, creationPlaneY).claimed).toBe(true);
 		expect(surface.snapshot().points).toHaveLength(1);
 		mounted.facade.pointerIntent({
 			phase: 'move',
-			css: stageCss(mounted, [10, 8]),
+			css: stageCss(mounted, [10, 8], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		mounted.facade.pointerIntent({
 			phase: 'up',
-			css: stageCss(mounted, [10, 8]),
+			css: stageCss(mounted, [10, 8], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		await eventually(
@@ -712,6 +713,11 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		const created = acceptedLayout(mounted).regions.at(-1)!;
 		expect(created.role).toBe('floor');
 		expect(created.elevation).toBeCloseTo(0.45, 6);
+		// The footprint is sampled on the creation plane, not the document datum.
+		expect(created.footprint.points[0]).toEqual([
+			expect.closeTo(8, 5),
+			expect.closeTo(6, 5)
+		]);
 		expect(created.thickness).toBeCloseTo(0.1, 6);
 		expect(mounted.host.history().depth).toBe(depth + 1);
 
@@ -728,17 +734,24 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		const surface = inkSurface()!;
 		controller.setRegionMode('line');
 		mounted.facade.session.heightSheet().set(0, 'key');
-		settle(mounted);
+		// A datum-height Roof is created 3 m up, so the 3D eye must see that
+		// captured plane; Plan would clip it above the 1.2 m cut.
+		mounted.facade.camera.applyIntent(
+			{ kind: 'set-view', eye: [9, 9, 10], target: [9, 3.5, 6], fovYDegrees: 54 },
+			2
+		);
+		settle(mounted, 2);
 
+		const creationPlaneY = ELEVATION + 3;
 		for (const point of [
 			[8, 6],
 			[10, 6],
 			[10, 8]
 		] as const) {
-			press(mounted, point);
+			press(mounted, point, undefined, creationPlaneY);
 			mounted.facade.pointerIntent({
 				phase: 'up',
-				css: stageCss(mounted, point),
+				css: stageCss(mounted, point, creationPlaneY),
 				evaluationId: mounted.facade.evaluationId()!
 			});
 		}
@@ -764,16 +777,17 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		mounted.facade.session.heightSheet().set(0.4, 'key');
 		settle(mounted);
 		const depth = mounted.host.history().depth;
+		const creationPlaneY = ELEVATION + 0.4;
 
-		press(mounted, [1.5, 1.5]);
+		press(mounted, [1.5, 1.5], undefined, creationPlaneY);
 		mounted.facade.pointerIntent({
 			phase: 'move',
-			css: stageCss(mounted, [3.5, 3.5]),
+			css: stageCss(mounted, [3.5, 3.5], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		mounted.facade.pointerIntent({
 			phase: 'up',
-			css: stageCss(mounted, [3.5, 3.5]),
+			css: stageCss(mounted, [3.5, 3.5], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		await eventually(() => surface.snapshot().refusal !== null);
@@ -955,6 +969,14 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		interiorLift.putBack();
 		expect(liftedSourcesNow(geometry)).toEqual([]);
 	});
+
+	it('publishes flat carrier tops and undersides as rail ticks, never a sloped roof', async () => {
+		const { fixture } = slopedRoofFixture(0.3);
+		const mounted = await mount(fixture);
+		const labels = mounted.facade.heightTicks().map((tick) => tick.label);
+		expect(labels).toEqual(expect.arrayContaining(['Terrace Terrace', 'Flat Roof Canopy']));
+		expect(labels).not.toContain('Shed Roof Shed');
+	});
 });
 
 /** The V1c fixture plus a shed over the whole enclosure (T1 V3b). */
@@ -1125,18 +1147,23 @@ describe('T1 V3c — roof form authoring through the production Layout adapter',
 		controller.setRoofForm('shed');
 		const surface = inkSurface()!;
 		mounted.facade.session.heightSheet().set(0, 'key');
-		settle(mounted);
+		mounted.facade.camera.applyIntent(
+			{ kind: 'set-view', eye: [9, 9, 10], target: [9, 3.5, 6], fovYDegrees: 54 },
+			2
+		);
+		settle(mounted, 2);
 		const depth = mounted.host.history().depth;
+		const creationPlaneY = ELEVATION + 3;
 
-		expect(press(mounted, [8, 6]).claimed).toBe(true);
+		expect(press(mounted, [8, 6], undefined, creationPlaneY).claimed).toBe(true);
 		mounted.facade.pointerIntent({
 			phase: 'move',
-			css: stageCss(mounted, [10, 8]),
+			css: stageCss(mounted, [10, 8], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		mounted.facade.pointerIntent({
 			phase: 'up',
-			css: stageCss(mounted, [10, 8]),
+			css: stageCss(mounted, [10, 8], creationPlaneY),
 			evaluationId: mounted.facade.evaluationId()!
 		});
 		await eventually(

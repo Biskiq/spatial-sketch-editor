@@ -26,6 +26,7 @@
  * records cannot change the answer.
  */
 import {
+	DATUM_SUPPORT_ORDER_KEY,
 	FLOOR_SUPPORT_TOLERANCES,
 	chooseFloorSupport,
 	datumSupportCandidate,
@@ -58,7 +59,21 @@ export function sceneSupportGenerationId(sourceContentId: string): string {
  */
 export type SceneSupportChoice =
 	| { readonly kind: 'order-key'; readonly orderKey: string; readonly generationId: string }
-	| { readonly kind: 'elevation'; readonly elevation: number; readonly generationId: string };
+	| { readonly kind: 'elevation'; readonly elevation: number; readonly generationId: string }
+	/**
+	 * Alt free placement: a new Scene object rests on the working horizon even
+	 * though no compiled floor supports that point. This is never a floor choice;
+	 * a move or resize that captures it refuses rather than floating an object.
+	 */
+	| { readonly kind: 'free'; readonly elevation: number; readonly generationId: string };
+
+/** Stable choice identity of Alt free placement; it can never equal a witness key. */
+export const FREE_PLACEMENT_ORDER_KEY = 'stage-free-placement';
+
+/** The datum and Alt free placement are the only choices that carry no witness. */
+export function witnesslessSupportAllowed(orderKey: string): boolean {
+	return orderKey === DATUM_SUPPORT_ORDER_KEY || orderKey === FREE_PLACEMENT_ORDER_KEY;
+}
 
 export type SceneSupportSelection =
 	| { readonly kind: 'resolved'; readonly support: FloorSupportCandidate }
@@ -107,6 +122,14 @@ export function selectSceneSupport(input: {
 		return {
 			kind: 'stale-generation',
 			message: `The captured support choice was made against generation "${choice.generationId}" and this snapshot is "${generationId}".`,
+		};
+	}
+	if (choice?.kind === 'free') {
+		return {
+			kind: 'unsupported',
+			code: 'free-placement-only',
+			message:
+				'Free placement is only valid for a new Scene object; an existing object must stay on a floor.',
 		};
 	}
 
@@ -219,8 +242,40 @@ export function resolveSceneSupportOnGeometry(input: {
 	readonly choice?: SceneSupportChoice | undefined;
 }): SceneSupportResolution {
 	const { geometry, generationId, point } = input;
-	const withDatum = queryWithDatum(geometry, generationId, point, input.choice);
-	return fromQuery(withDatum, generationId, input.requiredElevation, input.choice);
+	const choice = input.choice;
+	if (choice?.kind === 'free') {
+		if (choice.generationId !== generationId) {
+			return {
+				kind: 'refused',
+				code: 'stale-generation',
+				message: `The captured free placement was made against generation "${choice.generationId}" and this snapshot is "${generationId}".`,
+				candidates: [],
+			};
+		}
+		if (!Number.isFinite(choice.elevation)) {
+			return {
+				kind: 'refused',
+				code: 'unsupported-surface',
+				message: 'Free placement needs a finite horizon elevation.',
+				candidates: [],
+			};
+		}
+		return {
+			kind: 'resolved',
+			generationId,
+			support: {
+				queryPoint: [point[0], point[1]],
+				elevation: choice.elevation,
+				upNormal: [0, 1, 0],
+				generationId,
+				witnesses: [],
+				orderKey: FREE_PLACEMENT_ORDER_KEY,
+				label: 'Free placement',
+			},
+		};
+	}
+	const withDatum = queryWithDatum(geometry, generationId, point, choice);
+	return fromQuery(withDatum, generationId, input.requiredElevation, choice);
 }
 
 /**
@@ -252,6 +307,15 @@ export function resolveSceneSupportAtOrBelowOnGeometry(input: {
 	readonly choice?: SceneSupportChoice | undefined;
 }): SceneSupportResolution {
 	const { geometry, generationId, point, ceiling, choice } = input;
+	if (choice?.kind === 'free') {
+		return {
+			kind: 'refused',
+			code: 'unsupported-surface',
+			message:
+				'Free placement is only valid for a new Scene object; a lifted object keeps its floor support.',
+			candidates: [],
+		};
+	}
 	if (!Number.isFinite(ceiling)) {
 		return {
 			kind: 'refused',

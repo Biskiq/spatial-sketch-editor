@@ -67,6 +67,7 @@
 	class="plate-index"
 	aria-label="Project locator"
 	data-plate-landmark="index"
+	data-pages-natively
 	class:collapsed={!open}
 	hidden={!open}
 >

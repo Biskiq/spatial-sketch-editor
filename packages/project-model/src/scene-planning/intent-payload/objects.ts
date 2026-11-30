@@ -37,7 +37,9 @@ export function readPlaceObjectPayload(
 		`${path}.frameReference`,
 		frame,
 	);
-	const choice = readSupportChoice(reader, record.supportChoice, `${path}.supportChoice`);
+	const choice = readSupportChoice(reader, record.supportChoice, `${path}.supportChoice`, {
+		allowFreePlacement: true,
+	});
 	const modelResource =
 		record.modelResource === undefined
 			? null

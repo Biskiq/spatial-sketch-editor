@@ -313,7 +313,7 @@ export const CALL_OWNERS = [
 	['resolveApprovedModels', authoring + 'scene/model-bytes.ts', [core + 'stage-asset-leases.svelte.ts']],
 	['stageKeyAction', stage + 'stage-input.ts', [core + 'stage-keyboard.ts']],
 	['stageKeyFromTextEntry', stage + 'stage-input.ts', [core + 'stage-keyboard.ts']],
-	['stageKeyFromControl', stage + 'stage-input.ts', [core + 'stage-keyboard.ts']],
+	['stageKeyFromControl', stage + 'stage-input.ts', [core + 'stage-keyboard.ts', core + 'stage-level-keys.ts']],
 	['resizeArtworkAtRay', authoring + 'artwork/artwork-resize.ts', [core + 'stage-artwork-interaction.svelte.ts']],
 	['artworkPlanePoint', authoring + 'artwork/artwork-resize.ts', [core + 'stage-artwork-interaction.svelte.ts']],
 	['artworkPlacement', authoring + 'artwork/artwork-placement.ts', [core + 'stage-artwork-interaction.svelte.ts']],
