@@ -68,6 +68,9 @@ It does not prune by static closure alone.
 | 18 historical merge groups | every changed test selected; 0 misses |
 | Lockfile change | Full (`lockfile`) |
 | Unresolved dynamic import | Full (`unresolved-dynamic`) |
+| Unresolved local dependency edge | Full (`unresolved-dependency`) |
+| Unsupported `new Function` syntax | Full (`unsupported-syntax`) |
+| Unavailable source bytes | Full (`unavailable-source`) |
 | Config / harness change | Full (`config` / `harness`) |
 | Delete / rename / empty delta | Full (`delete` / `rename` / `empty-delta`) |
 | Docs-only change | not Full; only docs/tooling obligations |
@@ -84,6 +87,29 @@ built by `node tools/verify/fetch-historical.mjs` from the public Actions logs:
 23 failed pull-request attempts plus the manual startup failure make the
 measured 24, and the 18 successful merge groups are the paired table's groups.
 Replay uses the current tree graph, not a historical checkout.
+
+## Identity, discovery and accounting resolution
+
+Integration findings were resolved in commit `e79eb8484` without activating
+reuse. The measured planner/admission numbers above remain valid; the following
+are correctness checks rather than new latency claims.
+
+- Discovery sealing now prefers the canonical `discover.<lane>.cases.json` and
+  refuses a files-only sibling. A real fast discovery through
+  `tools/harness/discover.mjs` plus `cli.mjs discovery-seal` sealed a case
+  inventory in 162.7 s; synthetic lanes filled the remaining identities. This is
+  a correctness run, not a discovery speed claim.
+- `run-suite` writes source head, synthetic execution head and execution-time
+  main inputs into the manifest. A real command suite (`check:camera-core`)
+  sealed through the CLI and admitted through a GitHub artifact fetch in the
+  workflow-facing test.
+- Accounting accepts only `admitted: true` receipt records or verified fresh
+  executions bound to the current execution head. Integration `not-selected` is
+  recorded as `deferred`, not not-applicable; postsubmit requires it.
+- The shadow policy path fails closed at A2 when main's verifier cannot be
+  resolved; no candidate-verifier fallback remains.
+- Negative controls now force Full for unresolved local dependency edges,
+  unsupported `new Function`, unavailable source bytes, and binary sources.
 
 ## Runner consumption and critical path
 
@@ -123,9 +149,11 @@ scheduled for the event (`docs-check`, API, heavy and tooling).
 
 The same run's `verify account` reported **9 unaccounted obligations**: heavy,
 cohort, API, tooling and docs lanes were skipped or produced no manifest on that
-PR. That is the intended no-silent-omission result, not a green accounting claim;
-the merge-group run must satisfy or explicitly declare every lane before B1. The
-step is non-blocking and its artifact records the detail.
+PR. That was the expected no-silent-omission result for the pre-finding
+accounting path, not a green accounting claim. The corrected path requires
+admitted receipts or verified fresh executions and has not run on Actions at
+this head; the merge-group run must satisfy or explicitly declare every lane
+before B1.
 
 ## Recalibration against PR1
 
@@ -148,7 +176,10 @@ as a PR2 prediction.
 - No live saving while the fresh fast job runs; B1 is not approved.
 - No planner activation; selection remains shadow-only and no gate semantics
   changed.
-- No claim about a real merge group until PR2's workflow instrumentation has run
-  one; the code path is ready and the comparison is exact-case.
+- No claim about a real merge group until PR2's corrected workflow has run one;
+  the synthetic workflow tests cover the artifact, identity, refusal and
+  accounting paths, but not GitHub's live parent/artifact availability.
+- No claim that unselected integration rows are not applicable. They are
+  deferred until postsubmit covers them.
 - No downloaded-artifact latency measurement; the store's digest verification is
   covered by tests, not by a production network sample.
