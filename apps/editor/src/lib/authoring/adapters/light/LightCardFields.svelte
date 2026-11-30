@@ -305,7 +305,7 @@
 	{@const id = `light-${light.id}`}
 	<div class="light-fields" data-light-fields>
 		<div class="kind-line">
-			<p class="kind">{lightKindLabel(light.light)}</p>
+			<p class="kind"><ShellIcon name="light" size={15} />{lightKindLabel(light.light)}</p>
 			<button
 				type="button"
 				class="swatch-button"
@@ -474,6 +474,9 @@
 		padding: 0 12px 6px;
 	}
 	.kind {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
 		margin: 0;
 		color: var(--shell-ink-2);
 		font: 10.5px var(--shell-mono);

@@ -39,10 +39,13 @@ export function finishWorldAnchor(input: {
 }): InspectionVec3 | null {
 	const { target, layout } = input;
 	const id = target.kind === 'subject' ? target.sourceId : finishTargetSubjectId(target);
-	// The Stage's subject rows key entities and Layout subjects with their domain
-	// prefix; a Finish user names only the raw id. Try the row's own form first.
+	// The Stage's subject rows key Scene entities `scene:entity:<id>` and Layout
+	// subjects `layout:<id>`; a Finish user names only the raw id. Try the row's
+	// own forms before giving up.
 	const point =
-		input.worldPoint(id) ?? input.worldPoint(`entity:${id}`) ?? input.worldPoint(`layout:${id}`);
+		input.worldPoint(id) ??
+		input.worldPoint(`scene:entity:${id}`) ??
+		input.worldPoint(`layout:${id}`);
 	if (point === null) return null;
 	const surface = target.kind === 'surface' ? target.surface : null;
 	if (surface?.kind === 'wall-side') {

@@ -759,6 +759,8 @@ export function createSceneContributions(
 			return {
 				summary: 'Object fields',
 				fieldIds: sceneObjectCardFieldFacts(entity),
+				// A form's writer carries Save to My Objects in the subject panel.
+				subjectPanel: entity.kind === 'form',
 				view: { component: SceneObjectCardFields, services },
 			};
 		},

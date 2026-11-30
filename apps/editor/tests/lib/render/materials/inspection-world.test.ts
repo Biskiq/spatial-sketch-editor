@@ -40,11 +40,11 @@ describe('the World light sample key', () => {
 			layout: { walls: [], rooms: [] } as never,
 			worldPoint: (id) => {
 				asked.push(id);
-				return id === 'entity:a' ? [1, 2, 3] : null;
+				return id === 'scene:entity:a' ? [1, 2, 3] : null;
 			},
 		});
 		expect(anchor).toEqual([1, 2, 3]);
-		expect(asked).toEqual(['a', 'entity:a']);
+		expect(asked).toEqual(['a', 'scene:entity:a']);
 	});
 
 	it('carries the target into the sample it builds', () => {
