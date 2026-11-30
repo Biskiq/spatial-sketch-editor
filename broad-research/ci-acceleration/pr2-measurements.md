@@ -112,6 +112,20 @@ they add no test execution and do not change the required status. The first
 Actions measurement of these steps is the first post-merge group, because PR2
 has not run on GitHub yet.
 
+## First Actions run
+
+PR [#472](https://github.com/Biskiq/spatial-sketch-editor/pull/472) run
+`46523948901` was green on all required jobs. Its shadow plan was Full (the
+manifest/tooling change hits config), planned 659 files, executed 622, and
+`shadow-compare` reported **0 selection misses** among the scheduled suites and
+37 files in two suites not scheduled for the event.
+
+The same run's `verify account` reported **9 unaccounted obligations**: heavy,
+cohort, API, tooling and docs lanes were skipped or produced no manifest on that
+PR. That is the intended no-silent-omission result, not a green accounting claim;
+the merge-group run must satisfy or explicitly declare every lane before B1. The
+step is non-blocking and its artifact records the detail.
+
 ## Recalibration against PR1
 
 | Quantity | Original projection | PR1/PR2 measurement | Effect |

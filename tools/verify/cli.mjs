@@ -562,17 +562,27 @@ function commandShadowCompare() {
 	const output = argument('--out') ?? '.harness/verify/plan-shadow.json';
 	const plan = readJson(planPath);
 	const executed = new Set();
+	const executedSuites = new Set();
 	for (const name of readdirSync(evidence).filter((entry) => entry.endsWith('.manifest.json'))) {
 		try {
 			const manifest = readJson(join(evidence, name));
+			if (manifest.suite) executedSuites.add(manifest.suite);
 			for (const file of manifest.files ?? []) executed.add(file.path);
 		} catch {
 			// A malformed manifest is recorded as no execution.
 		}
 	}
 	const planned = new Set(Object.values(plan.suites).flatMap((suite) => suite.files));
-	const missing = [...planned].filter((file) => !executed.has(file)).sort();
+	const plannedForExecuted = new Set(
+		Object.entries(plan.suites)
+			.filter(([suite]) => executedSuites.has(suite))
+			.flatMap(([, suite]) => suite.files),
+	);
+	const missing = [...plannedForExecuted].filter((file) => !executed.has(file)).sort();
 	const extra = [...executed].filter((file) => !planned.has(file)).sort();
+	const unrun = Object.keys(plan.suites)
+		.filter((suite) => !executedSuites.has(suite))
+		.sort();
 	writeJson(output, {
 		schemaVersion: 1,
 		kind: 'plan-shadow',
@@ -582,10 +592,12 @@ function commandShadowCompare() {
 		executed: executed.size,
 		missing,
 		extra,
+		unrun,
 	});
 	console.log(
 		`shadow-compare: planned ${planned.size}, executed ${executed.size}, ` +
-			`${missing.length} planned-but-not-run, ${extra.length} run-but-not-planned`,
+			`${missing.length} selection misses, ${extra.length} run-but-not-planned, ` +
+			`${unrun.length} suites not scheduled`,
 	);
 }
 

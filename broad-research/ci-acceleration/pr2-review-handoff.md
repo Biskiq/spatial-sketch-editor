@@ -148,3 +148,8 @@ Last local results: manifest 28 obligations / 659 tests / 14 suites; `test:harne
   certification.
 - **Workflow steps are non-blocking.** `continue-on-error` on every shadow step;
   `Require the exact population` and `merge gate` are unchanged.
+- **First Actions run:** PR #472 run `46523948901` passed all required jobs;
+  shadow compare found 0 selection misses among scheduled suites. `account`
+  correctly reported 9 unaccounted obligations because heavy/cohort/API/tooling/
+  docs lanes were skipped or had no manifest on that event. Do not read that as
+  a complete accounting pass; the merge group must satisfy or declare them.
