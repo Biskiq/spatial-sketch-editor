@@ -9,10 +9,13 @@
  * without a rerun. Command suites prove their result with the exit status; the
  * DB-backed TAP lane additionally proves its totals and refuses any skip.
  */
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { mainBlobs } from '../verify/context.mjs';
+import { loadManifest } from '../verify/manifest.mjs';
+import { runnerInfo } from '../verify/snapshot.mjs';
 import {
 	evidenceName,
 	manifestForCommand,
@@ -49,13 +52,67 @@ const base = evidenceName(suite.slug, shard);
 const reportPath = resolve(evidenceDirectory, `${base}.report.json`);
 const diagnosticsPath = resolve(evidenceDirectory, `${base}.diagnostics.json`);
 const manifestPath = join(evidenceDirectory, `${base}.manifest.json`);
+function mergeGroupSourceHead() {
+	if (process.env.GITHUB_EVENT_NAME !== 'merge_group' || !process.env.GITHUB_EVENT_PATH)
+		return null;
+	try {
+		const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+		const base = event.merge_group?.base_sha;
+		if (!base) return null;
+		const parents = execFileSync('git', ['rev-list', '--parents', '-n1', 'HEAD'], {
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		})
+			.trim()
+			.split(/\s+/)
+			.slice(1);
+		if (!parents.includes(base)) return null;
+		return parents.find((parent) => parent !== base) ?? null;
+	} catch {
+		// The workflow event is the authority for a synthetic group parent. A
+		// missing event leaves the source identity absent rather than guessing.
+		return null;
+	}
+}
+
+const configuredSourceHead = process.env.SOURCE_HEAD || null;
+const sourceHead = mergeGroupSourceHead() ?? configuredSourceHead ?? process.env.GITHUB_SHA ?? null;
+const executionHead = process.env.GITHUB_SHA ?? null;
+const producer = {
+	repository: process.env.GITHUB_REPOSITORY ?? 'local/repository',
+	workflow: process.env.GITHUB_WORKFLOW ?? 'Merge gate',
+	workflowPath: '.github/workflows/merge-gate.yml',
+	event: process.env.GITHUB_EVENT_NAME ?? null,
+	runId: process.env.GITHUB_RUN_ID ? Number(process.env.GITHUB_RUN_ID) : null,
+	attempt: process.env.GITHUB_RUN_ATTEMPT ? Number(process.env.GITHUB_RUN_ATTEMPT) : 1,
+	job: process.env.GITHUB_JOB ?? null,
+	sourceHead,
+	executionHead,
+	headSha: sourceHead,
+	sourceRepository: process.env.GITHUB_REPOSITORY ?? null,
+	headRepository: process.env.GITHUB_REPOSITORY ?? null,
+	headBranch: process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || null,
+	runner: runnerInfo(),
+};
+let executionInputs = null;
+if (executionHead) {
+	try {
+		executionInputs = mainBlobs(process.cwd(), loadManifest(process.cwd()));
+	} catch {
+		// A missing declaration or main ref leaves the required input absent; the
+		// admitting verifier refuses rather than reconstructing it elsewhere.
+		executionInputs = null;
+	}
+}
 const meta = {
 	suite: suite.name,
 	slug: suite.slug,
 	shard,
 	event: process.env.EVENT_NAME ?? process.env.GITHUB_EVENT_NAME ?? null,
-	head: process.env.GITHUB_SHA ?? null,
+	head: executionHead,
 	runId: process.env.GITHUB_RUN_ID ?? null,
+	producer,
+	executionInputs,
 	startedAt: new Date().toISOString(),
 };
 

@@ -115,6 +115,8 @@ export function producerFor({
 	attempt = 1,
 	event = 'merge_group',
 	headSha = HEAD,
+	sourceHead = headSha,
+	executionHead = headSha,
 } = {}) {
 	return {
 		repository: REPOSITORY,
@@ -124,7 +126,10 @@ export function producerFor({
 		runId,
 		attempt,
 		job: 'fast 1/2',
-		headSha,
+		sourceHead,
+		executionHead,
+		headSha: sourceHead,
+		sourceRepository: REPOSITORY,
 		headRepository: REPOSITORY,
 		headBranch: 'gh-readonly-queue/main/pr-1',
 		runner: { os: 'linux', arch: 'x64', image: 'ubuntu24' },
@@ -142,7 +147,8 @@ export function producerRunFor(producer, extra = {}) {
 		headBranch: producer.headBranch,
 		runId: producer.runId,
 		attempt: producer.attempt,
-		headSha: producer.headSha,
+		sourceHead: producer.sourceHead ?? producer.headSha,
+		headSha: producer.sourceHead ?? producer.headSha,
 		actorAuthorized: producer.event === 'workflow_dispatch' ? true : null,
 		...extra,
 	};

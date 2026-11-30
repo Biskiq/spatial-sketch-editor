@@ -18,7 +18,12 @@ import { account } from './accounting.mjs';
 import { aggregateParts } from './admission.mjs';
 import { digest, isTestPath } from './canonical.mjs';
 import { commitIsPresent, fetchCommit, mainBlobs, verifierForRef } from './context.mjs';
-import { laneOfSuite, suiteComputation, suiteProjection } from './computations.mjs';
+import {
+	laneOfSuite,
+	missingExecutionInputs,
+	suiteComputation,
+	suiteProjection,
+} from './computations.mjs';
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
 import { changedPaths, explainPlan, planDelta } from './planner.mjs';
 import { sealDiscovery } from './discovery.mjs';
@@ -122,23 +127,6 @@ function eventDelta() {
 	if (name === 'merge_group') return { base: event.merge_group.base_sha, head };
 	if (name === 'pull_request') return { base: event.pull_request.base.sha, head };
 	return { base: null, head };
-}
-
-function producerFromEnv(head) {
-	const env = process.env;
-	return {
-		repository: env.GITHUB_REPOSITORY ?? 'local/repository',
-		workflow: env.GITHUB_WORKFLOW ?? 'Merge gate',
-		workflowPath: '.github/workflows/merge-gate.yml',
-		event: env.GITHUB_EVENT_NAME ?? 'local',
-		runId: env.GITHUB_RUN_ID ? Number(env.GITHUB_RUN_ID) : null,
-		attempt: env.GITHUB_RUN_ATTEMPT ? Number(env.GITHUB_RUN_ATTEMPT) : 1,
-		job: env.GITHUB_JOB ?? null,
-		headSha: env.GITHUB_SHA ?? head,
-		headRepository: env.GITHUB_REPOSITORY ?? null,
-		headBranch: env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME || null,
-		runner: runnerInfo(),
-	};
 }
 
 function worktreeChangeList() {
@@ -309,24 +297,48 @@ function outcomeFromManifest(manifest) {
 
 function commandSeal() {
 	const evidence = argument('--evidence') ?? '.harness/evidence';
-	const ctx = context({ revision: process.env.GITHUB_SHA ?? 'HEAD' });
-	const verifier = currentVerifier(ctx.entries, ctx.manifest);
-	const producer = producerFromEnv(ctx.head);
-	const inputs = mainBlobs(ROOT, ctx.manifest);
+	const manifests = readdirSync(evidence)
+		.filter((entry) => entry.endsWith('.manifest.json'))
+		.sort()
+		.map((name) => ({ name, value: readJson(join(evidence, name)) }));
+	const contexts = new Map();
 	const store = process.env.VERIFY_LOCAL_STORE === '1' ? new LocalStore(ROOT) : null;
 	const parts = [];
 	const errors = [];
-	for (const name of readdirSync(evidence)
-		.filter((entry) => entry.endsWith('.manifest.json'))
-		.sort()) {
-		const manifest = readJson(join(evidence, name));
-		const suite = manifest.suite;
+	for (const { name, value: execution } of manifests) {
+		const suite = execution.suite;
+		const producer = execution.producer;
+		if (!producer || typeof producer !== 'object' || !producer.executionHead) {
+			errors.push(`${name} has no execution producer identity`);
+			continue;
+		}
+		if (!producer.sourceHead) {
+			errors.push(`${name} has no source producer identity`);
+			continue;
+		}
+		let ctx = contexts.get(producer.executionHead);
+		if (!ctx) {
+			try {
+				ctx = context({ revision: producer.executionHead });
+			} catch (error) {
+				errors.push(`${name}: cannot resolve its execution head (${error.message})`);
+				continue;
+			}
+			contexts.set(producer.executionHead, ctx);
+		}
 		if (!ctx.manifest.suites.some((entry) => entry.name === suite)) {
 			errors.push(`${name} names an unmapped suite ${suite}`);
 			continue;
 		}
-		const inventory = inventoryFromManifest(manifest);
-		const outcome = outcomeFromManifest(manifest);
+		const inputs = execution.executionInputs ?? {};
+		const missing = missingExecutionInputs(ctx.manifest, suite, inputs);
+		if (missing.length > 0) {
+			errors.push(`${name} is missing execution input ${missing.join(', ')}`);
+			continue;
+		}
+		const verifier = currentVerifier(ctx.entries, ctx.manifest);
+		const inventory = inventoryFromManifest(execution);
+		const outcome = outcomeFromManifest(execution);
 		const computation = suiteComputation({
 			entries: ctx.entries,
 			manifest: ctx.manifest,
@@ -334,14 +346,14 @@ function commandSeal() {
 			suite,
 			env: process.env,
 			mainBlobs: inputs,
-			runner: runnerInfo(),
+			runner: producer.runner ?? runnerInfo(),
 		});
 		const part = partRecord({
 			computation,
 			producer,
 			verifier: { digest: verifier.digest, policyEpoch: verifier.policyEpoch },
 			suite,
-			shard: manifest.shard ?? process.env.MATRIX_SHARD ?? null,
+			shard: execution.shard ?? producer.shard ?? null,
 			inventory,
 			outcome,
 			payloadDigest: digest({ inventory, outcome }),
@@ -392,19 +404,29 @@ function commandDiscoverySeal() {
 		verifier: { digest: verifier.digest, policyEpoch: verifier.policyEpoch },
 	});
 	const records = [];
+	const errors = [];
 	for (const lane of ['fast', 'arch', 'heavy', 'cohort', 'complete']) {
-		const suffix = lane === 'complete' ? '' : '.cases';
-		const path = join(evidence, `discover.${lane}${suffix}.json`);
-		if (!existsSync(path)) continue;
+		const path = join(evidence, `discover.${lane}.cases.json`);
+		if (!existsSync(path)) {
+			errors.push(`${lane}: no canonical case discovery`);
+			continue;
+		}
 		const suite = ctx.manifest.suites.find((entry) => entry.lane === lane)?.name;
 		const projection = suite ? suiteProjection(ctx.manifest, suite) : null;
-		const record = sealDiscovery({
-			evidenceDirectory: evidence,
-			lane,
-			entries: ctx.entries,
-			verifier,
-			projection,
-		});
+		let record;
+		try {
+			record = sealDiscovery({
+				evidenceDirectory: evidence,
+				lane,
+				entries: ctx.entries,
+				verifier,
+				projection,
+				requireCases: true,
+			});
+		} catch (error) {
+			errors.push(`${lane}: ${error.message}`);
+			continue;
+		}
 		writeJson(join(evidence, `discovery.${lane}.receipt.json`), record);
 		records.push({
 			lane,
@@ -413,7 +435,9 @@ function commandDiscoverySeal() {
 			digest: record.digest,
 		});
 	}
-	console.log(`discovery-seal: ${records.length} identities`);
+	console.log(`discovery-seal: ${records.length} canonical identities`);
+	for (const error of errors) console.error(`discovery-seal: ${error}`);
+	if (errors.length > 0) process.exitCode = 1;
 }
 
 function _readPartsFromEvidence(evidence) {
@@ -443,51 +467,95 @@ async function commandShadowReuse() {
 	}
 	try {
 		const ctx = context({ revision: 'HEAD' });
-		let current = currentVerifier(ctx.entries, ctx.manifest);
+		// Trusted admission uses main's verifier. A candidate verifier is never a
+		// substitute; if the policy ref cannot be resolved, this is a miss.
+		let current;
 		try {
 			current = policy().verifier;
-		} catch {
-			// Before the policy commit contains the manifest (the PR that adds it)
-			// the merge-group candidate is the only available policy identity.
+		} catch (error) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A2',
+						reason: `main verifier is unavailable: ${error.message}`,
+					},
+				}),
+			);
+			console.log(`shadow-reuse: policy unavailable (${error.message}); refusing reuse`);
+			return;
 		}
 		const groupEntries = ctx.entries;
 		const groupProjected = projectedTreeDigest(groupEntries);
 		const parents = git('rev-list', '--parents', '-n1', 'HEAD').trim().split(/\s+/).slice(1);
-		let candidate = null;
-		for (const parent of parents) {
-			try {
-				if (!commitIsPresent(ROOT, parent)) fetchCommit(ROOT, parent);
-				const projected = projectedTreeDigest(committedEntries(ROOT, parent).entries);
-				if (projected === groupProjected) candidate = parent;
-			} catch {
-				// A missing parent is not a reuse candidate.
-			}
+		let base = null;
+		try {
+			const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+			base = event.merge_group?.base_sha ?? null;
+		} catch {
+			// A missing event means the candidate cannot be identified.
 		}
-		if (!candidate) {
+		const candidate = parents.find((parent) => parent !== base) ?? null;
+		if (!candidate || !base || !parents.includes(base)) {
 			writeJson(
 				output,
 				shadowRecord({
 					decision: {
 						hit: false,
 						code: 'A3',
-						reason: 'no parent tree matches the group projection',
+						reason: 'the merge-group base and candidate parents are not both present',
 					},
 				}),
 			);
-			console.log('shadow-reuse: tree mismatch; a fresh fast job is required');
+			console.log('shadow-reuse: candidate identity is incomplete; a fresh fast job is required');
+			return;
+		}
+		try {
+			if (!commitIsPresent(ROOT, candidate)) fetchCommit(ROOT, candidate);
+			const candidateEntries = committedEntries(ROOT, candidate).entries;
+			if (projectedTreeDigest(candidateEntries) !== groupProjected) {
+				writeJson(
+					output,
+					shadowRecord({
+						decision: {
+							hit: false,
+							code: 'A3',
+							reason: 'the PR source tree does not match the merge-group candidate projection',
+						},
+					}),
+				);
+				console.log('shadow-reuse: candidate tree mismatch; a fresh fast job is required');
+				return;
+			}
+		} catch (error) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A3',
+						reason: `candidate tree is unavailable: ${error.message}`,
+					},
+				}),
+			);
+			console.log('shadow-reuse: candidate tree unavailable; a fresh fast job is required');
 			return;
 		}
 		const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 		const repository = process.env.GITHUB_REPOSITORY;
 		if (!token || !repository) throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are required');
 		const { GitHubArtifactStore } = await import('./store.mjs');
-		const store = new GitHubArtifactStore({ repository, token });
+		const store = new GitHubArtifactStore({
+			repository,
+			token,
+			api: process.env.GITHUB_API_URL,
+		});
 		const runs = await store.findRuns({ headSha: candidate, event: 'pull_request' });
 		const run = runs
 			.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
 			.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-		if (!run) throw new Error(`no successful pull_request run for ${candidate}`);
-		if (!commitIsPresent(ROOT, candidate)) fetchCommit(ROOT, candidate);
+		if (!run) throw new Error(`no successful pull_request run for source head ${candidate}`);
 		const producerVerifier = verifierAt(ROOT, { revision: candidate }).verifier;
 		const artifacts = await store.runEvidence(run.id, 'evidence-test-fast');
 		const partValues = [];
@@ -514,6 +582,7 @@ async function commandShadowReuse() {
 			headBranch: run.head_branch,
 			runId: run.id,
 			attempt: run.run_attempt,
+			sourceHead: run.head_sha,
 			headSha: run.head_sha,
 			actorAuthorized: run.event === 'workflow_dispatch' ? false : null,
 		};
@@ -534,7 +603,6 @@ async function commandShadowReuse() {
 			parts: partValues,
 			evidenceDirectory: evidence,
 			env: process.env,
-			mainBlobs: mainBlobs(ROOT, ctx.manifest),
 			runner: runnerInfo(),
 		});
 		let comparison = null;
@@ -544,7 +612,36 @@ async function commandShadowReuse() {
 				.map((name) => readJson(join(evidence, name)));
 			comparison = compareReuse({ parts: partValues, freshManifests: fresh });
 		}
-		writeJson(output, shadowRecord({ decision, comparison }));
+		writeJson(
+			output,
+			shadowRecord({
+				decision,
+				comparison,
+				identities: {
+					sourceHead: candidate,
+					executionHead: ctx.head,
+					candidateProjection: groupProjected,
+					producerExecutionHead: partValues[0]?.producer?.executionHead ?? null,
+				},
+			}),
+		);
+		const admittedPath = join(dirname(output), 'admitted-receipts.json');
+		if (decision.hit && decision.receipt) {
+			writeJson(
+				admittedPath,
+				(decision.obligations ?? []).map((obligation) => ({
+					admitted: true,
+					obligation,
+					suite: 'npm run test:fast',
+					computationId: decision.receipt.computation.id,
+					receiptDigest: decision.receipt.receiptDigest,
+					verifierDigest: decision.receipt.verifier.digest,
+					policyEpoch: decision.receipt.verifier.policyEpoch,
+				})),
+			);
+		} else if (existsSync(admittedPath)) {
+			writeFileSync(admittedPath, '[]\n');
+		}
 		console.log(
 			`shadow-reuse: ${decision.hit ? 'HIT' : `MISS (${decision.code})`}` +
 				(comparison ? `, comparison ${comparison.equal ? 'equal' : 'MISMATCH'}` : '') +
@@ -646,72 +743,113 @@ async function commandRun() {
 	if (status !== 0) process.exit(status);
 }
 
+function verifiedFreshExecution(
+	manifest,
+	{ executionHead = null, suites = new Set(), contextManifest = null } = {},
+) {
+	if (manifest === null || typeof manifest !== 'object' || !manifest.suite) return null;
+	if (!manifest.producer?.executionHead || !manifest.producer?.sourceHead) return null;
+	if (executionHead && manifest.producer.executionHead !== executionHead) return null;
+	if (suites.size > 0 && !suites.has(manifest.suite)) return null;
+	if (
+		contextManifest &&
+		missingExecutionInputs(contextManifest, manifest.suite, manifest.executionInputs ?? {}).length >
+			0
+	) {
+		return null;
+	}
+	const counts = manifest.counts ?? {};
+	if ((counts.failed ?? 0) > 0 || (counts.skipped ?? 0) > 0 || (counts.todo ?? 0) > 0) {
+		return null;
+	}
+	if (manifest.kind === 'vitest') {
+		if ((counts.cases ?? 0) === 0 || !Array.isArray(manifest.files)) return null;
+		for (const file of manifest.files) {
+			for (const test of file.cases ?? []) if (test.status !== 'passed') return null;
+		}
+	} else if (manifest.kind === 'tap') {
+		if (
+			manifest.tap?.parsed !== true ||
+			manifest.tap.tests === 0 ||
+			manifest.tap.pass !== manifest.tap.tests ||
+			manifest.tap.fail > 0 ||
+			manifest.tap.cancelled > 0 ||
+			manifest.tap.skipped > 0 ||
+			manifest.tap.todo > 0
+		) {
+			return null;
+		}
+	} else if (manifest.kind === 'command') {
+		if (manifest.exitCode !== 0) return null;
+	} else {
+		return null;
+	}
+	return {
+		suite: manifest.suite,
+		verified: true,
+		manifestDigest: digest(manifest),
+		producer: manifest.producer,
+	};
+}
+
 function commandAccount() {
 	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
 	const evidence = argument('--evidence') ?? '.harness/evidence';
 	const output = argument('--out') ?? '.harness/verify/accounting.json';
+	const mode = argument('--mode') ?? 'integration';
+	if (!['integration', 'postsubmit', 'audit'].includes(mode))
+		fail(`unknown accounting mode ${mode}`);
 	const plan = readJson(planPath);
 	const ctx = context({ revision: 'HEAD' });
-	let current = currentVerifier(ctx.entries, ctx.manifest);
+	let current;
 	try {
 		current = policy().verifier;
-	} catch {
-		// The merge-group candidate is the policy identity before its manifest
-		// has landed on the policy ref.
+	} catch (error) {
+		writeJson(output, {
+			schemaVersion: 1,
+			kind: 'accounting',
+			ok: false,
+			error: `main verifier is unavailable: ${error.message}`,
+		});
+		console.error(`account: main verifier is unavailable (${error.message})`);
+		process.exitCode = 1;
+		return;
 	}
-	const receipts = [];
-	if (existsSync(evidence)) {
-		for (const name of readdirSync(evidence).filter((entry) =>
-			/^receipt\.[^/]+\.json$/.test(entry),
-		)) {
-			try {
-				const value = readJson(join(evidence, name));
-				if (value?.kind === 'receipt') receipts.push(value);
-			} catch {
-				// A malformed receipt is not accounting evidence.
-			}
-		}
-	}
-	const certifications = [];
-	for (const receipt of receipts) {
-		if (!receipt.verifier || !receipt.suite) continue;
-		for (const obligation of ctx.manifest.obligations) {
-			for (const suite of Object.values(obligation.producers)) {
-				if (suite !== receipt.suite) continue;
-				certifications.push({
-					obligation: obligation.id,
-					suite,
-					computationId: receipt.computationId,
-					receiptDigest: receipt.receiptDigest,
-					verifierDigest: receipt.verifier.digest,
-					policyEpoch: receipt.verifier.policyEpoch,
-				});
-			}
-		}
-	}
-	const executed = new Set();
+	const executions = [];
+	const suiteNames = new Set(ctx.manifest.suites.map((suite) => suite.name));
 	if (existsSync(evidence)) {
 		for (const name of readdirSync(evidence).filter((entry) => entry.endsWith('.manifest.json'))) {
 			try {
-				const manifest = readJson(join(evidence, name));
-				if (manifest.suite) executed.add(manifest.suite);
+				const verification = verifiedFreshExecution(readJson(join(evidence, name)), {
+					executionHead: ctx.head,
+					suites: suiteNames,
+					contextManifest: ctx.manifest,
+				});
+				if (verification) executions.push(verification);
 			} catch {
 				// A malformed manifest accounts for nothing.
 			}
 		}
 	}
+	const notApplicablePath = argument('--not-applicable');
+	const notApplicable =
+		notApplicablePath && existsSync(notApplicablePath) ? readJson(notApplicablePath) : {};
+	const admittedPath = argument('--admitted');
+	const admittedReceipts = admittedPath && existsSync(admittedPath) ? readJson(admittedPath) : [];
 	const result = account({
 		manifest: ctx.manifest,
 		plan,
-		certifications,
-		executed,
+		admittedReceipts,
+		executions,
+		notApplicable,
+		mode,
 		policyEpoch: current.policyEpoch,
 		verifierDigest: current.digest,
 	});
 	writeJson(output, { schemaVersion: 1, kind: 'accounting', ...result });
 	console.log(
 		`account: ${result.ok ? 'complete' : 'INCOMPLETE'} (${result.rows.length} obligations, ` +
-			`${result.failures.length} failures)`,
+			`${result.failures.length} failures, ${result.deferred.length} deferred)`,
 	);
 	if (!result.ok) process.exitCode = 1;
 }

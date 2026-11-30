@@ -27,7 +27,7 @@ const cohort = new Set(
 	].map((match) => `apps/editor/${match[1]}`),
 );
 
-function plan(changed) {
+function plan(changed, treeEntries = entries) {
 	return planDelta({
 		root: ROOT,
 		manifest,
@@ -36,7 +36,7 @@ function plan(changed) {
 		changed,
 		testPaths,
 		cohort,
-		treeEntries: entries,
+		treeEntries,
 	});
 }
 
@@ -75,7 +75,10 @@ test('a mutant inside a consequential envelope but outside every import closure 
 			mutant = obligation.envelope[0];
 		}
 		if (!mutant) continue;
-		const value = plan([{ status: 'M', path: mutant }]);
+		// A synthetic mutant has no source bytes in the checkout. That is a test
+		// fixture, not an unavailable execution input, so pass an empty tree
+		// graph and exercise envelope selection directly.
+		const value = plan([{ status: 'M', path: mutant }], bases.length > 0 ? null : entries);
 		if (value.full) {
 			failures.push(`${obligation.id}: fell back to Full`);
 			continue;
@@ -86,12 +89,12 @@ test('a mutant inside a consequential envelope but outside every import closure 
 	assert.deepEqual(failures, []);
 });
 
-function fixturePlan({ changed, readsDocs = false, source }) {
+function fixturePlan({ changed, readsDocs = false, source, omitSource = false }) {
 	const fixture = tempRoot();
 	const fixtureManifestValue = fixtureManifest({ readsDocs });
 	fixture.write('tools/verify/obligations.json', JSON.stringify(fixtureManifestValue));
 	fixture.write('apps/editor/tests/fixture.test.ts', "import { value } from '../src/value';\n");
-	fixture.write('apps/editor/src/value.ts', source ?? 'export const value = 1;\n');
+	if (!omitSource) fixture.write('apps/editor/src/value.ts', source ?? 'export const value = 1;\n');
 	fixture.write('docs/guide.md', '# Guide\n');
 	const tree = [
 		entry('tools/verify/obligations.json', '{}'),
@@ -126,12 +129,38 @@ test('broad fallback controls select Full', () => {
 		['rename', [{ status: 'R', path: 'apps/editor/src/value.ts', from: 'apps/editor/src/old.ts' }]],
 		['empty delta', []],
 		['unknown owner', [{ status: 'M', path: 'mystery/file.ts' }]],
+		[
+			'unresolved dependency edge',
+			[{ status: 'M', path: 'apps/editor/src/value.ts' }],
+			"import { missing } from './not-present';\n",
+		],
+		[
+			'unsupported syntax',
+			[{ status: 'M', path: 'apps/editor/src/value.ts' }],
+			"export const value = new Function('return 1');\n",
+		],
+		['unavailable source bytes', [{ status: 'M', path: 'apps/editor/src/value.ts' }], null, true],
 	];
-	for (const [name, changed, source] of cases) {
-		const value = fixturePlan({ changed, source });
+	for (const [name, changed, source, omitSource = false] of cases) {
+		const value = fixturePlan({ changed, source, omitSource });
 		assert.equal(value.full, true, name);
 		assert.ok(value.fallbacks.length > 0, name);
 	}
+	const unresolved = fixturePlan({
+		changed: [{ status: 'M', path: 'apps/editor/src/value.ts' }],
+		source: "import { missing } from './not-present';\n",
+	});
+	assert.ok(unresolved.fallbacks.some((fallback) => fallback.code === 'unresolved-dependency'));
+	const unsupported = fixturePlan({
+		changed: [{ status: 'M', path: 'apps/editor/src/value.ts' }],
+		source: "export const value = new Function('return 1');\n",
+	});
+	assert.ok(unsupported.fallbacks.some((fallback) => fallback.code === 'unsupported-syntax'));
+	const unavailable = fixturePlan({
+		changed: [{ status: 'M', path: 'apps/editor/src/value.ts' }],
+		omitSource: true,
+	});
+	assert.ok(unavailable.fallbacks.some((fallback) => fallback.code === 'unavailable-source'));
 });
 
 test('a docs-only change selects docs/tooling and not the product population', () => {

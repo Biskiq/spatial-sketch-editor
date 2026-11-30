@@ -122,6 +122,7 @@ export function planDelta({
 	);
 	const allTests = tests;
 	const graph = graphFor(root, entries);
+	const entryPaths = new Set(entries.map((entry) => entry.path));
 	const fallbacks = [];
 	const changedList = changed ?? changedPaths(root, base, head);
 
@@ -153,13 +154,28 @@ export function planDelta({
 				reason: 'a rename cannot be resolved as a stable identity',
 			});
 		} else {
-			const opaque = graph.opaqueOf(path);
-			if (opaque.length > 0) {
+			if (entries.length > 0 && !entryPaths.has(path)) {
 				fallbacks.push({
-					code: 'unresolved-dynamic',
+					code: 'unavailable-source',
 					path,
-					reason: `unbounded input: ${opaque.join(', ')}`,
+					reason: 'the changed source is absent from the execution tree',
 				});
+				continue;
+			}
+			const opaque = graph.opaqueClosure(path);
+			if (opaque.length > 0) {
+				const codes = new Set();
+				if (opaque.includes('unresolved dependency')) codes.add('unresolved-dependency');
+				if (opaque.includes('unsupported syntax')) codes.add('unsupported-syntax');
+				if (opaque.includes('unavailable source bytes')) codes.add('unavailable-source');
+				if (codes.size === 0) codes.add('unresolved-dynamic');
+				for (const code of codes) {
+					fallbacks.push({
+						code,
+						path,
+						reason: `unbounded input: ${opaque.join(', ')}`,
+					});
+				}
 			}
 		}
 	}

@@ -34,6 +34,9 @@ const CHILD_PROCESS = /\b(?:execSync|spawnSync|execFileSync|spawn|execFile)\s*\(
 const DIRECTORY_READ = /\b(?:readdirSync|readdir|opendirSync|opendir)\s*\(/;
 const GIT_READ = /\bgit\s+(?:show|cat-file|ls-tree|diff)\b|execFileSync\(\s*['"]git['"]/;
 const READ_UNRESOLVED = /\b(?:readFileSync|readFile)\s*\(\s*(?!['"])/;
+// Syntax this deliberately small parser cannot type: executable code built from
+// strings. Widen rather than guess.
+const UNSUPPORTED_SYNTAX = /\bnew\s+Function\s*\(/;
 
 export function stripComments(source) {
 	const out = source.split('');
@@ -127,6 +130,7 @@ export function analyzeSource(path, source) {
 	if (CHILD_PROCESS.test(code)) opaque.push('child process');
 	if (DIRECTORY_READ.test(code)) opaque.push('directory enumeration');
 	if (GIT_READ.test(code)) opaque.push('git read');
+	if (UNSUPPORTED_SYNTAX.test(code)) opaque.push('unsupported syntax');
 	if (!path.endsWith('.test.ts') && READ_UNRESOLVED.test(withoutLiterals)) {
 		opaque.push('non-literal file read');
 	}
@@ -226,14 +230,33 @@ export function createSourceGraph(root, entries) {
 	}
 
 	for (const entry of entries) {
-		if (!TEXT.test(entry.path)) continue;
+		if (!TEXT.test(entry.path)) {
+			// A binary or unknown source is not safely inspectable by this parser.
+			// Treat it as an opaque input instead of selecting as if it were inert.
+			entry.opaque = ['unavailable source bytes'];
+			entry.resolvedCount = 0;
+			continue;
+		}
 		const source = read(entry.path);
-		if (source === null) continue;
+		if (source === null) {
+			entry.opaque = ['unavailable source bytes'];
+			entry.resolvedCount = 0;
+			continue;
+		}
 		const analysis = analyzeSource(entry.path, source);
 		const resolved = [];
+		const unresolved = [];
 		for (const specifier of analysis.specifiers) {
 			const target = resolveSpecifier(entry.path, specifier);
 			if (target) resolved.push({ target, kind: 'import' });
+			else if (
+				specifier.startsWith('.') ||
+				specifier.startsWith('$lib/') ||
+				specifier === '$lib' ||
+				specifier.startsWith('@portfolio/')
+			) {
+				unresolved.push(specifier);
+			}
 		}
 		for (const glob of analysis.globs) {
 			for (const target of expandGlob(glob)) resolved.push({ target, kind: 'glob' });
@@ -252,7 +275,11 @@ export function createSourceGraph(root, entries) {
 			if (!dependents.has(target)) dependents.set(target, new Set());
 			dependents.get(target).add(entry.path);
 		}
-		entry.opaque = analysis.opaque;
+		entry.unresolved = unresolved;
+		entry.opaque = [
+			...analysis.opaque,
+			...(unresolved.length > 0 ? ['unresolved dependency'] : []),
+		];
 		entry.resolvedCount = resolved.length;
 	}
 
@@ -281,6 +308,20 @@ export function createSourceGraph(root, entries) {
 		return entry?.opaque ?? [];
 	}
 
+	function opaqueClosure(path) {
+		const facts = new Set();
+		const seen = new Set();
+		const pending = [path];
+		while (pending.length > 0) {
+			const current = pending.pop();
+			if (seen.has(current)) continue;
+			seen.add(current);
+			for (const fact of opaqueOf(current)) facts.add(fact);
+			for (const dependency of dependenciesOf(current)) pending.push(dependency);
+		}
+		return [...facts].sort();
+	}
+
 	return {
 		files,
 		edges,
@@ -288,6 +329,7 @@ export function createSourceGraph(root, entries) {
 		testsReaching,
 		dependenciesOf,
 		opaqueOf,
+		opaqueClosure,
 		resolveSpecifier,
 		resolveFile,
 	};

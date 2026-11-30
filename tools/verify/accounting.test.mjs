@@ -1,8 +1,9 @@
 /**
  * Complete obligation accounting.
  *
- * Every manifest obligation must be satisfied by an admitted receipt, executed
- * fresh, or explicitly declared not applicable for an admitted trigger.
+ * Only admitted receipts and verified fresh executions satisfy a lane. Manifest
+ * presence is not evidence. Integration may defer the unselected complement;
+ * postsubmit and audit may not, and a deferred row is never "not applicable".
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -34,83 +35,96 @@ function manifestWith(extra) {
 	};
 }
 
-test('an admitted receipt satisfies every required lane', () => {
+function receipt(obligation, extra = {}) {
+	return {
+		admitted: true,
+		obligation,
+		suite: FAST,
+		computationId: `c-${obligation}`,
+		receiptDigest: `r-${obligation}`,
+		verifierDigest: 'v1',
+		policyEpoch: 1,
+		...extra,
+	};
+}
+
+function execution(extra = {}) {
+	return {
+		verified: true,
+		suite: FAST,
+		manifestDigest: 'm1',
+		...extra,
+	};
+}
+
+test('admitted receipts satisfy every required lane', () => {
 	const manifest = manifestWith({});
 	const result = account({
 		manifest,
 		plan: { obligations: manifest.obligations },
-		certifications: [
-			{
-				obligation: 'fixture.obligation',
-				suite: FAST,
-				computationId: 'c1',
-				receiptDigest: 'r1',
-				verifierDigest: 'v1',
-				policyEpoch: 1,
-			},
-			{
-				obligation: 'fixture.second',
-				suite: FAST,
-				computationId: 'c2',
-				receiptDigest: 'r2',
-				verifierDigest: 'v1',
-				policyEpoch: 1,
-			},
+		admittedReceipts: [receipt('fixture.obligation'), receipt('fixture.second')],
+		verifierDigest: 'v1',
+	});
+	assert.equal(result.ok, true);
+	assert.equal(
+		result.rows.every((row) => row.status === 'satisfied'),
+		true,
+	);
+});
+
+test('a raw receipt or an unverified manifest does not satisfy a lane', () => {
+	const manifest = manifestWith({});
+	const raw = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		admittedReceipts: [
+			receipt('fixture.obligation', { admitted: false }),
+			receipt('fixture.second'),
 		],
 		verifierDigest: 'v1',
+	});
+	assert.equal(raw.ok, false);
+	const manifestOnly = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		executions: [execution({ verified: false })],
+	});
+	assert.equal(manifestOnly.ok, false);
+});
+
+test('verified fresh executions satisfy the lanes they actually ran', () => {
+	const manifest = manifestWith({});
+	const result = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		executions: [execution()],
 	});
 	assert.equal(result.ok, true);
 });
 
-test('an omitted obligation fails, a fresh execution satisfies it', () => {
+test('integration defers the unselected complement; postsubmit requires it', () => {
 	const manifest = manifestWith({});
-	const missing = account({
-		manifest,
-		plan: { obligations: manifest.obligations },
-		certifications: [
-			{
-				obligation: 'fixture.obligation',
-				suite: FAST,
-				computationId: 'c1',
-				receiptDigest: 'r1',
-				verifierDigest: 'v1',
-				policyEpoch: 1,
-			},
-		],
-		verifierDigest: 'v1',
-	});
-	assert.equal(missing.ok, false);
-	assert.match(missing.failures.join(';'), /fixture\.second/);
-	const fresh = account({
-		manifest,
-		plan: { obligations: manifest.obligations },
-		certifications: [],
-		executed: [FAST],
-	});
-	assert.equal(fresh.ok, true);
-});
-
-test('a narrower plan makes an unselected obligation not applicable', () => {
-	const manifest = manifestWith({});
-	const result = account({
+	const integration = account({
 		manifest,
 		plan: { obligations: [{ id: 'fixture.obligation' }] },
-		certifications: [
-			{
-				obligation: 'fixture.obligation',
-				suite: FAST,
-				computationId: 'c1',
-				receiptDigest: 'r1',
-				verifierDigest: 'v1',
-				policyEpoch: 1,
-			},
-		],
+		admittedReceipts: [receipt('fixture.obligation')],
 		verifierDigest: 'v1',
 	});
-	assert.equal(result.ok, true);
-	const row = result.rows.find((entry) => entry.id === 'fixture.second');
-	assert.equal(row.status, 'not-applicable');
+	assert.equal(integration.ok, true);
+	const row = integration.rows.find((entry) => entry.id === 'fixture.second');
+	assert.equal(row.status, 'deferred');
 	assert.equal(row.trigger, 'not-selected');
+	assert.equal(integration.deferred.includes('fixture.second'), true);
+
+	const postsubmit = account({
+		mode: 'postsubmit',
+		manifest,
+		plan: { obligations: [{ id: 'fixture.obligation' }] },
+		admittedReceipts: [receipt('fixture.obligation')],
+		verifierDigest: 'v1',
+	});
+	assert.equal(postsubmit.ok, false);
+	assert.match(postsubmit.failures.join(';'), /fixture\.second/);
 });
 
 test('a malformed trigger declaration is invalid, not silently accepted', () => {
@@ -118,16 +132,7 @@ test('a malformed trigger declaration is invalid, not silently accepted', () => 
 	const result = account({
 		manifest,
 		plan: { obligations: manifest.obligations },
-		certifications: [
-			{
-				obligation: 'fixture.obligation',
-				suite: FAST,
-				computationId: 'c1',
-				receiptDigest: 'r1',
-				verifierDigest: 'v1',
-				policyEpoch: 1,
-			},
-		],
+		admittedReceipts: [receipt('fixture.obligation')],
 		verifierDigest: 'v1',
 		notApplicable: {
 			'fixture.second': { trigger: 'because-i-said-so', reason: 'no' },
@@ -142,15 +147,9 @@ test('a verifier change leaves earlier certifications unsatisfied', () => {
 	const result = account({
 		manifest,
 		plan: { obligations: manifest.obligations },
-		certifications: [
-			{
-				obligation: 'fixture.obligation',
-				suite: FAST,
-				computationId: 'c1',
-				receiptDigest: 'r1',
-				verifierDigest: 'old',
-				policyEpoch: 1,
-			},
+		admittedReceipts: [
+			receipt('fixture.obligation', { verifierDigest: 'old' }),
+			receipt('fixture.second', { verifierDigest: 'old' }),
 		],
 		verifierDigest: 'new',
 	});

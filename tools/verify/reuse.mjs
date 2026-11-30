@@ -6,9 +6,14 @@
  * error returns `hit: false`; the caller runs the fast job as today. While PR2
  * is open the fresh job still runs and the two results are compared exactly.
  */
-import { digest } from './canonical.mjs';
+import { canonicalJson, digest } from './canonical.mjs';
 import { admitReceipt, aggregateParts } from './admission.mjs';
-import { suiteComputation, suiteInventory } from './computations.mjs';
+import {
+	executionInputsFromComputation,
+	missingExecutionInputs,
+	suiteComputation,
+	suiteInventory,
+} from './computations.mjs';
 import { verifyPart } from './records.mjs';
 
 export const FAST_SUITE = 'npm run test:fast';
@@ -83,16 +88,38 @@ export function decideFastReuse({
 	parts,
 	evidenceDirectory,
 	env = process.env,
-	mainBlobs = {},
 	runner = null,
 	store = null,
 }) {
+	// Runtime inputs belong to the producing execution, not to the aggregate
+	// gate checkout. Recover them from the parts and refuse if any disappeared.
+	const producerInputs = executionInputsFromComputation(parts[0]?.computation);
+	const missingInputs = missingExecutionInputs(manifest, FAST_SUITE, producerInputs);
+	if (missingInputs.length > 0) {
+		return {
+			hit: false,
+			code: 'A3',
+			reason: `producer is missing required execution input ${missingInputs.join(', ')}`,
+		};
+	}
+	for (const part of parts.slice(1)) {
+		if (
+			canonicalJson(part.computation?.declaredInputs) !==
+			canonicalJson(parts[0].computation?.declaredInputs)
+		) {
+			return {
+				hit: false,
+				code: 'A3',
+				reason: 'receipt parts disagree about execution inputs',
+			};
+		}
+	}
 	const expected = fastExpected({
 		entries,
 		manifest,
 		verifier: currentVerifier,
 		env,
-		mainBlobs,
+		mainBlobs: producerInputs,
 		runner,
 	});
 	let inventory;
@@ -142,7 +169,7 @@ export function decideFastReuse({
 		producerRun: producer.run,
 		expectedInventory: inventory,
 		env,
-		mainBlobs,
+		mainBlobs: producerInputs,
 		runner,
 		store,
 	});
@@ -174,17 +201,19 @@ export function compareReuse({ parts, freshManifests }) {
 	};
 }
 
-export function shadowRecord({ decision, comparison = null, error = null }) {
+export function shadowRecord({ decision, comparison = null, identities = null, error = null }) {
 	return {
 		schemaVersion: 1,
 		kind: 'reuse-shadow',
 		enabled: false,
 		at: new Date().toISOString(),
+		identities,
 		decision: {
 			hit: Boolean(decision?.hit),
 			code: decision?.code ?? null,
 			reason: decision?.reason ?? null,
 			computationId: decision?.expected?.id ?? null,
+			expected: decision?.expected ?? null,
 		},
 		comparison,
 		error,

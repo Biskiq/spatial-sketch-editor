@@ -23,6 +23,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 env:
   CI: '1'
+  # The PR branch head whose bytes were executed. GITHUB_SHA may be a synthetic
+  # merge commit, so never use it as the source identity. The merge-group source
+  # is the non-base parent, derived by run-suite from the trusted event metadata.
+  SOURCE_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
 jobs:
   prepare:
     name: classify and check static changes
@@ -123,21 +127,18 @@ jobs:
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       # One install for every lane: discovery is a few seconds per lane and a
-      # per-lane job would pay the install again for each one.
+      # per-lane job would pay the install again for each one. Case discovery is
+      # unconditional: a files-only inventory cannot be sealed for exact-case
+      # admission, even on Lean.
       - name: Write the canonical population
-        env:
-          PROFILE: ${{ needs.prepare.outputs.profile }}
         run: |
           for lane in fast arch heavy cohort; do
-            if [ "$PROFILE" = "full" ]; then
-              node tools/harness/discover.mjs --lane "$lane" --cases \
-                --out ".harness/evidence/discover.$lane.cases.json" \
-                --files-out ".harness/evidence/discover.$lane.json"
-            else
-              node tools/harness/discover.mjs --lane "$lane" --out ".harness/evidence/discover.$lane.json"
-            fi
+            node tools/harness/discover.mjs --lane "$lane" --cases \
+              --out ".harness/evidence/discover.$lane.cases.json" \
+              --files-out ".harness/evidence/discover.$lane.json"
           done
-          node tools/harness/discover.mjs --lane complete --out ".harness/evidence/discover.complete.json"
+          node tools/harness/discover.mjs --lane complete --cases \
+            --out ".harness/evidence/discover.complete.cases.json"
       - name: Seal canonical discovery identities (shadow, non-blocking)
         continue-on-error: true
         run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence
@@ -196,8 +197,9 @@ jobs:
           # Depth 1 is enough for every suite except the shipped-model ledger.
           fetch-depth: 1
           persist-credentials: false
-      - name: Materialize main for the shipped-model ledger
-        if: matrix.lane == 'fast'
+      - name: Materialize main for declared execution inputs
+        # Any suite may read a declared main input; the execution that seals a
+        # history obligation must bind that input, not reconstruct it later.
         run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with:
@@ -227,6 +229,10 @@ jobs:
           fail_fast=0
           if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then fail_fast=1; fi
           node tools/harness/run-group.mjs --suites "$SUITES" --fail-fast "$fail_fast" "${args[@]}"
+      - name: Seal execution receipts (shadow, non-blocking)
+        if: always()
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -299,7 +305,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # The synthetic merge-group head has two parents. Keep both so the
+          # candidate tree can be compared without a guessed checkout.
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -318,35 +326,22 @@ jobs:
         with:
           name: verify-plan
           path: .harness/verify
-      - name: Seal receipts from the fresh manifests (shadow, non-blocking)
-        if: needs.prepare.outputs.profile != 'minimal'
-        continue-on-error: true
-        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
-      - name: Upload the sealed fast receipt parts (shadow)
-        if: needs.prepare.outputs.profile != 'minimal'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: evidence-test-fast-receipts
-          path: .harness/evidence/*.receipt-part.json
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Account for every obligation (shadow, non-blocking)
-        if: needs.prepare.outputs.profile != 'minimal'
-        continue-on-error: true
-        run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --out .harness/verify/accounting.json
-      - name: Compare the shadow plan with the executed population
-        if: needs.prepare.outputs.profile != 'minimal'
-        continue-on-error: true
-        run: node tools/verify/cli.mjs shadow-compare --plan .harness/verify/plan.json --evidence .harness/evidence
       - name: Shadow fast reuse (non-blocking)
         if: needs.prepare.outputs.profile != 'minimal' && github.event_name == 'merge_group'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || true
-          node tools/verify/cli.mjs shadow-reuse --evidence .harness/evidence --out .harness/verify/reuse-shadow.json
+          # Trusted policy is the group's declared base, not a moving origin/main.
+          VERIFY_POLICY_REF: ${{ github.event.merge_group.base_sha }}
+        run: node tools/verify/cli.mjs shadow-reuse --evidence .harness/evidence --out .harness/verify/reuse-shadow.json
+      - name: Account for every obligation (shadow, non-blocking)
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --admitted .harness/verify/admitted-receipts.json --out .harness/verify/accounting.json
+      - name: Compare the shadow plan with the executed population
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs shadow-compare --plan .harness/verify/plan.json --evidence .harness/evidence
       - name: Upload the shadow decisions
         if: always() && needs.prepare.outputs.profile != 'minimal'
         continue-on-error: true

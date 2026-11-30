@@ -6,7 +6,7 @@
  * tree, the verifier digest and the collection semantics. A file-only discovery
  * answers a file question and can never stand in for an exact-case receipt.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SCHEMA_VERSION, canonicalJson, digest, sha256 } from './canonical.mjs';
@@ -62,10 +62,14 @@ export function discoveryRecord({
 export function readDiscoveryFile(path) {
 	const value = JSON.parse(readFileSync(path, 'utf8'));
 	const kind = value.kind === 'cases' ? 'cases' : 'files';
+	if (!Array.isArray(value.files)) throw new Error(`${path} has no files array`);
+	if (kind === 'cases' && !Array.isArray(value.cases)) {
+		throw new Error(`${path} says cases but has no cases array`);
+	}
 	return {
 		lane: value.lane,
 		kind,
-		files: value.files.map((entry) => entry.path),
+		files: value.files.map((entry) => (typeof entry === 'string' ? entry : entry.path)),
 		cases:
 			kind === 'cases' ? value.cases.map((entry) => ({ id: entry.id, path: entry.path })) : null,
 		head: value.head ?? null,
@@ -80,14 +84,23 @@ export function sealDiscovery({
 	projection = null,
 	files = null,
 	cases = null,
+	requireCases = false,
 }) {
-	const suffix = cases ? '.cases' : '';
-	const path = join(evidenceDirectory, `discover.${lane}${suffix}.json`);
 	let value;
 	if (files && cases) {
 		value = { lane, kind: 'cases', files, cases };
 	} else {
+		// A canonical case inventory is the only admissible discovery for an
+		// exact-case lane. Prefer it even when a files-only sibling was also
+		// written; never silently downgrade to the sibling.
+		const casesPath = join(evidenceDirectory, `discover.${lane}.cases.json`);
+		const filesPath = join(evidenceDirectory, `discover.${lane}.json`);
+		const path = existsSync(casesPath) ? casesPath : filesPath;
+		if (!existsSync(path)) throw new Error(`no discovery for ${lane} in ${evidenceDirectory}`);
 		value = readDiscoveryFile(path);
+	}
+	if (requireCases && value.kind !== 'cases') {
+		throw new Error(`discovery for ${lane} is files-only; canonical cases are required`);
 	}
 	const record = discoveryRecord({
 		lane,

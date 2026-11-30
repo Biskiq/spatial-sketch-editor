@@ -8,7 +8,7 @@
  * exception it might swallow.
  */
 import { canonicalJson, digest } from './canonical.mjs';
-import { suiteComputation } from './computations.mjs';
+import { missingExecutionInputs, suiteComputation } from './computations.mjs';
 import { makeReceipt, verifyPart, verifyReceipt } from './records.mjs';
 
 const EVENTS = new Set(['merge_group', 'push', 'workflow_dispatch', 'pull_request']);
@@ -30,7 +30,10 @@ const PRODUCER_ORIGIN_FIELDS = [
 	'event',
 	'runId',
 	'attempt',
+	'sourceHead',
+	'executionHead',
 	'headSha',
+	'sourceRepository',
 	'headRepository',
 	'headBranch',
 ];
@@ -58,7 +61,16 @@ function producerMatchesRun(receipt, run, policy) {
 	if (Number(run.attempt ?? 1) !== Number(producer.attempt ?? 1)) {
 		return 'receipt attempt does not match the run';
 	}
-	if (run.headSha !== producer.headSha) return 'receipt head does not match the run';
+	const receiptSourceHead = producer.sourceHead ?? producer.headSha;
+	const runSourceHead = run.sourceHead ?? run.headSha;
+	if (!receiptSourceHead) return 'receipt has no source head';
+	if (!producer.executionHead) return 'receipt has no execution head';
+	if (runSourceHead !== receiptSourceHead) {
+		return 'receipt source head does not match the run';
+	}
+	if (producer.sourceHead !== receiptSourceHead) {
+		return 'receipt source and legacy head disagree';
+	}
 	if (run.event === 'pull_request' && run.headRepository !== policy.repository) {
 		return 'a fork pull request is never admitted';
 	}
@@ -281,7 +293,12 @@ export function admitReceipt({
 			return refusal('A2', 'the receipt names a verifier that is not admitted');
 		}
 
-		// A3: exact computation, recomputed from the candidate.
+		// A3: exact computation, recomputed from the candidate. A required
+		// execution-time input that is absent is a refusal, never a null match.
+		const missingInputs = missingExecutionInputs(manifest, suite, mainBlobs);
+		if (missingInputs.length > 0) {
+			return refusal('A3', `required execution input is missing: ${missingInputs.join(', ')}`);
+		}
 		const expected = suiteComputation({
 			entries,
 			manifest,

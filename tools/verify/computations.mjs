@@ -100,6 +100,37 @@ export function declaredInputBlobs({ manifest, suite, mainBlobs = {} }) {
 	return Object.keys(value).length > 0 ? value : null;
 }
 
+/** Required execution-time inputs for one suite, as path -> blob. */
+export function requiredExecutionInputs(manifest, suite) {
+	const obligations = obligationsForSuite(manifest, suite);
+	const value = new Map();
+	for (const obligation of obligations) {
+		for (const input of obligation.declaredInputs ?? []) {
+			value.set(input.path, input.name);
+		}
+	}
+	return value;
+}
+
+export function missingExecutionInputs(manifest, suite, mainBlobs = {}) {
+	const missing = [];
+	for (const [path, name] of requiredExecutionInputs(manifest, suite)) {
+		if (typeof mainBlobs?.[path] !== 'string' || mainBlobs[path].length === 0) {
+			missing.push(`${name}:${path}`);
+		}
+	}
+	return missing;
+}
+
+/** Recover execution-time inputs from a producer part's computation. */
+export function executionInputsFromComputation(computation) {
+	const value = {};
+	for (const input of Object.values(computation?.declaredInputs ?? {})) {
+		if (input?.path) value[input.path] = input.blob ?? null;
+	}
+	return value;
+}
+
 /**
  * The computation a suite must have produced.
  *
