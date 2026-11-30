@@ -449,6 +449,9 @@ export function createLayoutContributions({
 			// floor-local to that Level, never to whichever Level happens to be working.
 			for (const region of context.snapshot.domain.geometry.regions) {
 				const authored = document.regions.find((candidate) => candidate.id === region.regionId);
+				// §6.2: only flat carriers publish a surface tick. A sloped roof's
+				// lowest underside is not a working plane the Sheet can rest on.
+				if ((authored?.form.kind ?? 'flat') !== 'flat') continue;
 				const ownerElevation = levelElevation(region.floorId);
 				const heightMeters =
 					(region.role === 'floor' ? region.topY : region.bottomY) - ownerElevation;

@@ -152,9 +152,10 @@ export function mergeHorizonTicks(input: {
 		const datum = levels.find((level) => sameHeight(level.elevationMeters, world));
 		candidates.push({
 			world: datum?.elevationMeters ?? world,
-			kind: datum === undefined ? 'surface' : 'level',
-			label: datum?.name ?? tick.label,
-			level: datum ?? owner,
+			// Folding into a datum changes the mark, never the surface's owner.
+			kind: 'surface',
+			label: tick.label,
+			level: owner,
 			anchor: false,
 			surfaceLabel: tick.label,
 			bounds: tick.bounds ?? null,
@@ -169,7 +170,9 @@ export function mergeHorizonTicks(input: {
 	let group: Candidate[] = [];
 	const flush = (): void => {
 		if (group.length === 0) return;
-		const levelCandidate = group.find((candidate) => candidate.kind === 'level');
+		// Only a real Level anchor makes the merged mark a Level tick. A surface
+		// folded onto that datum stays an owner in its own right.
+		const levelCandidate = group.find((candidate) => candidate.anchor);
 		type OwnerDraft = {
 			levelId: string;
 			name: string;

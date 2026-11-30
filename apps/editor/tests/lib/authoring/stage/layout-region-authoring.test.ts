@@ -969,6 +969,14 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		interiorLift.putBack();
 		expect(liftedSourcesNow(geometry)).toEqual([]);
 	});
+
+	it('publishes flat carrier tops and undersides as rail ticks, never a sloped roof', async () => {
+		const { fixture } = slopedRoofFixture(0.3);
+		const mounted = await mount(fixture);
+		const labels = mounted.facade.heightTicks().map((tick) => tick.label);
+		expect(labels).toEqual(expect.arrayContaining(['Terrace Terrace', 'Flat Roof Canopy']));
+		expect(labels).not.toContain('Shed Roof Shed');
+	});
 });
 
 /** The V1c fixture plus a shed over the whole enclosure (T1 V3b). */

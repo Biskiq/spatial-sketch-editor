@@ -332,10 +332,13 @@ describe('owner-declared ticks merge into the working horizon', () => {
 			['level', 4, 'Gallery']
 		]);
 		expect(HEIGHT_TICK_MERGE_TOLERANCE_METERS).toBe(0.005);
-		// A floor-height surface that lands on Gallery's datum is that Level's
-		// anchor, not a second surface owner.
+		// The mark is Gallery's Level tick, but the surface keeps Floor as its
+		// actual owner instead of being re-homed to the datum it happens to meet.
 		const gallery = merged[2]!;
-		expect(gallery.owners.map((owner) => owner.levelId)).toEqual(['gallery']);
+		expect(gallery.owners.map((owner) => owner.levelId)).toEqual(['floor', 'gallery']);
+		expect(gallery.owners[0]!.heightMeters).toBe(4);
+		expect(gallery.owners[0]!.surfaces).toEqual(['Shelf']);
+		expect(gallery.owners[1]!.heightMeters).toBe(0);
 	});
 
 	it('keeps every distinct owner on a merged surface and the double-mark owner count', () => {
