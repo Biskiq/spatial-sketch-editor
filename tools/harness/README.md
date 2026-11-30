@@ -130,3 +130,5 @@ The native golden job is folded into the regular jobs: the fast lane asserts
 Linux x64 and runs the geometry corpus, the grouped checks run
 `check:geometry-core`, and the arch lane runs the geometry boundary. Add a
 distinct platform obligation for any new native backend or ABI.
+
+<!-- Profile control: Lean without heavy or API. -->
