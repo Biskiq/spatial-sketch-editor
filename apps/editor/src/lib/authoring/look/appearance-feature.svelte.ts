@@ -44,23 +44,13 @@ export type AppearanceDependencies = {
 };
 
 export function createAppearanceFeature(deps: AppearanceDependencies) {
-	/**
-	 * My library is constructed after the Finish authority, but a saved item's
-	 * Apply and Save as new live on that authority. One late-bound port keeps a
-	 * single owner: the private library holds the client, the signal and the
-	 * transfer; the authority only describes the draft.
-	 */
-	let library: ReturnType<typeof createPrivateLibrarySession> | null = null;
+	// A saved item's Apply and Save as new live on the Finish authority; both
+	// delegate to the private library, which owns the client, signal and bytes.
+	// The closures run only after that one construction below.
 	const finishes = createAppearanceFinishAuthority({
 		...deps.finishes,
-		transferItemDraft: (input) =>
-			library === null
-				? Promise.resolve({ ok: false as const, message: 'My library is not open.' })
-				: library.applyDraft(input),
-		saveItemDraft: (input) =>
-			library === null
-				? Promise.resolve({ ok: false as const, message: 'My library is not open.' })
-				: library.saveDraftCopy(input),
+		transferItemDraft: (input) => privateLibrary.applyDraft(input),
+		saveItemDraft: (input) => privateLibrary.saveDraftCopy(input),
 	});
 	const privateLibrary = createPrivateLibrarySession({
 		services: deps.finishes.services,
@@ -69,7 +59,6 @@ export function createAppearanceFeature(deps: AppearanceDependencies) {
 		onDraftReady: (draft) => finishes.openItemLibraryDraft(draft),
 		...(deps.thumbnailBytes === undefined ? {} : { thumbnailBytes: deps.thumbnailBytes }),
 	});
-	library = privateLibrary;
 	const card = createCardSession({
 		...deps.card,
 		finishes: () => finishes,
