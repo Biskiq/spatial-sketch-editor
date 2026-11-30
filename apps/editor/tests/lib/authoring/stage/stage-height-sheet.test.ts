@@ -168,6 +168,22 @@ describe('owner-declared height ticks', () => {
 		const shuffled = [input[2]!, input[0]!, input[1]!];
 		expect(mergeStageHeightTicks(input)).toEqual(mergeStageHeightTicks(shuffled));
 		expect(mergeStageHeightTicks(input)).toHaveLength(2);
+
+		// The detent tie: two found surfaces exactly at the merge tolerance on
+		// either side of the anchor. They are equidistant, so a merge that ranks
+		// ticks by declaration order (or by proximity instead of the anchor) could
+		// pick either. The merged tick must be the anchor's lower neighbour in
+		// both input orders, and a reversed rank would name 0.755 instead.
+		const tie = [
+			tick('found', 0.75, 'Anchor'),
+			tick('found', 0.748, 'Below'),
+			tick('found', 0.752, 'Above')
+		];
+		const tieReversed = [tie[2]!, tie[0]!, tie[1]!];
+		expect(mergeStageHeightTicks(tie)).toEqual([
+			{ kind: 'found', heightMeters: 0.748, label: 'Above' }
+		]);
+		expect(mergeStageHeightTicks(tieReversed)).toEqual(mergeStageHeightTicks(tie));
 	});
 
 	it('drops non-finite, negative and unlabelled ticks and never mutates its input', () => {

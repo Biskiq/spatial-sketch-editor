@@ -4,20 +4,18 @@
  *
  * The gate re-derives the job set from the classifier profile and requires a
  * `success` result from every expected job. A missing, skipped, cancelled or
- * failed job fails the gate, as does an unknown event or profile. It reads no
- * artifacts: the job results are the evidence, so an upload failure cannot
- * turn an unverified run green.
+ * failed job fails the gate, as does an unknown event or profile.
  *
- * A code pull request runs the lean profile; heavy and API are then required
- * only when the classifier marked their paths. The gate refuses a merge group
- * that is not Full.
+ * The evidence job is part of the expected set: it fails when a manifest is
+ * missing, a shard was dropped, a case was skipped or a lane was empty. A job
+ * result alone is no longer the whole proof, and the gate still refuses a merge
+ * group that is not Full.
  */
 const EVENTS = new Set(['pull_request', 'merge_group', 'workflow_dispatch']);
 const EXPECTED = {
 	minimal: ['prepare'],
-	focused: ['prepare', 'lint', 'focused'],
-	lean: ['prepare', 'lint', 'suite', 'checks', 'build'],
-	full: ['prepare', 'lint', 'suite', 'api', 'goldens'],
+	lean: ['prepare', 'discover', 'lint', 'suite', 'evidence'],
+	full: ['prepare', 'discover', 'lint', 'suite', 'api', 'evidence'],
 };
 
 function fail(message) {
@@ -42,7 +40,7 @@ if (event === 'merge_group' && profile !== 'full') fail('a merge group must run 
 
 const outputs = jobs?.prepare?.outputs ?? {};
 const expected = [...EXPECTED[profile]];
-if (profile === 'lean' && (outputs.heavy ?? process.env.HEAVY) === '1') expected.push('heavy');
+// Heavy runs inside the suite matrix; only the DB lane can add a job.
 if (profile === 'lean' && (outputs.api ?? process.env.API) === '1') expected.push('api');
 for (const id of expected) {
 	const job = jobs[id];

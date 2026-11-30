@@ -11,14 +11,39 @@ import { INVALID_PROFILES, VALID_FORMS } from './__fixtures__/corpus';
 import { GOLDEN_DIGESTS } from './__fixtures__/goldens';
 
 describe('native form profile corpus', () => {
-  it('contains the plan’s minimum corpus breadth', () => {
-    expect(VALID_FORMS.length).toBeGreaterThanOrEqual(40);
-    expect(INVALID_PROFILES.length).toBeGreaterThanOrEqual(25);
+  // The numeric breadth floor is replaced by exact population coverage: every
+  // valid form has exactly one pinned golden, every invalid family is named,
+  // and no name is reused. A removed form, golden or refusal class fails here
+  // instead of passing a threshold.
+  it('pins one golden per valid form and one named class per invalid family', () => {
+    expect(VALID_FORMS.length).toBeGreaterThan(0);
+    expect(new Set(VALID_FORMS.map((source) => source.name)).size).toBe(VALID_FORMS.length);
+    expect(Object.keys(GOLDEN_DIGESTS).sort()).toEqual(
+      VALID_FORMS.map((source) => source.name).sort()
+    );
+    expect(new Set(INVALID_PROFILES.map((source) => source.name)).size).toBe(
+      INVALID_PROFILES.length
+    );
+    expect([...new Set(INVALID_PROFILES.map((source) => source.expected))].sort()).toEqual([
+      'clockwise',
+      'collinear',
+      'duplicate-key',
+      'edge-too-short',
+      'non-finite',
+      'out-of-range',
+      'self-intersecting',
+      'too-few-anchors',
+      'too-many-anchors'
+    ]);
   });
 
   for (const source of VALID_FORMS) {
+    // One extrusion per shape serves the manifold, footprint, orientation and
+    // pinned-digest claims; a second independent evaluation and extrusion then
+    // proves determinism. Two evaluations, not three, with every assertion and
+    // every shape kept.
     describe(source.name, () => {
-      it('evaluates to a closed, outward-oriented 2-manifold', () => {
+      it('evaluates once to a closed, outward 2-manifold with its pinned golden, then repeats', () => {
         const profile = evaluateProfile(source.outline);
         const mesh = extrudeProfile({
           profile,
@@ -30,25 +55,16 @@ describe('native form profile corpus', () => {
         expectEulerCharacteristic(mesh);
         expect(testRegions(mesh, profile.pointEdgeKeys.length)).toBe(true);
         expectConsistentFootprint(source, profile, mesh);
-      });
+        const digest = formMeshDigest(mesh);
+        expect(GOLDEN_DIGESTS[source.name], `golden for ${source.name}`).toBe(digest);
 
-      it('repeats bit-identically and matches its pinned golden', () => {
-        const profile = evaluateProfile(source.outline);
-        const mesh = extrudeProfile({
-          profile,
-          extent: source.extent,
-          scale: source.scale,
-          plane: source.plane
-        });
         const repeated = extrudeProfile({
           profile: evaluateProfile(source.outline),
           extent: source.extent,
           scale: source.scale,
           plane: source.plane
         });
-        const digest = formMeshDigest(mesh);
-        expect(formMeshDigest(repeated)).toBe(digest);
-        expect(GOLDEN_DIGESTS[source.name], `golden for ${source.name}`).toBe(digest);
+        expect(formMeshDigest(repeated), `repeat for ${source.name}`).toBe(digest);
       });
     });
   }

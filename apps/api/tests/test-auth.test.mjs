@@ -176,8 +176,11 @@ before(async () => {
 		pool = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 3000 });
 		await pool.query('SELECT 1');
 		HAS_DB = true;
-	} catch {
+	} catch (error) {
 		HAS_DB = false;
+		// CI must run this contract against a real Postgres. A silent skip would
+		// let the lane certify nothing; the TAP evidence also refuses any skip.
+		if (process.env.CI) throw new Error(`Postgres is required in CI: ${error.message}`);
 	}
 });
 
@@ -198,7 +201,7 @@ async function cleanupProject(projectId) {
 }
 
 test('seam user B cannot reach seam user A projects (real Postgres)', async (t) => {
-	if (!HAS_DB) return t.skip('Postgres unreachable');
+	if (!HAS_DB) return t.skip('Postgres unreachable (local only; CI fails closed)');
 	await runMigrations(pool);
 	await runMigrations(pool);
 	const store = { async get() { return null; } };

@@ -1,6 +1,9 @@
 # Single required check: merge gate.
-# The gate re-derives the expected jobs from the classifier and fails closed, so
-# a job a profile skips (goldens on a Minimal pull request) cannot stall a merge.
+#
+# The gate re-derives the expected jobs from the classifier and fails closed.
+# Every suite writes a manifest; the evidence job fails when a manifest is
+# missing, a shard was dropped, a case was skipped or a lane was empty. A job
+# result is no longer the whole proof, and an upload failure cannot read green.
 name: Merge gate
 on:
   pull_request:
@@ -30,21 +33,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+          # Only the ancestry check needs history. A base that is not reachable
+          # here is deepened deliberately rather than failing open.
+          fetch-depth: 2
           persist-credentials: false
-      # GitHub records a pull request's base SHA when its comparison is built. A
-      # stacked pull request's parent branch can move afterwards, so the shallow
-      # checkout above may not contain that commit. Deepen the checkout instead of
-      # relaxing the ancestry check the classifier performs.
       - name: Materialize the comparison base
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.event.pull_request.base.ref }}
         run: |
           if git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then exit 0; fi
+          ref="${BASE_REF#refs/heads/}"
           if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-            git fetch --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            git fetch --no-tags --deepen=100 origin "+refs/heads/$ref:refs/remotes/origin/$ref"
+            if ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+              git fetch --no-tags --unshallow origin "+refs/heads/$ref:refs/remotes/origin/$ref"
+            fi
+          else
+            git fetch --no-tags origin "+refs/heads/$ref:refs/remotes/origin/$ref"
           fi
           git merge-base --is-ancestor "$BASE_SHA" HEAD
       - uses: actions/setup-node@v4
@@ -62,10 +69,48 @@ jobs:
             node tools/harness/check-docs.mjs
           fi
       - id: suites
-        if: steps.plan.outputs.profile == 'full' || steps.plan.outputs.profile == 'lean'
+        if: steps.plan.outputs.profile != 'minimal'
         env:
-          LEAN: ${{ steps.plan.outputs.profile == 'lean' && '--lean' || '' }}
-        run: echo "matrix=$(node tools/harness/matrix.mjs $LEAN)" >> "$GITHUB_OUTPUT"
+          PROFILE: ${{ steps.plan.outputs.profile }}
+          HEAVY: ${{ steps.plan.outputs.heavy }}
+          API: ${{ steps.plan.outputs.api }}
+        run: |
+          matrix=$(node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --plan .harness/plan.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  discover:
+    name: discover
+    needs: prepare
+    if: needs.prepare.outputs.profile != 'minimal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Materialize main for the shipped-model ledger
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      # One install for every lane: discovery is a few seconds per lane and a
+      # per-lane job would pay the install again for each one.
+      - name: Write the canonical population
+        run: |
+          for lane in fast arch heavy cohort complete; do
+            node tools/harness/discover.mjs --lane "$lane" --out ".harness/evidence/discover.$lane.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence-discover
+          path: .harness/evidence
+          if-no-files-found: error
+          retention-days: 14
 
   lint:
     name: static checks
@@ -76,14 +121,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npx biome ci .
       - run: npm run test:tooling
+      - name: Admission service conformance
+        run: node --test tools/admission/admission.test.mjs
 
   suite:
     name: ${{ matrix.job }}
@@ -97,115 +145,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Materialize main for repository-history tests
-        run: |-
-          git fetch origin main:refs/remotes/origin/main
-          if [ "$(git symbolic-ref --short -q HEAD)" = "main" ]; then
-            current=$(git rev-parse HEAD)
-            remote=$(git rev-parse refs/remotes/origin/main)
-            if [ "$current" != "$remote" ]; then
-              echo "::error::checked-out main $current does not match origin/main $remote" >&2
-              exit 1
-            fi
-          else
-            git branch --force main refs/remotes/origin/main
-          fi
+          # Depth 1 is enough for every suite except the shipped-model ledger.
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Materialize main for the shipped-model ledger
+        if: matrix.lane == 'fast'
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Require the Linux x64 lane that folds the native golden job
+        if: matrix.lane == 'fast'
+        run: |
+          node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version)"
+      - name: Plan duration-balanced files
+        if: matrix.planned
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          node tools/harness/shard.mjs --lane "${{ matrix.lane }}" --index "${SHARD%%/*}" --total "${SHARD##*/}" --out "$RUNNER_TEMP/shard.json"
       - name: Run the suites
         env:
           SUITES: ${{ join(matrix.suites, '|') }}
-          MATRIX_SHARD: ${{ matrix.shard }}
+          PLANNED: ${{ matrix.planned }}
         run: |
-          failed=0
-          IFS='|' read -ra suites <<< "$SUITES"
-          for suite in "${suites[@]}"; do
-            node tools/harness/run-suite.mjs --suite "$suite" || failed=1
-          done
-          exit "$failed"
-
-  focused:
-    name: editor focused verification
-    needs: prepare
-    if: needs.prepare.outputs.profile == 'focused'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
+          args=()
+          if [ "$PLANNED" = "true" ]; then args+=(--files-from "$RUNNER_TEMP/shard.json"); fi
+          fail_fast=0
+          if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then fail_fast=1; fi
+          node tools/harness/run-group.mjs --suites "$SUITES" --fail-fast "$fail_fast" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Materialize main for repository-history tests
-        run: git branch --force main refs/remotes/origin/main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node tools/harness/run-suite.mjs --suite "npm run check"
-      - run: node tools/harness/run-suite.mjs --suite "editor focused tests"
-
-  heavy:
-    name: npm run test:heavy
-    needs: prepare
-    if: needs.prepare.outputs.profile == 'lean' && needs.prepare.outputs.heavy == '1'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Generate SvelteKit types
-        run: npm exec -w @portfolio/editor -- svelte-kit sync
-      - env:
-          MATRIX_SHARD: ''
-        run: node tools/harness/run-suite.mjs --suite "npm run test:heavy"
-
-  checks:
-    name: editor and package checks
-    needs: prepare
-    if: needs.prepare.outputs.profile == 'lean'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Generate SvelteKit types
-        run: npm exec -w @portfolio/editor -- svelte-kit sync
-      - run: node tools/harness/run-suite.mjs --suite "npm run check"
-      - run: node tools/harness/run-suite.mjs --suite "npm run check:api"
-      - run: npm run check:camera-core
-      - run: npm run check:layout-core
-      - run: npm run check:geometry-core
-      - run: npm run check:project-model
-
-  build:
-    name: npm run build
-    needs: prepare
-    if: needs.prepare.outputs.profile == 'lean'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node tools/harness/run-suite.mjs --suite "npm run build"
+          name: evidence-${{ matrix.slug }}
+          path: .harness/evidence
+          if-no-files-found: warn
+          retention-days: 14
 
   api:
     name: npm run test:api
@@ -231,37 +210,59 @@ jobs:
       DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: node tools/harness/run-suite.mjs --suite "npm run test:api"
+      - name: Install only the API workspace
+        run: npm ci -w @biskiq/api --prefer-offline --no-audit --no-fund
+      - name: Prove the three-shard inventory
+        run: node tools/harness/api-shards.mjs
+      - name: Run three isolated DB shards from one migrated template
+        run: node tools/harness/run-api-shards.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-api
+          path: .harness/evidence
+          if-no-files-found: warn
+          retention-days: 14
 
-  goldens:
-    name: linux-x64
-    needs: prepare
-    if: needs.prepare.outputs.profile == 'full'
+  evidence:
+    name: verification evidence
+    needs: [prepare, discover, lint, suite, api]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.profile != 'minimal'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Verify native runner
-        run: node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log(process.platform,process.arch,process.version)"
-      - run: npm ci
-      - run: npm run check:geometry-core
-      - run: npm exec -w @portfolio/editor -- svelte-kit sync
-      - name: Check pinned corpus and determinism boundary
-        run: npx vitest run packages/geometry-core/tests apps/editor/tests/arch/geometry.arch.test.ts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: evidence-*
+          path: .harness/evidence
+          merge-multiple: true
+      - name: Require the exact population
+        env:
+          PROFILE: ${{ needs.prepare.outputs.profile }}
+          HEAVY: ${{ needs.prepare.outputs.heavy }}
+          API: ${{ needs.prepare.outputs.api }}
+        run: |
+          node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --plan .harness/plan.json > /dev/null
+          node tools/harness/check-manifest.mjs --plan .harness/plan.json
 
   gate:
     name: merge gate
     if: always()
-    needs: [prepare, lint, suite, focused, api, goldens, heavy, checks, build]
+    needs: [prepare, discover, lint, suite, api, evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

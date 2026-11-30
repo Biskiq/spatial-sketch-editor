@@ -83,7 +83,8 @@ function fileProfile({ path, status, oldMode, newMode }, read) {
 		/\.(?:json|wasm|sql|ya?ml|toml)$/.test(path)
 	)
 		return 'full';
-	return 'focused';
+	// Ordinary editor source runs Lean. There is no separate focused profile.
+	return 'lean';
 }
 
 export function createPlan(eventName, event, head) {

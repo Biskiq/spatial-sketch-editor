@@ -170,17 +170,17 @@ it('runs the lean profile for a code pull request and expands on its paths', () 
 	fixture.commit({ 'apps/editor/src/lib/authoring/camera/dial.ts': 'export const dial = 1;' });
 	const lean = {
 		prepare: { result: 'success', outputs: { profile: 'lean', heavy: '1', api: '0' } },
+		discover: { result: 'success' },
 		lint: { result: 'success' },
 		suite: { result: 'success' },
-		checks: { result: 'success' },
-		build: { result: 'success' },
-		heavy: { result: 'success' },
-		focused: { result: 'skipped' },
-		api: { result: 'skipped' },
-		goldens: { result: 'skipped' }
+		evidence: { result: 'success' },
+		api: { result: 'skipped' }
 	};
 	expect(fixture.run(GATE, { jobs: lean }).status).toBe(0);
-	expect(fixture.run(GATE, { jobs: { ...lean, heavy: { result: 'skipped' } } }).status).toBe(1);
+	// The evidence job is part of the proof: its failure fails the gate even
+	// when every suite job is green.
+	expect(fixture.run(GATE, { jobs: { ...lean, evidence: { result: 'failure' } } }).status).toBe(1);
+	expect(fixture.run(GATE, { jobs: { ...lean, discover: { result: 'skipped' } } }).status).toBe(1);
 	expect(
 		fixture.run(GATE, {
 			jobs: { ...lean, prepare: { result: 'success', outputs: { profile: 'lean', heavy: '1', api: '1' } } }
@@ -188,7 +188,7 @@ it('runs the lean profile for a code pull request and expands on its paths', () 
 	).toBe(1);
 	expect(
 		fixture.run(GATE, {
-			jobs: { ...lean, prepare: { result: 'success', outputs: { profile: 'lean', heavy: '0', api: '0' } }, heavy: { result: 'skipped' } }
+			jobs: { ...lean, prepare: { result: 'success', outputs: { profile: 'lean', heavy: '0', api: '0' } } }
 		}).status
 	).toBe(0);
 });
@@ -197,12 +197,11 @@ it('requires every Full job and refuses a non-Full merge group', () => {
 	const fixture = repo();
 	const full = {
 		prepare: { result: 'success' },
+		discover: { result: 'success' },
 		lint: { result: 'success' },
 		suite: { result: 'success' },
 		api: { result: 'success' },
-		goldens: { result: 'success' },
-		checks: { result: 'skipped' },
-		build: { result: 'skipped' }
+		evidence: { result: 'success' }
 	};
 	expect(fixture.run(GATE, { jobs: full }).status).toBe(1);
 	expect(
