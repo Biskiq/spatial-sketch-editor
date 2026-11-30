@@ -1086,7 +1086,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	});
 	/** Align on wall and floor session. */
 	const align: FinishAlign = createFinishAlign();
-
 	/** Appearance issues service: static + runtime merged for pill, drawer, strip & hatch. */
 	const issues: AppearanceIssuesService = createAppearanceIssues({
 		envelope: () => {
@@ -1188,7 +1187,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (activeColour !== null) return colourLabel(activeColour);
 		return activeKey === null ? 'No Finish' : labelOfKey(activeKey);
 	}
-
 	/** Whether every one of these objects already wears the active pick. */
 	function activeIsAlready(entityIds: readonly string[]): boolean {
 		if (activeColour !== null) {
@@ -1307,5 +1305,4 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		focusIssueTarget,
 	};
 }
-
 export type FinishAuthoring = ReturnType<typeof createFinishAuthoring>;

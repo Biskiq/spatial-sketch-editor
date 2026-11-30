@@ -43,7 +43,6 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 	const requireLibrarySession = async (request: FastifyRequest, reply: FastifyReply) => {
 		if (!sessionUserId(request, sessionsEnabled)) return unauthorized(reply);
 	};
-
 	app.get('/library/items', { onRequest: requireLibrarySession }, async (request, reply) => {
 		const userId = sessionUserId(request, sessionsEnabled);
 		if (!userId) return unauthorized(reply);
@@ -73,7 +72,6 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 			return libraryFailure(app, reply, error, 'Library list failed');
 		}
 	});
-
 	app.post('/library/items', { onRequest: requireLibrarySession }, async (request, reply) => {
 		const userId = sessionUserId(request, sessionsEnabled);
 		if (!userId) return unauthorized(reply);
@@ -89,7 +87,6 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 			return libraryFailure(app, reply, error, 'Library save failed');
 		}
 	});
-
 	app.get(
 		'/library/items/:itemId',
 		{ onRequest: requireLibrarySession },
@@ -141,8 +138,7 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 		},
 	);
 
-	const fail = (reply: Parameters<typeof libraryFailure>[1], error: unknown, message: string) =>
-		libraryFailure(app, reply, error, message);
+	const fail = libraryFailure.bind(null, app);
 	registerLibraryImageRoutes(deps, requireLibrarySession, fail);
 
 	// The optional fixed thumbnail derivative. It is always private owner data,

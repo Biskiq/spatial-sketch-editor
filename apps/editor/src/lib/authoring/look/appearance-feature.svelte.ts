@@ -9,7 +9,6 @@ import { createAppearanceFinishAuthority, withDraftPorts } from './appearance/fi
 import { createAppearanceCanvasRegion } from './appearance/canvas-region';
 import { createPrivateLibrarySession } from '../library/private-library.svelte';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
-
 /**
  * Appearance: Finish Card and Paint, Import and the Library Draft, Align,
  * Repair and the ordered end of all of them.

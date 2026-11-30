@@ -45,6 +45,7 @@ import {
 	type ArtworkScope,
 } from '$lib/render/artwork/artwork-scope';
 import { runBoundLoad, type ReplacementEpochToken, type StageSession } from '../stage-session';
+import { createDraftTextureOverlay } from './draft-texture-overlay';
 import { stageEnvelope } from '../unit-stage-source';
 import type { StageReadSnapshot } from '../accepted-read';
 
@@ -96,28 +97,12 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	/** Bumped after a decode so a Card reading dimensions/a preview re-renders. */
 	let textureAssetsRevision = $state(0);
 	let textureDisposed = false;
-	/**
-	 * A saved item's draft overlay. Its synthetic ids load from the draft's own
-	 * verified readers; every ordinary project id keeps the project loader. Only
-	 * one overlay can be current because only one draft editor is open.
-	 */
-	let draftOverlay: import('$lib/render/materials/inspection-subject').DraftTextureOverlay | null =
-		null;
+	const draftTextures = createDraftTextureOverlay();
 	const textureScope: ProjectTextureScope = (input.createTextureScope ?? createProjectTextureScope)(
 		{
 			scopeId: `project:${input.projectId}`,
-			load: (assetId, signal) =>
-				draftOverlay !== null && draftOverlay.assetIds.has(assetId)
-					? draftOverlay.load(assetId, signal)
-					: input.resolveTexture === undefined
-						? Promise.reject(new Error('Finish image storage is unavailable.'))
-						: input.resolveTexture(assetId, signal),
-			pins: () => {
-				if (draftOverlay === null) return texturePins;
-				const merged = new Map(texturePins);
-				for (const [id, pin] of draftOverlay.pins) merged.set(id, pin);
-				return merged;
-			},
+			load: (assetId, signal) => draftTextures.load(assetId, signal, input.resolveTexture),
+			pins: () => draftTextures.pins(texturePins),
 			onFailure: (uri, message) => {
 				if (textureFailures.has(uri) && textureFailures.get(uri) === message) return;
 				const next = new Map(textureFailures);
@@ -404,15 +389,7 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		textureFailed(uri: string): boolean {
 			return textureFailures.has(uri);
 		},
-		/**
-		 * Set or clear the one open saved-item draft's texture overlay. The overlay
-		 * only adds synthetic ids; clearing it returns the scope to project pins.
-		 */
-		setDraftOverlay(
-			overlay: import('$lib/render/materials/inspection-subject').DraftTextureOverlay | null,
-		): void {
-			draftOverlay = overlay;
-		},
+		setDraftOverlay: draftTextures.set,
 		retryTexture,
 		resolve,
 		disposeArtwork,

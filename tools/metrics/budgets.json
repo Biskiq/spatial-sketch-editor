@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 127,
+		"filesOver600": 125,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 98,
@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1311,
+			"lines": 1308,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
@@ -162,7 +162,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
-			"lines": 910,
+			"lines": 895,
 			"reason": "One Library draft session: browse, draft fields, target requalification, refusal and the swap hand-off share one draft and one Apply path."
 		},
 		{
@@ -496,11 +496,6 @@
 			"reason": "One asset persistence module: metadata, streaming upload, hashing and lease-scoped rows share one asset contract."
 		},
 		{
-			"path": "packages/project-model/src/library/material-library.ts",
-			"lines": 659,
-			"reason": "One material-library envelope: its size limits, payload validation and image rules form one contract."
-		},
-		{
 			"path": "apps/editor/src/lib/visitor/VisitorPreviewSurface.svelte",
 			"lines": 656,
 			"reason": "One visitor run: surface, camera director and cards share the interpreter entry, guide state and one cleanup path."
@@ -538,11 +533,6 @@
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/layout-card-actions.ts",
 			"lines": 644,
-			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"path": "apps/api/src/form-library/material.ts",
-			"lines": 642,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -679,7 +669,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
 			"name": "createFinishLibraryAuthoring",
 			"line": 92,
-			"lines": 756,
+			"lines": 704,
 			"reason": "One Library draft session: its runes, planning reads, target and swap share one draft state machine."
 		},
 		{
@@ -1022,7 +1012,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
 			"line": 86,
-			"lines": 311,
+			"lines": 310,
 			"reason": "The Stage asset leases over one epoch and one release protocol."
 		},
 		{
