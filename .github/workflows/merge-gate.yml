@@ -138,7 +138,8 @@ jobs:
               --files-out ".harness/evidence/discover.$lane.json"
           done
           node tools/harness/discover.mjs --lane complete --cases \
-            --out ".harness/evidence/discover.complete.cases.json"
+            --out ".harness/evidence/discover.complete.cases.json" \
+            --files-out ".harness/evidence/discover.complete.json"
       - name: Seal canonical discovery identities (shadow, non-blocking)
         continue-on-error: true
         run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence
