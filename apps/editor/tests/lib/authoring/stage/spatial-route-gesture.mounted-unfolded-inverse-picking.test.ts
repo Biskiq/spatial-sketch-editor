@@ -369,6 +369,7 @@ function unfoldDocument(
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -422,7 +423,7 @@ function openingOn(fixture: UnfoldFixture, offset: number, width: number) {
 		fixture.document,
 		{ wallId: fixture.wallId, kind: 'window', offset, width, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		fixture.document.floor.id
+		fixture.document.levels[0]!.id
 	);
 	if (plan.kind === 'rejected') throw new Error(JSON.stringify(plan.rejection));
 	return { document: plan.document, openingId: plan.changedOpeningIds[0]! };

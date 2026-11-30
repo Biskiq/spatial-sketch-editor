@@ -26,7 +26,7 @@ import { captureFor, capturedId, freshCapture } from './__fixtures__/layout-id-c
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
 const dissolve = (document: LayoutDocumentWallFirst, junctionId: string) =>
-	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.floor.id);
+	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 const allocator: NodingIdAllocator = {
 	nextWallId: (_document, seed) => `${seed}-frag`,
@@ -50,6 +50,7 @@ function curvedWall(
 	}));
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -85,7 +86,7 @@ function roomlessDocument(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: Object.entries(junctions).map(([id, junctionPoint]) => ({
 			id,
 			point: [junctionPoint[0], junctionPoint[1]] as LayoutVec2
@@ -136,6 +137,7 @@ function tangentPair(
 	const storedLeft = orientedWallChainKnotsAndSpans(forwardLeft, 'reverse');
 	const wallA: LayoutDocumentWallFirst['walls'][number] = {
 		id: 'wa',
+		levelId: 'floor',
 		startJunctionId: 'J',
 		endJunctionId: 'E1',
 		thickness: 0.2,
@@ -145,6 +147,7 @@ function tangentPair(
 	};
 	const wallB: LayoutDocumentWallFirst['walls'][number] = {
 		id: 'wb',
+		levelId: 'floor',
 		startJunctionId: 'J',
 		endJunctionId: 'E2',
 		thickness: 0.2,
@@ -291,14 +294,14 @@ describe('curve dissolve', () => {
 	it('derives the demoted knot id from the operation capture', () => {
 		const { document } = tangentPair([['ka', point(-1, 0.8)]], [['kb', point(1, -0.8)]]);
 		const capture = freshCapture();
-		const first = planDissolveJunctionWithCapture(document, 'J', capture, document.floor.id);
-		const second = planDissolveJunctionWithCapture(document, 'J', capture, document.floor.id);
+		const first = planDissolveJunctionWithCapture(document, 'J', capture, document.levels[0]!.id);
+		const second = planDissolveJunctionWithCapture(document, 'J', capture, document.levels[0]!.id);
 		if (first.kind !== 'success' || second.kind !== 'success') throw new Error('unreachable');
 		// One capture, one id: replaying an operation cannot allocate a new knot.
 		expect(second.createdKnotId).toBe(first.createdKnotId);
 		expect(first.createdKnotId).toBe(capturedId(capture, 'wa:knot'));
 
-		const other = planDissolveJunctionWithCapture(document, 'J', freshCapture(), document.floor.id);
+		const other = planDissolveJunctionWithCapture(document, 'J', freshCapture(), document.levels[0]!.id);
 		if (other.kind !== 'success') throw new Error('unreachable');
 		expect(other.createdKnotId).not.toBe(first.createdKnotId);
 	});
@@ -321,7 +324,7 @@ describe('curve dissolve', () => {
 				};
 			})
 		};
-		const plan = planDissolveJunctionWithCapture(renamed, 'J', capture, renamed.floor.id);
+		const plan = planDissolveJunctionWithCapture(renamed, 'J', capture, renamed.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') throw new Error('unreachable');
 		expect(plan.rejection.code).toBe('captured_id_in_use');
@@ -390,7 +393,7 @@ describe('curve dissolve', () => {
 		const document: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'A', point: [0, 0] },
 				{ id: 'B', point: [4, 0] },
@@ -398,13 +401,13 @@ describe('curve dissolve', () => {
 				{ id: 'D', point: [0, 3] }
 			],
 			walls: [
-				{ id: 'w1', startJunctionId: 'A', endJunctionId: 'B', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w1', startJunctionId: 'A', endJunctionId: 'B', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } },
-				{ id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } },
-				{ id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } },
-				{ id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } }
 			],
 			rooms: [
@@ -458,6 +461,7 @@ describe('curve dissolve', () => {
 			wallA,
 			{
 				id: 'wb',
+				levelId: 'floor',
 				startJunctionId: 'J',
 				endJunctionId: 'E2',
 				thickness: 0.2,
@@ -482,6 +486,7 @@ describe('curve dissolve', () => {
 		const document = roomlessDocument(POINTS, [
 			{
 				id: 'wa',
+				levelId: 'floor',
 				startJunctionId: 'E1',
 				endJunctionId: 'J',
 				thickness: 0.2,

@@ -461,7 +461,7 @@ describe('disclosure through the Stage host', () => {
 
 	async function mountProbe(): Promise<Mounted> {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = 0.5;
+		base.levels[0]!.elevation = 0.5;
 		const chained = planWallChain({
 			baseline: base,
 			points: [
@@ -472,7 +472,7 @@ describe('disclosure through the Stage host', () => {
 			],
 			close: true,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		});
 		if (chained.kind !== 'success') throw new Error('the probe enclosure was refused');
 		const project = await createUnitProject({

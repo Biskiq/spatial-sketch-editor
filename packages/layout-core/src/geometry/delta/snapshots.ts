@@ -1,3 +1,4 @@
+import { firstLevel } from '../../level/projection';
 import { hasImmutableJsonProof, rememberImmutableJsonNode } from '../../kernel/immutable-json';
 import type { CompiledLayoutGeometry, CompiledLayoutGeometryResult } from '../types';
 import type { LayoutCompileReuse } from '../reuse';
@@ -29,7 +30,7 @@ export function compileSnapshot(
 		reuse.retainedFloor?.roomIds ??
 		collectChunks(world.roomSlots, (c) => (c.stripped ? [c.roomId] : []));
 	const { floor, floorAabb, docAabb } = builders.buildFloorAndAabbs(
-		document.floor,
+		firstLevel(document),
 		floorRoomIds,
 		floorBounds,
 		bounds,

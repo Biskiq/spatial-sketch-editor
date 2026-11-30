@@ -55,6 +55,7 @@ const HEIGHT = 3;
 function wall(overrides: Partial<LayoutWall> = {}): LayoutWall {
 	return {
 		id: 'w1',
+		levelId: 'floor',
 		startJunctionId: 'j1',
 		endJunctionId: 'j2',
 		thickness: 0.2,
@@ -310,7 +311,7 @@ describe('V2c · the top refusal names the Opening it cuts into', () => {
 				sillHeight: 3
 			},
 			freshCapture(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		if (opening.kind === 'rejected') throw new Error(opening.rejection.message);
 		const document: LayoutDocumentWallFirst = {
@@ -340,7 +341,7 @@ describe('V2c · the top refusal names the Opening it cuts into', () => {
 				sillHeight: 2
 			},
 			freshCapture(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		if (opening.kind === 'rejected') throw new Error(opening.rejection.message);
 		const document: LayoutDocumentWallFirst = {

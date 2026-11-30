@@ -84,7 +84,7 @@ function layoutDocument(): { document: LayoutDocumentWallFirst; wallId: string; 
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -92,12 +92,12 @@ function layoutDocument(): { document: LayoutDocumentWallFirst; wallId: string; 
 		chained.document,
 		{ wallId, kind: 'door', offset: 1, width: 0.9, height: 2.1, sillHeight: 0 },
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(opening.rejection.message);
 	const capture = freshCapture();
 	const plinth = planCommitLayoutObjectPreset(
-		opening.document, 'plinth', [2, 4.5], 0, nextLayoutPresetObjectId(opening.document, capture), opening.document.floor.id
+		opening.document, 'plinth', [2, 4.5], 0, nextLayoutPresetObjectId(opening.document, capture), opening.document.levels[0]!.id
 	);
 	if (plinth.kind !== 'success' || plinth.createdObjectId === undefined) throw new Error('the plinth fixture was refused');
 	return { document: plinth.document, wallId, openingId: opening.changedOpeningIds[0]!, plinthId: plinth.createdObjectId };

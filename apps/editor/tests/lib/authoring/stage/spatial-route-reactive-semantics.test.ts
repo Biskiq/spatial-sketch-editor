@@ -275,7 +275,7 @@ it('drops the previous Card gesture and rename, then publishes the curved Wall s
 	const wallRef = layoutSubjectReference({
 		kind: 'wall',
 		id: circle.wall.id,
-		levelId: circle.document.floor.id,
+		levelId: circle.document.levels[0]!.id,
 		contentRevision: stage.snapshot().domain.unitRevisions.layout
 	});
 	stage.setSelection({ ordered: [{ reference: sceneRef }], primary: sceneRef });

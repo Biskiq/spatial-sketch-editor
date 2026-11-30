@@ -45,6 +45,7 @@ function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -109,6 +110,7 @@ function curvedWallDocument(): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'curved',
+			levelId: 'floor',
 			startJunctionId: 'c-a',
 			endJunctionId: 'c-b',
 			thickness: 0.2,
@@ -127,11 +129,11 @@ function curvedBoundaryHostDocument(): LayoutDocumentWallFirst {
 		{ id: 'c-d', point: [0, 4] }
 	);
 	document.walls.push(
-		{ id: 'wall-right', startJunctionId: 'c-b', endJunctionId: 'c-c', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-right', startJunctionId: 'c-b', endJunctionId: 'c-c', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-top', startJunctionId: 'c-c', endJunctionId: 'c-d', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-top', startJunctionId: 'c-c', endJunctionId: 'c-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-left', startJunctionId: 'c-d', endJunctionId: 'c-a', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-left', startJunctionId: 'c-d', endJunctionId: 'c-a', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE }
 	);
 	document.rooms = [

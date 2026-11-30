@@ -18,7 +18,7 @@ const PROJECT_ID = 'project-pr287-d-room';
 
 function baseDocument(): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
-	return { ...base, floor: { ...base.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 } };
+	return { ...base, levels: [{ ...base.levels[0]!, id: 'floor-1', name: 'Floor 1', elevation: 0 }] };
 }
 
 function curvedBaseline(): LayoutDocumentWallFirst {
@@ -30,6 +30,7 @@ function curvedBaseline(): LayoutDocumentWallFirst {
 	baseline.walls = [
 		{
 			id: 'wall-top',
+			levelId: baseline.levels[0]!.id,
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -59,7 +60,7 @@ describe('two-Wall D Room closure', () => {
 				{ pointIndex: 1, junctionId: 'j-a' }
 			],
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -103,7 +104,7 @@ describe('two-Wall D Room closure', () => {
 				{ pointIndex: 1, junctionId: 'j-a' }
 			],
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(closed.kind).toBe('success');
 		if (closed.kind !== 'success') return;
@@ -119,7 +120,7 @@ describe('two-Wall D Room closure', () => {
 				{ pointIndex: 1, junctionId: 'j-a' }
 			],
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(third.kind).toBe('rejected');
 		if (third.kind !== 'rejected') return;

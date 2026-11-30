@@ -54,7 +54,7 @@ async function enclosureProject(points: readonly LayoutVec2[], id: string = PROJ
 		points: points.map((point) => [point[0], point[1]] as LayoutVec2),
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(`the enclosure no longer plans: ${plan.rejection.code}`);
 	return createUnitProject({ id, name: 'Stage facade project', layout: plan.document });
@@ -77,7 +77,7 @@ async function enclosureWithDoor(profile: 'rectangular' | 'rounded' | 'pointed' 
 			sillHeight: 0
 		},
 		freshCapture(),
-		baseLayout.floor.id
+		baseLayout.levels[0]!.id
 	);
 	if (door.kind !== 'success') throw new Error(`the door fixture no longer plans: ${door.rejection.code}`);
 	return createUnitProject({ id: base.id, name: base.name, layout: door.document });

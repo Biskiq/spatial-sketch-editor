@@ -21,14 +21,14 @@ import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
 const dissolve = (document: LayoutDocumentWallFirst, junctionId: string) =>
-	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.floor.id);
+	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 /** 4×3 Room with a pre-split south edge (M) and a door on the survivor side. */
 function seed(): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: [
 			{ id: 'A', point: [0, 0] as LayoutVec2 },
 			{ id: 'M', point: [2, 0] as LayoutVec2 },
@@ -37,15 +37,15 @@ function seed(): LayoutDocumentWallFirst {
 			{ id: 'D', point: [0, 3] as LayoutVec2 }
 		],
 		walls: [
-			{ id: 'w1a', startJunctionId: 'A', endJunctionId: 'M', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w1a', startJunctionId: 'A', endJunctionId: 'M', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'w1b', startJunctionId: 'M', endJunctionId: 'B', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w1b', startJunctionId: 'M', endJunctionId: 'B', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } }
 		],
 		rooms: [
@@ -97,14 +97,15 @@ describe('planDissolveJunction — kernel output', () => {
 		// Both stored walls start at the joint. The smaller-id Wall survives, and
 		// the joined Wall starts at its far end, reversing that survivor in place.
 		document.walls = [
-			{ id: 'a-survivor', startJunctionId: 'joint', endJunctionId: 'west', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'a-survivor', startJunctionId: 'joint', endJunctionId: 'west', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'b-absorbed', startJunctionId: 'joint', endJunctionId: 'east', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'b-absorbed', startJunctionId: 'joint', endJunctionId: 'east', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } }
 		];
 		const plan = dissolve(document, 'joint');
 		if (plan.kind !== 'success') throw new Error(`expected reversed join to succeed: ${JSON.stringify(plan)}`);
 		expect(plan.document.walls.find((wall) => wall.id === 'a-survivor')).toMatchObject({
+			levelId: 'floor',
 			startJunctionId: 'west', endJunctionId: 'east'
 		});
 		expect(plan.surfaceLineage).toEqual([

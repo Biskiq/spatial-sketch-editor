@@ -20,6 +20,7 @@ import { captureFor } from './__fixtures__/layout-id-capture';
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -398,7 +399,7 @@ describe('SP1d — partial-Wall absorption', () => {
 			start: from,
 			end: to,
 			capture: captureFor(captureName),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: from[1] === 0 ? 'j-a' : 'j-d' }]
 		});
 		return { document, plan };

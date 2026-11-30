@@ -1,3 +1,4 @@
+import { firstLevel } from '../../level/projection';
 import { regionUnitBounds } from '../../room/region-compile';
 import type { CacheKeyDependency } from '../keys';
 import { cacheKeyDependency } from '../keys';
@@ -195,7 +196,7 @@ export function seedReuseFromPassiveCompile(
 
 		const { bounds2: baseBounds2, bounds3: baseBounds3 } = builders.computeWallBaseBounds(
 			compiled,
-			document.floor.elevation,
+			firstLevel(document).elevation,
 		);
 		const baseCompiled =
 			sameAuthored(compiled.bounds2, baseBounds2) && sameAuthored(compiled.bounds3, baseBounds3)
@@ -237,8 +238,8 @@ export function seedReuseFromPassiveCompile(
 					wall,
 					startPt,
 					endPt,
-					document.floor.id,
-					document.floor.elevation,
+					firstLevel(document).id,
+					firstLevel(document).elevation,
 					hosted,
 					role,
 					false,
@@ -264,16 +265,16 @@ export function seedReuseFromPassiveCompile(
 		else if (item.kind === 'document') docAabb = item;
 		aCursor += 1;
 	}
-	const compiledFloor = geometry.floors.find((f) => f.floorId === document.floor.id);
+	const compiledFloor = geometry.floors.find((f) => f.floorId === firstLevel(document).id);
 	if (compiledFloor) {
 		const roomIdsDep = extractFloorRoomIdsDependency(
 			compiledFloor.cacheKey,
-			document.floor.id,
+			firstLevel(document).id,
 			compiledFloor.elevation,
 		);
 		if (roomIdsDep) {
 			reuse.retainedFloor = {
-				floorId: document.floor.id,
+				floorId: firstLevel(document).id,
 				elevation: compiledFloor.elevation,
 				roomIds: compiledFloor.roomIds,
 				roomIdsDep,

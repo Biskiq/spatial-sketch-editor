@@ -78,7 +78,7 @@ export function withLayoutVectors(
 	const result = {
 		units: baseline.units,
 		formatVersion: baseline.formatVersion,
-		floor: baseline.floor,
+		levels: baseline.levels,
 	} as LayoutDocumentWallFirst;
 	const entries: Partial<Record<LayoutCollectionKey, Entry>> = {};
 	for (const key of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {

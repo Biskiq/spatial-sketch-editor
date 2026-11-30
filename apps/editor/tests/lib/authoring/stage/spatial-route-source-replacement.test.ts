@@ -495,7 +495,7 @@ describe('spatial route source replacement', () => {
 		const layout: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor', name: 'Floor', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 			junctions: [
 				{ id: 'j-1', point: [0, 0] },
 				{ id: 'j-2', point: [2000, 0] }
@@ -503,6 +503,7 @@ describe('spatial route source replacement', () => {
 			walls: [
 				{
 					id: 'w-1',
+					levelId: 'floor',
 					startJunctionId: 'j-1',
 					endJunctionId: 'j-2',
 					thickness: 0.2,

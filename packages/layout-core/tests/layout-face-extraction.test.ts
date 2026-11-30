@@ -16,10 +16,11 @@ type WallSeed = {
 		return {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,
@@ -87,7 +88,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: [
 			{ id: 'j-0', point: [0, 0] as LayoutVec2 },
 			{ id: 'j-1', point: [4, 0] as LayoutVec2 },
@@ -97,6 +98,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 		walls: [
 			{
 				id: 'wall-a',
+				levelId: 'floor',
 				startJunctionId: 'j-0',
 				endJunctionId: 'j-1',
 				thickness: 0.2,
@@ -106,6 +108,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 			},
 			{
 				id: 'wall-b',
+				levelId: 'floor',
 				startJunctionId: 'j-0',
 				endJunctionId: 'j-2',
 				thickness: 0.2,
@@ -124,6 +127,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 			},
 			{
 				id: 'wall-c',
+				levelId: 'floor',
 				startJunctionId: 'j-1',
 				endJunctionId: 'j-3',
 				thickness: 0.2,
@@ -133,6 +137,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 			},
 			{
 				id: 'wall-d',
+				levelId: 'floor',
 				startJunctionId: 'j-3',
 				endJunctionId: 'j-0',
 				thickness: 0.2,
@@ -142,6 +147,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 			},
 			{
 				id: 'wall-e',
+				levelId: 'floor',
 				startJunctionId: 'j-2',
 				endJunctionId: 'j-3',
 				thickness: 0.2,

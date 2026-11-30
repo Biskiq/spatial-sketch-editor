@@ -39,6 +39,7 @@ describe('P23.11 fix 6 — clearance predicate audit', () => {
 		document.walls = [
 			{
 				id: 'wall-p',
+				levelId: 'floor',
 				startJunctionId: 'j-p1',
 				endJunctionId: 'j-p2',
 				thickness,
@@ -72,6 +73,7 @@ describe('P23.11 fix 6 — clearance predicate audit', () => {
 		document.walls = [
 			{
 				id: 'wall-uneven',
+				levelId: 'floor',
 				startJunctionId: 'j-u1',
 				endJunctionId: 'j-u2',
 				thickness,

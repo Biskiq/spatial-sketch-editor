@@ -32,7 +32,7 @@ function singleRoomDocument(): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: [
 			{ id: 'j-a', point: [0, 0] },
 			{ id: 'j-b', point: [6, 0] },
@@ -40,13 +40,13 @@ function singleRoomDocument(): LayoutDocumentWallFirst {
 			{ id: 'j-d', point: [0, 4] }
 		],
 		walls: [
-			{ id: 'wall-bottom', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-bottom', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'wall-right', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-right', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'wall-top', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-top', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'wall-left', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-left', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 		],
 		rooms: [
@@ -195,6 +195,7 @@ describe('planWallSplit — T noding (H3 §9.1 / P23.8 identity rules)', () => {
 		baseline.junctions.push({ id: 'j-t', point: canonicalPoint });
 		baseline.walls.push({
 			id: 'wall-attached',
+			levelId: 'floor',
 			startJunctionId: 'j-t',
 			endJunctionId: 'j-d',
 			thickness: 0.1,
@@ -233,7 +234,7 @@ describe('planWallCrossing — X noding (H3 §9.2)', () => {
 			{ id: 'j-p2', point: [2, 3] }
 		);
 		baseline.walls.push(
-			{ id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
+			{ levelId: 'floor',  id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 		);
 		const plan = planWallCrossing(baseline, ['wall-bottom', 'a-partition'], [2, 0], nodingAllocator());
@@ -262,7 +263,7 @@ describe('planWallCrossing — X noding (H3 §9.2)', () => {
 			{ id: 'j-p2', point: [2, 3] }
 		);
 		baseline.walls.push(
-			{ id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
+			{ levelId: 'floor',  id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 		);
 		const first = planWallCrossing(baseline, ['wall-bottom', 'a-partition'], [2, 0], nodingAllocator());
@@ -277,7 +278,7 @@ describe('planWallCrossing — X noding (H3 §9.2)', () => {
 			{ id: 'j-p2', point: [0, 3] }
 		);
 		baseline.walls.push(
-			{ id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
+			{ levelId: 'floor',  id: 'a-partition', startJunctionId: 'j-p1', endJunctionId: 'j-p2', thickness: 0.1, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 		);
 		// Crossing at (0,0) = j-a = wall-bottom's start endpoint.

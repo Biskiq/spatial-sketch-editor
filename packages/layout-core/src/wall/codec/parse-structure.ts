@@ -3,6 +3,7 @@ import type {
 	LayoutIdentityFamily,
 	LayoutIdentityLedger,
 	LayoutJunction,
+	LayoutLevel,
 	LayoutRegion,
 	LayoutRoomRound,
 	LayoutSpaceVirtualEdge,
@@ -10,7 +11,6 @@ import type {
 	LayoutWallCenterline,
 	LayoutWallCubicSpan,
 	LayoutWallCurveKnot,
-	LayoutWallFirstFloor,
 	LayoutWallFirstRoom,
 	LayoutWallTop,
 } from '../types';
@@ -46,8 +46,8 @@ import {
 } from './readers';
 import type { ParsedValue } from './schema';
 import {
-	FLOOR_KEYS_V5,
 	IDENTITY_KEYS,
+	LEVEL_KEYS,
 	JUNCTION_KEYS,
 	ROOM_KEYS,
 	ROOM_ROUND_KEYS,
@@ -166,15 +166,15 @@ export function readFormatVersion(
 	return input as LayoutFormatVersion;
 }
 
-/** Canonical Floor: `id`/`name`/`elevation` only. */
-export function parseFloorV5(
+/** Canonical Level: `id`/`name`/`elevation` only. */
+export function parseLevel(
 	input: unknown,
 	path: string,
 	issues: LayoutDocumentIssue[],
-): ParsedValue<LayoutWallFirstFloor> {
+): ParsedValue<LayoutLevel> {
 	const record = readRecord(input, path, issues);
 	if (!record) return undefined;
-	assertAllowedKeys(record, FLOOR_KEYS_V5, path, issues);
+	assertAllowedKeys(record, LEVEL_KEYS, path, issues);
 	const id = readId(record.id, `${path}.id`, issues);
 	const name = readString(record.name, `${path}.name`, issues);
 	const elevation = readNumber(record.elevation, `${path}.elevation`, issues);
@@ -198,9 +198,9 @@ export function parseJunction(
 }
 
 /**
- * `height` is finite and strictly positive with no Floor-relative cap; the shared
+ * `height` is finite and strictly positive with no Level-relative cap; the shared
  * Layout geometry envelope applies its 1,000 m global maximum after decoding.
- * The canonical Floor carries no vertical extent to clamp against.
+ * The canonical Level carries no vertical extent to clamp against.
  *
  * `top` is required on every Wall (format 11): `height` is the lowest point of
  * the top and `top` states the rise above it. The shape rules and the 1,000 m
@@ -217,6 +217,7 @@ export function parseWall(
 	assertAllowedKeys(record, WALL_KEYS, path, issues);
 
 	const id = readId(record.id, `${path}.id`, issues);
+	const levelId = readId(record.levelId, `${path}.levelId`, issues);
 	const startJunctionId = readId(record.startJunctionId, `${path}.startJunctionId`, issues);
 	const endJunctionId = readId(record.endJunctionId, `${path}.endJunctionId`, issues);
 	const thickness = readPositiveNumber(record.thickness, `${path}.thickness`, issues);
@@ -230,6 +231,7 @@ export function parseWall(
 	const name = parseOptionalName(record.name, `${path}.name`, issues);
 	if (
 		!id ||
+		!levelId ||
 		!startJunctionId ||
 		!endJunctionId ||
 		thickness === undefined ||
@@ -275,6 +277,7 @@ export function parseWall(
 	}
 	return {
 		id,
+		levelId,
 		startJunctionId,
 		endJunctionId,
 		thickness,
@@ -485,11 +488,22 @@ export function parseRegion(
 	if (!record) return undefined;
 	assertAllowedKeys(
 		record,
-		['id', 'role', 'footprint', 'elevation', 'thickness', 'form', 'intendedGaps', 'name'],
+		[
+			'id',
+			'levelId',
+			'role',
+			'footprint',
+			'elevation',
+			'thickness',
+			'form',
+			'intendedGaps',
+			'name',
+		],
 		path,
 		issues,
 	);
 	const id = readId(record.id, `${path}.id`, issues);
+	const levelId = readId(record.levelId, `${path}.levelId`, issues);
 	const role = readEnum(record.role, `${path}.role`, ['floor', 'overhead'], issues);
 	const elevation = readNumber(record.elevation, `${path}.elevation`, issues);
 	const thickness = readPositiveNumber(record.thickness, `${path}.thickness`, issues);
@@ -515,6 +529,7 @@ export function parseRegion(
 	const name = parseOptionalName(record.name, `${path}.name`, issues);
 	if (
 		!id ||
+		!levelId ||
 		!role ||
 		elevation === undefined ||
 		thickness === undefined ||
@@ -552,6 +567,7 @@ export function parseRegion(
 	}
 	return {
 		id,
+		levelId,
 		role,
 		footprint: { kind: 'polygon', points },
 		elevation,

@@ -10,7 +10,7 @@ import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 const rectangle: LayoutVec2[] = [[1, -3], [3, -3], [3, -1], [1, -1]];
 function slab(id: string, elevation: number, role: LayoutRegion['role'] = 'floor'): LayoutRegion {
 	return {
-		id, role, elevation, thickness: 0.2, footprint: { kind: 'polygon', points: structuredClone(rectangle) },
+		id, levelId: 'floor', role, elevation, thickness: 0.2, footprint: { kind: 'polygon', points: structuredClone(rectangle) },
 		form: { kind: 'flat' }, intendedGaps: []
 	};
 }
@@ -130,7 +130,7 @@ describe('Layout 9 horizontal regions', () => {
 	it('fans out splits, unions a dissolve and drops retired Wall intent', () => {
 		const baseline = createEmptyWallFirstLayoutDocument();
 		const chain = planWallChain({
-			baseline, points: [[0, 0], [6, 0]], close: false, capture: { nonce: 'region-lineage' }, levelId: baseline.floor.id
+			baseline, points: [[0, 0], [6, 0]], close: false, capture: { nonce: 'region-lineage' }, levelId: baseline.levels[0]!.id
 		});
 		if (chain.kind !== 'success') throw new Error(chain.rejection.message);
 		const wall = chain.document.walls[0]!;
@@ -140,10 +140,10 @@ describe('Layout 9 horizontal regions', () => {
 		});
 		if (split.kind !== 'success') throw new Error('Split refused');
 		expect(split.document.regions[0]!.intendedGaps).toEqual([wall.id, 'wall-split'].sort());
-		const join = planDissolveJunction(split.document, split.junctionId, { nonce: 'region-join' }, source.floor.id);
+		const join = planDissolveJunction(split.document, split.junctionId, { nonce: 'region-join' }, source.levels[0]!.id);
 		if (join.kind !== 'success') throw new Error(join.rejection.message);
 		expect(join.document.regions[0]!.intendedGaps).toEqual([join.document.walls[0]!.id]);
-		const removal = planDeleteWall(join.document, join.document.walls[0]!.id, { nonce: 'region-erase' }, source.floor.id);
+		const removal = planDeleteWall(join.document, join.document.walls[0]!.id, { nonce: 'region-erase' }, source.levels[0]!.id);
 		if (removal.kind !== 'success') throw new Error(removal.rejection.message);
 		expect(removal.document.regions[0]!.intendedGaps).toEqual([]);
 		expect(validateWallFirstLayoutDocument(removal.document).success).toBe(true);

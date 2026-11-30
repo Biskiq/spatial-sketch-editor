@@ -31,13 +31,13 @@ function project(entities: readonly SceneEntity[], elevation = 0): Promise<Proje
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	return createUnitProject({
 		id: PROJECT_ID,
 		name: 'Floor support',
-		layout: { ...planned.document, floor: { ...planned.document.floor, elevation } },
+		layout: { ...planned.document, levels: [{ ...planned.document.levels[0]!, elevation }] },
 		scene: {
 			formatVersion: 1,
 			textures: [],

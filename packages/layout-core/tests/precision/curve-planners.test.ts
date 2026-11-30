@@ -60,6 +60,7 @@ function documentOf(
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -67,17 +68,17 @@ function documentOf(
 			top: { kind: 'level' },
 			centerline
 		},
-		{ id: 'wall-x', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-x', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE }
 	];
 	if (options.withRoom) {
 		document.walls = [
 			document.walls[0]!,
-			{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: LINE },
-			{ id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: LINE },
-			{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: LINE }
 		];
 		document.rooms = [
@@ -706,6 +707,7 @@ describe('exact curved-Wall split', () => {
 		const document = curvedDocument();
 		document.walls.push({
 			id: 'wall-e',
+			levelId: 'floor',
 			startJunctionId: 'j-d',
 			endJunctionId: 'j-c',
 			thickness: 0.2,

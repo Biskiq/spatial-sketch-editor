@@ -222,13 +222,17 @@ export function closedChainWalls(options: {
 	 * height; no fixed default survives on this (or any) Wall-birth path.
 	 */
 	height: number;
+	/** The fixture's Level id; defaults to the starter Level. */
+	levelId?: string;
 }): Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'> {
 	const thickness = options.thickness ?? 0.2;
 	const height = options.height;
+	const levelId = options.levelId ?? 'floor';
 	return {
 		junctions: options.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: options.walls.map(([id, start, end]) => ({
 			id,
+			levelId,
 			startJunctionId: start,
 			endJunctionId: end,
 			thickness,

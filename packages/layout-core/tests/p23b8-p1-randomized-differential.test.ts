@@ -35,7 +35,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 	const empty = createEmptyWallFirstLayoutDocument();
 	return {
 		...empty,
-		floor: { ...empty.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...empty.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -52,7 +52,7 @@ function rectBaseline(): LayoutDocumentWallFirst {
 		] as LayoutVec2[],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(`rect baseline rejected: ${plan.rejection.code}`);
 	return plan.document;
@@ -155,7 +155,7 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 					],
 					close: true,
 					capture: freshCapture(),
-					levelId: document.floor.id
+					levelId: document.levels[0]!.id
 				});
 				if (plan.kind === 'success') {
 					accepted[0]! += 1;
@@ -173,7 +173,7 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 				// Format 6 — the role-change caller is gone; the same shared function is
 				// reached by removing the Wall instead (the geometry the old partition
 				// flip expressed).
-				const plan = planDeleteWall(document, wall.id, freshCapture(), document.floor.id);
+				const plan = planDeleteWall(document, wall.id, freshCapture(), document.levels[0]!.id);
 				if (plan.kind === 'success') {
 					accepted[1]! += 1;
 					expect(flagSurvivingKeyWithChangedGeometry(document, plan.document)).toEqual([]);
@@ -192,7 +192,7 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 					rejected[2]! += 1;
 					return;
 				}
-				const plan = planDissolveJunction(document, degreeTwo.id, freshCapture(), document.floor.id);
+				const plan = planDissolveJunction(document, degreeTwo.id, freshCapture(), document.levels[0]!.id);
 				if (plan.kind === 'success') {
 					accepted[2]! += 1;
 					expect(flagSurvivingKeyWithChangedGeometry(document, plan.document)).toEqual([]);

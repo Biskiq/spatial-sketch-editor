@@ -37,7 +37,7 @@ const planner: DomainPlanner<ProjectEnvelope> = {
 		if (plan.kind === 'rejected') return { kind: 'rejected', code: plan.rejection.code, message: plan.rejection.message, diagnostics: [] };
 		const reference = { version: 1 as const, domain: 'layout' as const, subject: { kind: 'wall', id: wall.id },
 			revision: { kind: 'exact' as const, contentRevision: project.units.layout.header.contentRevision },
-			instancePath: [], location: { kind: 'layout-location' as const, levelId: layout.floor.id, structureInstancePath: [] }, componentId: null, capabilityId: null };
+			instancePath: [], location: { kind: 'layout-location' as const, levelId: layout.levels[0]!.id, structureInstancePath: [] }, componentId: null, capabilityId: null };
 		return { kind: 'prepared', candidate: { operationId: intent.operationId,
 			sourceKind: UNIT_SOURCE_KIND, sourceVersion: UNIT_SOURCE_VERSION,
 			source: replaceUnitData(project, 'layout', plan.document),
@@ -112,7 +112,7 @@ export function heightIntent({ stage, authoring }: StageAdapterServices): Author
 	return { version: 1, kind: KIND, operationId: crypto.randomUUID(), expectedRevision: authoring.acceptedRevision(),
 		targets: [{ version: 1, domain: 'layout', subject: { kind: 'wall', id: wall.id },
 			revision: { kind: 'exact', contentRevision: snapshot.domain.unitRevisions.layout },
-			instancePath: [], location: { kind: 'layout-location', levelId: layout.floor.id, structureInstancePath: [] }, componentId: null, capabilityId: null }],
+			instancePath: [], location: { kind: 'layout-location', levelId: layout.levels[0]!.id, structureInstancePath: [] }, componentId: null, capabilityId: null }],
 		payload: {}, capturedInputs: [], allocatedIds: [] };
 }
 

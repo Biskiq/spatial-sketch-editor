@@ -43,7 +43,7 @@ function createRotunda(options: {
 			thickness: options.thickness ?? 0.2,
 			height: options.height ?? 3,
 			capture: cap(options.seed ?? 'c2-rotunda'),
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 			roomNamePrefix: 'Rotunda'
 		})
 	);
@@ -78,7 +78,7 @@ function createConnectedRing(options: { center?: LayoutVec2; radius?: number; se
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: rot.wallId }],
 			capture: cap(`${options.seed ?? 'c2-ring'}-a1`),
-			levelId: rot.document.floor.id
+			levelId: rot.document.levels[0]!.id
 		})
 	);
 	// Attach 2nd leg at left rim (-r, 0) -> (-r - 4, 0)
@@ -93,7 +93,7 @@ function createConnectedRing(options: { center?: LayoutVec2; radius?: number; se
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: arc2 }],
 			capture: cap(`${options.seed ?? 'c2-ring'}-a2`),
-			levelId: a1.document.floor.id
+			levelId: a1.document.levels[0]!.id
 		})
 	);
 	return {
@@ -134,7 +134,7 @@ function createAttachedGallery(options: {
 			endpointHostSnaps: [{ pointIndex: 0, wallId: rot.wallId }],
 			endpointJunctionSnaps: [{ pointIndex: 4, junctionId: rot.seamId }],
 			capture: cap(`${options.seed ?? 'c2-gallery'}-annex`),
-			levelId: rot.document.floor.id
+			levelId: rot.document.levels[0]!.id
 		})
 	);
 	const galleryRoom = attach.document.rooms.find((r) => r.id !== rot.roomId)!;
@@ -162,7 +162,7 @@ function createCoupledRoundFixture() {
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: rot1.wallId }],
 			capture: cap('c1-a1'),
-			levelId: rot1.document.floor.id
+			levelId: rot1.document.levels[0]!.id
 		})
 	);
 	const r1Arc2 = r1Attach.createdWallIds.find((id) => !r1Attach.authoredWallIds.includes(id))!;
@@ -176,7 +176,7 @@ function createCoupledRoundFixture() {
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: r1Arc2 }],
 			capture: cap('c1-a2'),
-			levelId: r1Attach.document.floor.id
+			levelId: r1Attach.document.levels[0]!.id
 		})
 	);
 	const r1StubIds = new Set([r1Attach.authoredWallIds[0]!, r1Attach2.authoredWallIds[0]!]);
@@ -203,7 +203,7 @@ function createCoupledRoundFixture() {
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: rot2.wallId }],
 			capture: cap('c2-a1'),
-			levelId: rot2.document.floor.id
+			levelId: rot2.document.levels[0]!.id
 		})
 	);
 	const r2Arc2 = r2Attach.createdWallIds.find((id) => !r2Attach.authoredWallIds.includes(id))!;
@@ -217,7 +217,7 @@ function createCoupledRoundFixture() {
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: rot2.wallId }],
 			capture: cap('c2-a2'),
-			levelId: r2Attach.document.floor.id
+			levelId: r2Attach.document.levels[0]!.id
 		})
 	);
 	const r2StubIds = new Set([r2Attach.authoredWallIds[0]!, r2Attach2.authoredWallIds[0]!]);
@@ -229,6 +229,7 @@ function createCoupledRoundFixture() {
 		.filter((w) => !r2StubIds.has(w.id))
 		.map((w) => ({
 			...w,
+			levelId: 'floor',
 			startJunctionId: remapJ(w.startJunctionId),
 			endJunctionId: remapJ(w.endJunctionId)
 		}));
@@ -292,7 +293,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						end: rimPt,
 						endpointHostWallId: hostWallId,
 						capture: cap(`attach-seg-${idx}`),
-						levelId: doc.floor.id
+						levelId: doc.levels[0]!.id
 					})
 				);
 				doc = plan.document;
@@ -345,7 +346,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'window', offset: len / 2 - 0.5, width: 1.0, height: 1.2, sillHeight: 1 },
 					cap('seam-only-op'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const attached = expectSuccess(
@@ -358,7 +359,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					close: false,
 					endpointJunctionSnaps: [{ pointIndex: 0, junctionId: rot.seamId }],
 					capture: cap('seam-only-attach'),
-					levelId: withOp.floor.id
+					levelId: withOp.levels[0]!.id
 				})
 			);
 			const room = attached.document.rooms.find((r) => r.id === rot.roomId)!;
@@ -384,7 +385,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 3, wallId: rot.wallId }
 					],
 					capture: cap('two-snap-order'),
-					levelId: rot.document.floor.id
+					levelId: rot.document.levels[0]!.id
 				})
 			);
 			const plan2 = expectSuccess(
@@ -397,7 +398,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 0, wallId: rot.wallId }
 					],
 					capture: cap('two-snap-order'),
-					levelId: rot.document.floor.id
+					levelId: rot.document.levels[0]!.id
 				})
 			);
 			expect(serializeWallFirstLayoutDocument(plan1.document)).toBe(
@@ -426,7 +427,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 3, wallId: arcId }
 					],
 					capture: cap('two-snap-open-stroke'),
-					levelId: ring.document.floor.id
+					levelId: ring.document.levels[0]!.id
 				})
 			);
 			expect(plan.document.rooms.find((r) => r.id === ring.roomId)!.boundary.length).toBeGreaterThanOrEqual(5);
@@ -449,7 +450,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				],
 				close: false,
 				capture: cap('undeclared-cross'),
-				levelId: rot.document.floor.id
+				levelId: rot.document.levels[0]!.id
 			});
 			expect(undeclared.kind).toBe('rejected');
 
@@ -464,7 +465,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					end: [nonSeamRimPt[0] + 4, nonSeamRimPt[1] + 4],
 					endpointJunctionSnaps: [{ pointIndex: 0, junctionId: nonSeamRimId }],
 					capture: cap('rim-attach-existing'),
-					levelId: ring.document.floor.id
+					levelId: ring.document.levels[0]!.id
 				})
 			);
 			expect(rimAttached.startJunctionId).toBe(nonSeamRimId);
@@ -482,7 +483,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					start: [-10, 2],
 					end: [10, 2],
 					capture: cap('indep-ring-cross'),
-					levelId: ring.document.floor.id
+					levelId: ring.document.levels[0]!.id
 				})
 			);
 			expect(independentOnRing.splitWallIds).toEqual([]);
@@ -497,7 +498,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					end: [0, 5],
 					endpointHostWallId: rot.wallId,
 					capture: cap('rekey-falsifier'),
-					levelId: rot.document.floor.id
+					levelId: rot.document.levels[0]!.id
 				})
 			);
 			const attachedRoom = singleAttach.document.rooms.find((r) => r.id === rot.roomId)!;
@@ -533,7 +534,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					thickness: 0.2,
 					height: 3,
 					capture: cap('oo-rot2'),
-					levelId: rot1.document.floor.id,
+					levelId: rot1.document.levels[0]!.id,
 					roomNamePrefix: 'Rotunda'
 				})
 			);
@@ -577,7 +578,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, wallId: rot2WallId }
 					],
 					capture: cap('oo-bridge-1'),
-					levelId: twoCircleDoc.floor.id
+					levelId: twoCircleDoc.levels[0]!.id
 				})
 			);
 			expect(ooPlan.document.rooms).toHaveLength(2);
@@ -608,7 +609,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					center: [16, 10],
 					rim: [11, 10],
 					capture: cap('oo-seam-b'),
-					levelId: rotA.document.floor.id,
+					levelId: rotA.document.levels[0]!.id,
 					roomNamePrefix: 'Rotunda'
 				})
 			);
@@ -622,7 +623,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, junctionId: rotBCreate.junctionId }
 					],
 					capture: cap('oo-seam-bridge'),
-					levelId: rotBCreate.document.floor.id
+					levelId: rotBCreate.document.levels[0]!.id
 				})
 			);
 			expect(ooSeamPlan.document.rooms).toHaveLength(2);
@@ -641,7 +642,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, wallId: ooR2SecondArcId }
 					],
 					capture: cap('oeqo-bridge-2'),
-					levelId: ooPlan.document.floor.id
+					levelId: ooPlan.document.levels[0]!.id
 				})
 			);
 			expect(oeqoPlan.document.rooms).toHaveLength(3);
@@ -747,7 +748,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					twoCircleDoc,
 					{ wallId: rot2WallId, kind: 'door', offset: rot2Len - 0.4, width: 0.8, height: 2.1, sillHeight: 0 },
 					cap('oo-seam-block-op'),
-					twoCircleDoc.floor.id
+					twoCircleDoc.levels[0]!.id
 				)
 			).document;
 			const beforeSeamBlockJson = serializeWallFirstLayoutDocument(seamBlockedDoc);
@@ -760,7 +761,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					{ pointIndex: 1, wallId: rot2WallId }
 				],
 				capture: cap('oo-seam-block-try'),
-				levelId: seamBlockedDoc.floor.id
+				levelId: seamBlockedDoc.levels[0]!.id
 			});
 			expect(seamBlockedAttempt).toMatchObject({ kind: 'rejected', rejection: { code: 'noding_rejected' } });
 			if (seamBlockedAttempt.kind === 'rejected') {
@@ -775,7 +776,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					twoCircleDoc,
 					{ wallId: rot2WallId, kind: 'window', offset: rot2Len * 0.25 - 0.5, width: 1.0, height: 1.2, sillHeight: 1 },
 					cap('oo-int-block-op'),
-					twoCircleDoc.floor.id
+					twoCircleDoc.levels[0]!.id
 				)
 			).document;
 			const beforeIntBlockJson = serializeWallFirstLayoutDocument(opInteriorDoc);
@@ -788,7 +789,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					{ pointIndex: 1, wallId: rot2WallId }
 				],
 				capture: cap('oo-int-block-try'),
-				levelId: opInteriorDoc.floor.id
+				levelId: opInteriorDoc.levels[0]!.id
 			});
 			expect(intBlockedAttempt).toMatchObject({ kind: 'rejected', rejection: { code: 'noding_rejected' } });
 			if (intBlockedAttempt.kind === 'rejected') {
@@ -810,7 +811,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					ring.document,
 					{ wallId: arcId, kind: 'window', offset: arcLen * 0.25, width: 0.8, height: 1.2, sillHeight: 1 },
 					cap('resize-op'),
-					ring.document.floor.id
+					ring.document.levels[0]!.id
 				)
 			).document;
 
@@ -839,7 +840,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					docWithCurvedNeighbour,
 					{ wallId: outsideId, kind: 'door', offset: 2.0, width: 0.9, height: 2.1, sillHeight: 0 },
 					cap('nb-unscaled-op'),
-					docWithCurvedNeighbour.floor.id
+					docWithCurvedNeighbour.levels[0]!.id
 				)
 			).document;
 
@@ -859,7 +860,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, junctionId: rimJ2 }
 					],
 					capture: cap('two-end-arch'),
-					levelId: withOutsideOp.floor.id
+					levelId: withOutsideOp.levels[0]!.id
 				})
 			);
 			const twoEndWallId = withTwoEndNeighbour.authoredWallIds[0]!;
@@ -916,7 +917,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					ring.document,
 					{ wallId: outsideId, kind: 'door', offset: 0.1, width: 3.8, height: 2.1, sillHeight: 0 },
 					cap('nb-op'),
-					ring.document.floor.id
+					ring.document.levels[0]!.id
 				)
 			).document;
 			const beforeJson = serializeWallFirstLayoutDocument(withNbOp);
@@ -976,13 +977,13 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					endpointHostSnaps: [{ pointIndex: 0, wallId: rotOutline.wallId }],
 					endpointJunctionSnaps: [{ pointIndex: 8, junctionId: rotOutline.seamId }],
 					capture: cap('notch-annex'),
-					levelId: rotOutline.document.floor.id
+					levelId: rotOutline.document.levels[0]!.id
 				})
 			);
 			const notchSpaceId = notchAttach.document.rooms.find((r) => r.id !== rotOutline.roomId)!.id;
 			const firstLegWallId = notchAttach.authoredWallIds[0]!;
 			const openedNotch = expectSuccess(
-				planDeleteWall(notchAttach.document, firstLegWallId, cap('open-notch'), notchAttach.document.floor.id)
+				planDeleteWall(notchAttach.document, firstLegWallId, cap('open-notch'), notchAttach.document.levels[0]!.id)
 			).document;
 			expect(validateWallFirstLayoutDocument(openedNotch).success).toBe(true);
 			const beforeNotchJson = serializeWallFirstLayoutDocument(openedNotch);
@@ -1008,11 +1009,11 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					],
 					close: true,
 					capture: cap('contain-box'),
-					levelId: rotContain.document.floor.id
+					levelId: rotContain.document.levels[0]!.id
 				})
 			);
 			const innerOpen = expectSuccess(
-				planDeleteWall(innerBox.document, innerBox.authoredWallIds[0]!, cap('contain-open'), innerBox.document.floor.id)
+				planDeleteWall(innerBox.document, innerBox.authoredWallIds[0]!, cap('contain-open'), innerBox.document.levels[0]!.id)
 			).document;
 			const innerOpenId = innerOpen.rooms.find((r) => r.id !== rotContain.roomId)!.id;
 			const beforeContainJson = serializeWallFirstLayoutDocument(innerOpen);
@@ -1038,11 +1039,11 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					],
 					close: true,
 					capture: cap('overlap-box'),
-					levelId: rotOverlap.document.floor.id
+					levelId: rotOverlap.document.levels[0]!.id
 				})
 			);
 			const sideOpen = expectSuccess(
-				planDeleteWall(sideBox.document, sideBox.authoredWallIds[3]!, cap('overlap-open'), sideBox.document.floor.id)
+				planDeleteWall(sideBox.document, sideBox.authoredWallIds[3]!, cap('overlap-open'), sideBox.document.levels[0]!.id)
 			).document;
 			const sideOpenId = sideOpen.rooms.find((r) => r.id !== rotOverlap.roomId)!.id;
 			const beforeOverlapJson = serializeWallFirstLayoutDocument(sideOpen);
@@ -1071,7 +1072,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					originRing.document,
 					{ wallId: originArcId, kind: 'window', offset: 1.0, width: 0.8, height: 1.2, sillHeight: 1 },
 					cap('num-op-o'),
-					originRing.document.floor.id
+					originRing.document.levels[0]!.id
 				)
 			).document;
 			let docS = expectSuccess(
@@ -1079,7 +1080,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					shiftedRing.document,
 					{ wallId: shiftedArcId, kind: 'window', offset: 1.0, width: 0.8, height: 1.2, sillHeight: 1 },
 					cap('num-op-s'),
-					shiftedRing.document.floor.id
+					shiftedRing.document.levels[0]!.id
 				)
 			).document;
 
@@ -1164,7 +1165,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, wallId: base.wallId }
 					],
 					capture: cap(`collapse-try-${label}`),
-					levelId: base.document.floor.id
+					levelId: base.document.levels[0]!.id
 				});
 				expect(collapsed.kind).toBe('rejected');
 				expect(serializeWallFirstLayoutDocument(base.document)).toBe(baseJson);
@@ -1181,7 +1182,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'door', offset: len - 0.3, width: 0.8, height: 2.1, sillHeight: 0 },
 					cap('seam-door'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const blockedAttach = planWallChain({
@@ -1193,7 +1194,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				close: false,
 				endpointHostSnaps: [{ pointIndex: 0, wallId: rot.wallId }],
 				capture: cap('blocked-attach'),
-				levelId: withSeamOp.floor.id
+				levelId: withSeamOp.levels[0]!.id
 			});
 			expect(blockedAttach.kind).toBe('rejected');
 			if (blockedAttach.kind === 'rejected') {
@@ -1206,7 +1207,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'window', offset: len * 0.25 - 0.5, width: 1.0, height: 1.2, sillHeight: 1 },
 					cap('int-win'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const intBlocked = planWallSegment({
@@ -1215,7 +1216,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				end: [0, 5],
 				endpointHostWallId: rot.wallId,
 				capture: cap('int-cut-fail'),
-				levelId: withIntOp.floor.id
+				levelId: withIntOp.levels[0]!.id
 			});
 			expect(intBlocked).toMatchObject({ kind: 'rejected', rejection: { code: 'noding_rejected' } });
 			if (intBlocked.kind === 'rejected') {
@@ -1229,7 +1230,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'window', offset: cutDist - 1.0, width: 1.0, height: 1.2, sillHeight: 1 },
 					cap('exact-end-op'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const exactEndPlan = expectSuccess(
@@ -1239,7 +1240,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					end: [0, 5],
 					endpointHostWallId: rot.wallId,
 					capture: cap('exact-end-cut'),
-					levelId: exactEndDoc.floor.id
+					levelId: exactEndDoc.levels[0]!.id
 				})
 			);
 			expect(exactEndPlan.document.openings[0]!.wallId).toBe(rot.wallId);
@@ -1249,7 +1250,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'window', offset: cutDist, width: 1.0, height: 1.2, sillHeight: 1 },
 					cap('exact-start-op'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const exactStartPlan = expectSuccess(
@@ -1259,7 +1260,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					end: [0, 5],
 					endpointHostWallId: rot.wallId,
 					capture: cap('exact-start-cut'),
-					levelId: exactStartDoc.floor.id
+					levelId: exactStartDoc.levels[0]!.id
 				})
 			);
 			const followingArcId = exactStartPlan.createdWallIds.find(
@@ -1281,8 +1282,8 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				walls: document.walls.map((wall) => (wall.id === memberId ? { ...wall, top } : wall))
 			});
 			const detachAll = (document: LayoutDocumentWallFirst) => {
-				const first = expectSuccess(planDeleteWall(document, ring.outsideWallIds[0]!, cap('top-del-1'), document.floor.id));
-				return planDeleteWall(first.document, ring.outsideWallIds[1]!, cap('top-del-2'), first.document.floor.id);
+				const first = expectSuccess(planDeleteWall(document, ring.outsideWallIds[0]!, cap('top-del-1'), document.levels[0]!.id));
+				return planDeleteWall(first.document, ring.outsideWallIds[1]!, cap('top-del-2'), first.document.levels[0]!.id);
 			};
 
 			// A level ring still repacks.
@@ -1326,13 +1327,13 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					ring.document,
 					{ wallId: laterArcId, kind: 'window', offset: 0.5, width: 0.9, height: 1.2, sillHeight: 1 },
 					cap('repack-op'),
-					ring.document.floor.id
+					ring.document.levels[0]!.id
 				)
 			).document;
 
 			// Delete 1st outside wall -> still attached by 2nd outside wall, no repack yet.
 			const d1 = expectSuccess(
-				planDeleteWall(withOp, ring.outsideWallIds[0]!, cap('del-1'), withOp.floor.id)
+				planDeleteWall(withOp, ring.outsideWallIds[0]!, cap('del-1'), withOp.levels[0]!.id)
 			);
 			expect(d1.repackedRoundRoomIds).toBeUndefined();
 			expect(d1.document.rooms.find((r) => r.id === ring.roomId)!.boundary.length).toBeGreaterThan(1);
@@ -1341,7 +1342,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			const mixedHeight = expectSuccess(
 				planExactWallHeight(d1.document, laterArcId, 4.2)
 			).document;
-			const refusedMixed = planDeleteWall(mixedHeight, ring.outsideWallIds[1]!, cap('del-2-fail'), mixedHeight.floor.id);
+			const refusedMixed = planDeleteWall(mixedHeight, ring.outsideWallIds[1]!, cap('del-2-fail'), mixedHeight.levels[0]!.id);
 			expect(refusedMixed).toMatchObject({
 				kind: 'rejected',
 				rejection: { code: 'round_repack_conflict' }
@@ -1349,7 +1350,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// Uniform attributes: deleting 2nd (last) outside wall repacks automatically!
 			const d2 = expectSuccess(
-				planDeleteWall(d1.document, ring.outsideWallIds[1]!, cap('del-2-ok'), d1.document.floor.id)
+				planDeleteWall(d1.document, ring.outsideWallIds[1]!, cap('del-2-ok'), d1.document.levels[0]!.id)
 			);
 			expect(d2.repackedRoundRoomIds).toEqual([ring.roomId]);
 			expect(d2.document.walls).toHaveLength(1);
@@ -1375,11 +1376,11 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					start: [20, 0],
 					end: [24, 0],
 					capture: cap('extra-unrelated'),
-					levelId: isolatedRingCopy.floor.id
+					levelId: isolatedRingCopy.levels[0]!.id
 				})
 			).document;
 			const afterUnrelatedDelete = expectSuccess(
-				planDeleteWall(extra, extra.walls.at(-1)!.id, cap('del-unrelated'), extra.floor.id)
+				planDeleteWall(extra, extra.walls.at(-1)!.id, cap('del-unrelated'), extra.levels[0]!.id)
 			);
 			expect(afterUnrelatedDelete.repackedRoundRoomIds).toBeUndefined();
 			expect(afterUnrelatedDelete.document.rooms.find((r) => r.id === ring.roomId)!.boundary.length).toBeGreaterThan(1);
@@ -1388,7 +1389,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 		it('repacks cleanly when removing an attached gallery via planRemoveRoom', () => {
 			const gal = createAttachedGallery({ seed: 'gal-remove' });
 			const removed = expectSuccess(
-				planRemoveRoom(gal.document, gal.galleryId, cap('remove-gal'), gal.document.floor.id)
+				planRemoveRoom(gal.document, gal.galleryId, cap('remove-gal'), gal.document.levels[0]!.id)
 			);
 			expect(removed.repackedRoundRoomIds).toEqual([gal.rotundaId]);
 			expect(removed.document.walls).toHaveLength(1);
@@ -1405,7 +1406,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// 1. Shared arc erase -> SP1 merge clears round (or retires Rotunda into Gallery).
 			const merged = expectSuccess(
-				planDeleteWall(gal.document, sharedArc.wallId, cap('merge-clear'), gal.document.floor.id)
+				planDeleteWall(gal.document, sharedArc.wallId, cap('merge-clear'), gal.document.levels[0]!.id)
 			);
 			expect(
 				merged.retiredRoomIds.includes(gal.rotundaId) ||
@@ -1415,7 +1416,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// 2. Exterior arc erase -> open Space preserves ID and clears round.
 			const opened = expectSuccess(
-				planDeleteWall(gal.document, exteriorArc.wallId, cap('open-clear'), gal.document.floor.id)
+				planDeleteWall(gal.document, exteriorArc.wallId, cap('open-clear'), gal.document.levels[0]!.id)
 			);
 			expect(opened.clearedRoundRoomIds).toContain(gal.rotundaId);
 			const openSpace = opened.document.rooms.find((r) => r.id === gal.rotundaId)!;
@@ -1439,7 +1440,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, junctionId: jOpp }
 					],
 					capture: cap('divide-chord'),
-					levelId: ring.document.floor.id
+					levelId: ring.document.levels[0]!.id
 				})
 			);
 			expect(divided.clearedRoundRoomIds).toEqual([ringRoom.id]);
@@ -1459,7 +1460,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					close: false,
 					endpointHostSnaps: [{ pointIndex: 0, wallId: rotInside.wallId }],
 					capture: cap('b1-a1'),
-					levelId: rotInside.document.floor.id
+					levelId: rotInside.document.levels[0]!.id
 				})
 			);
 			// Create a small enclosed box inside the chord region that the virtual edge would overlap.
@@ -1474,7 +1475,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					],
 					close: true,
 					capture: cap('b1-inner-box'),
-					levelId: attached.document.floor.id
+					levelId: attached.document.levels[0]!.id
 				})
 			);
 			const arcToDelete = boxInside.document.rooms
@@ -1482,7 +1483,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				.boundary[0]!.wallId;
 			const beforeSnapshot = serializeWallFirstLayoutDocument(boxInside.document);
 			const b1Delete = expectSuccess(
-				planDeleteWall(boxInside.document, arcToDelete, cap('b1-del'), boxInside.document.floor.id)
+				planDeleteWall(boxInside.document, arcToDelete, cap('b1-del'), boxInside.document.levels[0]!.id)
 			);
 			expect(b1Delete.retiredRoomIds).toContain(rotInside.roomId);
 			expect(b1Delete.spaceRetirements?.some((s) => s.roomId === rotInside.roomId)).toBe(true);
@@ -1506,7 +1507,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: ring.document,
 					roomId: ring.roomId,
 					capture: cap('rel-ring'),
-					levelId: ring.document.floor.id
+					levelId: ring.document.levels[0]!.id
 				})
 			);
 			expect(rel.mode).toBe('cleared-ring');
@@ -1542,7 +1543,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: docWithGaps,
 					roomId: rot.roomId,
 					capture: cap('rel-unocc'),
-					levelId: docWithGaps.floor.id
+					levelId: docWithGaps.levels[0]!.id
 				})
 			);
 			expect(rel.mode).toBe('split-closed-circle');
@@ -1564,7 +1565,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'door', offset: len - 0.5, width: 1.0, height: 2.1, sillHeight: 0 },
 					cap('occ-door'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const withWin = expectSuccess(
@@ -1572,7 +1573,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					withSeamDoor,
 					{ wallId: rot.wallId, kind: 'window', offset: len * 0.5 - 0.4, width: 0.8, height: 1.2, sillHeight: 1 },
 					cap('occ-win'),
-					withSeamDoor.floor.id
+					withSeamDoor.levels[0]!.id
 				)
 			).document;
 
@@ -1581,7 +1582,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: withWin,
 					roomId: rot.roomId,
 					capture: cap('rel-occ-cap'),
-					levelId: withWin.floor.id
+					levelId: withWin.levels[0]!.id
 				})
 			);
 			const rel2 = expectSuccess(
@@ -1589,7 +1590,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: withWin,
 					roomId: rot.roomId,
 					capture: cap('rel-occ-cap'),
-					levelId: withWin.floor.id
+					levelId: withWin.levels[0]!.id
 				})
 			);
 			expect(serializeWallFirstLayoutDocument(rel1.document)).toBe(
@@ -1707,7 +1708,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// Seam dissolve refuses round_room_member_locked.
 			expect(
-				planDissolveJunction(ring.document, ring.seamId, cap('dissolve-seam'), ring.document.floor.id)
+				planDissolveJunction(ring.document, ring.seamId, cap('dissolve-seam'), ring.document.levels[0]!.id)
 			).toMatchObject({
 				kind: 'rejected',
 				rejection: { code: 'round_room_member_locked', message: ROUND_ROOM_MEMBER_EDIT_MESSAGE }
@@ -1738,7 +1739,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// Non-seam tangent join on >=3-arc Round ring succeeds (even at [2**32, -(2**32)]!).
 			const joined = expectSuccess(
-				planDissolveJunction(sub.document, 'sub-j', cap('dissolve-non-seam'), sub.document.floor.id)
+				planDissolveJunction(sub.document, 'sub-j', cap('dissolve-non-seam'), sub.document.levels[0]!.id)
 			);
 			expect(joined.document.rooms.find((r) => r.id === ring.roomId)!.round).toEqual({
 				center: [0, 0],
@@ -1754,7 +1755,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				)
 			);
 			expectSuccess(
-				planDissolveJunction(bigSub.document, 'big-sub-j', cap('big-dissolve-ok'), bigSub.document.floor.id)
+				planDissolveJunction(bigSub.document, 'big-sub-j', cap('big-dissolve-ok'), bigSub.document.levels[0]!.id)
 			);
 		});
 	});
@@ -1773,6 +1774,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					w.id === sharedId
 						? {
 								...w,
+								levelId: 'floor',
 								startJunctionId: w.endJunctionId,
 								endJunctionId: w.startJunctionId,
 								centerline: wallCubicChain(rev.knots, rev.spans)
@@ -1811,7 +1813,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// Survives opening into an open Space (virtual edges excluded) and clears on retirement.
 			const opened = expectSuccess(
-				planDeleteWall(reversedDoc, room.boundary[1]!.wallId, cap('int-open'), reversedDoc.floor.id)
+				planDeleteWall(reversedDoc, room.boundary[1]!.wallId, cap('int-open'), reversedDoc.levels[0]!.id)
 			).document;
 			const compiledOpen = compileWallFirstLayoutGeometry(opened).geometry;
 			const openRes = resolveLayoutRoomInterior(opened, compiledOpen, {
@@ -1824,7 +1826,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			}
 
 			const retired = expectSuccess(
-				planRemoveSpace(opened, ring.roomId, opened.floor.id)
+				planRemoveSpace(opened, ring.roomId, opened.levels[0]!.id)
 			).document;
 			const compiledRet = compileWallFirstLayoutGeometry(retired).geometry;
 			expect(
@@ -1848,7 +1850,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, junctionId: divJOpp }
 					],
 					capture: cap('int-div'),
-					levelId: divRing.document.floor.id
+					levelId: divRing.document.levels[0]!.id
 				})
 			);
 			const compiledDiv = compileWallFirstLayoutGeometry(divided.document).geometry;
@@ -1873,7 +1875,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			)!;
 			const exteriorArc = rotRoom.boundary.find((b) => b.wallId !== sharedArc.wallId)!;
 			const opened = expectSuccess(
-				planDeleteWall(gal.document, exteriorArc.wallId, cap('reclose-open'), gal.document.floor.id)
+				planDeleteWall(gal.document, exteriorArc.wallId, cap('reclose-open'), gal.document.levels[0]!.id)
 			).document;
 			const openSpace = opened.rooms.find((r) => r.id === gal.rotundaId)!;
 			const edge = openSpace.virtualEdges[0]!;
@@ -1889,7 +1891,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 						{ pointIndex: 1, junctionId: edge.endJunctionId }
 					],
 					capture: cap('reclose-wall'),
-					levelId: opened.floor.id
+					levelId: opened.levels[0]!.id
 				})
 			);
 			const reclosedRoom = reclosed.document.rooms.find((r) => r.id === gal.rotundaId)!;
@@ -1912,7 +1914,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: resized,
 					roomId: gal.rotundaId,
 					capture: cap('int-rel'),
-					levelId: resized.floor.id
+					levelId: resized.levels[0]!.id
 				})
 			).document;
 			expect(
@@ -1923,7 +1925,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			).toBe('resolved');
 
 			const repacked = expectSuccess(
-				planRemoveRoom(gal.document, gal.galleryId, cap('int-repack'), gal.document.floor.id)
+				planRemoveRoom(gal.document, gal.galleryId, cap('int-repack'), gal.document.levels[0]!.id)
 			).document;
 			const repackInt = resolveLayoutRoomInterior(
 				repacked,
@@ -1949,6 +1951,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					w.id === secondArcId
 						? {
 								...w,
+								levelId: 'floor',
 								startJunctionId: w.endJunctionId,
 								endJunctionId: w.startJunctionId,
 								centerline: wallCubicChain(rev.knots, rev.spans)
@@ -1972,7 +1975,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					revDoc,
 					{ wallId: secondArcId, kind: 'window', offset: 0.4, width: 0.8, height: 1.2, sillHeight: 1 },
 					cap('rev-repack-op'),
-					revDoc.floor.id
+					revDoc.levels[0]!.id
 				)
 			).document;
 			// Add V1 horizontal region with intendedGaps referencing every ring arc.
@@ -2003,34 +2006,34 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 
 			// Mixed thickness, mixed name, and open-Space virtual-edge anchor refuse round_repack_conflict.
 			const d1 = expectSuccess(
-				planDeleteWall(docWithRegion, ring.outsideWallIds[0]!, cap('rev-del-1'), docWithRegion.floor.id)
+				planDeleteWall(docWithRegion, ring.outsideWallIds[0]!, cap('rev-del-1'), docWithRegion.levels[0]!.id)
 			).document;
 			const mixedThick = expectSuccess(
 				planExactWallThickness(d1, secondArcId, 0.35)
 			).document;
 			expect(
-				planDeleteWall(mixedThick, ring.outsideWallIds[1]!, cap('rev-del-thick'), mixedThick.floor.id)
+				planDeleteWall(mixedThick, ring.outsideWallIds[1]!, cap('rev-del-thick'), mixedThick.levels[0]!.id)
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'round_repack_conflict' } });
 
 			const mixedName = expectSuccess(
 				planWallMetadataUpdate(d1, secondArcId, { name: 'Named Arc' })
 			).document;
 			expect(
-				planDeleteWall(mixedName, ring.outsideWallIds[1]!, cap('rev-del-name'), mixedName.floor.id)
+				planDeleteWall(mixedName, ring.outsideWallIds[1]!, cap('rev-del-name'), mixedName.levels[0]!.id)
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'round_repack_conflict' } });
 
 			// Open-Space virtual-edge anchor on a discarded rim Junction refuses round_repack_conflict.
 			const galAnchor = createAttachedGallery({ seed: 'repack-space-anchor' });
 			const openedGalAnchor = expectSuccess(
-				planDeleteWall(galAnchor.document, galAnchor.annexWallIds[0]!, cap('repack-open-gal'), galAnchor.document.floor.id)
+				planDeleteWall(galAnchor.document, galAnchor.annexWallIds[0]!, cap('repack-open-gal'), galAnchor.document.levels[0]!.id)
 			).document;
 			expect(
-				planDeleteWall(openedGalAnchor, galAnchor.annexWallIds[3]!, cap('rev-del-anchor'), openedGalAnchor.floor.id)
+				planDeleteWall(openedGalAnchor, galAnchor.annexWallIds[3]!, cap('rev-del-anchor'), openedGalAnchor.levels[0]!.id)
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'round_repack_conflict' } });
 
 			// Uniform repack succeeds, flips S5a side on reversed member, and carries V1 intendedGaps onto surviving closed Wall.
 			const repacked = expectSuccess(
-				planDeleteWall(d1, ring.outsideWallIds[1]!, cap('rev-del-ok'), d1.floor.id)
+				planDeleteWall(d1, ring.outsideWallIds[1]!, cap('rev-del-ok'), d1.levels[0]!.id)
 			);
 			const leftLineage = repacked.surfaceLineage.find(
 				(e) => e.to.kind === 'wall-side' && e.to.side === 'left'
@@ -2053,7 +2056,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'door', offset: len - 1.0, width: 2.0, height: 2.1, sillHeight: 0 },
 					cap('huge-seam'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const hugeOp = expectSuccess(
@@ -2061,7 +2064,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					seamFill,
 					{ wallId: rot.wallId, kind: 'window', offset: 1.0, width: len - 2.0, height: 1.2, sillHeight: 1 },
 					cap('huge-op'),
-					seamFill.floor.id
+					seamFill.levels[0]!.id
 				)
 			).document;
 			const beforeHugeJson = serializeWallFirstLayoutDocument(hugeOp);
@@ -2070,7 +2073,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: hugeOp,
 					roomId: rot.roomId,
 					capture: cap('rel-no-cuts'),
-					levelId: hugeOp.floor.id
+					levelId: hugeOp.levels[0]!.id
 				})
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'no_admissible_release_cuts' } });
 			expect(serializeWallFirstLayoutDocument(hugeOp)).toBe(beforeHugeJson);
@@ -2081,7 +2084,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document,
 					{ wallId: rot.wallId, kind: 'door', offset: len - 0.4, width: 0.8, height: 2.1, sillHeight: 0 },
 					cap('ref-door'),
-					rot.document.floor.id
+					rot.document.levels[0]!.id
 				)
 			).document;
 			const refByVirtual: LayoutDocumentWallFirst = {
@@ -2102,7 +2105,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: refByVirtual,
 					roomId: rot.roomId,
 					capture: cap('rel-ext-ref'),
-					levelId: refByVirtual.floor.id
+					levelId: refByVirtual.levels[0]!.id
 				})
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'seam_junction_referenced' } });
 
@@ -2112,12 +2115,12 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					document: rot.document,
 					roomId: rot.roomId,
 					capture: cap('two-arc-rel'),
-					levelId: rot.document.floor.id
+					levelId: rot.document.levels[0]!.id
 				})
 			);
 			const nonSeamJ = rel.createdJunctionIds[0]!;
 			expect(
-				planDissolveJunction(rel.document, nonSeamJ, cap('dissolve-2arc'), rel.document.floor.id)
+				planDissolveJunction(rel.document, nonSeamJ, cap('dissolve-2arc'), rel.document.levels[0]!.id)
 			).toMatchObject({ kind: 'rejected', rejection: { code: 'degenerate_wall_pair' } });
 
 			// Exact rectangle dimensions on a Round Room refuses round_room_member_locked.
@@ -2132,7 +2135,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				!gal.document.rooms.find((r) => r.id === gal.rotundaId)!.boundary.some((rb) => rb.wallId === b.wallId)
 			)!;
 			const openedGal = expectSuccess(
-				planDeleteWall(gal.document, nonSharedGalWall.wallId, cap('open-gal-wall'), gal.document.floor.id)
+				planDeleteWall(gal.document, nonSharedGalWall.wallId, cap('open-gal-wall'), gal.document.levels[0]!.id)
 			).document;
 			const openGalSpace = openedGal.rooms.find((r) => r.id === gal.galleryId)!;
 			const galEdge = openGalSpace.virtualEdges[0]!;
@@ -2253,15 +2256,15 @@ describe('C3 · Round move and enclosure copy', () => {
 		const withDoor = expectSuccess(planCreateWallFirstOpening(gal.document, {
 			wallId: shared.wallId, kind: 'door', offset: 1, width: 0.8,
 			connectsRoomIds: [gal.rotundaId, gal.galleryId]
-		}, cap('c3-door'), gal.document.floor.id)).document;
+		}, cap('c3-door'), gal.document.levels[0]!.id)).document;
 		const branch = expectSuccess(planWallSegment({
 			baseline: withDoor, start: [10, 10], end: [13, 10],
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: withDoor.junctions.find((j) => j.point[0] === 10 && j.point[1] === 10)!.id }],
-			capture: cap('c3-branch'), levelId: withDoor.floor.id
+			capture: cap('c3-branch'), levelId: withDoor.levels[0]!.id
 		}));
 		const doc: LayoutDocumentWallFirst = {
 			...branch.document,
-			objects: [{ id: 'c3-move-object', kind: 'box', position: [0, 0.5, 0], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: gal.rotundaId }]
+			objects: [{ levelId: 'floor',  id: 'c3-move-object', kind: 'box', position: [0, 0.5, 0], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: gal.rotundaId }]
 		};
 		const before = serializeWallFirstLayoutDocument(doc);
 		const group = resolveIsolatedRoomGroupSubgraph(doc, gal.rotundaId, { includePhysicalAttachments: true });
@@ -2290,21 +2293,21 @@ describe('C3 · Round move and enclosure copy', () => {
 		const door = expectSuccess(planCreateWallFirstOpening(gal.document, {
 			wallId: shared.wallId, kind: 'door', offset: 1, width: 0.8,
 			connectsRoomIds: [gal.rotundaId, gal.galleryId]
-		}, cap('c3-copy-door'), gal.document.floor.id)).document;
+		}, cap('c3-copy-door'), gal.document.levels[0]!.id)).document;
 		const otherWallId = source.boundary.find((ref) => ref.wallId !== shared.wallId)!.wallId;
 		const withWindow = expectSuccess(planCreateWallFirstOpening(door, {
 			wallId: otherWallId, kind: 'window', offset: 1, width: 0.5, profile: 'rounded'
-		}, cap('c3-copy-window'), door.floor.id)).document;
+		}, cap('c3-copy-window'), door.levels[0]!.id)).document;
 		const doc: LayoutDocumentWallFirst = {
 			...withWindow,
 			walls: withWindow.walls.map((wall, i) => source.boundary.some((ref) => ref.wallId === wall.id)
 				? { ...wall, name: `Arc ${i}`, height: 3 + i * 0.1, thickness: 0.2 + i * 0.01 } : wall),
-			objects: [{ id: 'c3-object', kind: 'box', position: [0, 0.5, 0], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: gal.rotundaId }]
+			objects: [{ levelId: 'floor',  id: 'c3-object', kind: 'box', position: [0, 0.5, 0], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: gal.rotundaId }]
 		};
 		const before = serializeWallFirstLayoutDocument(doc);
 		const capture = cap('c3-copy');
-		const copy = expectSuccess(planDuplicateRoom(doc, { roomId: gal.rotundaId, delta: [30, 0] }, capture, doc.floor.id));
-		const replay = expectSuccess(planDuplicateRoom(doc, { roomId: gal.rotundaId, delta: [30, 0] }, capture, doc.floor.id));
+		const copy = expectSuccess(planDuplicateRoom(doc, { roomId: gal.rotundaId, delta: [30, 0] }, capture, doc.levels[0]!.id));
+		const replay = expectSuccess(planDuplicateRoom(doc, { roomId: gal.rotundaId, delta: [30, 0] }, capture, doc.levels[0]!.id));
 		expect(serializeWallFirstLayoutDocument(replay.document)).toBe(serializeWallFirstLayoutDocument(copy.document));
 		expect(copy.roomCopyCorrespondence!.objects).toEqual([{ sourceId: 'c3-object', copyId: copy.createdObjectIds[0] }]);
 		expect(copy.document.objects.find((object) => object.id === copy.createdObjectIds[0])).toMatchObject({ roomId: copy.createdRoomId, position: [30, 0.5, 0] });
@@ -2340,7 +2343,7 @@ describe('C3 · Round move and enclosure copy', () => {
 	it('rebuilds a ring through 20 large-coordinate round trips with canonical reloads and stable stations', () => {
 		const ring = createConnectedRing({ seed: 'c3-numeric' });
 		const wallId = ring.document.rooms.find((r) => r.id === ring.roomId)!.boundary[0]!.wallId;
-		let current = expectSuccess(planCreateWallFirstOpening(ring.document, { wallId, kind: 'window', offset: 1, width: 0.5 }, cap('c3-numeric-window'), ring.document.floor.id)).document;
+		let current = expectSuccess(planCreateWallFirstOpening(ring.document, { wallId, kind: 'window', offset: 1, width: 0.5 }, cap('c3-numeric-window'), ring.document.levels[0]!.id)).document;
 		const original = current;
 		const junctionIds = current.junctions.map((j) => j.id);
 		const opening = current.openings[0]!;
@@ -2374,7 +2377,7 @@ describe('C3 · scope closure and refusal', () => {
 		const anchor = ring.document.walls.find((wall) => wall.id === ring.outsideWallIds[0])!.endJunctionId;
 		const junctions = Array.from({ length: 200 }, (_, index) => ({ id: `chain-j-${index}`, point: [0, 20 + index] as LayoutVec2 }));
 		const walls: LayoutWall[] = junctions.map((junction, index) => ({
-			id: `chain-w-${index}`, startJunctionId: junctions[index - 1]?.id ?? anchor,
+			id: `chain-w-${index}`, levelId: 'floor', startJunctionId: junctions[index - 1]?.id ?? anchor,
 			endJunctionId: junction.id, height: 3,
 			top: { kind: 'level' }, thickness: 0.2, centerline: { kind: 'line' }
 		}));
@@ -2389,8 +2392,8 @@ describe('C3 · scope closure and refusal', () => {
 
 	it('carries a virtual-linked open Space and every physical Wall attached to its other component', () => {
 		const gal = createAttachedGallery({ seed: 'c3-open' });
-		const first = expectSuccess(planDeleteWall(gal.document, gal.annexWallIds[1]!, cap('c3-open-delete'), gal.document.floor.id)).document;
-		const opened = expectSuccess(planDeleteWall(first, gal.annexWallIds[3]!, cap('c3-open-delete-2'), first.floor.id)).document;
+		const first = expectSuccess(planDeleteWall(gal.document, gal.annexWallIds[1]!, cap('c3-open-delete'), gal.document.levels[0]!.id)).document;
+		const opened = expectSuccess(planDeleteWall(first, gal.annexWallIds[3]!, cap('c3-open-delete-2'), first.levels[0]!.id)).document;
 		const space = opened.rooms.find((room) => room.id === gal.galleryId)!;
 		expect(space.virtualEdges.length).toBeGreaterThan(0);
 		const group = resolveIsolatedRoomGroupSubgraph(opened, gal.rotundaId, { includePhysicalAttachments: true });
@@ -2410,9 +2413,9 @@ describe('C3 · scope closure and refusal', () => {
 		const box = expectSuccess(planWallChain({
 			baseline: rot.document,
 			points: [[18, -5], [22, -5], [22, 5], [18, 5]],
-			close: true, capture: cap('c3-overlap-box'), levelId: rot.document.floor.id
+			close: true, capture: cap('c3-overlap-box'), levelId: rot.document.levels[0]!.id
 		}));
-		const opened = expectSuccess(planDeleteWall(box.document, box.authoredWallIds[3]!, cap('c3-overlap-open'), box.document.floor.id)).document;
+		const opened = expectSuccess(planDeleteWall(box.document, box.authoredWallIds[3]!, cap('c3-overlap-open'), box.document.levels[0]!.id)).document;
 		const before = serializeWallFirstLayoutDocument(opened);
 		for (const delta of [[14, 0], [20, 0]] as LayoutVec2[]) {
 			const moved = planWallFirstRoomMove(opened, rot.roomId, delta);

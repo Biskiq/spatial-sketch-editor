@@ -48,10 +48,11 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 	const shell = {
 		units: 'meters' as const,
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,
@@ -128,7 +129,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		expect(created.operation).toBe('opening-create');
@@ -158,7 +159,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 					offset: 1
 				},
 				secondCapture,
-				created.document.floor.id
+				created.document.levels[0]!.id
 			)
 		);
 		const secondId = capturedId(secondCapture, 'opening:door:wall-b');
@@ -182,7 +183,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				offset: 0
 			},
 			freshCapture(),
-			BASE.floor.id
+			BASE.levels[0]!.id
 		);
 		expect(rejection(plan)).toMatchObject({ code: 'unknown_wall' });
 	});
@@ -196,7 +197,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				offset: 3.5
 			},
 			freshCapture(),
-			BASE.floor.id
+			BASE.levels[0]!.id
 		);
 		const rejected = rejection(plan);
 		expect(rejected.code).toBe('opening_set_invalid');
@@ -209,7 +210,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const overlapping = planCreateWallFirstOpening(
@@ -220,7 +221,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				offset: 1.5
 			},
 			freshCapture(),
-			first.document.floor.id
+			first.document.levels[0]!.id
 		);
 		expect(rejection(overlapping).code).toBe('opening_set_invalid');
 		// The prior authored Opening is untouched (no partial commit).
@@ -235,7 +236,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 					offset: 2.5
 				},
 				freshCapture(),
-				first.document.floor.id
+				first.document.levels[0]!.id
 			)
 		);
 		expect(fine.document.openings).toHaveLength(2);
@@ -255,7 +256,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				sillHeight: 2.2
 			},
 			freshCapture(),
-			BASE.floor.id
+			BASE.levels[0]!.id
 		);
 		const rejected = rejection(plan);
 		expect(rejected.code).toBe('opening_set_invalid');
@@ -268,7 +269,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const updated = success(
@@ -300,7 +301,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		expect(wallFirstWallLength(created.document, 'wall-e')).toBeCloseTo(4, 12);
@@ -328,7 +329,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const centered = success(planCenterWallFirstOpening(created.document, DOOR_ID));
@@ -342,7 +343,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const moved = rejection(planMoveWallFirstOpening(created.document, DOOR_ID, 5.5));
@@ -358,7 +359,7 @@ describe('P23.3 canonical Opening domain operations', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const deleted = success(
@@ -382,7 +383,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 					connectsRoomIds: ['room-left', 'room-right']
 				},
 				freshCapture(),
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		expect(accepted.document.openings[0]!.connectsRoomIds).toEqual([
@@ -398,7 +399,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 				connectsRoomIds: ['room-left', 'room-left']
 			},
 			freshCapture(),
-			BASE.floor.id
+			BASE.levels[0]!.id
 		);
 		expect(rejection(stranger).code).toBe('portal_relation_invalid');
 		const exterior = planCreateWallFirstOpening(
@@ -410,7 +411,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 				connectsRoomIds: ['room-left', 'room-right']
 			},
 			freshCapture(),
-			BASE.floor.id
+			BASE.levels[0]!.id
 		);
 		expect(rejection(exterior).code).toBe('portal_relation_invalid');
 	});
@@ -421,7 +422,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 				BASE,
 				{ wallId: 'wall-b', kind: 'door', offset: 1 },
 				freshCapture(),
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		expect(exterior.document.openings[0]!.connectsRoomIds).toBeUndefined();
@@ -440,7 +441,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 					offset: 1
 				},
 				freshCapture(),
-				partitionDoc.floor.id
+				partitionDoc.levels[0]!.id
 			)
 		);
 		expect(partition.document.openings[0]!.connectsRoomIds).toBeUndefined();
@@ -457,7 +458,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 					connectsRoomIds: ['room-left', 'room-right']
 				},
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const implicit = planUpdateWallFirstOpening(created.document, DOOR_ID, {
@@ -486,7 +487,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		const plan = planUpdateWallFirstOpening(created.document, DOOR_ID, {
@@ -503,7 +504,7 @@ describe('P23.3 shared canonical opening-set validator (P23.1 shrink)', () => {
 				BASE,
 				{ wallId: 'wall-e', kind: 'door', offset: 1 },
 				DOOR_CAPTURE,
-				BASE.floor.id
+				BASE.levels[0]!.id
 			)
 		);
 		// wall-e is 4 m; shrinking to 1.5 m would leave offset 1 + width 0.9
@@ -542,7 +543,7 @@ function withDoor(overrides: Partial<{ offset: number; width: number }> = {}) {
 				...(overrides.width === undefined ? {} : { width: overrides.width })
 			},
 			DOOR_CAPTURE,
-			BASE.floor.id
+			BASE.levels[0]!.id
 		)
 	);
 	return created.document;
@@ -629,7 +630,7 @@ describe('P23.3 drag use-mode — clamping never converts an invalid drag into a
 				withDoor(),
 				{ wallId: 'wall-e', kind: 'window', offset: 2.5 },
 				windowCapture,
-				withDoor().floor.id
+				withDoor().levels[0]!.id
 			)
 		).document;
 		const geometry = compiledWallFirst(document).geometry;

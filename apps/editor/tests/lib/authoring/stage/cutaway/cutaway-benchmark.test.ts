@@ -74,7 +74,7 @@ describe('X2 reproducible benchmark', () => {
 		const sources = geometry.walls.map((wall) => {
 			const built = buildStandaloneWallMesh(
 				wall,
-				layout.floor.elevation,
+				layout.levels[0]!.elevation,
 				ends.get(wall.wallId) ?? { start: null, end: null }
 			);
 			expect(built.issues, wall.wallId).toEqual([]);
@@ -97,7 +97,7 @@ describe('X2 reproducible benchmark', () => {
 				target: [centre[0], 1.2, centre[1]],
 				rooms: geometry.rooms,
 				walls: geometry.walls,
-				floors: [{ floorId: layout.floor.id, elevation: layout.floor.elevation }],
+				floors: [{ floorId: layout.levels[0]!.id, elevation: layout.levels[0]!.elevation }],
 				previousSpaceId: null,
 				previousCut: new Set()
 			});

@@ -22,6 +22,7 @@ function document(): LayoutDocumentWallFirst {
 	]);
 	layout.regions.push({
 		id: 'terrace',
+		levelId: layout.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[2, 2], [6, 2], [6, 4], [2, 4]] },
 		elevation: 0.2,
@@ -32,6 +33,7 @@ function document(): LayoutDocumentWallFirst {
 	// A slab that straddles the shared Wall's two Spaces.
 	layout.regions.push({
 		id: 'straddler',
+		levelId: layout.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[7, 2], [9, 2], [9, 4], [7, 4]] },
 		elevation: 0.2,
@@ -46,7 +48,7 @@ function contributionsFor(layout: LayoutDocumentWallFirst) {
 	const geometry = compileWallFirstLayoutGeometry(layout).geometry;
 	return createLayoutContributions({
 		document: layout,
-		levelId: layout.floor.id,
+		levelId: layout.levels[0]!.id,
 		context: { snapshot: { domain: { geometry, datumMeters: 0 } } },
 		deletionDisclosures: new Map(),
 		services: {},

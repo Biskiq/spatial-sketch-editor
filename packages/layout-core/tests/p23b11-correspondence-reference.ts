@@ -1441,7 +1441,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(d)',
 		operation: {
 			verdict: 'success',
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		},
 		fidelity: true,
 		counts: {
@@ -1485,7 +1485,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		}
 	},
 	{
@@ -1493,7 +1493,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(e)',
 		operation: {
 			verdict: 'success',
-			documentSha256: '9141ee7dd66ff6ae2857b66af247d4644c2033c6d42f54c12ac67266ea51f580'
+			documentSha256: '278f52537069310f6477a49e2bcdf0182242a1cb3b972e3e99a264b4d93cd0e7'
 		},
 		fidelity: true,
 		counts: {
@@ -1553,7 +1553,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '9141ee7dd66ff6ae2857b66af247d4644c2033c6d42f54c12ac67266ea51f580'
+			documentSha256: '278f52537069310f6477a49e2bcdf0182242a1cb3b972e3e99a264b4d93cd0e7'
 		}
 	},
 	{
@@ -1561,7 +1561,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(e)',
 		operation: {
 			verdict: 'success',
-			documentSha256: '9141ee7dd66ff6ae2857b66af247d4644c2033c6d42f54c12ac67266ea51f580'
+			documentSha256: '278f52537069310f6477a49e2bcdf0182242a1cb3b972e3e99a264b4d93cd0e7'
 		},
 		fidelity: true,
 		counts: {
@@ -1621,7 +1621,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '9141ee7dd66ff6ae2857b66af247d4644c2033c6d42f54c12ac67266ea51f580'
+			documentSha256: '278f52537069310f6477a49e2bcdf0182242a1cb3b972e3e99a264b4d93cd0e7'
 		}
 	},
 	{
@@ -1654,7 +1654,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(f)',
 		operation: {
 			verdict: 'success',
-			documentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240'
+			documentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36'
 		},
 		fidelity: false,
 		counts: {
@@ -1698,7 +1698,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		}
 	},
 	{
@@ -1706,7 +1706,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(f)',
 		operation: {
 			verdict: 'success',
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		},
 		fidelity: true,
 		counts: {
@@ -1750,7 +1750,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		}
 	},
 	{
@@ -1758,7 +1758,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(f)',
 		operation: {
 			verdict: 'success',
-			documentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240'
+			documentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36'
 		},
 		fidelity: false,
 		counts: {
@@ -1802,7 +1802,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k'
 				}
 			],
-			documentSha256: '525bfdf5317d0f339ebde16bcdc7ac40610e2f0fc6fa242f439649905453cedd'
+			documentSha256: 'd907080e0ab3348525bdbc17e276cb3249525d294424efd8176c1b20c23a0d43'
 		}
 	},
 	{
@@ -1810,7 +1810,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 		covers: 'OR-1(f)',
 		operation: {
 			verdict: 'success',
-			documentSha256: 'd577100b2f027fe922eff2f06624ff733d142547fe06de107c2729428bbe022a',
+			documentSha256: '8f29e24e531abc76b26cab1fd60b6d495477a60d8aa8ee328ce62743a8c21dc1',
 		},
 		fidelity: false,
 		counts: {
@@ -1854,7 +1854,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room c',
 				},
 			],
-			documentSha256: '9ba1d02f60d491ed64d6b88f99315c829cf07c20c418f918257ec90e10fe3935',
+			documentSha256: '62eb4bfc0a66d10a7a1ada65f9afbf0931b7fca6a80dcbbb4a7ee47a12545225',
 		},
 	},
 	{
@@ -1922,7 +1922,7 @@ export const P23B11_OR1_REFERENCE: readonly P23B11FrozenCase[] = [
 					name: 'Room k',
 				},
 			],
-			documentSha256: 'b5f68af4db50cf8c78034365a06ad774c6864449e9b747c31fd92e0c05e7a086',
+			documentSha256: 'c7f5eee5dd105af39c01123bc28fc6ced1c7eaf9736fdfddcc1d5d0f2a4f1cfa',
 		},
 	},
 	{

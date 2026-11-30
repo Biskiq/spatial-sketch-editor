@@ -56,7 +56,7 @@ function knotsOf(...points: LayoutVec2[]): { id: string; point: LayoutVec2 }[] {
 function straightDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-	document.floor.elevation = FLOOR_Y;
+	document.levels[0]!.elevation = FLOOR_Y;
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
 		{ id: 'j-b', point: [6, 0] }
@@ -64,6 +64,7 @@ function straightDocument(): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -81,6 +82,7 @@ function curvedDocument(): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,

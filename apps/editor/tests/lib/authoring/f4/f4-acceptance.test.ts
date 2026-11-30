@@ -221,7 +221,7 @@ describe('F.4 acceptance coordinator — one install per request', () => {
 			prepare({ snapshot, intent }) {
 				const source = structuredClone(snapshot.domain.source);
 				source.units.layout.data.identity!.cursor += 100;
-				if ((intent.payload as { position: number[] }).position[0] === 1) source.units.layout.data.floor.name = 'Renamed floor';
+				if ((intent.payload as { position: number[] }).position[0] === 1) source.units.layout.data.levels[0]!.name = 'Renamed floor';
 				return { kind: 'prepared', candidate: {
 					operationId: intent.operationId, sourceKind: UNIT_SOURCE_KIND, sourceVersion: UNIT_SOURCE_VERSION,
 					source, changes: [], correspondence: [], diagnostics: []

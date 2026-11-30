@@ -4,5 +4,5 @@ export {
 	validateWallFirstLayoutDocument,
 	parseWallFirstLayoutDocumentJson,
 	wallFirstCanonicalFormatVersionIssue,
-	serializeWallFirstLayoutDocument,
 } from './codec/document';
+export { serializeWallFirstLayoutDocument } from './codec/serialize';

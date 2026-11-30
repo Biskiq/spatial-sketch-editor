@@ -32,7 +32,7 @@ function compiled(top: LayoutWallTop, openings: unknown[] = []): CompiledPhysica
 		{ id: 'j-b', point: [5, 0] }
 	];
 	document.walls = [
-		{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3, top, centerline: { kind: 'line' } } as LayoutWall
+		{ levelId: 'floor',  id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3, top, centerline: { kind: 'line' } } as LayoutWall
 	];
 	document.openings = openings as typeof document.openings;
 	const result = compileWallFirstLayoutGeometry(document);

@@ -45,7 +45,7 @@ export function layoutEnclosure(
 		points: points.map(([x, z]) => [x, z] as [number, number]),
 		close: options.close ?? true,
 		capture: mintLayoutIdCapture(),
-		levelId: options.levelId ?? baseline.floor.id
+		levelId: options.levelId ?? baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the Layout chain fixture was refused');
 	return planned.document;

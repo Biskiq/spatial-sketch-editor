@@ -32,7 +32,7 @@ export function p2311Fixture(spec: BendFixtureSpec): LayoutDocumentWallFirst {
 		document.junctions.push({ id: startJunctionId, point: a }, { id: endJunctionId, point: b });
 		const id = `w${index}`;
 		document.walls.push({
-			id, startJunctionId, endJunctionId, thickness: 0.2, height: 3,
+			id, levelId: 'floor', startJunctionId, endJunctionId, thickness: 0.2, height: 3,
 			top: { kind: 'level' },
 			centerline: { kind: 'line' }
 		});
@@ -54,7 +54,7 @@ export function p2311Fixture(spec: BendFixtureSpec): LayoutDocumentWallFirst {
 				if (edge < 3) document.junctions.push({ id: bId, point: vertices[edge + 1]! });
 				const id = `w${base + edge}`;
 				ids.push(id);
-				document.walls.push({ id, startJunctionId: aId, endJunctionId: bId, thickness: 0.2, height: 3,
+				document.walls.push({ id, levelId: 'floor', startJunctionId: aId, endJunctionId: bId, thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } });
 			}
 			document.rooms.push({

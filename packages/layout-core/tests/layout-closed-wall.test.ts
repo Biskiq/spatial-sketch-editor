@@ -100,7 +100,7 @@ function roomDocument(): LayoutDocumentWallFirst {
 		thickness: 0.2,
 		height: 3,
 		capture: mintLayoutIdCapture(() => 'closed-wall-test'),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(JSON.stringify(plan.rejection));
 	return plan.document;
@@ -282,6 +282,7 @@ describe('C2 foundation — self-loop topology and D6 closed Bézier Wall', () =
 		connected.junctions.push({ id: 'j-out', point: [8, 0] });
 		connected.walls.push({
 			id: 'wall-out',
+			levelId: 'floor',
 			startJunctionId: 'j-circle',
 			endJunctionId: 'j-out',
 			thickness: 0.2,
@@ -297,6 +298,7 @@ describe('C2 foundation — self-loop topology and D6 closed Bézier Wall', () =
 		crossing.junctions.push({ id: 'j-a', point: [-10, 0] }, { id: 'j-b', point: [10, 0] });
 		crossing.walls.push({
 			id: 'wall-cross',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -311,6 +313,7 @@ describe('C2 foundation — self-loop topology and D6 closed Bézier Wall', () =
 		attached.junctions.push({ id: 'j-touch', point: [5, 0] }, { id: 'j-out', point: [8, 0] });
 		attached.walls.push({
 			id: 'wall-touch',
+			levelId: 'floor',
 			startJunctionId: 'j-touch',
 			endJunctionId: 'j-out',
 			thickness: 0.2,
@@ -328,7 +331,7 @@ describe('C2 foundation — self-loop topology and D6 closed Bézier Wall', () =
 			birth,
 			birth.walls[0]!.startJunctionId,
 			mintLayoutIdCapture(() => 'dissolve-closed'),
-			birth.floor.id
+			birth.levels[0]!.id
 		);
 		expect(dissolve.kind).toBe('rejected');
 		if (dissolve.kind === 'rejected') {

@@ -25,7 +25,7 @@ const ELEVATION = 0.5;
 
 function baseline(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 
@@ -41,7 +41,7 @@ function plan(
 		close,
 		...(arc === null ? {} : { arc }),
 		capture: freshCapture(),
-		levelId: document.floor.id
+		levelId: document.levels[0]!.id
 	});
 }
 
@@ -176,7 +176,7 @@ describe('T1 A3 — direct Arc Wall', () => {
 			close: false,
 			arc,
 			capture,
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		};
 		const first = success(planWallChain(options));
 		const second = success(planWallChain(options));

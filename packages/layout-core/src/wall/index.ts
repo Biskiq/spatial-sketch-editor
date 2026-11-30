@@ -309,8 +309,12 @@ export type {
 
 export type {
 	LayoutDerivedWallRole,
+	LayoutDocument,
+	LayoutDocumentFields,
 	LayoutDocumentWallFirst,
 	LayoutFormatVersion,
+	LayoutLevel,
+	LayoutLevelProjection,
 	LayoutIdentityFamily,
 	LayoutIdentityLedger,
 	LayoutJunction,

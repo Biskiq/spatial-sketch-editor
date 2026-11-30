@@ -1,22 +1,25 @@
 import { countWork } from '../../kernel/work-observer';
-import type { LayoutDocumentWallFirst, LayoutWall, OrientedWallRef } from '../types';
+import type { LayoutDocument, LayoutWall, OrientedWallRef } from '../types';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '../types';
 import { emptyLayoutIdentityLedger } from '../../plan/identity';
 import type { LayoutDocumentIssue } from '../../plan/issue';
-import { LayoutDocumentValidationError } from '../../plan/issue';
-import { regionGeometryIssues } from '../../room/region-validation';
 import { layoutDimensionLimitIssues } from '../../geometry/limits';
 import { parseDocument } from './parse-document';
 import { invalidJsonMessage } from './readers';
 import type { WallFirstLayoutValidationResult } from './schema';
 import { UNITS } from './schema';
 
-/** Build an empty current-format Layout with its reference ledger. */
-export function createEmptyWallFirstLayoutDocument(): LayoutDocumentWallFirst {
+/**
+ * Build an empty current-format Layout with its reference ledger.
+ *
+ * The starter document has exactly one Level, whose stable id is `floor`, so a
+ * single-Level project keeps the id it had before format 13.
+ */
+export function createEmptyWallFirstLayoutDocument(): LayoutDocument {
 	return {
 		units: UNITS,
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor', name: 'Floor', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 		junctions: [],
 		walls: [],
 		rooms: [],
@@ -28,11 +31,14 @@ export function createEmptyWallFirstLayoutDocument(): LayoutDocumentWallFirst {
 }
 
 /**
- * Strict wall-first validation. Any issue rejects the whole document.
+ * Strict **structural** read of a format-13 document: steps 1–5 and 7 of the
+ * document gate. The per-Level topology pass is `validateLayoutDocument` in
+ * `level/document-gate.ts`; this function stays the one shape/identity/reference
+ * reader every planner and projection can call without running topology.
  *
  * Reference rules enforced here:
- * - IDs are unique within their document-global collection (junctions, walls,
- *  openings, objects) and across rooms;
+ * - IDs are unique across Levels and every family, in one document-scoped
+ *  ledger (R1: a per-Level projection cannot catch a cross-Level duplicate);
  * - every Wall references two existing, distinct Junction IDs;
  * - duplicate Walls between the same two Junctions are invalid, except the
  *  exactly-two curved Walls of a two-Wall lens (topology must then prove the
@@ -55,7 +61,6 @@ export function validateWallFirstLayoutDocument(input: unknown): WallFirstLayout
 	// source is refused here, before the compiler, Paper drawing or Camera ever
 	// samples it. The limit and its measurement live in layout-geometry-limits.
 	const limitIssues = layoutDimensionLimitIssues(parsed);
-	if (parsed.regions.length) limitIssues.push(...regionGeometryIssues(parsed.regions));
 	if (limitIssues.length > 0) {
 		return { success: false, issues: limitIssues };
 	}
@@ -115,22 +120,6 @@ export function wallFirstCanonicalFormatVersionIssue(
 			declared,
 		)}. Canonical writers never migrate a historical payload.`,
 	};
-}
-
-/**
- * Canonical Layout serialization. Throws on invalid input.
- *
- * Unlike validation, this is a **writer**: it requires canonical current-format
- * state and rejects a historical payload by name.
- */
-export function serializeWallFirstLayoutDocument(document: unknown): string {
-	const versionIssue = wallFirstCanonicalFormatVersionIssue(document);
-	if (versionIssue) throw new LayoutDocumentValidationError(versionIssue);
-	const result = validateWallFirstLayoutDocument(document);
-	if (!result.success) {
-		throw new LayoutDocumentValidationError(result.issues[0]!);
-	}
-	return result.canonicalJson;
 }
 
 /** True when oriented Wall references form one closed chain. */

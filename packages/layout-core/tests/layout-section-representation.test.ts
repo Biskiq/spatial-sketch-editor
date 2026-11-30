@@ -78,7 +78,7 @@ function rectangleDocument(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: options.elevation ?? 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: options.elevation ?? 0 }],
 		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: (
 			[
@@ -89,6 +89,7 @@ function rectangleDocument(
 			] as const
 		).map(([id, startJunctionId, endJunctionId]) => ({
 			id,
+			levelId: 'floor',
 			startJunctionId,
 			endJunctionId,
 			thickness: 0.2,
@@ -175,6 +176,7 @@ function documentWithWalls(walls: Array<{ id: string; from: LayoutVec2; to: Layo
 		junctions,
 		walls: walls.map((wall, index) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: `p${index}-a`,
 			endJunctionId: `p${index}-b`,
 			thickness: 0.2,
@@ -913,6 +915,7 @@ describe('SL3b F9/F10 — Junction patches', () => {
 		];
 		const walls = points.map((_, index) => ({
 			id: `y${index}`,
+			levelId: 'floor',
 			startJunctionId: 'y-centre',
 			endJunctionId: `y-${index}`,
 			thickness: 0.2,
@@ -952,6 +955,7 @@ describe('SL3b F9/F10 — Junction patches', () => {
 			['c', 'j2', 'j4'],
 		].map(([id, startJunctionId, endJunctionId]) => ({
 			id: id!,
+			levelId: 'floor',
 			startJunctionId: startJunctionId!,
 			endJunctionId: endJunctionId!,
 			thickness: 0.2,
@@ -1122,6 +1126,7 @@ describe('SL3b F17 — open-side Spaces', () => {
 			['sw4', 's5', 's1'],
 		].map(([id, startJunctionId, endJunctionId]) => ({
 			id: id!,
+			levelId: 'floor',
 			startJunctionId: startJunctionId!,
 			endJunctionId: endJunctionId!,
 			thickness: 0.2,

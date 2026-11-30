@@ -59,6 +59,7 @@ function document(
 		] as const
 	).map(([id, startJunctionId, endJunctionId]) => ({
 		id,
+		levelId: 'floor',
 		startJunctionId,
 		endJunctionId,
 		thickness: 0.2,
@@ -69,6 +70,7 @@ function document(
 	if (options.extraWall) {
 		walls.push({
 			id: 'w5',
+			levelId: 'floor',
 			startJunctionId: 'j5',
 			endJunctionId: 'j6',
 			thickness: 0.2,
@@ -80,7 +82,7 @@ function document(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: options.elevation ?? 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: options.elevation ?? 0 }],
 		junctions,
 		walls,
 		rooms:

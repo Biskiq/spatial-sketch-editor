@@ -85,7 +85,7 @@ function supportedLayout() {
 	const planned = planWallChain({
 		baseline: {
 			...empty,
-			floor: { ...empty.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+			levels: [{ ...empty.levels[0]!, id: 'floor-1', name: 'Floor 1', elevation: 0 }]
 		},
 		points: [
 			[0, 0],

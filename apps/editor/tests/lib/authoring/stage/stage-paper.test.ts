@@ -47,7 +47,7 @@ function enclosure(points: readonly LayoutVec2[]): Fixture {
 		points: points.map((point) => [point[0], point[1]] as LayoutVec2),
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error(`the envelope no longer plans: ${planned.rejection.code}`);
 	return { compiled: compileWallFirstLayoutGeometry(planned.document).geometry, document: planned.document };
@@ -59,7 +59,7 @@ function standaloneWall(): Fixture {
 		points: [[0, 0], [4, 0]],
 		close: false,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error(`the standalone Wall no longer plans: ${planned.rejection.code}`);
 	return { compiled: compileWallFirstLayoutGeometry(planned.document).geometry, document: planned.document };
@@ -78,7 +78,7 @@ function withDoor(fixture: Fixture): Fixture {
 		layout,
 		{ wallId: layout.walls[0]!.id, kind: 'door', offset: 1, width: 0.9, height: 2.1, sillHeight: 0 },
 		freshCapture(),
-		layout.floor.id
+		layout.levels[0]!.id
 	);
 	if (door.kind !== 'success') throw new Error(`the door no longer plans: ${door.rejection.code}`);
 	return { compiled: compileWallFirstLayoutGeometry(door.document).geometry, document: door.document };
@@ -89,7 +89,7 @@ function withWindow(fixture: Fixture): Fixture {
 		layout,
 		{ wallId: layout.walls[0]!.id, kind: 'window', offset: 1, width: 1.2, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		layout.floor.id
+		layout.levels[0]!.id
 	);
 	if (window.kind !== 'success') throw new Error(`the window no longer plans: ${window.rejection.code}`);
 	return { compiled: compileWallFirstLayoutGeometry(window.document).geometry, document: window.document };

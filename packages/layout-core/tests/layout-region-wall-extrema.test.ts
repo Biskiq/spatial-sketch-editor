@@ -43,6 +43,7 @@ const LEVEL: LayoutWallTop = { kind: 'level' };
 function wall(id: string, start: string, end: string, overrides: Partial<LayoutWall> = {}): LayoutWall {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.4,

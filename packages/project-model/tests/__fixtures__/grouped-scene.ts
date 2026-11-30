@@ -45,6 +45,7 @@ export type GroupedSceneFixture = {
 
 const PLATFORM: LayoutRegion = {
 	id: 'region-platform',
+	levelId: 'floor',
 	role: 'floor',
 	footprint: {
 		kind: 'polygon',
@@ -65,6 +66,7 @@ const PLATFORM: LayoutRegion = {
 /** A floor region above a lifted member's base: it must never become its support. */
 const MEZZANINE: LayoutRegion = {
 	id: 'region-mezzanine',
+	levelId: 'floor',
 	role: 'floor',
 	footprint: {
 		kind: 'polygon',

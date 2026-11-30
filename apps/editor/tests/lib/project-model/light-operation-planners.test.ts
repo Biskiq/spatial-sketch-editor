@@ -240,7 +240,7 @@ describe('S3 light planners', () => {
 
 	it('keeps name validation shared with set-name', () => {
 		const context = {
-			layout: { rooms: [], walls: [], openings: [], objects: [], floor: { elevation: 0 } },
+			layout: { rooms: [], walls: [], openings: [], objects: [], levels: [{ id: 'floor', name: 'Floor', elevation: 0 }] },
 			scene: sceneWith([]),
 			sourceContentId: 'source'
 		} as unknown as SceneOperationContext;
@@ -321,7 +321,7 @@ describe('S3 light planners', () => {
 
 	it('rejects duplicate for a non-light without touching it', async () => {
 		const context = {
-			layout: { rooms: [], walls: [], openings: [], objects: [], floor: { elevation: 0 } },
+			layout: { rooms: [], walls: [], openings: [], objects: [], levels: [{ id: 'floor', name: 'Floor', elevation: 0 }] },
 			scene: sceneWith([
 				{
 					kind: 'primitive',
@@ -346,7 +346,7 @@ describe('S3 light planners', () => {
 
 	it('update refuses a point angle instead of writing an unused field', () => {
 		const context = {
-			layout: { rooms: [], walls: [], openings: [], objects: [], floor: { elevation: 0 } },
+			layout: { rooms: [], walls: [], openings: [], objects: [], levels: [{ id: 'floor', name: 'Floor', elevation: 0 }] },
 			scene: sceneWith([
 				{
 					kind: 'light',

@@ -154,7 +154,7 @@ export function createLayoutContributions({
 		return {
 			summary: 'Place plinth',
 			facts: [
-				{ label: 'Floor datum', value: `${document.floor.elevation} m` },
+				{ label: 'Floor datum', value: `${document.levels[0]!.elevation} m` },
 				{ label: 'Creates', value: 'One ordinary Layout box' },
 			],
 			view: { component: LayoutPlacementInstrument, services },

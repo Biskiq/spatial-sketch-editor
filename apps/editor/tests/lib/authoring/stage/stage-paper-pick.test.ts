@@ -52,7 +52,7 @@ function compileStarter(): CompiledLayoutGeometry {
 		points: STARTER_ENCLOSURE_POINTS.map((point) => [point[0], point[1]] as LayoutVec2),
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error(`the starter no longer plans: ${planned.rejection.code}`);
 	return compileWallFirstLayoutGeometry(planned.document).geometry;

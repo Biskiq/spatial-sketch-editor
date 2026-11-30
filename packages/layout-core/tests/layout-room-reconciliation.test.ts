@@ -18,10 +18,11 @@ function document(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,
@@ -233,7 +234,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 				}
 			],
 			objects: [
-				{ id: 'object-1', kind: 'box', position: [4, 0, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-right' }
+				{ levelId: 'floor',  id: 'object-1', kind: 'box', position: [4, 0, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-right' }
 			]
 		};
 		const result = reconcileRooms({
@@ -317,6 +318,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 			junctions: [...RECT.junctions, ...otherJunctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 }))],
 			walls: [...RECT.walls, ...otherWalls.map((wall) => ({
 				id: wall.id,
+				levelId: 'floor',
 				startJunctionId: wall.start,
 				endJunctionId: wall.end,
 				thickness: 0.2,
@@ -329,7 +331,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 				room('room-gone', 'Gone', otherFace.boundary.map((ref) => ({ ...ref })))
 			],
 			objects: [
-				{ id: 'object-1', kind: 'box', position: [22, 0, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-gone' }
+				{ levelId: 'floor',  id: 'object-1', kind: 'box', position: [22, 0, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-gone' }
 			]
 		};
 		const result = reconcileRooms({
@@ -366,6 +368,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 			junctions: [...RECT.junctions, ...otherJunctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 }))],
 			walls: [...RECT.walls, ...otherWalls.map((wall) => ({
 				id: wall.id,
+				levelId: 'floor',
 				startJunctionId: wall.start,
 				endJunctionId: wall.end,
 				thickness: 0.2,
@@ -723,7 +726,7 @@ describe('Room reconciliation — rejection guards', () => {
 				}
 			],
 			objects: [
-				{ id: 'object-1', kind: 'box', position: [4, 0, 1], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-main' }
+				{ levelId: 'floor',  id: 'object-1', kind: 'box', position: [4, 0, 1], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-main' }
 			]
 		};
 		const result = reconcileRooms({

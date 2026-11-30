@@ -97,8 +97,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/space-create.ts",
-			"lines": 932,
-			"reason": "One space-creation outline: cycle screening, evidence and refusal share one anchor/span walk."
+			"lines": 939,
+			"reason": "One space-creation outline: cycle screening, evidence and refusal share one anchor/span walk. ML1 reads the one working Level from `levels[0]` at the open-space guard, the outline query and the return search; the formatter's resulting wrap brings it to +7."
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
@@ -377,8 +377,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/round-ops/release.ts",
-			"lines": 715,
-			"reason": "One release planner: split inference, seam reconciliation and refusal ordering share one candidate graph. Format 11 adds the required authored Wall top."
+			"lines": 717,
+			"reason": "One release planner: split inference, seam reconciliation and refusal ordering share one candidate graph. Format 11 adds the required authored Wall top. ML1 requires both split replacements to carry their host Wall's Level (+2)."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/object-mark-session.ts",
@@ -447,8 +447,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/wall/dissolve.ts",
-			"lines": 712,
-			"reason": "One dissolve planner: the candidate, port remap and checks share one mutable candidate document. Format 11 adds the required authored Wall top. V2b adds the exact join: each side is oriented, continuity is checked at the joint, and one level/slope/gable merge is emitted."
+			"lines": 713,
+			"reason": "One dissolve planner: the candidate, port remap and checks share one mutable candidate document. Format 11 adds the required authored Wall top. V2b adds the exact join: each side is oriented, continuity is checked at the joint, and one level/slope/gable merge is emitted. ML1 carries the survivor's Level onto the joined Wall (+1)."
 		},
 		{
 			"path": "packages/layout-core/src/room/isolation.ts",
@@ -487,8 +487,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/wall/chain-execute.ts",
-			"lines": 663,
-			"reason": "Baseline exception: the owning split removes this entry. Format 11 requires `top` on every Wall the chain writes. V2b passes through the degenerate Wall-top refusal and reports other split failures as `noding_rejected`."
+			"lines": 665,
+			"reason": "Baseline exception: the owning split removes this entry. Format 11 requires `top` on every Wall the chain writes. V2b passes through the degenerate Wall-top refusal and reports other split failures as `noding_rejected`. ML1 requires the fragment and new chain Walls to carry their source Level (+2)."
 		},
 		{
 			"path": "apps/api/src/asset-persistence.ts",
@@ -826,8 +826,8 @@
 			"file": "packages/layout-core/src/wall/dissolve.ts",
 			"name": "planDissolveJunction",
 			"line": 135,
-			"lines": 486,
-			"reason": "One dissolve planner: the candidate, the port remap, the top merge and the checks share one mutable candidate."
+			"lines": 487,
+			"reason": "One dissolve planner: the candidate, the port remap, the top merge and the checks share one mutable candidate. ML1 copies the survivor's Level onto the joined Wall (+1)."
 		},
 		{
 			"file": "packages/layout-core/src/wall/chain-plan.ts",
@@ -1098,9 +1098,9 @@
 		{
 			"file": "packages/layout-core/src/wall/codec/parse-document.ts",
 			"name": "parseDocument",
-			"line": 28,
-			"lines": 272,
-			"reason": "One wall document parser: the field walk and refusal order are the codec contract."
+			"line": 50,
+			"lines": 268,
+			"reason": "One wall document parser: the field walk and refusal order are the codec contract. ML1 adds Levels, the document identity ledger and derived-Level checks; the ledger and Room/Junction passes are helper functions, so the entry point stays one parser and is lowered to its current size."
 		},
 		{
 			"file": "packages/project-model/src/channels/negotiate.ts",

@@ -1,3 +1,4 @@
+import { firstLevel } from '../level/projection';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { isCanonicalWallSampling } from '../wall/centerline';
 import {
@@ -238,7 +239,7 @@ function compileWallFirstLayoutGeometryOnce(
 			// issue — never a manufactured ceiling.
 			continue;
 		}
-		ceilingElevationByRoomId.set(room.id, document.floor.elevation + Math.max(...heights));
+		ceilingElevationByRoomId.set(room.id, firstLevel(document).elevation + Math.max(...heights));
 	}
 
 	// Segment-identity map serving the shared-core room validation
@@ -280,7 +281,7 @@ function compileWallFirstLayoutGeometryOnce(
 							// (`geometryId(['room', floor.id, room.id])`), and the shared core
 							// derives the Floor's room list from these rooms, so a renamed Floor
 							// must re-evaluate every Room.
-							document.floor.id,
+							firstLevel(document).id,
 							// The Room source carries the document's first Wall thickness as its
 							// fallback (`wallThickness: layoutItem(document, 'walls', 0)?.thickness ?? 0.1`),
 							// which lands in the compiled Room's own `wallThickness` and key.
@@ -359,11 +360,23 @@ function compileWallFirstLayoutGeometryOnce(
 	// Ceiling resolution is enforced inside the shared core: a Room with no derived ceiling is
 	// skipped there with a blocking `room_ceiling_undefined` issue, so no
 	// post-hoc issue append is needed here.
+	// An Object's authored Y is floor-local to its own Level (format 13); the
+	// compiled descriptor is world-local, so the one lift happens here.
+	const levelElevationById = new Map(
+		document.levels.map((level) => [level.id, level.elevation] as const),
+	);
 	const result = compileWallFirstWithPhysicalWalls(
 		document,
 		{
-			floors: [{ floor: document.floor, rooms }],
-			objects: document.objects,
+			floors: [{ floor: firstLevel(document), rooms }],
+			objects: document.objects.map((object) => ({
+				...object,
+				position: [
+					object.position[0],
+					object.position[1] + (levelElevationById.get(object.levelId) ?? 0),
+					object.position[2],
+				] as typeof object.position,
+			})),
 		},
 		sampling,
 		reuse,

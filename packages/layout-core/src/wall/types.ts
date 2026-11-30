@@ -23,9 +23,9 @@ import type { Vec3 } from '../kernel/types';
 /**
  * Document-level Layout object.
  *
- * Objects stay document-level and project/world-local: they are not owned by a
- * Floor, a Room or a Wall, and their transform is the authored world transform.
- * `roomId` is an optional **reference** to a persistent Room, never an
+ * Objects stay document-level: they are not owned by a Room or a Wall. Their
+ * `levelId` names the Level they stand on, and `position` is floor-local to that
+ * Level. `roomId` is an optional **reference** to a persistent Room, never an
  * ownership fact, and the wall-first reader resolves it against the current
  * Rooms (an unknown reference is `missing_reference`). `profile` is an authored
  * closed plan path used by the `profile` kind — the only remaining `DraftPath`
@@ -33,7 +33,10 @@ import type { Vec3 } from '../kernel/types';
  */
 export type LayoutObject = {
 	id: string;
+	/** The Level this object is placed on. */
+	levelId: string;
 	kind: 'box' | 'plane' | 'cylinder' | 'sphere' | 'profile';
+	/** X/Z and floor-local Y: `worldY = level.elevation + position[1]`. */
 	position: Vec3;
 	rotation: Vec3;
 	dimensions: Vec3;
@@ -66,7 +69,7 @@ export type LayoutObject = {
  * dividing or free-standing because of the topology it is part of, never because a
  * field says so.
  *
- * **`12` is the only recognized version.** Format 8 introduced open Spaces.
+ * **`13` is the only recognized version.** Format 8 introduced open Spaces.
  * Format 9 kept their Wall, virtual-edge and overhead fields, removed Room
  * padding, and added independently authored Horizontal Regions and their names.
  * Format 10 adds the optional `round: { center, radius }` fact on Rooms and
@@ -76,10 +79,28 @@ export type LayoutObject = {
  * is the lowest point of that top. A level Wall compiles to the format-10 output
  * byte for byte. Format 12 widens an overhead Region's `form` from `flat` to
  * `shed` and `gable`; a flat Region keeps its format-11 faces, cache key and
- * mesh buffers byte for byte.
+ * mesh buffers byte for byte. Format 13 replaces the single `floor` with an
+ * ordered `levels` table: every Level has a stable id, a name and a world
+ * datum, Wall, Region and Object records name their Level, and an Object's
+ * `position[1]` is floor-local to that Level (`worldY = level.elevation +
+ * position[1]`). Rooms and Openings derive their Level from their Walls.
+ * There is no reader for format 12.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 12 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 13 as const;
+
+/**
+ * One Level: a named horizontal datum in project-world metres.
+ *
+ * Levels are ordered by strictly increasing `elevation`; the Level owns no
+ * vertical extent, exactly as the single Floor it replaces did not.
+ */
+export type LayoutLevel = {
+	id: string;
+	name: string;
+	/** World metres of the Level's datum. */
+	elevation: number;
+};
 
 /**
  * The approved closed-Wall representation is exactly 16 symmetric cubic
@@ -217,16 +238,16 @@ export type LayoutWallTop =
  * crossing or endpoint attachment.
  *
  * `height` is the **authoritative eave height** of this Wall, measured upward
- * from the Floor elevation; `top` adds the rise above it:
+ * from its Level datum; `top` adds the rise above it:
  *
  * ```text
- * bottomY = floor.elevation
- * topY(s) = floor.elevation + wall.height + top.rise(s)
+ * bottomY = level.elevation
+ * topY(s) = level.elevation + wall.height + top.rise(s)
  * ```
  *
  * It is finite and strictly positive, per physical Wall, shared by both sides of
  * the Wall, and uses the shared 1,000 m Layout geometry envelope. It has no
- * Floor-relative cap: a Wall may be shorter or taller than its neighbours, and a
+ * Level-relative cap: a Wall may be shorter or taller than its neighbours, and a
  * Room's derived ceiling is the maximum of its boundary Wall heights. Wall
  * height is consumed by the canonical compiler, bounds, mesh inputs and Opening
  * fit — and is deliberately **not** part of Plan
@@ -243,6 +264,12 @@ export type LayoutWallTop =
  */
 export type LayoutWall = {
 	id: string;
+	/**
+	 * The Wall's one base reference: the Level its bottom sits on. A Junction's
+	 * Level is derived from its incident Walls, and every incident Wall must
+	 * share this value (`junction_spans_levels`).
+	 */
+	levelId: string;
 	startJunctionId: string;
 	endJunctionId: string;
 	thickness: number;
@@ -416,43 +443,59 @@ export type LayoutIdentityLedger = {
 };
 
 /**
- * Wall-first Layout document root. `objects` keeps the existing
- * `LayoutObject[]` record type: Layout objects remain document-level and
- * project/world-local; they are not owned by Floors and keep their
- * transform ownership.
+ * The Layout document's fields, whether stored or projected.
  *
- * `identity` is the reference ledger. It is **optional on read**: every
- * already-saved project and every already-published release predates it, and the
- * visitor path re-validates released documents with the same codec, so absence
- * must stay acceptable. The canonical writers always emit it.
- */ export type LayoutDocumentWallFirst = {
+ * `levels` replaces the single `floor` of format 12. Every Wall, Region and
+ * Object names its Level; a Room's Level is derived from its boundary Walls and
+ * an Opening's from its host Wall. `identity` is the reference ledger. It is
+ * **optional on read**: every already-saved project and every already-published
+ * release predates it, and the visitor path re-validates released documents
+ * with the same codec, so absence must stay acceptable. The canonical writers
+ * always emit it.
+ */
+export type LayoutDocumentFields = {
 	units: 'meters';
 	/**
 	 * Canonical current format — narrowed to the constant's value, so no
 	 * downstream consumer needs a `formatVersion` branch at all.
 	 */
 	formatVersion: typeof LAYOUT_WALL_FIRST_FORMAT_VERSION;
-	/**
-	 * Floor-level Y datum. Exactly one floor in the current scope;
-	 * multi-floor legacy payloads are compatibility-only. Carries no vertical extent — see
-	 * {@link LayoutWallFirstFloor}.
-	 */
-	floor: LayoutWallFirstFloor;
+	/** At least one Level, strictly increasing by elevation. */
+	levels: LayoutLevel[];
+	/** Structure-owned; each Junction's Level is derived from its Walls. */
 	junctions: LayoutJunction[];
 	walls: LayoutWall[];
+	/** A Room's Level is derived from its boundary Walls. */
 	rooms: LayoutWallFirstRoom[];
+	/** An Opening's Level is derived from its host Wall. */
 	openings: LayoutWallOpening[];
 	objects: LayoutObject[];
 	regions: LayoutRegion[];
 	identity?: LayoutIdentityLedger;
 };
 
+/**
+ * Wall-first Layout document root (a stored document, never a projection).
+ *
+ * `LayoutLevelProjection` is structurally the same but carries a phantom brand
+ * that makes it a type error to hand one to an identity function (R1). The brand
+ * exists only in the type system: a projection never serializes and never gains
+ * a runtime field.
+ */
+export type LayoutDocumentWallFirst = LayoutDocumentFields;
+
+/** A stored Layout document: the only shape identity promotion accepts. */
+export type LayoutDocument = LayoutDocumentFields & { readonly projectionOf?: never };
+export type LayoutLevelProjection = LayoutDocumentFields & { readonly projectionOf: string };
+
 /** Independent slab geometry on the project X/Z plane. */
 export type LayoutRegion = {
 	id: string;
+	/** The Level this Region belongs to. */
+	levelId: string;
 	role: 'floor' | 'overhead';
 	footprint: { kind: 'polygon'; points: LayoutVec2[] };
-	/** Floor-relative top (floor role) or underside (overhead role), in metres. */
+	/** Level-relative top (floor role) or underside (overhead role), in metres. */
 	elevation: number;
 	thickness: number;
 	form: LayoutRegionForm;
@@ -461,7 +504,7 @@ export type LayoutRegion = {
 };
 
 /**
- * One Region's authored shape (format 12).
+ * One Region's authored shape (format 13).
  *
  * A form is a profile extruded across the footprint and clipped by it: no hips,
  * valleys, dormers or further joints. `azimuth` is a canonical plan angle in

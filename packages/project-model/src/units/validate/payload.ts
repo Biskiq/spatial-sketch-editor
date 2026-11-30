@@ -1,8 +1,9 @@
 import { countWork } from '@portfolio/layout-core/kernel';
-import { validateWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
+import { validateLayoutDocument } from '@portfolio/layout-core/level';
 import { linkClonedCowCandidate } from '@portfolio/layout-core/world';
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import {
+	ADMITTED_LAYOUT_CAPABILITIES,
 	ADMITTED_UNIT_VERSIONS,
 	UNIT_DOMAINS,
 	type DomainUnit,
@@ -23,10 +24,29 @@ import { validateResourcePayload } from './resources';
 import { validateCameraFreeScenePayload } from './scene';
 import { HEADER_KEYS, delegatedIssues } from './shared';
 
-/** Strict read of the current wall-first Layout payload. */
+/**
+ * Strict read of the current Layout payload, then the capability gate.
+ *
+ * The document gate admits every format-13 document, including one with several
+ * Levels; the capability constant is the single editor/product admission check
+ * (§7). This one reader covers Editor admission, Save and Load, image repair and
+ * visitor reads.
+ */
 export function validateLayoutPayload(input: unknown): ShapeValidation<LayoutUnitPayload> {
-	const result = validateWallFirstLayoutDocument(input);
+	const result = validateLayoutDocument(input);
 	if (!result.success) return { success: false, issues: delegatedIssues(result.issues) };
+	if (!ADMITTED_LAYOUT_CAPABILITIES.multilevel && result.document.levels.length > 1) {
+		return {
+			success: false,
+			issues: [
+				{
+					path: '$.levels',
+					code: 'multilevel_unavailable',
+					message: "This project has more than one level, which this version can't open yet.",
+				},
+			],
+		};
+	}
 	if (typeof input === 'object' && input !== null) {
 		linkClonedCowCandidate(input as LayoutUnitPayload, result.document);
 	}

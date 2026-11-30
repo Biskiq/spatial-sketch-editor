@@ -397,7 +397,7 @@ export function capturedWorkingLevel(
 			'The intent must capture its working Layout level before evaluation.',
 		);
 	}
-	if (levelId !== request.snapshot.domain.source.units.layout.data.floor.id) {
+	if (levelId !== request.snapshot.domain.source.units.layout.data.levels[0]!.id) {
 		return rejected(
 			'stale-level',
 			`The captured working level '${levelId}' is not the accepted Layout floor.`,

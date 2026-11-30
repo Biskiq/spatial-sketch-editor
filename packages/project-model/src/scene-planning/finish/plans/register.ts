@@ -280,7 +280,7 @@ export function planSceneFinishRegister(context: FinishPlanContext): Result {
 			target.revision.kind !== 'exact' ||
 			target.revision.contentRevision !== layout.header.contentRevision ||
 			target.location.kind !== 'layout-location' ||
-			target.location.levelId !== layout.data.floor.id ||
+			target.location.levelId !== layout.data.levels[0]!.id ||
 			target.location.structureInstancePath.length !== 0
 		) {
 			return refuse(

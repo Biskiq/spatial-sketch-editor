@@ -25,7 +25,7 @@ import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
 const dissolve = (document: LayoutDocumentWallFirst, junctionId: string): DissolvePlan =>
-	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.floor.id);
+	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 const allocator: NodingIdAllocator = {
 	nextWallId: (_document, seed) => `${seed}-frag`,
@@ -50,11 +50,12 @@ function buildDocument(options: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: options.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: options.walls.map(
 			(wall): LayoutWall => ({
 				id: wall.id,
+				levelId: 'floor',
 				startJunctionId: wall.start,
 				endJunctionId: wall.end,
 				thickness: wall.thickness ?? 0.2,

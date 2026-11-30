@@ -22,7 +22,7 @@ export const LAYOUT_SLICE_CONTACT_METERS = 1e-4;
 /**
  * World-relative vertical band of one region.
  *
- * `datum` is the Floor elevation. A floor region's top is its datum face and its
+ * `datum` is the Level elevation. A floor region's top is its datum face and its
  * body extends down; an overhead region's underside is its datum face and its
  * body extends up (§5.1). A sloped overhead region's band is the conservative
  * `[eave, eave + rise + thickness]` (§3.2), which is what G5 overlaps compare.
@@ -45,8 +45,17 @@ export function regionFootprintBounds(points: readonly LayoutVec2[]) {
 	};
 }
 
-/** G1 and G5 for a whole region collection, in document order. */
-export function regionGeometryIssues(regions: readonly LayoutRegion[]): LayoutDocumentIssue[] {
+/**
+ * G1 and G5 for a whole region collection, in document order.
+ *
+ * `levelElevationOf` supplies each Region's world datum. Omitting it keeps the
+ * historical floor-relative comparison (datum 0); the codec always supplies the
+ * Level table, so cross-Level Regions compare in world bands.
+ */
+export function regionGeometryIssues(
+	regions: readonly LayoutRegion[],
+	levelElevationOf?: (levelId: string) => number,
+): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
 	const candidates: {
 		region: LayoutRegion;
@@ -187,7 +196,7 @@ export function regionGeometryIssues(regions: readonly LayoutRegion[]): LayoutDo
 		candidates.push({
 			region,
 			index,
-			band: regionVerticalBand(region, 0),
+			band: regionVerticalBand(region, levelElevationOf?.(region.levelId) ?? 0),
 			bounds: regionFootprintBounds(points),
 		});
 	}

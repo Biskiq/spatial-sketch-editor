@@ -48,7 +48,7 @@ function documentOf(
 ): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-	document.floor.elevation = FLOOR_Y;
+	document.levels[0]!.elevation = FLOOR_Y;
 	document.junctions = [
 		{ id: 'j-a', point: [start[0], start[1]] },
 		{ id: 'j-b', point: [end[0], end[1]] }
@@ -56,6 +56,7 @@ function documentOf(
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,

@@ -105,7 +105,7 @@ describe('persistent storage roots', () => {
   session.compile(baseline);
   expect(session.retained().objects).toBe(baseline.objects.length);
   const invalid = cowCreateObject(baseline, {
-   id: 'object-invalid', kind: 'box', position: [0, 0, 0], rotation: [0, 0, 0], dimensions: [0, 0.5, 0.5]
+   id: 'object-invalid', levelId: 'floor', kind: 'box', position: [0, 0, 0], rotation: [0, 0, 0], dimensions: [0, 0.5, 0.5]
   });
   const compiled = session.compile(invalid);
   expect(compiled.issues.map((issue) => issue.code)).toContain('object_invalid');
