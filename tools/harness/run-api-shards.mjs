@@ -144,12 +144,12 @@ async function main() {
 		}));
 		manifest.counts.files = result.files.length;
 		writeJson(join(evidenceDirectory, `${evidenceName(meta.slug)}.manifest.json`), manifest);
-		const { totals, parsed } = tapTotals(result.output);
+		const { totals, seen } = tapTotals(result.output);
 		console.log(
 			`run-api-shards: ${result.shard} exit ${result.code}, ${totals.tests} tests, ${totals.pass} passed, ` +
 				`${totals.skipped} skipped, ${totals.todo} todo`,
 		);
-		if (result.code !== 0 || !parsed || totals.fail > 0 || totals.skipped > 0 || totals.todo > 0) {
+		if (result.code !== 0 || !seen || totals.fail > 0 || totals.skipped > 0 || totals.todo > 0) {
 			failed = true;
 		}
 	}

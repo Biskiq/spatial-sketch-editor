@@ -172,6 +172,7 @@ jobs:
         env:
           SUITES: ${{ join(matrix.suites, '|') }}
           PLANNED: ${{ matrix.planned }}
+          MATRIX_SHARD: ${{ matrix.shard }}
         run: |
           args=()
           if [ "$PLANNED" = "true" ]; then args+=(--files-from "$RUNNER_TEMP/shard.json"); fi
