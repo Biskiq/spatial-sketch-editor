@@ -1,5 +1,5 @@
 import { expireAbandonedLibraryStaging } from './items.js';
-import { copyVerifiedImage } from './material.js';
+import { copyVerifiedImage } from './image-copy.js';
 import {
 	readRequestDigest,
 	readReceipt,
@@ -21,6 +21,10 @@ import {
 import { recipeHash, shippedImage } from '@portfolio/project-model/materials';
 import { UNIT_ENVELOPE_SOURCE_FORMAT } from '@portfolio/project-model/units';
 import { type DatabasePool } from '../database.js';
+import {
+	type MaterialLibraryTransferBody,
+	parseMaterialLibraryTransferBody,
+} from './transfer-body.js';
 import { isReadyMime } from './material';
 import {
 	SHA256_IDENTITY,
@@ -46,64 +50,6 @@ import {
 	type ProjectLifecyclePolicy,
 } from '../project-write-lease.js';
 import { randomUUID } from 'node:crypto';
-
-export type MaterialLibraryTransferBody = {
-	readonly destinationProjectId: string;
-	readonly contentId: string;
-	readonly operationId: string;
-	/**
-	 * A Customise… edit of the item's portable content. Absent for the ordinary
-	 * insert, which keeps its historical receipt digest byte-for-byte.
-	 */
-	readonly edit?: MaterialLibraryEdit;
-};
-
-export function parseMaterialLibraryTransferBody(body: unknown): MaterialLibraryTransferBody {
-	if (!isRecord(body)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a transfer request');
-	}
-	const allowed = ['destinationProjectId', 'contentId', 'operationId', 'recipe', 'name'];
-	const keys = Object.keys(body);
-	if (keys.some((key) => !allowed.includes(key))) {
-		throw new FormLibraryInputError(
-			'invalid_transfer',
-			400,
-			'Expected destinationProjectId, contentId, operationId and an optional recipe or name',
-		);
-	}
-	const required = ['destinationProjectId', 'contentId', 'operationId'];
-	if (required.some((key) => !Object.hasOwn(body, key))) {
-		throw new FormLibraryInputError(
-			'invalid_transfer',
-			400,
-			'Expected destinationProjectId, contentId and operationId',
-		);
-	}
-	if (keys.length > allowed.length) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a bounded transfer request');
-	}
-	if (
-		typeof body.destinationProjectId !== 'string' ||
-		!PROJECT_ID_PATTERN.test(body.destinationProjectId)
-	) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a destination project id');
-	}
-	if (typeof body.contentId !== 'string' || !SHA256_IDENTITY.test(body.contentId)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a canonical content id');
-	}
-	if (typeof body.operationId !== 'string' || !OPERATION_ID_PATTERN.test(body.operationId)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a bounded operation id');
-	}
-	const edit: { name?: string; recipe?: unknown } = {};
-	if (Object.hasOwn(body, 'name')) edit.name = body.name as string;
-	if (Object.hasOwn(body, 'recipe')) edit.recipe = body.recipe;
-	return {
-		destinationProjectId: body.destinationProjectId,
-		contentId: body.contentId,
-		operationId: body.operationId,
-		...(Object.keys(edit).length === 0 ? {} : { edit }),
-	};
-}
 
 export async function readDestinationProject(
 	db: Pick<DatabasePool, 'query'>,

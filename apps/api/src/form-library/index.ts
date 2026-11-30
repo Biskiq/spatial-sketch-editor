@@ -17,7 +17,7 @@ export type { MaterialLibrarySaveBody } from './material';
 export { readMaterialLibraryThumbnail, saveMaterialLibraryThumbnail } from './thumbnails';
 export type { LibraryThumbnail } from './thumbnails';
 export { transferMaterialLibraryItem } from './transfer';
-export type { MaterialLibraryTransferBody } from './transfer';
+export type { MaterialLibraryTransferBody } from './transfer-body';
 export { expireAbandonedLibraryStaging } from './items';
 export { readMaterialLibraryImageManifest, openMaterialLibraryImage } from './images';
 export type { OpenedLibraryImage } from './images';

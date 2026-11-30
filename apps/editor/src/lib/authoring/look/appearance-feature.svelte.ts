@@ -5,7 +5,7 @@ import { createPaintSession } from './appearance/paint-session.svelte';
 import { createAlignSession } from './appearance/align-session.svelte';
 import { createRepairSession } from './appearance/repair-session.svelte';
 import { createAppearanceOperations } from './appearance/operations';
-import { createAppearanceFinishAuthority } from './appearance/finish-authority';
+import { createAppearanceFinishAuthority, withDraftPorts } from './appearance/finish-authority';
 import { createAppearanceCanvasRegion } from './appearance/canvas-region';
 import { createPrivateLibrarySession } from '../library/private-library.svelte';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
@@ -44,14 +44,6 @@ export type AppearanceDependencies = {
 };
 
 export function createAppearanceFeature(deps: AppearanceDependencies) {
-	// A saved item's Apply and Save as new live on the Finish authority; both
-	// delegate to the private library, which owns the client, signal and bytes.
-	// The closures run only after that one construction below.
-	const finishes = createAppearanceFinishAuthority({
-		...deps.finishes,
-		transferItemDraft: (input) => privateLibrary.applyDraft(input),
-		saveItemDraft: (input) => privateLibrary.saveDraftCopy(input),
-	});
 	const privateLibrary = createPrivateLibrarySession({
 		services: deps.finishes.services,
 		onNotice: deps.finishes.onNotice,
@@ -59,6 +51,7 @@ export function createAppearanceFeature(deps: AppearanceDependencies) {
 		onDraftReady: (draft) => finishes.openItemLibraryDraft(draft),
 		...(deps.thumbnailBytes === undefined ? {} : { thumbnailBytes: deps.thumbnailBytes }),
 	});
+	const finishes = createAppearanceFinishAuthority(withDraftPorts(deps.finishes, privateLibrary));
 	const card = createCardSession({
 		...deps.card,
 		finishes: () => finishes,

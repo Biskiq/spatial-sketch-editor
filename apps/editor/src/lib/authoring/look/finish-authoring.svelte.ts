@@ -18,7 +18,6 @@
 import {
 	PALETTE_NAME_MAX_LENGTH,
 	catalogueBaseOf,
-	coatColourOf,
 	finishRefOfKey,
 	finishKeyOfRef,
 	finishKeyOfSurface,
@@ -69,12 +68,19 @@ import {
 	colourKey,
 	normaliseHex,
 	toggleFavourite as toggleFavouriteKey,
-	touchRecent,
 	type PaintColour,
+	type PaintArmedDraft,
 	type PaintDraftPick,
+	type PaintItemDraftPick,
 	type PaintPick,
 } from './paint-pick';
-import { createDevicePaintPreferences, type PaintPreferences } from './paint-preferences';
+import {
+	createDevicePaintPreferences,
+	rememberColour,
+	rememberKey,
+	type PaintPreferences,
+} from './paint-preferences';
+import { createItemDraftReach } from './paint-item-draft';
 import { stageEnvelope, type StageAdapterServices } from '../stage/stage-adapter-host';
 import {
 	createFinishImageFlow,
@@ -90,18 +96,10 @@ import { finishTargetSubjectId } from './finish-card-contract';
 import { createFinishEditor, type FinishEditor } from './finish-editor.svelte';
 import { createFinishAlign, type FinishAlign } from './finish-align.svelte';
 import { createFinishLibraryAuthoring } from './finish-library.svelte';
-import {
-	colourKeyResolves as colourKeyPresent,
-	finishColour,
-	finishDefinition,
-	finishKeyResolves as finishKeyPresent,
-	finishLabel,
-	finishTextureId,
-	paintColourLabel,
-	readFinishEntity,
-	readFinishPalette,
-	readPaintTray,
-} from './finish-readings';
+import { createFinishSceneReads } from './finish-scene-reads';
+import { createCoatArmer } from './finish-coat-pick';
+import { createPaintRecents } from './finish-recents';
+import { readPaintTray } from './finish-readings';
 import {
 	createAppearanceIssues,
 	repairSurfaceRef,
@@ -118,7 +116,7 @@ import { predictDerivedAssign } from '../library/library-draft';
 export function createFinishAuthoring(host: FinishAuthoringHost) {
 	let activeKey = $state.raw<string | null>(null);
 	let activeColour = $state.raw<PaintColour | null>(null);
-	let activeDraft = $state.raw<PaintDraftPick | null>(null);
+	let activeDraft = $state.raw<PaintArmedDraft | null>(null);
 	const preferenceStore = host.preferences ?? createDevicePaintPreferences();
 	let prefs = $state.raw<PaintPreferences>(preferenceStore.load());
 	let dropper = $state(false);
@@ -161,18 +159,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		return servicesNow()?.stage.snapshot().domain.scene ?? null;
 	}
 
-	function entityOf(entityId: string | null): SceneEntity | null {
-		if (entityId === null) return null;
-		return scene()?.entities.find((entity) => entity.id === entityId) ?? null;
-	}
-
-	function paintabilityNotice(entity: SceneEntity | null): string {
-		if (entity === null) return 'Select a Scene object first.';
-		if (entity.kind === 'light') return 'Lights have no Finish.';
-		if (entity.kind === 'artwork') return 'Artwork is not painted.';
-		return 'That subject cannot be painted.';
-	}
-
 	/** Arm a Finish. Arming never writes and never touches the recents. */
 	function activate(key: string): void {
 		activeKey = key;
@@ -186,31 +172,28 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	}
 
 	/** A write succeeded with this Finish: it joins the recents. */
-	function noteUsed(key: string): void {
-		if (key === 'model-own') return;
-		setPrefs({ ...prefs, recentMaterials: touchRecent(prefs.recentMaterials, key) });
-	}
+	const { noteUsed, noteUsedColour } = createPaintRecents({
+		prefs: () => prefs,
+		save: setPrefs,
+	});
 
-	function noteUsedColour(colour: PaintColour): void {
-		setPrefs({ ...prefs, recentColours: touchRecent(prefs.recentColours, colourKey(colour)) });
-	}
-
-	const labelOfKey = (key: string) => finishLabel(scene(), key);
-	const definitionOf = (instance: SceneMaterialInstance | undefined) =>
-		finishDefinition(scene(), instance);
-	const textureIdFor = (
-		instance: SceneMaterialInstance | undefined,
-		role: Parameters<typeof finishTextureId>[2],
-	) => finishTextureId(scene(), instance, role);
-	const colorOfKey = (key: string) => finishColour(scene(), key);
-	const paletteView = () => readFinishPalette(scene());
-	const colourLabel = (colour: PaintColour) => paintColourLabel(scene(), colour);
-	const finishKeyResolves = (key: string) => finishKeyPresent(scene(), key);
-	const colourKeyResolves = (key: string) => colourKeyPresent(scene(), key);
-	function viewFor(entityId: string): FinishEntityView | null {
-		const snapshot = servicesNow()?.stage.snapshot();
-		return snapshot === undefined ? null : readFinishEntity(snapshot, entityId, host);
-	}
+	const {
+		labelOfKey,
+		definitionOf,
+		textureIdFor,
+		colorOfKey,
+		paletteView,
+		colourLabel,
+		finishKeyResolves,
+		colourKeyResolves,
+		entityOf,
+		paintabilityNotice,
+		viewFor,
+	} = createFinishSceneReads({
+		scene,
+		services: servicesNow,
+		host,
+	});
 
 	function paintTray(): PaintTrayView {
 		const shelf = library.libraryShelf();
@@ -599,24 +582,38 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	 * The dropper over a coat arms its colour (a palette slot or a literal), as
 	 * in the accepted design; anything else arms the Finish.
 	 */
-	function armCoatColour(instance: SceneMaterialInstance | null | undefined): boolean {
-		if (host.colourCoat === undefined || instance === null || instance === undefined) return false;
-		const recipes = scene()?.materialIndex?.definitions as
-			| ReadonlyMap<string, import('@portfolio/project-model/materials').Recipe>
-			| undefined;
-		const colour = coatColourOf(instance, recipes);
-		if (colour === null) return false;
-		const pick: PaintColour =
-			typeof colour === 'string'
-				? { kind: 'literal', hex: colour }
-				: { kind: 'slot', slotId: colour.slot };
-		if (pick.kind === 'slot' && !colourKeyResolves(colourKey(pick))) return false;
-		activeColour = pick;
-		activeKey = null;
-		activeDraft = null;
-		host.onNotice(`Paint · ${colourLabel(pick)}`);
-		return true;
-	}
+	const armCoatColour = createCoatArmer({
+		scene,
+		hasCoat: () => host.colourCoat !== undefined,
+		resolves: colourKeyResolves,
+		label: colourLabel,
+		arm: (pick) => {
+			activeColour = pick;
+			activeKey = null;
+			activeDraft = null;
+		},
+		notice: host.onNotice,
+	});
+
+	const paintItemDraftReach = createItemDraftReach({
+		viewFor,
+		paintabilityNotice: (id) => paintabilityNotice(entityOf(id)),
+		transfer: (value) =>
+			host.transferItemDraft?.(value) ??
+			Promise.resolve({ ok: false as const, message: 'Saved materials cannot be painted here.' }),
+		busy: () => busy,
+		setBusy: (value) => {
+			busy = value;
+		},
+		noteUsed,
+		notice: host.onNotice,
+		rearm: (key) => {
+			activeKey = key;
+		},
+		clearDraft: () => {
+			activeDraft = null;
+		},
+	});
 
 	/**
 	 * Paint commits one acceptance for every object a stroke crossed. It never
@@ -628,6 +625,9 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	): Promise<'accepted' | 'already' | 'refused'> {
 		if (activeDraft !== null) {
 			const draft = activeDraft;
+			if (draft.kind === 'item-draft') {
+				return (await paintItemDraftReach(draft, entityIds, [])).kind;
+			}
 			const current = scene();
 			const services = servicesNow();
 			if (current === null || services === null) return 'refused';
@@ -744,6 +744,9 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	async function paintSurface(surfaces: readonly PaintableSurface[]): Promise<boolean> {
 		if (activeDraft !== null) {
 			const draft = activeDraft;
+			if (draft.kind === 'item-draft') {
+				return (await paintItemDraftReach(draft, [], surfaces)).kind === 'accepted';
+			}
 			const current = scene();
 			const services = servicesNow();
 			if (current === null || services === null || surfaces.length === 0) return false;
@@ -954,11 +957,9 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (activeColour === null) return null;
 		return host.colourCoat?.read?.(target) ?? null;
 	}
-
 	function isFavouriteMaterial(key: string): boolean {
 		return prefs.favouriteMaterials.includes(key);
 	}
-
 	function toggleFavouriteMaterial(key: string): void {
 		if (!finishKeyResolves(key)) return;
 		setPrefs({ ...prefs, favouriteMaterials: toggleFavouriteKey(prefs.favouriteMaterials, key) });
@@ -1021,7 +1022,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		host.onNotice(`${entries.length} user${entries.length === 1 ? '' : 's'} of ${label} selected.`);
 		return true;
 	}
-
 	const catalogueLabel = (id: MaterialId): string =>
 		materialById.has(id) ? getMaterial(id).label : id;
 	const treatmentFacts = materialTreatmentFacts(catalogueLabel);
@@ -1070,19 +1070,11 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			dropper = false;
 		},
 		transferItemDraft: (input) =>
-			host.transferItemDraft === undefined
-				? Promise.resolve({
-						ok: false as const,
-						message: 'Sign in to apply a saved material.',
-					})
-				: host.transferItemDraft(input),
+			host.transferItemDraft?.(input) ??
+			Promise.resolve({ ok: false as const, message: 'Sign in to apply a saved material.' }),
 		saveItemDraft: (input) =>
-			host.saveItemDraft === undefined
-				? Promise.resolve({
-						ok: false as const,
-						message: 'Sign in to save a copy.',
-					})
-				: host.saveItemDraft(input),
+			host.saveItemDraft?.(input) ??
+			Promise.resolve({ ok: false as const, message: 'Sign in to save a copy.' }),
 	});
 
 	/** The Material editor facet: Finish mode over the Card adapter. */
@@ -1119,7 +1111,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		imageWriteIsCurrent,
 		onNotice: (message) => host.onNotice(message),
 	});
-
 	function targetFromKey(targetKey: string): FinishCardTarget | null {
 		if (targetKey.startsWith('entity:')) {
 			return { kind: 'entity', entityId: targetKey.slice('entity:'.length) };
@@ -1130,7 +1121,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		}
 		return null;
 	}
-
 	function focusIssueTarget(issue: AppearanceIssue): boolean {
 		const services = servicesNow();
 		const firstKey = issue.affected[0];
@@ -1158,7 +1148,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		card.requestOpen(target);
 		return true;
 	}
-
 	async function runIssueAction(
 		issue: AppearanceIssue,
 		kind: AppearanceIssueActionKind,
@@ -1167,7 +1156,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	): Promise<boolean> {
 		return repairActions.run(issue, kind, target, file);
 	}
-
 	function requestAlign(
 		target: FinishCardTarget,
 		place: string,
@@ -1187,7 +1175,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (!res.ok) return { ok: false, message: res.message };
 		return { ok: true };
 	}
-
 	function setActive(entityId: string): void {
 		const view = viewFor(entityId);
 		if (view === null || view.key === 'model-own') {
@@ -1196,7 +1183,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		}
 		activate(view.key);
 	}
-
 	function activeLabel(): string {
 		if (activeDraft !== null) return activeDraft.name;
 		if (activeColour !== null) return colourLabel(activeColour);
@@ -1214,18 +1200,15 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			return view !== null && view.key === activeKey;
 		});
 	}
-
 	function hasActive(): boolean {
 		return activeKey !== null || activeColour !== null || activeDraft !== null;
 	}
-
 	function isAssignable(entityId: string): boolean {
 		const view = viewFor(entityId);
 		if (view === null || activeKey === null) return false;
 		if (activeKey === 'model-own') return view.kind === 'model';
 		return true;
 	}
-
 	return {
 		get activeKey() {
 			return activeKey;

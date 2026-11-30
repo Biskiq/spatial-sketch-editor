@@ -13,6 +13,7 @@
  */
 
 import type { MaterialId } from '$lib/types/materials';
+import type { Recipe } from '@portfolio/project-model/materials';
 import type { FinishPatchEdit, SceneFinishRef } from '@portfolio/project-model/scene-planning';
 
 /** The creator preference lists are 12 recents and 24 favourites per kind. */
@@ -32,10 +33,23 @@ export type PaintDraftPick = {
 	readonly name: string;
 };
 
+/** A saved item armed for Paint: the first valid stroke runs its one transfer. */
+export type PaintItemDraftPick = {
+	readonly kind: 'item-draft';
+	readonly itemId: string;
+	readonly contentId: string;
+	readonly recipeHash: string;
+	readonly name: string;
+	readonly recipe: Recipe;
+};
+
+export type PaintArmedDraft = PaintDraftPick | PaintItemDraftPick;
+
 export type PaintPick =
 	| { readonly kind: 'finish'; readonly key: string }
 	| { readonly kind: 'colour'; readonly colour: PaintColour }
-	| PaintDraftPick;
+	| PaintDraftPick
+	| PaintItemDraftPick;
 
 /** Paint's reach. A future freeform Brush joins this table; nothing else names it. */
 export const PAINT_RADII = [
@@ -77,6 +91,7 @@ export function parseColourKey(key: string): PaintColour | null {
 export function pickKey(pick: PaintPick): string {
 	if (pick.kind === 'finish') return pick.key;
 	if (pick.kind === 'colour') return colourKey(pick.colour);
+	if (pick.kind === 'item-draft') return `item-draft:${pick.itemId}:${JSON.stringify(pick.recipe)}`;
 	const base =
 		'curated' in pick.ref ? `curated:${pick.ref.curated}` : `project:${pick.ref.project}`;
 	return `draft:${base}:${JSON.stringify(pick.edits)}`;

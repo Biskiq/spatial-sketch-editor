@@ -40,6 +40,7 @@ import type { LibraryTarget } from './library-target';
 import type { LibraryFinishEntry } from './library-catalogue';
 import type { LibraryDraftImageSource, LibraryItemDraft } from './library-draft';
 import { privateLibraryEntry, type PrivateLibraryItem } from './private-library-entries';
+import { draftImageSource, targetsOf } from './library-draft-source';
 import { imageSha256 } from '$lib/render/artwork/image-digest';
 import type {
 	MaterialLibraryImageDependency,
@@ -108,8 +109,8 @@ export function createPrivateLibrarySession(input: {
 	readonly onNotice: (message: string) => void;
 	/** Record the inserted Finish in recents. */
 	readonly onInserted: (finishKey: string) => void;
-	/** Hand a fully verified item draft to the Appearance authority. */
 	readonly onDraftReady?: (draft: LibraryItemDraft) => boolean;
+	/** Hand a fully verified item draft to the Appearance authority. */
 	/** The Stage's 256 px sample-tile master, when it can draw one. */
 	readonly thumbnailBytes?: (source: FinishTileSource) => Promise<Blob | null>;
 	readonly apiOrigin?: string;
@@ -215,55 +216,6 @@ export function createPrivateLibrarySession(input: {
 	}
 
 	/**
-	 * One verified dependency reader for a saved item's draft.
-	 *
-	 * Private bytes come from the owner-only image route and are re-hashed,
-	 * re-length-checked and MIME-checked before any decode; a shipped dependency
-	 * is the frozen catalogue path the editor itself serves. Neither reads a
-	 * project asset, a storage key or the source item's object.
-	 */
-	function draftSource(
-		summary: Pick<PrivateLibraryItem['summary'], 'id' | 'contentId'>,
-		dependency: MaterialLibraryImageDependency,
-	): LibraryDraftImageSource {
-		const verify = (bytes: Uint8Array, mime: string): Uint8Array => {
-			if (bytes.byteLength !== dependency.byteSize) {
-				throw new Error('That saved material image is the wrong length.');
-			}
-			if (mime !== dependency.mime) {
-				throw new Error('That saved material image is not the admitted kind.');
-			}
-			return bytes;
-		};
-		return {
-			hash: dependency.hash,
-			mime: dependency.mime,
-			length: dependency.byteSize,
-			async read(readSignal?: AbortSignal): Promise<Uint8Array> {
-				if (dependency.source.kind === 'shipped') {
-					const response = await fetch(dependency.source.uri, {
-						signal: readSignal ?? null,
-						credentials: 'same-origin',
-					});
-					if (!response.ok) throw new Error('That saved material image is unavailable.');
-					const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim() ?? '';
-					const bytes = verify(new Uint8Array(await response.arrayBuffer()), mime);
-					if (`sha256-${await imageSha256(bytes)}` !== dependency.hash) {
-						throw new Error('That saved material image does not match its digest.');
-					}
-					return bytes;
-				}
-				const fetched = await client.image(summary, dependency.hash, readSignal);
-				const bytes = verify(fetched.bytes, fetched.mime);
-				if (`sha256-${await imageSha256(bytes)}` !== dependency.hash) {
-					throw new Error('That saved material image does not match its digest.');
-				}
-				return bytes;
-			},
-		};
-	}
-
-	/**
 	 * Customise…: read the item, its dependency manifest and verified sources,
 	 * then hand the immutable draft to the Appearance authority. Nothing is
 	 * written to the project or the library.
@@ -272,25 +224,27 @@ export function createPrivateLibrarySession(input: {
 		if (disposed) return { ok: false, message: 'My library closed before it could open.' };
 		const id = entryKey.startsWith('mine:') ? entryKey.slice('mine:'.length) : entryKey;
 		const listed = items.find((candidate) => candidate.summary.id === id);
-		if (listed === undefined) return { ok: false, message: 'That saved material is no longer listed.' };
+		if (listed === undefined)
+			return { ok: false, message: 'That saved material is no longer listed.' };
 		try {
 			const read = await client.read(listed.summary, signal);
 			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
 			const dependencies = await client.images(listed.summary, signal);
 			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
-			const sources = new Map<string, ReturnType<typeof draftSource>>();
+			const sources = new Map<string, ReturnType<typeof draftImageSource>>();
 			for (const dependency of dependencies) {
-				sources.set(dependency.hash, draftSource(listed.summary, dependency));
+				sources.set(dependency.hash, draftImageSource(client, listed.summary, dependency));
 			}
-			const ready = input.onDraftReady?.({
-				itemId: listed.summary.id,
-				contentId: listed.summary.contentId,
-				originalName: read.payload.name,
-				originalRecipe: read.payload.recipe,
-				recipeHash: read.recipeHash,
-				images: dependencies,
-				sources,
-			}) ?? false;
+			const ready =
+				input.onDraftReady?.({
+					itemId: listed.summary.id,
+					contentId: listed.summary.contentId,
+					originalName: read.payload.name,
+					originalRecipe: read.payload.recipe,
+					recipeHash: read.recipeHash,
+					images: dependencies,
+					sources,
+				}) ?? false;
 			if (!ready) return { ok: false, message: 'The Material editor is not available here.' };
 			return { ok: true, message: `Customising “${read.payload.name}” · nothing is written` };
 		} catch (cause) {
@@ -298,33 +252,32 @@ export function createPrivateLibrarySession(input: {
 		}
 	}
 
-	/** The targets a transfer addresses for one requalified Library target. */
-	function targetsOf(target: LibraryTarget): DraftTargets {
-		return target.kind === 'entity'
-			? { entityIds: [target.entityId], surfaces: [] }
-			: { entityIds: [], surfaces: [target.surface] };
-	}
-
 	/**
 	 * Apply one saved item's draft: the API vendors exactly the edited closure
 	 * under one operation id, then the ordinary F4 register assigns the stable
 	 * returned Finish id. One Undo; no second Finish and no rewritten source.
 	 */
-	async function applyDraft(inputApply: {
+	type ItemDraftInput = {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly recipeHash: string;
 		readonly name: string;
 		readonly recipe: import('@portfolio/project-model/materials').Recipe;
-		readonly target: LibraryTarget;
-	}): Promise<{ readonly ok: true; readonly finishId: string } | { readonly ok: false; readonly message: string }> {
+	};
+
+	async function insertItemDraft(
+		inputApply: ItemDraftInput,
+		targets: DraftTargets,
+	): Promise<
+		| { readonly ok: true; readonly finishId: string }
+		| { readonly ok: false; readonly message: string }
+	> {
 		if (disposed) return { ok: false, message: 'My library closed before the apply finished.' };
 		const services = input.services();
 		if (services === null) return { ok: false, message: 'The Stage is still opening.' };
 		const snapshot = services.stage.snapshot();
 		const source = stageEnvelope(snapshot);
 		const operationId = crypto.randomUUID();
-		const targets = targetsOf(inputApply.target);
 		const outcome = await insertFinishFromLibrary({
 			item: {
 				id: inputApply.itemId,
@@ -353,12 +306,27 @@ export function createPrivateLibrarySession(input: {
 		return { ok: false, message: outcome.message };
 	}
 
+	/** Apply the draft to the captured target through the ordinary F4 register. */
+	function applyDraft(
+		inputApply: ItemDraftInput & {
+			readonly target?: LibraryTarget;
+			readonly targets?: DraftTargets;
+		},
+	) {
+		const targets = inputApply.targets ?? (inputApply.target ? targetsOf(inputApply.target) : null);
+		if (targets === null)
+			return Promise.resolve({ ok: false as const, message: 'Nothing is selected.' });
+		return insertItemDraft(inputApply, targets);
+	}
+
 	/** Save as new from a saved item: an independent item, no project write. */
 	async function saveDraftCopy(inputSave: {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: MaterialLibraryPayload;
-	}): Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }> {
+	}): Promise<
+		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
+	> {
 		if (disposed) return { ok: false, message: 'My library closed before the save finished.' };
 		const operationId = crypto.randomUUID();
 		try {

@@ -151,14 +151,23 @@ export type FinishAuthoringHost = {
 		readonly recipeHash: string;
 		readonly name: string;
 		readonly recipe: import('@portfolio/project-model/materials').Recipe;
-		readonly target: LibraryTarget;
-	}) => Promise<{ readonly ok: true; readonly finishId: string } | { readonly ok: false; readonly message: string }>;
+		readonly target?: LibraryTarget;
+		readonly targets?: {
+			readonly entityIds: readonly string[];
+			readonly surfaces: readonly import('@portfolio/project-model/scene').SceneSurfaceRef[];
+		};
+	}) => Promise<
+		| { readonly ok: true; readonly finishId: string }
+		| { readonly ok: false; readonly message: string }
+	>;
 	/** Customise… — Save as new, without touching the active project. */
 	readonly saveItemDraft?: (input: {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
-	}) => Promise<{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }>;
+	}) => Promise<
+		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
+	>;
 };
 
 export type FinishEntityView = {

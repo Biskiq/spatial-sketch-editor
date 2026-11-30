@@ -53,9 +53,6 @@ export {
 	canonicalMaterialLibraryBytes,
 	canonicalMaterialLibraryJson,
 	canonicalMaterialLibraryPayload,
-	composeFinishLibraryRecipe,
-	finishLibraryDraftFromScene,
-	flattenFinishForLibrary,
 	MATERIAL_LIBRARY_MAX_CANONICAL_BYTES,
 	MATERIAL_LIBRARY_MAX_IMAGES,
 	MATERIAL_LIBRARY_MAX_THUMBNAIL_BYTES,
@@ -66,24 +63,13 @@ export {
 	materialLibraryImageBindings,
 	materialLibraryImageDigests,
 	materialLibraryRecipeHash,
-	materialLibraryRecipeImages,
-	materialLibraryRecipeSubset,
-	readEditedMaterialLibraryPayload,
 	readMaterialLibraryBytes,
-	readMaterialLibraryImageManifest,
 	readMaterialLibraryPayload,
 } from './material-library';
 
 export type {
-	FinishLibraryCapture,
-	FinishLibraryDraft,
-	FinishLibraryDraftResult,
-	FinishRecipeComposition,
 	MaterialLibraryBytesResult,
-	MaterialLibraryEdit,
-	MaterialLibraryEditedPayload,
 	MaterialLibraryImageBinding,
-	MaterialLibraryImageDependency,
 	MaterialLibraryIssue,
 	MaterialLibraryItemSummary,
 	MaterialLibraryKind,
@@ -92,6 +78,32 @@ export type {
 	MaterialLibraryTransfer,
 	MaterialLibraryTransferImage,
 } from './material-library';
+
+export {
+	composeFinishLibraryRecipe,
+	finishLibraryDraftFromScene,
+	flattenFinishForLibrary,
+} from './material-composition';
+
+export type {
+	FinishLibraryCapture,
+	FinishLibraryDraft,
+	FinishLibraryDraftResult,
+	FinishRecipeComposition,
+} from './material-composition';
+
+export {
+	materialLibraryRecipeImages,
+	materialLibraryRecipeSubset,
+	readEditedMaterialLibraryPayload,
+	readMaterialLibraryImageManifest,
+} from './material-edit';
+
+export type {
+	MaterialLibraryEdit,
+	MaterialLibraryEditedPayload,
+	MaterialLibraryImageDependency,
+} from './material-edit';
 
 export {
 	canonicalGroupLibraryBytes,
