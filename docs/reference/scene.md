@@ -21,7 +21,10 @@ Camera Views and connectivity live in the Camera unit; Experience owns editorial
   the canonical Layout query is repeated there, so the accepted elevation and its generation come
   from that query — never from a mesh hit's Y. If snapping moves the pose off the chosen surface,
   Place refuses instead of silently dropping to another elevation. The accepted choice is pinned
-  through candidate and commit. An ambiguous point asks the creator rather than picking one.
+  through candidate and commit. An ambiguous point asks the creator rather than picking one. When no
+  visible upward face resolves, holding Alt asks for the working horizon instead: the captured free
+  choice is generation-qualified, carries no Layout witness, and only a new-object placement accepts
+  it.
 - **F.1 witnesses.** Placement names the witness that actually supported the pose:
   `layout:room-floor` for a Room floor and `layout:region-top` for a region, with the Room/region
   subject, generation and sub-reference. A coplanar Room floor and region top merge into one support

@@ -93,7 +93,9 @@ export function readPlaceFormCopyPayload(
 	const worldXZ = readPoint(reader, record.worldXZ, `${path}.worldXZ`);
 	const yaw = reader.number(record.yaw, `${path}.yaw`);
 	const contactMinY = reader.number(record.contactMinY, `${path}.contactMinY`);
-	const choice = readSupportChoice(reader, record.supportChoice, `${path}.supportChoice`);
+	const choice = readSupportChoice(reader, record.supportChoice, `${path}.supportChoice`, {
+		allowFreePlacement: true,
+	});
 	if (
 		item === null ||
 		worldXZ === null ||

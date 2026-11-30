@@ -156,6 +156,14 @@ export type ViewportEvaluationResult =
 	  }
 	| { readonly kind: 'evaluated'; readonly evaluation: ViewportEvaluation };
 
+export type BoundsInViewResult =
+	| {
+			readonly kind: 'in-view';
+			readonly witness: 'corner' | 'eye-inside' | 'near-plane-over-footprint';
+	  }
+	| { readonly kind: 'out-of-view' }
+	| { readonly kind: 'unavailable'; readonly reason: string };
+
 export type ViewportTransition = {
 	readonly from: ViewportReading;
 	readonly to: ViewportReading;
@@ -260,8 +268,17 @@ export type ViewingIntent =
 			 */
 			readonly transition?: boolean;
 	  }
-	/** Move eye and target together, keeping aim and FOV. */
-	| { readonly kind: 'lift'; readonly deltaMeters: number }
+	/**
+	 * Move eye and target together, keeping aim and FOV.
+	 *
+	 * `transition` eases from the pose the view is showing now to the lifted
+	 * destination instead of installing the destination at once. A Level change
+	 * uses it so the move with the working horizon reads as travel rather than a
+	 * cut: the departure point is the evaluated pose, so a lift issued mid-flight
+	 * continues from where the camera actually is. A settled lift keeps its
+	 * existing instantaneous meaning (and Plan never animates a lift).
+	 */
+	| { readonly kind: 'lift'; readonly deltaMeters: number; readonly transition?: boolean }
 	/** Change the authored lens at a fixed eye and target. */
 	| { readonly kind: 'lens'; readonly fovYDegrees: number }
 	/**

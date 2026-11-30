@@ -2,6 +2,7 @@ export {
 	advanceViewport,
 	aimPoseAlongRay,
 	aimPoseAtTarget,
+	boundsInView,
 	createViewportCameraState,
 	evaluateViewport,
 	eyeOfInspectionPose,
@@ -21,6 +22,7 @@ export {
 	setPoseLens,
 	stepPose,
 	transitionProgress,
+	transitionPoseAt,
 	truckPose,
 	turnPose,
 	validateViewportRect,
@@ -45,6 +47,7 @@ export {
 } from '../viewport';
 
 export type {
+	BoundsInViewResult,
 	InspectionPose,
 	PointerRay,
 	PointerRayResult,

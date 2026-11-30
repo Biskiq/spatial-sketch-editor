@@ -56,6 +56,7 @@ export type StageKeyboardWiring = Omit<
 	| 'dismissRepairDrawer'
 	| 'dismissPaint'
 	| 'paintKey'
+	| 'stepLevel'
 > & {
 	readonly shell: StageShellState;
 	readonly appearanceRungs: AppearanceRungs;
@@ -85,6 +86,7 @@ export function wireStageKeyboard(input: StageKeyboardWiring) {
 		nowSeconds: input.nowSeconds,
 		submit: input.submit,
 		setReading: input.setReading,
+		stepLevel: input.shell.stepLevel,
 		zoom: input.zoom,
 		fit: input.fit,
 		pan: input.pan,

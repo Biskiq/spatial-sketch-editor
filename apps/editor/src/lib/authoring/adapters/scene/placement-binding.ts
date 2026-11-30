@@ -64,6 +64,7 @@ import {
 	pointerDatumPoint,
 	pointerFloorSupport,
 	pointerPlaceSupport,
+	supportPointerRefusalMessage,
 } from './pointer-support';
 import {
 	publishSceneSurface,
@@ -111,6 +112,21 @@ export type PlacementBinding = {
 	taskClosed(): void;
 	dispose(): void;
 };
+
+/** Show the one candidate the current armed Place source produces at a support. */
+function previewPlacementAt(
+	session: ScenePlacementSession,
+	support: NonNullable<ReturnType<typeof pointerPlaceSupport>>,
+	snapStep: number | null,
+): void {
+	const { x, z, elevation, choice } = support;
+	const copy = session.armedFormCopy();
+	const armed = copy === null ? session.armedModel() : null;
+	if (copy !== null) session.previewPlaceFormCopy(copy, x, z, elevation, choice, snapStep);
+	else if (armed === null)
+		session.previewPlace(session.placePrimitive(), x, z, elevation, snapStep, choice);
+	else session.previewPlaceModel(armed, x, z, elevation, snapStep, choice);
+}
 
 export function createPlacementBinding(
 	services: StageAdapterServices,
@@ -217,6 +233,12 @@ export function createPlacementBinding(
 		};
 	}
 
+	/** The horizon only reaches the support query while Alt is held. */
+	function freeHorizonOf(intent: StagePointerIntent): number | null {
+		if (intent.altKey !== true) return null;
+		return services.stage.heightSheet?.().worldHeightMeters() ?? null;
+	}
+
 	function refusePlaceAtPointer(
 		session: ScenePlacementSession,
 		adapterContext: StageAdapterContext,
@@ -224,11 +246,8 @@ export function createPlacementBinding(
 	): void {
 		const world = pointerDatumPoint(adapterContext, css);
 		const visible = pointerFloorSupport(adapterContext, css, null);
-		const refusal = visible.kind !== 'floor' ? moveSupportRefusal(visible) : null;
-		const message =
-			refusal?.kind === 'refused'
-				? refusal.message
-				: 'More than one floor could support this pointer position.';
+		const horizonMeters = services.stage.heightSheet?.().worldHeightMeters() ?? 0;
+		const message = supportPointerRefusalMessage(visible, horizonMeters);
 		placementPointerRefusal = {
 			css: [css[0], css[1]],
 			world,
@@ -567,7 +586,12 @@ export function createPlacementBinding(
 						gestureSurface = null;
 						return false;
 					}
-					const support = pointerPlaceSupport(adapterContext, intent.css, snapStep);
+					const support = pointerPlaceSupport(
+						adapterContext,
+						intent.css,
+						snapStep,
+						freeHorizonOf(intent),
+					);
 					if (support === null) {
 						// Keep the press so the pointer can move onto a supported floor, while
 						// naming the refusal at its actual position.
@@ -582,34 +606,7 @@ export function createPlacementBinding(
 						return true;
 					}
 					placementPointerRefusal = null;
-					if (copy !== null) {
-						session.previewPlaceFormCopy(
-							copy,
-							support.x,
-							support.z,
-							support.elevation,
-							support.choice,
-							snapStep,
-						);
-					} else if (armed === null) {
-						session.previewPlace(
-							primitive,
-							support.x,
-							support.z,
-							support.elevation,
-							snapStep,
-							support.choice,
-						);
-					} else {
-						session.previewPlaceModel(
-							armed,
-							support.x,
-							support.z,
-							support.elevation,
-							snapStep,
-							support.choice,
-						);
-					}
+					previewPlacementAt(session, support, snapStep);
 					return true;
 				}
 				const primary = adapterContext.selectionState().primary;
@@ -655,7 +652,12 @@ export function createPlacementBinding(
 				// Place follows the pointer on the floor; a move without visible
 				// compiled Room-floor support withdraws the displayed pose so release
 				// cannot install it.
-				const support = pointerPlaceSupport(adapterContext, intent.css, snapStep);
+				const support = pointerPlaceSupport(
+					adapterContext,
+					intent.css,
+					snapStep,
+					freeHorizonOf(intent),
+				);
 				if (support === null) {
 					session.invalidatePreview();
 					refusePlaceAtPointer(session, adapterContext, intent.css);
@@ -663,36 +665,7 @@ export function createPlacementBinding(
 					return true;
 				}
 				placementPointerRefusal = null;
-				const copy = session.armedFormCopy();
-				const armed = copy === null ? session.armedModel() : null;
-				if (copy !== null) {
-					session.previewPlaceFormCopy(
-						copy,
-						support.x,
-						support.z,
-						support.elevation,
-						support.choice,
-						snapStep,
-					);
-				} else if (armed === null) {
-					session.previewPlace(
-						session.placePrimitive(),
-						support.x,
-						support.z,
-						support.elevation,
-						snapStep,
-						support.choice,
-					);
-				} else {
-					session.previewPlaceModel(
-						armed,
-						support.x,
-						support.z,
-						support.elevation,
-						snapStep,
-						support.choice,
-					);
-				}
+				previewPlacementAt(session, support, snapStep);
 				return true;
 			}
 			// move: the pointer ray is resolved against the geometry the Stage

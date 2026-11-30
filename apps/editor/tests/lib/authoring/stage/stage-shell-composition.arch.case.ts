@@ -706,7 +706,7 @@ describe('Stage shell lanes and the Card (R217.S22)', () => {
 		expect(sheet).not.toContain('numeric');
 		expect(sheet).not.toContain('Remove pin');
 		expect(sheet).toContain('onAddPin');
-		expect(sheet).toContain("onSetHeight(pin, 'tick')");
+		expect(sheet).toContain("onSetHorizon({ levelId, heightMeters: pin }, 'tick')");
 	});
 });
 

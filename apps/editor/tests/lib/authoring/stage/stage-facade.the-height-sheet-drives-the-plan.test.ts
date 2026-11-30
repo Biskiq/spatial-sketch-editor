@@ -219,33 +219,40 @@ describe('the Height Sheet drives the Plan cut', () => {
 		return result.kind === 'evaluated' ? planFragmentOf(result.plan, wallId)?.ref.stream ?? null : null;
 	}
 
-	it('moves a 0.9 m Wall from hidden to cut at 0.6 m and back, with no source write', async () => {
+	it('derives the Plan cut 1.2 m above the horizon, including a sunken pit', async () => {
 		const base = await enclosureProject(STARTER_ENCLOSURE_POINTS);
 		const layout = structuredClone(base.units.layout.data);
 		const lowWallId = layout.walls[0]!.id;
 		const highWallId = layout.walls[1]!.id;
-		layout.walls[0]!.height = 0.9;
+		layout.walls[0]!.height = 2;
 		layout.walls[1]!.height = 3;
 		const source = await createUnitProject({ id: base.id, name: base.name, layout });
 		const { facade } = await mount(source, false);
 
 		// The cut consumer is registered by the facade itself; this test never calls
-		// setPlanParameters. At the calibrated 1.2 m cut the low Wall is wholly
-		// below it, so the landed representation draws it in the hidden stream.
-		// (The plan's criterion called this "projected"; the representation's own
-		// stream vocabulary is hidden/projected/cut, and a floor-standing Wall below
-		// the cut is hidden — no evaluator change is warranted.)
-		expect(wallStream(facade, lowWallId)).toBe('hidden');
+		// setPlanParameters. On open the horizon is the Floor's own floor (0 m) and
+		// the Plan cut is 1.2 m above it, so the 2 m Wall spans the cut and the 3 m
+		// Wall does too.
+		expect(wallStream(facade, lowWallId)).toBe('cut');
 		expect(wallStream(facade, highWallId)).toBe('cut');
 		const acceptedRevision = facade.snapshot().acceptedRevision;
 		const sourceContentId = facade.snapshot().sourceContentId;
 
-		facade.heightSheet().set(0.6, 'drag');
-		expect(wallStream(facade, lowWallId)).toBe('cut');
+		// A horizon at 1.0 m puts the derived cut at 2.2 m: the 2 m Wall is now
+		// wholly below it and hidden, while the 3 m Wall still spans it. Nothing
+		// set the cut directly.
+		facade.heightSheet().set(1, 'drag');
+		expect(wallStream(facade, lowWallId)).toBe('hidden');
 		expect(wallStream(facade, highWallId)).toBe('cut');
 
-		facade.heightSheet().set(1.2, 'drag');
-		expect(wallStream(facade, lowWallId)).toBe('hidden');
+		// A sunken horizon reads a pit: the cut is clamped 5 cm below Floor's datum
+		// (the next datum above), so both floor-standing Walls are above the slice.
+		facade.heightSheet().set(-0.5, 'drag');
+		expect(wallStream(facade, lowWallId)).toBe('projected');
+		expect(wallStream(facade, highWallId)).toBe('projected');
+
+		facade.heightSheet().set(0, 'drag');
+		expect(wallStream(facade, lowWallId)).toBe('cut');
 
 		// The height is session view state: no revision, byte or history moved.
 		expect(facade.snapshot().acceptedRevision).toBe(acceptedRevision);
@@ -268,9 +275,9 @@ describe('the Height Sheet drives the Plan cut', () => {
 		facade.registerStageAdapter({ id: 'scene', heightTicks: () => sceneTicks });
 
 		expect(facade.heightTicks().map((tick) => [tick.kind, tick.heightMeters, tick.label])).toEqual([
-			['datum', 0, 'Floor'],
-			['found', 0.75, 'Table top'],
-			['found', 0.9, 'Plinth']
+			['level', 0, 'Floor'],
+			['surface', 0.75, 'Table top'],
+			['surface', 0.9, 'Plinth']
 		]);
 
 		// The Scene binding declares nothing any more. The host computes no surface

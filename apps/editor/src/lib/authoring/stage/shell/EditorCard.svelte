@@ -413,7 +413,6 @@
 </script>
 
 <svelte:window onpointerdowncapture={onOutside} />
-
 {#snippet footer(advanced?: string | false)}
 	<EditorCardFooter
 		advanced={advanced || undefined}
@@ -512,6 +511,7 @@
 		onpointerdown={event => event.stopPropagation()}
 		onclick={event => event.stopPropagation()}
 		data-source-id={identity.sourceId}
+		data-pages-natively
 		data-card-gesturing={gesturing ? 'true' : 'false'}
 	>
 		<header class="card-head">

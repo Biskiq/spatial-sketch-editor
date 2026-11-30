@@ -30,6 +30,7 @@ import {
 	type StageDockSlot,
 } from '../stage-input';
 import type { StageInterruptionReason } from '../stage-interruption';
+import { handleLevelStepKey } from './stage-level-keys';
 import type { ViewingIntent } from '@portfolio/camera-core/viewport';
 import {
 	compileEscapeLadder,
@@ -51,6 +52,8 @@ export type StageKeyboardInput = {
 	readonly nowSeconds: () => number;
 	readonly submit: (intent: ViewingIntent, clockSeconds: number) => StageIntentResult | null;
 	readonly setReading: (reading: '3d' | 'plan') => void;
+	/** PageUp/PageDown: the next Level by elevation, never a Sheet tick jump. */
+	readonly stepLevel: (direction: 1 | -1) => void;
 	readonly zoom: (scale: number) => void;
 	readonly fit: () => void;
 	readonly pan: (dx: number, dy: number) => void;
@@ -344,9 +347,9 @@ export function createStageKeyboard(input: StageKeyboardInput): StageKeyboard {
 			}
 			return;
 		}
-		// While a press is live the dock letters and `2` keep reaching the gesture's
-		// typed entry, exactly as before they were dock keys.
+		// A live press keeps the dock letters and `2` reaching its typed entry.
 		const action = stageKeyAction(event.key, { pressing: input.pressing() });
+		if (handleLevelStepKey(event, input)) return;
 		const gestureStage = input.facade();
 		// S6 — B is the modifier-free Bend arm, owned by the selected Wall's adapter
 		// only when no task or press already owns the key.

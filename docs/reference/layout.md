@@ -371,7 +371,32 @@ its subject, for a closed Wall (`region_fit_closed_wall`), a curved Wall whose t
 **Authoring.** **Terrace** creates a floor region and **Roof › Flat** an overhead region; sloped
 forms are format- and compiler-ready in V3a, while their creator interactions are V3c. Both use
 Ink: **Box** names two plan corners, **Line** takes corner points until Finish closes the ring. The Height Sheet supplies elevation; an overhead drawn at the Floor
-datum takes the Wall creation default (3 m); a new Region starts **0.10 m** thick. Creation is one
+datum takes the Wall creation default (3 m); a new Region starts **0.10 m** thick. Every Ink point is
+sampled on the plane of the elevation captured by the first press, never on the Level floor datum;
+changing the Sheet between corners cannot shear the footprint.
+
+**Working horizon.** The Height Sheet is one session fact, `{levelId, height}`, where world Y is the
+Level's datum plus a **signed** height. On open, and again after a project replacement, it is the
+Level nearest elevation 0 (lower on a tie) at height 0; a catalog change inside one project instead
+keeps the world height and rehomes only a removed working Level. Its range runs from 5 m below the lowest datum to 5 m above the highest compiled top.
+Level ticks name Levels; surface ticks mark flat carrier tops and undersides, and **furniture never
+makes a tick**. A surface tick is declared in the frame of its own ML1 Level (`floorId`/`levelId`),
+not the working Level. Coincident ticks within 5 mm merge into one mark that lists every owner; Level
+ticks never merge with each other, and a merged tick containing a Level behaves as that Level. Dragging scrubs; releasing on a Level tick
+works on that Level at height 0, while a surface tick keeps ownership. A Level label navigates and
+a surface label adopts its owning Level and height without moving the camera unless that surface's
+own bounds are out of view, when it fits those bounds. A Level label lifts by the horizon difference
+and fits that Level's own compiled bounds only when they are out of view. A merged surface owned by neither the working
+Level nor a single Level offers its owners. Arrows nudge 0.05 m (Shift 0.5 m); PageUp/PageDown step
+Levels, and PageDown first returns a raised horizon to its own floor. Removing the working Level
+keeps the world height, rehomes to the highest remaining Level at or below it (else the lowest),
+and announces who took over. Selection never changes the working horizon, and scrubbing never
+moves the camera.
+
+The Plan cut is **derived**, never authored: 1.2 m above the horizon, clamped 5 cm below the next
+datum above it or that Level's hanging storey slab, and never below the horizon. The slice depth
+reaches the highest Level datum at or below the horizon; below the lowest datum it reaches 1.2 m
+under the horizon, so a negative horizon reads a pit on its own Level. There is no cut slider. Creation is one
 captured, accepted Layout operation with the id derived from that capture; Undo removes it and Redo
 reuses the id.
 

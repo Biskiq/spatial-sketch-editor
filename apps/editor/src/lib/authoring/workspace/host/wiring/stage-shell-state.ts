@@ -9,8 +9,14 @@ import { createStageShellState } from '../../../stage/route/stage-shell-state.sv
 
 type ShellInput = Parameters<typeof createStageShellState>[0];
 
-export type StageShellStateWiring = Omit<ShellInput, 'onPaintedOne'> & {
+export type StageShellStateWiring = Omit<ShellInput, 'onPaintedOne' | 'navigateHorizon'> & {
 	readonly selectSource: (id: string) => void;
+	/**
+	 * The camera owner is constructed after the shell (it needs the shell's
+	 * reduced-motion read), so the shell receives a deferred read instead of the
+	 * function. Navigation calls happen after mount, never during construction.
+	 */
+	readonly horizonNavigation: () => ShellInput['navigateHorizon'];
 };
 
 export function wireStageShellState(input: StageShellStateWiring) {
@@ -24,6 +30,7 @@ export function wireStageShellState(input: StageShellStateWiring) {
 		lens: input.lens,
 		selection: input.selection,
 		finishes: input.finishes,
+		navigateHorizon: (target, kind) => input.horizonNavigation()?.(target, kind),
 		onPaintedOne: (target) => {
 			// A Paint click selects what it painted and opens that Finish; Paint stays
 			// armed. The stroke's hit names the pre-write revision, so the subject is

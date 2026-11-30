@@ -268,13 +268,19 @@ export function createCoreRegionViews(input: {
 			return input.lens() === 'world'
 				? {
 						heightMeters: shell.heightMeters,
+						minMeters: shell.heightMinMeters,
+						maxMeters: shell.heightMaxMeters,
+						levelId: shell.heightLevelId,
+						levels: shell.heightLevels,
 						ticks: shell.heightTicks,
 						pins: shell.heightPins,
-						snapIncrement: shell.heightSnapIncrement,
 						reducedMotion: shell.reducedMotion,
 						side: shell.heightSheetSide,
+						notice: shell.heightLevelNotice,
 						drawing: shell.task?.kind === 'layout-ink',
-						onSetHeight: shell.setHeight,
+						onSetHorizon: shell.setHorizon,
+						onNavigate: shell.navigateHorizon,
+						onLevelStep: shell.stepLevel,
 						onAddPin: shell.addHeightPin,
 						onActiveChange: shell.setHeightPlaneActive,
 						onResetSubscribe: (onReset: () => void) =>
