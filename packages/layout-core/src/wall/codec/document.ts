@@ -51,9 +51,22 @@ export function createEmptyWallFirstLayoutDocument(): LayoutDocument {
  *  semantic association survives the schema change unchanged.
  */
 export function validateWallFirstLayoutDocument(input: unknown): WallFirstLayoutValidationResult {
+	return readLayoutDocument(input, true);
+}
+
+/**
+ * Structural read for the full document gate: steps 1–5 and Round
+ * certification, **without** physical G5. The gate runs per-Level topology
+ * before its own G5 pass, so this function must never report step 7.
+ */
+export function validateWallFirstLayoutStructure(input: unknown): WallFirstLayoutValidationResult {
+	return readLayoutDocument(input, false);
+}
+
+function readLayoutDocument(input: unknown, physical: boolean): WallFirstLayoutValidationResult {
 	const issues: LayoutDocumentIssue[] = [];
 	countWork('validation:layout-document');
-	const parsed = parseDocument(input, '$', issues);
+	const parsed = parseDocument(input, '$', issues, { physical });
 	if (!parsed || issues.length > 0) {
 		return { success: false, issues };
 	}

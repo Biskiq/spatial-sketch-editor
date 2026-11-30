@@ -43,14 +43,16 @@ import { ROOT_KEYS, UNITS } from './schema';
  * 6. per-level topology (`validateLayoutDocument`);
  * 7. physical G5 (`region_overlap` over every intersecting world band).
  *
- * This function owns steps 1–5 and 7. The per-Level topology pass lives in
- * `level/document-gate.ts`, because it must not run the ledger and because it
- * imports the topology gate rather than the codec.
+ * This function owns steps 1–5 and, when `physical` is enabled, step 7. The
+ * per-Level topology pass lives in `level/document-gate.ts`; that gate reads the
+ * structural result with `physical: false`, runs topology, then evaluates G5, so
+ * a document invalid in both names its earlier topology cause.
  */
 export function parseDocument(
 	input: unknown,
 	path: string,
 	issues: LayoutDocumentIssue[],
+	options: { readonly physical?: boolean } = {},
 ): ParsedValue<LayoutDocumentWallFirst> {
 	const record = readRecord(input, path, issues);
 	if (!record) return undefined;
@@ -289,16 +291,18 @@ export function parseDocument(
 	}
 
 	if (issues.length === 0) {
+		// C1 Round certification is structural: it never reads Levels or material
+		// bands, so it stays with the shape/reference read.
+		issues.push(...validateRoundRooms({ junctions, walls, rooms }, path));
+	}
+	if (issues.length === 0 && options.physical !== false) {
 		// Step 7 — G5 over canonical evaluated material in every intersecting
 		// world band. World bands make cross-Level admission equal same-Level
-		// admission (R2); a Region's authored elevation is floor-relative.
+		// admission (R2); a Region's authored elevation is floor-relative. The
+		// full gate defers this phase until after per-Level topology.
 		issues.push(
 			...regionGeometryIssues(regions, (levelId) => levelById.get(levelId)?.elevation ?? 0),
 		);
-		// C1 Round certification: replaces the legacy fixed-tolerance closed-circle
-		// check with one centre-local binary64 uncertainty-aware checker shared
-		// across isolated closed circles and open cubic rings.
-		issues.push(...validateRoundRooms({ junctions, walls, rooms }, path));
 	}
 
 	if (issues.length > 0) return undefined;

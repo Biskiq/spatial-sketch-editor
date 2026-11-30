@@ -1,17 +1,18 @@
 import type { WallFirstLayoutValidationResult } from '../wall/codec/schema';
-import { validateWallFirstLayoutDocument } from '../wall/codec/document';
+import { validateWallFirstLayoutStructure } from '../wall/codec/document';
 import { validateWallFirstTopology } from '../topology/wall-first';
+import { regionGeometryIssues } from '../room/region-validation';
 import type { LayoutDocumentIssue } from '../plan/issue';
 import { projectLevel } from './projection';
 
 /**
  * The one Layout **document gate** (§4.1).
  *
- * Steps 1–5 and 7 are the codec's structural read (`validateWallFirstLayoutDocument`:
- * shape, Levels, document-scoped identity, references, derivation and G5 over
- * world bands). Step 6 runs today's topology gate on each Level's projection.
- * Each pass runs only when the earlier ones passed, so a refusal names its first
- * cause.
+ * Steps 1–5 are the codec's structural read (shape, Levels, document-scoped
+ * identity, references and derivation). Step 6 runs today's topology gate on
+ * each Level's projection. Step 7 runs G5 over world bands after every Level's
+ * topology has passed. Each pass runs only when the earlier ones passed, so a
+ * refusal names its first cause.
  *
  * This is the function the codec's writer, project-model's `validateLayoutPayload`
  * and editor acceptance call. It is deliberately not called by a Level planner
@@ -19,12 +20,12 @@ import { projectLevel } from './projection';
  * document-scoped (R1).
  */
 export function validateLayoutDocument(input: unknown): WallFirstLayoutValidationResult {
-	const structural = validateWallFirstLayoutDocument(input);
+	const structural = validateWallFirstLayoutStructure(input);
 	if (!structural.success) return structural;
 	const document = structural.document;
 	for (const [index, level] of document.levels.entries()) {
 		const projection = projectLevel(document, level.id);
-		const projected = validateWallFirstLayoutDocument(projection);
+		const projected = validateWallFirstLayoutStructure(projection);
 		if (!projected.success) {
 			const issues: LayoutDocumentIssue[] = projected.issues.map((issue) => ({
 				path: `$.levels[${index}].projection${issue.path.slice(1)}`,
@@ -47,5 +48,16 @@ export function validateLayoutDocument(input: unknown): WallFirstLayoutValidatio
 			};
 		}
 	}
+	// Step 7 — physical G5. It runs after every Level's topology so the full gate
+	// reports the plan's first cause, not a physical side effect of a topology
+	// failure. Standalone structural readers still run G5 themselves.
+	const levelElevationById = new Map(
+		document.levels.map((level) => [level.id, level.elevation] as const),
+	);
+	const physical = regionGeometryIssues(
+		document.regions,
+		(levelId) => levelElevationById.get(levelId) ?? 0,
+	);
+	if (physical.length > 0) return { success: false, issues: physical };
 	return structural;
 }

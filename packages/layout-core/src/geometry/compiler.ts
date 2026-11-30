@@ -217,8 +217,8 @@ function compileWallFirstLayoutGeometryOnce(
 	}
 
 	// A wall-first Room's ceiling is the derived flat plane
-	// `floor.elevation + max(boundary Wall heights)`, computed once here and fed
-	// into the shared Room compile path. The Floor no longer supplies it.
+	// `Level elevation + max(boundary Wall heights)`, computed once here and fed
+	// into the shared Room compile path. The Level supplies only its datum.
 	// An unresolvable boundary is invalid state, not an architecture
 	// to invent a ceiling for — the shared core skips such a Room with a blocking
 	// `room_ceiling_undefined` issue and no fallback.

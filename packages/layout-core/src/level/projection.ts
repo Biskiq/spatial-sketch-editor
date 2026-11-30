@@ -178,11 +178,18 @@ export function spliceLevel(
 			.filter((wall) => wall.levelId !== levelId)
 			.flatMap((wall) => [wall.startJunctionId, wall.endJunctionId]),
 	);
+	// An isolated Junction is owned by the Level whose Room virtual edge names
+	// it, even when no Wall on that Level references it.
+	for (const room of document.rooms) {
+		if (levelOfRoom(room, documentWallById) === levelId) continue;
+		for (const edge of room.virtualEdges) {
+			otherLevelJunctionIds.add(edge.startJunctionId);
+			otherLevelJunctionIds.add(edge.endJunctionId);
+		}
+	}
 	for (const junction of projection.junctions) {
 		if (otherLevelJunctionIds.has(junction.id)) {
-			throw new RangeError(
-				`Projection Junction '${junction.id}' already belongs to another Level`,
-			);
+			throw new RangeError(`Projection Junction '${junction.id}' already belongs to another Level`);
 		}
 		targetJunctionIds.add(junction.id);
 	}

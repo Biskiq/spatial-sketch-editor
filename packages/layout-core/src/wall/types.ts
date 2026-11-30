@@ -320,26 +320,6 @@ export type LayoutWallOpening = {
 	 * (door ↔ window) never changes either one.
 	 */
 	name?: string;
-}; /**
- * Floor descriptor — **canonical current (format 6)** shape, the
- * Working-level owner threaded as a captured intent input.
- *
- * The Floor owns the horizontal *datum* only: `elevation` is authoritative for
- * Wall bottoms (`bottomY = floor.elevation`) and the Room floor plane. It carries
- * **no vertical extent**: `floor.height` was the legacy storey scalar, and the
- * enclosure is now defined by its Walls (`wall.height`) with Room ceilings derived
- * per Room. Nothing replaces it — a `max(Room envelopes)` Floor envelope is
- * explicitly rejected, because wall-first permits physical Walls without Rooms and
- * a room-only maximum would under-report real architecture.
- *
- * A `height` key on the current Floor is rejected by the codec as `unknown_key`:
- * there is no persisted Floor-level vertical extent, and no `{ height?: number }`
- * compatibility variant of this type.
- */
-export type LayoutWallFirstFloor = {
-	id: string;
-	name: string;
-	elevation: number;
 };
 
 /**
@@ -475,16 +455,18 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Wall-first Layout document root (a stored document, never a projection).
+ * Unbranded format-13 document fields shared by codecs and planners.
  *
- * `LayoutLevelProjection` is structurally the same but carries a phantom brand
- * that makes it a type error to hand one to an identity function (R1). The brand
- * exists only in the type system: a projection never serializes and never gains
- * a runtime field.
+ * This alias is not evidence that a value is a **stored** document:
+ * `LayoutLevelProjection` is structurally compatible with it. Identity functions
+ * take the branded `LayoutDocument` below, so a projection is a type error (R1).
  */
 export type LayoutDocumentWallFirst = LayoutDocumentFields;
 
-/** A stored Layout document: the only shape identity promotion accepts. */
+/**
+ * A stored Layout document: the shape identity promotion accepts. The brand is
+ * `projectionOf?: never`, so `LayoutLevelProjection` cannot be passed as one.
+ */
 export type LayoutDocument = LayoutDocumentFields & { readonly projectionOf?: never };
 export type LayoutLevelProjection = LayoutDocumentFields & { readonly projectionOf: string };
 

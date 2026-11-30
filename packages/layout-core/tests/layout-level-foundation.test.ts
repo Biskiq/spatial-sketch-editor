@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { promoteLayoutIdentity } from '@portfolio/layout-core/plan';
 import {
 	levelIndexOf,
 	projectLevel,
@@ -114,6 +115,19 @@ function region(
 		thickness,
 		form: { kind: 'flat' },
 		intendedGaps: [],
+	};
+}
+
+function wallBetween(id: string, levelId: string, startJunctionId: string, endJunctionId: string): LayoutWall {
+	return {
+		id,
+		levelId,
+		startJunctionId,
+		endJunctionId,
+		thickness: 0.2,
+		height: 3,
+		top: { kind: 'level' },
+		centerline: { kind: 'line' },
 	};
 }
 
@@ -235,6 +249,48 @@ describe('ML1 · format 13 document gate', () => {
 		expect(codes(validateLayoutDocument(document))).toContain('junction_spans_levels');
 	});
 
+	it('validates every Level topology and reports it before G5 (upper Level)', () => {
+		const document = twoLevelDocument();
+		document.junctions.push(
+			{ id: 'upper-long-a', point: [20, 0] },
+			{ id: 'upper-long-b', point: [26, 0] },
+			{ id: 'upper-short-a', point: [23, 0] },
+		);
+		document.walls.push(
+			wallBetween('upper-long', UPPER.id, 'upper-long-a', 'upper-long-b'),
+			wallBetween('upper-short', UPPER.id, 'upper-short-a', 'upper-long-b'),
+		);
+		document.regions = [
+			region('ground-a', GROUND.id, 'floor', 0, [[0, 0], [4, 0], [4, 4], [0, 4]]),
+			region('ground-b', GROUND.id, 'floor', 0, [[2, 2], [6, 2], [6, 6], [2, 6]]),
+		];
+		const result = validateLayoutDocument(document);
+		expect(codes(result)[0]).toBe('unsupported_wall_topology');
+		if (result.success) return;
+		expect(result.issues[0]?.path).toContain('$.levels[1]');
+	});
+
+	it('validates every Level topology and reports it before G5 (lower Level)', () => {
+		const document = twoLevelDocument();
+		document.junctions.push(
+			{ id: 'ground-long-a', point: [20, 0] },
+			{ id: 'ground-long-b', point: [26, 0] },
+			{ id: 'ground-short-a', point: [23, 0] },
+		);
+		document.walls.push(
+			wallBetween('ground-long', GROUND.id, 'ground-long-a', 'ground-long-b'),
+			wallBetween('ground-short', GROUND.id, 'ground-short-a', 'ground-long-b'),
+		);
+		document.regions = [
+			region('ground-a', GROUND.id, 'floor', 0, [[0, 0], [4, 0], [4, 4], [0, 4]]),
+			region('ground-b', GROUND.id, 'floor', 0, [[2, 2], [6, 2], [6, 6], [2, 6]]),
+		];
+		const result = validateLayoutDocument(document);
+		expect(codes(result)[0]).toBe('unsupported_wall_topology');
+		if (result.success) return;
+		expect(result.issues[0]?.path).toContain('$.levels[0]');
+	});
+
 	it('refuses a Room whose boundary spans Levels (space_spans_levels)', () => {
 		const document = twoLevelDocument();
 		document.rooms = [
@@ -293,6 +349,13 @@ describe('ML1 · document-scoped identity (R1)', () => {
 		}
 		expect(codes(validateLayoutDocument(document))).toContain('duplicate_id');
 		expect(() => serializeWallFirstLayoutDocument(document)).toThrow(/duplicate_id/);
+	});
+
+	it('keeps a projection out of identity promotion at the type boundary (R1)', () => {
+		const projection = projectLevel(oneLevelDocument(), 'floor');
+		// @ts-expect-error a projection carries projectionOf, never the stored-document brand
+		const promote = () => promoteLayoutIdentity(projection);
+		expect(promote).toBeTypeOf('function');
 	});
 
 	it('projects and splices without running or mutating the stored ledger', () => {

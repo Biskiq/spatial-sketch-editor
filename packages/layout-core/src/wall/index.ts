@@ -328,7 +328,6 @@ export type {
 	LayoutWallCenterline,
 	LayoutWallCubicSpan,
 	LayoutWallCurveKnot,
-	LayoutWallFirstFloor,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
 	LayoutWallTop,
