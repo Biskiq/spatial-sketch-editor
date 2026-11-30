@@ -1,30 +1,44 @@
-# Researcher handoff for PR #468
+# Review handoff for PR #468
 
-**Checkpoint, 30 November 2026.** The owner interrupted the second investigation and asked for the work to be preserved. Continue on the existing PR branch `codex/verification-economics`. The product snapshot was `97a5960a9aa4af3fd6333d3955f5c5aca91ca9e5`; the original research commit was `08efb05a0934be26ea918b8f5678ecbeeea4773e`. The expanded remit prioritizes consequential correctness, blocking latency and scalability ahead of compute cost. The owner asked to work alone. The end product is a plan for one executor followed by independent review. Keep implementation, test deletions, live configuration and merging outside this PR.
+**Research closed, 30 November 2026.** The [plan](proposal.md) is ready for independent review before any slice is implemented. The PR stays proposal-only: no workflow, ruleset, hosting setting, dependency or test changes here.
 
-## What I was doing and why
+Provenance:
 
-The original 100-run audit explained when repeated certification costs time. It could not settle which verification work should exist, what can safely run together, or how one engine could serve independent worktrees and trusted integration. I reused the original run archive and ran bounded experiments on those three questions. At interruption I had drafted the engine and family dispositions and completed an initial frontier calculation. I was about to reconcile those pieces into one integration/release policy and an ordered implementation plan. **That synthesis and independent review remain open.**
+- Product snapshot: `97a5960a9aa4af3fd6333d3955f5c5aca91ca9e5`.
+- First audit: commit `08efb05a0`.
+- Interrupted checkpoint: commit `8b3b9517e`.
 
-| Evidence or working decision | What the next researcher can rely on |
-| --- | --- |
-| Test population | The [ledger](population.md) assigns all 641 reference Vitest entry files (7,613 cases including tooling). The real API service contributes 177. It is a family-level inventory with file measurements. Individual retained cases have not each been proven indispensable. |
-| Permanent deletion | Ten facade files had identical setup and one copied test. In the disposable replacement, 46→37 cases, 8.77→3.80 s. Changing deferred notification into a synchronous call killed the old copies and the single retained witness. The 36 distinct cases stayed green. This is the strongest immediate removal. Other rows in the [suite draft](suite.md) identify straight duplicates, shared work, and replacements conditional on successor controls. Keep those evidence levels separate. |
-| Collection and isolation | Four representative four-file cohorts were tested at one worker in two orders. Shared Layout and editor-layout passed faster. Mounted Stage routes passed 51/51 isolated and failed 47/51 shared in both orders. Arch sharing passed for the four named files. Do not generalize the pure or arch result to all files. |
-| Population versus work | Folding native-form tests eliminated 48 real extrusions and 48 registrations while preserving the complete golden corpus. One local timing pair was slightly slower. No global 50% population cut is established. |
-| Mutation minimization | Two Height Sheet tests caught every killed training fault yet missed all three held-out faults caught by the full suite. A rank reversal survived the original 45-case suite. Strengthening the *existing* test with an actual equidistant tie made that mutant fail with 44 controls green. This is a concrete counterexample to deleting solely on a small kill matrix. |
-| Backend choice | The [draft](engine.md) selects Bazel/Skyframe, REAPI and Buildbarn, with Biskiq owning obligations and admission. A real minimal Bazel rule produced a cross-workspace disk cache hit and refused the changed input. Only that local mechanism was exercised. Linux hermetic Node/Svelte packaging, distributed execution, service reset and trusted receipt admission remain design work, not measured implementations. |
-| Next critical path | In the existing Full TAP log, auth/session/origin and process lifecycle consume 36.26 and 17.52 of 58.23 test-body seconds. The [frontier](frontier.md) specifies a concrete three-way DB partition. Its warm provisioning and startup times are assumptions; no three-way service timing was taken. |
-| Scope of forecasts | The 12.4× planning-case compute figure and ~50 s integration-service figure are conditional capacity scenarios. The earlier readiness replay is the measured-history counterfactual. Neither number measures deployed performance. The 6 s control-plane budget excludes queue publication and is particularly sensitive to using ordinary Actions jobs. |
+Since the checkpoint, the research has:
 
-## Resume here
+- chosen the integration policy;
+- replaced the fractional capacity model with a discrete per-pair replay;
+- measured hosted setup per lane, push-diagnostic latency and Vercel promotion timing;
+- run catalog canaries against the native-form fold and timed the P23B.11 duplicate builds;
+- probed Nx 24.1.0 against the vendor's claims, and reversed the draft's Bazel adoption into a conditional backend.
 
-1. **Choose and publish the final integration policy in the plan entry point.** Resolve the relationship between readiness preflights, exact candidate/group proof, automatic cheap pushes, prompt per-merge postsubmit and periodic uncached Full. Specify per-path critical mathematical, DB/codec, identity, atomicity and visitor guarantees; recoverable UI policy; source integration vs Vercel/Render promotion. Define what triggers speculation, how stale candidate work is consumed or abandoned, and the red-main bisect/revert path. The initial proposal's 30/50-change quotas were superseded by the expanded mandate.
-2. **Turn the design into a dependency-ordered slice table.** For each slice name affected modules/new interfaces, prerequisites, observable completion, adversarial falsifier, compatibility, rollback and which reviewer/owner decision is truly needed. Preserve the runnable existing Full path until the equivalent new gate can verify every mandatory result. Settle warm scheduling, larger-runner use, fail-fast and backend fallbacks in one place. For external dependencies/procurement, distinguish ratifying the design from changing the live repo.
-3. **Review the suite decisions against the actual successor.** Start with the demonstrated facade removal and Height Sheet strengthening. Check differences in observer mode and production/nonproduction callers in P23B.11 before crediting a shared table build. Verify all named canaries before and after removal. The connected-curves spike, timing-sweep replacement and architecture ratchets have explicit remaining successor obligations. Preserve independent numerical and service oracles; correct any overly broad family disposition. Specify counts removed vs bodies/fixtures/operations avoided. The ledger provides a default for every file, not a mandate to delete half the repo.
-4. **Challenge the quantitative model.** Replace fractional hits on indivisible checks with discrete hit/miss and broad-fallback sensitivity; separate local feedback, warm integration service, ready-to-land including queue handoff, aggregate test-step time, and full cost including workers kept warm. Show when release checks alter the critical path. If further experiments are necessary, target the assumption that changes the decision. The historic run sample, four cohort probes and mutation trials already exist.
-5. **Close the revised PR narrative.** Reconcile the engine, suite and frontier with the chosen policy, remove draft contradictions, replace this WIP entry point, and ensure all links, arithmetic, documentation checks and applicable repository gates pass. Keep the original findings as provenance; do not present this checkpoint as ratification or an implementation.
+## What the reviewer must challenge
+
+| Claim | Where | How to falsify it |
+| --- | --- | --- |
+| 15/18 integrations find every required receipt on the identical candidate | [Replay](frontier.md#discrete-replay-of-the-18-integrations) | The hit rule depends on the preflight running the same plan on the same tree. Check against [pairs](measurements.md#paired-runs-and-candidate-selection) whether stacked or rebased PRs (#464, #457, #456, #450, #449) had other required inputs. History readers, generated files and base-dependent tests are examples. |
+| Integration median 38 s on hosted runners | Replay | The floor is the measured Minimal median: prepare plus join with no lanes. Receipt lookup and manifest validation must fit inside prepare. A larger artifact download moves the median. |
+| One preflight per landing | [Policy](proposal.md#integration-policy) | Slice 3's shadow count. Each extra preflight costs ~635.5 runner-s. |
+| Consequential classes are safe under the selection rules | [Guarantees](proposal.md#guarantees-by-path) | Look for a consequential test that reads outside its workspace envelope (filesystem, git, network, generated files). The arch lane and the history reader are known; anything else breaks the rule. |
+| Bound promotion costs +14.5 s median | Replay | The model sets postsubmit wall against measured Vercel time. Vercel warns its Deployment Checks can race with GitHub rulesets. |
+| Nx would replace little that the plan needs | [Engine decision](engine.md#adoption-decision) | Find a stage-1 component that open-source Nx would replace with less code and an equivalent correctness argument. Or show that Ultracache's recordings can be verified without an Nx Cloud account. |
+| No warm capacity | [Proposal](proposal.md#what-the-replay-predicts) | Show a cheaper standing configuration than one runner per window, e.g. warm only between enqueue and merge, that still beats hosted p95. |
+| Suite cuts keep their protection | [Suite](suite.md#first-deletion-and-consolidation-changes) | Re-run each *demonstrated* row's mutant and canaries on the current main before slice 0 lands. |
+
+## Evidence limits
+
+- **Look-ahead bias.** The replay's file selection uses a static graph of the audit tip.
+- **Per-file weights.** One Full run's bodies, plus collection spread evenly across files.
+- **DB partition.** The three-way timing is assumed, not measured.
+- **Local probes.** The Bazel and Nx probes ran on a loaded Mac, on small scopes. Ultracache, Nx Cloud Workers, Buildbarn and Render were not exercised.
+- **Unmeasured.** End-user escapes, consequential miss rates and author readiness behaviour.
 
 ## Reproduction and workspace
 
-The [probe notebook](probe-notebook.md) preserves the new cohort definitions, disposable changes, mutation choices and frontier arithmetic. The [historical audit](measurements.md) records the bounded GitHub query and all paired run IDs. On the original Mac only, the prior raw Actions archive and replay scripts are under `/tmp/biskiq-radical-ci`; the new raw reports, generators, experiment scripts and detached lab checkout are under `/tmp/biskiq-v2`. Temporary locations may expire. The PR is the durable record. The disposable lab's tracked product tree was clean after experiments, the two Bazel servers were shut down, and no measurement process was left running. Start from the existing measurements rather than rerunning the whole audit.
+The [probe notebook](probe-notebook.md) holds every script. On the original Mac, raw Actions data and earlier replays are under `/tmp/biskiq-radical-ci`. Cohort, mutation and Bazel material is under `/tmp/biskiq-v2`, with the disposable lab checkout at `/tmp/biskiq-v2/lab`. Temporary locations may expire; the PR is the durable record.
+
+After experiments the lab's tracked tree was clean. The Nx worktree, its `~/.nx` cache and the daemon were removed. No measurement process is running.

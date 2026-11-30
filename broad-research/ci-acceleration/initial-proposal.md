@@ -1,6 +1,6 @@
 # Certify the integration change once
 
-Historical first-pass proposal. The [current research checkpoint](proposal.md) records the expanded remit and handoff.
+Historical first-pass proposal, kept as provenance. The [final plan](proposal.md) supersedes its trigger details and shadow quotas. Its replay remains the measured-history counterfactual. Its deferral of a dedicated executor survives in the [engine decision](engine.md#adoption-decision).
 
 **Decision proposed for Biskiq, 30 November 2026.** Keep one merge queue and one required status. Run cheap diagnostics on each push. Spend the larger verification budget once the author requests merge or marks a revision ready. At integration, compute what the combined change requires, accept matching evidence for work already done, and run the missing checks. Move the exhaustive complement of low-risk checks to an uncached run on main. Begin with whole-tree reuse of the fast lane, which can be evaluated without changing test coverage.
 
