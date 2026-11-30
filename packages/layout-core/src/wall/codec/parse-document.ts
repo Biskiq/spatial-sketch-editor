@@ -16,6 +16,7 @@ import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { closedBoundaryChains } from './document';
 import { parseObject, parseOpening } from './parse-contents';
+import { junctionOwnershipIssues } from '../junction-ownership';
 import {
 	parseIdentityLedger,
 	parseJunction,
@@ -230,10 +231,9 @@ export function parseDocument(
 		issues,
 	});
 
-	// Step 5 — every Junction has ONE derived Level. Incident Walls on different
-	// Levels make the Junction ambiguous and are refused.
-	checkJunctionLevels(walls, path, issues);
-
+	// Step 5 — every Junction has ONE derived Level. The ownership helper is the
+	// same one projection and splice read; validation only attaches paths.
+	issues.push(...junctionOwnershipIssues({ levels, junctions, walls, rooms }, path));
 	for (const [index, opening] of openings.entries()) {
 		if (!wallIds.has(opening.wallId)) {
 			addIssue(
@@ -480,28 +480,4 @@ function checkRoomReferences(input: {
 		}
 	}
 	return roomLevelById;
-}
-
-/** Step 5 — every Junction has one Level, shared by all its incident Walls. */
-function checkJunctionLevels(
-	walls: readonly LayoutWall[],
-	path: string,
-	issues: LayoutDocumentIssue[],
-): void {
-	const junctionLevelById = new Map<string, string>();
-	for (const [index, wall] of walls.entries()) {
-		for (const junctionId of [wall.startJunctionId, wall.endJunctionId]) {
-			const previous = junctionLevelById.get(junctionId);
-			if (previous === undefined) {
-				junctionLevelById.set(junctionId, wall.levelId);
-			} else if (previous !== wall.levelId) {
-				addIssue(
-					issues,
-					`${path}.walls[${index}].levelId`,
-					'junction_spans_levels',
-					`Junction '${junctionId}' is shared by Walls on Levels '${previous}' and '${wall.levelId}'`,
-				);
-			}
-		}
-	}
 }

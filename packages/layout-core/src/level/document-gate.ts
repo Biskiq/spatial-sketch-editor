@@ -26,7 +26,13 @@ export function validateLayoutDocument(input: unknown): WallFirstLayoutValidatio
 	const document = structural.document;
 	for (const [index, level] of document.levels.entries()) {
 		const projection = projectLevel(document, level.id);
-		const projected = validateWallFirstLayoutStructure(projection);
+		// A one-Level projection is the parsed document itself: the structural
+		// read above already admitted exactly those records, so the hot
+		// acceptance path does not parse them a second time.
+		const projected =
+			projection === (document as unknown)
+				? structural
+				: validateWallFirstLayoutStructure(projection);
 		if (!projected.success) {
 			const issues: LayoutDocumentIssue[] = projected.issues.map((issue) => ({
 				path: `$.levels[${index}].projection${issue.path.slice(1)}`,

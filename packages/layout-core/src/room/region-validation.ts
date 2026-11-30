@@ -45,6 +45,187 @@ export function regionFootprintBounds(points: readonly LayoutVec2[]) {
 	};
 }
 
+export type RegionGeometryCandidate = {
+	readonly region: LayoutRegion;
+	readonly index: number;
+	readonly band: [number, number];
+	readonly bounds: ReturnType<typeof regionFootprintBounds>;
+};
+
+export type RegionGeometryAdmission = {
+	readonly candidate?: RegionGeometryCandidate;
+	readonly issues: LayoutDocumentIssue[];
+};
+
+/**
+ * Admit one Region's own shape and form, without looking at any neighbour.
+ *
+ * The full and incremental G5 readers share this function, so a changed Region
+ * answers exactly the issues the full pass would answer for it.
+ */
+export function admitRegionGeometry(
+	region: LayoutRegion,
+	index: number,
+	levelElevationOf?: (levelId: string) => number,
+): RegionGeometryAdmission {
+	const issues: LayoutDocumentIssue[] = [];
+	const { points } = region.footprint;
+	const path = `$.regions[${index}].footprint.points`;
+	const reject = (code: string, message: string) => issues.push({ path, code, message });
+	const rejectForm = (code: string, message: string) =>
+		issues.push({ path: `$.regions[${index}].form`, code, message });
+	const form = region.form;
+	if (form === undefined || form === null || typeof form !== 'object') {
+		rejectForm('invalid_value', 'Region form is required');
+		return { issues };
+	}
+	// Read through an `unknown` view so a hand-built document with an
+	// unrecognized kind is refused here as well as in the codec.
+	const kind: unknown = (form as { kind?: unknown }).kind;
+	if (kind !== 'flat' && kind !== 'shed' && kind !== 'gable') {
+		rejectForm('invalid_value', `Unknown Region form '${String(kind)}'`);
+		return { issues };
+	}
+	if (form.kind !== 'flat') {
+		if (region.role !== 'overhead') {
+			rejectForm('region_form_requires_overhead', 'A sloped Region form requires an overhead role');
+			return { issues };
+		}
+		if (!Number.isFinite(form.rise) || form.rise <= 0) {
+			rejectForm(
+				'region_form_rise_invalid',
+				'Region form rise must be finite and greater than zero',
+			);
+			return { issues };
+		}
+		if (form.rise > MAX_LAYOUT_DIMENSION_METERS) {
+			rejectForm('dimension_out_of_range', 'Region form rise is limited to 1000 m');
+			return { issues };
+		}
+		if (!Number.isFinite(form.azimuth)) {
+			rejectForm('region_form_azimuth_invalid', 'Region form azimuth must be finite');
+			return { issues };
+		}
+		if (normalizeRegionAzimuth(form.azimuth) !== form.azimuth) {
+			rejectForm('region_form_azimuth_invalid', 'Region form azimuth must be canonical');
+			return { issues };
+		}
+		if (form.kind === 'gable' && !Number.isFinite(form.ridgeOffset)) {
+			rejectForm('region_form_ridge_invalid', 'Region gable ridge offset must be finite');
+			return { issues };
+		}
+		if (form.kind === 'gable') {
+			const cosine = Math.cos(form.azimuth);
+			const sine = Math.sin(form.azimuth);
+			let min = Infinity;
+			let max = -Infinity;
+			for (const [x, z] of points) {
+				const q = x * cosine + z * sine;
+				if (q < min) min = q;
+				if (q > max) max = q;
+			}
+			const half = (max - min) / 2;
+			if (!(half > LAYOUT_GEOMETRY_EPSILON)) {
+				rejectForm(
+					'region_form_projection_degenerate',
+					'Region form has no usable projected extent',
+				);
+				return { issues };
+			}
+			if (!(half - Math.abs(form.ridgeOffset) > LAYOUT_GEOMETRY_EPSILON)) {
+				rejectForm(
+					'region_ridge_outside',
+					'Region gable ridge must lie strictly inside the footprint half extent',
+				);
+				return { issues };
+			}
+		}
+		const profile = regionFormProfile(form, points);
+		if (profile === null) {
+			rejectForm('region_form_projection_degenerate', 'Region form has no usable projected extent');
+			return { issues };
+		}
+		if (region.elevation + form.rise + region.thickness > MAX_LAYOUT_DIMENSION_METERS) {
+			rejectForm('dimension_out_of_range', 'Region form top is limited to 1000 m');
+			return { issues };
+		}
+	}
+	if (points.length < 3 || points.length > MAX_LAYOUT_REGION_POINTS) {
+		reject('region_point_count', 'A region requires 3 to 1024 footprint points');
+		return { issues };
+	}
+	if (new Set(points.map(([x, z]) => `${x},${z}`)).size !== points.length) {
+		reject('region_repeated_vertex', 'Region footprint vertices must be distinct');
+		return { issues };
+	}
+	const lengths = points.map(([x, z], i) => {
+		const next = points[(i + 1) % points.length]!;
+		return Math.hypot(next[0] - x, next[1] - z);
+	});
+	if (lengths.some((length) => length > MAX_LAYOUT_DIMENSION_METERS)) {
+		reject('dimension_out_of_range', 'A region footprint edge exceeds 1000 m');
+		return { issues };
+	}
+	if (lengths.some((length) => length <= LAYOUT_GEOMETRY_EPSILON)) {
+		reject(
+			'region_short_edge',
+			'Region footprint edges must be longer than the geometry tolerance',
+		);
+		return { issues };
+	}
+	const backtracks = points.some((point, i) => {
+		const before = points[(i + points.length - 1) % points.length]!;
+		const after = points[(i + 1) % points.length]!;
+		return (
+			orientXZ(before, point, after) === 0 &&
+			(before[0] - point[0]) * (after[0] - point[0]) +
+				(before[1] - point[1]) * (after[1] - point[1]) >
+				0
+		);
+	});
+	if (backtracks || spaceOutlineSelfIntersects(points)) {
+		reject('region_self_intersection', 'Region footprint must be a simple polygon');
+		return { issues };
+	}
+	const [x, z] = points[0]!;
+	if (spaceOutlineSignedArea(points.map(([px, pz]) => [px - x, pz - z])) <= 0) {
+		reject('region_nonpositive_area', 'Region footprint must have positive signed area in X/Z');
+		return { issues };
+	}
+	return {
+		candidate: {
+			region,
+			index,
+			band: regionVerticalBand(region, levelElevationOf?.(region.levelId) ?? 0),
+			bounds: regionFootprintBounds(points),
+		},
+		issues,
+	};
+}
+
+/** One G5 pair issue, or `undefined` when the two bands/bounds do not meet. */
+export function regionOverlapIssue(
+	a: RegionGeometryCandidate,
+	b: RegionGeometryCandidate,
+): LayoutDocumentIssue | undefined {
+	if (
+		a.bounds.maxX <= b.bounds.minX ||
+		b.bounds.maxX <= a.bounds.minX ||
+		a.bounds.maxZ <= b.bounds.minZ ||
+		b.bounds.maxZ <= a.bounds.minZ ||
+		Math.min(a.band[1], b.band[1]) - Math.max(a.band[0], b.band[0]) <= LAYOUT_GEOMETRY_EPSILON
+	)
+		return undefined;
+	if (!polygonsShareInteriorArea(a.region.footprint.points, b.region.footprint.points)) {
+		return undefined;
+	}
+	return {
+		path: `$.regions[${b.index}].footprint`,
+		code: 'region_overlap',
+		message: `Regions '${a.region.id}' and '${b.region.id}' overlap in volume`,
+	};
+}
+
 /**
  * G1 and G5 for a whole region collection, in document order.
  *
@@ -57,167 +238,16 @@ export function regionGeometryIssues(
 	levelElevationOf?: (levelId: string) => number,
 ): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
-	const candidates: {
-		region: LayoutRegion;
-		index: number;
-		band: [number, number];
-		bounds: ReturnType<typeof regionFootprintBounds>;
-	}[] = [];
+	const candidates: RegionGeometryCandidate[] = [];
 	for (const [index, region] of regions.entries()) {
-		const { points } = region.footprint;
-		const path = `$.regions[${index}].footprint.points`;
-		const reject = (code: string, message: string) => issues.push({ path, code, message });
-		const form = region.form;
-		const rejectForm = (code: string, message: string) =>
-			issues.push({ path: `$.regions[${index}].form`, code, message });
-		if (form === undefined || form === null || typeof form !== 'object') {
-			rejectForm('invalid_value', 'Region form is required');
-			continue;
-		}
-		// Read through an `unknown` view so a hand-built document with an
-		// unrecognized kind is refused here as well as in the codec.
-		const kind: unknown = (form as { kind?: unknown }).kind;
-		if (kind !== 'flat' && kind !== 'shed' && kind !== 'gable') {
-			rejectForm('invalid_value', `Unknown Region form '${String(kind)}'`);
-			continue;
-		}
-		if (form.kind !== 'flat') {
-			if (region.role !== 'overhead') {
-				rejectForm(
-					'region_form_requires_overhead',
-					'A sloped Region form requires an overhead role',
-				);
-				continue;
-			}
-			if (!Number.isFinite(form.rise) || form.rise <= 0) {
-				rejectForm(
-					'region_form_rise_invalid',
-					'Region form rise must be finite and greater than zero',
-				);
-				continue;
-			}
-			if (form.rise > MAX_LAYOUT_DIMENSION_METERS) {
-				rejectForm('dimension_out_of_range', 'Region form rise is limited to 1000 m');
-				continue;
-			}
-			if (!Number.isFinite(form.azimuth)) {
-				rejectForm('region_form_azimuth_invalid', 'Region form azimuth must be finite');
-				continue;
-			}
-			if (normalizeRegionAzimuth(form.azimuth) !== form.azimuth) {
-				rejectForm('region_form_azimuth_invalid', 'Region form azimuth must be canonical');
-				continue;
-			}
-			if (form.kind === 'gable' && !Number.isFinite(form.ridgeOffset)) {
-				rejectForm('region_form_ridge_invalid', 'Region gable ridge offset must be finite');
-				continue;
-			}
-			if (form.kind === 'gable') {
-				const cosine = Math.cos(form.azimuth);
-				const sine = Math.sin(form.azimuth);
-				let min = Infinity;
-				let max = -Infinity;
-				for (const [x, z] of points) {
-					const q = x * cosine + z * sine;
-					if (q < min) min = q;
-					if (q > max) max = q;
-				}
-				const half = (max - min) / 2;
-				if (!(half > LAYOUT_GEOMETRY_EPSILON)) {
-					rejectForm(
-						'region_form_projection_degenerate',
-						'Region form has no usable projected extent',
-					);
-					continue;
-				}
-				if (!(half - Math.abs(form.ridgeOffset) > LAYOUT_GEOMETRY_EPSILON)) {
-					rejectForm(
-						'region_ridge_outside',
-						'Region gable ridge must lie strictly inside the footprint half extent',
-					);
-					continue;
-				}
-			}
-			const profile = regionFormProfile(form, points);
-			if (profile === null) {
-				rejectForm(
-					'region_form_projection_degenerate',
-					'Region form has no usable projected extent',
-				);
-				continue;
-			}
-			if (region.elevation + form.rise + region.thickness > MAX_LAYOUT_DIMENSION_METERS) {
-				rejectForm('dimension_out_of_range', 'Region form top is limited to 1000 m');
-				continue;
-			}
-		}
-		if (points.length < 3 || points.length > MAX_LAYOUT_REGION_POINTS) {
-			reject('region_point_count', 'A region requires 3 to 1024 footprint points');
-			continue;
-		}
-		if (new Set(points.map(([x, z]) => `${x},${z}`)).size !== points.length) {
-			reject('region_repeated_vertex', 'Region footprint vertices must be distinct');
-			continue;
-		}
-		const lengths = points.map(([x, z], i) => {
-			const next = points[(i + 1) % points.length]!;
-			return Math.hypot(next[0] - x, next[1] - z);
-		});
-		if (lengths.some((length) => length > MAX_LAYOUT_DIMENSION_METERS)) {
-			reject('dimension_out_of_range', 'A region footprint edge exceeds 1000 m');
-			continue;
-		}
-		if (lengths.some((length) => length <= LAYOUT_GEOMETRY_EPSILON)) {
-			reject(
-				'region_short_edge',
-				'Region footprint edges must be longer than the geometry tolerance',
-			);
-			continue;
-		}
-		const backtracks = points.some((point, i) => {
-			const before = points[(i + points.length - 1) % points.length]!;
-			const after = points[(i + 1) % points.length]!;
-			return (
-				orientXZ(before, point, after) === 0 &&
-				(before[0] - point[0]) * (after[0] - point[0]) +
-					(before[1] - point[1]) * (after[1] - point[1]) >
-					0
-			);
-		});
-		if (backtracks || spaceOutlineSelfIntersects(points)) {
-			reject('region_self_intersection', 'Region footprint must be a simple polygon');
-			continue;
-		}
-		const [x, z] = points[0]!;
-		if (spaceOutlineSignedArea(points.map(([px, pz]) => [px - x, pz - z])) <= 0) {
-			reject('region_nonpositive_area', 'Region footprint must have positive signed area in X/Z');
-			continue;
-		}
-		candidates.push({
-			region,
-			index,
-			band: regionVerticalBand(region, levelElevationOf?.(region.levelId) ?? 0),
-			bounds: regionFootprintBounds(points),
-		});
+		const admission = admitRegionGeometry(region, index, levelElevationOf);
+		issues.push(...admission.issues);
+		if (admission.candidate) candidates.push(admission.candidate);
 	}
 	for (const [index, a] of candidates.entries()) {
-		for (let next = index + 1; next < candidates.length; next++) {
-			const b = candidates[next]!;
-			if (
-				a.bounds.maxX <= b.bounds.minX ||
-				b.bounds.maxX <= a.bounds.minX ||
-				a.bounds.maxZ <= b.bounds.minZ ||
-				b.bounds.maxZ <= a.bounds.minZ ||
-				Math.min(a.band[1], b.band[1]) - Math.max(a.band[0], b.band[0]) <= LAYOUT_GEOMETRY_EPSILON
-			)
-				continue;
-			if (polygonsShareInteriorArea(a.region.footprint.points, b.region.footprint.points)) {
-				issues.push({
-					path: `$.regions[${b.index}].footprint`,
-					code: 'region_overlap',
-					message: `Regions '${a.region.id}' and '${b.region.id}' overlap in volume`,
-				});
-			}
+		for (let next = index + 1; next < candidates.length; next += 1) {
+			const issue = regionOverlapIssue(a, candidates[next]!);
+			if (issue) issues.push(issue);
 		}
 	}
 	return issues;

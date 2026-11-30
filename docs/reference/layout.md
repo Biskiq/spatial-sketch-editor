@@ -134,6 +134,13 @@ project with more than one as `multilevel_unavailable` until ML8. An Object's au
 is floor-local to its Level (`worldY = level.elevation + position[1]`), so a datum edit carries it
 without rewriting the Object. There is no format-12 reader; canonical reads accept format 13 only.
 
+A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
+Space's virtual edges, that Space names it. The two routes must agree; otherwise
+`junction_spans_levels` refuses the document and the Junction belongs to no projection. Projection,
+splice and validation share this one rule, so an open Space cannot claim another Level's virtual
+edge. The incremental gate reuses a Level's step 6 result by projection identity and re-admits only
+changed Regions and the bands they reach; the full gate remains the reference for untrusted input.
+
 ## Spaces (persisted Room records)
 
 One persistent Room record is the product's **Space**. Room identity persists through

@@ -38,6 +38,19 @@ export {
 } from './junction-identity';
 
 export {
+	junctionLevel,
+	junctionSpaceReferences,
+	layoutJunctionOwnership,
+	roomLevelOf,
+	roomLevels,
+} from './junction-ownership';
+
+export type {
+	LayoutJunctionOwnership,
+	LayoutJunctionSpaceReference,
+} from './junction-ownership';
+
+export {
 	compiledJunctionId,
 	endpointSolidBands,
 	isFoldPair,

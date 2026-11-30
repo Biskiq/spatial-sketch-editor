@@ -8,6 +8,11 @@
  */
 export { validateLayoutDocument } from './document-gate';
 export {
+	createLayoutDocumentGateSession,
+	type LayoutDocumentGateSession,
+	type LayoutDocumentGateStats,
+} from './document-gate-session';
+export {
 	firstLevel,
 	levelIndexOf,
 	levelOf,

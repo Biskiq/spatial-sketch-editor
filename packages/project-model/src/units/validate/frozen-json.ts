@@ -6,7 +6,10 @@ import {
 import { type ShapeValidation } from '../../strict-shape';
 import { type UnitPayload } from '../types';
 
-export type PayloadReader = (input: unknown) => ShapeValidation<UnitPayload>;
+export type PayloadReader = (
+	input: unknown,
+	options?: import('./payload').LayoutPayloadReadOptions,
+) => ShapeValidation<UnitPayload>;
 
 export const DEEPLY_FROZEN_PLAIN_JSON = new WeakSet<object>();
 

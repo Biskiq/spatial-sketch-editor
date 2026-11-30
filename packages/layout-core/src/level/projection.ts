@@ -3,9 +3,8 @@ import type {
 	LayoutDocumentFields,
 	LayoutLevel,
 	LayoutLevelProjection,
-	LayoutWall,
-	LayoutWallFirstRoom,
 } from '../wall/types';
+import { junctionLevel, layoutJunctionOwnership, roomLevelOf } from '../wall/junction-ownership';
 
 /**
  * Level projection and splice — the one seam between the stored document and a
@@ -47,6 +46,13 @@ export function firstLevel(document: LayoutDocumentFields): LayoutLevel {
 /** One Level's records as a complete single-Level document. */
 export function projectLevel(document: LayoutDocument, levelId: string): LayoutLevelProjection {
 	const level = levelOf(document, levelId);
+	// The one-Level projection is the document: every record is already on the
+	// one Level, and returning the same roots preserves projection identity for
+	// the incremental gate and the compiler. This is also the common case.
+	if (document.levels.length === 1) {
+		return document as unknown as LayoutLevelProjection;
+	}
+	const ownership = layoutJunctionOwnership(document);
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));
 	const walls = document.walls.filter((wall) => wall.levelId === levelId);
 	const wallIds = new Set(walls.map((wall) => wall.id));
@@ -56,20 +62,12 @@ export function projectLevel(document: LayoutDocument, levelId: string): LayoutL
 			return wall !== undefined && wallIds.has(wall.id);
 		}),
 	);
-	// A Junction's Level comes from its incident Walls, but a Room's virtual
-	// edge may legitimately end at an isolated Junction (the Wall that once
-	// hosted it was erased). Keep the projections of both kinds so the
-	// per-Level topology pass can resolve every virtual edge.
-	const wallJunctionIds = new Set(
-		walls.flatMap((wall) => [wall.startJunctionId, wall.endJunctionId]),
+	// One ownership rule: incident Walls, else the virtual edges of a Room's
+	// own Level. A conflicting Junction has no owner and is projected into no
+	// Level, so two projections can never claim the same virtual edge.
+	const junctions = document.junctions.filter(
+		(junction) => junctionLevel(ownership, junction.id) === levelId,
 	);
-	for (const room of rooms) {
-		for (const edge of room.virtualEdges) {
-			wallJunctionIds.add(edge.startJunctionId);
-			wallJunctionIds.add(edge.endJunctionId);
-		}
-	}
-	const junctions = document.junctions.filter((junction) => wallJunctionIds.has(junction.id));
 	const openings = document.openings.filter((opening) => wallIds.has(opening.wallId));
 	const objects = document.objects.filter((object) => object.levelId === levelId);
 	const regions = document.regions.filter((region) => region.levelId === levelId);
@@ -87,18 +85,6 @@ export function projectLevel(document: LayoutDocument, levelId: string): LayoutL
 		regions,
 		...(document.identity ? { identity: document.identity } : {}),
 	} as LayoutLevelProjection;
-}
-
-function levelOfRoom(
-	room: LayoutWallFirstRoom,
-	wallById: ReadonlyMap<string, LayoutWall>,
-): string | undefined {
-	const levels = new Set<string>();
-	for (const ref of room.boundary) {
-		const wall = wallById.get(ref.wallId);
-		if (wall) levels.add(wall.levelId);
-	}
-	return levels.size === 1 ? [...levels][0] : undefined;
 }
 
 function spliceRecords<T>(
@@ -157,41 +143,73 @@ export function spliceLevel(
 	}
 
 	const documentWallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));
+	const wallLevelById = new Map(document.walls.map((wall) => [wall.id, wall.levelId] as const));
+	const ownership = layoutJunctionOwnership(document);
+	const claimedElsewhere = (junctionId: string): boolean => {
+		const entry = ownership.get(junctionId);
+		return (
+			entry !== undefined &&
+			(entry.wallLevelIds.some((owner) => owner !== levelId) ||
+				entry.spaceLevelIds.some((owner) => owner !== levelId))
+		);
+	};
+	// Start from the stored Junctions the one ownership rule assigns to this
+	// Level, including a Junction held only by a virtual edge. Then add every
+	// Junction the planned projection introduces; a new Wall's endpoints and a
+	// new virtual-edge endpoint are target records too.
 	const targetJunctionIds = new Set(
-		document.walls
-			.filter((wall) => wall.levelId === levelId)
-			.flatMap((wall) => [wall.startJunctionId, wall.endJunctionId]),
+		document.junctions
+			.filter((junction) => junctionLevel(ownership, junction.id) === levelId)
+			.map((junction) => junction.id),
 	);
-	for (const room of document.rooms) {
-		if (levelOfRoom(room, documentWallById) !== levelId) continue;
-		for (const edge of room.virtualEdges) {
-			targetJunctionIds.add(edge.startJunctionId);
-			targetJunctionIds.add(edge.endJunctionId);
-		}
-	}
-	// A planned projection can introduce Junctions that the stored document
-	// does not have yet (a newly drawn Wall's endpoints, including an isolated
-	// Junction a virtual edge will reference). They are target records too, so
-	// include them or the splice would install Walls with dangling endpoints.
-	const otherLevelJunctionIds = new Set(
-		document.walls
-			.filter((wall) => wall.levelId !== levelId)
-			.flatMap((wall) => [wall.startJunctionId, wall.endJunctionId]),
-	);
-	// An isolated Junction is owned by the Level whose Room virtual edge names
-	// it, even when no Wall on that Level references it.
-	for (const room of document.rooms) {
-		if (levelOfRoom(room, documentWallById) === levelId) continue;
-		for (const edge of room.virtualEdges) {
-			otherLevelJunctionIds.add(edge.startJunctionId);
-			otherLevelJunctionIds.add(edge.endJunctionId);
-		}
-	}
 	for (const junction of projection.junctions) {
-		if (otherLevelJunctionIds.has(junction.id)) {
+		if (claimedElsewhere(junction.id)) {
 			throw new RangeError(`Projection Junction '${junction.id}' already belongs to another Level`);
 		}
 		targetJunctionIds.add(junction.id);
+	}
+	// A Room boundary is a Wall reference too. A projection for one Level must
+	// not install a Room whose side is a Wall on another Level.
+	const projectionWallLevel = new Map(
+		projection.walls.map((wall) => [wall.id, wall.levelId] as const),
+	);
+	for (const room of projection.rooms) {
+		for (const ref of room.boundary) {
+			const wallLevel = projectionWallLevel.get(ref.wallId) ?? wallLevelById.get(ref.wallId);
+			if (wallLevel !== undefined && wallLevel !== levelId) {
+				throw new RangeError(
+					`Projection Room '${room.id}' boundary references Wall '${ref.wallId}' on Level '${wallLevel}'`,
+				);
+			}
+		}
+	}
+	// A Wall can also name a Junction without carrying its record. Its endpoints
+	// are target records for the same reason as a new Junction, and a cross-Level
+	// endpoint must not survive the splice just because the Junction record is
+	// unchanged.
+	for (const wall of projection.walls) {
+		for (const junctionId of [wall.startJunctionId, wall.endJunctionId]) {
+			if (claimedElsewhere(junctionId)) {
+				throw new RangeError(
+					`Projection Wall '${wall.id}' endpoint references Junction '${junctionId}' owned by another Level`,
+				);
+			}
+			targetJunctionIds.add(junctionId);
+		}
+	}
+	// A Room's virtual edge can name a Junction without adding its record.
+	// Guard the edge itself, or splice would install a cross-Level reference
+	// that only the later document gate notices.
+	for (const room of projection.rooms) {
+		for (const edge of room.virtualEdges) {
+			for (const junctionId of [edge.startJunctionId, edge.endJunctionId]) {
+				if (claimedElsewhere(junctionId)) {
+					throw new RangeError(
+						`Projection Room '${room.id}' virtual edge references Junction '${junctionId}' owned by another Level`,
+					);
+				}
+			}
+		}
 	}
 
 	const levels = document.levels.map((candidate) =>
@@ -207,7 +225,7 @@ export function spliceLevel(
 		rooms: spliceRecords(
 			document.rooms,
 			projection.rooms,
-			(room) => levelOfRoom(room, documentWallById) === levelId,
+			(room) => roomLevelOf(room, wallLevelById) === levelId,
 		),
 		openings: spliceRecords(
 			document.openings,
