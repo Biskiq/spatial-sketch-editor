@@ -7,7 +7,7 @@ function squareDocument(): LayoutDocumentWallFirst {
 		// Canonical-current fixture: the `4` literal belongs only to historical
 		// compatibility fixtures.
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor', name: 'Floor', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 		junctions: [
 			{ id: 'A', point: [0, 0] },
 			{ id: 'B', point: [4, 0] },
@@ -15,13 +15,13 @@ function squareDocument(): LayoutDocumentWallFirst {
 			{ id: 'D', point: [0, 3] }
 		],
 		walls: [
-			{ id: 'w1', startJunctionId: 'A', endJunctionId: 'B', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w1', startJunctionId: 'A', endJunctionId: 'B', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w2', startJunctionId: 'B', endJunctionId: 'C', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w3', startJunctionId: 'C', endJunctionId: 'D', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-			{ id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'w4', startJunctionId: 'D', endJunctionId: 'A', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 		],
 		rooms: [{
@@ -38,7 +38,7 @@ function squareDocument(): LayoutDocumentWallFirst {
 		openings: [{
 			id: 'door', wallId: 'w1', kind: 'door', offset: 1, width: 1, height: 2, sillHeight: 0, profile: 'rectangular'
 		}],
-		objects: [{ id: 'chair', kind: 'box', position: [1, 0.5, 1], rotation: [0, 0, 0], dimensions: [1, 1, 1] }],
+		objects: [{ levelId: 'floor',  id: 'chair', kind: 'box', position: [1, 0.5, 1], rotation: [0, 0, 0], dimensions: [1, 1, 1] }],
 		regions: []
 	};
 }

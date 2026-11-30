@@ -83,7 +83,7 @@ function project(position: Vec3 = [2, 0.5, 2]): Promise<ProjectEnvelope> {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	return createUnitProject({

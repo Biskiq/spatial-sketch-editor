@@ -119,6 +119,11 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 								onStudioWhileEditing: deps.setStudioWhileEditing,
 								roomLabels2d: shell.preferences.roomLabels2d,
 								roomLabels3d: shell.preferences.roomLabels3d,
+								lightInfluence: shell.preferences.lightInfluence,
+								onLightInfluence: (lightInfluence: boolean) => {
+									shell.updatePreferences({ ...shell.preferences, lightInfluence });
+									deps.refresh();
+								},
 								paperTone2d: shell.preferences.paperTone2d,
 								paperTone3d: shell.preferences.paperTone3d,
 								onViewPreference: (patch) => {

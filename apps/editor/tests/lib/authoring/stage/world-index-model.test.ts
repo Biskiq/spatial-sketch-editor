@@ -19,7 +19,7 @@ function twoRooms(): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (outer.kind !== 'success') throw new Error('enclosure refused');
 	const split = planWallChain({
@@ -34,7 +34,7 @@ function twoRooms(): LayoutDocumentWallFirst {
 		],
 		close: false,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (split.kind !== 'success') throw new Error('divider refused');
 	return split.document;

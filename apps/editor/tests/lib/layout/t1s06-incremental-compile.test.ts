@@ -65,13 +65,17 @@ function setWallThickness(document: LayoutDocumentWallFirst, wallId: string, thi
 
 function setFloorElevation(document: LayoutDocumentWallFirst, elevation: number): LayoutDocumentWallFirst {
 	const next = clone(document);
-	next.floor.elevation = elevation;
+	next.levels[0]!.elevation = elevation;
 	return next;
 }
 
 function renameFloor(document: LayoutDocumentWallFirst, floorId: string): LayoutDocumentWallFirst {
 	const next = clone(document);
-	next.floor.id = floorId;
+	const previousId = next.levels[0]!.id;
+	next.levels[0]!.id = floorId;
+	for (const wall of next.walls) if (wall.levelId === previousId) wall.levelId = floorId;
+	for (const region of next.regions) if (region.levelId === previousId) region.levelId = floorId;
+	for (const object of next.objects) if (object.levelId === previousId) object.levelId = floorId;
 	return next;
 }
 
@@ -185,7 +189,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		// document's first Wall thickness (the Room source's fallback thickness,
 		// which reaches the compiled Room even when that Wall bounds no Room).
 		const cases: Array<{ name: string; next: LayoutDocumentWallFirst }> = [
-			{ name: 'floor elevation', next: setFloorElevation(base, base.floor.elevation + 0.4) },
+			{ name: 'floor elevation', next: setFloorElevation(base, base.levels[0]!.elevation + 0.4) },
 			{ name: 'floor id', next: renameFloor(base, 'floor-renamed') },
 			{ name: 'first wall thickness', next: setWallThickness(base, base.walls[0]!.id, base.walls[0]!.thickness + 0.03) }
 		];
@@ -207,8 +211,8 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		session.compile(first);
 
 		const other = clone(first);
-		other.floor.elevation = 2.5;
-		other.floor.id = 'floor-mezzanine';
+		other.levels[0]!.elevation = 2.5;
+		other.levels[0]!.id = 'floor-mezzanine';
 
 		const compiled = session.compile(other);
 		expect(JSON.stringify(compiled.geometry)).toBe(exactCompiled(other));
@@ -349,7 +353,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 				candidate = cowUpdateOpening(document, opening.id, { ...opening, offset: Math.max(0.01, opening.offset + (random() - 0.5) * 0.05) }, world);
 			} else if (roll < 0.86) {
 				candidate = cowCreateObject(document, {
-					id: `object-delta-${step}`, kind: 'box', position: [random() * 3, 0.25, random() * 3], rotation: [0, random(), 0], dimensions: [0.3, 0.4, 0.5]
+					id: `object-delta-${step}`, levelId: 'floor', kind: 'box', position: [random() * 3, 0.25, random() * 3], rotation: [0, random(), 0], dimensions: [0.3, 0.4, 0.5]
 				});
 			} else if (document.objects.length > 8) {
 				candidate = cowDeleteObject(document, pick(document.objects).id);

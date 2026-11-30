@@ -1,3 +1,4 @@
+import { firstLevel } from '../../level/projection';
 import type { WallSamplingDerivation } from '../../wall/centerline';
 import { isCanonicalWallSampling } from '../../wall/centerline';
 import type { CompiledJunctionLeg, CompiledLayoutGeometryResult } from '../types';
@@ -32,8 +33,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 
 	const defaultWallThickness = layoutItem(document, 'walls', 0)?.thickness ?? 0.1;
 	if (
-		!Object.is(document.floor.id, world.floorId) ||
-		!Object.is(document.floor.elevation, world.floorElevation) ||
+		!Object.is(firstLevel(document).id, world.floorId) ||
+		!Object.is(firstLevel(document).elevation, world.floorElevation) ||
 		!Object.is(defaultWallThickness, world.defaultWallThickness)
 	) {
 		return null;
@@ -201,8 +202,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 				const retentionKey = [
 					room,
 					unit.source.ceilingElevation ?? null,
-					document.floor.elevation,
-					document.floor.id,
+					firstLevel(document).elevation,
+					firstLevel(document).id,
 					defaultWallThickness,
 					false,
 					...room.boundary.map((ref) => {
@@ -343,8 +344,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		const currentWallAabb = evaluatedBase ? evaluatedBase.baseWallAabb : prevSlot.wallAabb!;
 		const joins = collectJoinsForWall(wId, wall.startJunctionId, wall.endJunctionId, world);
 		const expanded = builders.expandWall(
-			document.floor.id,
-			document.floor.elevation,
+			firstLevel(document).id,
+			firstLevel(document).elevation,
 			wall.height,
 			wId,
 			baseCompiled,
@@ -387,8 +388,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 					wall,
 					startPt,
 					endPt,
-					document.floor.id,
-					document.floor.elevation,
+					firstLevel(document).id,
+					firstLevel(document).elevation,
 					hosted,
 					role,
 					false,

@@ -25,7 +25,7 @@ export function accepted(result: Verdict) {
 export function circle() {
 	const layout = createEmptyWallFirstLayoutDocument();
 	const created = accepted(planCreateCircularRoom({
-		baseline: layout, center, rim: [radius, 0], capture: capture('circle'), levelId: layout.floor.id,
+		baseline: layout, center, rim: [radius, 0], capture: capture('circle'), levelId: layout.levels[0]!.id,
 		roomNamePrefix: 'Rotunda'
 	}));
 	const roomId = created.createdRoomIds[0]!;
@@ -155,7 +155,7 @@ export function attach(state: State, hostId: string, index: number) {
 		: [{ pointIndex: 0, junctionId }];
 	const { document: layout } = accepted(planWallChain({
 		baseline: staged, points, endpointJunctionSnaps,
-		close: false, capture: capture(`attach-${step}`), levelId: staged.floor.id
+		close: false, capture: capture(`attach-${step}`), levelId: staged.levels[0]!.id
 	}));
 	return { state: { ...state, layout }, nextWallId: ids.nextWallId(), junctionId };
 }

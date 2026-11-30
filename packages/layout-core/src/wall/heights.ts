@@ -2,11 +2,11 @@
  * `layout-wall-heights.ts` — canonical per-Wall height semantics.
  *
  * `LayoutWall.height` is the **authoritative physical height** of that Wall,
- * measured upward from the Floor elevation:
+ * measured upward from its Level datum:
  *
  * ```text
- * bottomY = floor.elevation
- * topY = floor.elevation + wall.height
+ * bottomY = level.elevation
+ * topY = level.elevation + wall.height
  * ```
  *
  * Finiteness and positivity are consumed by every wall-first surface — the
@@ -19,7 +19,7 @@
  *
  * The separate `layout-geometry-limits` contract applies a 1,000 m global
  * authored-dimension maximum at the canonical reader and precision planners.
- * There is no Floor-relative or storey cap: the enclosure is defined by its Walls,
+ * There is no Level-relative or storey cap: the enclosure is defined by its Walls,
  * a Wall may be shorter or taller than its neighbours, adjacent Rooms may derive
  * different ceilings, and a Room's ceiling is the maximum of its boundary Wall
  * heights. `floor.height` no longer exists in the current schema, so there is

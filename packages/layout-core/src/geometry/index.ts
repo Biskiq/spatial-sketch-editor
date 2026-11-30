@@ -233,6 +233,10 @@ export type {
 
 export { geometryId } from './types';
 
+export { floorDatumMap, floorDatumOf, subjectBaseReader, subjectBaseY } from './subject-base';
+
+export type { SubjectBase, SubjectBaseFloors, SubjectBaseReader } from './subject-base';
+
 export {
 	hasBlockingLayoutIssues,
 	isFiniteSegment,

@@ -8,12 +8,12 @@ import {
 	viewScreenBasis,
 } from '../viewport-math';
 import { accept, perspectiveDistanceMeters, reject, settledPoseFor, withPose } from './evaluate';
+import { applyLiftIntent } from './lift-intent';
 import {
 	aimPoseAtTarget,
 	eyeOfInspectionPose,
 	facePoseFromBounds,
 	inspectionPoseFromView,
-	liftPose,
 	poseDirection,
 	setPoseLens,
 	stepPose,
@@ -375,18 +375,7 @@ export function requestViewingIntent(
 			});
 		}
 		case 'lift': {
-			if (!isFiniteNumber(intent.deltaMeters)) {
-				return reject(
-					settled,
-					'invalid-intent',
-					'A height change must be a finite number of meters',
-				);
-			}
-			const lifted = liftPose(settled.pose, intent.deltaMeters);
-			if (lifted === null) {
-				return reject(settled, 'invalid-intent', 'That height change leaves the view degenerate');
-			}
-			return accept(withPose(settled, lifted));
+			return applyLiftIntent(settled, intent, clockSeconds);
 		}
 		case 'lens': {
 			if (

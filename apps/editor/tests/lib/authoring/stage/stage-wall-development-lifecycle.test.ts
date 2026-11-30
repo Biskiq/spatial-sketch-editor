@@ -36,6 +36,7 @@ function wallDocument(height: number): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,

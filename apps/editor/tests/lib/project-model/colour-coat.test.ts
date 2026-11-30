@@ -71,7 +71,7 @@ function wallLayout(count: number): LayoutDocumentWallFirst {
 		{ id: `${id}:end`, point: [index * 5 + 4, 0] as [number, number] }
 	]);
 	layout.walls = ids.map((id) => ({
-		id, startJunctionId: `${id}:start`, endJunctionId: `${id}:end`, thickness: 0.2, height: 3,
+		id, levelId: 'floor', startJunctionId: `${id}:start`, endJunctionId: `${id}:end`, thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' }
 	}));
 	return layout;
@@ -137,7 +137,7 @@ function surfaceTarget(source: ProjectEnvelope, surface: LayoutSurfaceRef): Sema
 		version: 1, domain: 'layout',
 		revision: { kind: 'exact', contentRevision: source.units.layout.header.contentRevision },
 		subject: { kind: 'wall', id: surface.wallId }, instancePath: [],
-		location: { kind: 'layout-location', levelId: source.units.layout.data.floor.id, structureInstancePath: [] },
+		location: { kind: 'layout-location', levelId: source.units.layout.data.levels[0]!.id, structureInstancePath: [] },
 		componentId: `side:${surface.side}`, capabilityId: null
 	};
 }

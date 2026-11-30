@@ -45,7 +45,7 @@ async function wallFirstPayload() {
 		candidateDocument: {
 			units: 'meters' as const,
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'j-a', point: [0, 0] as [number, number] },
 				{ id: 'j-b', point: [6, 0] as [number, number] },
@@ -53,13 +53,13 @@ async function wallFirstPayload() {
 				{ id: 'j-d', point: [0, 4] as [number, number] }
 			],
 			walls: [
-				{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+				{ levelId: 'floor-1', id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+				{ levelId: 'floor-1', id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+				{ levelId: 'floor-1', id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+				{ levelId: 'floor-1', id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 			],
 			rooms: [],

@@ -4,6 +4,7 @@ export {
 	perspectiveDistanceMeters,
 	reject,
 	settledPoseFor,
+	transitionPoseAt,
 	viewportGroundReachMeters,
 	withPose,
 } from './viewport/evaluate';
@@ -26,7 +27,12 @@ export {
 	viewPlacementPose,
 	viewUpForPose,
 } from './viewport/pose';
-export { intersectWorkingPlane, pointerRay, projectWorld } from './viewport/projection';
+export {
+	boundsInView,
+	intersectWorkingPlane,
+	pointerRay,
+	projectWorld,
+} from './viewport/projection';
 export { rebaseViewportSource } from './viewport/rebase';
 export {
 	advanceViewport,
@@ -62,6 +68,7 @@ export {
 	VIEWPORT_TURN_STEP_LIMIT_RADIANS,
 } from './viewport/types';
 export type {
+	BoundsInViewResult,
 	InspectionPose,
 	PointerRay,
 	PointerRayResult,

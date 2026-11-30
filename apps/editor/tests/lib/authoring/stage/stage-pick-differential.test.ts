@@ -41,7 +41,7 @@ const fixtures = [
 
 async function samples(fixture: typeof fixtures[number], registerLayout = true) {
 	const empty = createEmptyWallFirstLayoutDocument();
-	const plan = planWallChain({ baseline: empty, points: fixture.points.map(p => [p[0], p[1]]), close: true, capture: captureFor(`r217-${fixture.name}`), levelId: empty.floor.id });
+	const plan = planWallChain({ baseline: empty, points: fixture.points.map(p => [p[0], p[1]]), close: true, capture: captureFor(`r217-${fixture.name}`), levelId: empty.levels[0]!.id });
 	if (plan.kind !== 'success') throw new Error('fixture layout refused');
 	const source = await createUnitProject({ id: `r217-${fixture.name}`, name: fixture.name, layout: plan.document,
 		scene: { formatVersion: 1, textures: [], materials: [], entities: fixture.entities, navigationNodes: [], connections: [] } });
@@ -157,6 +157,11 @@ describe('S03 recorded pre-change selection differential', () => {
 			// source hash covers the header. Every winner, point and pick field is
 			// unchanged (266 generationId values; 16 contentRevision values; 0
 			// other diffs across 2,400 samples).
+			// ML1 Layout 13 updates only identifiers because the canonical Layout
+			// document now serializes `formatVersion: 13`: 266 generationId values
+			// plus 132 references derived from them (100 subRef, 16 componentId, 16
+			// capabilityId). Every winner, point and pick field is unchanged (0
+			// non-identifier diffs across 2,400 samples).
 			expect(actual).toEqual(expected);
 		}
 	});

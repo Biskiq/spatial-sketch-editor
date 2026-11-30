@@ -1,3 +1,4 @@
+import { floorDatumOf } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry, CompiledRegion } from '@portfolio/layout-core/geometry';
 import { Group, Mesh, type Material } from 'three';
 import { buildRegionMeshGeometry } from '$lib/render/layout/region-mesh-builder';
@@ -149,7 +150,6 @@ export function createRegionRepresentation(
 		update(geometry: CompiledLayoutGeometry): boolean {
 			if (geometry.regions === compiled) return false;
 			compiled = geometry.regions;
-			const datum = geometry.floors[0]?.elevation;
 			let changed = false;
 			const live = new Set<string>();
 			for (const region of compiled) {
@@ -157,7 +157,11 @@ export function createRegionRepresentation(
 				live.add(id);
 				if (entries.get(id)?.cacheKey === region.cacheKey) continue;
 				remove(id);
-				const biased = region.role === 'floor' && region.topY === datum;
+				// The depth bias is about the Region's own Level floor, never the first
+				// compiled floor: on a raised datum the old read made every floor Region
+				// an ordinary one and changed the draw order behind its coplanar lid.
+				const datum = floorDatumOf(geometry, region.floorId);
+				const biased = region.role === 'floor' && datum !== null && region.topY === datum;
 				const [x, z] = region.footprint[0]!;
 				const origin: [number, number, number] = [x, region.bottomY, z];
 				const mesh = new Mesh(

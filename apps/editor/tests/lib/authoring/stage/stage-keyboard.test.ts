@@ -63,6 +63,7 @@ function harness(overrides: Partial<StageKeyboardInput> = {}) {
 		sliceActive: () => false,
 		putBackSlice: () => calls.push('put-back-slice'),
 		putBackLift: () => calls.push('put-back-lift'),
+		stepLevel: (direction) => calls.push(`level:${direction}`),
 		...overrides
 	};
 	return { calls, facade, keyboard: createStageKeyboard(input) };

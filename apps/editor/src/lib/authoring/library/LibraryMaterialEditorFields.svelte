@@ -684,6 +684,15 @@
 		gap: 6px;
 	}
 	@media (pointer: coarse) {
-		.mseg button { min-height: var(--shell-touch-target); }
+		.mseg button {
+			min-width: var(--shell-touch-target);
+			min-height: var(--shell-touch-target);
+		}
+		.linkb {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--shell-touch-target);
+			padding: 0 4px;
+		}
 	}
 </style>

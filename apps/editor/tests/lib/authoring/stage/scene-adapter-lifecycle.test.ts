@@ -102,7 +102,7 @@ function enclosedLayout(): LayoutDocumentWallFirst {
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	return planned.document;
@@ -625,6 +625,47 @@ describe('X7 object-mark gesture lifetimes', () => {
 		expect(accepted[0]!.payload).toMatchObject({
 			supportChoice: { kind: 'elevation', elevation: 0.6 }
 		});
+	});
+
+	it('places in the air at the horizon when Alt is held over obscured support', async () => {
+		const accepted: AuthoringIntent[] = [];
+		const screen: SceneEntity = {
+			...(box('entity-screen', [5, 0.5, 3]) as Extract<
+				SceneEntity,
+				{ kind: 'primitive'; primitive: 'box' }
+			>),
+			name: 'Low screen',
+			dimensions: { width: 4, height: 1, depth: 4 }
+		};
+		const fixture = await placing([box(), screen], {
+			recordAccept: (intent) => accepted.push(intent)
+		});
+		const { facade, host } = fixture;
+		const level = facade.snapshot().domain.levels[0]!;
+		facade.session.heightSheet().setHorizon(
+			{ levelId: level.id, heightMeters: 2.4 - level.elevationMeters },
+			'tick'
+		);
+		const depth = host.history().depth;
+		// The low screen obscures the datum under this press, so normal Place support
+		// refuses; Alt asks for the horizon and installs above the screen instead.
+		const at = cssOf(facade, [5, 0.5, 3]);
+		const evaluationId = facade.evaluationId()!;
+		expect(facade.pointerIntent({ phase: 'down', css: at, evaluationId, altKey: true }).claimed).toBe(
+			true
+		);
+		facade.pointerIntent({ phase: 'up', css: at, evaluationId, altKey: true });
+		await eventually(() => facade.snapshot().domain.scene.entities.length === 3);
+
+		expect(host.history().depth).toBe(depth + 1);
+		expect(accepted).toHaveLength(1);
+		expect(accepted[0]!.payload).toMatchObject({
+			supportChoice: { kind: 'free', elevation: 2.4 }
+		});
+		const placedId = selectedId(facade);
+		expect(placedId).not.toBeNull();
+		if (placedId === null) return;
+		expect(entityOf(facade, placedId)!.position[1]).toBeCloseTo(2.9, 9);
 	});
 
 	it('writes nothing for a placement press cancelled mid-gesture and stays armed', async () => {

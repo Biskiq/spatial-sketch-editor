@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
-	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 	import type { SceneSurfaceLookResolver } from '$lib/render/layout/surface-look';
 	import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
@@ -73,14 +73,13 @@
 		onFinishOutcome?: FinishOutcomeSink;
 	} = $props();
 
-	const floorElevationById = $derived(
-		new Map(geometry.floors.map((floor) => [floor.floorId, floor.elevation] as const))
-	);
-
-	/** A Floor datum only: a Wall's vertical extent is its own compiled `height`. */
-	function roomElevation(floorId: string): number {
-		return floorElevationById.get(floorId) ?? 0;
-	}
+	/**
+	 * One indexed subject base for the shell: a door's Opening lifts from its own
+	 * host Wall's base, never the document's, and ML11b's `baseOffset` reaches it
+	 * without editing this component. A Wall's vertical extent is its own compiled
+	 * `height`.
+	 */
+	const baseOf = $derived(subjectBaseReader(geometry));
 
 	/**
 	 * The Canvas's one resource owner.
@@ -276,7 +275,7 @@
 	{#each geometry.walls ?? [] as wall (wall.wallId)}
 		{#each wall.openings.filter(isFramedDoor) as opening (opening.openingId)}
 			<RoomPortal
-				position={[opening.center.point[0], roomElevation(wall.floorId) + opening.sillHeight, opening.center.point[1]]}
+				position={[opening.center.point[0], baseOf(wall) + opening.sillHeight, opening.center.point[1]]}
 				rotation={[0, opening.center.yaw, 0]}
 				width={opening.width}
 				height={opening.height}

@@ -8,7 +8,7 @@
  * destination already vendored.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { Pool } from 'pg';
 import test, { after, before } from 'node:test';
@@ -804,4 +804,399 @@ test('transfer write lease fences deleteProject with 409 project-busy while in f
 	} finally {
 		releasePut?.();
 	}
+});
+
+/* -------------------------------------------------------------------------- */
+/* T2 P3 — Saved Finish Customise                                             */
+/* -------------------------------------------------------------------------- */
+
+/** The saved item's at-most-five dependency manifest. */
+function readManifest(cookie, itemId, contentId) {
+	return app.inject({
+		method: 'GET',
+		url: `/library/items/${itemId}/images?contentId=${encodeURIComponent(contentId)}`,
+		headers: { cookie }
+	});
+}
+
+function readDependency(cookie, itemId, hash, contentId) {
+	return app.inject({
+		method: 'GET',
+		url: `/library/items/${itemId}/images/${encodeURIComponent(hash)}?contentId=${encodeURIComponent(contentId)}`,
+		headers: { cookie }
+	});
+}
+
+/** An edited recipe that binds only its colour role: a strict subset. */
+function colourOnlyRecipe(hash, color = '#884422') {
+	const read = readRecipe({
+		profile: 'pbr-metallic-roughness/v1',
+		color,
+		roughness: 0.2,
+		metalness: 0.7,
+		occlusionStrength: 1,
+		normalScale: 1,
+		mapping: { kind: 'uv', set: 0, repeat: [2, 2], rotation: 0, offset: [0, 0] },
+		maps: { color: { image: hash } }
+	});
+	assert.equal(read.success, true, JSON.stringify(read.issues));
+	return read.recipe;
+}
+
+/** A recipe with no image at all: the empty subset. */
+function untexturedRecipe(color = '#223344') {
+	const read = readRecipe({
+		profile: 'pbr-metallic-roughness/v1',
+		color,
+		roughness: 0.4,
+		metalness: 0.2,
+		occlusionStrength: 1,
+		normalScale: 1,
+		mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+		maps: {}
+	});
+	assert.equal(read.success, true, JSON.stringify(read.issues));
+	return read.recipe;
+}
+
+async function customiseTransfer(cookie, item, destinationProjectId, body) {
+	return app.inject({
+		method: 'POST',
+		url: `/library/items/${item.itemId}/transfers`,
+		headers: { cookie, 'content-type': 'application/json' },
+		payload: {
+			destinationProjectId,
+			contentId: item.contentId,
+			operationId: randomUUID(),
+			...body
+		}
+	});
+}
+
+async function saveCopy(cookie, source, payload, operationId = randomUUID()) {
+	return app.inject({
+		method: 'POST',
+		url: '/library/items',
+		headers: { cookie, 'content-type': 'application/json' },
+		payload: {
+			contentId: await materialLibraryContentId(payload),
+			operationId,
+			payload,
+			source: { kind: 'library', itemId: source.itemId, contentId: source.contentId }
+		}
+	});
+}
+
+async function privateItem(label) {
+	const source = await sourceWithImages(label);
+	const payload = materialPayload(source.images.map((asset) => asset.sha256), `Saved ${label}`);
+	const { response } = await saveMaterial(
+		source.owner.cookie,
+		payload,
+		source.images,
+		source.project.id,
+		randomUUID()
+	);
+	assert.equal(response.statusCode, 201, response.body);
+	const saved = response.json();
+	return {
+		owner: source.owner,
+		project: source.project,
+		images: source.images,
+		payload,
+		itemId: saved.id,
+		contentId: saved.contentId
+	};
+}
+
+test('image manifest and named dependency are owner-only, ordered and exact', async () => {
+	const item = await privateItem('manifest');
+	const manifest = await readManifest(item.owner.cookie, item.itemId, item.contentId);
+	assert.equal(manifest.statusCode, 200, manifest.body);
+	assert.equal(manifest.headers['cache-control'], 'private, no-store');
+	const rows = manifest.json().images;
+	assert.equal(rows.length, 3);
+	const hashes = rows.map((row) => row.hash);
+	assert.deepEqual(hashes, [...hashes].sort());
+	assert.equal(new Set(hashes).size, 3);
+	for (const row of rows) {
+		assert.deepEqual(row.source, { kind: 'private' });
+		assert.equal(row.mime, 'image/png');
+		assert.equal(row.byteSize, pngBytes().length);
+		assert.equal(Object.hasOwn(row, 'objectKey'), false);
+	}
+
+	const first = rows[0];
+	const streamed = await readDependency(item.owner.cookie, item.itemId, first.hash, item.contentId);
+	assert.equal(streamed.statusCode, 200, streamed.body);
+	assert.equal(streamed.headers['content-type'], 'image/png');
+	assert.equal(streamed.headers['content-length'], String(first.byteSize));
+	assert.equal(streamed.headers['cache-control'], 'private, no-store');
+	const digest = createHash('sha256').update(streamed.rawPayload).digest('hex');
+	assert.equal(`sha256-${digest}`, first.hash);
+
+	// A changed content id, a foreign owner and an unnamed hash are all refusals.
+	const changed = await readManifest(
+		item.owner.cookie,
+		item.itemId,
+		`sha256-${'0'.repeat(64)}`
+	);
+	assert.equal(changed.statusCode, 409, changed.body);
+	assert.equal(changed.json().error.code, 'content_id_mismatch');
+
+	const foreign = await newOwner('manifest-foreign');
+	assert.equal((await readManifest(foreign.cookie, item.itemId, item.contentId)).statusCode, 404);
+	assert.equal(
+		(await readDependency(foreign.cookie, item.itemId, first.hash, item.contentId)).statusCode,
+		404
+	);
+	const unnamed = await readDependency(
+		item.owner.cookie,
+		item.itemId,
+		`sha256-${'f'.repeat(64)}`,
+		item.contentId
+	);
+	assert.equal(unnamed.statusCode, 404, unnamed.body);
+
+	// An admitted private row whose bytes are gone is 410, not a guessed image.
+	const keys = await pool.query(
+		'SELECT object_key AS key FROM material_library_images WHERE item_id = $1::uuid',
+		[item.itemId]
+	);
+	for (const row of keys.rows) await assetStore.delete(row.key);
+	const missing = await readDependency(item.owner.cookie, item.itemId, first.hash, item.contentId);
+	assert.equal(missing.statusCode, 410, missing.body);
+	assert.equal(missing.json().error.code, 'content_missing');
+});
+
+test('an edited transfer copies exactly the new closure and refuses a changed payload', async () => {
+	const item = await privateItem('edited');
+	const destination = await newProject(item.owner.cookie, 'edited-dest');
+	const colour = item.images[0];
+	const edited = colourOnlyRecipe(colour.sha256);
+	const operationId = randomUUID();
+	const body = { recipe: edited, name: 'Oak, Customised' };
+
+	const first = await app.inject({
+		method: 'POST',
+		url: `/library/items/${item.itemId}/transfers`,
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			destinationProjectId: destination.id,
+			contentId: item.contentId,
+			operationId,
+			...body
+		}
+	});
+	assert.equal(first.statusCode, 200, first.body);
+	const receipt = first.json();
+	assert.equal(receipt.name, 'Oak, Customised');
+	assert.equal(receipt.finishId, `finish-${operationId}`);
+	assert.equal(receipt.images.length, 1);
+	assert.equal(receipt.images[0].hash, colour.sha256);
+	assert.match(receipt.recipeHash, /^sha256-/);
+	assert.equal(receipt.recipe.maps.color.image, colour.sha256);
+	assert.equal(receipt.recipe.maps.normal, undefined);
+	assert.equal(receipt.savedBase, destination.savedBaseToken);
+
+	const destinationRows = await pool.query(
+		'SELECT sha256 FROM assets WHERE project_id = $1 ORDER BY sha256',
+		[destination.id]
+	);
+	assert.deepEqual(
+		destinationRows.rows.map((row) => row.sha256),
+		[colour.sha256]
+	);
+
+	// A retry with the same operation id and the same normalized edit replays.
+	const replay = await app.inject({
+		method: 'POST',
+		url: `/library/items/${item.itemId}/transfers`,
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			destinationProjectId: destination.id,
+			contentId: item.contentId,
+			operationId,
+			...body
+		}
+	});
+	assert.equal(replay.statusCode, 200, replay.body);
+	assert.deepEqual(replay.json(), receipt);
+
+	// The same operation id with a different edit is a conflict, never a mix.
+	const conflicting = await app.inject({
+		method: 'POST',
+		url: `/library/items/${item.itemId}/transfers`,
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			destinationProjectId: destination.id,
+			contentId: item.contentId,
+			operationId,
+			recipe: untexturedRecipe(),
+			name: 'Something else'
+		}
+	});
+	assert.equal(conflicting.statusCode, 409, conflicting.body);
+	assert.equal(conflicting.json().error.code, 'operation_conflict');
+
+	// A recipe outside the item's closure is refused before any copy.
+	const outside = await app.inject({
+		method: 'POST',
+		url: `/library/items/${item.itemId}/transfers`,
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			destinationProjectId: destination.id,
+			contentId: item.contentId,
+			operationId: randomUUID(),
+			recipe: colourOnlyRecipe(`sha256-${'a'.repeat(64)}`)
+		}
+	});
+	assert.equal(outside.statusCode, 400, outside.body);
+	assert.equal(outside.json().error.code, 'invalid_transfer');
+
+	// The empty closure is a valid subset and copies nothing.
+	const empty = await customiseTransfer(item.owner.cookie, item, destination.id, {
+		recipe: untexturedRecipe('#101010'),
+		name: 'Painted only'
+	});
+	assert.equal(empty.statusCode, 200, empty.body);
+	assert.equal(empty.json().images.length, 0);
+	assert.equal(empty.json().recipe.maps.color, undefined);
+
+	// A legacy insert keeps its stored payload and still copies all three images.
+	const legacy = await transfer(item.owner.cookie, item.itemId, destination.id, item.contentId);
+	assert.equal(legacy.statusCode, 200, legacy.body);
+	assert.equal(legacy.json().name, item.payload.name);
+	assert.equal(legacy.json().images.length, 3);
+	assert.notEqual(legacy.json().recipeHash, receipt.recipeHash);
+});
+
+test('Save as new is an independent item, dedupes an identical payload and survives source removal', async () => {
+	const item = await privateItem('copy');
+	// An unedited copy keeps the canonical identity and is a no-op while that
+	// identical item still exists (the source itself).
+	const same = await saveCopy(item.owner.cookie, item, item.payload);
+	assert.equal(same.statusCode, 201, same.body);
+	assert.equal(same.json().id, item.itemId);
+	assert.equal(same.json().contentId, item.contentId);
+
+	// A distinct name creates an independent immutable item with its own bytes.
+	const renamed = canonicalMaterialLibraryPayload({
+		formatVersion: 1,
+		kind: 'material',
+		name: 'Oak, second copy',
+		recipe: colourOnlyRecipe(item.images[0].sha256)
+	});
+	const copy = await saveCopy(item.owner.cookie, item, renamed);
+	assert.equal(copy.statusCode, 201, copy.body);
+	const copied = copy.json();
+	assert.notEqual(copied.id, item.itemId);
+	assert.notEqual(copied.contentId, item.contentId);
+	assert.equal(copied.name, 'Oak, second copy');
+	assert.equal(copied.imageCount, 1);
+
+	// Retrying the same operation directory is idempotent even after a rename race.
+	const again = await saveCopy(
+		item.owner.cookie,
+		item,
+		canonicalMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Oak, third copy',
+			recipe: item.payload.recipe
+		})
+	);
+	assert.equal(again.statusCode, 201, again.body);
+	const third = again.json();
+	assert.notEqual(third.id, copied.id);
+	assert.equal(third.imageCount, 3);
+
+	// The copies own distinct object keys; no row points at the source's bytes.
+	const keys = await pool.query(
+		`SELECT item_id, object_key AS key FROM material_library_images
+		 WHERE item_id = ANY ($1::uuid[]) ORDER BY item_id, hash`,
+		[[item.itemId, copied.id, third.id]]
+	);
+	const byItem = new Map();
+	for (const row of keys.rows) {
+		const list = byItem.get(row.item_id) ?? [];
+		list.push(row.key);
+		byItem.set(row.item_id, list);
+	}
+	const sourceKeys = new Set(byItem.get(item.itemId) ?? []);
+	for (const key of byItem.get(third.id) ?? []) assert.equal(sourceKeys.has(key), false);
+
+	// A foreign owner cannot seed a copy.
+	const foreign = await newOwner('copy-foreign');
+	const refused = await saveCopy(foreign.cookie, item, renamed);
+	assert.equal(refused.statusCode, 404, refused.body);
+
+	// Removing the source item leaves the copy's manifest and bytes readable.
+	const removed = await app.inject({
+		method: 'DELETE',
+		url: `/library/items/${item.itemId}`,
+		headers: { cookie: item.owner.cookie }
+	});
+	assert.equal(removed.statusCode, 204, removed.body);
+	const manifest = await readManifest(item.owner.cookie, copied.id, copied.contentId);
+	assert.equal(manifest.statusCode, 200, manifest.body);
+	const row = manifest.json().images[0];
+	const streamed = await readDependency(
+		item.owner.cookie,
+		copied.id,
+		row.hash,
+		copied.contentId
+	);
+	assert.equal(streamed.statusCode, 200, streamed.body);
+});
+
+test('a library-source Save rechecks its source revision and refuses a stale content id', async () => {
+	const item = await privateItem('stale-copy');
+	const payload = canonicalMaterialLibraryPayload({
+		formatVersion: 1,
+		kind: 'material',
+		name: 'Stale seed',
+		recipe: item.payload.recipe
+	});
+	const stale = await app.inject({
+		method: 'POST',
+		url: '/library/items',
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			contentId: await materialLibraryContentId(payload),
+			operationId: randomUUID(),
+			payload,
+			source: {
+				kind: 'library',
+				itemId: item.itemId,
+				contentId: `sha256-${'b'.repeat(64)}`
+			}
+		}
+	});
+	assert.equal(stale.statusCode, 409, stale.body);
+	assert.equal(stale.json().error.code, 'stale_revision');
+
+	// A changed operation id with a different payload is not a replay.
+	const operationId = randomUUID();
+	const first = await saveCopy(item.owner.cookie, item, payload, operationId);
+	assert.equal(first.statusCode, 201, first.body);
+	const other = canonicalMaterialLibraryPayload({
+		formatVersion: 1,
+		kind: 'material',
+		name: 'Stale seed, edited',
+		recipe: colourOnlyRecipe(item.images[1].sha256)
+	});
+	const conflict = await app.inject({
+		method: 'POST',
+		url: '/library/items',
+		headers: { cookie: item.owner.cookie, 'content-type': 'application/json' },
+		payload: {
+			contentId: await materialLibraryContentId(other),
+			operationId,
+			payload: other,
+			source: { kind: 'library', itemId: item.itemId, contentId: item.contentId }
+		}
+	});
+	assert.equal(conflict.statusCode, 409, conflict.body);
+	assert.equal(conflict.json().error.code, 'operation_conflict');
 });

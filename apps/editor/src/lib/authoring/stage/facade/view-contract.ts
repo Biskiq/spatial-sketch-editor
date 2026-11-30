@@ -27,7 +27,7 @@ import type {
 } from '../semantic-selection';
 import type { StageDraftingPatch, StageDraftingState } from '../stage-drafting';
 import type { StageHandleDiagnostic, StageMarkHit, StageMarkView } from '../stage-handles';
-import type { StageHeightSheet, StageHeightTick } from '../stage-height-sheet';
+import type { StageHeightSheet, StageHorizonTick } from '../stage-height-sheet';
 import type { StageLightPreview } from '../stage-light-preview.svelte';
 import type {
 	GestureAcquisition,
@@ -270,7 +270,7 @@ export type StageFacade = {
 	/** The one Height Sheet height fact; session view state, never source. */
 	heightSheet(): StageHeightSheet;
 	/** Owner-declared height ticks, merged and sorted by the host. */
-	heightTicks(): readonly StageHeightTick[];
+	heightTicks(): readonly StageHorizonTick[];
 	eligibleFragments(): readonly PlanFragment[];
 	resolveSourceHit(candidate: StageHitCandidate): ResolvedStageHit;
 	resolvePick(query: StagePickQuery, toolOwner?: string | null): ResolvedStageHit;

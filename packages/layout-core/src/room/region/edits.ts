@@ -84,6 +84,7 @@ export function planCreateRegion(input: {
 		const id = allocateCapturedId(layoutIds(baseline), 'region', capture);
 		const baseRegion: LayoutRegion = {
 			id,
+			levelId: baseline.levels[0]!.id,
 			role: intent.role,
 			footprint: { kind: 'polygon', points: copyPoints(intent.footprint) },
 			elevation: intent.elevation,

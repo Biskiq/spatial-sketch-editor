@@ -59,7 +59,7 @@ function fixtureDocument(
 	extraObjects: LayoutDocumentWallFirst['objects'] = []
 ): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -70,7 +70,7 @@ function fixtureDocument(
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -78,7 +78,7 @@ function fixtureDocument(
 		chained.document,
 		{ wallId, kind: 'window', offset: 1, width: 1.2, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	opening.document.objects.push(...extraObjects);
@@ -734,10 +734,11 @@ describe('the shared drafting snap in Layout Ink', () => {
 });
 
 describe('Layout owner height ticks', () => {
-	it('publishes the floor datum and an upright solid object top', async () => {
+	it('publishes the floor Level and never a furniture top', async () => {
 		const mounted = await mount([
 			{
 				id: 'plinth-height-test',
+				levelId: 'floor',
 				kind: 'box',
 				position: [2, 1.25, 2],
 				rotation: [0, 0, 0],
@@ -745,25 +746,24 @@ describe('Layout owner height ticks', () => {
 			}
 		]);
 		const ticks = mounted.facade.heightTicks();
-		expect(ticks[0]).toMatchObject({ kind: 'datum', heightMeters: 0, label: 'Floor' });
-		const found = ticks.filter((tick) => tick.kind === 'found');
-		expect(found).toHaveLength(1);
-		// The floor datum is 0.5 m above the world origin; the box top is 2.0 m
-		// world, so the owner reports 1.5 m above its datum.
-		expect(found[0]!.heightMeters).toBeCloseTo(1.5, 6);
-		expect(found[0]!.label).toContain('plinth-height-test');
+		expect(ticks[0]).toMatchObject({ kind: 'level', heightMeters: 0, label: 'Floor' });
+		// §6.1: surface ticks mark flat carrier tops and undersides. A solid object is
+		// furniture, so its top never becomes a rail tick — even though the owner
+		// still knows the top exists.
+		expect(ticks.filter((tick) => tick.kind === 'surface')).toEqual([]);
 	});
 
 	it('does not publish a tilted top as a horizontal surface', async () => {
 		const mounted = await mount([
 			{
 				id: 'tilted-height-test',
+				levelId: 'floor',
 				kind: 'box',
 				position: [2, 1.25, 2],
 				rotation: [0.4, 0, 0],
 				dimensions: [1, 1.5, 1]
 			}
 		]);
-		expect(mounted.facade.heightTicks().filter((tick) => tick.kind === 'found')).toEqual([]);
+		expect(mounted.facade.heightTicks().filter((tick) => tick.kind === 'surface')).toEqual([]);
 	});
 });

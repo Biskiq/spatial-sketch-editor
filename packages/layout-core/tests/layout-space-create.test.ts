@@ -18,7 +18,7 @@ function run(prefix: string, points: LayoutVec2[], closed = false): LayoutDocume
 	const walls = junctions.slice(closed ? 0 : 1).map((end) => {
 		const i = junctions.indexOf(end);
 		return {
-			id: `${prefix}w${i}`, startJunctionId: junctions.at(i - 1)!.id, endJunctionId: end.id,
+			id: `${prefix}w${i}`, levelId: 'floor', startJunctionId: junctions.at(i - 1)!.id, endJunctionId: end.id,
 			height: 3,
 			top: { kind: 'level' } as const, thickness: 0.2, centerline: { kind: 'line' as const }
 		};
@@ -36,10 +36,10 @@ function withRuns(...documents: LayoutDocumentWallFirst[]): LayoutDocumentWallFi
 }
 
 function hover(baseline: LayoutDocumentWallFirst, point: LayoutVec2) {
-	return findSpaceCreationOutline(baseline, baseline.floor.id, point);
+	return findSpaceCreationOutline(baseline, baseline.levels[0]!.id, point);
 }
 function create(baseline: LayoutDocumentWallFirst, cycle: SpaceCreationCycle, nonce = capture) {
-	return planCreateOpenSpace({ baseline, levelId: baseline.floor.id, capture: nonce, cycle });
+	return planCreateOpenSpace({ baseline, levelId: baseline.levels[0]!.id, capture: nonce, cycle });
 }
 function at(baseline: LayoutDocumentWallFirst, point: LayoutVec2, nonce = capture) {
 	const outline = hover(baseline, point);
@@ -99,7 +99,7 @@ describe('Room tool outlines and Open Space creation', () => {
 	it('does not publish partial results on exhaustion or after warming a component walk', () => {
 		// A long open run consumes the work budget before the search reaches its second tip.
 		const baseline = run('long', Array.from({ length: 2300 }, (_, i) => [i / 4, (i % 2) / 5]));
-		const query = createSpaceCreationOutlineQuery(baseline, baseline.floor.id);
+		const query = createSpaceCreationOutlineQuery(baseline, baseline.levels[0]!.id);
 		for (const point of [[6, 0.1], [11, 0.1], [6, 0.1]] as LayoutVec2[]) {
 			expect(query(point)).toMatchObject({ kind: 'indeterminate' });
 			expect(query(point)).toEqual(hover(baseline, point));
@@ -112,7 +112,7 @@ describe('Room tool outlines and Open Space creation', () => {
 		const original = at(baseline, [1, 1.5]);
 		original.document.rooms[0]!.name = 'Gallery';
 		const divider = planWallChain({
-			baseline: original.document, levelId: baseline.floor.id, capture: captureFor('space-divider'),
+			baseline: original.document, levelId: baseline.levels[0]!.id, capture: captureFor('space-divider'),
 			points: [[2, 0], [2, 3]], close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: 'uw1' }, { pointIndex: 1, wallId: 'uw3' }]
 		});
@@ -125,7 +125,7 @@ describe('Room tool outlines and Open Space creation', () => {
 		const directions = west.document.rooms.map(({ boundary }) => boundary.find(({ wallId }) => wallId === shared)?.direction);
 		expect(new Set(directions)).toEqual(new Set(['forward', 'reverse']));
 		expect(west.roomId).not.toBe(original.roomId);
-		const merged = planDeleteWall(west.document, shared, captureFor('merge-created-spaces'), baseline.floor.id);
+		const merged = planDeleteWall(west.document, shared, captureFor('merge-created-spaces'), baseline.levels[0]!.id);
 		expect(merged.kind).toBe('success');
 		if (merged.kind !== 'success') throw new Error(JSON.stringify(merged));
 		expect(merged.document.rooms).toHaveLength(1);
@@ -138,7 +138,7 @@ describe('Room tool outlines and Open Space creation', () => {
 		const moved = planSpaceOpenSideOffset(plan.document, plan.roomId, 'uj3', 'uj0', 0.5);
 		if (moved.kind !== 'success') throw new Error(JSON.stringify(moved));
 		const partial = planWallChain({
-			baseline: moved.document, levelId: baseline.floor.id, capture: captureFor('space-partial'),
+			baseline: moved.document, levelId: baseline.levels[0]!.id, capture: captureFor('space-partial'),
 			points: [[0.5, 0], [0.5, 1.5]], close: false,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'uj0' }]
 		});
@@ -146,7 +146,7 @@ describe('Room tool outlines and Open Space creation', () => {
 		expect(partial.absorbedRoomIds).toEqual([plan.roomId]);
 		const edge = partial.document.rooms[0]!.virtualEdges[0]!;
 		const final = planWallChain({
-			baseline: partial.document, levelId: baseline.floor.id, capture: captureFor('space-closed'),
+			baseline: partial.document, levelId: baseline.levels[0]!.id, capture: captureFor('space-closed'),
 			points: [[0.5, 3], [0.5, 1.5]], close: false,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: edge.startJunctionId },

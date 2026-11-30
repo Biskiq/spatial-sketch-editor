@@ -27,7 +27,11 @@ import { legJoinsByWall, wallCubicChain, type LayoutDocumentWallFirst, type Layo
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
-import { assembleCutawayCaps, type CutawayComponent } from '$lib/authoring/stage/cutaway/cutaway-caps';
+import {
+	assembleCutawayCaps,
+	type CutawayComponent
+} from '$lib/authoring/stage/cutaway/cutaway-caps';
+import { SEAM_EMBED_METERS } from '$lib/layout/wall-cutaway-seams';
 import { capFillsOf } from '$lib/authoring/stage/slice/slice-cap-shapes';
 
 /** Weld tolerance for the cut plane, documented in §3.5 (0.1 mm). */
@@ -236,7 +240,7 @@ type WallSeed = {
 	readonly centerline?: LayoutWall['centerline'];
 };
 
-function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
+function scene(walls: WallSeed[], elevation = 0): LayoutDocumentWallFirst {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);
@@ -245,7 +249,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation }],
 		junctions: [...junctionById].map(([id, point]) => ({ id, point })),
 		walls: walls.map(
 			(wall): LayoutWall =>
@@ -424,6 +428,60 @@ describe('X2 cap/seam catalogue', () => {
 			}
 		});
 	}
+});
+
+describe('ML0 — the cut plane on a raised datum', () => {
+	const DATUM = 3.5;
+	const STUB_TOP = DATUM + 1;
+	// The same tangent continuation the catalogue cuts at elevation 0.
+	const document = scene(
+		[
+			{ id: 'w1', start: ['a', [-4, 0]], end: ['j', [0, 0]] },
+			{ id: 'w2', start: ['j', [0, 0]], end: ['b', [4, 0]] }
+		],
+		DATUM
+	);
+
+	it('closes the stub from world Junction bands, not floor-local ones', () => {
+		const compilation = compileWallFirstLayoutGeometry(document);
+		expect(compilation.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
+		const geometry = compilation.geometry;
+		const ends = legJoinsByWall(geometry.junctions);
+		const sources: WeldedSource[] = geometry.walls.map((wall) => {
+			const built = buildStandaloneWallMesh(
+				wall,
+				DATUM,
+				ends.get(wall.wallId) ?? { start: null, end: null }
+			);
+			expect(built.issues).toEqual([]);
+			return {
+				identity: `wall:${wall.wallId}`,
+				positions: built.mesh!.positions,
+				index: built.mesh!.indices
+			};
+		});
+
+		const assembly = assembleCutawayCaps({
+			cut: new Set(['w1']),
+			stubTopY: STUB_TOP,
+			junctions: geometry.junctions ?? [],
+			walls: geometry.walls,
+			floors: [{ floorId: 'floor-1', elevation: DATUM }],
+			sources
+		});
+		expect(assembly.issues).toEqual([]);
+		expect(assembly.components.length).toBeGreaterThan(0);
+
+		const seams = assembly.components.flatMap((component) => component.seams);
+		expect(seams.length).toBeGreaterThan(0);
+		for (const seam of seams) {
+			// Before ML0 a floor-local [0, 3] band never met the world stub at 4.49 m,
+			// so the cut produced no seam at all.
+			expect(seam.bottomY).toBeGreaterThan(DATUM);
+			expect(seam.bottomY).toBeGreaterThanOrEqual(STUB_TOP - SEAM_EMBED_METERS - 1e-9);
+			expect(seam.topY).toBeLessThanOrEqual(DATUM + 3 + 1e-9);
+		}
+	});
 });
 
 describe('welded cut-plane proof sensitivity', () => {

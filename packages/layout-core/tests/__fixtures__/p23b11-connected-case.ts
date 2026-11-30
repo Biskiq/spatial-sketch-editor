@@ -88,6 +88,7 @@ export function buildP23B11ConnectedCase(): LayoutDocumentWallFirst {
 			const id = horizontalWallId(column, row);
 			document.walls.push({
 				id,
+				levelId: 'floor',
 				startJunctionId: junctionId(column, row),
 				endJunctionId: junctionId(column + 1, row),
 				thickness: WALL_THICKNESS,
@@ -105,6 +106,7 @@ export function buildP23B11ConnectedCase(): LayoutDocumentWallFirst {
 			const id = verticalWallId(column, row);
 			document.walls.push({
 				id,
+				levelId: 'floor',
 				startJunctionId: junctionId(column, row),
 				endJunctionId: junctionId(column, row + 1),
 				thickness: WALL_THICKNESS,

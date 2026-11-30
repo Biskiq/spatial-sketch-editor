@@ -15,7 +15,7 @@ it. Room geometry stays derived and is never directly editable.
 Walls/Junctions → physical architecture + explicit connectivity
 Rooms           → persistent semantic enclosed regions
 Openings        → hosted by canonical Walls
-Layout objects  → document-level / project-world-local
+Layout objects  → Level-scoped / floor-local
 ```
 
 - **Junctions** are first-class, persisted nodes. A Wall's `centerline` is either a straight `line`
@@ -57,8 +57,8 @@ without changing source or history, and canonical reads refuse an imported Layou
 or Stage admission with a subject-specific issue.
 
 **Vertical model.** `LayoutWall.height` is the Wall's **eave** and `LayoutWall.top` is its required
-authored shape: `top(s) = height + rise(s)`, measured upward from the Floor elevation, so
-`bottomY = floor.elevation` and `topY(s) = floor.elevation + wall.height + top.rise(s)`. `top` is one
+authored shape: `top(s) = height + rise(s)`, measured upward from the Wall's Level datum, so
+`bottomY = level.elevation` and `topY(s) = level.elevation + wall.height + top.rise(s)`. `top` is one
 of `level` (no payload), `slope` (`startRise`, `endRise`) or `gable` (`startRise`, `endRise`,
 `apexRise`, `apexOffset`). Rise is at least `0`, linear in centerline **station** between
 breakpoints, and the smallest end rise is exactly `0`, so `height` is always the lowest point of the
@@ -70,9 +70,10 @@ top over its own interval, not one scalar for the Wall. The compiled top profile
 non-level top, so a level Wall keeps its records, cache key and mesh buffers. Compiled Wall
 sections still split only at Openings, never at the apex: a section's `topY` is the **maximum** of
 the top over its span, so every height bound stays conservative, and a consumer needing the true
-edge reads `topProfile` (the mesh adds the apex and any band crossing as clip knots). The Floor carries a
-horizontal datum only (`id`, `name`, `elevation`, no vertical extent), so there is no Floor-relative
-cap and a Room ceiling is the maximum of its boundary Wall heights. New Walls are `level`; new and
+edge reads `topProfile` (the mesh adds the apex and any band crossing as clip knots). A Level carries a
+horizontal datum only (`id`, `name`, `elevation`, no vertical extent), so there is no Level-relative
+cap and a Room ceiling is the maximum of its boundary Wall heights. Walls, Regions and Objects name
+their Level with `levelId`; a Room and an Opening derive theirs from their Walls. New Walls are `level`; new and
 split Walls take `height` from layout-core's birth/inheritance rule: explicit height, else the unique
 incident Wall height, else the named authoring default. `planSetWallTop` is the one top writer: it
 normalises the stated rises to P1 by moving the lowest into `height`, and refuses P2/P3 values
@@ -80,6 +81,31 @@ normalises the stated rises to P1 by moving the lowest into `height`, and refuse
 (`wall_top_apex_outside`), a closed Wall (`closed_wall_level_only`), the envelope and an Opening the
 new top would no longer clear (`wall_top_below_opening`). `planExactWallHeight` keeps its signature
 and shifts the whole top rigidly.
+
+**Compiled vertical convention.** The compiled records keep the authored convention rather than
+baking a datum into every scalar. `CompiledPhysicalWall.height`, `sections[].bottomY/topY`,
+`solidSpans[].bottomY/topY`, `CompiledOpening.sillHeight/height/offset` and a Junction leg's
+`bottomY/topY` and join `bands` are **floor-local**: measured from the subject's own Level datum.
+`bounds3`, a Room's `floorElevation`/`ceilingElevation`, a Region's `datumY`/`bottomY`/`topY` and
+every query record's `elevation` are **world**. A floor-local value becomes world only through the
+subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
+subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
+`floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
+subject with no compiled Floor has no datum rather than datum 0. Missing and non-finite are the
+same fact to both readers — neither is a height — so `subjectBaseY` reports `null` and the indexed
+reader reports the origin for exactly the same subjects; they cannot disagree about which subjects
+have a base. A consumer that lifts many subjects builds `subjectBaseReader(compiled)` once: it
+indexes the Floor table and takes the record, so a Wall's future `baseOffset` reaches Section,
+Plan, route, occlusion, cutaway, pick, visitor, Region relations and fits without a second lift.
+The indexed reader is the one **total** policy: a compiled record always names the Floor it was
+compiled against, so its origin is reached only by geometry the compiler did not emit or by a
+datum that is not finite, which is the documented legacy fallback for those consumers. A reader
+that must distinguish contradictory facts — the overhead query — uses `subjectBaseY` and handles
+the `null`. The Level elevation is not a view fact: a working datum (the Plan cut, the Height
+Sheet, the creation plane) is separate session state and never lifts a compiled span. `test:arch`
+freezes three rules: no `floors[0]`; no statement that pairs the Floor table with a height outside
+`subject-base.ts`, the compiler that writes the table and the document-datum definition; and no
+`?? 0` after any scalar or indexed base read.
 
 Split and crossing noding evaluate fragment ends in the source Wall's station frame and
 re-normalise each fragment to its own lowest end. A cut within `WALL_TOP_STATION_EPSILON` (1 nm)
@@ -103,7 +129,22 @@ profiled Wall level at the fitted height; under a sloped Region it derives the t
 (§ Horizontal Regions). Flat Region relations
 and the flat roof fit read a Wall's top over each station interval the footprint covers, never the
 continuous hull of disjoint intervals. The landed model
-is one floor; a multi-floor payload is not accepted. Canonical reads accept format 12 only.
+is format 13. The document gate admits several Levels, and the product capability gate refuses a
+project with more than one as `multilevel_unavailable` until ML8. An Object's authored `position[1]`
+is floor-local to its Level (`worldY = level.elevation + position[1]`), so a datum edit carries it
+without rewriting the Object. There is no format-12 reader; canonical reads accept format 13 only.
+
+A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
+Space's virtual edges, that Space names it. The two routes must agree; otherwise
+`junction_spans_levels` refuses the document and the Junction belongs to no projection. Projection,
+splice and validation share this one rule, so an open Space cannot claim another Level's virtual
+edge. The incremental gate reuses a Level's step 6 result by projection identity and re-admits only
+changed Regions and the bands they reach; the full gate remains the reference for untrusted input.
+Reference reuse needs an admission-time immutable proof, otherwise the candidate takes the full
+gate. The session snapshots admitted family membership and identity references, so replacing a
+caller-owned root array or ledger is a candidate change, not rewritten previous state. Duplicate IDs
+are checked while diffing, including a retained reference repeated twice, and retained
+Opening/Object dependencies are resolved by record ID rather than by an earlier array index.
 
 ## Spaces (persisted Room records)
 
@@ -330,11 +371,36 @@ its subject, for a closed Wall (`region_fit_closed_wall`), a curved Wall whose t
 **Authoring.** **Terrace** creates a floor region and **Roof › Flat** an overhead region; sloped
 forms are format- and compiler-ready in V3a, while their creator interactions are V3c. Both use
 Ink: **Box** names two plan corners, **Line** takes corner points until Finish closes the ring. The Height Sheet supplies elevation; an overhead drawn at the Floor
-datum takes the Wall creation default (3 m); a new Region starts **0.10 m** thick. Creation is one
+datum takes the Wall creation default (3 m); a new Region starts **0.10 m** thick. Every Ink point is
+sampled on the plane of the elevation captured by the first press, never on the Level floor datum;
+changing the Sheet between corners cannot shear the footprint.
+
+**Working horizon.** The Height Sheet is one session fact, `{levelId, height}`, where world Y is the
+Level's datum plus a **signed** height. On open, and again after a project replacement, it is the
+Level nearest elevation 0 (lower on a tie) at height 0; a catalog change inside one project instead
+keeps the world height and rehomes only a removed working Level. Its range runs from 5 m below the lowest datum to 5 m above the highest compiled top.
+Level ticks name Levels; surface ticks mark flat carrier tops and undersides, and **furniture never
+makes a tick**. A surface tick is declared in the frame of its own ML1 Level (`floorId`/`levelId`),
+not the working Level. Coincident ticks within 5 mm merge into one mark that lists every owner; Level
+ticks never merge with each other, and a merged tick containing a Level behaves as that Level. Dragging scrubs; releasing on a Level tick
+works on that Level at height 0, while a surface tick keeps ownership. A Level label navigates and
+a surface label adopts its owning Level and height without moving the camera unless that surface's
+own bounds are out of view, when it fits those bounds. A Level label lifts by the horizon difference
+and fits that Level's own compiled bounds only when they are out of view. A merged surface owned by neither the working
+Level nor a single Level offers its owners. Arrows nudge 0.05 m (Shift 0.5 m); PageUp/PageDown step
+Levels, and PageDown first returns a raised horizon to its own floor. Removing the working Level
+keeps the world height, rehomes to the highest remaining Level at or below it (else the lowest),
+and announces who took over. Selection never changes the working horizon, and scrubbing never
+moves the camera.
+
+The Plan cut is **derived**, never authored: 1.2 m above the horizon, clamped 5 cm below the next
+datum above it or that Level's hanging storey slab, and never below the horizon. The slice depth
+reaches the highest Level datum at or below the horizon; below the lowest datum it reaches 1.2 m
+under the horizon, so a negative horizon reads a pit on its own Level. There is no cut slider. Creation is one
 captured, accepted Layout operation with the id derived from that capture; Undo removes it and Redo
 reuses the id.
 
-A selected Region's Card is its editor: kind, name, floor-relative and world elevation, thickness,
+A selected Region's Card is its editor: kind, name, Level-relative and world elevation, thickness,
 exact Width and Depth (scaled about the footprint bounds centre), Area and the derived **Relations**
 list. Each related Wall reads **Meets**, **Crosses**, or a measured **Gap**, with that gap's one-shot
 fit and **Mark intended**. Picking an edge adds **Add corner here**; the Card offers Space and Wall

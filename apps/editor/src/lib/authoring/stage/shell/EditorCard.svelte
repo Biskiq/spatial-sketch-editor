@@ -198,7 +198,9 @@
 	const overflowActions = $derived(actions.filter((action) => !(writer?.inlineActions === true || action.inline === true)));
 	/** `•••` is shown only when the subject has a function or an action to hold. */
 	const hasSubjectActions = $derived(
-		(menu !== null ? menu.length > 0 : subjectFunctions.length > 0) || overflowActions.length > 0
+		(menu !== null ? menu.length > 0 : subjectFunctions.length > 0) ||
+			overflowActions.length > 0 ||
+			writer?.subjectPanel === true
 	);
 	$effect(() => {
 		void identityKey;
@@ -411,7 +413,6 @@
 </script>
 
 <svelte:window onpointerdowncapture={onOutside} />
-
 {#snippet footer(advanced?: string | false)}
 	<EditorCardFooter
 		advanced={advanced || undefined}
@@ -510,6 +511,7 @@
 		onpointerdown={event => event.stopPropagation()}
 		onclick={event => event.stopPropagation()}
 		data-source-id={identity.sourceId}
+		data-pages-natively
 		data-card-gesturing={gesturing ? 'true' : 'false'}
 	>
 		<header class="card-head">

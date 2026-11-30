@@ -74,7 +74,7 @@ type Mounted = {
 /** One 6×4 enclosure with a named Wall, a named Opening and an associated box. */
 function isolatedFixture(): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -85,7 +85,7 @@ function isolatedFixture(): Fixture {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error(`A4 enclosure refused: ${chained.rejection.message}`);
 	const wallId = chained.document.walls[0]!.id;
@@ -107,7 +107,7 @@ function isolatedFixture(): Fixture {
 			profile: 'rectangular'
 		},
 		freshCapture(),
-		namedDocument.floor.id
+		namedDocument.levels[0]!.id
 	);
 	if (openingPlan.kind === 'rejected') throw new Error(`A4 Opening refused: ${openingPlan.rejection.message}`);
 	const roomId = namedDocument.rooms[0]!.id;
@@ -120,6 +120,7 @@ function isolatedFixture(): Fixture {
 		objects: [
 			{
 				id: 'obj-plant',
+				levelId: 'floor',
 				kind: 'box',
 				position: [1, 0.5, 1],
 				rotation: [0, 0, 0],
@@ -147,7 +148,7 @@ function roomFromFace(
 /** Two 3×4 Rooms sharing the named boundary Wall `wall-e`. */
 function sharedWallFixture(): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	base.junctions = [
 		{ id: 'j-a', point: [0, 0] },
 		{ id: 'j-m', point: [3, 0] },
@@ -157,19 +158,19 @@ function sharedWallFixture(): Fixture {
 		{ id: 'j-d', point: [0, 4] }
 	];
 	base.walls = [
-		{ id: 'wall-a1', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-a1', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-a2', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-a2', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-c1', startJunctionId: 'j-c', endJunctionId: 'j-n', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-c1', startJunctionId: 'j-c', endJunctionId: 'j-n', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-c2', startJunctionId: 'j-n', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-c2', startJunctionId: 'j-n', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-e', startJunctionId: 'j-m', endJunctionId: 'j-n', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-e', startJunctionId: 'j-m', endJunctionId: 'j-n', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' }, name: 'Party wall' }
 	];
 	const extraction = extractBoundaryCandidateFaces(base);
@@ -593,7 +594,7 @@ describe('Duplicate isolated Room', () => {
 		const fixture = isolatedFixture();
 		const circle = planCreateCircularRoom({
 			baseline: fixture.document, center: [14, 2], rim: [16, 2],
-			capture: freshCapture(), levelId: fixture.document.floor.id
+			capture: freshCapture(), levelId: fixture.document.levels[0]!.id
 		});
 		if (circle.kind !== 'success') throw new Error(circle.rejection.message);
 		const mounted = await mount({ ...fixture, document: circle.document });
@@ -708,13 +709,13 @@ describe('Duplicate isolated Room', () => {
 
 	it('shows the overlap cue for a Room moved onto another group’s Wall', async () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		const first = planWallChain({
 			baseline: base,
 			points: [[0, 0], [2, 0], [2, 2], [0, 2]],
 			close: true,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		});
 		if (first.kind !== 'success') throw new Error(first.rejection.message);
 		const second = planWallChain({
@@ -722,7 +723,7 @@ describe('Duplicate isolated Room', () => {
 			points: [[4, 0], [6, 0], [6, 2], [4, 2]],
 			close: true,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		});
 		if (second.kind !== 'success') throw new Error(second.rejection.message);
 		const anchorRoomId = first.document.rooms[0]!.id;

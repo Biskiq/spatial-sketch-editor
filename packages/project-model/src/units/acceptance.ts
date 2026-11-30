@@ -39,6 +39,7 @@
  * Runtime-safe: no editor, renderer, Svelte or Three import.
  */
 
+import { createLayoutDocumentGateSession } from '@portfolio/layout-core/level';
 import type { ShapeIssue } from '../strict-shape';
 import type { SemanticReference } from '../references/types';
 import { resolveReference } from '../references/resolve';
@@ -370,15 +371,14 @@ const ADMITTED_BY_FROZEN_ENVELOPE = new WeakMap<object, SourceAdmission<ProjectE
 export function createUnitAcceptanceAdapter(
 	options: UnitAcceptanceAdapterOptions = {},
 ): AcceptanceSourceAdapter<ProjectEnvelope> {
-	const compound = options.compound === true;
-	const resourceStaging = options.resourceStaging === true;
-
+	const { compound = false, resourceStaging = false } = options;
+	const layoutGate = createLayoutDocumentGateSession();
 	async function admitCandidate(input: unknown): Promise<SourceAdmission<ProjectEnvelope>> {
 		if (typeof input === 'object' && input !== null && isDeeplyFrozenPlainJson(input)) {
 			const cached = ADMITTED_BY_FROZEN_ENVELOPE.get(input);
 			if (cached !== undefined) return cached;
 		}
-		const validated = validateProjectEnvelope(input);
+		const validated = validateProjectEnvelope(input, { layoutGate });
 		if (!validated.success) {
 			return {
 				kind: 'rejected',

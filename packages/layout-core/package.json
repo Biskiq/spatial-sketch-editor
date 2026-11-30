@@ -16,6 +16,10 @@
       "types": "./src/wall/index.ts",
       "default": "./src/wall/index.ts"
     },
+    "./level": {
+      "types": "./src/level/index.ts",
+      "default": "./src/level/index.ts"
+    },
     "./precision": {
       "types": "./src/precision/index.ts",
       "default": "./src/precision/index.ts"

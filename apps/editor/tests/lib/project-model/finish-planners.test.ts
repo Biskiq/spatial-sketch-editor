@@ -115,7 +115,7 @@ function wallLayout(ids: readonly string[] = ['wall-a']): LayoutDocumentWallFirs
 		{ id: `${id}:end`, point: [index * 5 + 4, 0] as [number, number] }
 	]);
 	layout.walls = ids.map((id) => ({
-		id, startJunctionId: `${id}:start`, endJunctionId: `${id}:end`, thickness: 0.2, height: 3,
+		id, levelId: 'floor', startJunctionId: `${id}:start`, endJunctionId: `${id}:end`, thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' }
 	}));
 	return layout;
@@ -143,7 +143,7 @@ function surfaceTarget(project: ProjectEnvelope, surface: LayoutSurfaceRef): Sem
 		revision: { kind: 'exact', contentRevision: project.units.layout.header.contentRevision },
 		subject,
 		instancePath: [],
-		location: { kind: 'layout-location', levelId: layout.floor.id, structureInstancePath: [] },
+		location: { kind: 'layout-location', levelId: layout.levels[0]!.id, structureInstancePath: [] },
 		componentId,
 		capabilityId: null
 	};
@@ -153,6 +153,7 @@ function regionLayout(): LayoutDocumentWallFirst {
 	const layout = g1DocumentWithRooms([g1RoomPolygon('paint-space', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 	layout.regions.push({
 		id: 'terrace',
+		levelId: layout.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[1, 1], [5, 1], [5, 3], [1, 3]] },
 		elevation: 0.2,
@@ -574,6 +575,8 @@ describe('surface Finish reach', () => {
 		const space = g1RoomPolygon('roof-room', [[8, 0], [12, 0], [12, 3], [8, 3]]);
 		const spaceLayout = g1DocumentWithRooms([space]);
 		spaceLayout.rooms[0]!.overhead = 'open-to-sky';
+		// The merged fixture keeps one Level: the G1 Room's Level is the target.
+		for (const wall of spaceLayout.walls) wall.levelId = layout.levels[0]!.id;
 		layout.junctions.push(...spaceLayout.junctions);
 		layout.walls.push(...spaceLayout.walls);
 		layout.rooms.push(...spaceLayout.rooms);

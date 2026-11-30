@@ -426,6 +426,7 @@ const ADVERSARIAL_ROWS: readonly AdversarialRow[] = [
 function syntheticWall(id: string, junctionId: string): LayoutWall {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: junctionId,
 		endJunctionId: junctionId,
 		thickness: 0.2,

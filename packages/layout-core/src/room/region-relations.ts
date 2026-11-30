@@ -11,6 +11,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon } from '../geometry/face-extraction';
+import { subjectBaseReader, subjectBaseY } from '../geometry/subject-base';
 import type {
 	CompiledLayoutGeometry,
 	CompiledPhysicalWall,
@@ -193,7 +194,6 @@ export function regionWallRelations(
 	region: LayoutRegion,
 ): RegionWallRelationsResult {
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === region.id);
-	const floor = compiled.floors[0];
 	if (compiledRegion === undefined) {
 		return {
 			kind: 'unavailable',
@@ -201,11 +201,14 @@ export function regionWallRelations(
 			message: `Region '${region.id}' is not part of this compiled Layout.`,
 		};
 	}
-	if (floor === undefined) {
+	// The Region's own base, from the one reader: a missing Floor and a
+	// non-finite datum are the same contradiction and the same refusal.
+	const regionBase = subjectBaseY(compiled, compiledRegion);
+	if (regionBase === null) {
 		return {
 			kind: 'unavailable',
 			code: 'missing-floor',
-			message: `Layout has no compiled Floor to read region '${region.id}' against.`,
+			message: `Region '${region.id}' names a Floor this compiled Layout does not carry.`,
 		};
 	}
 	if (compiledRegion.role !== region.role || compiledRegion.footprint.length < 3) {
@@ -216,6 +219,9 @@ export function regionWallRelations(
 		};
 	}
 
+	// One indexed reader: every Wall the Region touches lifts through its own
+	// subject base, so ML11b's `baseOffset` reaches this reading unchanged.
+	const baseOf = subjectBaseReader(compiled);
 	const relations: RegionWallRelation[] = [];
 	const sloped = compiledRegion.form !== undefined && compiledRegion.form.kind !== 'flat';
 	const joins = sloped ? legJoinsByWall(compiled.junctions) : null;
@@ -223,18 +229,18 @@ export function regionWallRelations(
 		const plan = regionWallPlanClass(compiledRegion.footprint, wall);
 		if (plan.planClass === 'none') continue;
 		const coverage = regionWallCoverage(compiledRegion.footprint, wall, plan.planClass);
-		const topRange = regionWallTopOverStations(wall, floor.elevation, coverage.intervals);
+		const topRange = regionWallTopOverStations(wall, baseOf(wall), coverage.intervals);
 		// A profiled top's vertical cue is drawn at the governing station of the
 		// covered intervals, where the clearance actually is; a level Wall keeps
 		// the retained nearest-contact cue.
-		const governing = regionWallTopGoverningStation(wall, floor.elevation, coverage.intervals);
+		const governing = regionWallTopGoverningStation(wall, baseOf(wall), coverage.intervals);
 		const vertical =
 			joins !== null && (plan.planClass === 'through' || plan.planClass === 'edge')
 				? compiledRegionWallExtrema(
 						compiledRegion,
 						wall,
 						joins.get(wall.wallId),
-						floor.elevation,
+						baseOf(wall),
 						REGION_WALL_RELATION_EPSILON,
 					)
 				: null;

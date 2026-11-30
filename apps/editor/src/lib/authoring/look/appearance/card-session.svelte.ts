@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { withFinishInstancePreview } from '@portfolio/project-model/scene-planning';
+import { withDraftLookSource } from '$lib/render/materials/inspection-subject';
 import type { StageReadSnapshot } from '../../stage/accepted-read';
 import type { StageSelectionEntry } from '../../stage/semantic-selection';
 import type { StageFinishCardPort } from '../../stage/stage-adapter-host';
@@ -46,12 +47,18 @@ export function createCardSession(input: {
 		return {
 			get scene() {
 				const accepted = input.snapshot()?.domain.scene;
-				return accepted === undefined
-					? snapshot.domain.scene
-					: withFinishInstancePreview(
-							accepted,
-							input.draftPreview() ?? input.finishes().card.preview,
-						);
+				const base =
+					accepted === undefined
+						? snapshot.domain.scene
+						: withFinishInstancePreview(
+								accepted,
+								input.draftPreview() ?? input.finishes().card.preview,
+							);
+				// A saved item's draft adds only its own definition, image bindings and
+				// synthetic textures to this render copy. The accepted Scene never
+				// carries them, and the route scope loads them from the draft's readers.
+				const itemView = input.finishes().libraryItemDraftView();
+				return itemView === null ? base : withDraftLookSource(base, itemView);
 			},
 			get proposals() {
 				return input.finishes().card.proposalEntries();

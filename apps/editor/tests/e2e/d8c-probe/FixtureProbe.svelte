@@ -156,7 +156,7 @@
 					height: scenario.world.height,
 					thickness: scenario.world.wallThickness,
 					capture: { nonce: `d8c-${scenario.world.id}` },
-					levelId: baseline.floor.id
+					levelId: baseline.levels[0]!.id
 				});
 				if (planned.kind !== 'success') {
 					throw new Error(`the ${scenario.world.label} World was refused: ${planned.rejection.code}`);

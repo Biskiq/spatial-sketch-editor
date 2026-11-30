@@ -93,7 +93,7 @@ function sceneWith(
 function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
-		baseline: { ...base, floor: { ...base.floor, elevation } },
+		baseline: { ...base, levels: [{ ...base.levels[0]!, elevation }] },
 		points: [
 			[0, 0],
 			[7, 0],
@@ -102,7 +102,7 @@ function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the conformance enclosure was refused');
 	return planned.document;
@@ -129,7 +129,7 @@ function conformanceProject(
 		[0, 0],
 		0,
 		nextLayoutPresetObjectId(objectDocument, objectCapture),
-		objectDocument.floor.id
+		objectDocument.levels[0]!.id
 	);
 	if (objectPlan.kind !== 'success' || objectPlan.createdObjectId === undefined) {
 		throw new Error('the conformance Layout object was refused');

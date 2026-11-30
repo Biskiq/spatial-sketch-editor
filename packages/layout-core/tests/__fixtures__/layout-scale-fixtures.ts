@@ -105,8 +105,8 @@ export function buildScaleFixture(spec: ScaleFixtureSpec): LayoutDocumentWallFir
 	const random = mulberry32(spec.seed);
 	const columns = Math.ceil(Math.sqrt(spec.roomCount));
 	const document = createEmptyWallFirstLayoutDocument();
-	document.floor.id = 'floor-ground';
-	document.floor.name = 'Ground Floor';
+	document.levels[0]!.id = 'floor';
+	document.levels[0]!.name = 'Ground Floor';
 	const objects: LayoutObject[] = [];
 
 	for (let index = 0; index < spec.roomCount; index += 1) {
@@ -164,6 +164,7 @@ function appendRoom(
 			const knot: LayoutVec2 = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2 + BEZIER_BULGE];
 			document.walls.push({
 				id: wallId,
+				levelId: 'floor',
 				startJunctionId: junctionIds[edge]!,
 				endJunctionId: junctionIds[(edge + 1) % corners.length]!,
 				thickness: WALL_THICKNESS,
@@ -178,6 +179,7 @@ function appendRoom(
 		}
 		document.walls.push({
 			id: wallId,
+			levelId: 'floor',
 			startJunctionId: junctionIds[edge]!,
 			endJunctionId: junctionIds[(edge + 1) % corners.length]!,
 			thickness: WALL_THICKNESS,
@@ -254,6 +256,7 @@ function buildObject(
 
 	const object: LayoutObject = {
 		id: `${roomId}:obj:${index}`,
+		levelId: 'floor',
 		kind,
 		position: [x, y, z],
 		rotation: [0, 0, 0],

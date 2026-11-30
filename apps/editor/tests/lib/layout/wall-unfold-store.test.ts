@@ -34,7 +34,7 @@ function straightWall(): CompiledPhysicalWall {
 		],
 		close: false,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error('the straight fixture was refused');
 	const wall = compileWallFirstLayoutGeometry(plan.document).geometry.walls[0];

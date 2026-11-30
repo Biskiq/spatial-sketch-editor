@@ -43,7 +43,7 @@ function fixtureLayout() {
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (result.kind !== 'success') throw new Error('light sessions fixture was refused');
 	return result.document;

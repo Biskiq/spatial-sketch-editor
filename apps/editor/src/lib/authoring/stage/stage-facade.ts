@@ -11,12 +11,13 @@ import type { StageReadSnapshot } from './accepted-read';
 import { createCameraSession, evaluationIdOf } from './camera-session';
 import { createAdapterBindings, SKIP_REBIND_CONTROL } from './facade/adapter-bindings';
 import { createContributionView } from './facade/contribution-view';
+import { createHorizonPlanCut } from './facade/horizon-cut';
+import { horizonLevelsOf, readHeightTicks } from './facade/horizon-read';
 import { claimNoSelectionPress } from './facade/no-selection-press';
 import { createPlanView } from './facade/plan-view';
 import { adapterForSelection, createSelectionPick } from './facade/selection-pick';
 import type { StageSubject } from './facade/adapter-contract';
 import type { StageFacade } from './facade/view-contract';
-import { PLAN_DEFAULT_CUT_HEIGHT_METERS } from './plan-parameters';
 import {
 	primaryEntry,
 	type StageSelectionChange,
@@ -359,19 +360,14 @@ export function createStageFacade(input: {
 		setDrafting: (patch) => session.setDrafting(patch),
 		heightSheet: () => session.heightSheet(),
 		heightTicks() {
-			const merged = contributions.heightTicks();
-			if (merged === null) return [];
-			// The Sheet's range follows the surfaces its owners actually declared,
-			// plus one metre of headroom. The default cut is itself a known height,
-			// so an enclosure with no found surface still has a metre above it to
-			// explore. The cap never moves the current height; it only bounds the
-			// next creator action.
-			const highest = merged.length === 0 ? 0 : merged[merged.length - 1]!.heightMeters;
-			const sheet = session.heightSheet();
-			sheet.setMaxHeightMeters(
-				Math.max(PLAN_DEFAULT_CUT_HEIGHT_METERS + 1, highest + 1, sheet.height()),
+			const declared = contributions.heightTicks();
+			if (declared === null) return [];
+			return readHeightTicks(
+				session.heightSheet(),
+				currentSnapshot.domain.levels,
+				declared,
+				currentSnapshot.domain.geometry.bounds?.max[1] ?? null,
 			);
-			return merged;
 		},
 		acquireInspection(policy = 'exclusive') {
 			// The host owns one inspection output, so it mints its own run order: every
@@ -437,6 +433,8 @@ export function createStageFacade(input: {
 				next.domain.datumMeters,
 			);
 			currentSnapshot = next;
+			// A replacement re-installs the source-derived catalog and Plan cut.
+			planCut.apply();
 			// A replacement closes disclosure: the grips it revealed belong to the
 			// source that was replaced, not to whatever now shares its identity.
 			contributions.resetMarks();
@@ -491,6 +489,7 @@ export function createStageFacade(input: {
 				next.domain.datumMeters,
 			);
 			currentSnapshot = next;
+			planCut.apply();
 			// Metadata still replaces the accepted bytes: a disclosed grip set belongs
 			// to the source it was opened against and must not survive the swap.
 			contributions.resetMarks();
@@ -1051,14 +1050,13 @@ export function createStageFacade(input: {
 			planCutUnsubscribe = null;
 		},
 	};
-
-	// The one v1 consumer of the height fact: registration at mount, the current height
-	// pushed immediately (a recreated facade must not disagree), and the Plan-override
-	// path as the only parameter authority. The Sheet never imports this consumer.
-	planCutUnsubscribe = session.heightSheet().subscribe('plan-cut', (heightMeters) => {
-		facade.setPlanParameters({ cutHeightMeters: heightMeters });
+	const planCut = createHorizonPlanCut({
+		sheet: () => session.heightSheet(),
+		levels: () => horizonLevelsOf(currentSnapshot.domain.levels),
+		setParameters: (parameters) => facade.setPlanParameters(parameters),
 	});
-	facade.setPlanParameters({ cutHeightMeters: session.heightSheet().height() });
-
+	// One consumer: mount, replacement and every horizon move push the cut.
+	planCutUnsubscribe = session.heightSheet().subscribeHorizon('plan-cut', () => planCut.apply());
+	planCut.apply();
 	return facade;
 }

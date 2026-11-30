@@ -297,8 +297,18 @@
 						{/if}
 					</div>
 
-					<details class="imp-files" bind:open={filesExpanded} data-import-files>
+						<details class="imp-files" bind:open={filesExpanded} data-import-files>
 						<summary>Show files ({rows.length})</summary>
+						{#if session.candidate.warnings.length > 0}
+							<div class="warn-list" data-import-warnings>
+								<strong>Before you import</strong>
+								<ul>
+									{#each session.candidate.warnings as warning (`${warning.code}:${warning.files.join(',')}`)}
+										<li>{warning.detail}</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
 						<div class="tw">
 							<table class="files">
 								<thead>
@@ -340,6 +350,7 @@
 							color="#999999"
 							label={session.nameText || 'Draft material'}
 							settings={{ geometry: 'plane', lighting: 'studio' }}
+							mode="finite"
 						/>
 					</div>
 					<figcaption class="mono">DRAFT · FLAT SAMPLE · STUDIO</figcaption>
@@ -351,6 +362,7 @@
 							color="#999999"
 							label={`${session.nameText || 'Draft material'} normal test`}
 							settings={{ geometry: 'sphere', lighting: 'grazing' }}
+							mode="finite"
 						/>
 					</div>
 					<figcaption class="mono">NORMAL TEST · LIGHT FROM ABOVE</figcaption>
@@ -512,6 +524,16 @@
 	.tw { margin-top: 6px; overflow: auto; }
 	.files { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 	.files th, .files td { padding: 5px 6px; border-bottom: 1px solid var(--shell-hairline); text-align: left; vertical-align: top; }
+	.warn-list {
+		margin-top: 6px;
+		padding: 7px 9px;
+		border-radius: 8px;
+		background: var(--shell-caution-bg);
+		color: var(--shell-caution);
+		font-size: 11.5px;
+	}
+	.warn-list ul { margin: 3px 0 0; padding-left: 16px; }
+	.warn-list li + li { margin-top: 2px; }
 	.fn { font-size: 11px; overflow-wrap: anywhere; }
 	.tag { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
 	.tag.ok { background: var(--shell-positive-bg); color: var(--shell-positive); }

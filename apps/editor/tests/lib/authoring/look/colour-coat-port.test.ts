@@ -31,7 +31,7 @@ function box(id: string): SceneEntity {
 async function harness() {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = [{ id: 'a', point: [0, 0] }, { id: 'b', point: [4, 0] }];
-	layout.walls = [{ id: 'wall', startJunctionId: 'a', endJunctionId: 'b', thickness: 0.2, height: 3,
+	layout.walls = [{ levelId: 'floor',  id: 'wall', startJunctionId: 'a', endJunctionId: 'b', thickness: 0.2, height: 3,
 	top: { kind: 'level' }, centerline: { kind: 'line' } }];
 	const project = await createUnitProject({
 		id: 'project-port', name: 'Port', layout,
@@ -54,7 +54,7 @@ async function harness() {
 					acceptedRevision: coordinator.acceptedRevision(),
 					domain: {
 						scene: source.units.scene.data,
-						layoutLevelId: source.units.layout.data.floor.id,
+						layoutLevelId: source.units.layout.data.levels[0]!.id,
 						unitRevisions: { scene: source.units.scene.header.contentRevision, layout: source.units.layout.header.contentRevision }
 					}
 				};

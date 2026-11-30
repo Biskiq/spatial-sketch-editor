@@ -55,7 +55,7 @@ import {
 
 import { CATALOGUE_SCENE_VALIDATION_OPTIONS } from '$lib/content/scene-validation';
 
-import type { StageDomainRead, StageReadSnapshot } from './accepted-read';
+import type { StageDomainRead, StageLayoutLevelBounds, StageReadSnapshot } from './accepted-read';
 export type { StageDomainRead, StageReadSnapshot } from './accepted-read';
 import { attachUnitStageSource } from './unit-stage-source';
 import { proofForEnvelope, type MaterialProofRegistry } from '../material-proof';
@@ -108,6 +108,59 @@ function compileGenerationOf(sourceContentId: string): string {
 	return `compile:${sourceContentId}`;
 }
 
+function unionLevelBounds(
+	current: StageLayoutLevelBounds | undefined,
+	next: { readonly min: readonly number[]; readonly max: readonly number[] },
+): StageLayoutLevelBounds {
+	if (current === undefined) {
+		return {
+			min: [next.min[0]!, next.min[1]!, next.min[2]!],
+			max: [next.max[0]!, next.max[1]!, next.max[2]!],
+		};
+	}
+	return {
+		min: [
+			Math.min(current.min[0], next.min[0]!),
+			Math.min(current.min[1], next.min[1]!),
+			Math.min(current.min[2], next.min[2]!),
+		],
+		max: [
+			Math.max(current.max[0], next.max[0]!),
+			Math.max(current.max[1], next.max[1]!),
+			Math.max(current.max[2], next.max[2]!),
+		],
+	};
+}
+
+/**
+ * The compiled extent of each authored Level. Objects name their Level in the
+ * document while their compiled AABB is world-space, so the ownership join
+ * happens here, once, at admission.
+ */
+function levelBoundsOf(
+	layout: ProjectEnvelope['units']['layout']['data'],
+	geometry: CompiledLayoutGeometry,
+): Readonly<Record<string, StageLayoutLevelBounds>> {
+	const bounds: Record<string, StageLayoutLevelBounds> = {};
+	const add = (
+		levelId: string,
+		box: { readonly min: readonly number[]; readonly max: readonly number[] } | null,
+	): void => {
+		if (box === null) return;
+		bounds[levelId] = unionLevelBounds(bounds[levelId], box);
+	};
+	for (const floor of geometry.floors) add(floor.floorId, floor.bounds3);
+	for (const room of geometry.rooms) add(room.floorId, room.bounds3);
+	for (const wall of geometry.walls) add(wall.floorId, wall.bounds3);
+	for (const region of geometry.regions) add(region.floorId, region.bounds3);
+	const objectLevel = new Map(layout.objects.map((object) => [object.id, object.levelId] as const));
+	for (const object of geometry.objects) {
+		const levelId = objectLevel.get(object.objectId);
+		if (levelId !== undefined) add(levelId, object.worldAabb);
+	}
+	return bounds;
+}
+
 function domainOf(
 	envelope: ProjectEnvelope,
 	sourceContentId: string,
@@ -117,6 +170,12 @@ function domainOf(
 	const unitRevisions = Object.fromEntries(
 		UNIT_DOMAINS.map((domain) => [domain, envelope.units[domain].header.contentRevision]),
 	) as Record<UnitDomain, string>;
+	const levels = envelope.units.layout.data.levels.map((level, index, all) => ({
+		id: level.id,
+		name: level.name,
+		elevationMeters: level.elevation,
+		nextElevationMeters: all[index + 1]?.elevation ?? null,
+	}));
 	return {
 		name: envelope.name,
 		references: createUnitReadContext({
@@ -127,7 +186,9 @@ function domainOf(
 			generationId: compileGenerationOf(sourceContentId),
 		}),
 		geometry: runtime.geometry,
-		layoutLevelId: envelope.units.layout.data.floor.id,
+		layoutLevelId: levels[0]!.id,
+		levels,
+		levelBounds: levelBoundsOf(envelope.units.layout.data, runtime.geometry),
 		datumMeters: layoutDatumMeters(runtime.geometry),
 		scene: runtime.runtimeScene,
 		graph: runtime.graph,

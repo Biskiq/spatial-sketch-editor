@@ -241,7 +241,7 @@ function heightTicksFor(adapterContext: StageAdapterContext): readonly StageHeig
 		const heightMeters = bounds.max[1] - datum;
 		if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
 		const name = 'name' in entity && typeof entity.name === 'string' ? entity.name : entity.id;
-		ticks.push({ kind: 'found', heightMeters, label: name });
+		ticks.push({ kind: 'found', heightMeters, label: name, bounds, role: 'object' });
 	}
 	return ticks;
 }
@@ -759,6 +759,8 @@ export function createSceneContributions(
 			return {
 				summary: 'Object fields',
 				fieldIds: sceneObjectCardFieldFacts(entity),
+				// A form's writer carries Save to My Objects in the subject panel.
+				subjectPanel: entity.kind === 'form',
 				view: { component: SceneObjectCardFields, services },
 			};
 		},

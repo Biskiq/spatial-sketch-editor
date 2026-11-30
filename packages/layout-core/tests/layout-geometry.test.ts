@@ -128,6 +128,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 		const document = g1ObjectMatrixDocument();
 		document.objects.push({
 			id: 'obj-bad',
+			levelId: 'floor',
 			kind: 'box',
 			position: [1, 0.5, 1],
 			rotation: [0, 0, 0],
@@ -247,7 +248,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 		const document: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'j-a', point: [0, 0] },
 				{ id: 'j-b', point: [6, 0] },
@@ -255,13 +256,13 @@ describe('compileWallFirstLayoutGeometry', () => {
 				{ id: 'j-d', point: [0, 4] }
 			],
 			walls: [
-				{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 			],
 			rooms: [
@@ -320,13 +321,13 @@ describe('compileWallFirstLayoutGeometry', () => {
 		const document: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'j-a', point: [0, 0] },
 				{ id: 'j-b', point: [4, 0] }
 			],
 			walls: [
-				{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 			],
 			rooms: [],
@@ -356,7 +357,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 		const documentAabbs = geometry.queries.aabbs.filter((aabb) => aabb.kind === 'document');
 		expect(floorAabbs).toHaveLength(1);
 		expect(documentAabbs).toHaveLength(1);
-		expect(floorAabbs[0]!.sourceId).toBe('floor-1');
+		expect(floorAabbs[0]!.sourceId).toBe('floor');
 		for (const aabb of [floorAabbs[0]!, documentAabbs[0]!]) {
 			expect(aabb.aabb.min[0]).toBeLessThanOrEqual(0);
 			expect(aabb.aabb.max[0]).toBeGreaterThanOrEqual(4);
@@ -371,7 +372,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 		const document: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'j-a', point: [0, 0] },
 				{ id: 'j-b', point: [4, 0] },
@@ -379,13 +380,13 @@ describe('compileWallFirstLayoutGeometry', () => {
 				{ id: 'j-d', point: [0, 3] }
 			],
 			walls: [
-				{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 			],
 			rooms: [

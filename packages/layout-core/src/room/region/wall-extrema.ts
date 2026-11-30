@@ -217,16 +217,18 @@ export function compiledRegionFormFacts(region: CompiledRegion): RegionFormFacts
 }
 
 /** Certified extrema of one compiled Wall, with its resolved ends, under one compiled Region. */
+// `baseY` is that Wall's own world base — `subjectBaseReader(compiled)(wall)` —
+// never the Region's Floor datum.
 export function compiledRegionWallExtrema(
 	region: CompiledRegion,
 	wall: WallStripWall,
 	ends: WallStripEnds | undefined,
-	floorElevation: number,
+	baseY: number,
 	membership: number,
 ): RegionWallVerticalExtrema {
 	return regionWallVerticalExtrema(
 		compiledRegionFormFacts(region),
-		compiledWallStrip(wall, ends, floorElevation),
+		compiledWallStrip(wall, ends, baseY),
 		wall.wallId,
 		membership,
 	);

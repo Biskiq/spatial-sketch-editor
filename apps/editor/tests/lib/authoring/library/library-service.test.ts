@@ -7,13 +7,16 @@
  * Finish Card's in-place / just-this / all reach. A target wearing another
  * Finish refuses in place and preserves the draft.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SceneEntity, SceneMaterialInstance, SceneSurfaceRef } from '@portfolio/project-model/scene';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
 import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createFinishAuthoring } from '$lib/authoring/look/finish-authoring.svelte';
+import { libraryWorldTargetOf } from '$lib/authoring/library/library-target';
+import type { LibraryItemDraft } from '$lib/authoring/library/library-draft';
+import type { Recipe } from '@portfolio/project-model/materials';
 import { createMemoryPaintPreferences } from '$lib/authoring/look/paint-preferences';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
@@ -46,10 +49,29 @@ function box(id: string, finish?: string): SceneEntity {
 	} as SceneEntity;
 }
 
+type ItemTransferInput = {
+	readonly itemId: string;
+	readonly contentId: string;
+	readonly recipeHash: string;
+	readonly name: string;
+	readonly recipe: Recipe;
+	readonly target?: unknown;
+	readonly targets?: {
+		readonly entityIds: readonly string[];
+		readonly surfaces: readonly unknown[];
+	};
+	readonly stale?: () => boolean;
+};
+
+type ItemTransferOutcome =
+	| { readonly ok: true; readonly finishId: string }
+	| { readonly ok: false; readonly message: string };
+
 async function harness(input: {
 	readonly entities: readonly SceneEntity[];
 	readonly materials?: readonly SceneMaterialInstance[];
 	readonly surfaces?: readonly { surface: SceneSurfaceRef; finish: unknown }[];
+	readonly transferItemDraft?: (input: ItemTransferInput) => Promise<ItemTransferOutcome>;
 }) {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = [
@@ -57,7 +79,7 @@ async function harness(input: {
 		{ id: 'b', point: [4, 0] }
 	];
 	layout.walls = [
-		{ id: 'wall', startJunctionId: 'a', endJunctionId: 'b', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall', startJunctionId: 'a', endJunctionId: 'b', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } }
 	];
 	const project = await createUnitProject({
@@ -150,7 +172,10 @@ async function harness(input: {
 		openFinishes: () => undefined,
 		armPaint: () => undefined,
 		openLibrarySwap: () => undefined,
-		preferences: createMemoryPaintPreferences()
+		preferences: createMemoryPaintPreferences(),
+		...(input.transferItemDraft === undefined
+			? {}
+			: { transferItemDraft: input.transferItemDraft as never })
 	});
 	const scene = () => coordinator.current().source.units.scene.data;
 	const entityReference = (id: string): SemanticReference => {
@@ -170,7 +195,49 @@ async function harness(input: {
 		primary = entityReference(id);
 		ordered = [{ reference: primary }];
 	};
-	return { coordinator, finishes, accepted, notices, scene, selectEntity, selection: () => ({ ordered, primary }) };
+	return {
+		coordinator,
+		finishes,
+		accepted,
+		notices,
+		scene,
+		selectEntity,
+		envelope: () => coordinator.current().source,
+		selection: () => ({ ordered, primary }),
+	};
+}
+
+
+const SAVED_RECIPE: Recipe = {
+	profile: 'pbr-metallic-roughness/v1',
+	color: '#c8a078',
+	roughness: 0.55,
+	metalness: 0.1,
+	occlusionStrength: 0.9,
+	normalScale: 1,
+	mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+	maps: {}
+};
+
+function savedItem(overrides: Partial<LibraryItemDraft> = {}): LibraryItemDraft {
+	return {
+		itemId: '11111111-1111-4111-8111-111111111111',
+		contentId: `sha256-${'b'.repeat(64)}`,
+		originalName: 'Saved oak',
+		originalRecipe: SAVED_RECIPE,
+		recipeHash: `sha256-${'c'.repeat(64)}`,
+		images: [],
+		sources: new Map(),
+		...overrides
+	};
+}
+
+function deferred<T>(): { readonly promise: Promise<T>; resolve(value: T): void } {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
 }
 
 describe('T2.S8 U5 — Library service', () => {
@@ -196,6 +263,33 @@ describe('T2.S8 U5 — Library service', () => {
 		expect(fx.accepted).toEqual([]);
 		expect(fx.selection().ordered).toHaveLength(2);
 		expect(fx.selection().primary).toMatchObject({ subject: { kind: 'entity', id: 'a' } });
+
+		// This World: the sole user qualifies; the selected one wins when a shared
+		// Finish has two, and an unrelated selection never invents a target.
+		const entry = entries[0]!;
+		expect(entry.mapFacts?.map((fact) => fact.role)).toEqual(
+			expect.arrayContaining(['color', 'normal', 'roughness']),
+		);
+		expect(entry.mapFacts?.every((fact) => fact.provenance === 'base')).toBe(true);
+		const one = await harness({ entities: [box('a', 'oak')], materials: [shared] });
+		expect(libraryWorldTargetOf(one.finishes.libraryBrowse()[0]!, null, one.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'a' },
+			reason: null,
+		});
+		expect(libraryWorldTargetOf(entry, null, fx.envelope())).toEqual({
+			target: null,
+			reason: 'Select a placed use to see it in this room',
+		});
+		fx.selectEntity('b');
+		expect(libraryWorldTargetOf(entry, fx.selection().primary, fx.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'b' },
+			reason: null,
+		});
+		fx.selectEntity('a');
+		expect(libraryWorldTargetOf(entry, fx.selection().primary, fx.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'a' },
+			reason: null,
+		});
 	});
 
 	it('applies a browsed material to the selection as one assignment and one Undo', async () => {
@@ -365,4 +459,113 @@ describe('T2.S8 U5 — Library service', () => {
 		fx.finishes.clearLibrarySwap();
 		expect(await fx.finishes.applyLibrarySwap('wood-oak-veneer')).toMatchObject({ ok: false });
 	});
+	it('paints a saved item draft across the first stroke and re-arms the returned Finish', async () => {
+		const transfer = vi.fn(async (_input: ItemTransferInput): Promise<ItemTransferOutcome> => ({ ok: true, finishId: 'finish-9' }));
+		const fx = await harness({ entities: [box('a'), box('b')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		expect(fx.finishes.libraryDraftStatus()).toMatchObject({ canPaint: true });
+		expect(fx.finishes.paintLibraryDraft()).toBe(true);
+		expect(fx.finishes.activePick?.kind).toBe('item-draft');
+		expect(fx.accepted).toEqual([]);
+		expect(await fx.finishes.paintEntities(['a', 'b'])).toBe('accepted');
+		expect(transfer).toHaveBeenCalledTimes(1);
+		expect(transfer.mock.calls[0]![0].targets).toEqual({ entityIds: ['a', 'b'], surfaces: [] });
+		expect(fx.finishes.libraryDraft).toBeNull();
+		expect(fx.finishes.activePick).toMatchObject({ kind: 'finish', key: 'project:finish-9' });
+		// The second stroke reuses the returned key; it never transfers again.
+		await fx.finishes.paintEntities(['b']);
+		expect(transfer).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a saved item draft armed when its first-stroke transfer refuses', async () => {
+		const transfer = vi.fn(async (_input: ItemTransferInput): Promise<ItemTransferOutcome> => ({ ok: false, message: 'That material is gone.' }));
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		expect(fx.finishes.paintLibraryDraft()).toBe(true);
+		expect(await fx.finishes.paintEntities(['a'])).toBe('refused');
+		expect(transfer).toHaveBeenCalledTimes(1);
+		expect(fx.finishes.libraryDraft).toBeNull();
+		expect(fx.finishes.activePick?.kind).toBe('item-draft');
+		expect(fx.notices).toContain('That material is gone.');
+	});
+
+	it('paints a saved item draft across a first surface stroke through the same transfer', async () => {
+		const transfer = vi.fn(async (_input: ItemTransferInput): Promise<ItemTransferOutcome> => ({ ok: true, finishId: 'finish-10' }));
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		expect(fx.finishes.paintLibraryDraft()).toBe(true);
+		const surface = { kind: 'wall-side', wallId: 'wall', side: 'left' } as const;
+		expect(await fx.finishes.paintSurface([surface])).toBe(true);
+		expect(transfer).toHaveBeenCalledTimes(1);
+		expect(transfer.mock.calls[0]![0].targets).toEqual({ entityIds: [], surfaces: [surface] });
+		expect(typeof transfer.mock.calls[0]![0].stale).toBe('function');
+		expect(fx.finishes.activePick).toMatchObject({ kind: 'finish', key: 'project:finish-10' });
+	});
+
+	it('rejects retargeting while a saved item transfer is in flight and keeps its captured target', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn((_input: ItemTransferInput) => reply.promise);
+		const fx = await harness({ entities: [box('a'), box('b')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		expect(transfer.mock.calls[0]![0].target).toMatchObject({ kind: 'entity', entityId: 'a' });
+		expect(fx.finishes.retargetLibraryDraft({ kind: 'entity', entityId: 'b' })).toBe(false);
+		expect(fx.finishes.libraryDraftTarget()?.label).toBe('a');
+		reply.resolve({ ok: true, finishId: 'finish-11' });
+		expect(await applying).toBe(true);
+		expect(fx.finishes.libraryDraft).toBeNull();
+	});
+
+	it('refuses a saved item transfer when its captured recipe changes in flight', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn(async (input: ItemTransferInput): Promise<ItemTransferOutcome> => {
+			const transferred = await reply.promise;
+			return input.stale?.()
+				? { ok: false, message: 'The draft changed before the material could be added.' }
+				: transferred;
+		});
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		fx.finishes.setLibraryDraftStep('gloss');
+		expect(transfer.mock.calls[0]![0].stale?.()).toBe(true);
+		reply.resolve({ ok: true, finishId: 'finish-12' });
+		expect(await applying).toBe(false);
+		expect(fx.accepted).toEqual([]);
+		expect(fx.finishes.libraryDraft).not.toBeNull();
+		expect(fx.finishes.libraryDraftStatus().reason).toBe(
+			'The draft changed before the material could be added.',
+		);
+	});
+
+	it('refuses a saved item transfer when the same item id now has a different content id', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn(async (input: ItemTransferInput): Promise<ItemTransferOutcome> => {
+			const transferred = await reply.promise;
+			return input.stale?.()
+				? { ok: false, message: 'The draft changed before the material could be added.' }
+				: transferred;
+		});
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		fx.finishes.openItemLibraryDraft(
+			savedItem({ contentId: `sha256-${'d'.repeat(64)}` }),
+		);
+		expect(transfer.mock.calls[0]![0].stale?.()).toBe(true);
+		reply.resolve({ ok: true, finishId: 'finish-13' });
+		expect(await applying).toBe(false);
+		expect(fx.accepted).toEqual([]);
+		expect(fx.finishes.libraryDraft?.item?.contentId).toBe(`sha256-${'d'.repeat(64)}`);
+	});
+
 });

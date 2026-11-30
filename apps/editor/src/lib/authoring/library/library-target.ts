@@ -12,6 +12,7 @@ import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import {
 	finishKeyOfSurface,
 	finishOf,
+	inspectFinish,
 	isFinishPaintable,
 	surfaceFinishFor,
 	type FinishKey,
@@ -21,8 +22,46 @@ import type { StageAdapterServices } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '$lib/authoring/stage/semantic-selection';
 import { layoutSurfaceTarget, sceneEntityTarget } from '../look/colour-coat-port';
 import type { InspectedFinishUser } from '@portfolio/project-model/scene-planning';
+import type { LibraryFinishEntry } from './library-catalogue';
+import type { FinishCardTarget } from '../look/finish-card-contract';
+import { surfaceTargetComponent, surfaceTargetSubject } from '../look/finish-authoring-contract';
 
 type Snapshot = ReturnType<StageAdapterServices['stage']['snapshot']>;
+
+/** An exact Scene entity target for a Finish registration. */
+export function entityReferenceOf(source: ProjectEnvelope, entityId: string): SemanticReference {
+	return {
+		version: 1,
+		domain: 'scene',
+		revision: { kind: 'exact', contentRevision: source.units.scene.header.contentRevision },
+		subject: { kind: 'entity', id: entityId },
+		instancePath: [],
+		location: { kind: 'project-root' },
+		componentId: null,
+		capabilityId: null,
+	};
+}
+
+/** An exact qualified Layout surface target for a Finish registration. */
+export function surfaceReferenceOf(
+	source: ProjectEnvelope,
+	surface: SceneSurfaceRef,
+): SemanticReference {
+	return {
+		version: 1,
+		domain: 'layout',
+		revision: { kind: 'exact', contentRevision: source.units.layout.header.contentRevision },
+		subject: surfaceTargetSubject(surface),
+		instancePath: [],
+		location: {
+			kind: 'layout-location',
+			levelId: source.units.layout.data.levels[0]!.id,
+			structureInstancePath: [],
+		},
+		componentId: surfaceTargetComponent(surface),
+		capabilityId: null,
+	};
+}
 
 export type LibraryTarget =
 	| {
@@ -160,4 +199,52 @@ export function selectionEntriesOfFinishUsers(
 /** Whether a target already wears the Finish: the draft's one pre-condition. */
 export function targetWears(target: LibraryTarget | null, finishKey: FinishKey): boolean {
 	return target !== null && target.finishKey === finishKey;
+}
+
+/** A Finish user as the World sampler's target. */
+function worldTargetOf(user: InspectedFinishUser): FinishCardTarget | null {
+	return user.kind === 'entity'
+		? { kind: 'entity', entityId: user.entityId }
+		: user.lifecycle === 'present'
+			? { kind: 'surface', surface: user.surface }
+			: null;
+}
+
+/**
+ * The placed use a Finish Detail samples in *This World*.
+ *
+ * The selected target qualifies when it is one of the Finish's present users.
+ * Otherwise a Finish with exactly one present user samples that use; a shared
+ * Finish with no selected use is ambiguous and says so rather than guessing.
+ * An entry that is not in this project (a saved item, or a curated material
+ * nothing wears) has no placed use to sample.
+ */
+export function libraryWorldTargetOf(
+	entry: Pick<LibraryFinishEntry, 'ref'>,
+	selection: SemanticReference | null,
+	envelope: ProjectEnvelope,
+): { readonly target: FinishCardTarget | null; readonly reason: string | null } {
+	if (entry.ref === null) return { target: null, reason: 'Place it to see it in this room' };
+	const inspection = inspectFinish(envelope, entry.ref);
+	if (inspection === null) {
+		return { target: null, reason: 'Read the Finish again from the accepted project.' };
+	}
+	const present = inspection.users.filter(
+		(user) => user.kind === 'entity' || user.lifecycle === 'present',
+	);
+	const selected = libraryTargetOf(selection, envelope);
+	const chosen =
+		selected !== null && present.some((user) => user.key === selected.key)
+			? worldTargetOf(present.find((user) => user.key === selected.key)!)
+			: present.length === 1
+				? worldTargetOf(present[0]!)
+				: null;
+	if (chosen !== null) return { target: chosen, reason: null };
+	return {
+		target: null,
+		reason:
+			present.length === 0
+				? 'Place it to see it in this room'
+				: 'Select a placed use to see it in this room',
+	};
 }

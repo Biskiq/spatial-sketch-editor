@@ -37,7 +37,7 @@ const ELEVATION = 0.5;
 
 function isolatedRoom(): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -48,7 +48,7 @@ function isolatedRoom(): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: captureFor('lift-action-room'),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error(`the Room was refused: ${chained.rejection.message}`);
 	return chained.document;

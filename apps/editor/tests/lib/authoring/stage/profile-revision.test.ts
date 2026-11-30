@@ -108,7 +108,7 @@ async function project(sceneForm: SceneEntity = nativeForm()): Promise<ProjectEn
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the room fixture was refused');
 	return createUnitProject({

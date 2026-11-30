@@ -81,7 +81,7 @@ export function compileWallFirstWithPhysicalWalls(
 		compileLayoutGeometrySource(source, { queryRecords: 'physical-wall' }, reuse),
 	);
 	const geometry = result.geometry;
-	const floor = document.floor;
+	const floor = document.levels[0]!;
 	const floorElevation = floor.elevation;
 
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
@@ -614,5 +614,5 @@ function _includeBounds2(bounds: LayoutBounds2, min: LayoutVec2, max: LayoutVec2
 
 /** The Floor datum of a wall-first document (one Floor by format contract). */
 export function floorElevationOf(document: LayoutDocumentWallFirst): number {
-	return document.floor.elevation;
+	return document.levels[0]!.elevation;
 }

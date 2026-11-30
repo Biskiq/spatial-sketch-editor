@@ -88,7 +88,7 @@ describe('the Stage pick through a Slice', () => {
 	it('picks the slab over a coincident floor and follows Level and finite Drawn cap identity', () => {
 		const document = createEmptyWallFirstLayoutDocument();
 		document.regions = [{
-			id: 'terrace', role: 'floor', elevation: 0, thickness: 0.4,
+			id: 'terrace', levelId: 'floor', role: 'floor', elevation: 0, thickness: 0.4,
 			form: { kind: 'flat' }, intendedGaps: [],
 			footprint: { kind: 'polygon', points: [[-1, -1], [1, -1], [1, 1], [-1, 1]] }
 		}];

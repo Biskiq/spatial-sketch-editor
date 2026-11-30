@@ -45,7 +45,7 @@ function rectangleDocument(options: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: options.elevation ?? 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: options.elevation ?? 0 }],
 		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: [
 			['w1', 'j1', 'j2'],
@@ -54,6 +54,7 @@ function rectangleDocument(options: {
 			['w4', 'j4', 'j1']
 		].map(([id, startJunctionId, endJunctionId], index) => ({
 			id,
+			levelId: 'floor',
 			startJunctionId,
 			endJunctionId,
 			thickness: 0.2,
@@ -134,7 +135,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 				[0, 3]
 			],
 			close: true,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 		expect(plan.document.walls.length).toBeGreaterThan(0);
@@ -157,7 +158,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 			baseline,
 			start: [0, 0],
 			end: [3, 0],
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 		expect(plan.document.walls.map((wall) => wall.height)).toEqual([
@@ -178,7 +179,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 			start: [0, 0],
 			end: [3, 0],
 			height: 1.2,
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 		expect(plan.document.walls[0]!.height).toBe(1.2);
@@ -192,7 +193,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 			rooms: [],
 			openings: []
 		};
-		const plan = planWallSegmentCaptured({ baseline, start: [0, 0], end: [3, 0], levelId: baseline.floor.id });
+		const plan = planWallSegmentCaptured({ baseline, start: [0, 0], end: [3, 0], levelId: baseline.levels[0]!.id });
 		expect(plan.kind).toBe('success');
 	});
 
@@ -212,7 +213,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 			document,
 			{ roomId: 'room-a', delta: [10, 0] },
 			freshCapture(),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 		expect(plan.createdWallIds.length).toBeGreaterThan(0);
@@ -229,14 +230,14 @@ describe('Wall height codec shape', () => {
 		// Floor-level vertical authority to fall back to.
 		const current = validateWallFirstLayoutDocument({
 			...rectangleDocument(),
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0, height: 3 }
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0, height: 3 }]
 		});
 		expect(current.success).toBe(false);
 		if (current.success) return;
 		expect(current.issues.map((issue) => issue.code)).toContain('unknown_key');
-		expect(current.issues.map((issue) => issue.path)).toContain('$.floor.height');
+		expect(current.issues.map((issue) => issue.path)).toContain('$.levels[0].height');
 		// The fixture every writer emits is the same shape.
-		expect('height' in createEmptyWallFirstLayoutDocument().floor).toBe(false);
+		expect('height' in createEmptyWallFirstLayoutDocument().levels[0]!).toBe(false);
 	});
 
 	it('rejects a Wall that still carries the retired authored role', () => {

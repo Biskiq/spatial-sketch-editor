@@ -28,7 +28,7 @@ function bodyOf(points: Record<string, [number, number]>, walls: LayoutWall[], w
 	const document = {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions: Object.entries(points).map(([id, point]) => ({ id, point })),
 		walls,
 		rooms: [],

@@ -16,6 +16,7 @@ import type {
 	LayoutBounds2,
 } from '../../geometry/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
+import { subjectBaseReader } from '../../geometry/subject-base';
 import {
 	accumulateBounds,
 	emptyBounds,
@@ -175,7 +176,7 @@ function samePoints(left: readonly LayoutVec2[], right: readonly LayoutVec2[]): 
 function wallUnchanged(
 	entries: readonly PlanEntry[],
 	wall: CompiledPhysicalWall,
-	datumMeters: number,
+	baseY: number,
 ): boolean {
 	if (wall.solidSpans.length === 0) {
 		// A solid-less Wall still has a **declared height**, and the derivation reads it
@@ -187,14 +188,14 @@ function wallUnchanged(
 			entries.length === 1 &&
 			entry !== undefined &&
 			entry.plan.kind === 'polyline' &&
-			entry.extent.minY === datumMeters &&
-			entry.extent.maxY === datumMeters + wallPeakHeight(wall)
+			entry.extent.minY === baseY &&
+			entry.extent.maxY === baseY + wallPeakHeight(wall)
 		);
 	}
 	if (entries.length !== wall.solidSpans.length) return false;
 	let positional = true;
 	for (let index = 0; index < wall.solidSpans.length; index += 1) {
-		if (!spanMatchesEntry(entries[index]!, wall.solidSpans[index]!, datumMeters)) {
+		if (!spanMatchesEntry(entries[index]!, wall.solidSpans[index]!, baseY)) {
 			positional = false;
 			break;
 		}
@@ -207,7 +208,7 @@ function wallUnchanged(
 	// a guess.
 	const expected = new Map<string, number>();
 	for (const span of wall.solidSpans) {
-		const key = `${span.startDistance}|${span.endDistance}|${datumMeters + span.bottomY}|${datumMeters + span.topY}|${span.start[0]}|${span.start[1]}|${span.end[0]}|${span.end[1]}`;
+		const key = `${span.startDistance}|${span.endDistance}|${baseY + span.bottomY}|${baseY + span.topY}|${span.start[0]}|${span.start[1]}|${span.end[0]}|${span.end[1]}`;
 		expected.set(key, (expected.get(key) ?? 0) + 1);
 	}
 	for (const entry of entries) {
@@ -225,12 +226,9 @@ function wallUnchanged(
 function spanMatchesEntry(
 	entry: PlanEntry,
 	span: CompiledPhysicalWall['solidSpans'][number],
-	datumMeters: number,
+	baseY: number,
 ): boolean {
-	if (
-		entry.extent.minY !== datumMeters + span.bottomY ||
-		entry.extent.maxY !== datumMeters + span.topY
-	)
+	if (entry.extent.minY !== baseY + span.bottomY || entry.extent.maxY !== baseY + span.topY)
 		return false;
 	if (
 		entry.subRef?.kind !== 'interval' ||
@@ -245,14 +243,14 @@ function spanMatchesEntry(
 function openingUnchanged(
 	entries: readonly PlanEntry[],
 	opening: CompiledOpening,
-	datumMeters: number,
+	baseY: number,
 ): boolean {
 	if (entries.length !== 1) return false;
 	const entry = entries[0]!;
 	const plan = entry.plan;
 	return (
-		entry.extent.minY === datumMeters + opening.sillHeight &&
-		entry.extent.maxY === datumMeters + opening.sillHeight + opening.height &&
+		entry.extent.minY === baseY + opening.sillHeight &&
+		entry.extent.maxY === baseY + opening.sillHeight + opening.height &&
 		entry.subRef?.kind === 'interval' &&
 		entry.subRef.start === opening.offset &&
 		entry.subRef.end === opening.offset + opening.width &&
@@ -716,13 +714,17 @@ export function createPlanRetainer(): PlanRetainer {
 	function applyDelta(
 		delta: CompiledSourceDelta,
 		measurement: MeasurementContext,
-		datumMeters: number,
+		compiled: CompiledLayoutGeometry,
 	): boolean {
 		if (!openingsAreUnique) return false;
 		const walls = indexes.get('wall')!.byId;
 		const openings = indexes.get('opening')!.byId;
 		const rooms = indexes.get('room-floor')!.byId;
 		const objects = indexes.get('object')!.byId;
+		// One indexed reader: a retained delta lifts each replaced Wall through the
+		// same subject base the complete walk uses, so ML11b's `baseOffset` reaches
+		// both paths without a second datum read.
+		const baseOf = subjectBaseReader(compiled);
 
 		// 1. Validate. Nothing is derived until every source the delta names is proved to be
 		// one this retainer hosts — a refusal must leave the retained state as it was.
@@ -736,20 +738,16 @@ export function createPlanRetainer(): PlanRetainer {
 
 		// 2. Derive exactly what the records say changed.
 		for (const wall of delta.walls) {
-			derive('wall', wall.wallId, wallCandidatesOf(wall, datumMeters), measurement);
+			const baseY = baseOf(wall);
+			derive('wall', wall.wallId, wallCandidatesOf(wall, baseY), measurement);
 			// A Wall record changing does not mean its Openings changed: they are their own
 			// compiled records, and the Plan's derivation reads their own fields. Deriving
 			// every Opening of a changed Wall would make a Wall's height charge its neighbours'
 			// windows for no reason, so the same per-source predicate the fallback uses decides.
 			for (const opening of wall.openings) {
 				const retained = openings.get(opening.openingId)!;
-				if (!openingUnchanged(retained.entries, opening, datumMeters)) {
-					derive(
-						'opening',
-						opening.openingId,
-						[openingCandidate(opening, datumMeters)],
-						measurement,
-					);
+				if (!openingUnchanged(retained.entries, opening, baseY)) {
+					derive('opening', opening.openingId, [openingCandidate(opening, baseY)], measurement);
 				}
 			}
 		}
@@ -780,8 +778,13 @@ export function createPlanRetainer(): PlanRetainer {
 	): boolean {
 		const openingList: CompiledOpening[] = [];
 		const openingIds = new Set<string>();
+		// Each subject's own base, never one document datum: a raised Level must
+		// shift its own Walls and Openings and leave every other Level untouched.
+		const baseOf = subjectBaseReader(compiled);
+		const baseByWallId = new Map<string, number>();
 		openingsAreUnique = true;
 		walkWalls(compiled, (wall) => {
+			baseByWallId.set(wall.wallId, baseOf(wall));
 			for (const opening of wall.openings) {
 				if (openingIds.has(opening.openingId)) {
 					openingsAreUnique = false;
@@ -795,11 +798,15 @@ export function createPlanRetainer(): PlanRetainer {
 			'wall',
 			(visit) => walkWalls(compiled, visit),
 			(wall) => wall.wallId,
-			(wall) => wallCandidatesOf(wall, measurement.datumMeters),
-			(previous, wall) => wallUnchanged(previous, wall, measurement.datumMeters),
+			(wall) => wallCandidatesOf(wall, baseOf(wall)),
+			(previous, wall) => wallUnchanged(previous, wall, baseOf(wall)),
 			measurement,
 			rederive,
 		);
+		// Every Opening list entry came from a walked Wall, so this only covers a
+		// malformed record; the origin is the documented compiled-subject fallback.
+		const openingBase = (opening: CompiledOpening): number =>
+			baseByWallId.get(opening.segmentId) ?? 0;
 		const openingsAdded =
 			walls === null
 				? null
@@ -809,8 +816,8 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const opening of openingList) visit(opening);
 						},
 						(opening) => opening.openingId,
-						(opening) => [openingCandidate(opening, measurement.datumMeters)],
-						(previous, opening) => openingUnchanged(previous, opening, measurement.datumMeters),
+						(opening) => [openingCandidate(opening, openingBase(opening))],
+						(previous, opening) => openingUnchanged(previous, opening, openingBase(opening)),
 						measurement,
 						rederive,
 					);
@@ -910,7 +917,7 @@ export function createPlanRetainer(): PlanRetainer {
 			// two proven roots — not a caller's claim about which entities are dirty — and
 			// `null` means "cannot prove it", which is the complete walk below.
 			const delta = rederive ? null : deltaOf(compiled);
-			const applied = delta !== null && applyDelta(delta, measurement, measurement.datumMeters);
+			const applied = delta !== null && applyDelta(delta, measurement, compiled);
 			if (!applied && !reconcileAll(compiled, measurement, rederive)) {
 				clear();
 				return evaluateLayoutPlan(compiled, parameters, context);

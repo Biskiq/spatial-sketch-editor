@@ -1,10 +1,15 @@
-import type { ViewingIntent, ViewportRect } from '@portfolio/camera-core/viewport';
+import {
+	advanceViewport,
+	boundsInView,
+	type ViewingIntent,
+	type ViewportRect,
+} from '@portfolio/camera-core/viewport';
 import type { FeatureLifecycle } from '../../workspace/protocol';
 import { scaleDetentIntent, type StageDraftingPatch } from '../stage-drafting';
 import type { StageFacade, StageIntentResult } from '../stage-facade';
 import { readingIntentClockSeconds } from '../stage-input';
 import type { StageSession } from '../stage-session';
-import { readStageContentBounds } from './stage-content-bounds.svelte';
+import { readStageContentBounds, readStageLevelBounds } from './stage-content-bounds.svelte';
 import type { StageInputArbiter } from './stage-input.svelte';
 import type { StageShellState } from './stage-shell-state.svelte';
 
@@ -12,7 +17,10 @@ export function createStageViewing(input: {
 	readonly facade: () => StageFacade | null;
 	readonly rect: () => ViewportRect | null;
 	readonly stageInput: () => StageInputArbiter;
-	readonly shell: Pick<StageShellState, 'reducedMotion' | 'nowSeconds' | 'patchDrafting'>;
+	readonly shell: Pick<
+		StageShellState,
+		'reducedMotion' | 'nowSeconds' | 'patchDrafting' | 'setNotice'
+	>;
 	readonly session: Pick<StageSession, 'gesture'>;
 	readonly lifecycle: () => Pick<FeatureLifecycle, 'readingChange'>;
 	readonly refresh: () => void;
@@ -70,16 +78,20 @@ export function createStageViewing(input: {
 		if (intent !== null) submit(intent, input.shell.nowSeconds());
 	}
 
-	function fit(): void {
+	function fit(bounds = stageContentBounds()): void {
 		const stage = input.facade();
 		const rect = input.rect();
 		if (stage === null || rect === null) return;
-		const bounds = readStageContentBounds(stage);
 		if (bounds === null) return;
 		submit(
 			{ kind: 'fit', bounds: { min: bounds.min, max: bounds.max }, rect },
 			input.shell.nowSeconds(),
 		);
+	}
+
+	function stageContentBounds() {
+		const stage = input.facade();
+		return stage === null ? null : readStageContentBounds(stage);
 	}
 
 	function zoomIn(): void {
@@ -95,6 +107,102 @@ export function createStageViewing(input: {
 			{ kind: 'bring-into-view', target: [target[0], target[1], target[2]] },
 			input.shell.nowSeconds(),
 		);
+	}
+
+	/**
+	 * A Level or surface navigation, with the §6.5 camera rule.
+	 *
+	 * The horizon moves first, so the Plan cut and the chip already name the
+	 * destination. A Level navigation lifts the camera by the world difference:
+	 * in 3D as an in-place transition, in Plan instantly (Plan reads one level at
+	 * a time and has no travel to show). A surface navigation preserves the
+	 * camera entirely. In both cases the destination's own bounds decide whether
+	 * a Fit is needed; no bounds means the horizon move alone is the whole move.
+	 * Scrubbing never comes here.
+	 */
+	function navigateHorizon(
+		target: {
+			readonly levelId: string;
+			readonly heightMeters: number;
+			readonly bounds?: {
+				readonly min: [number, number, number];
+				readonly max: [number, number, number];
+			};
+		},
+		kind: 'level' | 'surface',
+	): void {
+		const stage = input.facade();
+		if (stage === null) return;
+		if (input.session.gesture() !== null) return;
+		const sheet = stage.heightSheet();
+		const destination = sheet.levels().find((level) => level.id === target.levelId);
+		if (destination === undefined) return;
+		const fromWorld = sheet.worldHeightMeters();
+		const toWorld = destination.elevationMeters + target.heightMeters;
+		sheet.setHorizon({ levelId: destination.id, heightMeters: target.heightMeters }, 'tick');
+		const delta = toWorld - fromWorld;
+		const rect = input.rect();
+		if (rect === null) return;
+		const current = stage.camera.state();
+		const now = input.shell.nowSeconds();
+		const submitted =
+			kind === 'level'
+				? submit(
+						input.shell.reducedMotion || current.reading === 'plan'
+							? { kind: 'lift', deltaMeters: delta }
+							: { kind: 'lift', deltaMeters: delta, transition: true },
+						now,
+					)
+				: null;
+		if (kind === 'level') {
+			input.shell.setNotice(
+				`Level: ${destination.name}, ${destination.elevationMeters.toFixed(2)} m`,
+			);
+		}
+		if (kind === 'level' && (submitted === null || submitted.kind !== 'accepted')) return;
+		const shown = advanceViewport(
+			kind === 'level' && submitted?.kind === 'accepted' ? submitted.state : current,
+			now +
+				(kind === 'level' && submitted?.kind === 'accepted'
+					? (submitted.state.transition?.durationSeconds ?? 0)
+					: 0),
+		);
+		const bounds = target.bounds ?? readStageLevelBounds(stage, destination.id);
+		if (bounds === null) return;
+		const destinationPose =
+			kind === 'level' && shown.transition !== null ? shown.transition.toPose : shown.pose;
+		const destinationReading =
+			kind === 'level' && shown.transition !== null ? shown.transition.to : shown.reading;
+		const framed = boundsInView({
+			bounds: { min: bounds.min, max: bounds.max },
+			pose: destinationPose,
+			rect,
+			reading: destinationReading,
+			sceneRadiusMeters: shown.sceneRadiusMeters,
+			displayGroundYMeters: shown.displayGroundYMeters,
+		});
+		if (framed.kind === 'out-of-view') fit(bounds);
+	}
+
+	function navigateToLevel(levelId: string): void {
+		const stage = input.facade();
+		const level = stage
+			?.heightSheet()
+			.levels()
+			.find((candidate) => candidate.id === levelId);
+		if (level === undefined) return;
+		navigateHorizon({ levelId, heightMeters: 0 }, 'level');
+	}
+
+	function navigateToSurface(target: {
+		readonly levelId: string;
+		readonly heightMeters: number;
+		readonly bounds?: {
+			readonly min: [number, number, number];
+			readonly max: [number, number, number];
+		};
+	}): void {
+		navigateHorizon(target, 'surface');
 	}
 
 	function zoom(scale: number): void {
@@ -121,6 +229,9 @@ export function createStageViewing(input: {
 		endPressForReading,
 		patchDrafting,
 		requestScaleDetent,
+		navigateToLevel,
+		navigateToSurface,
+		navigateHorizon,
 		fit,
 		zoomIn,
 		zoomOut,

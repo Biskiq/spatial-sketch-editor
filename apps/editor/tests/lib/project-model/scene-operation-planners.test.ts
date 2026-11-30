@@ -57,7 +57,7 @@ const GENERATION = sceneSupportGenerationId('content-1');
 
 function supportedLayout(elevation = 0) {
 	const empty = createEmptyWallFirstLayoutDocument();
-	const baseline = { ...empty, floor: { ...empty.floor, elevation } };
+	const baseline = { ...empty, levels: [{ ...empty.levels[0]!, elevation }] };
 	const planned = planWallChain({
 		baseline,
 		points: [
@@ -68,7 +68,7 @@ function supportedLayout(elevation = 0) {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the support fixture enclosure was refused');
 	return planned.document;
@@ -571,6 +571,58 @@ describe('scene operation planners — poses and ownership', () => {
 		if (result.kind !== 'prepared') return;
 		const placed = result.candidate.source.units.scene.data.entities.at(-1)!;
 		expect(placed.position).toEqual([3, 1.1, 2]);
+	});
+
+	it('places in the air at the captured free-placement horizon without a floor witness', async () => {
+		const project = await projectWith(sceneWith([]), ELEVATION);
+		const snapshot = await snapshotOf(project);
+		const result = prepare(
+			'place-object',
+			snapshot,
+			intent({
+				kind: 'place-object',
+				operationId: 'op-place-free',
+				snapshot,
+				payload: placePayload({
+					supportChoice: {
+						kind: 'free',
+						elevation: ELEVATION + 2.4,
+						generationId: sceneSupportGenerationId(snapshot.sourceContentId)
+					}
+				}),
+				allocatedIds: [{ kind: 'scene-entity', id: 'entity-free' }]
+			}),
+			[nativeBoxDefinition()]
+		);
+		expect(result.kind).toBe('prepared');
+		if (result.kind !== 'prepared') return;
+		const placed = result.candidate.source.units.scene.data.entities.at(-1)!;
+		// The box's local contact is -0.5 m, so it rests on the horizon at +2.4 m.
+		expect(placed.position).toEqual([3, ELEVATION + 2.9, 2]);
+	});
+
+	it('refuses a free placement captured against another support generation', async () => {
+		const project = await projectWith(sceneWith([]), ELEVATION);
+		const snapshot = await snapshotOf(project);
+		const result = prepare(
+			'place-object',
+			snapshot,
+			intent({
+				kind: 'place-object',
+				operationId: 'op-place-free-stale',
+				snapshot,
+				payload: placePayload({
+					supportChoice: {
+						kind: 'free',
+						elevation: ELEVATION + 2.4,
+						generationId: 'scene-support@another-source'
+					}
+				}),
+				allocatedIds: [{ kind: 'scene-entity', id: 'entity-free-stale' }]
+			}),
+			[nativeBoxDefinition()]
+		);
+		expect(result).toMatchObject({ kind: 'rejected', code: 'stale-generation' });
 	});
 
 	it('moves horizontally while preserving Y, rotation, scale, dimensions and material', async () => {
@@ -2389,7 +2441,7 @@ describe('scene support — the explicit datum (R217.S17A)', () => {
 		const { resolveSceneSupport } = await import('@portfolio/project-model/scene-planning');
 		const { createEmptyWallFirstLayoutDocument } = await import('@portfolio/layout-core/wall');
 		const empty = createEmptyWallFirstLayoutDocument();
-		empty.floor.elevation = 1.25;
+		empty.levels[0]!.elevation = 1.25;
 		const open = resolveSceneSupport({ layout: empty, sourceContentId: 'c', point: [9, 9], requiredElevation: null });
 		expect(open).toMatchObject({ kind: 'resolved', support: { elevation: 1.25, orderKey: 'stage-datum', witnesses: [] } });
 		expect(resolveSceneSupport({ layout: empty, sourceContentId: 'c', point: [9, 9], requiredElevation: 4 })).toMatchObject({ kind: 'refused', code: 'no-support' });

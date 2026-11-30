@@ -76,7 +76,7 @@ type Mounted = {
  */
 function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -87,7 +87,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the S05 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -102,7 +102,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 			sillHeight: 1
 		},
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	return { document: opening.document, wallId, openingId: opening.changedOpeningIds[0]! };
@@ -319,7 +319,7 @@ function wallPoints(document: LayoutDocumentWallFirst, wallId: string): {
 describe('Wall direct manipulation', () => {
 	it('moves a degree-3 shared Junction and every incident Wall follows', () => {
 		const document = createEmptyWallFirstLayoutDocument();
-		document.floor.elevation = ELEVATION;
+		document.levels[0]!.elevation = ELEVATION;
 		document.junctions = [
 			{ id: 'junction-centre', point: [0, 0] },
 			{ id: 'junction-east', point: [3, 0] },
@@ -327,11 +327,11 @@ describe('Wall direct manipulation', () => {
 			{ id: 'junction-south', point: [-1.5, -2.5] }
 		];
 		document.walls = [
-			{ id: 'wall-east', startJunctionId: 'junction-centre', endJunctionId: 'junction-east', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-east', startJunctionId: 'junction-centre', endJunctionId: 'junction-east', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-north', startJunctionId: 'junction-centre', endJunctionId: 'junction-north', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-north', startJunctionId: 'junction-centre', endJunctionId: 'junction-north', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-south', startJunctionId: 'junction-centre', endJunctionId: 'junction-south', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-south', startJunctionId: 'junction-centre', endJunctionId: 'junction-south', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } }
 		];
 		const plan = planExactJunctionMove(document, 'junction-centre', [0.5, 0.75]);
@@ -399,7 +399,7 @@ describe('Wall direct manipulation', () => {
 			base.document,
 			{ wallId: neighbour.id, kind: 'window', offset: 2, width: 2, height: 1.2, sillHeight: 1 },
 			freshCapture(),
-			base.document.floor.id
+			base.document.levels[0]!.id
 		);
 		if (added.kind === 'rejected') throw new Error(`neighbour opening fixture refused: ${added.rejection.message}`);
 		const mounted = await mount({ ...base, document: added.document });

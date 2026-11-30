@@ -55,7 +55,7 @@ function enclosure(): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: empty.floor.id
+		levelId: empty.levels[0]!.id
 	});
 	if (walls.kind !== 'success') throw new Error(`the enclosure fixture was refused: ${walls.rejection.message}`);
 	return walls.document;

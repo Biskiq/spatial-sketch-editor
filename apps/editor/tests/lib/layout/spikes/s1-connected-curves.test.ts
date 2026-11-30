@@ -134,7 +134,7 @@ describe('T1 S1 connected curves evidence', () => {
 
 		const base = second.state.layout;
 		const placed = accepted(planCreateWallFirstOpening(base,
-			{ wallId, kind: 'window', offset: 0.35, width: 0.25 }, capture('place'), base.floor.id)).document;
+			{ wallId, kind: 'window', offset: 0.35, width: 0.25 }, capture('place'), base.levels[0]!.id)).document;
 		const opening = placed.openings[0]!;
 		const slid = accepted(planMoveWallFirstOpening(placed, opening.id, 0.62)).document;
 		expect(slid.openings).toEqual([{ ...opening, offset: 0.62 }]);
@@ -169,7 +169,7 @@ describe('T1 S1 connected curves evidence', () => {
 		const isolated = stripAnnex(moved.layout, roomId);
 		const copyDelta: LayoutVec2 = [22, 4];
 		const copy = accepted(planDuplicateIsolatedRoom(isolated, { roomId, delta: copyDelta },
-			capture('copy'), isolated.floor.id));
+			capture('copy'), isolated.levels[0]!.id));
 		const copyId = copy.createdRoomId!;
 		const layout = accepted(gate({
 			...moved.layout,
@@ -240,9 +240,9 @@ describe('T1 S1 connected curves evidence', () => {
 		const host = base.walls.find((entry) => entry.startJunctionId === nodingIds('1').nextJunctionId()
 			&& entry.centerline.kind === 'line')!;
 		const withArcOpening = accepted(planCreateWallFirstOpening(base,
-			{ wallId, kind: 'window', offset: 0.6, width: 0.3 }, capture('arc-window'), base.floor.id)).document;
+			{ wallId, kind: 'window', offset: 0.6, width: 0.3 }, capture('arc-window'), base.levels[0]!.id)).document;
 		const layout = accepted(planCreateWallFirstOpening(withArcOpening,
-			{ wallId: host.id, kind: 'window', offset: 1.45, width: 0.8 }, capture('neighbour-window'), base.floor.id)).document;
+			{ wallId: host.id, kind: 'window', offset: 1.45, width: 0.8 }, capture('neighbour-window'), base.levels[0]!.id)).document;
 		const baseline = { ...second.state, layout };
 		const before = encode(baseline);
 		const history = new AuthoringHistory(historyEntry(baseline, 'before-radius'));
@@ -297,11 +297,11 @@ describe('T1 S1 connected curves evidence', () => {
 		const divided = accepted(planWallChain({
 			baseline: layout, points: [point(layout, seamId), point(layout, rimId)], close: false,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: seamId }, { pointIndex: 1, junctionId: rimId }],
-			capture: capture('divide'), levelId: layout.floor.id
+			capture: capture('divide'), levelId: layout.levels[0]!.id
 		})).document;
 		expect(divided.rooms).toHaveLength(3);
 		expect(divided.rooms.some((room) => room.id === roomId)).toBe(true);
-		const opened = accepted(planDeleteWall(layout, wallId, capture('open'), layout.floor.id)).document;
+		const opened = accepted(planDeleteWall(layout, wallId, capture('open'), layout.levels[0]!.id)).document;
 		// SP1c keeps the Room's identity as an open Space when its boundary opens.
 		const carried = opened.rooms.find((room) => room.id === roomId);
 		expect(carried).toBeDefined();
@@ -364,7 +364,7 @@ describe('T1 S1 connected curves evidence', () => {
 		// C3 replaces the original S1 move refusal with physical-component translation.
 		expect(planWallFirstRoomMove(first.state.layout, roomId, [1, 0]).kind).toBe('success');
 		const layout = second.state.layout;
-		expect(planDuplicateIsolatedRoom(layout, { roomId, delta: [20, 0] }, capture('refused-copy'), layout.floor.id)).toMatchObject({
+		expect(planDuplicateIsolatedRoom(layout, { roomId, delta: [20, 0] }, capture('refused-copy'), layout.levels[0]!.id)).toMatchObject({
 			kind: 'rejected', rejection: { code: 'room_not_isolated' }
 		});
 		const { candidate } = stageFirstSplit(state.layout, wallId, attachmentDistances[0]);

@@ -108,7 +108,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const refresh = () => stageViewport.refresh();
 	const clearHover = () => stageInput.clearHover();
 	const interruptPress = (reason: StageInterruptionReason) => stageInput.interrupt(reason);
-
 	const routeInput = createRouteInput(() => input.page());
 	const { projectId, intent, studioEntry, placeCopyItem } = routeInput;
 	const subjectScope = createSubjectScope();
@@ -252,7 +251,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const ready = createProjectReadyPort(() => projectSession.boot);
 	const { requestReplacement, runReplacement, resumePendingSave, dismissResumeOffer } =
 		projectSession;
-
 	const selected = createStageSelectionPresentation();
 
 	const shell = wireStageShellState({
@@ -266,6 +264,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		selection: selected.get,
 		finishes: () => finishes,
 		selectSource: (id) => commands.selectSource(id),
+		horizonNavigation: () => viewing.navigateHorizon,
 	});
 	const experienceBinding = createStageExperienceBinding({
 		session,
@@ -414,6 +413,20 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		lightSession: lightInspection.ports.session,
 		refresh,
 	});
+	// Material editor drafts and Library Detail share one World sample reader, so
+	// both resolve a placed use against the same accepted Scene, Sky and frame.
+	const libraryWorldSample = createFinishWorldSampler({
+		snapshot: () => {
+			const snapshot = ready.snapshot();
+			const layout = ready.envelope()?.units.layout.data;
+			if (snapshot === null || layout === undefined) return null;
+			const { scene, datumMeters } = snapshot.domain;
+			return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
+		},
+		sky: () => sky.regions.canvas.sky ?? null,
+		bounds: () => contentBounds,
+		worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
+	});
 	const appearance = createAppearanceFeature({
 		thumbnailBytes: finishTiles.masterBytes,
 		finishes: {
@@ -466,6 +479,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		draft: {
 			snapshot: ready.snapshot,
 			textureScope: () => stageAssets.textureScope,
+			setDraftTextureOverlay: stageAssets.setDraftOverlay,
 			selection: selected.get,
 			shell,
 			canShowEditor: () =>
@@ -475,18 +489,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			entries: () => library.view.props.entries,
 			tileSource: (entry) => library.ports.tileSource(entry),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
-			worldSample: createFinishWorldSampler({
-				snapshot: () => {
-					const snapshot = ready.snapshot();
-					const layout = ready.envelope()?.units.layout.data;
-					if (snapshot === null || layout === undefined) return null;
-					const { scene, datumMeters } = snapshot.domain;
-					return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
-				},
-				sky: () => sky.regions.canvas.sky ?? null,
-				bounds: () => contentBounds,
-				worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
-			}),
+			worldSample: libraryWorldSample,
 		},
 		materialImport: {
 			api,
@@ -540,6 +543,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		finishes: () => finishes,
 		commands: () => commands,
 		scene: () => selectionView().scenePayload,
+		envelope: ready.envelope,
+		worldSample: libraryWorldSample,
 		looks: () => sky.libraryShelf,
 		lens: () => experience.lensState,
 		previewing: () => previewController.openState,
@@ -549,8 +554,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		importArtwork: (files) => artwork.ports.importFiles(files),
 		importMaterial: (files, invoker) => appearance.ports.importMaterial(files, invoker),
 		pickLook: (id) => sky.ports.pickLibraryEntry(id),
+		privateLibrary: appearance.ports.privateLibrary,
 	});
-
 	const heightSheet = session.heightSheet();
 	const sky = createSkyFeature({
 		look: {

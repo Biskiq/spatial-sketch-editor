@@ -154,7 +154,7 @@ export function createLayoutContributions({
 		return {
 			summary: 'Place plinth',
 			facts: [
-				{ label: 'Floor datum', value: `${document.floor.elevation} m` },
+				{ label: 'Floor datum', value: `${document.levels[0]!.elevation} m` },
 				{ label: 'Creates', value: 'One ordinary Layout box' },
 			],
 			view: { component: LayoutPlacementInstrument, services },
@@ -439,31 +439,57 @@ export function createLayoutContributions({
 			),
 		heightTicks(): readonly StageHeightTick[] {
 			const datum = context.snapshot.domain.datumMeters;
+			const levels = context.snapshot.domain.levels;
+			const levelElevation = (levelId: string | undefined): number =>
+				levels.find((level) => level.id === levelId)?.elevationMeters ?? datum;
 			const ticks: StageHeightTick[] = [{ kind: 'datum', heightMeters: 0, label: 'Floor' }];
 			// Authored regions are drawn surfaces: a Terrace's top and a Roof's
-			// underside are real heights a later region or a Wall can snap to.
+			// underside are real heights a later region or a Wall can snap to. The
+			// compiled record names its Level through `floorId`; the declaration is
+			// floor-local to that Level, never to whichever Level happens to be working.
 			for (const region of context.snapshot.domain.geometry.regions) {
 				const authored = document.regions.find((candidate) => candidate.id === region.regionId);
-				const heightMeters = (region.role === 'floor' ? region.topY : region.bottomY) - datum;
-				if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
+				// §6.2: only flat carriers publish a surface tick. A sloped roof's
+				// lowest underside is not a working plane the Sheet can rest on.
+				if ((authored?.form.kind ?? 'flat') !== 'flat') continue;
+				const ownerElevation = levelElevation(region.floorId);
+				const heightMeters =
+					(region.role === 'floor' ? region.topY : region.bottomY) - ownerElevation;
+				if (!Number.isFinite(heightMeters)) continue;
 				ticks.push({
 					kind: 'found',
 					heightMeters,
 					label: `${region.role === 'floor' ? 'Terrace' : authored?.form.kind === 'shed' ? 'Shed Roof' : authored?.form.kind === 'gable' ? 'Gable Roof' : 'Flat Roof'} ${authored?.name ?? region.regionId}`,
+					levelId: region.floorId,
+					bounds: region.bounds3,
 				});
 			}
+			const compiledObjects = new Map(
+				context.snapshot.domain.geometry.objects.map(
+					(object) => [object.objectId, object] as const,
+				),
+			);
 			for (const object of document.objects) {
 				if (object.kind !== 'box' && object.kind !== 'cylinder') continue;
 				// A top tilted away from horizontal is not a surface the Plan cut can
 				// snap to; the owner publishes only its real horizontal tops.
 				if (Math.abs(object.rotation[0]) > 1e-6 || Math.abs(object.rotation[2]) > 1e-6) continue;
-				const top = object.position[1] + object.dimensions[1] / 2;
-				const heightMeters = top - datum;
-				if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
+				const compiled = compiledObjects.get(object.id);
+				const ownerElevation = levelElevation(object.levelId);
+				const top =
+					compiled?.worldAabb.max[1] ??
+					ownerElevation + object.position[1] + object.dimensions[1] / 2;
+				const heightMeters = top - ownerElevation;
+				if (!Number.isFinite(heightMeters)) continue;
 				ticks.push({
 					kind: 'found',
 					heightMeters,
 					label: `${object.kind === 'box' ? 'Box' : 'Cylinder'} ${object.id}`,
+					levelId: object.levelId,
+					...(compiled === undefined ? {} : { bounds: compiled.worldAabb }),
+					// A table top is not a working surface: furniture never makes a rail
+					// tick, even though its owner can still describe it.
+					role: 'object',
 				});
 			}
 			return ticks;

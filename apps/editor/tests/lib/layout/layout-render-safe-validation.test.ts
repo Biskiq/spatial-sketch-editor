@@ -61,6 +61,7 @@ function thickWallDocument(anchor: LayoutVec2, thickness = THICK): LayoutDocumen
 	document.walls = [
 		{
 			id: 'wall-p',
+			levelId: 'floor',
 			startJunctionId: 'j-p1',
 			endJunctionId: 'j-p2',
 			thickness,

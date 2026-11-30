@@ -114,6 +114,103 @@ export function draftAssetId(hash: string): string {
 	return `${DRAFT_TEXTURE_PREFIX}${hash.replace(/[^a-zA-Z0-9-]/g, '')}`;
 }
 
+/**
+ * One draft's verified bytes made loadable by the project scope.
+ *
+ * The Stage draws through one route texture scope. A saved item's draft is not
+ * a project asset, so its own synthetic ids are registered as an overlay: those
+ * ids load from the draft's verified readers and every ordinary id keeps the
+ * project loader. The overlay owns no store and no cache of its own.
+ */
+export type DraftTextureOverlay = {
+	readonly pins: ReadonlyMap<
+		string,
+		{ readonly hash: string; readonly mime: string; readonly size: number }
+	>;
+	readonly assetIds: ReadonlySet<string>;
+	load(
+		assetId: string,
+		signal: AbortSignal,
+	): Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
+};
+
+export function createDraftTextureOverlay(
+	sources: ReadonlyMap<string, InspectionDraftSource>,
+): DraftTextureOverlay {
+	const pins = new Map<string, { hash: string; mime: string; size: number }>();
+	const assetIds = new Set<string>();
+	const byAsset = new Map<string, InspectionDraftSource>();
+	for (const source of [...sources.values()].sort((left, right) =>
+		left.hash < right.hash ? -1 : left.hash > right.hash ? 1 : 0,
+	)) {
+		const id = draftAssetId(source.hash);
+		assetIds.add(id);
+		byAsset.set(id, source);
+		pins.set(id, { hash: source.hash, mime: source.mime, size: source.length });
+	}
+	return {
+		pins,
+		assetIds,
+		async load(assetId, signal) {
+			const source = byAsset.get(assetId);
+			if (source === undefined) throw new Error('This draft has no such image.');
+			return { bytes: await source.read(signal), mime: source.mime };
+		},
+	};
+}
+
+/**
+ * Add one draft definition and its synthetic textures to a render-only Scene.
+ *
+ * `withFinishInstancePreview` supplies the instance; this supplies what the
+ * definition needs: the recipe, its verified image mappings and the texture
+ * records whose URIs the draft overlay loads. It returns a new Scene value and
+ * never mutates or accepts one.
+ */
+export function withDraftLookSource<T extends LookSource>(
+	scene: T,
+	draft: {
+		readonly recipe: Recipe;
+		readonly recipeHash: string;
+		readonly sources: ReadonlyMap<string, InspectionDraftSource>;
+	},
+): T {
+	const images = [...draft.sources.keys()]
+		.sort()
+		.map((hash) => ({ hash, source: { textureId: draftAssetId(hash) } }));
+	const known = new Set(scene.textures.map((texture) => texture.id));
+	const textures = [
+		...scene.textures,
+		...images.flatMap((image) =>
+			known.has(image.source.textureId)
+				? []
+				: [
+						{
+							id: image.source.textureId,
+							name: image.source.textureId,
+							uri: `/project-assets/${image.source.textureId}`,
+						},
+					],
+		),
+	];
+	const current = scene.materialIndex;
+	const definitions = new Map(current?.definitions ?? []);
+	definitions.set(draft.recipeHash, draft.recipe);
+	const definitionImages = new Map(current?.definitionImages ?? []);
+	definitionImages.set(draft.recipeHash, images);
+	const merged = new Map((current?.images ?? []).map((image) => [image.hash, image]));
+	for (const image of images) merged.set(image.hash, image);
+	return {
+		...scene,
+		textures,
+		materialIndex: {
+			definitions,
+			definitionImages,
+			images: [...merged.values()],
+		},
+	} as T;
+}
+
 /** The synthetic, document-free look source for one draft. */
 export function draftLookSource(draft: InspectionDraft): LookSource {
 	const images = [...draft.sources.keys()]

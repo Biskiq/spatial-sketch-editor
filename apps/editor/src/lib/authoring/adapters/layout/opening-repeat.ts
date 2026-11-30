@@ -208,7 +208,7 @@ export function previewOpeningRepeat(input: {
 		input.document,
 		{ openingId: input.openingId, count: input.count, spacing: input.spacing },
 		input.capture ?? mintLayoutIdCapture(),
-		input.document.floor.id,
+		input.document.levels[0]!.id,
 	);
 	if (plan.kind === 'rejected') {
 		return {
@@ -243,7 +243,7 @@ function openingRepeatPlanner(): DomainPlanner<ProjectEnvelope> {
 			return refused('The intent must capture its working Layout level before evaluation.');
 		}
 		const baseline = request.snapshot.domain.source.units.layout.data;
-		if (levelId !== baseline.floor.id) {
+		if (levelId !== baseline.levels[0]!.id) {
 			return refused(`The captured working level '${levelId}' is not the accepted Layout floor.`);
 		}
 		if (request.intent.targets.length !== 1) {

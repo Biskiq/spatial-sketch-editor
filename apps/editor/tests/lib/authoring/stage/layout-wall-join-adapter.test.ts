@@ -59,7 +59,7 @@ const allocator: NodingIdAllocator = {
 
 function emptyDocument(): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	return base;
 }
 
@@ -85,6 +85,7 @@ function documentOf(
 	base.junctions = junctions.map(([id, at]) => ({ id, point: [at[0], at[1]] as LayoutVec2 }));
 	base.walls = walls.map((wall) => ({
 		id: wall.id,
+		levelId: 'floor',
 		startJunctionId: wall.start,
 		endJunctionId: wall.end,
 		thickness: wall.thickness ?? 0.2,
@@ -153,7 +154,7 @@ function splitEnclosureFixture(): {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the A2 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -164,7 +165,7 @@ function splitEnclosureFixture(): {
 		split.document,
 		{ wallId: otherWallId, kind: 'window', offset: 1, width: 1, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		split.document.floor.id
+		split.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`A2 Opening fixture refused: ${opening.rejection.message}`);
 	return {
@@ -190,7 +191,7 @@ function enclosureDocument(): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the A2 enclosure was refused');
 	return chained.document;
@@ -616,6 +617,7 @@ describe('Join walls', () => {
 		base.walls = [
 			{
 				id: 'curve',
+				levelId: 'floor',
 				startJunctionId: 'c1',
 				endJunctionId: 'c2',
 				thickness: 0.2,
@@ -697,7 +699,7 @@ describe('Join walls', () => {
 
 	it('refuses a three-Wall Joint through the planner its intent calls, in words', async () => {
 		const document = threeWallJointFixture();
-		const plan = planDissolveJunction(document, 'j', freshCapture(), document.floor.id);
+		const plan = planDissolveJunction(document, 'j', freshCapture(), document.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') throw new Error('unreachable');
 		expect(plan.rejection.code).toBe('junction_degree_not_two');

@@ -432,7 +432,7 @@ describe('F.1 references-v1 — stable ID ordering', () => {
 		expect(compareReferences(atHeldContent, locked)).not.toBe(0);
 
 		const atLevel = layoutReference({
-			location: { kind: 'layout-location', levelId: 'floor-1', structureInstancePath: [] }
+			location: { kind: 'layout-location', levelId: 'floor', structureInstancePath: [] }
 		});
 		const atOtherLevel = layoutReference({
 			location: { kind: 'layout-location', levelId: 'floor-2', structureInstancePath: [] }
@@ -441,7 +441,7 @@ describe('F.1 references-v1 — stable ID ordering', () => {
 		// project-root and a layout location are different qualifications, not equal ones.
 		expect(compareReferences(atLevel, layoutReference())).not.toBe(0);
 		const nestedLevel = layoutReference({
-			location: { kind: 'layout-location', levelId: 'floor-1', structureInstancePath: ['instance-1'] }
+			location: { kind: 'layout-location', levelId: 'floor', structureInstancePath: ['instance-1'] }
 		});
 		expect(compareReferences(atLevel, nestedLevel)).toBeLessThan(0);
 
@@ -463,7 +463,7 @@ describe('F.1 references-v1 — stable ID ordering', () => {
  */
 function unitLayout(): LayoutUnitPayload {
 	const layout = createEmptyWallFirstLayoutDocument();
-	layout.floor = { id: 'floor-2', name: 'First floor', elevation: 3 };
+	layout.levels[0]! = { id: 'floor-2', name: 'First floor', elevation: 3 };
 	layout.junctions = [
 		{ id: 'junction-1', point: [0, 0] },
 		{ id: 'junction-2', point: [5, 0] },
@@ -473,6 +473,7 @@ function unitLayout(): LayoutUnitPayload {
 	layout.walls = [
 		{
 			id: 'wall-1',
+			levelId: 'floor-2',
 			startJunctionId: 'junction-1',
 			endJunctionId: 'junction-2',
 			thickness: 0.2,
@@ -484,6 +485,7 @@ function unitLayout(): LayoutUnitPayload {
 		// wall-2 *displays* "wall-1": identity is the id, never the authored name.
 		{
 			id: 'wall-2',
+			levelId: 'floor-2',
 			startJunctionId: 'junction-2',
 			endJunctionId: 'junction-3',
 			thickness: 0.1,
@@ -494,6 +496,7 @@ function unitLayout(): LayoutUnitPayload {
 		},
 		{
 			id: 'wall-3',
+			levelId: 'floor-2',
 			startJunctionId: 'junction-3',
 			endJunctionId: 'junction-4',
 			thickness: 0.2,
@@ -503,6 +506,7 @@ function unitLayout(): LayoutUnitPayload {
 		},
 		{
 			id: 'wall-4',
+			levelId: 'floor-2',
 			startJunctionId: 'junction-4',
 			endJunctionId: 'junction-1',
 			thickness: 0.2,
@@ -537,7 +541,7 @@ function unitLayout(): LayoutUnitPayload {
 		}
 	];
 	layout.objects = [
-		{ id: 'object-1', kind: 'box', position: [1, 2, 3], rotation: [0, 0, 0], dimensions: [1, 1, 1] }
+		{ levelId: 'floor-2',  id: 'object-1', kind: 'box', position: [1, 2, 3], rotation: [0, 0, 0], dimensions: [1, 1, 1] }
 	];
 	return layout;
 }
@@ -786,7 +790,7 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 		const byName = resolveReference(currentReference({ subject: { kind: 'wall', id: 'perimeter-wall' } }), read);
 		expect(byName.kind === 'failed' && byName.code).toBe('missing');
 		// A level the source does not author is a missing subject, not a second level.
-		const kind = resolveReference(currentReference({ subject: { kind: 'level', id: 'floor-1' } }), read);
+		const kind = resolveReference(currentReference({ subject: { kind: 'level', id: 'floor' } }), read);
 		expect(kind.kind === 'failed' && kind.code).toBe('missing');
 		// A subject kind no unit resolver declares is unsupported, not missing.
 		const unsupportedKind = resolveReference(currentReference({ subject: { kind: 'placed-structure', id: 's-1' } }), read);
@@ -796,7 +800,7 @@ describe('F.1 references-v1 — unit-backed read context', () => {
 	it('qualifies the one authored level and invents no structure or level schema', () => {
 		// The authored floor ID is the level qualification; another level is missing.
 		const otherLevel = resolveReference(
-			currentReference({ location: { kind: 'layout-location', levelId: 'floor-1', structureInstancePath: [] } }),
+			currentReference({ location: { kind: 'layout-location', levelId: 'floor', structureInstancePath: [] } }),
 			read
 		);
 		expect(otherLevel.kind === 'failed' && otherLevel.code).toBe('missing');

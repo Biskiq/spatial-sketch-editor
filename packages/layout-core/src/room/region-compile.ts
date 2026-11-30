@@ -12,7 +12,7 @@ import {
 } from '../geometry/types';
 import { regionGeometryIssues, regionVerticalBand } from './region-validation';
 import { compileRegionFormFaces } from './region/form-geometry';
-import type { LayoutDocumentWallFirst, LayoutRegion } from '../wall/types';
+import type { LayoutDocumentWallFirst, LayoutLevel, LayoutRegion } from '../wall/types';
 
 export type RetainedRegion = {
 	authored: readonly unknown[];
@@ -50,10 +50,10 @@ export function regionUnitBounds(regions: readonly CompiledRegion[]): LayoutBoun
  */
 function flatRegionFaces(
 	region: LayoutRegion,
-	floor: LayoutDocumentWallFirst['floor'],
+	datum: number,
 ): { faces: CompiledRegion['faces']; bottomY: number; topY: number } {
 	const footprint = region.footprint.points;
-	const [bottomY, topY] = regionVerticalBand(region, floor.elevation);
+	const [bottomY, topY] = regionVerticalBand(region, datum);
 	const top = footprint.map(([x, z]): Vec3 => [x, topY, z]);
 	const bottom = footprint.map(([x, z]): Vec3 => [x, bottomY, z]);
 	const faces: CompiledRegion['faces'] = [
@@ -76,16 +76,16 @@ function flatRegionFaces(
 
 function compileRegion(
 	region: LayoutRegion,
-	floor: LayoutDocumentWallFirst['floor'],
+	level: LayoutLevel,
 	authored: readonly unknown[],
 	index: number,
 ): RetainedRegion | { readonly issue: LayoutGeometryIssue } {
 	const { id: regionId, role } = region;
 	const footprint = region.footprint.points.map(([x, z]): [number, number] => [x, z]);
-	const datumY = floor.elevation + region.elevation;
+	const datumY = level.elevation + region.elevation;
 	const compiledForm =
 		region.form.kind === 'flat'
-			? { kind: 'flat' as const, ...flatRegionFaces(region, floor) }
+			? { kind: 'flat' as const, ...flatRegionFaces(region, level.elevation) }
 			: compileRegionFormFaces(
 					{
 						role,
@@ -111,12 +111,14 @@ function compileRegion(
 		min: [bounds2.min[0], bottomY, bounds2.min[1]],
 		max: [bounds2.max[0], topY, bounds2.max[1]],
 	};
-	const parts = ['region', floor.id, regionId];
+	const parts = ['region', level.id, regionId];
 	const cacheKey = cacheKeyOf([...parts, ...authored]);
 	const compiled: CompiledRegion = {
 		id: geometryId(parts),
 		cacheKey,
 		regionId,
+		// Compiled Floor identity is the Level id (ML0's additive `floorId`).
+		floorId: level.id,
 		role,
 		footprint,
 		form: region.form,
@@ -133,13 +135,13 @@ function compileRegion(
 		authored,
 		compiled,
 		polygon: {
-			id: geometryId([kind, floor.id, regionId]),
+			id: geometryId([kind, level.id, regionId]),
 			cacheKey,
 			kind,
 			polygon: footprint,
 			aabb: bounds2,
 			sourceId: regionId,
-			floorId: floor.id,
+			floorId: level.id,
 			elevation: role === 'floor' ? topY : bottomY,
 		},
 		aabb: {
@@ -149,7 +151,7 @@ function compileRegion(
 			aabb: bounds2,
 			bounds3,
 			sourceId: regionId,
-			floorId: floor.id,
+			floorId: level.id,
 		},
 	};
 }
@@ -165,13 +167,21 @@ export function compileRegions(
 		reuse?.regions.clear();
 		return { regions, polygons, aabbs, bounds3: null, issues: [] };
 	}
-	const issues = regionGeometryIssues(document.regions);
+	const levelElevationById = new Map(
+		document.levels.map((level) => [level.id, level.elevation] as const),
+	);
+	const issues = regionGeometryIssues(
+		document.regions,
+		(levelId) => levelElevationById.get(levelId) ?? 0,
+	);
 	if (issues.length) return { regions, polygons, aabbs, bounds3: null, issues };
 	const live = new Set<string>();
 	for (const [index, region] of document.regions.entries()) {
+		const level = document.levels.find((candidate) => candidate.id === region.levelId);
+		if (!level) continue;
 		const authored = [
-			document.floor.id,
-			document.floor.elevation,
+			level.id,
+			level.elevation,
 			region.role,
 			region.footprint,
 			region.elevation,
@@ -182,7 +192,7 @@ export function compileRegions(
 		if (retained && sameAuthored(retained.authored, authored)) {
 			reuse!.counters.regionsReused++;
 		} else {
-			const compiled = compileRegion(region, document.floor, authored, index);
+			const compiled = compileRegion(region, level, authored, index);
 			if ('issue' in compiled) {
 				return { regions: [], polygons: [], aabbs: [], bounds3: null, issues: [compiled.issue] };
 			}

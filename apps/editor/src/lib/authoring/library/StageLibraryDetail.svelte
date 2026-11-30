@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { MaterialId } from '@portfolio/project-model/scene';
 	import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
+import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 	import FinishInspectionView from './FinishInspectionView.svelte';
 	import type { LibraryInspectionSettings } from './library-inspection';
 	import type { LibraryCard, LibraryFinishEntry } from './library-catalogue';
@@ -16,6 +17,7 @@
 		inspection,
 		onInspection,
 		tileSource,
+		worldFor = () => ({ world: null, reason: 'Place it to see it in this room' }),
 		closeDetail,
 		switchVariant,
 		choose,
@@ -40,6 +42,10 @@
 		inspection: LibraryInspectionSettings;
 		onInspection: (next: LibraryInspectionSettings) => void;
 		tileSource: (entry: LibraryFinishEntry) => FinishTileSource | null;
+		worldFor?: (entry: LibraryFinishEntry) => {
+			readonly world: WorldLightSample | null;
+			readonly reason: string | null;
+		};
 		closeDetail: () => void;
 		switchVariant: (card: LibraryCard, id: MaterialId) => void;
 		choose: (entry: LibraryFinishEntry, keepOpen: boolean) => void;
@@ -59,6 +65,8 @@
 	const entry = $derived(selectedCard.entry);
 	const swappable = $derived(entry.source === 'curated' && entry.curatedId !== null);
 	const saved = $derived(entry.source === 'mine');
+	const detailWorld = $derived(worldFor(entry));
+	const maps = $derived(entry.mapFacts);
 
 </script>
 
@@ -87,6 +95,8 @@
 		imageUri={entry.imageUri}
 		label={selectedCard.title}
 		materialKey={entry.key}
+		world={detailWorld.world}
+		worldReason={detailWorld.reason ?? 'Place it to see it in this room'}
 		settings={inspection}
 		onSettings={onInspection}
 	/>
@@ -110,7 +120,12 @@
 		<dd>{entry.source === 'curated' ? entry.familyLabel : entry.source === 'mine' ? entry.materialLabel : `${entry.materialLabel}${entry.changes > 0 ? ` · ${entry.changes} change${entry.changes === 1 ? '' : 's'}` : ''}`}</dd>
 		<dt>Real size</dt><dd>{entry.tileSize ?? '—'}</dd>
 		<dt>Sheen</dt><dd>{entry.reading.steps.find((step) => step.id === entry.reading.current)?.label ?? 'Custom'} · r {entry.sheen.toFixed(2)}{entry.metalness >= 0.5 ? ' · metal' : ''}</dd>
-		<dt>Maps</dt><dd>{entry.hasColourImage ? 'colour · relief · sheen' : 'relief · sheen'}</dd>
+		<dt>Maps</dt><dd>{maps === undefined ? '—' : maps.length === 0 ? 'Colour only' : maps.map((fact) => fact.label).join(' · ')}</dd>
+		{#if maps !== undefined}
+			{#each maps as fact (fact.role)}
+				<dt>{fact.label}</dt><dd>{fact.provenance === 'override' ? 'This Finish' : 'Base recipe'}{fact.detail === null ? '' : ` · ${fact.detail}`}</dd>
+			{/each}
+		{/if}
 		<dt>Source</dt><dd>{entry.source === 'curated' ? 'Curated · CC0 source' : entry.source === 'mine' ? `My library${entry.libraryItem === undefined ? '' : ` · saved ${entry.libraryItem.savedAt}`}` : 'In this project'}</dd>
 		{#if !saved}<dt>Used by</dt><dd>{entry.usage === 0 ? 'nothing' : `${entry.usage} ${entry.usage === 1 ? 'surface' : 'surfaces'}`}</dd>{/if}
 		{#if entry.warning !== null}<dt class="warn">Image</dt><dd class="warn">{entry.warning}</dd>{/if}
@@ -146,13 +161,16 @@
 				>Apply to {target.label}</button>
 			{/if}
 		{/if}
-		{#if !saved}<button
+		<button
 			type="button"
 			class="btn"
-			title="Open it in the Material editor as a draft — nothing is written until you apply"
+			title={saved
+				? 'Edit a draft of this saved material — Apply makes a project Finish, Save as new makes a private copy'
+				: 'Open it in the Material editor as a draft — nothing is written until you apply'}
 			data-library-customise
+			disabled={working || busy}
 			onclick={() => onCustomise(entry)}
-		>Customise…</button>{/if}
+		>Customise…</button>
 		{#if entry.source === 'project' && entry.ref !== null}
 			<button type="button" class="btn ghost" disabled={working || busy} onclick={() => onSaveMine(entry)}>Save to My library</button>
 		{/if}

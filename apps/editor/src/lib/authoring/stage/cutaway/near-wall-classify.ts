@@ -24,6 +24,7 @@
  */
 import {
 	pointInPolygon,
+	subjectBaseReader,
 	type CompiledPhysicalWall,
 	type CompiledRoom,
 	type LayoutVec2,
@@ -381,11 +382,12 @@ export function classifyNearWalls(input: NearWallClassifyInput): NearWallClassif
 	const stubTopY = space.floorElevation + STUB_HEIGHT_METERS;
 	const samples = sightSamples(space);
 	if (samples.length === 0) return { spaceId: space.roomId, stubTopY, cut: new Set() };
-	const elevationByFloor = new Map(input.floors.map((floor) => [floor.floorId, floor.elevation]));
+	// One indexed subject base: every Wall's vertical extent is measured from its
+	// own base, so ML11b's `baseOffset` reaches the classifier unchanged.
+	const baseOf = subjectBaseReader({ floors: input.floors });
 	const cut = new Set<string>();
 	for (const compiled of input.walls) {
-		const elevation = elevationByFloor.get(compiled.floorId) ?? 0;
-		const wall = wallOf(compiled, elevation);
+		const wall = wallOf(compiled, baseOf(compiled));
 		if (!(wall.topY > space.floorElevation + 1e-9 && wall.bottomY < space.ceilingElevation - 1e-9))
 			continue;
 		if (!(wall.topY > stubTopY + STUB_NOTHING_TO_REMOVE_METERS)) continue;

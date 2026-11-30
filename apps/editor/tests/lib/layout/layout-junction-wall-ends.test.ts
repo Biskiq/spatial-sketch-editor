@@ -46,7 +46,7 @@ function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: La
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions,
 		walls,
 		rooms: [],

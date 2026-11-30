@@ -7,6 +7,7 @@ import type {
 	CompiledRoom,
 	LayoutBounds2,
 } from '../../geometry/types';
+import { subjectBaseReader } from '../../geometry/subject-base';
 import { compiledWallTopPeak } from '../../wall/wall-top';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import type { LayoutVec2 } from '../../geometry/coordinates';
@@ -165,14 +166,19 @@ export function wallPeakHeight(wall: Pick<CompiledPhysicalWall, 'height' | 'topP
  * candidate set has exactly one definition. Compiled spans are ordered by distance
  * along the Wall, so a Wall's placements are deterministic without depending on the
  * order the compiler happened to emit them.
+ *
+ * `baseY` is **that Wall's** subject base (C1), never the document's working
+ * datum. A compiled storage span is floor-local; feeding a raised Wall the active
+ * datum would lift its placements by the wrong amount and mis-state where the cut
+ * passes through it.
  */
-export function wallCandidatesOf(wall: CompiledPhysicalWall, datumMeters: number): Candidate[] {
+export function wallCandidatesOf(wall: CompiledPhysicalWall, baseY: number): Candidate[] {
 	if (wall.solidSpans.length === 0) {
 		return [
 			{
 				sourceKind: 'wall',
 				sourceId: wall.wallId,
-				extent: { minY: datumMeters, maxY: datumMeters + wallPeakHeight(wall) },
+				extent: { minY: baseY, maxY: baseY + wallPeakHeight(wall) },
 				plan: { kind: 'polyline', polyline: [] },
 				subRef: null,
 				symbolOnly: false,
@@ -187,7 +193,7 @@ export function wallCandidatesOf(wall: CompiledPhysicalWall, datumMeters: number
 		candidates.push({
 			sourceKind: 'wall',
 			sourceId: wall.wallId,
-			extent: { minY: datumMeters + span.bottomY, maxY: datumMeters + span.topY },
+			extent: { minY: baseY + span.bottomY, maxY: baseY + span.topY },
 			plan: { kind: 'span', start: span.start, end: span.end },
 			subRef: { kind: 'interval', start: span.startDistance, end: span.endDistance },
 			symbolOnly: false,
@@ -196,13 +202,14 @@ export function wallCandidatesOf(wall: CompiledPhysicalWall, datumMeters: number
 	return candidates;
 }
 
-export function openingCandidate(opening: CompiledOpening, datumMeters: number): Candidate {
+/** One Opening's candidate. Its sill and height are floor-local to its host Wall's base. */
+export function openingCandidate(opening: CompiledOpening, baseY: number): Candidate {
 	return {
 		sourceKind: 'opening',
 		sourceId: opening.openingId,
 		extent: {
-			minY: datumMeters + opening.sillHeight,
-			maxY: datumMeters + opening.sillHeight + opening.height,
+			minY: baseY + opening.sillHeight,
+			maxY: baseY + opening.sillHeight + opening.height,
 		},
 		plan: { kind: 'polyline', polyline: opening.centerPolyline },
 		subRef: { kind: 'interval', start: opening.offset, end: opening.offset + opening.width },
@@ -234,29 +241,37 @@ export function roomFloorCandidate(room: CompiledRoom): Candidate {
 	};
 }
 
-export function wallCandidates(geometry: CompiledLayoutGeometry, datumMeters: number): Candidate[] {
+export function wallCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 	const walls: readonly CompiledPhysicalWall[] = [...geometry.walls].sort(
 		compareSourceIds((wall) => wall.wallId),
 	);
 	const candidates: Candidate[] = [];
-	for (const wall of walls)
-		for (const candidate of wallCandidatesOf(wall, datumMeters)) candidates.push(candidate);
+	// One indexed reader per Plan source set. The total policy for a compile that
+	// does not carry the Wall's Floor is the same documented origin the Section
+	// body uses, and it is named once in `subjectBaseReader`.
+	const baseOf = subjectBaseReader(geometry);
+	for (const wall of walls) {
+		for (const candidate of wallCandidatesOf(wall, baseOf(wall))) candidates.push(candidate);
+	}
 	return candidates;
 }
 
-export function openingCandidates(
-	geometry: CompiledLayoutGeometry,
-	datumMeters: number,
-): Candidate[] {
+export function openingCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 	const byId = new Map<string, CompiledOpening>();
 	for (const wall of geometry.walls) {
 		for (const opening of wall.openings) {
 			if (!byId.has(opening.openingId)) byId.set(opening.openingId, opening);
 		}
 	}
+	const baseOf = subjectBaseReader(geometry);
+	const baseByWallId = new Map<string, number>();
+	for (const wall of geometry.walls) baseByWallId.set(wall.wallId, baseOf(wall));
+	// An Opening inherits its host Wall's base. A missing host is a malformed
+	// record: the origin keeps it placeable, and it is the same documented
+	// fallback every compiled-subject consumer shares.
 	return [...byId.values()]
 		.sort(compareSourceIds((opening) => opening.openingId))
-		.map((opening) => openingCandidate(opening, datumMeters));
+		.map((opening) => openingCandidate(opening, baseByWallId.get(opening.segmentId) ?? 0));
 }
 
 export function objectCandidates(geometry: CompiledLayoutGeometry): Candidate[] {

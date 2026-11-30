@@ -14,7 +14,11 @@
 	import { useRenderResources } from '$lib/render/resources/render-resources';
 	import { createInspectionHost } from '$lib/render/materials/inspection-host';
 	import { tryUseFinishTiles } from '$lib/authoring/look/finish-tiles-context';
-	import type { FinishTileInspect, FinishTileRender } from '$lib/render/materials/finish-tiles.svelte';
+	import type {
+	FinishTileInspect,
+	FinishTilePreview,
+	FinishTileRender,
+} from '$lib/render/materials/finish-tiles.svelte';
 
 	const rendererState = useCanvasRendererState();
 	const resources = useRenderResources();
@@ -48,12 +52,20 @@
 		return host.observe(request, onState);
 	};
 
+	/** Import's two finite samples: independent slots, same host and lane. */
+	const preview: FinishTilePreview = async (request, signal) => {
+		if (!attach()) return { status: 'refused', issues: [{ code: 'renderer-unavailable' }] };
+		return host.preview(request, signal);
+	};
+
 	onMount(() => {
 		const unregister = tiles?.registerRenderer(render);
 		const unregisterInspector = tiles?.registerInspector(inspect);
+		const unregisterPreviewer = tiles?.registerPreviewer(preview);
 		return () => {
 			unregister?.();
 			unregisterInspector?.();
+			unregisterPreviewer?.();
 			host.dispose();
 		};
 	});

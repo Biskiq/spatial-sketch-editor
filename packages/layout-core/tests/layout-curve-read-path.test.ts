@@ -39,6 +39,7 @@ function singleWallDocument(centerline: LayoutWall['centerline']): LayoutDocumen
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -111,6 +112,7 @@ function enclosureDocument(
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -120,6 +122,7 @@ function enclosureDocument(
 		},
 		{
 			id: 'wall-b',
+			levelId: 'floor',
 			startJunctionId: 'j-b',
 			endJunctionId: 'j-c',
 			thickness: 0.2,
@@ -129,6 +132,7 @@ function enclosureDocument(
 		},
 		{
 			id: 'wall-c',
+			levelId: 'floor',
 			startJunctionId: 'j-c',
 			endJunctionId: 'j-d',
 			thickness: 0.2,
@@ -138,6 +142,7 @@ function enclosureDocument(
 		},
 		{
 			id: 'wall-d',
+			levelId: 'floor',
 			startJunctionId: 'j-d',
 			endJunctionId: 'j-a',
 			thickness: 0.2,

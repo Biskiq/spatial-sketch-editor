@@ -161,11 +161,19 @@ function transitionFrame(
 	// A face entry and its return run in 3D at both ends. The
 	// orthographic weight is therefore zero throughout, and the pose eases over
 	// the whole duration instead of reserving the flip's Paper pose-hold share.
-	const inPlace3d = transition.from === '3d' && transition.to === '3d';
-	const orthographicWeight = inPlace3d ? 0 : transition.from === 'plan' ? 1 - eased : eased;
+	// The same in-place rule covers a Plan-only travel: the projection stays
+	// orthographic throughout rather than easing toward a 3D end it does not have.
+	const inPlace = transition.from === transition.to;
+	const orthographicWeight = inPlace
+		? transition.from === 'plan'
+			? 1
+			: 0
+		: transition.from === 'plan'
+			? 1 - eased
+			: eased;
 	// The pose is overhead for the Plan end of the flip while the projection keeps
 	// flattening, so Paper's reveal has time on the ground it will register with.
-	const poseEased = inPlace3d
+	const poseEased = inPlace
 		? eased
 		: smoothstep(
 				transition.from === 'plan'
@@ -204,6 +212,20 @@ function transitionFrame(
 		},
 		orthographicWeight,
 	};
+}
+
+/**
+ * The pose a running transition shows at a clock.
+ *
+ * One reading of a transition's pose, shared by evaluation and by a lift that
+ * retargets an in-flight move: the new move must depart from the pose a viewer
+ * is actually looking at, not from either declared endpoint.
+ */
+export function transitionPoseAt(
+	transition: ViewportTransition,
+	clockSeconds: number,
+): InspectionPose {
+	return transitionFrame(transition, transitionProgress(transition, clockSeconds)).pose;
 }
 
 function unavailable(

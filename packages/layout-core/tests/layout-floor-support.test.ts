@@ -37,12 +37,12 @@ function enclosure(floorElevation = 0): LayoutDocumentWallFirst {
 	if (floorElevation === 0) return closeChain(baseline);
 	return closeChain({
 		...baseline,
-		floor: { ...baseline.floor, elevation: floorElevation }
+		levels: [{ ...baseline.levels[0]!, elevation: floorElevation }]
 	});
 }
 
 function closeChain(baseline: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
-	const plan = planWallChain({ baseline, points: RECT, close: true, capture: freshCapture(), levelId: baseline.floor.id });
+	const plan = planWallChain({ baseline, points: RECT, close: true, capture: freshCapture(), levelId: baseline.levels[0]!.id });
 	if (plan.kind !== 'success') throw new Error(`enclosure failed: ${JSON.stringify(plan)}`);
 	return plan.document;
 }
@@ -237,7 +237,7 @@ describe('floor-support query over the canonical compiled Layout', () => {
 			points: [p(20, -4), p(27, -4), p(27, 2), p(20, 2)],
 			close: true,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (addition.kind !== 'success') throw new Error('second enclosure failed');
 		const { geometry, issues } = compileWallFirstLayoutGeometry(addition.document);

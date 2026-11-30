@@ -45,6 +45,7 @@ import {
 	type ArtworkScope,
 } from '$lib/render/artwork/artwork-scope';
 import { runBoundLoad, type ReplacementEpochToken, type StageSession } from '../stage-session';
+import { createDraftTextureOverlayHolder } from './draft-texture-overlay';
 import { stageEnvelope } from '../unit-stage-source';
 import type { StageReadSnapshot } from '../accepted-read';
 
@@ -96,14 +97,12 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	/** Bumped after a decode so a Card reading dimensions/a preview re-renders. */
 	let textureAssetsRevision = $state(0);
 	let textureDisposed = false;
+	const draftTextures = createDraftTextureOverlayHolder();
 	const textureScope: ProjectTextureScope = (input.createTextureScope ?? createProjectTextureScope)(
 		{
 			scopeId: `project:${input.projectId}`,
-			load: (assetId, signal) =>
-				input.resolveTexture === undefined
-					? Promise.reject(new Error('Finish image storage is unavailable.'))
-					: input.resolveTexture(assetId, signal),
-			pins: () => texturePins,
+			load: (assetId, signal) => draftTextures.load(assetId, signal, input.resolveTexture),
+			pins: () => draftTextures.pins(texturePins),
 			onFailure: (uri, message) => {
 				if (textureFailures.has(uri) && textureFailures.get(uri) === message) return;
 				const next = new Map(textureFailures);
@@ -390,6 +389,7 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		textureFailed(uri: string): boolean {
 			return textureFailures.has(uri);
 		},
+		setDraftOverlay: draftTextures.set,
 		retryTexture,
 		resolve,
 		disposeArtwork,

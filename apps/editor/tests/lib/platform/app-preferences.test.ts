@@ -17,7 +17,8 @@ describe('browser-local app preferences', () => {
 			roomLabels2d: false,
 			roomLabels3d: true,
 			paperTone2d: 'cream',
-			paperTone3d: 'sage'
+			paperTone3d: 'sage',
+			lightInfluence: false
 		} as const;
 		writeAppPreferences(preferences);
 		expect(readAppPreferences()).toEqual(preferences);
@@ -29,7 +30,7 @@ describe('browser-local app preferences', () => {
 		expect(() => writeAppPreferences(DEFAULT_APP_PREFERENCES)).not.toThrow();
 		vi.stubGlobal('localStorage', { getItem: () => '{invalid' });
 		expect(readAppPreferences()).toEqual(DEFAULT_APP_PREFERENCES);
-		vi.stubGlobal('localStorage', { getItem: () => '{"planAppearance":"bad","reducedMotion":"true","motionSpeed":"bad","roomLabels2d":"no","paperTone3d":"neon"}' });
+		vi.stubGlobal('localStorage', { getItem: () => '{"planAppearance":"bad","reducedMotion":"true","motionSpeed":"bad","roomLabels2d":"no","paperTone3d":"neon","lightInfluence":"no"}' });
 		expect(readAppPreferences()).toEqual(DEFAULT_APP_PREFERENCES);
 	});
 });

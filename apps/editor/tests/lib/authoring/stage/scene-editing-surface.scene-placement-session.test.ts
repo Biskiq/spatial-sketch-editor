@@ -88,7 +88,7 @@ async function supportedProject(
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	let layout = planned.document;
@@ -512,6 +512,27 @@ describe('Scene placement session', () => {
 		expect(await session.commitPlace()).toEqual({ kind: 'committed' });
 		expect(port.intents).toHaveLength(2);
 		expect(session.armed()).toBe('place');
+	});
+
+	it('previews and commits Alt free placement at the working horizon', async () => {
+		const { session, port } = await sessionFor([boxEntity()]);
+		const free = {
+			kind: 'free' as const,
+			elevation: 2.4,
+			generationId: 'generation-1'
+		};
+		session.beginPlace('box');
+		const preview = session.previewPlace('box', 3.25, 4.5, free.elevation, null, free);
+		expect(preview.kind).toBe('candidate');
+		if (preview.kind !== 'candidate') return;
+		// The free horizon is the contact plane, so the box's -0.5 m contact rests at 2.9 m.
+		expect(preview.candidate.position[1]).toBeCloseTo(2.9, 9);
+
+		expect(await session.commitPlace()).toEqual({ kind: 'committed' });
+		const payload = port.intents[0]!.payload as {
+			readonly supportChoice?: { readonly kind: string; readonly elevation: number };
+		};
+		expect(payload.supportChoice).toMatchObject({ kind: 'free', elevation: 2.4 });
 	});
 
 	it('keeps the pinned raised support when the armed tile is re-applied before release', async () => {

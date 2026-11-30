@@ -78,7 +78,7 @@ function rectangleDocument(): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: (
 			[
@@ -89,6 +89,7 @@ function rectangleDocument(): LayoutDocumentWallFirst {
 			] as const
 		).map(([id, startJunctionId, endJunctionId]) => ({
 			id,
+			levelId: 'floor',
 			startJunctionId,
 			endJunctionId,
 			thickness: 0.2,
@@ -771,6 +772,7 @@ describe('SL3c dimensions', () => {
 	it('measures a gable Region’s thickness at the ridge, not its gable rise', () => {
 		const document = regionDocument({
 			id: 'roof',
+			levelId: 'floor',
 			role: 'overhead',
 			footprint: {
 				kind: 'polygon',
@@ -806,6 +808,7 @@ describe('SL3c dimensions', () => {
 	it('measures each arm of a concave U Region on its own interval', () => {
 		const document = regionDocument({
 			id: 'court',
+			levelId: 'floor',
 			role: 'floor',
 			footprint: {
 				kind: 'polygon',
@@ -876,6 +879,7 @@ describe('SL3c dimensions', () => {
 	it('measures a flat Region’s top at the interval end and its thickness at the cut', () => {
 		const document = regionDocument({
 			id: 'terrace',
+			levelId: 'floor',
 			role: 'floor',
 			footprint: {
 				kind: 'polygon',
@@ -910,6 +914,7 @@ describe('SL3c dimensions', () => {
 	it('measures a shed Region’s two end elevations and the vertical thickness at the same u', () => {
 		const document = regionDocument({
 			id: 'shed',
+			levelId: 'floor',
 			role: 'overhead',
 			footprint: {
 				kind: 'polygon',
@@ -957,6 +962,7 @@ describe('SL3c dimensions', () => {
 			walls: [
 				{
 					id: 'curve',
+					levelId: 'floor',
 					startJunctionId: 'c1',
 					endJunctionId: 'c2',
 					thickness: 0.2,
@@ -1023,6 +1029,7 @@ describe('SL3c dimensions', () => {
 			walls: [
 				{
 					id: 'near',
+					levelId: 'floor',
 					startJunctionId: 'a1',
 					endJunctionId: 'a2',
 					thickness: 0.2,
@@ -1032,6 +1039,7 @@ describe('SL3c dimensions', () => {
 				},
 				{
 					id: 'beyond',
+					levelId: 'floor',
 					startJunctionId: 'b1',
 					endJunctionId: 'b2',
 					thickness: 0.2,

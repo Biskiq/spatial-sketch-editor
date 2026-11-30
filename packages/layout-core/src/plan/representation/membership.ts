@@ -380,8 +380,8 @@ export function evaluateLayoutPlan(
 
 	const measurement = measurementContext(parameters, context);
 	const candidates: readonly Candidate[] = [
-		...wallCandidates(compiled, context.datumMeters),
-		...openingCandidates(compiled, context.datumMeters),
+		...wallCandidates(compiled),
+		...openingCandidates(compiled),
 		...objectCandidates(compiled),
 		...roomFloorCandidates(compiled),
 		...compiled.regions

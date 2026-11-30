@@ -26,6 +26,7 @@ function regionDocument(): LayoutDocumentWallFirst {
 	]);
 	document.regions.push({
 		id: 'terrace',
+		levelId: document.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
 		elevation: 0.2,
@@ -42,6 +43,7 @@ function slabsDocument(): LayoutDocumentWallFirst {
 	document.regions.push(
 		{
 			id: 'mat',
+			levelId: document.levels[0]!.id,
 			role: 'floor',
 			footprint: { kind: 'polygon', points: [[1, 1], [3, 1], [3, 2], [1, 2]] },
 			elevation: 0,
@@ -51,6 +53,7 @@ function slabsDocument(): LayoutDocumentWallFirst {
 		},
 		{
 			id: 'canopy',
+			levelId: document.levels[0]!.id,
 			role: 'overhead',
 			footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
 			elevation: 2.6,
@@ -205,6 +208,23 @@ describe('S5b — retained Region face materials', () => {
 		expect(colorOf(canopyTop)).toBe('111018');
 		expect(colorOf(canopyUnderside)).toBe('111018');
 		expect(canopyEdge).toBe(canopyUnderside);
+
+		representation.dispose();
+		store.dispose();
+	});
+
+	it('reads the datum bias from the Region own Level floor, never floors[0] (ML0)', () => {
+		const geometry = compileWallFirstLayoutGeometry(slabsDocument()).geometry;
+		// A second Level's floor sorts first. A Region on the raised storey must keep
+		// its datum-aligned top even though the first compiled floor is elsewhere.
+		const decoyFloor = { ...geometry.floors[0]!, floorId: 'floor-decoy', elevation: 100 };
+		const twoLevels = { ...geometry, floors: [decoyFloor, ...geometry.floors] };
+		const store = createMaterialStore();
+		const representation = createRegionRepresentation(store);
+		representation.update(twoLevels);
+
+		expect((representation.objectOf('mat') as Mesh).renderOrder).toBe(1);
+		expect((representation.objectOf('terrace') as Mesh).renderOrder).toBe(0);
 
 		representation.dispose();
 		store.dispose();

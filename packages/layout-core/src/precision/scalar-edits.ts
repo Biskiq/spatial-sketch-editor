@@ -359,8 +359,8 @@ export function planExactWallThickness(
  *
  * Height is independent of X/Z topology: the Wall stays the same authored Wall
  * with the same `role` and the same Room participation; only its vertical extent
- * changes (`topY = floor.elevation + height`). The shared 1,000 m geometry
- * envelope applies; there is no Floor-relative or storey-height cap, so a Wall
+ * changes (`topY = level.elevation + height`). The shared 1,000 m geometry
+ * envelope applies; there is no Level-relative or storey-height cap, so a Wall
  * may be shorter or taller than its neighbours within that envelope. A Wall
  * shortened below a hosted Opening's top still rejects atomically with the Opening
  * untouched (the canonical Opening validator owns that rule), and nothing is ever

@@ -38,6 +38,19 @@ export {
 } from './junction-identity';
 
 export {
+	junctionLevel,
+	junctionSpaceReferences,
+	layoutJunctionOwnership,
+	roomLevelOf,
+	roomLevels,
+} from './junction-ownership';
+
+export type {
+	LayoutJunctionOwnership,
+	LayoutJunctionSpaceReference,
+} from './junction-ownership';
+
+export {
 	compiledJunctionId,
 	endpointSolidBands,
 	isFoldPair,
@@ -309,8 +322,12 @@ export type {
 
 export type {
 	LayoutDerivedWallRole,
+	LayoutDocument,
+	LayoutDocumentFields,
 	LayoutDocumentWallFirst,
 	LayoutFormatVersion,
+	LayoutLevel,
+	LayoutLevelProjection,
 	LayoutIdentityFamily,
 	LayoutIdentityLedger,
 	LayoutJunction,
@@ -324,7 +341,6 @@ export type {
 	LayoutWallCenterline,
 	LayoutWallCubicSpan,
 	LayoutWallCurveKnot,
-	LayoutWallFirstFloor,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
 	LayoutWallTop,

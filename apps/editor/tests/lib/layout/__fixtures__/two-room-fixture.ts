@@ -32,7 +32,7 @@ export function twoRoomDocument(): LayoutDocumentWallFirst {
 		// Deterministic captures: a compiled Room id embeds its capture's nonce, and a
 		// fixture whose ids change per call cannot pin an id-based rule.
 		capture: captureFor('two-room-first'),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (first.kind !== 'success') throw new Error(`the first Room was refused: ${first.rejection.message}`);
 	const second = planWallChain({
@@ -40,7 +40,7 @@ export function twoRoomDocument(): LayoutDocumentWallFirst {
 		points: [...SECOND],
 		close: true,
 		capture: captureFor('two-room-second'),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (second.kind !== 'success') throw new Error(`the second Room was refused: ${second.rejection.message}`);
 	return second.document;

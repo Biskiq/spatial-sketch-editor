@@ -16,6 +16,7 @@ import {
 	applyFinishPatch,
 	baseRecipeOf,
 	findIdenticalFinish,
+	finishSheenReading,
 	isPristineInstance,
 	type FinishPatchEdit,
 	type FinishSheenReading,
@@ -24,6 +25,7 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import { pruneOverrides, type Recipe } from '@portfolio/project-model/materials';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
+import type { MaterialLibraryImageDependency } from '@portfolio/project-model/library';
 import type { LibraryFinishEntry } from './library-catalogue';
 
 export const SHEEN_STEP_ORDER: readonly SheenStepId[] = ['matte', 'satin', 'gloss'];
@@ -53,17 +55,48 @@ export function draftEntryOf(entry: LibraryFinishEntry | undefined): LibraryDraf
 	};
 }
 
+/**
+ * One verified image a saved item's draft may read.
+ *
+ * The reader is the isolated draft scope's only source: it re-fetches and
+ * re-verifies the exact admitted bytes, so a released or tampered item is a
+ * refusal rather than pixels.
+ */
+export type LibraryDraftImageSource = {
+	readonly hash: string;
+	readonly mime: string;
+	readonly length: number;
+	read(readonlySignal?: AbortSignal): Promise<Uint8Array>;
+};
+
+/**
+ * A private item opened for Customise…: the immutable saved recipe and its
+ * verified dependency closure. Nothing here is in the project yet.
+ */
+export type LibraryItemDraft = {
+	readonly itemId: string;
+	readonly contentId: string;
+	readonly originalName: string;
+	readonly originalRecipe: Recipe;
+	readonly recipeHash: string;
+	readonly images: readonly MaterialLibraryImageDependency[];
+	readonly sources: ReadonlyMap<string, LibraryDraftImageSource>;
+};
+
 export type LibraryDraft = {
 	readonly finishKey: string;
-	readonly ref: Exclude<SceneFinishRef, 'model-own'>;
+	/** Null for a saved item: it has no Scene ref until Apply creates one. */
+	readonly ref: Exclude<SceneFinishRef, 'model-own'> | null;
 	readonly name: string;
 	readonly baseLabel: string;
-	readonly source: 'curated' | 'project';
+	readonly source: 'curated' | 'project' | 'mine';
 	readonly step: SheenStepId;
 	readonly reading: FinishSheenReading;
 	/** Full typed patch list accumulated in the Material editor. */
 	readonly edits: readonly FinishPatchEdit[];
 	readonly users: readonly string[];
+	/** Present only for a saved item's draft. */
+	readonly item?: LibraryItemDraft;
 };
 
 export type DerivedAssignPrediction =
@@ -102,6 +135,31 @@ export function beginLibraryDraft(
 		reading: entry.reading,
 		edits: [],
 		users: [...entry.userKeys],
+	};
+}
+
+/**
+ * Open a saved item's draft.
+ *
+ * It is view state like any other draft: opening it, editing a field, moving the
+ * target or cancelling writes nothing to the project or the library.
+ */
+export function beginItemLibraryDraft(item: LibraryItemDraft): LibraryDraft {
+	const reading = finishSheenReading(
+		{ base: { material: item.recipeHash } },
+		new Map([[item.recipeHash, item.originalRecipe]]),
+	);
+	return {
+		finishKey: `mine:${item.itemId}`,
+		ref: null,
+		name: item.originalName,
+		baseLabel: 'Saved Finish',
+		source: 'mine',
+		step: defaultStep(reading),
+		reading,
+		edits: [],
+		users: [],
+		item,
 	};
 }
 
@@ -164,9 +222,10 @@ export function predictDerivedAssign(input: {
 	};
 }
 
-/** Whether the draft has any edits relative to its source Finish. */
+/** Whether the draft has any edits relative to its source. */
 export function libraryDraftChanged(draft: LibraryDraft): boolean {
-	return draft.edits.length > 0;
+	if (draft.edits.length > 0) return true;
+	return draft.item !== undefined && draft.name !== draft.item.originalName;
 }
 
 /** A user-facing label for one step. */

@@ -1,5 +1,5 @@
 import { expireAbandonedLibraryStaging } from './items.js';
-import { copyVerifiedImage } from './material.js';
+import { copyVerifiedImage } from './image-copy.js';
 import {
 	readRequestDigest,
 	readReceipt,
@@ -10,14 +10,21 @@ import {
 	reclaimLosingStaged,
 } from './shared.js';
 import {
+	type MaterialLibraryEdit,
 	type MaterialLibraryTransfer,
 	type MaterialLibraryTransferImage,
 	MATERIAL_LIBRARY_MAX_IMAGES,
+	materialLibraryRecipeImages,
+	readEditedMaterialLibraryPayload,
 	readMaterialLibraryBytes,
 } from '@portfolio/project-model/library';
 import { recipeHash, shippedImage } from '@portfolio/project-model/materials';
 import { UNIT_ENVELOPE_SOURCE_FORMAT } from '@portfolio/project-model/units';
 import { type DatabasePool } from '../database.js';
+import {
+	type MaterialLibraryTransferBody,
+	parseMaterialLibraryTransferBody,
+} from './transfer-body.js';
 import { isReadyMime } from './material';
 import {
 	SHA256_IDENTITY,
@@ -43,43 +50,6 @@ import {
 	type ProjectLifecyclePolicy,
 } from '../project-write-lease.js';
 import { randomUUID } from 'node:crypto';
-
-export type MaterialLibraryTransferBody = {
-	readonly destinationProjectId: string;
-	readonly contentId: string;
-	readonly operationId: string;
-};
-
-export function parseMaterialLibraryTransferBody(body: unknown): MaterialLibraryTransferBody {
-	if (!isRecord(body)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a transfer request');
-	}
-	const allowed = ['destinationProjectId', 'contentId', 'operationId'];
-	if (Object.keys(body).some((key) => !allowed.includes(key)) || Object.keys(body).length !== 3) {
-		throw new FormLibraryInputError(
-			'invalid_transfer',
-			400,
-			'Expected destinationProjectId, contentId and operationId',
-		);
-	}
-	if (
-		typeof body.destinationProjectId !== 'string' ||
-		!PROJECT_ID_PATTERN.test(body.destinationProjectId)
-	) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a destination project id');
-	}
-	if (typeof body.contentId !== 'string' || !SHA256_IDENTITY.test(body.contentId)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a canonical content id');
-	}
-	if (typeof body.operationId !== 'string' || !OPERATION_ID_PATTERN.test(body.operationId)) {
-		throw new FormLibraryInputError('invalid_transfer', 400, 'Expected a bounded operation id');
-	}
-	return {
-		destinationProjectId: body.destinationProjectId,
-		contentId: body.contentId,
-		operationId: body.operationId,
-	};
-}
 
 export async function readDestinationProject(
 	db: Pick<DatabasePool, 'query'>,
@@ -250,13 +220,6 @@ export async function transferMaterialLibraryItem(
 ): Promise<MaterialLibraryTransfer> {
 	if (!objectStore) throw new Error('Object storage is unavailable');
 	const parsed = parseMaterialLibraryTransferBody(body);
-	const digest = await readRequestDigest({
-		kind: 'material-transfer',
-		itemId,
-		contentId: parsed.contentId,
-		destinationProjectId: parsed.destinationProjectId,
-		operationId: parsed.operationId,
-	});
 
 	try {
 		await expireAbandonedLibraryStaging(pool, objectStore, ownerId);
@@ -306,9 +269,47 @@ export async function transferMaterialLibraryItem(
 			'The material recipe does not match the stored recipe identity',
 		);
 	}
-	const recipeDigests = new Set<string>();
-	// Read the exact dependency rows. The count and coverage are checked before
-	// any byte is staged.
+	// A Customise… edit is normalized through the one strict reader and proved
+	// to sit inside the item's own image closure; a legacy insert keeps the stored
+	// payload and its historical request digest exactly.
+	let effectivePayload = parsedPayload.payload;
+	let effectiveRecipeHash = recipeRevision;
+	if (parsed.edit !== undefined) {
+		const edited = await readEditedMaterialLibraryPayload(parsed.edit, parsedPayload.payload);
+		if (!edited.ok) {
+			throw new FormLibraryInputError(
+				'invalid_transfer',
+				400,
+				edited.issues[0]?.message ?? 'The edited material is not admissible',
+			);
+		}
+		effectivePayload = edited.edited.payload;
+		effectiveRecipeHash = edited.edited.recipeHash;
+	}
+	const digest =
+		parsed.edit === undefined
+			? await readRequestDigest({
+					kind: 'material-transfer',
+					itemId,
+					contentId: parsed.contentId,
+					destinationProjectId: parsed.destinationProjectId,
+					operationId: parsed.operationId,
+				})
+			: await readRequestDigest({
+					kind: 'material-transfer',
+					itemId,
+					contentId: parsed.contentId,
+					destinationProjectId: parsed.destinationProjectId,
+					operationId: parsed.operationId,
+					edit: {
+						name: effectivePayload.name,
+						recipe: effectivePayload.recipe,
+					},
+				});
+	// Read the exact dependency rows. The stored closure must cover the item
+	// itself; the effective closure selects what this operation copies, so an
+	// edit that drops a map copies nothing for it and an edit that keeps the
+	// item's images copies exactly those.
 	const imageRows = await queryRows<MaterialImageRow>(
 		pool,
 		`SELECT hash, mime, byte_size AS "byteSize", source_kind AS "sourceKind",
@@ -316,21 +317,18 @@ export async function transferMaterialLibraryItem(
 		 FROM material_library_images WHERE item_id = $1::uuid ORDER BY hash ASC`,
 		[itemId],
 	);
-	const images = imageRows.map(readItemImageRow);
-	if (images.length > MATERIAL_LIBRARY_MAX_IMAGES) {
+	const storedImages = imageRows.map(readItemImageRow);
+	if (storedImages.length > MATERIAL_LIBRARY_MAX_IMAGES) {
 		throw new FormLibraryInputError(
 			'unsupported_format_version',
 			409,
 			'The material item has too many images',
 		);
 	}
-	for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-		const binding = parsedPayload.payload.recipe.maps[role];
-		if (binding !== undefined) recipeDigests.add(binding.image);
-	}
+	const storedClosure = new Set(materialLibraryRecipeImages(parsedPayload.payload.recipe));
 	if (
-		recipeDigests.size !== images.length ||
-		[...recipeDigests].some((hash) => !images.some((image) => image.hash === hash))
+		storedClosure.size !== storedImages.length ||
+		[...storedClosure].some((hash) => !storedImages.some((image) => image.hash === hash))
 	) {
 		throw new FormLibraryInputError(
 			'content_id_mismatch',
@@ -338,6 +336,8 @@ export async function transferMaterialLibraryItem(
 			'The material image dependencies do not cover its recipe',
 		);
 	}
+	const effectiveClosure = new Set(materialLibraryRecipeImages(effectivePayload.recipe));
+	const images = storedImages.filter((image) => effectiveClosure.has(image.hash));
 
 	return withProjectWriteLease(
 		pool,
@@ -570,9 +570,9 @@ export async function transferMaterialLibraryItem(
 						itemId,
 						contentId: parsed.contentId,
 						finishId,
-						name: parsedPayload.payload.name,
-						recipe: parsedPayload.payload.recipe,
-						recipeHash: recipeRevision,
+						name: effectivePayload.name,
+						recipe: effectivePayload.recipe,
+						recipeHash: effectiveRecipeHash,
 						images: resolvedImages,
 						savedBase: lockedDestination.savedBase,
 					};

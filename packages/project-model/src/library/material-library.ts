@@ -121,6 +121,13 @@ export type MaterialLibraryIssue = {
 	readonly message: string;
 };
 
+/**
+ * One dependency the owner-only image manifest names.
+ *
+ * A private row is the item's own copied bytes; a shipped row is a frozen
+ * catalogue URI. Storage keys never appear here: the manifest is a semantic
+ * dependency list, not a bucket listing.
+ */
 export type MaterialLibraryReadResult =
 	| {
 			readonly success: true;
@@ -139,11 +146,11 @@ export type MaterialLibraryBytesResult =
 	  }
 	| { readonly success: false; readonly issues: readonly MaterialLibraryIssue[] };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function issue(path: string, code: string, message: string): MaterialLibraryIssue {
+export function issue(path: string, code: string, message: string): MaterialLibraryIssue {
 	return { path, code, message };
 }
 
@@ -446,214 +453,4 @@ export async function readMaterialLibraryBytes(
 		contentId,
 		recipeHash: recipe,
 	};
-}
-
-/* -------------------------------------------------------------------------- */
-/* Flattening an accepted Finish */
-/* -------------------------------------------------------------------------- */
-
-export type FinishLibraryCapture = {
-	readonly name: string;
-	readonly base: ResolveBase;
-	readonly overrides?: FinishOverrides;
-	readonly palette?: readonly PaletteSlot[];
-	readonly imageIndex: ImageIndex;
-};
-
-export type FinishLibraryDraft = {
-	readonly payload: MaterialLibraryPayload;
-	readonly contentId: Hash;
-	readonly recipeHash: Hash;
-	readonly images: readonly MaterialLibraryImageBinding[];
-	/** Palette slots whose current literal was captured by this Save. */
-	readonly capturedFollowers: readonly string[];
-};
-
-export type FinishLibraryDraftResult =
-	| { readonly ok: true; readonly draft: FinishLibraryDraft }
-	| { readonly ok: false; readonly issues: readonly MaterialLibraryIssue[] };
-
-function mappingsEqual(left: Mapping, right: Mapping): boolean {
-	return canonicalUnitJson(left) === canonicalUnitJson(right);
-}
-
-function bindingFor(
-	role: MapRole,
-	resolved: ResolvedMaps[MapRole],
-	setMapping: Mapping,
-	images: Map<Hash, MaterialLibraryImageBinding>,
-): Recipe['maps'][MapRole] {
-	if (resolved === undefined || resolved.image === null) return undefined;
-	const image = resolved.image;
-	if (!images.has(image.hash)) {
-		images.set(image.hash, { hash: image.hash, source: image.source });
-	}
-	const mapping =
-		resolved.mapping === undefined || mappingsEqual(resolved.mapping, setMapping)
-			? {}
-			: { mapping: resolved.mapping };
-	switch (role) {
-		case 'color':
-			return { image: image.hash, ...mapping };
-		case 'normal':
-			return {
-				image: image.hash,
-				convention: (resolved as import('../materials/types').ResolvedNormal).convention,
-				...mapping,
-			};
-		default: {
-			const scalar = resolved as import('../materials/types').ResolvedScalar;
-			return {
-				image: image.hash,
-				component: scalar.component,
-				invert: scalar.invert,
-				...mapping,
-			};
-		}
-	}
-}
-
-/**
- * Flatten one accepted Finish into a portable recipe and its exact image pins.
- *
- * This is the only Save-side composition: a palette follower becomes its current
- * literal, Treatment is never involved, and every effective binding keeps its
- * own mapping when it differs from the set mapping. A missing pin, an unresolved
- * base or an image with no verified local source refuses rather than saving a
- * recipe the destination cannot reproduce.
- */
-export async function flattenFinishForLibrary(
-	capture: FinishLibraryCapture,
-): Promise<FinishLibraryDraftResult> {
-	const issues: MaterialLibraryIssue[] = [];
-	const resolution = resolveFinish(
-		capture.base,
-		capture.overrides,
-		capture.palette,
-		capture.imageIndex,
-	);
-	if (resolution.inputs === null || resolution.issues.length > 0) {
-		return {
-			ok: false,
-			issues: dedupeMaterialIssues(resolution.issues).map((problem) =>
-				issue(
-					problem.path,
-					problem.code,
-					problem.action ?? 'The Finish cannot be resolved for saving.',
-				),
-			),
-		};
-	}
-	const inputs = resolution.inputs;
-	const images = new Map<Hash, MaterialLibraryImageBinding>();
-	const maps: Record<string, unknown> = {};
-	for (const role of MATERIAL_MAP_ROLES) {
-		const binding = bindingFor(role, inputs.maps[role], inputs.mapping, images);
-		if (binding !== undefined) maps[role] = binding;
-	}
-	const recipeInput = {
-		profile: inputs.profile,
-		color: inputs.color,
-		roughness: inputs.roughness,
-		metalness: inputs.metalness,
-		occlusionStrength: inputs.occlusionStrength,
-		normalScale: inputs.normalScale,
-		mapping: inputs.mapping,
-		maps,
-	};
-	const read = readRecipe(recipeInput);
-	if (!read.success) {
-		return {
-			ok: false,
-			issues: read.issues.map((problem) =>
-				issue(
-					problem.path,
-					problem.code,
-					problem.action ?? 'The flattened recipe is not admissible.',
-				),
-			),
-		};
-	}
-	const required = recipeImageDigests(read.recipe);
-	for (const hash of required.keys()) {
-		if (!images.has(hash)) {
-			issues.push(
-				issue('$.recipe.maps', 'missing_pin', `The recipe binds ${hash} with no verified image`),
-			);
-		}
-	}
-	if (issues.length > 0) return { ok: false, issues };
-
-	const payloadRead = readMaterialLibraryPayload({
-		formatVersion: MATERIAL_LIBRARY_PAYLOAD_FORMAT_VERSION,
-		kind: 'material',
-		name: capture.name,
-		recipe: read.recipe,
-	});
-	if (!payloadRead.success) {
-		return { ok: false, issues: payloadRead.issues };
-	}
-	const payload = payloadRead.payload;
-	const capturedFollowers: string[] = [];
-	const overrideColor = capture.overrides?.color;
-	if (overrideColor !== undefined && typeof overrideColor !== 'string') {
-		capturedFollowers.push(overrideColor.slot);
-	}
-	const bindings = materialLibraryImageBindings(read.recipe, [...images.values()]);
-	if ('issues' in bindings) return { ok: false, issues: bindings.issues };
-	return {
-		ok: true,
-		draft: {
-			payload,
-			contentId: await materialLibraryContentId(payload),
-			recipeHash: await materialLibraryRecipeHash(payload),
-			images: bindings.images,
-			capturedFollowers,
-		},
-	};
-}
-
-/**
- * Read one scene Finish from an envelope-like source and flatten it.
- *
- * This composes the runtime material index, the shipped manifest and the Scene's
- * verified texture pins exactly the way delivery and the Scene look adapter do.
- * The caller supplies the definition recipe because the pure resolver never
- * imports the resource unit.
- */
-export function finishLibraryDraftFromScene(input: {
-	readonly finish: Finish;
-	readonly definition: Recipe | null;
-	readonly definitionImages: readonly MaterialResourceImage[];
-	readonly textureImages: readonly MaterialLibraryImageBinding[];
-	readonly palette?: readonly PaletteSlot[];
-}): Promise<FinishLibraryDraftResult> {
-	if ('material' in input.finish.base && input.definition === null) {
-		return Promise.resolve({
-			ok: false,
-			issues: [
-				issue(
-					'$.base.material',
-					'missing-definition',
-					'The Finish names a material definition this project no longer carries.',
-				),
-			],
-		});
-	}
-	const base: ResolveBase =
-		'catalogue' in input.finish.base
-			? { catalogue: input.finish.base.catalogue }
-			: { material: input.definition! };
-	const imageIndex = mergeImageIndexes(
-		shippedImageIndex(),
-		materialImageIndex(input.definitionImages),
-		materialImageIndex(input.textureImages),
-	);
-	return flattenFinishForLibrary({
-		name: input.finish.name,
-		base,
-		...(input.finish.overrides === undefined ? {} : { overrides: input.finish.overrides }),
-		...(input.palette === undefined ? {} : { palette: input.palette }),
-		imageIndex,
-	});
 }

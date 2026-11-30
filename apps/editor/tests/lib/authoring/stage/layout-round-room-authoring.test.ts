@@ -94,7 +94,7 @@ function rotunda(options: { center: [number, number]; radius: number; seed: stri
 		thickness: 0.2,
 		height: 3,
 		capture: cap(options.seed),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 		roomNamePrefix: options.name
 	});
 	if (plan.kind !== 'success') throw new Error(`rotunda refused: ${plan.rejection.message}`);
@@ -121,7 +121,7 @@ function connectedRing(options: { center?: [number, number]; radius?: number } =
 		close: false,
 		endpointHostSnaps: [{ pointIndex: 0, wallId: rot.wallId }],
 		capture: cap('c4-ring-a1'),
-		levelId: rot.document.floor.id
+		levelId: rot.document.levels[0]!.id
 	});
 	if (first.kind !== 'success') throw new Error(`first attach refused: ${first.rejection.message}`);
 	const arc = first.createdWallIds.find((id) => id !== first.authoredWallIds[0])!;
@@ -134,7 +134,7 @@ function connectedRing(options: { center?: [number, number]; radius?: number } =
 		close: false,
 		endpointHostSnaps: [{ pointIndex: 0, wallId: arc }],
 		capture: cap('c4-ring-a2'),
-		levelId: first.document.floor.id
+		levelId: first.document.levels[0]!.id
 	});
 	if (second.kind !== 'success') throw new Error(`second attach refused: ${second.rejection.message}`);
 	const ringRoom = second.document.rooms.find((room) => room.id === rot.roomId)!;
@@ -153,7 +153,7 @@ function connectedRing(options: { center?: [number, number]; radius?: number } =
 			profile: 'rectangular'
 		},
 		cap('c4-ring-opening'),
-		second.document.floor.id
+		second.document.levels[0]!.id
 	);
 	if (withOpening.kind === 'rejected') throw new Error(`ring Opening refused: ${withOpening.rejection.message}`);
 	const document = withOpening.document;
@@ -190,7 +190,7 @@ function attachedGallery(): AttachedGallery {
 		endpointHostSnaps: [{ pointIndex: 0, wallId: rot.wallId }],
 		endpointJunctionSnaps: [{ pointIndex: 4, junctionId: rot.junctionId }],
 		capture: cap('c4-gallery-annex'),
-		levelId: rot.document.floor.id
+		levelId: rot.document.levels[0]!.id
 	});
 	if (attach.kind !== 'success') throw new Error(`gallery attach refused: ${attach.rejection.message}`);
 	const rotundaRoom = attach.document.rooms.find((room) => room.id === rot.roomId)!;
@@ -208,7 +208,7 @@ function attachedGallery(): AttachedGallery {
 			connectsRoomIds: [rot.roomId, galleryRoom.id]
 		},
 		cap('c4-gallery-door'),
-		attach.document.floor.id
+		attach.document.levels[0]!.id
 	);
 	if (door.kind === 'rejected') throw new Error(`gallery door refused: ${door.rejection.message}`);
 	const document = door.document;
@@ -740,7 +740,7 @@ describe('C4 · connected curve authoring', () => {
 			before,
 			{ roomId: ring.roomId, delta: [20, 0] },
 			freshCapture(),
-			before.floor.id
+			before.levels[0]!.id
 		);
 		expect(planned.kind).not.toBe('rejected');
 	});

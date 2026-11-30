@@ -95,7 +95,7 @@ const SESSION = 'session-d8p';
 
 function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 	const empty = createEmptyWallFirstLayoutDocument();
-	const baseline = { ...empty, floor: { ...empty.floor, elevation } };
+	const baseline = { ...empty, levels: [{ ...empty.levels[0]!, elevation }] };
 	const planned = planWallChain({
 		baseline,
 		points: [
@@ -106,7 +106,7 @@ function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 	});
 	if (planned.kind !== 'success') throw new Error('the support fixture enclosure was refused');
 	return planned.document;

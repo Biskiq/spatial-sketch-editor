@@ -24,7 +24,7 @@ function singleWall(centerline: LayoutWall['centerline']): LayoutDocumentWallFir
 		{ id: 'j-a', point: [0, 0] },
 		{ id: 'j-b', point: [CHORD, 0] }
 	];
-	document.walls = [{ id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+	document.walls = [{ levelId: 'floor',  id: 'wall-a', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 	top: { kind: 'level' }, centerline }];
 	return document;
 }
@@ -48,7 +48,7 @@ describe('E4/I5 — one Opening Plan symbol', () => {
 					base,
 					{ wallId: 'wall-a', kind, offset: 1.3 },
 					sequentialCaptures(`e4-i5-${host}-${kind}`)(),
-					base.floor.id
+					base.levels[0]!.id
 				);
 				if (plan.kind !== 'success') throw new Error(plan.rejection.message);
 				const compiled = compileWallFirstLayoutGeometryFresh(plan.document).geometry;
@@ -114,7 +114,7 @@ describe('E4/I5 — one Opening Plan symbol', () => {
 			base,
 			{ wallId: host.wallId, kind: 'window', offset: host.length - 0.4 },
 			sequentialCaptures('e4-i5-closed-seam')(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		if (plan.kind !== 'success') throw new Error(plan.rejection.message);
 		const compiled = compileWallFirstLayoutGeometryFresh(plan.document).geometry;

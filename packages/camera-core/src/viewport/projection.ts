@@ -9,13 +9,19 @@ import {
 	subtractVec3,
 	transformPoint,
 } from '../viewport-math';
-import { isFiniteNumber, sameEvaluationToken } from './state';
+import { evaluateViewport } from './evaluate';
+import { eyeOfInspectionPose } from './pose';
+import { createViewportCameraState, isFiniteNumber, sameEvaluationToken } from './state';
 import type {
+	BoundsInViewResult,
+	InspectionPose,
 	PointerRay,
 	PointerRayResult,
 	ProjectWorldResult,
 	ViewportEvaluation,
 	ViewportEvaluationToken,
+	ViewportReading,
+	ViewportRect,
 	WorkingPlane,
 	WorkingPlaneHit,
 } from './types';
@@ -84,6 +90,89 @@ export function projectWorld(
 		ndcDepth: ndcZ,
 		visibility,
 	};
+}
+
+/**
+ * Whether a world-space box is framed by a pose, through the evaluation's own
+ * matrices.
+ *
+ * A conservative **containment** test, not a clipping decision: the box is in
+ * view when any corner projects inside the frame (`visible` or `clipped`, which
+ * is only its depth beyond the near/far planes and still on screen), when the eye
+ * is inside the box, or when a corner is behind the eye and the eye stands over
+ * the box's footprint. The last two matter for interiors — standing inside the
+ * room you are framing is a legitimate in-view state — and no renderer, mesh or
+ * scene bound substitutes for it.
+ */
+export function boundsInView(input: {
+	readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
+	readonly pose: InspectionPose;
+	readonly rect: ViewportRect;
+	readonly reading?: ViewportReading;
+	readonly sceneRadiusMeters?: number;
+	readonly displayGroundYMeters?: number | null;
+}): BoundsInViewResult {
+	const { bounds, pose, rect } = input;
+	if (
+		!isFiniteVec3(bounds.min) ||
+		!isFiniteVec3(bounds.max) ||
+		bounds.min[0] > bounds.max[0] ||
+		bounds.min[1] > bounds.max[1] ||
+		bounds.min[2] > bounds.max[2]
+	) {
+		return { kind: 'unavailable', reason: 'invalid-bounds' };
+	}
+	const state = createViewportCameraState({
+		outputId: 'bounds-in-view',
+		sessionEpoch: 'bounds-in-view',
+		sourceRevision: 'bounds-in-view',
+		pose,
+		reading: input.reading ?? '3d',
+		sceneRadiusMeters: input.sceneRadiusMeters ?? 50,
+		...(input.displayGroundYMeters === undefined
+			? {}
+			: { displayGroundYMeters: input.displayGroundYMeters }),
+	});
+	const evaluated = evaluateViewport(state, rect, 0, 0);
+	if (evaluated.kind !== 'evaluated') {
+		return { kind: 'unavailable', reason: evaluated.reason };
+	}
+	const eye = eyeOfInspectionPose(pose);
+	if (
+		eye[0] >= bounds.min[0] &&
+		eye[0] <= bounds.max[0] &&
+		eye[1] >= bounds.min[1] &&
+		eye[1] <= bounds.max[1] &&
+		eye[2] >= bounds.min[2] &&
+		eye[2] <= bounds.max[2]
+	) {
+		return { kind: 'in-view', witness: 'eye-inside' };
+	}
+	let behind = false;
+	for (const x of [bounds.min[0], bounds.max[0]] as const) {
+		for (const y of [bounds.min[1], bounds.max[1]] as const) {
+			for (const z of [bounds.min[2], bounds.max[2]] as const) {
+				const projected = projectWorld([x, y, z], evaluated.evaluation, evaluated.evaluation.token);
+				if (projected.kind !== 'projected') {
+					return { kind: 'unavailable', reason: projected.code };
+				}
+				if (projected.visibility === 'visible' || projected.visibility === 'clipped') {
+					return { kind: 'in-view', witness: 'corner' };
+				}
+				if (projected.visibility === 'behind') behind = true;
+			}
+		}
+	}
+	if (
+		behind &&
+		eye[0] >= bounds.min[0] &&
+		eye[0] <= bounds.max[0] &&
+		eye[2] >= bounds.min[2] &&
+		eye[2] <= bounds.max[2]
+	) {
+		return { kind: 'in-view', witness: 'near-plane-over-footprint' };
+	}
+	return { kind: 'out-of-view' };
 }
 
 /**

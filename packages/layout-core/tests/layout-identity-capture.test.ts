@@ -34,7 +34,7 @@ function enclosure(capture: LayoutIdCapture) {
 		points: RECT,
 		close: true,
 		capture,
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(`enclosure refused: ${plan.rejection.code}`);
 	return plan;
@@ -59,7 +59,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 
 		// Delete one boundary Wall; SP1c carries its Room as an open Space, so the
 		// identity the creator already sees survives and the rebuilt Wall re-closes it.
-		const deleted = planDeleteWall(first.document, deletedWallId, freshCapture(), first.document.floor.id);
+		const deleted = planDeleteWall(first.document, deletedWallId, freshCapture(), first.document.levels[0]!.id);
 		expect(deleted.kind).toBe('success');
 		if (deleted.kind !== 'success') return;
 		const carried = deleted.document.rooms.find((room) => room.id === roomId);
@@ -78,7 +78,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 				{ pointIndex: 0, junctionId: deletedStart },
 				{ pointIndex: 1, junctionId: deletedEnd }
 			],
-			levelId: deleted.document.floor.id
+			levelId: deleted.document.levels[0]!.id
 		});
 		expect(rebuilt.kind).toBe('success');
 		if (rebuilt.kind !== 'success') return;
@@ -103,7 +103,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			start: rebuiltGap.start,
 			end: rebuiltGap.end,
 			capture: freshCapture(),
-			levelId: deleted.document.floor.id
+			levelId: deleted.document.levels[0]!.id
 		});
 		expect(minted.kind).toBe('success');
 		if (minted.kind !== 'success') return;
@@ -120,7 +120,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			rebuilt.document,
 			{ wallId, kind: 'door', offset: 1 },
 			openingCapture,
-			rebuilt.document.floor.id
+			rebuilt.document.levels[0]!.id
 		);
 		expect(createdOpening.kind).toBe('success');
 		if (createdOpening.kind !== 'success') return;
@@ -133,7 +133,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			removedOpening.document,
 			{ wallId, kind: 'door', offset: 1 },
 			freshCapture(),
-			removedOpening.document.floor.id
+			removedOpening.document.levels[0]!.id
 		);
 		expect(recreatedOpening.kind).toBe('success');
 		if (recreatedOpening.kind !== 'success') return;
@@ -148,7 +148,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			points: RECT,
 			close: true,
 			capture: undoneCapture,
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(undone.kind).toBe('success');
 		if (undone.kind !== 'success') return;
@@ -165,7 +165,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			],
 			close: true,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(different.kind).toBe('success');
 		if (different.kind !== 'success') return;
@@ -179,7 +179,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 		}
 
 		// Redo replays the captured operation — identical ids and document.
-		const replay = planWallChain({ baseline, points: RECT, close: true, capture: undoneCapture, levelId: baseline.floor.id });
+		const replay = planWallChain({ baseline, points: RECT, close: true, capture: undoneCapture, levelId: baseline.levels[0]!.id });
 		expect(replay.kind).toBe('success');
 		if (replay.kind !== 'success') return;
 		expect(replay.createdWallIds).toEqual(undone.createdWallIds);
@@ -208,7 +208,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			],
 			close: true,
 			capture: editCapture,
-			levelId: reloaded.floor.id
+			levelId: reloaded.levels[0]!.id
 		});
 		expect(addition.kind).toBe('success');
 		if (addition.kind !== 'success') return;
@@ -243,7 +243,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 			],
 			close: true,
 			capture,
-			levelId: first.document.floor.id
+			levelId: first.document.levels[0]!.id
 		});
 		expect(reuse.kind).toBe('rejected');
 		if (reuse.kind !== 'rejected') return;
@@ -264,7 +264,7 @@ type PlanOutcome = {
  * leg is a continuation that declares the first leg's end Junction.
  */
 function openChain(): LayoutDocumentWallFirst {
-	const levelId = createEmptyWallFirstLayoutDocument().floor.id;
+	const levelId = createEmptyWallFirstLayoutDocument().levels[0]!.id;
 	const first = planWallSegment({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		start: [0, 0],
@@ -290,13 +290,13 @@ describe('T1.P02.S01 §1 — explicit working level', () => {
 	const D = enclosure(freshCapture()).document;
 	const C = openChain();
 	const middle = C.junctions.find((junction) => junction.point[0] === 3 && junction.point[1] === 0)!.id;
-	const P = planCommitLayoutObjectPreset(D, 'plinth', [3, 2], D.floor.elevation, 'obj-1.testnonce1', D.floor.id);
+	const P = planCommitLayoutObjectPreset(D, 'plinth', [3, 2], D.levels[0]!.elevation, 'obj-1.testnonce1', D.levels[0]!.id);
 	if (P.kind !== 'success') throw new Error(`plinth fixture refused: ${P.rejection.code}`);
 	const O = planCreateWallFirstOpening(
 		D,
 		{ wallId: D.walls[0]!.id, kind: 'door', offset: 1 },
 		freshCapture(),
-		D.floor.id
+		D.levels[0]!.id
 	);
 	if (O.kind !== 'success') throw new Error(`opening fixture refused: ${O.rejection.code}`);
 	const openingId = O.changedOpeningIds[0]!;
@@ -405,7 +405,7 @@ describe('T1.P02.S01 §1 — explicit working level', () => {
 					D,
 					'plinth',
 					[3, 2],
-					D.floor.elevation,
+					D.levels[0]!.elevation,
 					capture,
 					nextLayoutPresetObjectId(D, capture),
 					levelId
@@ -416,7 +416,7 @@ describe('T1.P02.S01 §1 — explicit working level', () => {
 			name: 'planCommitLayoutObjectPreset',
 			code: 'invalid_value',
 			plan: (levelId) =>
-				planCommitLayoutObjectPreset(D, 'plinth', [3, 2], D.floor.elevation, 'obj-1.testnonce1', levelId)
+				planCommitLayoutObjectPreset(D, 'plinth', [3, 2], D.levels[0]!.elevation, 'obj-1.testnonce1', levelId)
 		}
 	];
 
@@ -435,7 +435,7 @@ describe('T1.P02.S01 §1 — explicit working level', () => {
 	});
 
 	it.each(entryPoints)('$name is not refused for the level when the call names the document level', ({ plan }) => {
-		const outcome = plan(D.floor.id);
+		const outcome = plan(D.levels[0]!.id);
 		expect(outcome.rejection?.message ?? '').not.toMatch(/working level/i);
 	});
 });

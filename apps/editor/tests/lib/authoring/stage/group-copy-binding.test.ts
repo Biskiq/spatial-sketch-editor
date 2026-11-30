@@ -109,7 +109,7 @@ async function projectSource(layout?: ProjectEnvelope['units']['layout']['data']
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 	});
 	if (planned.kind !== 'success') throw new Error('the binding fixture enclosure was refused');
 	return createUnitProject({

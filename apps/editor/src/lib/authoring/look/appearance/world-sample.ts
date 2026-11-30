@@ -19,7 +19,11 @@ import {
 } from '$lib/render/materials/inspection-world';
 import type { WorldEnvironmentBounds } from '$lib/render/world-environment';
 import { workspaceRectFor, type GridRect } from '../../stage/stage-adapter-host';
-import { finishTargetSubjectId, type FinishCardTarget } from '../finish-card-contract';
+import {
+	finishTargetSubjectId,
+	finishCardTargetKey,
+	type FinishCardTarget,
+} from '../finish-card-contract';
 
 type LayoutUnitData = ProjectEnvelope['units']['layout']['data'];
 
@@ -34,9 +38,14 @@ export function finishWorldAnchor(input: {
 	readonly worldPoint: (sourceId: string) => readonly [number, number, number] | null;
 }): InspectionVec3 | null {
 	const { target, layout } = input;
-	const point = input.worldPoint(
-		target.kind === 'subject' ? target.sourceId : finishTargetSubjectId(target),
-	);
+	const id = target.kind === 'subject' ? target.sourceId : finishTargetSubjectId(target);
+	// The Stage's subject rows key Scene entities `scene:entity:<id>` and Layout
+	// subjects `layout:<id>`; a Finish user names only the raw id. Try the row's
+	// own forms before giving up.
+	const point =
+		input.worldPoint(id) ??
+		input.worldPoint(`scene:entity:${id}`) ??
+		input.worldPoint(`layout:${id}`);
 	if (point === null) return null;
 	const surface = target.kind === 'surface' ? target.surface : null;
 	if (surface?.kind === 'wall-side') {
@@ -113,6 +122,8 @@ export function createFinishWorldSampler(
 		return worldLightSampleFor({
 			scene: shown.scene,
 			acceptedRevision: shown.revision,
+			targetKey:
+				target.kind === 'subject' ? `subject:${target.sourceId}` : finishCardTargetKey(target),
 			sky: sources.sky(),
 			frame: stageWorldFrame({
 				snapshotBounds: bounds.stage,

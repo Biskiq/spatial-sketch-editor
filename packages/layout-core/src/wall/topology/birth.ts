@@ -173,7 +173,7 @@ export function planFirstEnclosureCreation(options: {
 	candidateDocument: LayoutDocumentWallFirst;
 	/** The operation's captured identity; every born Room derives from it. */
 	capture: LayoutIdCapture;
-	/** Explicit working level; must name `candidateDocument.floor.id`. */
+	/** Explicit working level; must name `candidateDocument.levels[0].id`. */
 	levelId: string;
 }): WallFirstOpPlan {
 	const levelIssue = layoutWorkingLevelIssue(options.candidateDocument, options.levelId);

@@ -270,7 +270,7 @@ describe('F.2 unit acceptance — authored envelope metadata is not planner-writ
 				entries: [
 					...source.dependencyLock.entries,
 					{
-						...unitLockEntry(source, 'layout', 'level', source.units.layout.data.floor.id),
+						...unitLockEntry(source, 'layout', 'level', source.units.layout.data.levels[0]!.id),
 						requiredCapabilities: [{ id: 't1.test:uncatalogued', version: '1' }]
 					}
 				]
@@ -292,7 +292,7 @@ describe('F.2 unit acceptance — authored envelope metadata is not planner-writ
 
 	it('refuses unit lock capability, pin and order rewrites', async () => {
 		const base = await envelope();
-		const first = unitLockEntry(base, 'layout', 'level', base.units.layout.data.floor.id);
+		const first = unitLockEntry(base, 'layout', 'level', base.units.layout.data.levels[0]!.id);
 		const second = unitLockEntry(base, 'camera', 'view', 'view-entry');
 		const source: ProjectEnvelope = {
 			...base,
@@ -328,14 +328,14 @@ describe('F.2 unit acceptance — authored envelope metadata is not planner-writ
 
 	it('accepts a legitimate Layout change and re-derives its unit lock revision', async () => {
 		const base = await envelope();
-		const entry = unitLockEntry(base, 'layout', 'level', base.units.layout.data.floor.id);
+		const entry = unitLockEntry(base, 'layout', 'level', base.units.layout.data.levels[0]!.id);
 		const source: ProjectEnvelope = {
 			...base,
 			dependencyLock: { formatVersion: 1, entries: [entry] }
 		};
 		const candidate = replaceUnitData(source, 'layout', {
 			...source.units.layout.data,
-			floor: { ...source.units.layout.data.floor, elevation: source.units.layout.data.floor.elevation + 0.1 }
+			levels: [{ ...source.units.layout.data.levels[0]!, elevation: source.units.layout.data.levels[0]!.elevation + 0.1 }]
 		});
 		const normalized = await normalizeUnitEnvelope(candidate);
 		expect(normalized.dependencyLock.entries[0]!.contentRevision).not.toBe(entry.contentRevision);
@@ -356,7 +356,7 @@ describe('F.2 unit acceptance — authored envelope metadata is not planner-writ
 			{ id: 'j-live-b', point: [4, 0] }
 		];
 		layout.walls = [{
-			id: 'wall-live', startJunctionId: 'j-live-a', endJunctionId: 'j-live-b',
+			id: 'wall-live', levelId: 'floor', startJunctionId: 'j-live-a', endJunctionId: 'j-live-b',
 			thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' }
 		}];

@@ -41,6 +41,12 @@ export type WorldLightSample = {
 	/** The accepted revision the sample was read at; a newer revision needs a fresh read. */
 	readonly acceptedRevision: string;
 	/**
+	 * The placed use the anchor was read from (a Finish target, or a draft's
+	 * selected subject). Two targets can share a point; this keeps their samples
+	 * from coalescing as one inspection.
+	 */
+	readonly targetKey?: string;
+	/**
 	 * The subject's world anchor: the selected surface point or object origin.
 	 * `null` (an unplaced Finish or draft) cannot be sampled: the host refuses
 	 * with `world-anchor-required` instead of guessing a position.
@@ -73,10 +79,12 @@ export function worldLightSampleFor(input: {
 	readonly sky: SceneSky | null;
 	readonly frame: WorldEnvironmentFrame;
 	readonly anchorWorld: InspectionVec3 | null;
+	readonly targetKey?: string;
 }): WorldLightSample {
 	const anchor = input.anchorWorld;
 	return {
 		acceptedRevision: input.acceptedRevision,
+		...(input.targetKey === undefined ? {} : { targetKey: input.targetKey }),
 		anchorWorld: anchor === null ? null : [anchor[0], anchor[1], anchor[2]],
 		sky: input.sky,
 		frame: input.frame,
@@ -88,6 +96,7 @@ export function worldLightSampleFor(input: {
 /** The sample's identity: an unchanged key means an unchanged World reading. */
 export function worldLightSampleKey(sample: WorldLightSample): string {
 	return JSON.stringify({
+		at: sample.targetKey ?? null,
 		revision: sample.acceptedRevision,
 		anchor: sample.anchorWorld,
 		sky: sample.sky,
