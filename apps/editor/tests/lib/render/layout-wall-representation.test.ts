@@ -20,6 +20,10 @@ import { planRigidWallMove, type LayoutDocumentWallFirst } from '@portfolio/layo
 
 import { immutableF4Data } from '@portfolio/project-model/f4';
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
+import {
+	RAISED_DATUM_METERS,
+	raisedDatumLayout,
+} from '../../../../../packages/layout-core/tests/__fixtures__/raised-datum';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
@@ -111,6 +115,24 @@ describe('T1.P02.S06 H4 — retained wall representation', () => {
 		for (const child of representation.object3d.children) expect(child.parent).toBe(representation.object3d);
 		expect(representation.object3d.children).toHaveLength(next.walls.length);
 
+		representation.dispose();
+	});
+
+	it('builds every Wall on its own raised Floor datum, not the document datum', () => {
+		const geometry = compiled(raisedDatumLayout());
+		expect(geometry.walls.length).toBeGreaterThan(0);
+		const representation = createWallRepresentation(createMaterialStore());
+		representation.update(geometry);
+		for (const wall of geometry.walls) {
+			const mesh = representation.objectOf(wall.wallId) as import('three').Mesh | null;
+			expect(mesh).not.toBeNull();
+			mesh!.geometry.computeBoundingBox();
+			const box = mesh!.geometry.boundingBox!;
+			// The solid starts at the Wall's own base — 3.5 m, not 0 — and ends at its
+			// declared height above that base.
+			expect(box.min.y).toBeCloseTo(RAISED_DATUM_METERS, 6);
+			expect(box.max.y).toBeCloseTo(RAISED_DATUM_METERS + wall.height, 6);
+		}
 		representation.dispose();
 	});
 

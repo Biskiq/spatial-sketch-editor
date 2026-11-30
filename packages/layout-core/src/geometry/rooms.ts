@@ -508,6 +508,7 @@ export function compileRoom(
 				: []),
 		]),
 		roomId: room.id,
+		floorId: floor.id,
 		overhead,
 		...(openSides.length === 0 ? {} : { openSides }),
 		floorElevation,

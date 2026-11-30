@@ -9,6 +9,7 @@ import { legJoinsByWall } from '../../wall/junction/joins';
 import { PLAN_SOURCE_KINDS, PLAN_STREAMS } from '../representation/types';
 import type { PlanSourceKind, PlanSourceRef } from '../representation/types';
 import { compareSourceIds } from '../representation/geometry';
+import { subjectBaseReader, type SubjectBaseReader } from '../../geometry/subject-base';
 import { SECTION_FRAGMENT_ROLES, type SectionFragmentRole } from './types';
 import type {
 	SectionEvaluation,
@@ -158,12 +159,6 @@ function boundsOf(fragments: readonly SectionFragment[]): SectionEvaluation['bou
 	return Number.isFinite(uMin) ? { uMin, uMax, vMin, vMax } : null;
 }
 
-function floorElevations(compiled: CompiledLayoutGeometry): Map<string, number> {
-	const map = new Map<string, number>();
-	for (const floor of compiled.floors) map.set(floor.floorId, floor.elevation);
-	return map;
-}
-
 function openingHosts(compiled: CompiledLayoutGeometry): Map<string, CompiledOpening> {
 	const openings = new Map<string, CompiledOpening>();
 	for (const wall of compiled.walls) {
@@ -179,17 +174,16 @@ function collectSources(
 	_frame: SectionFrame,
 	count: (name: string) => void,
 ): SectionSource[] {
-	const floors = floorElevations(compiled);
+	const baseOf = subjectBaseReader(compiled);
 	const junctions: readonly CompiledJunction[] | undefined = compiled.junctions;
 	const joins = legJoinsByWall(junctions);
 	const sources: SectionSource[] = [];
 	for (const wall of [...compiled.walls].sort(compareSourceIds((entry) => entry.wallId))) {
-		const elevation = floors.get(wall.floorId) ?? 0;
 		count('section:source-body');
 		sources.push({
 			sourceId: wall.wallId,
 			sourceKind: 'wall',
-			body: wallBody(wall, joins.get(wall.wallId), elevation),
+			body: wallBody(wall, joins.get(wall.wallId), baseOf(wall)),
 		});
 	}
 	for (const opening of [...openingHosts(compiled).values()].sort(
@@ -198,12 +192,14 @@ function collectSources(
 		const wall = compiled.walls.find((entry) => entry.wallId === opening.segmentId) as
 			| CompiledPhysicalWall
 			| undefined;
-		const elevation = wall === undefined ? 0 : (floors.get(wall.floorId) ?? 0);
 		count('section:source-body');
 		sources.push({
 			sourceId: opening.openingId,
 			sourceKind: 'opening',
-			body: wall === undefined ? [] : openingBody(wall, opening, joins.get(wall.wallId), elevation),
+			// An Opening with no host Wall has no body to place; a hosted one lifts
+			// through its own Wall's base, never the document's first Floor.
+			body:
+				wall === undefined ? [] : openingBody(wall, opening, joins.get(wall.wallId), baseOf(wall)),
 		});
 	}
 	for (const region of [...compiled.regions].sort(compareSourceIds((entry) => entry.regionId))) {
@@ -241,7 +237,7 @@ function geometryFor(
 	source: SectionSource,
 	compiled: CompiledLayoutGeometry,
 	joins: ReturnType<typeof legJoinsByWall>,
-	floors: Map<string, number>,
+	baseOf: SubjectBaseReader,
 	frame: SectionFrame,
 	generationId: string,
 ): SectionSourceGeometry | null {
@@ -252,7 +248,7 @@ function geometryFor(
 			wallSectionGeometry({
 				wall,
 				ends: joins.get(wall.wallId),
-				floorElevation: floors.get(wall.floorId) ?? 0,
+				floorElevation: baseOf(wall),
 				frame,
 				generationId,
 			})[0] ?? null
@@ -266,7 +262,7 @@ function geometryFor(
 		const records = wallSectionGeometry({
 			wall,
 			ends: joins.get(wall.wallId),
-			floorElevation: floors.get(wall.floorId) ?? 0,
+			floorElevation: baseOf(wall),
 			frame,
 			generationId,
 		});
@@ -287,14 +283,14 @@ function geometryFor(
 function wallGeometryFor(
 	wall: CompiledPhysicalWall,
 	joins: ReturnType<typeof legJoinsByWall>,
-	floors: Map<string, number>,
+	baseOf: SubjectBaseReader,
 	frame: SectionFrame,
 	generationId: string,
 ): SectionSourceGeometry[] {
 	return wallSectionGeometry({
 		wall,
 		ends: joins.get(wall.wallId),
-		floorElevation: floors.get(wall.floorId) ?? 0,
+		floorElevation: baseOf(wall),
 		frame,
 		generationId,
 	});
@@ -316,7 +312,7 @@ export function evaluateLayoutSection(
 	if (refusal !== null) return { kind: 'refused', ...refusal };
 	const frame = createSectionFrame(parameters);
 	const count = (name: string): void => observer?.count(name, 1);
-	const floors = floorElevations(compiled);
+	const baseOf = subjectBaseReader(compiled);
 	const joins = legJoinsByWall(compiled.junctions);
 	const filter = parameters.sourceKindFilter === null ? null : new Set(parameters.sourceKindFilter);
 	const reveal = new Set(parameters.reveal);
@@ -350,7 +346,7 @@ export function evaluateLayoutSection(
 			if (!needed || generatedWalls.has(wall.wallId)) continue;
 			generatedWalls.add(wall.wallId);
 			count('section:wall');
-			generated.push(...wallGeometryFor(wall, joins, floors, frame, context.generationId));
+			generated.push(...wallGeometryFor(wall, joins, baseOf, frame, context.generationId));
 		}
 		for (const entry of measured) {
 			if (entry.source.sourceKind === 'wall' || entry.source.sourceKind === 'opening') continue;
@@ -360,7 +356,7 @@ export function evaluateLayoutSection(
 				entry.source,
 				compiled,
 				joins,
-				floors,
+				baseOf,
 				frame,
 				context.generationId,
 			);

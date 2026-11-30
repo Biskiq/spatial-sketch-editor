@@ -81,6 +81,31 @@ normalises the stated rises to P1 by moving the lowest into `height`, and refuse
 new top would no longer clear (`wall_top_below_opening`). `planExactWallHeight` keeps its signature
 and shifts the whole top rigidly.
 
+**Compiled vertical convention.** The compiled records keep the authored convention rather than
+baking a datum into every scalar. `CompiledPhysicalWall.height`, `sections[].bottomY/topY`,
+`solidSpans[].bottomY/topY`, `CompiledOpening.sillHeight/height/offset` and a Junction leg's
+`bottomY/topY` and join `bands` are **floor-local**: measured from the subject's own Level datum.
+`bounds3`, a Room's `floorElevation`/`ceilingElevation`, a Region's `datumY`/`bottomY`/`topY` and
+every query record's `elevation` are **world**. A floor-local value becomes world only through the
+subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
+subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
+`floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
+subject with no compiled Floor has no datum rather than datum 0. Missing and non-finite are the
+same fact to both readers — neither is a height — so `subjectBaseY` reports `null` and the indexed
+reader reports the origin for exactly the same subjects; they cannot disagree about which subjects
+have a base. A consumer that lifts many subjects builds `subjectBaseReader(compiled)` once: it
+indexes the Floor table and takes the record, so a Wall's future `baseOffset` reaches Section,
+Plan, route, occlusion, cutaway, pick, visitor, Region relations and fits without a second lift.
+The indexed reader is the one **total** policy: a compiled record always names the Floor it was
+compiled against, so its origin is reached only by geometry the compiler did not emit or by a
+datum that is not finite, which is the documented legacy fallback for those consumers. A reader
+that must distinguish contradictory facts — the overhead query — uses `subjectBaseY` and handles
+the `null`. The Floor elevation is not a view fact: a working datum (the Plan cut, the Height
+Sheet, the creation plane) is separate session state and never lifts a compiled span. `test:arch`
+freezes three rules: no `floors[0]`; no statement that pairs the Floor table with a height outside
+`subject-base.ts`, the compiler that writes the table and the document-datum definition; and no
+`?? 0` after any scalar or indexed base read.
+
 Split and crossing noding evaluate fragment ends in the source Wall's station frame and
 re-normalise each fragment to its own lowest end. A cut within `WALL_TOP_STATION_EPSILON` (1 nm)
 of a gable's apex takes the authored peak height at the cut and produces two slopes. A cut

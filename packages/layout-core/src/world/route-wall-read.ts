@@ -13,6 +13,7 @@
  * The read is advisory. It never blocks, moves a point, mutated the document,
  * recompiled the Layout, or became a Camera guard.
  */
+import { subjectBaseReader } from '../geometry/subject-base';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall } from '../geometry/types';
 
 export type RouteWallReadInput = {
@@ -35,12 +36,6 @@ type PlanPoint = readonly [number, number];
 function finitePoint(point: readonly [number, number]): PlanPoint | null {
 	const [x, z] = point;
 	return Number.isFinite(x) && Number.isFinite(z) ? [x, z] : null;
-}
-
-/** The Wall's floor datum in project-world meters; a missing Floor is datum 0. */
-function wallDatum(geometry: CompiledLayoutGeometry, wall: CompiledPhysicalWall): number {
-	const floor = geometry.floors.find((candidate) => candidate.floorId === wall.floorId);
-	return floor === undefined || !Number.isFinite(floor.elevation) ? 0 : floor.elevation;
 }
 
 type Interval = readonly [number, number];
@@ -135,7 +130,9 @@ export function routeCrossesWall(input: RouteWallReadInput): RouteWallRead {
 	if (walls.length === 0 || input.samples.length < 2) {
 		return { crosses: false, wallIds: [], crossingCount: 0 };
 	}
-	const datums = new Map<string, number>();
+	// One indexed reader for the whole route: every Wall lifts through the
+	// subject base, so ML11b's `baseOffset` reaches this advisory unchanged.
+	const baseOf = subjectBaseReader(input.geometry);
 	const hitWalls = new Set<string>();
 	let crossingCount = 0;
 	for (let index = 0; index + 1 < input.samples.length; index += 1) {
@@ -153,12 +150,7 @@ export function routeCrossesWall(input: RouteWallReadInput): RouteWallRead {
 		}
 		let crossed = false;
 		for (const wall of walls) {
-			let datum = datums.get(wall.wallId);
-			if (datum === undefined) {
-				datum = wallDatum(input.geometry, wall);
-				datums.set(wall.wallId, datum);
-			}
-			if (!segmentCrossesWall(from, to, wall, datum)) continue;
+			if (!segmentCrossesWall(from, to, wall, baseOf(wall))) continue;
 			hitWalls.add(wall.wallId);
 			crossed = true;
 		}

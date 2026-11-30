@@ -41,7 +41,7 @@
 	import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 	import { untrack } from 'svelte';
 	import { Line2NodeMaterial } from 'three/webgpu';
-	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import { hasVisibleAncestor, type ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import { compiledOpeningFaceLoops, openingLoopSegments } from '../../layout/opening-faces';
 	import { useStageClip } from '../slice/stage-clip';
@@ -113,6 +113,12 @@
 		 */
 		cutawayWallIds?: readonly string[];
 	} = $props();
+
+	/**
+	 * One indexed subject base for the ink: an Opening's face loops lift from their
+	 * own host Wall's base, so ML11b's `baseOffset` reaches the contour unchanged.
+	 */
+	const baseOf = $derived(subjectBaseReader(geometry));
 
 	const GOLD = STAGE_PAINT.selection;
 	const NEUTRAL = STAGE_PAINT.hover;
@@ -201,8 +207,7 @@
 		for (const wall of geometry.walls) {
 			const opening = wall.openings.find((candidate) => candidate.openingId === openingId);
 			if (opening === undefined) continue;
-			const elevation = geometry.floors.find((floor) => floor.floorId === wall.floorId)?.elevation ?? 0;
-			return openingLoopSegments(compiledOpeningFaceLoops(wall, opening, elevation)).flat(2);
+			return openingLoopSegments(compiledOpeningFaceLoops(wall, opening, baseOf(wall))).flat(2);
 		}
 		return [];
 	}

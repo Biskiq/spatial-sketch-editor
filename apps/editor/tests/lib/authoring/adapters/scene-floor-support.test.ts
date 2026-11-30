@@ -20,7 +20,7 @@ import { freshCapture } from '../../../../../../packages/layout-core/tests/__fix
 
 const PROJECT_ID = 'project-floor-support';
 
-function project(entities: readonly SceneEntity[]): Promise<ProjectEnvelope> {
+function project(entities: readonly SceneEntity[], elevation = 0): Promise<ProjectEnvelope> {
 	const planned = planWallChain({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		points: [
@@ -37,7 +37,7 @@ function project(entities: readonly SceneEntity[]): Promise<ProjectEnvelope> {
 	return createUnitProject({
 		id: PROJECT_ID,
 		name: 'Floor support',
-		layout: planned.document,
+		layout: { ...planned.document, floor: { ...planned.document.floor, elevation } },
 		scene: {
 			formatVersion: 1,
 			textures: [],
@@ -107,8 +107,8 @@ function ray(origin: Vec3, towards: Vec3) {
 	};
 }
 
-async function domainFor(entities: readonly SceneEntity[]) {
-	const admitted = await admitSource(await project(entities), {
+async function domainFor(entities: readonly SceneEntity[], elevation = 0) {
+	const admitted = await admitSource(await project(entities, elevation), {
 		sessionEpoch: 'session-floor-support',
 		acceptedRevision: { projectId: PROJECT_ID, revisionId: 'revision-1' }
 	});
@@ -268,6 +268,39 @@ describe('floor support against drawn geometry', () => {
 			occluders
 		);
 		expect(emptyCorner.kind).toBe('floor');
+	});
+
+	it('draws a raised Wall where it stands and finds the raised floor (ML0)', async () => {
+		const domain = await domainFor([], 3.5);
+		expect(domain.datumMeters).toBe(3.5);
+		const occluders = supportOccluders(domain.geometry, domain.scene);
+		const wallBoxes = occluders.filter(
+			(occluder) => occluder.kind === 'box' && occluder.id.startsWith('wall:')
+		);
+		expect(wallBoxes.length).toBeGreaterThan(0);
+		// A compiled solid span is floor-local; the drawn body starts at the Wall's
+		// own Level datum. Before ML0 these boxes sat at 0–3 m, under a floor at 3.5.
+		for (const box of wallBoxes) {
+			if (box.kind !== 'box') continue;
+			expect(box.center[1] - box.halfExtents[1]).toBeCloseTo(3.5, 9);
+		}
+
+		const blocked = floorSupport(
+			ray([3.5, 5.5, -2], [3.5, 3.5, 2]),
+			domain.datumMeters,
+			occluders
+		);
+		expect(blocked.kind).toBe('occluded');
+		if (blocked.kind !== 'occluded') return;
+		expect(blocked.occluderId.startsWith('wall:')).toBe(true);
+
+		const inside = floorSupport(
+			ray([3.5, 5.5, 2], [3.5, 3.5, 2]),
+			domain.datumMeters,
+			occluders
+		);
+		expect(inside.kind).toBe('floor');
+		if (inside.kind === 'floor') expect(inside.worldPoint[1]).toBe(3.5);
 	});
 
 	it('reports no support for a parallel or backward ray', async () => {

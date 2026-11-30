@@ -31,6 +31,7 @@ import { BoxGeometry, Group, Mesh, type Material, type Object3D } from 'three';
 import { legJoinsByWall } from '@portfolio/layout-core/wall';
 import {
 	diffCompiledWalls,
+	subjectBaseReader,
 	type CompiledLayoutGeometry,
 	type CompiledPhysicalWall,
 	type LayoutBounds3,
@@ -348,6 +349,10 @@ export function createWallRepresentation(
 
 	function update(geometry: CompiledLayoutGeometry): WallRepresentationStats {
 		if (disposed) throw new Error('the layout wall representation has been disposed');
+		// One indexed subject base for both paths: a Wall stands on its own Floor
+		// datum, never the document's, and ML11b's `baseOffset` reaches this update
+		// without editing it.
+		const baseOf = subjectBaseReader(geometry);
 		const patches = previousGeometry ? diffCompiledWalls(previousGeometry, geometry) : undefined;
 		if (patches !== undefined) {
 			let built = 0;
@@ -358,7 +363,14 @@ export function createWallRepresentation(
 				if (previous?.key === key) continue;
 				const ends: NonNullable<Parameters<typeof buildStandaloneWallMesh>[2]> = {};
 				for (const join of patch.joins) ends[join.end] = join;
-				const next = buildWall(patch.wall, patch.elevation, ends, cutaway.has(patch.wall.wallId));
+				// The same indexed reader as the full rebuild: one authority for a Wall's
+				// base, whether the delta handed us its own resolved elevation or not.
+				const next = buildWall(
+					patch.wall,
+					baseOf(patch.wall),
+					ends,
+					cutaway.has(patch.wall.wallId),
+				);
 				if (!previous)
 					throw new Error('compiled Wall membership proof did not match representation');
 				// Keep the attached mesh and its child-array slot. Mesh.copy(false)
@@ -387,9 +399,6 @@ export function createWallRepresentation(
 		previousGeometry = geometry;
 		const endKeys = endKeysByWall(geometry);
 		const endsByWall = legJoinsByWall(geometry.junctions);
-		const elevationByFloor = new Map(
-			geometry.floors.map((floor) => [floor.floorId, floor.elevation] as const),
-		);
 
 		let built = 0;
 		let kept = 0;
@@ -406,7 +415,7 @@ export function createWallRepresentation(
 			}
 			const next = buildWall(
 				wall,
-				elevationByFloor.get(wall.floorId) ?? 0,
+				baseOf(wall),
 				endsByWall.get(wall.wallId) ?? null,
 				cutaway.has(wall.wallId),
 			);

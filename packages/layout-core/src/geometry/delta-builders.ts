@@ -389,6 +389,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 				...(roundedContinuation ? ['rounded-continuation'] : []),
 			]),
 			junctionId,
+			floorId: document.floor.id,
 			point,
 			legs: sortedLegs,
 			resolution: resolved.resolution,

@@ -168,7 +168,10 @@ describe('G4 visitor shell boundary', () => {
 		// Vertical extent comes from the compiled Wall's own `height`; no
 		// floor-derived ceiling may be computed and passed in from the shell.
 		expect(owned).not.toMatch(/buildStandaloneWallMesh\(\s*wall,\s*[^)]*height/);
-		// And the representation's only elevation input is the compiled Floor datum.
-		expect(owned).toContain('floor.elevation');
+		// And its only vertical origin is the subject base: a Wall stands on its own
+		// compiled Floor datum, never the document's, and ML11b's `baseOffset`
+		// reaches it without the representation reading the Floor table at all.
+		expect(owned).toContain('subjectBaseReader');
+		expect(owned).not.toContain('.floors');
 	});
 });
