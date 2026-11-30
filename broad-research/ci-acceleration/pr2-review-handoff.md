@@ -6,9 +6,9 @@ implemented but remains shadow because owner approval point B1 is not given; the
 fresh fast job still runs and the comparison is recorded.
 
 Base: `origin/main` at `b25f63fd9`. Branch: `codex/incremental-verification-pr2`.
-Corrected integration head: `e79eb8484c0ad896f31efae4ff38b87d9da68168`.
+Functional integration head: `ab59967df16b2344c81263d6a6788862795ef227`.
 The handoff/measurement documentation follows in a separate documentation commit;
-the functional head above is the review target.
+the functional head above is the CI-qualified review target.
 
 ## What is new
 
@@ -158,11 +158,20 @@ npm run test:harness
 npx biome ci .
 ```
 
-Last local results at `e79eb8484`: manifest 28 obligations / 659 tests / 14
+Last local results at `ab59967df`: manifest 28 obligations / 659 tests / 14
 suites; `test:harness` **112 passed, 0 failed, 1 integration test skipped**;
 with `VERIFY_WORKFLOW_INTEGRATION=1` the real fast discovery producer + CLI seal
 also passed (2/2). `npx biome ci .` passed with 18 warnings; the workflow YAML
 parsed. Measurement script exit 0; historical replay 24 + 18.
+
+Actions run `46534904654` (PR [#472](https://github.com/Biskiq/spatial-sketch-editor/pull/472),
+head `ab59967df`, Lean) passed every required job. The corrected producer path
+sealed **5 canonical discovery identities** and suite receipts (6 checks, 2 arch,
+1 build, 1+1 fast shards). `shadow-compare` still reported 0 selection misses,
+0 run-but-not-planned and 4 unscheduled suites. Accounting correctly refused
+with A2 because the event base `b25f63fd9` predates `tools/verify/obligations.json`;
+that is the required fail-closed result on this PR, not a green accounting row.
+No candidate fallback was used.
 
 ## Known limits and review questions
 
@@ -189,9 +198,9 @@ parsed. Measurement script exit 0; historical replay 24 + 18.
   certification carry it. A new verifier never inherits an old receipt or
   certification.
 - **Workflow steps are non-blocking.** `continue-on-error` on every shadow step;
-  `Require the exact population` and `merge gate` are unchanged. The revised
-  workflow has not run on Actions yet; the prior PR runs (`46523948901`,
-  `46524927361`, `46525812105`) validate the pre-finding path only.
+  `Require the exact population` and `merge gate` are unchanged. PR run
+  `46534904654` is green at the functional head; the prior runs
+  (`46523948901`, `46524927361`, `46525812105`) predate the corrected path.
 - **Live merge-group qualification remains.** The shadow test is synthetic. A
   real group must prove: candidate/base parents are fetched at depth 2; the base
   verifier resolves with `VERIFY_POLICY_REF`; every suite job materializes main
@@ -202,6 +211,7 @@ parsed. Measurement script exit 0; historical replay 24 + 18.
   required jobs; shadow compare found 0 selection misses among scheduled suites,
   with 4 suites unscheduled. `account` reported 9 unaccounted obligations because
   heavy/API/tooling/docs lanes were skipped or had no manifest on that event.
-  Those runs predate the execution-bound accounting changes, so they do not
-  qualify the corrected accounting path; the merge group must satisfy or declare
-  every lane.
+  Those runs predate the execution-bound accounting changes. Run `46534904654`
+  qualifies the corrected producer/seal/discovery path; its accounting A2 refusal
+  is correct because the base has no manifest. After merge, the merge group must
+  satisfy or declare every lane under the landed verifier.

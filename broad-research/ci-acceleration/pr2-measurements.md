@@ -90,9 +90,9 @@ Replay uses the current tree graph, not a historical checkout.
 
 ## Identity, discovery and accounting resolution
 
-Integration findings were resolved in commit `e79eb8484` without activating
-reuse. The measured planner/admission numbers above remain valid; the following
-are correctness checks rather than new latency claims.
+Integration findings were resolved in commits `e79eb8484` and `ab59967df`
+without activating reuse. The measured planner/admission numbers above remain
+valid; the following are correctness checks rather than new latency claims.
 
 - Discovery sealing now prefers the canonical `discover.<lane>.cases.json` and
   refuses a files-only sibling. A real fast discovery through
@@ -151,9 +151,11 @@ The same run's `verify account` reported **9 unaccounted obligations**: heavy,
 cohort, API, tooling and docs lanes were skipped or produced no manifest on that
 PR. That was the expected no-silent-omission result for the pre-finding
 accounting path, not a green accounting claim. The corrected path requires
-admitted receipts or verified fresh executions and has not run on Actions at
-this head; the merge-group run must satisfy or explicitly declare every lane
-before B1.
+admitted receipts or verified fresh executions. The follow-up run `46534904654`
+(Lean, green) sealed all 5 canonical discovery identities and suite receipts;
+accounting then refused at A2 because the event base has no verifier manifest.
+That is the intended fail-closed result before the verifier lands on main. The
+merge-group run must satisfy or explicitly declare every lane before B1.
 
 ## Recalibration against PR1
 
@@ -176,10 +178,14 @@ as a PR2 prediction.
 - No live saving while the fresh fast job runs; B1 is not approved.
 - No planner activation; selection remains shadow-only and no gate semantics
   changed.
-- No claim about a real merge group until PR2's corrected workflow has run one;
-  the synthetic workflow tests cover the artifact, identity, refusal and
+- The corrected producer/seal/discovery path ran on PR Actions
+  (`46534904654`, Lean, green on required jobs). No claim about a real merge group
+  is made; the synthetic workflow tests cover the artifact, identity, refusal and
   accounting paths, but not GitHub's live parent/artifact availability.
 - No claim that unselected integration rows are not applicable. They are
   deferred until postsubmit covers them.
+- The PR's accounting run refused at A2 because the declared base predates the
+  manifest. That is the fail-closed policy result; it is not a completed
+  accounting pass.
 - No downloaded-artifact latency measurement; the store's digest verification is
   covered by tests, not by a production network sample.
