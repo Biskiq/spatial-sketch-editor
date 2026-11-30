@@ -216,10 +216,18 @@ export class GitHubArtifactStore {
 		return this.json(`/repos/${this.repository}/actions/runs/${runId}`);
 	}
 
-	async findRuns({ headSha, event = 'pull_request', perPage = 20 }) {
-		const query = new URLSearchParams({ head_sha: headSha, event, per_page: String(perPage) });
+	async findRuns({ headSha, event = 'pull_request', perPage = 100 }) {
+		// A pull_request run's head_sha is the synthetic execution commit, not
+		// the PR source head. Ask for the event's runs and match the trusted
+		// pull_requests head identity as well as the execution head.
+		const query = new URLSearchParams({ event, per_page: String(perPage) });
 		const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
-		return value.workflow_runs ?? [];
+		return (value.workflow_runs ?? []).filter(
+			(run) =>
+				!headSha ||
+				run.head_sha === headSha ||
+				(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha),
+		);
 	}
 
 	async listArtifacts(runId) {

@@ -52,10 +52,21 @@ function execution(extra = {}) {
 	return {
 		verified: true,
 		suite: FAST,
+		shard: null,
+		files: [],
+		cases: [],
 		manifestDigest: 'm1',
 		...extra,
 	};
 }
+
+const MEMBERSHIP = {
+	[FAST]: {
+		shards: ['1/2', '2/2'],
+		files: ['apps/editor/tests/fixture.test.ts'],
+		cases: new Map([['apps/editor/tests/fixture.test.ts::case', 1]]),
+	},
+};
 
 test('admitted receipts satisfy every required lane', () => {
 	const manifest = manifestWith({});
@@ -98,8 +109,60 @@ test('verified fresh executions satisfy the lanes they actually ran', () => {
 		manifest,
 		plan: { obligations: manifest.obligations },
 		executions: [execution()],
+		membership: {
+			[FAST]: { shards: [null], files: [], cases: new Map() },
+		},
 	});
 	assert.equal(result.ok, true);
+});
+
+test('a single fast shard cannot satisfy a multi-shard suite', () => {
+	const manifest = fixtureManifest();
+	const one = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		executions: [
+			execution({
+				shard: '1/2',
+				files: ['apps/editor/tests/fixture.test.ts'],
+				cases: ['apps/editor/tests/fixture.test.ts::case'],
+			}),
+		],
+		membership: MEMBERSHIP,
+	});
+	assert.equal(one.ok, false);
+	assert.match(one.failures.join(';'), /fixture\.obligation/);
+	assert.match(one.rows[0].missing[0].reason, /do not match 1\/2, 2\/2/);
+
+	const both = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		executions: [
+			execution({
+				shard: '1/2',
+				files: ['apps/editor/tests/fixture.test.ts'],
+				cases: ['apps/editor/tests/fixture.test.ts::case'],
+			}),
+			execution({ shard: '2/2', files: [], cases: [] }),
+		],
+		membership: MEMBERSHIP,
+	});
+	assert.equal(both.ok, true, both.failures.join('; '));
+});
+
+test('a complete shard set still needs exact case membership', () => {
+	const manifest = fixtureManifest();
+	const result = account({
+		manifest,
+		plan: { obligations: manifest.obligations },
+		executions: [
+			execution({ shard: '1/2', files: ['apps/editor/tests/fixture.test.ts'], cases: [] }),
+			execution({ shard: '2/2', files: [], cases: [] }),
+		],
+		membership: MEMBERSHIP,
+	});
+	assert.equal(result.ok, false);
+	assert.match(result.rows[0].missing[0].reason, /expected 1 execution/);
 });
 
 test('integration defers the unselected complement; postsubmit requires it', () => {

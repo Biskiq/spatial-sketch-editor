@@ -18,7 +18,7 @@ import test from 'node:test';
 
 import { discoveryRecord } from './discovery.mjs';
 import { suiteComputation } from './computations.mjs';
-import { committedEntries, runnerInfo, verifierAt } from './snapshot.mjs';
+import { committedEntries, projectedTreeDigest, runnerInfo, verifierAt } from './snapshot.mjs';
 import { producerFor, makePart, storedZip } from './testkit.mjs';
 
 const ROOT = process.cwd();
@@ -81,11 +81,19 @@ function buildRepository() {
 	git(root, 'add', '-A');
 	git(root, 'commit', '-qm', 'candidate');
 	const candidate = git(root, 'rev-parse', 'HEAD');
+	// The PR workflow executes a synthetic commit distinct from the source
+	// head. The merge group executes a third commit, also distinct. Keep the
+	// PR execution commit on a side branch so the group's candidate parent is
+	// the actual source head. All three have the same projected fast tree.
+	git(root, 'checkout', '-q', '-b', 'pr-execution', 'candidate');
+	git(root, 'commit', '--allow-empty', '-qm', 'PR execution');
+	const prExecution = git(root, 'rev-parse', 'HEAD');
+	git(root, 'checkout', '-q', 'candidate');
 	git(root, 'checkout', '-q', baseBranch);
 	git(root, 'merge', '--no-ff', '-qm', 'synthetic merge group', 'candidate');
 	const group = git(root, 'rev-parse', 'HEAD');
 	git(root, 'update-ref', 'refs/remotes/origin/main', base);
-	return { root, base, candidate, group };
+	return { root, base, candidate, prExecution, group };
 }
 
 test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
@@ -93,10 +101,15 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 }, async () => {
 	const repo = buildRepository();
 	const evidence = join(repo.root, '.harness/evidence');
-	const { verifier } = verifierAt(repo.root, { revision: repo.candidate });
+	const { verifier } = verifierAt(repo.root, { revision: repo.prExecution });
 	const groupEntries = committedEntries(repo.root, repo.group).entries;
+	const executionEntries = committedEntries(repo.root, repo.prExecution).entries;
+	assert.notEqual(repo.candidate, repo.prExecution);
+	assert.notEqual(repo.candidate, repo.group);
+	assert.notEqual(repo.prExecution, repo.group);
+	assert.equal(projectedTreeDigest(executionEntries), projectedTreeDigest(groupEntries));
 	const computation = suiteComputation({
-		entries: groupEntries,
+		entries: executionEntries,
 		manifest: JSON.parse(readFileSync(join(repo.root, 'tools/verify/obligations.json'))),
 		suite: FAST,
 		verifier,
@@ -107,9 +120,9 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	const producer = producerFor({
 		event: 'pull_request',
 		runId: 9001,
-		headSha: repo.candidate,
+		headSha: repo.prExecution,
 		sourceHead: repo.candidate,
-		executionHead: repo.candidate,
+		executionHead: repo.prExecution,
 	});
 	const part = makePart({
 		computation,
@@ -143,13 +156,14 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 						{
 							id: 9001,
 							event: 'pull_request',
-							head_sha: repo.candidate,
+							head_sha: repo.prExecution,
 							conclusion: 'success',
 							path: '.github/workflows/merge-gate.yml',
 							name: 'Merge gate',
 							head_repository: { full_name: REPOSITORY },
 							head_branch: 'candidate',
 							run_attempt: 1,
+							pull_requests: [{ head: { sha: repo.candidate }, base: { sha: repo.base } }],
 						},
 					],
 				}),
@@ -212,10 +226,11 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	}
 	assert.equal(result.stderr, '');
 	const record = JSON.parse(readFileSync(output));
-	assert.equal(record.decision.hit, true, record.decision.reason);
+	assert.equal(record.decision.hit, true, JSON.stringify(record));
 	assert.equal(record.identities.sourceHead, repo.candidate);
 	assert.equal(record.identities.executionHead, repo.group);
-	assert.equal(record.identities.producerExecutionHead, repo.candidate);
+	assert.equal(record.identities.producerExecutionHead, repo.prExecution);
+	assert.equal(record.identities.producerExecutionTree, projectedTreeDigest(executionEntries));
 	const admitted = JSON.parse(readFileSync(join(repo.root, 'admitted-receipts.json')));
 	assert.equal(admitted.length, 1);
 	assert.equal(admitted[0].admitted, true);

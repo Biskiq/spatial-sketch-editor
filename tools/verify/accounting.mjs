@@ -22,11 +22,70 @@ export function requiredLanes(obligation) {
 }
 
 /**
+ * Verify that verified executions cover one suite exactly.
+ *
+ * A suite is not satisfied by its first successful shard. Every expected shard
+ * must be present once, and the union of executed files and cases must equal the
+ * independently discovered membership. The requirement is supplied by the
+ * caller; it is never inferred from the manifests being checked.
+ */
+function covers(records, requirement) {
+	if (!requirement || requirement.error) {
+		return { ok: false, reason: requirement?.error ?? 'no expected membership for this suite' };
+	}
+	const expectedShards = new Set(requirement.shards ?? []);
+	const shards = new Set();
+	const files = new Set();
+	const cases = new Map();
+	for (const record of records) {
+		const shard = record.shard ?? null;
+		if (shards.has(shard)) return { ok: false, reason: `shard ${shard} was reported twice` };
+		shards.add(shard);
+		for (const file of record.files ?? []) {
+			if (files.has(file)) return { ok: false, reason: `${file} was reported twice` };
+			files.add(file);
+		}
+		for (const id of record.cases ?? []) cases.set(id, (cases.get(id) ?? 0) + 1);
+	}
+	if (
+		shards.size !== expectedShards.size ||
+		[...expectedShards].some((shard) => !shards.has(shard))
+	) {
+		return {
+			ok: false,
+			reason: `executed shards ${[...shards].sort().join(', ') || '(none)'} do not match ${[...expectedShards].sort().join(', ')}`,
+		};
+	}
+	const expectedFiles = new Set(requirement.files ?? []);
+	for (const file of expectedFiles)
+		if (!files.has(file)) return { ok: false, reason: `missing ${file}` };
+	for (const file of files)
+		if (!expectedFiles.has(file)) return { ok: false, reason: `unexpected ${file}` };
+	if (requirement.cases) {
+		for (const [id, count] of requirement.cases) {
+			if ((cases.get(id) ?? 0) !== count) {
+				return {
+					ok: false,
+					reason: `expected ${count} execution(s) of ${id}, saw ${cases.get(id) ?? 0}`,
+				};
+			}
+		}
+		for (const [id, count] of cases) {
+			if ((requirement.cases.get(id) ?? 0) !== count) {
+				return { ok: false, reason: `unexpected execution of ${id}` };
+			}
+		}
+	}
+	return { ok: true, shards: [...shards].sort(), files: [...files].sort(), cases };
+}
+
+/**
  * @param {object} input
  * @param {object} input.manifest
  * @param {object} input.plan
  * @param {Array<object>} [input.admittedReceipts] records carrying `admitted: true`
  * @param {Array<object>} [input.executions] records carrying `verified: true`
+ * @param {Record<string,object>} [input.membership] expected shard/file/case membership
  * @param {Record<string,{trigger:string,reason:string}>} [input.notApplicable]
  * @param {'integration'|'postsubmit'|'audit'} [input.mode]
  */
@@ -35,6 +94,7 @@ export function account({
 	plan,
 	admittedReceipts = [],
 	executions = [],
+	membership = {},
 	notApplicable = {},
 	mode = 'integration',
 	policyEpoch = manifest.policyEpoch,
@@ -45,6 +105,7 @@ export function account({
 	const selected = new Set((plan?.obligations ?? []).map((obligation) => obligation.id));
 	const rows = [];
 	const failures = [];
+	const coverage = new Map();
 
 	for (const obligation of manifest.obligations) {
 		const lanes = requiredLanes(obligation);
@@ -69,16 +130,23 @@ export function account({
 				});
 				continue;
 			}
-			const execution = validExecutions.find(
+			const records = validExecutions.filter(
 				(candidate) => candidate.suite === suite && candidate.manifestDigest,
 			);
-			if (execution) {
-				satisfied.push({
-					lane,
-					suite,
-					source: 'verified-execution',
-					manifestDigest: execution.manifestDigest,
-				});
+			if (records.length > 0) {
+				if (!coverage.has(suite)) coverage.set(suite, covers(records, membership[suite]));
+				const covered = coverage.get(suite);
+				if (covered.ok) {
+					satisfied.push({
+						lane,
+						suite,
+						source: 'verified-execution',
+						shards: covered.shards,
+						manifestDigests: records.map((record) => record.manifestDigest).sort(),
+					});
+					continue;
+				}
+				missing.push({ lane, suite, reason: covered.reason });
 				continue;
 			}
 			missing.push({ lane, suite });

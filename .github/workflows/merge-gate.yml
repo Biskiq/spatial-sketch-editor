@@ -126,20 +126,31 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
-      # One install for every lane: discovery is a few seconds per lane and a
-      # per-lane job would pay the install again for each one. Case discovery is
-      # unconditional: a files-only inventory cannot be sealed for exact-case
-      # admission, even on Lean.
+      # One install for every lane. Exact cases are collected only for lanes
+      # that can produce a receipt in this profile; the complete suite is a
+      # file-partition check, never a second full case listing. The complete
+      # files-only artifact still independently proves every lane file belongs
+      # to exactly one lane.
       - name: Write the canonical population
+        env:
+          PROFILE: ${{ needs.prepare.outputs.profile }}
+          HEAVY: ${{ needs.prepare.outputs.heavy }}
         run: |
-          for lane in fast arch heavy cohort; do
+          for lane in fast arch cohort; do
             node tools/harness/discover.mjs --lane "$lane" --cases \
               --out ".harness/evidence/discover.$lane.cases.json" \
               --files-out ".harness/evidence/discover.$lane.json"
           done
-          node tools/harness/discover.mjs --lane complete --cases \
-            --out ".harness/evidence/discover.complete.cases.json" \
-            --files-out ".harness/evidence/discover.complete.json"
+          if [ "$HEAVY" = "1" ]; then
+            node tools/harness/discover.mjs --lane heavy --cases \
+              --out ".harness/evidence/discover.heavy.cases.json" \
+              --files-out ".harness/evidence/discover.heavy.json"
+          else
+            node tools/harness/discover.mjs --lane heavy \
+              --out ".harness/evidence/discover.heavy.json"
+          fi
+          node tools/harness/discover.mjs --lane complete \
+            --out ".harness/evidence/discover.complete.json"
       - name: Seal canonical discovery identities (shadow, non-blocking)
         continue-on-error: true
         run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence
@@ -274,6 +285,8 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Materialize main for declared execution inputs
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -284,6 +297,10 @@ jobs:
         run: node tools/harness/api-shards.mjs
       - name: Run three isolated DB shards from one migrated template
         run: node tools/harness/run-api-shards.mjs
+      - name: Seal API execution receipts (shadow, non-blocking)
+        if: always()
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
       - name: Cancel merge-group siblings on failure
         if: failure() && github.event_name == 'merge_group'
         env:

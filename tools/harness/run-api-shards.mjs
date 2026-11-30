@@ -17,6 +17,7 @@ import pg from 'pg';
 
 import { API_SHARDS, inventory, inventoryIssues, shardFiles } from './api-shards.mjs';
 import { evidenceName, manifestForTap, tapSummary, writeJson } from './evidence.mjs';
+import { executionInputsFor, producerForExecution } from './producer.mjs';
 
 const { Client, Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -50,6 +51,8 @@ for (const shard of Object.keys(API_SHARDS)) {
 
 const evidenceDirectory = process.env.EVIDENCE_DIR ?? '.harness/evidence';
 mkdirSync(evidenceDirectory, { recursive: true });
+const producer = producerForExecution({ job: process.env.GITHUB_JOB ?? 'api' });
+const executionInputs = executionInputsFor();
 const runTag = `pr1_${process.pid}_${Date.now().toString(36)}`;
 const base = new URL(DATABASE_URL);
 const adminUrl = new URL(DATABASE_URL);
@@ -149,10 +152,12 @@ async function main() {
 			slug: `api-${result.shard}`,
 			shard: result.shard,
 			event: process.env.EVENT_NAME ?? process.env.GITHUB_EVENT_NAME ?? null,
-			head: process.env.GITHUB_SHA ?? null,
+			head: producer.executionHead,
 			runId: process.env.GITHUB_RUN_ID ?? null,
 			startedAt: new Date(started).toISOString(),
 			durationMs,
+			producer,
+			executionInputs,
 		};
 		const manifest = manifestForTap({ ...meta, exitCode: result.code }, result.output);
 		manifest.files = result.files.map((file) => ({

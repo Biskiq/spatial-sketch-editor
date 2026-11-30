@@ -88,11 +88,13 @@ export function decideFastReuse({
 	parts,
 	evidenceDirectory,
 	env = process.env,
+	mainBlobs = {},
 	runner = null,
 	store = null,
 }) {
 	// Runtime inputs belong to the producing execution, not to the aggregate
-	// gate checkout. Recover them from the parts and refuse if any disappeared.
+	// gate checkout. Recover them from the parts, but establish the expected
+	// candidate inputs independently via `mainBlobs`.
 	const producerInputs = executionInputsFromComputation(parts[0]?.computation);
 	const missingInputs = missingExecutionInputs(manifest, FAST_SUITE, producerInputs);
 	if (missingInputs.length > 0) {
@@ -119,7 +121,7 @@ export function decideFastReuse({
 		manifest,
 		verifier: currentVerifier,
 		env,
-		mainBlobs: producerInputs,
+		mainBlobs,
 		runner,
 	});
 	let inventory;
@@ -169,7 +171,8 @@ export function decideFastReuse({
 		producerRun: producer.run,
 		expectedInventory: inventory,
 		env,
-		mainBlobs: producerInputs,
+		mainBlobs,
+		producerInputs,
 		runner,
 		store,
 	});

@@ -8,7 +8,12 @@
  * exception it might swallow.
  */
 import { canonicalJson, digest } from './canonical.mjs';
-import { missingExecutionInputs, suiteComputation } from './computations.mjs';
+import {
+	declaredInputBlobs,
+	executionInputsFromComputation,
+	missingExecutionInputs,
+	suiteComputation,
+} from './computations.mjs';
 import { makeReceipt, verifyPart, verifyReceipt } from './records.mjs';
 
 const EVENTS = new Set(['merge_group', 'push', 'workflow_dispatch', 'pull_request']);
@@ -67,6 +72,9 @@ function producerMatchesRun(receipt, run, policy) {
 	if (!producer.executionHead) return 'receipt has no execution head';
 	if (runSourceHead !== receiptSourceHead) {
 		return 'receipt source head does not match the run';
+	}
+	if (run.executionHead && producer.executionHead !== run.executionHead) {
+		return 'receipt execution head does not match the run';
 	}
 	if (producer.sourceHead !== receiptSourceHead) {
 		return 'receipt source and legacy head disagree';
@@ -264,6 +272,7 @@ export function admitReceipt({
 	expectedInventory,
 	env = process.env,
 	mainBlobs = {},
+	producerInputs = null,
 	runner = null,
 	store = null,
 }) {
@@ -295,9 +304,25 @@ export function admitReceipt({
 
 		// A3: exact computation, recomputed from the candidate. A required
 		// execution-time input that is absent is a refusal, never a null match.
+		// `mainBlobs` is the candidate's independently resolved history input;
+		// the producer's inputs are read separately from its execution record.
 		const missingInputs = missingExecutionInputs(manifest, suite, mainBlobs);
 		if (missingInputs.length > 0) {
 			return refusal('A3', `required execution input is missing: ${missingInputs.join(', ')}`);
+		}
+		const boundInputs = producerInputs ?? executionInputsFromComputation(receipt.computation);
+		const missingBound = missingExecutionInputs(manifest, suite, boundInputs);
+		if (missingBound.length > 0) {
+			return refusal('A3', `producer execution input is missing: ${missingBound.join(', ')}`);
+		}
+		// A history obligation's freshness is the ledger at the candidate's
+		// trusted history input, not whatever the receipt chose to execute with.
+		const freshness = freshnessOf(manifest, suite);
+		if (
+			freshness === 'history' &&
+			!same(declaredInputBlobs({ manifest, suite, mainBlobs }), receipt.computation?.declaredInputs)
+		) {
+			return refusal('A5', 'a declared history input changed after the producer execution');
 		}
 		const expected = suiteComputation({
 			entries,
@@ -411,7 +436,6 @@ export function admitReceipt({
 		}
 
 		// A5: freshness class.
-		const freshness = freshnessOf(manifest, suite);
 		if (freshness === 'device') {
 			return refusal('A5', 'device-dependent obligations are never admitted from a store');
 		}
@@ -419,9 +443,8 @@ export function admitReceipt({
 			return refusal('A5', 'a service obligation must use the whole tree');
 		}
 		if (freshness === 'history') {
-			// A history obligation may use the documentation projection: its
-			// declared ledger input is bound separately. The ledger is the
-			// freshness authority, not the whole-tree digest.
+			// The independent comparison above is the freshness authority. The
+			// exact computation still binds the same input below A3.
 			if (!same(expected.declaredInputs, receipt.computation?.declaredInputs)) {
 				return refusal('A5', 'a declared history input changed');
 			}

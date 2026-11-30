@@ -55,7 +55,7 @@ test('the CLI seals the canonical case inventory produced by the real lane listi
 	timeout: 240_000,
 }, () => {
 	runDiscover('fast');
-	for (const lane of ['arch', 'heavy', 'cohort', 'complete']) writeSynthetic(lane);
+	for (const lane of ['arch', 'heavy', 'cohort']) writeSynthetic(lane);
 	const result = execFileSync(
 		process.execPath,
 		['tools/verify/cli.mjs', 'discovery-seal', '--evidence', EVIDENCE],
@@ -65,7 +65,7 @@ test('the CLI seals the canonical case inventory produced by the real lane listi
 			env: { ...process.env, GITHUB_SHA: 'HEAD' },
 		},
 	);
-	assert.match(result, /discovery-seal: 5 canonical identities/);
+	assert.match(result, /discovery-seal: 4 canonical identities/);
 	const record = JSON.parse(readFileSync(join(EVIDENCE, 'discovery.fast.receipt.json'), 'utf8'));
 	assert.equal(record.kind, 'discovery');
 	assert.equal(record.lane, 'fast');

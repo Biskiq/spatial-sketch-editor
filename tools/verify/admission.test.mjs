@@ -31,8 +31,9 @@ function fixture({
 	entries = baseEntries(),
 	producer = producerFor(),
 	suite = SUITE,
+	mainBlobs = {},
 } = {}) {
-	const { verifier, computation } = expectComputation({ entries, manifest, suite });
+	const { verifier, computation } = expectComputation({ entries, manifest, suite, mainBlobs });
 	const part = makePart({ computation, verifier, producer, suite });
 	const composed = aggregateParts([part], {
 		suite,
@@ -253,14 +254,33 @@ test('A5 admits a history obligation on the docs projection and refuses a change
 			},
 		],
 	};
-	const ledgerValue = fixture({ manifest: declared });
+	// The producer executed with ledger A; the candidate's independently
+	// resolved main ledger is B. The receipt itself is not the freshness
+	// authority, so this is an A5 refusal even though the receipt is intact.
+	const ledgerValue = fixture({
+		manifest: declared,
+		mainBlobs: { 'docs/ledger.json': 'producer-ledger' },
+	});
 	const refused = admit(ledgerValue, {
 		entries: docsChanged,
-		mainBlobs: { 'docs/ledger.json': 'different' },
+		mainBlobs: { 'docs/ledger.json': 'candidate-ledger' },
 	});
-	// The declared ledger is part of the computation identity, so the exact
-	// computation check (A3) refuses before freshness (A5) is reached.
-	assert.equal(refused.code, 'A3');
+	assert.equal(refused.code, 'A5');
+	assert.match(refused.reason, /history input changed/);
+
+	// Missing candidate input refuses at A3 before freshness is evaluated.
+	const missing = admit(ledgerValue, { entries: docsChanged, mainBlobs: {} });
+	assert.equal(missing.code, 'A3');
+	assert.match(missing.reason, /required execution input is missing/);
+
+	// A producer that omitted its execution input is also refused.
+	const producerMissing = admit(ledgerValue, {
+		entries: docsChanged,
+		mainBlobs: { 'docs/ledger.json': 'producer-ledger' },
+		producerInputs: {},
+	});
+	assert.equal(producerMissing.code, 'A3');
+	assert.match(producerMissing.reason, /producer execution input is missing/);
 });
 
 test('A6 refuses a tampered receipt, a quarantined computation and a broken part digest', () => {

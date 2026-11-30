@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { runAdmitted } from '../admission/vitest.mjs';
+import { API_SHARDS } from '../harness/api-shards.mjs';
 import { SUITES } from '../harness/suites.mjs';
 import { account } from './accounting.mjs';
 import { aggregateParts } from './admission.mjs';
@@ -22,6 +22,7 @@ import {
 	laneOfSuite,
 	missingExecutionInputs,
 	suiteComputation,
+	suiteInventory,
 	suiteProjection,
 } from './computations.mjs';
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
@@ -405,9 +406,12 @@ function commandDiscoverySeal() {
 	});
 	const records = [];
 	const errors = [];
-	for (const lane of ['fast', 'arch', 'heavy', 'cohort', 'complete']) {
+	// A lane that is inactive in this profile has no receipt to seal. Its
+	// files-only discovery remains available to the partition checker.
+	for (const lane of ['fast', 'arch', 'heavy', 'cohort']) {
 		const path = join(evidence, `discover.${lane}.cases.json`);
 		if (!existsSync(path)) {
+			if (lane === 'heavy') continue;
 			errors.push(`${lane}: no canonical case discovery`);
 			continue;
 		}
@@ -556,7 +560,6 @@ async function commandShadowReuse() {
 			.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
 			.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
 		if (!run) throw new Error(`no successful pull_request run for source head ${candidate}`);
-		const producerVerifier = verifierAt(ROOT, { revision: candidate }).verifier;
 		const artifacts = await store.runEvidence(run.id, 'evidence-test-fast');
 		const partValues = [];
 		for (const artifact of artifacts) {
@@ -572,6 +575,65 @@ async function commandShadowReuse() {
 				}
 			}
 		}
+		const sourceFromRun =
+			run.pull_requests?.find((entry) => entry.head?.sha)?.head.sha ?? run.head_sha;
+		const producerExecutionHead = partValues[0]?.producer?.executionHead ?? null;
+		if (!producerExecutionHead) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A3',
+						reason: 'the producer execution head is missing',
+					},
+				}),
+			);
+			console.log('shadow-reuse: producer execution head is missing; a fresh fast job is required');
+			return;
+		}
+		const producerVerifier = verifierAt(ROOT, { revision: producerExecutionHead }).verifier;
+		let producerExecutionTree = null;
+		try {
+			if (!commitIsPresent(ROOT, producerExecutionHead)) fetchCommit(ROOT, producerExecutionHead);
+			const producerEntries = committedEntries(ROOT, producerExecutionHead).entries;
+			const projection = suiteProjection(ctx.manifest, 'npm run test:fast');
+			producerExecutionTree = projection
+				? projectedTreeDigest(producerEntries, projection)
+				: treeDigest(producerEntries);
+			const input = partValues[0]?.computation?.inputRoot;
+			if (
+				!input ||
+				input.digest !== producerExecutionTree ||
+				(input.projection ?? null) !== (projection ?? null)
+			) {
+				writeJson(
+					output,
+					shadowRecord({
+						decision: {
+							hit: false,
+							code: 'A3',
+							reason: 'the producer execution tree does not match its computation',
+						},
+					}),
+				);
+				console.log('shadow-reuse: execution tree mismatch; a fresh fast job is required');
+				return;
+			}
+		} catch (error) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A3',
+						reason: `producer execution tree is unavailable: ${error.message}`,
+					},
+				}),
+			);
+			console.log('shadow-reuse: execution tree unavailable; a fresh fast job is required');
+			return;
+		}
 		const producerRun = {
 			repository,
 			workflowPath: run.path,
@@ -582,10 +644,19 @@ async function commandShadowReuse() {
 			headBranch: run.head_branch,
 			runId: run.id,
 			attempt: run.run_attempt,
-			sourceHead: run.head_sha,
+			sourceHead: sourceFromRun,
+			executionHead: run.head_sha,
 			headSha: run.head_sha,
 			actorAuthorized: run.event === 'workflow_dispatch' ? false : null,
 		};
+		// The candidate's history inputs are resolved at the trusted policy base,
+		// not copied from the producer's computation. A producer that executed
+		// against a different ledger is refused even if its own receipt is intact.
+		const candidateInputs = mainBlobs(
+			ROOT,
+			ctx.manifest,
+			process.env.VERIFY_POLICY_REF ?? 'origin/main',
+		);
 		const decision = decideFastReuse({
 			entries: groupEntries,
 			manifest: ctx.manifest,
@@ -603,6 +674,7 @@ async function commandShadowReuse() {
 			parts: partValues,
 			evidenceDirectory: evidence,
 			env: process.env,
+			mainBlobs: candidateInputs,
 			runner: runnerInfo(),
 		});
 		let comparison = null;
@@ -621,7 +693,8 @@ async function commandShadowReuse() {
 					sourceHead: candidate,
 					executionHead: ctx.head,
 					candidateProjection: groupProjected,
-					producerExecutionHead: partValues[0]?.producer?.executionHead ?? null,
+					producerExecutionHead,
+					producerExecutionTree,
 				},
 			}),
 		);
@@ -787,6 +860,9 @@ function verifiedFreshExecution(
 	return {
 		suite: manifest.suite,
 		verified: true,
+		shard: manifest.shard ?? null,
+		files: (manifest.files ?? []).map((file) => file.path),
+		cases: (manifest.files ?? []).flatMap((file) => (file.cases ?? []).map((test) => test.id)),
 		manifestDigest: digest(manifest),
 		producer: manifest.producer,
 	};
@@ -815,6 +891,56 @@ function commandAccount() {
 		process.exitCode = 1;
 		return;
 	}
+	const candidateVerifier = currentVerifier(ctx.entries, ctx.manifest);
+	const membership = {};
+	for (const suite of plan.requiredSuites ?? []) {
+		const entry = ctx.manifest.suites.find((candidate) => candidate.name === suite);
+		if (!entry) continue;
+		if (entry.inventory === 'command') {
+			membership[suite] = { shards: [null], files: [] };
+			continue;
+		}
+		if (entry.inventory === 'tap') {
+			membership[suite] = {
+				shards: Object.keys(API_SHARDS),
+				files: suiteInventory({
+					manifest: ctx.manifest,
+					suite,
+					evidenceDirectory: evidence,
+					entries: ctx.entries,
+					verifier: candidateVerifier,
+				}).files,
+			};
+			continue;
+		}
+		try {
+			const inventory = suiteInventory({
+				manifest: ctx.manifest,
+				suite,
+				evidenceDirectory: evidence,
+				entries: ctx.entries,
+				verifier: candidateVerifier,
+			});
+			if (inventory.kind !== 'cases') {
+				membership[suite] = {
+					error: inventory.reason ?? 'canonical case membership is unavailable',
+				};
+				continue;
+			}
+			const lane = laneOfSuite(ctx.manifest, suite);
+			const count = Number(plan.lanes?.[lane] ?? 1);
+			membership[suite] = {
+				shards:
+					lane === 'fast'
+						? Array.from({ length: count }, (_, index) => `${index + 1}/${count}`)
+						: [null],
+				files: inventory.files,
+				cases: inventory.cases,
+			};
+		} catch (error) {
+			membership[suite] = { error: error.message };
+		}
+	}
 	const executions = [];
 	const suiteNames = new Set(ctx.manifest.suites.map((suite) => suite.name));
 	if (existsSync(evidence)) {
@@ -841,6 +967,7 @@ function commandAccount() {
 		plan,
 		admittedReceipts,
 		executions,
+		membership,
 		notApplicable,
 		mode,
 		policyEpoch: current.policyEpoch,
