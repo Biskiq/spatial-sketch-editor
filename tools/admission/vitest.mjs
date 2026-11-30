@@ -87,6 +87,8 @@ export async function runAdmitted(args, deps = {}) {
 		} catch {
 			// The child is already gone; the exit promise settles.
 		}
+		// Keep this timer referenced: while a stuck child is alive it must hold
+		// the process open until the forced kill and the release complete.
 		const force = setTimeout(() => {
 			try {
 				child.kill('SIGKILL');
@@ -94,7 +96,6 @@ export async function runAdmitted(args, deps = {}) {
 				// Already exited.
 			}
 		}, graceMs);
-		force.unref?.();
 		await exited;
 		clearTimeout(force);
 		await finish();

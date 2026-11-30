@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -19,6 +19,7 @@ const VITEST = join(process.cwd(), 'node_modules/vitest/vitest.mjs');
 function project() {
 	// Inside the repository and gitignored, so the planted files resolve the
 	// repository's vitest module exactly as the real suites do.
+	mkdirSync(join(process.cwd(), '.harness'), { recursive: true });
 	const root = mkdtempSync(join(process.cwd(), '.harness', 'cohort-order-'));
 	writeFileSync(join(root, 'shared.ts'), 'export const state = { touched: false };\n');
 	writeFileSync(
