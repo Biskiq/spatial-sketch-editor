@@ -45,7 +45,7 @@ import {
 	type ArtworkScope,
 } from '$lib/render/artwork/artwork-scope';
 import { runBoundLoad, type ReplacementEpochToken, type StageSession } from '../stage-session';
-import { createDraftTextureOverlay } from './draft-texture-overlay';
+import { createDraftTextureOverlayHolder } from './draft-texture-overlay';
 import { stageEnvelope } from '../unit-stage-source';
 import type { StageReadSnapshot } from '../accepted-read';
 
@@ -97,7 +97,7 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	/** Bumped after a decode so a Card reading dimensions/a preview re-renders. */
 	let textureAssetsRevision = $state(0);
 	let textureDisposed = false;
-	const draftTextures = createDraftTextureOverlay();
+	const draftTextures = createDraftTextureOverlayHolder();
 	const textureScope: ProjectTextureScope = (input.createTextureScope ?? createProjectTextureScope)(
 		{
 			scopeId: `project:${input.projectId}`,

@@ -221,12 +221,12 @@ export function createLibraryHost(input: {
 		onCustomise(entry) {
 			if (entry.source === 'mine') {
 				closeLibrary(false);
+				input.commands().armWorldTool('paint');
 				void input
 					.privateLibrary()
 					.customise(entry.key)
 					.then((outcome) => {
-						if (outcome.ok) input.commands().armWorldTool('paint');
-						else shell.setNotice(outcome.message);
+						if (!outcome.ok) shell.setNotice(outcome.message);
 					});
 				return;
 			}

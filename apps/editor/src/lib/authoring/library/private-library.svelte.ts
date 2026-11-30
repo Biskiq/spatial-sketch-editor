@@ -41,6 +41,7 @@ import type { LibraryFinishEntry } from './library-catalogue';
 import type { LibraryDraftImageSource, LibraryItemDraft } from './library-draft';
 import { privateLibraryEntry, type PrivateLibraryItem } from './private-library-entries';
 import { draftImageSource, targetsOf } from './library-draft-source';
+import { createTransferAttempt, type ItemDraftInput } from './library-transfer-attempt';
 import { imageSha256 } from '$lib/render/artwork/image-digest';
 import type {
 	MaterialLibraryImageDependency,
@@ -128,6 +129,7 @@ export function createPrivateLibrarySession(input: {
 	let disposed = false;
 	const lifecycle = new AbortController();
 	const signal = lifecycle.signal;
+	const transferAttempts = createTransferAttempt();
 	const thumbnails = $state<Record<string, string>>({});
 	const thumbnailPending = new Set<string>();
 	const removedIds = new Set<string>();
@@ -252,19 +254,6 @@ export function createPrivateLibrarySession(input: {
 		}
 	}
 
-	/**
-	 * Apply one saved item's draft: the API vendors exactly the edited closure
-	 * under one operation id, then the ordinary F4 register assigns the stable
-	 * returned Finish id. One Undo; no second Finish and no rewritten source.
-	 */
-	type ItemDraftInput = {
-		readonly itemId: string;
-		readonly contentId: string;
-		readonly recipeHash: string;
-		readonly name: string;
-		readonly recipe: import('@portfolio/project-model/materials').Recipe;
-	};
-
 	async function insertItemDraft(
 		inputApply: ItemDraftInput,
 		targets: DraftTargets,
@@ -277,7 +266,7 @@ export function createPrivateLibrarySession(input: {
 		if (services === null) return { ok: false, message: 'The Stage is still opening.' };
 		const snapshot = services.stage.snapshot();
 		const source = stageEnvelope(snapshot);
-		const operationId = crypto.randomUUID();
+		const operationId = transferAttempts.id(inputApply, targets);
 		const outcome = await insertFinishFromLibrary({
 			item: {
 				id: inputApply.itemId,
@@ -302,7 +291,10 @@ export function createPrivateLibrarySession(input: {
 			signal,
 			edit: { name: inputApply.name, recipe: inputApply.recipe },
 		});
-		if (outcome.ok) return { ok: true, finishId: outcome.finishId };
+		if (outcome.ok) {
+			transferAttempts.settle();
+			return { ok: true, finishId: outcome.finishId };
+		}
 		return { ok: false, message: outcome.message };
 	}
 

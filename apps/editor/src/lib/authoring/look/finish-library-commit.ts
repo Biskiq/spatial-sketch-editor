@@ -8,7 +8,11 @@
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { SceneFinishRef } from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
-import { predictDerivedAssign, type LibraryDraft } from '../library/library-draft';
+import {
+	libraryDraftChanged,
+	predictDerivedAssign,
+	type LibraryDraft,
+} from '../library/library-draft';
 import type { LibraryTarget } from '../library/library-target';
 import {
 	entityReference,
@@ -196,7 +200,7 @@ export function draftStatusView(input: {
 	return {
 		active: true,
 		canApply: input.plan.kind !== 'refused' && !input.busy,
-		changed: input.draft.edits.length > 0,
+		changed: libraryDraftChanged(input.draft),
 		targetLabel: input.targetLabel,
 		reason: input.refusal ?? (input.plan.kind === 'refused' ? input.plan.message : null),
 		canPaint: !input.busy,

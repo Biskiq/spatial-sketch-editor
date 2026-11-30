@@ -14,7 +14,7 @@ import type { PaintItemDraftPick } from './paint-pick';
 
 export type ItemDraftPaintResult =
 	| { readonly kind: 'accepted'; readonly finishId: string }
-	| { readonly kind: 'already' | 'refused' };
+	| { readonly kind: 'refused' };
 
 type ReachInput = {
 	readonly pick: PaintItemDraftPick;
@@ -59,7 +59,11 @@ async function runItemDraftReach(input: ReachInput): Promise<ItemDraftPaintResul
 	if (input.entityIds.length > 0) {
 		const views = input.entityIds
 			.map((id) => input.viewFor(id))
-			.filter((view): view is FinishEntityView => view !== null && view.kind !== 'model');
+			.filter((view): view is FinishEntityView => view !== null);
+		if (views.some((view) => view.kind === 'model')) {
+			input.notice('A model keeps its own material here. Choose a primitive, a Form or a surface.');
+			return { kind: 'refused' };
+		}
 		if (views.length === 0) {
 			input.notice(input.paintabilityNotice(input.entityIds[0] ?? null));
 			return { kind: 'refused' };

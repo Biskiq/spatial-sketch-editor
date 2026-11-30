@@ -12,7 +12,7 @@ import type {
 	ProjectTextureResolution,
 } from '$lib/render/resources/project-texture-scope';
 
-export function createDraftTextureOverlay() {
+export function createDraftTextureOverlayHolder() {
 	let overlay: DraftTextureOverlay | null = null;
 	return {
 		/** Resolve a synthetic id from the draft, or defer to the project loader. */

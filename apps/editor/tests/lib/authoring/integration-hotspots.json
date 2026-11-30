@@ -72,7 +72,7 @@
 		"arrows": 14
 	},
 	"src/lib/authoring/look/appearance-feature.svelte.ts": {
-		"lines": 164,
+		"lines": 168,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,

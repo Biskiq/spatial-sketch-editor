@@ -5,7 +5,7 @@ import { createPaintSession } from './appearance/paint-session.svelte';
 import { createAlignSession } from './appearance/align-session.svelte';
 import { createRepairSession } from './appearance/repair-session.svelte';
 import { createAppearanceOperations } from './appearance/operations';
-import { createAppearanceFinishAuthority, withDraftPorts } from './appearance/finish-authority';
+import { createAppearanceFinishAuthority } from './appearance/finish-authority';
 import { createAppearanceCanvasRegion } from './appearance/canvas-region';
 import { createPrivateLibrarySession } from '../library/private-library.svelte';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
@@ -50,7 +50,11 @@ export function createAppearanceFeature(deps: AppearanceDependencies) {
 		onDraftReady: (draft) => finishes.openItemLibraryDraft(draft),
 		...(deps.thumbnailBytes === undefined ? {} : { thumbnailBytes: deps.thumbnailBytes }),
 	});
-	const finishes = createAppearanceFinishAuthority(withDraftPorts(deps.finishes, privateLibrary));
+	const finishes = createAppearanceFinishAuthority({
+		...deps.finishes,
+		transferItemDraft: privateLibrary.applyDraft,
+		saveItemDraft: privateLibrary.saveDraftCopy,
+	});
 	const card = createCardSession({
 		...deps.card,
 		finishes: () => finishes,
