@@ -2,7 +2,7 @@
 
 ## Adoption decision
 
-**Ratify a small Biskiq-owned verification contract on GitHub-hosted runners. Do not adopt Nx Cloud. Do not adopt open-source Nx now. Keep Bazel/REAPI/Buildbarn as the conditional backend for hermetic certification actions.** The contract covers the obligation manifest, planner, receipts, admission and status. It drives today's npm entry points. All three candidates were treated as first-class. Each was probed locally on the audited product tree; the results are [in the experiments](frontier.md#nx-probe).
+**Accepted by the owner, 30 November 2026; not to be reopened.** **Ratify a small Biskiq-owned verification contract on GitHub-hosted runners. Do not adopt Nx Cloud. Do not adopt open-source Nx now. Keep Bazel/REAPI/Buildbarn as the conditional backend for hermetic certification actions.** The contract covers the obligation manifest, planner, receipts, admission and status. It drives today's npm entry points. All three candidates were treated as first-class. Each was probed locally on the audited product tree; the results are [in the experiments](frontier.md#nx-probe).
 
 The decision follows from three findings:
 
@@ -52,7 +52,7 @@ Every engine sits below the one obligation manifest. An engine may execute, cach
 | Licence | Repository's own | MIT | Proprietary SaaS; Hobby free, Team from $29/month, CI plan beta, Enterprise for on-prem | Apache-2.0 throughout |
 | Vendor dependency | GitHub | Nrwl, forkable. The [s1ngularity](https://nx.dev/blog/s1ngularity-postmortem) compromise of `nx` (August 2025) ran through its postinstall hook. 24.1.0 carries SLSA provenance and still has a postinstall. | Hard dependency for fingerprints, distribution and cache trust | Google-led core; Aspect for rules_js; community Buildbarn |
 | Cold / warm (local probes) | Existing Vitest (7.9 s for 33 files in one process) | 32.6 s cold per-file, 0.62 s warm | Not probed: needs an account | 5.41 s cold including server start, 0.08 s warm, 1.75 s cross-workspace hit (minimal rule, not Vitest) |
-| Integration cost for Biskiq | Manifest, planner, receipt checker: [slices 1–6](slices.md) | Days: config per lane, SvelteKit sync, input declarations for fs-reading tests | Plus account, GitHub app and trust review | Weeks: Linux Node layer, npm-compatible repository rule, Vitest/Svelte rules, Buildbarn operations |
+| Integration cost for Biskiq | Manifest, planner, receipt checker: [the three PRs](slices.md) | Days: config per lane, SvelteKit sync, input declarations for fs-reading tests | Plus account, GitHub app and trust review | Weeks: Linux Node layer, npm-compatible repository rule, Vitest/Svelte rules, Buildbarn operations |
 
 ### Hybrids considered
 
@@ -62,41 +62,89 @@ Every engine sits below the one obligation manifest. An engine may execute, cach
 
 ### Entry criteria
 
-- **Bazel/REAPI/Buildbarn backend.** Enter when shadow data from [slice 1](slices.md#1-retain-evidence-and-enforce-membership) shows either of these over four weeks:
-  - (a) integration misses exceed a quarter of groups, or push-to-ready p95 exceeds 300 s after [slice 8](slices.md#8-shorten-the-remaining-critical-path);
+- **Bazel/REAPI/Buildbarn backend.** This is S10, outside the implementation scope. Enter only when [S1](slices.md#s1-evidence-membership-and-zero-skips) evidence shows either of these over four weeks:
+  - (a) integration misses exceed a quarter of groups, or push-to-ready p95 exceeds 300 s after [S8](slices.md#s8-critical-path-and-legacy-ci-cost);
   - (b) reusing receipts across trees would meet the target, but read tracing shows a consequential envelope cannot be bounded without enforcement.
 
   Start with the pure packages: geometry-core, camera-core and layout-core. Use a repository rule that consumes the npm lockfile; do not convert to pnpm. Requires owner approval of the new dependencies.
 - **Open-source Nx, developer side.** Enter when measured duplicate local verification across worktrees costs more than the admission service saves. Set a checkout-local `cacheDirectory`, keep analytics unset, use no Nx Cloud, and install with scripts disabled. Its results never become receipts.
 
-## Public operations and persisted records
+## Identities
 
-Provide one CLI, proposed as `verify plan|run|explain|audit`. Arguments:
+Three identities are kept distinct. Each answers a different question and changes for different reasons. Conflating them is what makes a cache unsafe or un-upgradable.
 
-- revision and base, or the working tree;
-- purpose: feedback, integration, audit or release;
-- requested owners;
-- output JSON.
+| Identity | Answers | Key | Changes when |
+| --- | --- | --- | --- |
+| **Obligation** | *What must be proven?* | Stable semantic ID from the versioned manifest, such as `geometry.native-corpus`, `api.db-contracts`, `visitor.isolation`. Carries owner, harm class (consequential or recoverable), sound envelope, selection rule, inventory rule, producer and freshness class. | The guarantee itself changes. A file rename keeps the ID. |
+| **Computation** | *Which execution produced this result?* | Digest of the input root, command (argv, cwd, allowlisted environment), toolchain (Node, npm, lockfile digest), runner image and OS/arch, executor digest (runner and adapter code), isolation class, and partition when results depend on it. Results and receipts are keyed by it. | Any input that can change the result changes. |
+| **Certification** | *Is this candidate allowed to land or ship?* | Purpose (integration, postsubmit, audit, release), event head SHA, base SHA, plan digest, verifier digest and policy epoch. Value: sorted map from obligation to (computation identity, receipt digest). Immutable; the only source of the `merge gate` status. | Any of its keys changes. A new verifier never inherits an old certification. |
 
-`plan` emits the required set, with reasons and fallbacks. `run` streams the first failure. It exits 0 only on complete evidence for the purpose, 1 on failed obligations, and 2 on invalid, incomplete or infrastructure error. `explain <id>` names the first changed input, policy reason or trust mismatch. `audit` forces fresh comprehensive execution. Today's npm commands keep their scope, lane semantics, exit codes and direct fresh path. A local focused pass always names its selected population.
+**One obligation can map to several computations.** Examples: a platform variant, the shards of a lane, an obligation that splits later. One computation can serve several obligations, such as a lane run whose manifest covers many. Planning maps obligations to expected computation identities. Admission checks receipts against those identities. Certification records the mapping.
 
-| Versioned record | Required fields and meaning |
+**Forward compatibility without premature implementation.** The computation identity carries an explicit `inputRoot` descriptor:
+
+| Stage | `inputRoot` |
 | --- | --- |
-| Obligation | Stable semantic ID, owner, harm class (consequential or recoverable), sound envelope (workspace roots, history inputs, migrations, image), selection rule, producer label, inventory rule, execution environment, comparison policy. A geometry corpus and a mesh consumer invoking it are distinct obligations. A rename keeps the ID while the obligation survives. |
-| Snapshot | Repository identity, tree digest, base tree, event head and ancestry, policy digest, verifier digest. Local snapshots overlay saved, staged, unstaged and relevant untracked files, removes included. |
-| Plan | Snapshot, purpose, required obligation IDs with platform variants, expected test inventory from canonical discovery, shard partition, reason per selection, fallback taken. An empty product delta still requires a validated classification. |
-| Receipt | Obligation, candidate tree digest, toolchain and runner image, verifier digest, producer run and attempt, trust class, timestamps. Exact collected/executed/pass/fail/skip/todo IDs or their manifest digest, plus counts. For DB: PostgreSQL image, migration-set digest, real service, zero skips. |
-| Certification | Digest of the validated plan, the sorted obligation→receipt map, purpose and exact event head. Immutable. Only the trusted publisher turns it into the `merge gate` status. |
+| Now | `{kind: "tree", digest}` (the exact candidate tree), or `{kind: "projected-tree", digest, projection}` (the documentation projection below) |
+| Later | `{kind: "envelope", digest}` over a declared input set, or a REAPI Action digest |
 
-Serialize records as schema-versioned canonical JSON with stable key ordering. Policy or adapter changes that affect semantics change the verifier digest. Display names never make two keys interchangeable.
+Finer roots change only how computation identity is derived and how many receipts match. Obligations, admission invariants and certifications stay the same. The same descriptor makes the [conditional engines](#entry-criteria) adapters, not migrations:
 
-## Trust and failure semantics
+- fine-grained caching, Bazel's action cache;
+- incremental graphs that narrow envelopes;
+- distributed execution behind the backend interface (submit, wait/stream, fetch/cancel, capabilities).
 
-- **Trusted producers.** A receipt is admissible only from a `merge-gate` run on this repository. That run's workflow and `tools/harness/` bytes must equal the integration's. Its candidate tree, verifier digest and toolchain must match. `pull_request` runs execute the PR's own workflow, so any workflow or harness change already widens to Full and cannot produce reusable receipts. The store is CREEP-safe by construction. Untrusted runs may read; writes are keyed by producer identity and checked by the gate. A matching tree, green badge or branch name proves nothing alone.
-- **Membership.** Expected sets come from canonical discovery, independent of sharding. Manifest identity is file plus fully qualified case name plus occurrence index. Refuse duplicate membership, missing or extra files, unapproved skip/todo, missing JSON/TAP, cancellation, zero collection where a test is required, nonzero exit and timeout.
-- **DB.** Clean PostgreSQL per run, exact file membership, zero skips. Reuse only on the identical candidate tree, image and migration set.
-- **Single flight.** Join an identical in-flight action by candidate and key. Cancel a waiter without killing work another waiter needs. Retry infrastructure failures once on a clean runner, then fall back to Full or report incomplete. Contradictory results for an identical key quarantine the key family.
-- **Store loss.** An evicted or missing receipt is a miss. Bulk loss makes the system slower, never less correct.
+None of those is built in this initiative.
+
+**Records.** Serialize as schema-versioned canonical JSON with stable key ordering. The **snapshot** names repository, tree digest, base tree, event head and ancestry. The **plan** names the snapshot, purpose, obligations with platform variants, the expected computation identities, the expected inventory from canonical discovery, the partition, the reason for each selection and any fallback taken. An empty product delta still requires a validated classification. A **receipt** names its computation identity and the producer's run, attempt, job and verifier digest. It records exact collected/executed/pass/fail/skip/todo IDs (or their manifest digest) with counts. For DB it adds the PostgreSQL image, migration-set digest, a real service and zero skips.
+
+## Exact-tree reuse, documentation projection and postsubmit accounting
+
+These three rules are one mechanism, not exceptions to each other.
+
+1. **Exact-tree reuse.** A computation's input root is the exact candidate tree. A receipt is reusable only where the plan expects the same computation identity: the same tree with the same command, toolchain, image and executor. There is no other cross-tree reuse in this initiative.
+2. **Documentation projection.** For an obligation whose manifest declares `reads-docs: false`, the input root is the tree with every docs-classified path removed. Those paths are Markdown under `docs/` and `broad-research/`, plus the root `README.md`, using the classifier's existing pattern. A documentation-only difference then yields the *same* computation identity, and admission needs no special case.
+   - Product suites reference Markdown only in comments. The arch index covers `apps/editor/src`, `packages` and `apps/api/src`.
+   - The docs checker and the tooling suite read docs, so they keep the full tree.
+   - The DB obligation keeps the full tree, because it runs fresh per distinct candidate.
+   - The projection is verifier code. It is proven per obligation by S2's deletion check: identical outcome with every docs-classified file removed.
+3. **Complete postsubmit accounting.** For each merge commit, postsubmit produces a certification that accounts for *every* obligation in the manifest. Each is satisfied by an admitted receipt for the expected computation, executed fresh, or declared not applicable with a manifest trigger reason (manual visual acceptance, benchmarks, on-demand canaries, local stack). The queue fast-forwards main to the tested group commit, so integration receipts apply directly. An obligation that is neither satisfied nor declared fails the postsubmit; silent omission is impossible. The daily audit is the same accounting with every receipt ignored and everything executed fresh and fully isolated.
+
+## Receipt admission invariants
+
+The admitting verifier runs from main's code ([verifier changes](#verifier-changes)). It enforces all of these and fails closed on any doubt.
+
+| # | Invariant | How it is checked |
+| --- | --- | --- |
+| A1 | **Trusted producer.** The producing run belongs to this repository's merge-gate workflow, on a `merge_group` event, a push to main, an owner `workflow_dispatch`, or a `pull_request` whose head repository *is* this repository. Fork runs are never admitted. | GitHub API run metadata, read by the admitting job, never taken from the receipt. |
+| A2 | **Admitted verifier.** The producing run's workflow blob, `tools/harness/` tree and manifest digest form a verifier digest admitted under the current policy epoch. | Recomputed from git objects at the producing run's head SHA. A `pull_request` run executes the PR's own workflow, so a PR that edits either produces a non-admitted digest. |
+| A3 | **Exact computation.** The receipt's computation identity equals the identity the plan expects for this candidate. | Recomputed from the candidate by the admitting verifier, never copied from the receipt. |
+| A4 | **Complete population.** Executed membership equals canonical discovery: exact union and multiplicity, zero unapproved skip or todo, no cancellation, timeout or missing report. DB: zero skips and a real service. | Compared with the plan's expected inventory. |
+| A5 | **Freshness class respected.** Service-, time- or device-dependent obligations (DB, perf, visual) are never admitted across trees. Perf and visual are never admitted from a store at all. | Freshness class is an obligation field. |
+| A6 | **Integrity and immutability.** Blobs are referenced by digest and verified on download. One receipt per (computation identity, producer attempt). Contradictory outcomes for one computation identity quarantine the key family and invalidate dependent certifications. | Digest check; quarantine list read by the planner. |
+| A7 | **Fail closed.** A lookup, download, parse or verification error is a miss. A miss runs. Planner or store failure runs the fresh Full fallback. Infrastructure failure leaves the status pending or error. | No code path publishes success without a complete certification. |
+
+**Threat model.** Same-repository writers are trusted not to be adversarial. Their runs execute main's harness bytes (A2) over the candidate. Forks are untrusted and excluded (A1). This store is CREEP-safe by construction: untrusted runs can never write an admissible receipt, so a pull request cannot poison what main restores.
+
+## Verifier changes
+
+A candidate must never be certified by a verifier it changes. Verifier paths are: the workflow file, `tools/harness/`, the obligation manifest, the planner and admission code, and Vitest/TypeScript/test-kit configuration. They are declared in the manifest.
+
+1. **Main's verifier certifies.** The gate loads the admitting verifier by content from the *base* commit into a separate directory. It is never loaded from the candidate. Policy epoch and verifier digest come from main.
+2. **Independent path for verifier changes.** A candidate touching verifier paths is planned by main's verifier as a verifier change. It runs the fresh Full fallback under main's verifier, plus the successor verifier's conformance suite executed under main's verifier. The conformance suite is fixed fixtures: known-bad receipts, plans and manifests the successor must refuse, and known-good ones it must admit. Receipts from the change's own runs are not admissible (A2). The successor becomes active only when it is on main, for later candidates. Its first activation bumps the policy epoch, so earlier receipts become misses.
+3. **The workflow file is the irreducible bootstrap.** GitHub executes the candidate's workflow YAML, so keep it minimal: check out, fetch base, run main's verifier. At activation point C3, a ruleset-required anchor workflow sourced from the default branch re-derives the expected certification with main's code for every PR and merge group. It must declare the `merge_group` trigger, which GitHub needs to run a required workflow in the queue. Until C3, a YAML change is a verifier change under rule 2. The owner reviews such PRs before enqueueing.
+
+## Public operations
+
+One CLI: `verify plan|run|explain|audit`.
+
+- **Arguments.** Revision and base, or the working tree; purpose; requested owners; JSON output.
+- **`plan`** emits required obligations with expected computation identities, reasons and fallbacks.
+- **`run`** streams the first failure. It exits 0 only on a complete certification for its purpose, 1 on failed obligations, and 2 on invalid, incomplete or infrastructure error.
+- **`explain <id>`** names the first changed input, policy reason or admission refusal.
+- **`audit`** is the fresh Full fallback.
+
+Today's npm commands keep their scope, lane semantics, exit codes and direct fresh path. A local run names its selected population and never writes trusted receipts.
 
 ## Selection facts the planner owns
 
@@ -104,17 +152,17 @@ The planner extracts typed facts from source bytes:
 
 - static and dynamic literal imports, re-exports and package exports;
 - `$lib` and Vite aliases;
-- globbed fixtures, migration files and declared history inputs. Today's only history-reading fast test, `shipped-model-pins`, reads main's ledger blob, and that blob is its key.
+- globbed fixtures, migrations and declared history inputs. The only history-reading fast test today, `shipped-model-pins`, reads main's ledger blob, and that blob is part of its computation identity.
 
-Unknown syntax, plugin output or an unresolved dynamic import widens to the owner's sound envelope. If no envelope bounds the change, the planner widens to Full. Keep the **sound envelope**, which certifies consequential work and drives postsubmit, separate from the **refined selection**, which ranks and narrows recoverable work. The canary catalog provides positive controls. Each of the seven current canaries whose named test is outside the static closure needs an explicit edge or a broader envelope: three API, two partial directory targets, and the visitor and Camera guards. At Biskiq's size a full reparse is cheap. Partitioned graphs and Merkle-indexed snapshots are deferred to the Bazel backend, if entered.
+Unknown syntax, plugin output or an unresolved dynamic import widens to the owner's sound envelope, or to Full if nothing bounds it. The **sound envelope** certifies consequential work and drives postsubmit. The **refined selection** narrows recoverable work only. Seven catalog canaries name tests outside the static closure (three API, two partial directory targets, the visitor and Camera guards). Each needs an explicit edge or a broader envelope. At Biskiq's size a full reparse per plan is cheap. Partitioned graphs and Merkle-indexed snapshots stay with the conditional backend.
 
 ## Worktrees and local admission
 
-Independent agents in separate worktrees contend for one machine's CPU and memory. Neither Nx nor Bazel schedules across workspaces. Provide a per-user admission service on a Unix socket with owner-only permissions, independent of any engine.
+Independent agents in separate worktrees contend for one machine's CPU and memory. Neither Nx nor Bazel schedules across workspaces. A per-user admission service on a Unix socket, owner-only, independent of any engine:
 
-- **Capacity.** max(1, logical cores − 2) CPU tokens. Reserve max(3 GiB, 25% of RAM) for interactive work.
-- **Estimates.** Initially 1 GiB per pure worker, 2 GiB mounted or compiler, 3 GiB DB or build including children. Revise upward on overrun.
-- **Fairness.** Weighted fair queues per worktree, with aging so no worktree starves.
-- **Nested workers.** `verify run` passes the granted slots to Vitest as `--maxWorkers`.
+- **Capacity.** max(1, logical cores − 2) CPU tokens; reserve max(3 GiB, 25% of RAM) for interactive work.
+- **Estimates.** Initially 1 GiB per pure worker, 2 GiB mounted or compiler, 3 GiB DB or build including children; revised upward on overrun.
+- **Fairness.** Weighted fair queues per worktree, with aging.
+- **Nested workers.** The wrapper (PR1) and later `verify run` (PR2) pass granted slots to Vitest as `--maxWorkers`.
 
-This turns today's "run editor Vitest groups one at a time" practice into enforced admission. Never share writable checkouts, `.svelte-kit`, Vitest result directories, module caches or DB schemas across requests.
+Never share writable checkouts, `.svelte-kit`, Vitest result directories, module caches or DB schemas across requests.

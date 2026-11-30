@@ -4,7 +4,7 @@ The reference product/tooling Vitest runs collected **7,613 cases in 641 files**
 
 ## First deletion and consolidation changes
 
-These are implementation decisions for later PRs ([slice 0](slices.md#0-land-demonstrated-suite-changes)). The verbs mean different things:
+**Owner decision, 30 November 2026:** the suite investigation is accepted. The 50% deletion ambition was exploratory, not an acceptance criterion. [PR1 checkpoint S0](slices.md#s0-demonstrated-suite-changes-and-the-authoring-contract) lands the *demonstrated* and *by inspection* rows and enforces the authoring contract below. *Conditional* rows land later in ordinary PRs, each with its successor. *Ratify* rows need the owner's opt-in. The verbs mean different things:
 
 - **Delete** removes executable work.
 - **Fold** shares one execution and keeps the distinct assertions.
