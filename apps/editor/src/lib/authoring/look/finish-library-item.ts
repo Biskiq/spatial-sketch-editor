@@ -20,6 +20,7 @@ import {
 import type { LibraryTarget } from '../library/library-target';
 import type { LibraryDraftPick } from './finish-authoring-contract';
 import type { PaintArmedDraft } from './paint-pick';
+import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 
 export type ComposedItemDraft =
 	| { readonly ok: true; readonly recipe: Recipe; readonly payload: MaterialLibraryPayload }
@@ -43,7 +44,7 @@ export type ItemDraftSupport = {
 	/** The render-only draft subject for the Material editor's sample tile. */
 	view(): ItemDraftView | null;
 	/** Save as new: one independent private item, no project change. */
-	save(): Promise<boolean>;
+	save(tileSource?: FinishTileSource | null): Promise<boolean>;
 	/** Apply through the one transfer, then the ordinary F4 register. */
 	apply(target: LibraryTarget): Promise<boolean>;
 	/** Arm the draft for Paint: the first valid stroke runs the same transfer. */
@@ -64,6 +65,7 @@ export function createItemDraftSupport(input: {
 		readonly recipe: Recipe;
 		readonly target: LibraryTarget;
 		targets?: never;
+		readonly stale?: () => boolean;
 	}) => Promise<
 		| { readonly ok: true; readonly finishId: string }
 		| { readonly ok: false; readonly message: string }
@@ -72,6 +74,7 @@ export function createItemDraftSupport(input: {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: MaterialLibraryPayload;
+		readonly tileSource: FinishTileSource | null;
 	}) => Promise<
 		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
 	>;
@@ -131,7 +134,7 @@ export function createItemDraftSupport(input: {
 		};
 	}
 
-	async function save(): Promise<boolean> {
+	async function save(tileSource: FinishTileSource | null = null): Promise<boolean> {
 		const draft = input.draft();
 		const item = draft?.item;
 		if (draft === null || item === undefined || input.busy()) return false;
@@ -146,6 +149,7 @@ export function createItemDraftSupport(input: {
 				itemId: item.itemId,
 				contentId: item.contentId,
 				payload: composedValue.payload,
+				tileSource,
 			});
 			if (!saved.ok) {
 				input.refuse(saved.message);

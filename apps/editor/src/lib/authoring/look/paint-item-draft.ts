@@ -33,6 +33,7 @@ type ReachInput = {
 			readonly entityIds: readonly string[];
 			readonly surfaces: readonly PaintableSurface[];
 		};
+		readonly stale?: () => boolean;
 	}) => Promise<
 		| { readonly ok: true; readonly finishId: string }
 		| { readonly ok: false; readonly message: string }
@@ -44,6 +45,8 @@ type ReachInput = {
 	/** The stable returned key becomes the next stroke's pick. */
 	readonly rearm: (key: string) => void;
 	readonly clearDraft: () => void;
+	/** The draft was closed or replaced while the first stroke was transferring. */
+	readonly stale?: () => boolean;
 };
 
 export function createItemDraftReach(deps: Omit<ReachInput, 'pick' | 'entityIds' | 'surfaces'>) {
@@ -51,7 +54,15 @@ export function createItemDraftReach(deps: Omit<ReachInput, 'pick' | 'entityIds'
 		pick: PaintItemDraftPick,
 		entityIds: readonly string[],
 		surfaces: readonly PaintableSurface[],
-	) => runItemDraftReach({ ...deps, pick, entityIds, surfaces });
+		stale?: () => boolean,
+	) =>
+		runItemDraftReach({
+			...deps,
+			pick,
+			entityIds,
+			surfaces,
+			...(stale === undefined ? {} : { stale }),
+		});
 }
 
 async function runItemDraftReach(input: ReachInput): Promise<ItemDraftPaintResult> {
@@ -81,7 +92,12 @@ async function runItemDraftReach(input: ReachInput): Promise<ItemDraftPaintResul
 			name: input.pick.name,
 			recipe: input.pick.recipe,
 			targets: { entityIds, surfaces: input.surfaces },
+			...(input.stale === undefined ? {} : { stale: input.stale }),
 		});
+		if (input.stale?.()) {
+			input.notice('The draft changed before the transfer finished.');
+			return { kind: 'refused' };
+		}
 		if (!transferred.ok) {
 			input.notice(transferred.message);
 			return { kind: 'refused' };

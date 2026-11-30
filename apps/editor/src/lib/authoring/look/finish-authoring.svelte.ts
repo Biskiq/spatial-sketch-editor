@@ -614,7 +614,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			activeDraft = null;
 		},
 	});
-
 	/**
 	 * Paint commits one acceptance for every object a stroke crossed. It never
 	 * edits a Finish, so it never asks. Objects already wearing the pick are left
@@ -626,7 +625,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (activeDraft !== null) {
 			const draft = activeDraft;
 			if (draft.kind === 'item-draft') {
-				return (await paintItemDraftReach(draft, entityIds, [])).kind;
+				return (await paintItemDraftReach(draft, entityIds, [], () => activeDraft !== draft)).kind;
 			}
 			const current = scene();
 			const services = servicesNow();
@@ -745,7 +744,8 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		if (activeDraft !== null) {
 			const draft = activeDraft;
 			if (draft.kind === 'item-draft') {
-				return (await paintItemDraftReach(draft, [], surfaces)).kind === 'accepted';
+				const reach = await paintItemDraftReach(draft, [], surfaces, () => activeDraft !== draft);
+				return reach.kind === 'accepted';
 			}
 			const current = scene();
 			const services = servicesNow();

@@ -60,6 +60,7 @@ type ItemTransferInput = {
 		readonly entityIds: readonly string[];
 		readonly surfaces: readonly unknown[];
 	};
+	readonly stale?: () => boolean;
 };
 
 type ItemTransferOutcome =
@@ -480,6 +481,20 @@ describe('T2.S8 U5 — Library service', () => {
 		expect(fx.finishes.libraryDraft).toBeNull();
 		expect(fx.finishes.activePick?.kind).toBe('item-draft');
 		expect(fx.notices).toContain('That material is gone.');
+	});
+
+	it('paints a saved item draft across a first surface stroke through the same transfer', async () => {
+		const transfer = vi.fn(async (_input: ItemTransferInput): Promise<ItemTransferOutcome> => ({ ok: true, finishId: 'finish-10' }));
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		expect(fx.finishes.paintLibraryDraft()).toBe(true);
+		const surface = { kind: 'wall-side', wallId: 'wall', side: 'left' } as const;
+		expect(await fx.finishes.paintSurface([surface])).toBe(true);
+		expect(transfer).toHaveBeenCalledTimes(1);
+		expect(transfer.mock.calls[0]![0].targets).toEqual({ entityIds: [], surfaces: [surface] });
+		expect(typeof transfer.mock.calls[0]![0].stale).toBe('function');
+		expect(fx.finishes.activePick).toMatchObject({ kind: 'finish', key: 'project:finish-10' });
 	});
 
 });

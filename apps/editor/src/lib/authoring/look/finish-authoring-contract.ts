@@ -15,7 +15,6 @@ import type { PaintPreferenceStore } from './paint-preferences';
 import type { LibraryTarget } from '../library/library-target';
 
 export type PaintableSurface = SceneSurfaceRef;
-
 /** The Stage and revision an upload began in; a write may not outlive either. */
 export type ImageWriteContext = {
 	readonly services: StageAdapterServices;
@@ -165,11 +164,13 @@ export type FinishAuthoringHost = {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
+		readonly tileSource:
+			| import('$lib/render/materials/finish-tiles.svelte').FinishTileSource
+			| null;
 	}) => Promise<
 		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
 	>;
 };
-
 export type FinishEntityView = {
 	readonly entityId: string;
 	readonly entityName: string;
@@ -211,7 +212,6 @@ export type FinishEntityView = {
 	readonly paletteRoom: boolean;
 	readonly originalWritesWhite: boolean;
 };
-
 export type FinishPaletteView = {
 	readonly slots: readonly {
 		readonly id: string;

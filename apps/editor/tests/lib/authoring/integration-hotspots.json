@@ -249,7 +249,7 @@
 		"derived": 0,
 		"effects": 0,
 		"functions": 34,
-		"arrows": 72
+		"arrows": 74
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
 		"lines": 84,
@@ -276,7 +276,7 @@
 		"derived": 0,
 		"effects": 0,
 		"functions": 25,
-		"arrows": 54
+		"arrows": 55
 	},
 	"src/lib/authoring/look/finish-authoring-contract.ts": {
 		"lines": 297,

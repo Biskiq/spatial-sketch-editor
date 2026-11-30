@@ -24,8 +24,44 @@ import { layoutSurfaceTarget, sceneEntityTarget } from '../look/colour-coat-port
 import type { InspectedFinishUser } from '@portfolio/project-model/scene-planning';
 import type { LibraryFinishEntry } from './library-catalogue';
 import type { FinishCardTarget } from '../look/finish-card-contract';
+import { surfaceTargetComponent, surfaceTargetSubject } from '../look/finish-authoring-contract';
 
 type Snapshot = ReturnType<StageAdapterServices['stage']['snapshot']>;
+
+/** An exact Scene entity target for a Finish registration. */
+export function entityReferenceOf(source: ProjectEnvelope, entityId: string): SemanticReference {
+	return {
+		version: 1,
+		domain: 'scene',
+		revision: { kind: 'exact', contentRevision: source.units.scene.header.contentRevision },
+		subject: { kind: 'entity', id: entityId },
+		instancePath: [],
+		location: { kind: 'project-root' },
+		componentId: null,
+		capabilityId: null,
+	};
+}
+
+/** An exact qualified Layout surface target for a Finish registration. */
+export function surfaceReferenceOf(
+	source: ProjectEnvelope,
+	surface: SceneSurfaceRef,
+): SemanticReference {
+	return {
+		version: 1,
+		domain: 'layout',
+		revision: { kind: 'exact', contentRevision: source.units.layout.header.contentRevision },
+		subject: surfaceTargetSubject(surface),
+		instancePath: [],
+		location: {
+			kind: 'layout-location',
+			levelId: source.units.layout.data.floor.id,
+			structureInstancePath: [],
+		},
+		componentId: surfaceTargetComponent(surface),
+		capabilityId: null,
+	};
+}
 
 export type LibraryTarget =
 	| {

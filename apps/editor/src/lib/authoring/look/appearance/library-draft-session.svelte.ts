@@ -298,7 +298,9 @@ export function createLibraryDraftSession(input: {
 			onCancelDraft: endLibraryDraft,
 			onSaveDraft: async () => {
 				if (draft.item !== undefined) {
-					const saved = await input.finishes().saveLibraryDraftItem();
+					const saved = await input
+						.finishes()
+						.saveLibraryDraftItem(libraryDraftRender.source ?? original);
 					return saved
 						? { ok: true as const, message: 'Saved a new copy' }
 						: { ok: false as const, message: 'That copy could not be saved.' };

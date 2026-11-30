@@ -16,7 +16,6 @@
  * failed one falls back to the swatch.
  */
 import { env } from '$env/dynamic/public';
-import type { SemanticReference } from '@portfolio/project-model/references';
 import type { Finish } from '@portfolio/project-model/materials';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 import { scaleTilePng } from '$lib/render/materials/sample-tile-derivatives';
@@ -36,17 +35,13 @@ import {
 	uploadFinishThumbnailBytes,
 } from '../adapters/scene/library/material';
 import type { DraftTargets } from '../materials/material-set';
-import type { LibraryTarget } from './library-target';
+import { entityReferenceOf, surfaceReferenceOf, type LibraryTarget } from './library-target';
 import type { LibraryFinishEntry } from './library-catalogue';
-import type { LibraryDraftImageSource, LibraryItemDraft } from './library-draft';
+import type { LibraryItemDraft } from './library-draft';
 import { privateLibraryEntry, type PrivateLibraryItem } from './private-library-entries';
 import { draftImageSource, targetsOf } from './library-draft-source';
 import { createTransferAttempt, type ItemDraftInput } from './library-transfer-attempt';
-import { imageSha256 } from '$lib/render/artwork/image-digest';
-import type {
-	MaterialLibraryImageDependency,
-	MaterialLibraryPayload,
-} from '@portfolio/project-model/library';
+import type { MaterialLibraryPayload } from '@portfolio/project-model/library';
 
 export type PrivateLibraryStatus = 'idle' | 'loading' | 'ready' | 'offline';
 
@@ -63,46 +58,6 @@ function messageOf(error: unknown, fallback: string): string {
 		return error.message;
 	}
 	return error instanceof Error ? error.message : fallback;
-}
-
-function entityReferenceOf(source: ProjectEnvelope, entityId: string): SemanticReference {
-	return {
-		version: 1 as const,
-		domain: 'scene' as const,
-		revision: {
-			kind: 'exact' as const,
-			contentRevision: source.units.scene.header.contentRevision,
-		},
-		subject: { kind: 'entity' as const, id: entityId },
-		instancePath: [],
-		location: { kind: 'project-root' as const },
-		componentId: null,
-		capabilityId: null,
-	};
-}
-
-function surfaceReferenceOf(
-	source: ProjectEnvelope,
-	surface: DraftTargets['surfaces'][number],
-): SemanticReference {
-	return {
-		version: 1 as const,
-		domain: 'layout' as const,
-		revision: {
-			kind: 'exact' as const,
-			contentRevision: source.units.layout.header.contentRevision,
-		},
-		subject:
-			surface.kind === 'wall-side'
-				? { kind: 'wall' as const, id: surface.wallId }
-				: surface.kind === 'region-face'
-					? { kind: 'region' as const, id: surface.regionId }
-					: { kind: 'room' as const, id: surface.roomId },
-		instancePath: [],
-		location: { kind: 'project-root' as const },
-		componentId: null,
-		capabilityId: null,
-	};
 }
 
 export function createPrivateLibrarySession(input: {
@@ -130,6 +85,9 @@ export function createPrivateLibrarySession(input: {
 	const lifecycle = new AbortController();
 	const signal = lifecycle.signal;
 	const transferAttempts = createTransferAttempt();
+	/** The Customise… attempt: a newer one supersedes and aborts the older read. */
+	let draftGeneration = 0;
+	let customiseController: AbortController | null = null;
 	const thumbnails = $state<Record<string, string>>({});
 	const thumbnailPending = new Set<string>();
 	const removedIds = new Set<string>();
@@ -228,15 +186,25 @@ export function createPrivateLibrarySession(input: {
 		const listed = items.find((candidate) => candidate.summary.id === id);
 		if (listed === undefined)
 			return { ok: false, message: 'That saved material is no longer listed.' };
+		// One attempt per draft: opening another item, closing the shelf or disposing
+		// supersedes this read, and a late handler must not replace the live draft.
+		const generation = ++draftGeneration;
+		customiseController?.abort();
+		const controller = new AbortController();
+		customiseController = controller;
+		const onLifecycleAbort = () => controller.abort();
+		signal.addEventListener('abort', onLifecycleAbort, { once: true });
+		const current = () => generation === draftGeneration && !controller.signal.aborted && !disposed;
 		try {
-			const read = await client.read(listed.summary, signal);
-			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
-			const dependencies = await client.images(listed.summary, signal);
-			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
+			const read = await client.read(listed.summary, controller.signal);
+			if (!current()) return { ok: false, message: 'Cancelled.' };
+			const dependencies = await client.images(listed.summary, controller.signal);
+			if (!current()) return { ok: false, message: 'Cancelled.' };
 			const sources = new Map<string, ReturnType<typeof draftImageSource>>();
 			for (const dependency of dependencies) {
 				sources.set(dependency.hash, draftImageSource(client, listed.summary, dependency));
 			}
+			if (!current()) return { ok: false, message: 'Cancelled.' };
 			const ready =
 				input.onDraftReady?.({
 					itemId: listed.summary.id,
@@ -250,13 +218,25 @@ export function createPrivateLibrarySession(input: {
 			if (!ready) return { ok: false, message: 'The Material editor is not available here.' };
 			return { ok: true, message: `Customising “${read.payload.name}” · nothing is written` };
 		} catch (cause) {
+			if (!current()) return { ok: false, message: 'Cancelled.' };
 			return { ok: false, message: messageOf(cause, 'That saved material could not be opened.') };
+		} finally {
+			signal.removeEventListener('abort', onLifecycleAbort);
+			if (customiseController === controller) customiseController = null;
 		}
+	}
+
+	/** A close, retarget or replacement invalidates a Customise read in flight. */
+	function cancelDraftRequest(): void {
+		draftGeneration += 1;
+		customiseController?.abort();
+		customiseController = null;
 	}
 
 	async function insertItemDraft(
 		inputApply: ItemDraftInput,
 		targets: DraftTargets,
+		stale?: () => boolean,
 	): Promise<
 		| { readonly ok: true; readonly finishId: string }
 		| { readonly ok: false; readonly message: string }
@@ -266,6 +246,7 @@ export function createPrivateLibrarySession(input: {
 		if (services === null) return { ok: false, message: 'The Stage is still opening.' };
 		const snapshot = services.stage.snapshot();
 		const source = stageEnvelope(snapshot);
+		const generation = draftGeneration;
 		const operationId = transferAttempts.id(inputApply, targets);
 		const outcome = await insertFinishFromLibrary({
 			item: {
@@ -279,6 +260,7 @@ export function createPrivateLibrarySession(input: {
 			targets,
 			client,
 			host: {
+				stale: () => disposed || generation !== draftGeneration || (stale?.() ?? false),
 				current: () => ({
 					source: stageEnvelope(services.stage.snapshot()),
 					revision: services.stage.snapshot().acceptedRevision,
@@ -303,12 +285,13 @@ export function createPrivateLibrarySession(input: {
 		inputApply: ItemDraftInput & {
 			readonly target?: LibraryTarget;
 			readonly targets?: DraftTargets;
+			readonly stale?: () => boolean;
 		},
 	) {
 		const targets = inputApply.targets ?? (inputApply.target ? targetsOf(inputApply.target) : null);
 		if (targets === null)
 			return Promise.resolve({ ok: false as const, message: 'Nothing is selected.' });
-		return insertItemDraft(inputApply, targets);
+		return insertItemDraft(inputApply, targets, inputApply.stale);
 	}
 
 	/** Save as new from a saved item: an independent item, no project write. */
@@ -316,6 +299,7 @@ export function createPrivateLibrarySession(input: {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: MaterialLibraryPayload;
+		readonly tileSource: FinishTileSource | null;
 	}): Promise<
 		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
 	> {
@@ -333,7 +317,7 @@ export function createPrivateLibrarySession(input: {
 			if (disposed || signal.aborted) return { ok: false, message: 'Cancelled.' };
 			const item: PrivateLibraryItem = { summary, payload: inputSave.payload };
 			items = [item, ...items.filter((entry) => entry.summary.id !== item.summary.id)];
-			void installThumbnail(summary, null);
+			void installThumbnail(summary, inputSave.tileSource);
 			return { ok: true, name: summary.name };
 		} catch (cause) {
 			return { ok: false, message: messageOf(cause, 'That saved material could not be saved.') };
@@ -567,6 +551,7 @@ export function createPrivateLibrarySession(input: {
 		saveFinish,
 		saveDraft,
 		customise,
+		cancelDraftRequest,
 		applyDraft,
 		saveDraftCopy,
 		insert,
@@ -576,6 +561,7 @@ export function createPrivateLibrarySession(input: {
 		},
 		dispose(): void {
 			disposed = true;
+			cancelDraftRequest();
 			lifecycle.abort();
 			sequencer += 1;
 			for (const url of Object.values(thumbnails)) revoke(url);

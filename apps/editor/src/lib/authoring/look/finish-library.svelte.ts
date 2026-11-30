@@ -1,4 +1,3 @@
-import type { SemanticReference } from '@portfolio/project-model/references';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -21,6 +20,7 @@ import {
 	type FinishInstancePreview,
 } from '@portfolio/project-model/scene-planning';
 import type { PaintArmedDraft } from './paint-pick';
+import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 import { createItemDraftSupport, draftRecipes, itemDraftInstance } from './finish-library-item';
 import {
 	commitDerivedDraft,
@@ -55,22 +55,16 @@ import {
 	beginLibraryDraft,
 	draftEntryOf,
 	libraryDraftChanged,
-	predictDerivedAssign,
 	type LibraryDraft,
 	type LibraryItemDraft,
 } from '../library/library-draft';
 import { stageEnvelope, type StageAdapterServices } from '../stage/stage-adapter-host';
 import {
-	entityReference,
-	newId,
-	surfaceTargetComponent,
-	surfaceTargetSubject,
 	type FinishAcceptInput,
 	type FinishAcceptOutcome,
 	type FinishAuthoringHost,
 	type LibraryDraftPick,
 	type LibrarySwapRequest,
-	type PaintableSurface,
 } from './finish-authoring-contract';
 
 type SceneNow = ReturnType<StageAdapterServices['stage']['snapshot']>['domain']['scene'];
@@ -163,6 +157,10 @@ export type FinishLibraryPorts = {
 	 * Customise… — Apply for a saved item. The private library owns the transfer,
 	 * its client and its cancellation; the draft only locks recipe, name, target
 	 * and revision and consumes the stable returned Finish id.
+	 *
+	 * A newer Customise, a close or a replacement is stale: the port refuses the
+	 * registration before acceptance, so a finished transfer cannot write into a
+	 * draft that is no longer the live one. The first stroke uses the same check.
 	 */
 	readonly transferItemDraft: (input: {
 		readonly itemId: string;
@@ -175,6 +173,7 @@ export type FinishLibraryPorts = {
 			readonly entityIds: readonly string[];
 			readonly surfaces: readonly SceneSurfaceRef[];
 		};
+		readonly stale?: () => boolean;
 	}) => Promise<
 		| { readonly ok: true; readonly finishId: string }
 		| { readonly ok: false; readonly message: string }
@@ -184,6 +183,7 @@ export type FinishLibraryPorts = {
 		readonly itemId: string;
 		readonly contentId: string;
 		readonly payload: import('@portfolio/project-model/library').MaterialLibraryPayload;
+		readonly tileSource: FinishTileSource | null;
 	}) => Promise<
 		{ readonly ok: true; readonly name: string } | { readonly ok: false; readonly message: string }
 	>;
@@ -197,7 +197,11 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		draft: () => libraryDraft,
 		instance: () => libraryDraftInstance(),
 		scenePalette: () => ports.scene()?.palette,
-		transfer: (value) => ports.transferItemDraft(value),
+		transfer: (value) =>
+			ports.transferItemDraft({
+				...value,
+				stale: () => libraryDraft?.item?.itemId !== value.itemId,
+			}),
 		saveCopy: (value) => ports.saveItemDraft(value),
 		busy: () => ports.busy(),
 		setBusy: (value) => ports.setBusy(value),
@@ -221,11 +225,9 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	let libraryDraftPick = $state.raw<LibraryDraftPick | null>(null);
 	/** The draft's last refusal, shown in place until the next edit or retarget. */
 	let draftRefusal = $state<string | null>(null);
-
 	const catalogueLabel = (id: MaterialId): string =>
 		materialById.has(id) ? getMaterial(id).label : id;
 	const treatmentFacts = materialTreatmentFacts(catalogueLabel);
-
 	function libraryShelf(): {
 		readonly curated: readonly {
 			readonly id: MaterialId;
@@ -271,7 +273,6 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				}),
 		};
 	}
-
 	function finishChangeCount(instance: SceneMaterialInstance): number {
 		const overrides = instance.overrides;
 		if (overrides === undefined) return 0;
@@ -707,9 +708,8 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	 * `derive: { edits, identity: 'reuse' }` on the named target only, never
 	 * mutating any Finish definition or unrelated shared user.
 	 */
-	const composedItemDraft = () => itemDraft.composed();
 	const libraryItemDraftView = () => itemDraft.view();
-	const saveLibraryDraftItem = () => itemDraft.save();
+	const saveLibraryDraftItem = (source: FinishTileSource | null = null) => itemDraft.save(source);
 
 	async function applyLibraryDraft(): Promise<boolean> {
 		const draft = libraryDraft;

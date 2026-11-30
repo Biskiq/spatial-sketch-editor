@@ -58,6 +58,7 @@ export function createLibraryHost(input: {
 			| { readonly ok: true; readonly message: string }
 			| { readonly ok: false; readonly message: string }
 		>;
+		cancelDraftRequest(): void;
 	};
 }) {
 	const { shell } = input;
@@ -124,6 +125,7 @@ export function createLibraryHost(input: {
 	 * the invoking control unless the close hands the creator to the Stage.
 	 */
 	function closeLibrary(returnFocus = true): void {
+		input.privateLibrary().cancelDraftRequest();
 		input.finishes().clearLibrarySwap();
 		if (!shell.libraryOpen) return;
 		const returnsToPaint = shell.toolBeforeLibrary === 'paint';

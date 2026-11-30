@@ -281,6 +281,8 @@ export type InsertFinishHost = {
 	) => SemanticReference;
 	/** The session proof registry the F4 planner reads synchronously. */
 	readonly materialProofs: MaterialProofRegistry;
+	/** The draft session was closed or replaced while this insert was in flight. */
+	readonly stale?: () => boolean;
 };
 
 function refused(code: InsertFinishRefusal, message: string): InsertFinishResult {
@@ -344,6 +346,9 @@ export async function insertFinishFromLibrary(input: {
 			return refused('refused', 'Target surface is not present in the current layout.');
 		}
 	}
+	if (input.host.stale?.()) {
+		return refused('stale-revision', 'The draft changed before the material transfer started.');
+	}
 	let transfer: MaterialLibraryTransfer;
 	try {
 		transfer = await input.client.transfer(
@@ -370,6 +375,9 @@ export async function insertFinishFromLibrary(input: {
 	}
 	if (transfer.finishId !== draftFinishId(input.operationId)) {
 		return refused('conflict', 'The inserted material returned an unexpected Finish identity.');
+	}
+	if (input.host.stale?.()) {
+		return refused('stale-revision', 'The draft changed before the material could be added.');
 	}
 	const prepared = await input.host.materialProofs.prepareFinishRegistration(transfer.recipe);
 	if (!prepared.ok) {
@@ -432,6 +440,9 @@ export async function insertFinishFromLibrary(input: {
 					}),
 		};
 	});
+	if (input.host.stale?.()) {
+		return refused('stale-revision', 'The draft changed before the material could be added.');
+	}
 	const outcome = await input.host.accept({
 		version: 1,
 		kind: SCENE_FINISH_REGISTER,
