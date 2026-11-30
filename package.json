@@ -33,9 +33,12 @@
     "check:geometry-core": "npm run check -w @portfolio/geometry-core",
     "check:project-model": "npm run check -w @portfolio/project-model",
     "test": "vitest run",
+    "test:admitted": "node tools/admission/vitest.mjs",
+    "test:harness": "node --test tools/harness/*.test.mjs tools/admission/*.test.mjs",
     "test:fast": "vitest run --mode fast",
     "test:arch": "vitest run --mode arch",
     "test:heavy": "vitest run --mode heavy",
+    "test:cohort": "vitest run --config apps/editor/vitest.cohort.config.ts",
     "test:full": "npm test",
     "test:projects": "vitest run --config vitest.config.ts",
     "test:api": "npm run test -w @biskiq/api",
@@ -46,7 +49,12 @@
     "perf:bundle:first-load": "npm run perf:bundle:first-load -w @portfolio/editor",
     "lint": "biome lint .",
     "lint:ci": "biome ci .",
-    "test:tooling": "npm run test:tooling -w @portfolio/editor"
+    "test:tooling": "npm run test:tooling -w @portfolio/editor",
+    "harness:discover": "node tools/harness/discover.mjs",
+    "harness:check": "node tools/harness/check-manifest.mjs",
+    "harness:shard": "node tools/harness/shard.mjs",
+    "harness:history": "node tools/harness/history.mjs",
+    "harness:admission": "node --test tools/admission/admission.test.mjs"
   },
   "engines": {
     "node": ">=20"

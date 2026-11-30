@@ -40,6 +40,31 @@ import { captureFor } from './__fixtures__/layout-id-capture';
 const liveRows: P23B11FrozenCase[] = frozenCaseRows();
 const frozenById = new Map(P23B11_OR1_REFERENCE.map((row) => [row.id, row]));
 
+/**
+ * The production-carry analysis, computed once per case. The mandatory all-row
+ * property and the four-row freeze read the same analysis in the same
+ * configuration; rebuilding it in the second property re-analysed rows the
+ * first had already produced.
+ */
+const productionCarryById = new Map<
+	string,
+	ReturnType<typeof analyzeCorrespondenceCase>
+>();
+function productionCarryAnalysisFor(
+	entry: (typeof P23B11_CORRESPONDENCE_CASES)[number]
+): ReturnType<typeof analyzeCorrespondenceCase> {
+	let analysis = productionCarryById.get(entry.id);
+	if (analysis === undefined) {
+		analysis = analyzeCorrespondenceCase(
+			entry,
+			captureFor(`p23b11-${entry.id}`),
+			'production-carry'
+		);
+		productionCarryById.set(entry.id, analysis);
+	}
+	return analysis;
+}
+
 /** The OR-1 letters a case's `covers` field names. */
 function coveredRows(row: P23B11FrozenCase): string[] {
 	return [...row.covers.matchAll(/OR-1\(([a-h])\)/g)].map((match) => match[1]!);
@@ -140,11 +165,7 @@ describe('P23B.11 S2 — the properties the S3 differential reads', () => {
 		// a carry mismatch: SP1c must not widen that exception or hide behind it.
 		const DELETION_EXCEPTION = 'f-d12-full-containment-mirror-role-change';
 		for (const entry of planned) {
-			const analysis = analyzeCorrespondenceCase(
-				entry,
-				captureFor(`p23b11-${entry.id}`),
-				'production-carry'
-			);
+			const analysis = productionCarryAnalysisFor(entry);
 			expect(analysis.fidelity, `${entry.id} production-carry fidelity`).toBe(
 				entry.id === DELETION_EXCEPTION ? false : true
 			);
@@ -162,13 +183,7 @@ describe('P23B.11 S2 — the properties the S3 differential reads', () => {
 		const rows = P23B11_PRODUCTION_CARRY_IDS.map((id) => {
 			const entry = P23B11_CORRESPONDENCE_CASES.find((candidate) => candidate.id === id);
 			if (entry === undefined) throw new Error(`missing case '${id}'`);
-			return productionCarryRow(
-				analyzeCorrespondenceCase(
-					entry,
-					captureFor(`p23b11-${entry.id}`),
-					'production-carry'
-				)
-			);
+			return productionCarryRow(productionCarryAnalysisFor(entry));
 		});
 		expect(rows).toEqual(P23B11_PRODUCTION_CARRY_REFERENCE);
 	});
@@ -381,7 +396,9 @@ describe('P23B.11 S2 — nonce locality of the frozen row', () => {
 		// row. A behavioural change smuggled in with the ids fails this property.
 		const plannerCases = P23B11_CORRESPONDENCE_CASES.filter((entry) => entry.kind !== 'direct');
 		expect(plannerCases.length).toBeGreaterThanOrEqual(8);
-		const baseRows = frozenCaseRows(plannerCases);
+		// The default-capture rows already exist as `liveRows`; only the alternate
+		// capture needs a second analysis.
+		const baseRows = plannerCases.map((entry) => rowById(entry.id));
 		const altRows = frozenCaseRows(plannerCases, (entry) => `p23b11-alt-${entry.id}`);
 
 		for (const [index, entry] of plannerCases.entries()) {

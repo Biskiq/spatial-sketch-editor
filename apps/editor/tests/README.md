@@ -33,6 +33,43 @@ Scope limits edits and leaves repository-level verification intact. See
 - Keep fixture inputs readable and expectations in the test. Use current version constants and
   maintain one dedicated version-refusal check per format family in the codec suites.
 
+### Population budget and authoring contract
+
+The population is a budget, not a target. The 50% deletion ambition was
+exploratory and is not an acceptance criterion; no percentage justifies
+ deleting an oracle. Further reduction proceeds by defect family and each cut
+ lands with its successor.
+
+For every addition and removal, a normal PR states:
+
+1. the plausible fault;
+2. the cheapest layer that could catch it;
+3. the existing witness extended or replaced, with the test diff.
+
+A new file is justified by a distinct contract or isolation requirement. A
+milestone, a changed private helper name or more generated combinations are not
+justification. A regression may strengthen an existing assertion, generator,
+call-site proof or contract guard; retire obsolete behavior together with its
+tests. A pure exact duplicate additionally compares surrounding setup, hooks,
+inputs and execution conditions. A consequential replacement demonstrates a
+baseline/successor kill with an unmodified passing control and an independent
+oracle where required.
+
+Test form follows the defect. Geometric equivalence uses rigid transformations,
+reversal with signed traversal and fresh-vs-incremental differential on the same
+immutable input. Persistence uses a small independent state model with
+concurrent commands, restart and receipts. Render leases compare live ownership
+against an independent transition table. Pin deterministic seeds in
+certification. Do not weaken a tolerance, derive expected values from the system
+under test, truncate a degeneracy sweep, or redefine a generator solely to lower
+a counter.
+
+The runner's PR summary reports changed cases, file and fixture setups, per-file
+body and collection seconds, environment groups and duplicate AST bodies where
+available. Reports never block. Blocking is limited to a demonstrable contract
+violation: a lost mandatory population or guard, a failed protected mutant, an
+unowned new production test, or an inadmissible skip.
+
 ### Successors and deletion
 
 Delete tests for removed behavior. For supported behavior, require a successor that fails on
@@ -47,13 +84,18 @@ after replacement. Preserve distinct invariants and independent reference oracle
 
 Membership uses filename suffixes. `*.arch.test.ts` owns architecture and isolation.
 `*.heavy.test.ts` owns dense correctness, property and stress tests. Other files run in fast.
-The lanes are disjoint and their union is the complete suite. Use the root scripts to run package
-and editor projects together. An empty lane or a test outside all projects fails verification.
+The one exception is the audited shared-isolation cohort in
+[`tests/helpers/isolation-cohort.ts`](./helpers/isolation-cohort.ts): those files run in
+`npm run test:cohort` with one module graph, and the fast lane excludes exactly them. The lanes are
+disjoint and their union is the complete suite; CI proves that partition with canonical discovery.
+Use the root scripts to run package and editor projects together. An empty lane or a test outside
+all projects fails verification.
 
 ```sh
 npm run test:fast
 npm run test:arch
 npm run test:heavy
+npm run test:cohort
 npm test
 ```
 
@@ -72,11 +114,15 @@ and keep their exhaustive inputs. Tooling tests have a separate `npm run test:to
 | Package code | Its contract and workspace type check. Include editor/API consumers where the change reaches them. |
 | API code, suites or fixtures | `npm run check:api` and DB-backed `npm run test:api` with zero skips. Use a reachable test `DATABASE_URL` or `npm run test:api:stack` with local Compose. Record the DB target. |
 
-Full merge-gate evidence includes `npm run check`, all three lanes, `npm run build`,
-`npm run check:api`, the DB-backed API tests, and all affected package checks. The root editor
-check/build commands do not run the API. Local runs and CI evidence are reported separately.
-Before intensive local runs, check load, memory and other worktrees, limit worker counts as
-appropriate and use a free heavy-testing slot. Broad local runs require owner authorization.
+Full merge-gate evidence includes `npm run check`, all three filename lanes plus the audited
+cohort, `npm run build`, `npm run check:api`, the DB-backed API tests, and all affected package
+checks. CI runs the DB lane as three isolated shards (auth/session/origin, project lifecycle,
+everything else) from one migrated template; every suite writes a manifest and the evidence job
+requires the exact population. The root editor check/build commands do not run the API. Local runs
+and CI evidence are reported separately. Before intensive local runs, check load, memory and other
+worktrees, limit worker counts as appropriate and use a free heavy-testing slot. Prefer
+`npm run test:admitted -- run --mode fast`, which takes a machine slot instead of assuming the
+machine is free. Broad local runs require owner authorization.
 
 ### Focused verification
 

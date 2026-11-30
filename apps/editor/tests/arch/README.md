@@ -6,7 +6,7 @@ The arch lane is one source index and thirteen contract files. Each contract imp
 | --- | --- |
 | `authoring-adapters.arch.test.ts` | `light-adapter-boundary.arch.case`, `scene-adapter-boundary.arch.case`, `layout-manipulation-boundary.arch.case`, `layout-drawing-boundary.arch.case` |
 | `authoring-f4.arch.test.ts` | `f4-public-isolation.arch.case`, `slice-ink-wiring.arch.case`, `stage-facade-boundary.arch.case`, `stage-shell-composition.arch.case` |
-| `authoring-integration.arch.test.ts` | `compile-entry-boundary.arch.case`, `integration-hotspots.arch.case`, `editor-host-no-write.arch.case`, `integration-ownership.arch.case` |
+| `authoring-integration.arch.test.ts` | `compile-entry-boundary.arch.case`, `editor-host-no-write.arch.case`, `integration-ownership.arch.case` |
 | `authoring-route-experience.arch.test.ts` | `spatial-route-experience-homes.arch.case` |
 | `authoring-route.arch.test.ts` | `spatial-route-boundary.arch.case` |
 | `authoring-save.arch.test.ts` | `save-call-sites.arch.case` |

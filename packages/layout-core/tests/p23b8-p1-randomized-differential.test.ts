@@ -16,6 +16,7 @@ import { canonicalBoundaryCycleKey, type LayoutVec2 } from '@portfolio/layout-co
 import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDissolveJunction, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
+const GENERATOR_VERSION = 'mulberry32@1';
 const SEED = 0x23b80001;
 const ITERATIONS = 96;
 
@@ -127,12 +128,12 @@ function callerSequence(seed: number, count: number): number[] {
 	return Array.from({ length: count }, () => Math.floor(rng() * 3));
 }
 
-describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () => {
-	it('uses a deterministic seed: the same seed replays the same caller sequence', () => {
-		expect(callerSequence(SEED, ITERATIONS)).toEqual(callerSequence(SEED, ITERATIONS));
-		expect(callerSequence(SEED, 8)).toEqual(callerSequence(0xdeadbeef, 8).map((_, i) => callerSequence(SEED, 8)[i]));
-	});
+/** The reproduction record a failure needs: generator version, seed and action trace. */
+function trace(caller: number, index: number, sequence: readonly number[]): string {
+	return `${GENERATOR_VERSION} seed=0x${SEED.toString(16)} step=${index} caller=${caller} trace=${sequence.slice(0, index + 1).join('')}`;
+}
 
+describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () => {
 	it('exercises wall-chain, role change and dissolve with no surviving-key geometry change', () => {
 		const baseline = rectBaseline();
 		const sequence = callerSequence(SEED, ITERATIONS);
@@ -159,7 +160,10 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 				});
 				if (plan.kind === 'success') {
 					accepted[0]! += 1;
-					expect(flagSurvivingKeyWithChangedGeometry(document, plan.document)).toEqual([]);
+					expect(
+						flagSurvivingKeyWithChangedGeometry(document, plan.document),
+						trace(caller, index, sequence)
+					).toEqual([]);
 					document = plan.document;
 				} else {
 					rejected[0]! += 1;
@@ -176,7 +180,10 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 				const plan = planDeleteWall(document, wall.id, freshCapture(), document.levels[0]!.id);
 				if (plan.kind === 'success') {
 					accepted[1]! += 1;
-					expect(flagSurvivingKeyWithChangedGeometry(document, plan.document)).toEqual([]);
+					expect(
+						flagSurvivingKeyWithChangedGeometry(document, plan.document),
+						trace(caller, index, sequence)
+					).toEqual([]);
 					document = plan.document;
 				} else {
 					rejected[1]! += 1;
@@ -195,7 +202,10 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 				const plan = planDissolveJunction(document, degreeTwo.id, freshCapture(), document.levels[0]!.id);
 				if (plan.kind === 'success') {
 					accepted[2]! += 1;
-					expect(flagSurvivingKeyWithChangedGeometry(document, plan.document)).toEqual([]);
+					expect(
+						flagSurvivingKeyWithChangedGeometry(document, plan.document),
+						trace(caller, index, sequence)
+					).toEqual([]);
 					document = plan.document;
 				} else {
 					rejected[2]! += 1;

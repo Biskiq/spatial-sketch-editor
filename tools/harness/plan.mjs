@@ -83,14 +83,17 @@ function fileProfile({ path, status, oldMode, newMode }, read) {
 		/\.(?:json|wasm|sql|ya?ml|toml)$/.test(path)
 	)
 		return 'full';
-	return 'focused';
+	// Ordinary editor source runs Lean. There is no separate focused profile.
+	return 'lean';
 }
 
 export function createPlan(eventName, event, head) {
 	if (!SHA.test(head ?? '') || git('rev-parse', 'HEAD').trim() !== head) {
 		throw new Error('checkout does not match the tested SHA');
 	}
-	if (eventName === 'workflow_dispatch') return { profile: 'full', head };
+	if (eventName === 'workflow_dispatch') {
+		return { profile: 'full', head, heavy: true, api: true };
+	}
 	const group = eventName === 'merge_group';
 	if (!group && eventName !== 'pull_request') throw new Error('unsupported CI event');
 	const base = group ? event.merge_group?.base_sha : event.pull_request?.base?.sha;
@@ -118,8 +121,10 @@ export function createPlan(eventName, event, head) {
 		: changes.some((change) => change.profile !== 'minimal')
 			? 'lean'
 			: 'minimal';
-	const heavy = changes.some((change) => HEAVY_PATHS.test(change.path));
-	const api = changes.some((change) => API_PATHS.test(change.path));
+	// Full certification always carries both obligations, whatever the batch
+	// delta happens to touch; Lean follows the changed paths.
+	const heavy = group || changes.some((change) => HEAVY_PATHS.test(change.path));
+	const api = group || changes.some((change) => API_PATHS.test(change.path));
 	return { profile, head, base, heavy, api, changes };
 }
 
