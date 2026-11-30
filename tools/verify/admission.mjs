@@ -318,9 +318,12 @@ export function admitReceipt({
 		// A history obligation's freshness is the ledger at the candidate's
 		// trusted history input, not whatever the receipt chose to execute with.
 		const freshness = freshnessOf(manifest, suite);
+		const expectedDeclared = declaredInputBlobs({ manifest, suite, mainBlobs });
+		const executedDeclared = declaredInputBlobs({ manifest, suite, mainBlobs: boundInputs });
 		if (
 			freshness === 'history' &&
-			!same(declaredInputBlobs({ manifest, suite, mainBlobs }), receipt.computation?.declaredInputs)
+			(!same(expectedDeclared, executedDeclared) ||
+				!same(expectedDeclared, receipt.computation?.declaredInputs))
 		) {
 			return refusal('A5', 'a declared history input changed after the producer execution');
 		}

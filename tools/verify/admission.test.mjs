@@ -104,6 +104,16 @@ test('A1 refuses a fork, a foreign repository, a failed run and an unauthorized 
 	);
 });
 
+test('A1 refuses a receipt whose execution head is not the trusted run head', () => {
+	const value = fixture();
+	assert.equal(
+		admit(value, {
+			producerRun: { ...producerRunFor(value.producer), executionHead: 'f'.repeat(40) },
+		}).code,
+		'A1',
+	);
+});
+
 test('A1 refuses a receipt composed from two producer attempts', () => {
 	const value = fixture();
 	const forkProducer = producerFor({ runId: 43, headRepository: 'fork/repo' });

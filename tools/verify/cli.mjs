@@ -897,7 +897,7 @@ function commandAccount() {
 	const membershipSuites = new Set([
 		...(plan.requiredSuites ?? []),
 		...[...suiteNames].filter((suite) =>
-			readdirSync(evidence).some((name) => {
+			(existsSync(evidence) ? readdirSync(evidence) : []).some((name) => {
 				if (!name.endsWith('.manifest.json')) return false;
 				try {
 					return readJson(join(evidence, name)).suite === suite;

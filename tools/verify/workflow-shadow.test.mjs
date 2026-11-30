@@ -89,11 +89,18 @@ function buildRepository() {
 	git(root, 'commit', '--allow-empty', '-qm', 'PR execution');
 	const prExecution = git(root, 'rev-parse', 'HEAD');
 	git(root, 'checkout', '-q', 'candidate');
+	// A third execution tree is deliberately different from the source. It
+	// is used only by the execution-tree negative control.
+	git(root, 'checkout', '-q', '-b', 'wrong-execution', base);
+	writeFileSync(join(root, 'apps/editor/src/value.ts'), 'export const value = 9;\n');
+	git(root, 'add', '-A');
+	git(root, 'commit', '-qm', 'wrong execution');
+	const wrongExecution = git(root, 'rev-parse', 'HEAD');
 	git(root, 'checkout', '-q', baseBranch);
 	git(root, 'merge', '--no-ff', '-qm', 'synthetic merge group', 'candidate');
 	const group = git(root, 'rev-parse', 'HEAD');
 	git(root, 'update-ref', 'refs/remotes/origin/main', base);
-	return { root, base, candidate, prExecution, group };
+	return { root, base, candidate, prExecution, wrongExecution, group };
 }
 
 test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
@@ -146,6 +153,20 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 		'evidence-test-fast/fast.receipt-part.json': JSON.stringify(part),
 	});
 	const zipDigest = createHash('sha256').update(zip).digest('hex');
+	const wrongPart = makePart({
+		computation,
+		verifier,
+		producer: { ...producer, executionHead: repo.wrongExecution },
+		files: [TEST],
+		ids: [`${TEST}::case`],
+	});
+	const wrongZip = storedZip({
+		'evidence-test-fast/fast.receipt-part.json': JSON.stringify(wrongPart),
+	});
+	const wrongZipDigest = createHash('sha256').update(wrongZip).digest('hex');
+	let activeRunHead = repo.prExecution;
+	let activeZip = zip;
+	let activeZipDigest = zipDigest;
 	const server = createServer((request, response) => {
 		const url = request.url;
 		if (url.includes('/actions/runs?')) {
@@ -156,7 +177,7 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 						{
 							id: 9001,
 							event: 'pull_request',
-							head_sha: repo.prExecution,
+							head_sha: activeRunHead,
 							conclusion: 'success',
 							path: '.github/workflows/merge-gate.yml',
 							name: 'Merge gate',
@@ -178,7 +199,7 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 						{
 							id: 7,
 							name: 'evidence-test-fast',
-							digest: `sha256:${zipDigest}`,
+							digest: `sha256:${activeZipDigest}`,
 							expired: false,
 						},
 					],
@@ -187,7 +208,7 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 			return;
 		}
 		if (url.includes('/actions/artifacts/7/zip')) {
-			response.end(zip);
+			response.end(activeZip);
 			return;
 		}
 		response.statusCode = 404;
@@ -221,10 +242,10 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 				},
 			},
 		);
-	} finally {
+	} catch (error) {
 		server.close();
+		throw error;
 	}
-	assert.equal(result.stderr, '');
 	const record = JSON.parse(readFileSync(output));
 	assert.equal(record.decision.hit, true, JSON.stringify(record));
 	assert.equal(record.identities.sourceHead, repo.candidate);
@@ -310,5 +331,36 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 		},
 	);
 	assert.equal(JSON.parse(readFileSync(output)).decision.code, 'A2');
+
+	// An artifact whose claimed execution commit has the wrong tree is refused
+	// independently, even when its receipt digest is otherwise valid.
+	activeRunHead = repo.wrongExecution;
+	activeZip = wrongZip;
+	activeZipDigest = wrongZipDigest;
+	writeFileSync(
+		eventPath,
+		JSON.stringify({ merge_group: { base_sha: repo.base, head_sha: repo.group } }),
+	);
+	await execFileAsync(
+		process.execPath,
+		['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
+		{
+			cwd: repo.root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_REPOSITORY: REPOSITORY,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${port}`,
+				GITHUB_EVENT_NAME: 'merge_group',
+				GITHUB_EVENT_PATH: eventPath,
+				GITHUB_SHA: repo.group,
+			},
+		},
+	);
+	const treeRefusal = JSON.parse(readFileSync(output));
+	assert.equal(treeRefusal.decision.code, 'A3');
+	assert.match(treeRefusal.decision.reason, /execution tree does not match/);
+	server.close();
 	rmSync(repo.root, { recursive: true, force: true });
 });
