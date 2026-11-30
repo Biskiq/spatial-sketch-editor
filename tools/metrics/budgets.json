@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 126,
+		"filesOver600": 124,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 97,
