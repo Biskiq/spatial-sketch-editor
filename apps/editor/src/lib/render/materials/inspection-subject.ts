@@ -123,9 +123,15 @@ export function draftAssetId(hash: string): string {
  * project loader. The overlay owns no store and no cache of its own.
  */
 export type DraftTextureOverlay = {
-	readonly pins: ReadonlyMap<string, { readonly hash: string; readonly mime: string; readonly size: number }>;
+	readonly pins: ReadonlyMap<
+		string,
+		{ readonly hash: string; readonly mime: string; readonly size: number }
+	>;
 	readonly assetIds: ReadonlySet<string>;
-	load(assetId: string, signal: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
+	load(
+		assetId: string,
+		signal: AbortSignal,
+	): Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
 };
 
 export function createDraftTextureOverlay(
@@ -163,7 +169,11 @@ export function createDraftTextureOverlay(
  */
 export function withDraftLookSource<T extends LookSource>(
 	scene: T,
-	draft: { readonly recipe: Recipe; readonly recipeHash: string; readonly sources: ReadonlyMap<string, InspectionDraftSource> },
+	draft: {
+		readonly recipe: Recipe;
+		readonly recipeHash: string;
+		readonly sources: ReadonlyMap<string, InspectionDraftSource>;
+	},
 ): T {
 	const images = [...draft.sources.keys()]
 		.sort()

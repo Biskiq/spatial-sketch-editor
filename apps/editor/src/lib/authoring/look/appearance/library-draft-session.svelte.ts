@@ -184,9 +184,7 @@ export function createLibraryDraftSession(input: {
 		$effect(() => {
 			if (input.setDraftTextureOverlay === undefined) return;
 			const sources = input.finishes().libraryDraft?.item?.sources ?? null;
-			input.setDraftTextureOverlay(
-				sources === null ? null : createDraftTextureOverlay(sources),
-			);
+			input.setDraftTextureOverlay(sources === null ? null : createDraftTextureOverlay(sources));
 			return () => input.setDraftTextureOverlay?.(null);
 		});
 		/**

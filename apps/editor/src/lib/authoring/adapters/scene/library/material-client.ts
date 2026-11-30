@@ -438,7 +438,11 @@ export function createMaterialLibraryClient(input: {
 					contentId,
 					operationId: input.operationId,
 					payload: JSON.parse(canonical),
-					source: { kind: 'library', itemId: input.source.itemId, contentId: input.source.contentId },
+					source: {
+						kind: 'library',
+						itemId: input.source.itemId,
+						contentId: input.source.contentId,
+					},
 				}),
 				...(signal === undefined ? {} : { signal }),
 			});

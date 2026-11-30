@@ -108,7 +108,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const refresh = () => stageViewport.refresh();
 	const clearHover = () => stageInput.clearHover();
 	const interruptPress = (reason: StageInterruptionReason) => stageInput.interrupt(reason);
-
 	const routeInput = createRouteInput(() => input.page());
 	const { projectId, intent, studioEntry, placeCopyItem } = routeInput;
 	const subjectScope = createSubjectScope();
@@ -480,7 +479,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		draft: {
 			snapshot: ready.snapshot,
 			textureScope: () => stageAssets.textureScope,
-			setDraftTextureOverlay: stageAssets.setDraftOverlay,			selection: selected.get,
+			setDraftTextureOverlay: stageAssets.setDraftOverlay,
+			selection: selected.get,
 			shell,
 			canShowEditor: () =>
 				!previewController.openState &&

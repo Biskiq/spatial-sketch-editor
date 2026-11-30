@@ -54,7 +54,10 @@ export function createLibraryHost(input: {
 	readonly privateLibrary: () => {
 		customise(
 			entryKey: string,
-		): Promise<{ readonly ok: true; readonly message: string } | { readonly ok: false; readonly message: string }>;
+		): Promise<
+			| { readonly ok: true; readonly message: string }
+			| { readonly ok: false; readonly message: string }
+		>;
 	};
 }) {
 	const { shell } = input;
@@ -218,10 +221,13 @@ export function createLibraryHost(input: {
 		onCustomise(entry) {
 			if (entry.source === 'mine') {
 				closeLibrary(false);
-				void input.privateLibrary().customise(entry.key).then((outcome) => {
-					if (outcome.ok) input.commands().armWorldTool('paint');
-					else shell.setNotice(outcome.message);
-				});
+				void input
+					.privateLibrary()
+					.customise(entry.key)
+					.then((outcome) => {
+						if (outcome.ok) input.commands().armWorldTool('paint');
+						else shell.setNotice(outcome.message);
+					});
 				return;
 			}
 			if (entry.ref === null) return;
