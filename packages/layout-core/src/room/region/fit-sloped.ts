@@ -327,8 +327,7 @@ function profiledExtrema(
 			? {
 					...piece,
 					topY:
-						baseY +
-						compiledWallEndTop(topProfile, slice.height, piece.end === 'end', wall.length),
+						baseY + compiledWallEndTop(topProfile, slice.height, piece.end === 'end', wall.length),
 				}
 			: piece,
 	);

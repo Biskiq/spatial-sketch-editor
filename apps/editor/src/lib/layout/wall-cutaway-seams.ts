@@ -102,10 +102,7 @@ function wallTop(wall: CompiledPhysicalWall, elevation: number): number {
  * elevation before intersecting, so a cut on a raised datum still finds the
  * bands it shares with its neighbour.
  */
-function worldBands(
-	bands: readonly Band[],
-	elevation: number,
-): Band[] {
+function worldBands(bands: readonly Band[], elevation: number): Band[] {
 	return bands.map((band) => ({
 		bottomY: elevation + band.bottomY,
 		topY: elevation + band.topY,

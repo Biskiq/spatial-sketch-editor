@@ -228,10 +228,7 @@ function spanMatchesEntry(
 	span: CompiledPhysicalWall['solidSpans'][number],
 	baseY: number,
 ): boolean {
-	if (
-		entry.extent.minY !== baseY + span.bottomY ||
-		entry.extent.maxY !== baseY + span.topY
-	)
+	if (entry.extent.minY !== baseY + span.bottomY || entry.extent.maxY !== baseY + span.topY)
 		return false;
 	if (
 		entry.subRef?.kind !== 'interval' ||
@@ -750,12 +747,7 @@ export function createPlanRetainer(): PlanRetainer {
 			for (const opening of wall.openings) {
 				const retained = openings.get(opening.openingId)!;
 				if (!openingUnchanged(retained.entries, opening, baseY)) {
-					derive(
-						'opening',
-						opening.openingId,
-						[openingCandidate(opening, baseY)],
-						measurement,
-					);
+					derive('opening', opening.openingId, [openingCandidate(opening, baseY)], measurement);
 				}
 			}
 		}
@@ -825,8 +817,7 @@ export function createPlanRetainer(): PlanRetainer {
 						},
 						(opening) => opening.openingId,
 						(opening) => [openingCandidate(opening, openingBase(opening))],
-						(previous, opening) =>
-							openingUnchanged(previous, opening, openingBase(opening)),
+						(previous, opening) => openingUnchanged(previous, opening, openingBase(opening)),
 						measurement,
 						rederive,
 					);

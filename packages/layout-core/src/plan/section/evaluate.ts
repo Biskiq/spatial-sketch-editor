@@ -199,9 +199,7 @@ function collectSources(
 			// An Opening with no host Wall has no body to place; a hosted one lifts
 			// through its own Wall's base, never the document's first Floor.
 			body:
-				wall === undefined
-					? []
-					: openingBody(wall, opening, joins.get(wall.wallId), baseOf(wall)),
+				wall === undefined ? [] : openingBody(wall, opening, joins.get(wall.wallId), baseOf(wall)),
 		});
 	}
 	for (const region of [...compiled.regions].sort(compareSourceIds((entry) => entry.regionId))) {

@@ -311,24 +311,14 @@ export function planFitRegionToWalls(
 			const plan = regionWallPlanClass(compiledRegion.footprint, wall);
 			highest = Math.max(
 				highest,
-				regionWallCoveredTopRangeY(
-					compiledRegion.footprint,
-					wall,
-					plan.planClass,
-					baseOf(wall),
-				).maxY,
+				regionWallCoveredTopRangeY(compiledRegion.footprint, wall, plan.planClass, baseOf(wall))
+					.maxY,
 			);
 		}
 		elevation = highest - regionBase;
 	} else {
 		// A sloped roof moves straight down or up to first contact (§7.3).
-		const sloped = slopedRoofElevation(
-			compiled,
-			compiledRegion,
-			region,
-			baseOf,
-			qualifying,
-		);
+		const sloped = slopedRoofElevation(compiled, compiledRegion, region, baseOf, qualifying);
 		if ('refusal' in sloped) return sloped.refusal;
 		elevation = sloped.elevation;
 	}
