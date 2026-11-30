@@ -115,10 +115,11 @@ has not run on GitHub yet.
 ## First Actions run
 
 PR [#472](https://github.com/Biskiq/spatial-sketch-editor/pull/472) run
-`46523948901` was green on all required jobs. Its shadow plan was Full (the
-manifest/tooling change hits config), planned 659 files, executed 622, and
-`shadow-compare` reported **0 selection misses** among the scheduled suites and
-37 files in two suites not scheduled for the event.
+`46523948901` and rerun `46524927361` were green on all required jobs. The
+rerun's shadow plan was Full (the manifest/tooling change hits config), planned
+659 files, executed 622, and `shadow-compare` reported **0 selection misses**
+among the scheduled suites, 0 extra files, and 37 files across four suites not
+scheduled for the event (`docs-check`, API, heavy and tooling).
 
 The same run's `verify account` reported **9 unaccounted obligations**: heavy,
 cohort, API, tooling and docs lanes were skipped or produced no manifest on that
