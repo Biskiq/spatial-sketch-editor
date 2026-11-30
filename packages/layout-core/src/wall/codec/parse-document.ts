@@ -1,37 +1,68 @@
-import type { LayoutDocumentWallFirst, LayoutWall } from '../types';
+import type {
+	LayoutDocumentWallFirst,
+	LayoutJunction,
+	LayoutLevel,
+	LayoutObject,
+	LayoutRegion,
+	LayoutWall,
+	LayoutWallFirstRoom,
+	LayoutWallOpening,
+} from '../types';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '../types';
 import { composeSpaceBoundary } from '../../room/reconciliation-boundary';
+import { regionGeometryIssues } from '../../room/region-validation';
 import { validateRoundRooms } from '../../room/round-room';
+import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { closedBoundaryChains } from './document';
 import { parseObject, parseOpening } from './parse-contents';
+import { junctionOwnershipIssues } from '../junction-ownership';
 import {
-	parseFloorV5,
 	parseIdentityLedger,
 	parseJunction,
+	parseLevel,
 	parseRegion,
 	parseRoom,
 	parseWall,
 	readFormatVersion,
 } from './parse-structure';
-import {
-	addIssue,
-	assertAllowedKeys,
-	parseArray,
-	readRecord,
-	readString,
-	validateUniqueIds,
-} from './readers';
+import { addIssue, assertAllowedKeys, parseArray, readRecord, readString } from './readers';
 import type { ParsedValue } from './schema';
 import { ROOT_KEYS, UNITS } from './schema';
 
+/**
+ * Strict read of one format-13 Layout document.
+ *
+ * The steps run in the document gate's order, so a refusal names its first
+ * cause:
+ *
+ * 1. shape (`parseDocument`);
+ * 2. levels (`empty_levels`, `level_order`, the ±1000 m envelope);
+ * 3. identity (`duplicate_id` across Levels and every family);
+ * 4. references (`missing_reference`, `cross_level_reference`);
+ * 5. derivation (`junction_spans_levels`, `space_spans_levels`);
+ * 6. per-level topology (`validateLayoutDocument`);
+ * 7. physical G5 (`region_overlap` over every intersecting world band).
+ *
+ * This function owns steps 1–5 and, when `physical` is enabled, step 7. The
+ * per-Level topology pass lives in `level/document-gate.ts`; that gate reads the
+ * structural result with `physical: false`, runs topology, then evaluates G5, so
+ * a document invalid in both names its earlier topology cause.
+ */
 export function parseDocument(
 	input: unknown,
 	path: string,
 	issues: LayoutDocumentIssue[],
+	options: { readonly physical?: boolean } = {},
 ): ParsedValue<LayoutDocumentWallFirst> {
 	const record = readRecord(input, path, issues);
 	if (!record) return undefined;
+
+	// Version first: a frozen older document must be refused as a format, not
+	// diagnosed key-by-key against a schema it never claimed to use.
+	const formatVersion = readFormatVersion(record.formatVersion, `${path}.formatVersion`, issues);
+	if (formatVersion === undefined) return undefined;
+
 	assertAllowedKeys(record, ROOT_KEYS, path, issues);
 
 	const units = readString(record.units, `${path}.units`, issues);
@@ -39,14 +70,36 @@ export function parseDocument(
 		addIssue(issues, `${path}.units`, 'unsupported_units', `Expected units '${UNITS}'`);
 	}
 
-	const formatVersion = readFormatVersion(record.formatVersion, `${path}.formatVersion`, issues);
-	if (formatVersion === undefined) return undefined;
-	// One Floor key set only: no vertical extent, so a present `height`
-	// is `unknown_key`.
-	const floor =
-		formatVersion === LAYOUT_WALL_FIRST_FORMAT_VERSION
-			? parseFloorV5(record.floor, `${path}.floor`, issues)
-			: undefined;
+	const levels = parseArray(record.levels, `${path}.levels`, issues, parseLevel);
+	if (!levels) return undefined;
+	// Step 2 — Levels. A Layout with no Level has no datum for anything.
+	if (levels.length === 0) {
+		addIssue(issues, `${path}.levels`, 'empty_levels', 'A Layout needs at least one Level');
+		return undefined;
+	}
+	for (const [index, level] of levels.entries()) {
+		if (Math.abs(level.elevation) > MAX_LAYOUT_DIMENSION_METERS) {
+			addIssue(
+				issues,
+				`${path}.levels[${index}].elevation`,
+				'dimension_out_of_range',
+				'Levels stay within ±1000 m.',
+			);
+			return undefined;
+		}
+		if (index > 0 && level.elevation <= levels[index - 1]!.elevation) {
+			const previous = levels[index - 1]!;
+			addIssue(
+				issues,
+				`${path}.levels[${index}].elevation`,
+				'level_order',
+				`Level '${level.id}' at ${level.elevation} m must be above Level '${previous.id}' at ${previous.elevation} m`,
+			);
+			return undefined;
+		}
+	}
+	const levelIds = new Set(levels.map((level) => level.id));
+	const levelById = new Map(levels.map((level) => [level.id, level] as const));
 
 	const junctions = parseArray(record.junctions, `${path}.junctions`, issues, parseJunction);
 	const walls = parseArray(record.walls, `${path}.walls`, issues, parseWall);
@@ -58,36 +111,84 @@ export function parseDocument(
 	// must contain well-formed, unique tokens.
 	const identity = parseIdentityLedger(record.identity, `${path}.identity`, issues);
 	if (record.identity !== undefined && !identity) return undefined;
-	if (!floor || !junctions || !walls || !rooms || !openings || !objects || !regions) {
+	if (!junctions || !walls || !rooms || !openings || !objects || !regions) {
 		return undefined;
 	}
 
-	validateUniqueIds(junctions, `${path}.junctions`, issues, (junction) => junction.id);
-	validateUniqueIds(walls, `${path}.walls`, issues, (wall) => wall.id);
-	validateUniqueIds(rooms, `${path}.rooms`, issues, (room) => room.id);
-	validateUniqueIds(openings, `${path}.openings`, issues, (opening) => opening.id);
-	validateUniqueIds(objects, `${path}.objects`, issues, (object) => object.id);
+	// Step 3 — document-scoped identity, one ledger for Levels and every family.
+	checkDocumentIds({ levels, junctions, walls, rooms, openings, objects, regions }, path, issues);
+	if (issues.length > 0) return undefined;
 
 	const junctionIds = new Set(junctions.map((junction) => junction.id));
 	const wallIds = new Set(walls.map((wall) => wall.id));
 	const roomIds = new Set(rooms.map((room) => room.id));
-	if (regions.length) {
-		const occupied = new Set([floor.id, ...junctionIds, ...wallIds, ...roomIds]);
-		for (const subject of [...openings, ...objects]) occupied.add(subject.id);
-		for (const [index, region] of regions.entries()) {
-			const regionPath = `${path}.regions[${index}]`;
-			if (occupied.has(region.id))
-				addIssue(issues, `${regionPath}.id`, 'duplicate_id', `Duplicate Layout id '${region.id}'`);
-			occupied.add(region.id);
-			for (const [gapIndex, id] of region.intendedGaps.entries()) {
-				if (!wallIds.has(id))
-					addIssue(
-						issues,
-						`${regionPath}.intendedGaps[${gapIndex}]`,
-						'missing_reference',
-						`Unknown wallId '${id}'`,
-					);
+
+	// Step 4 — references. A record's Level must exist, and a reference that
+	// crosses Levels is refused rather than silently re-scoped.
+	const wallLevelById = new Map<string, string>();
+	for (const [index, wall] of walls.entries()) {
+		if (!levelIds.has(wall.levelId)) {
+			addIssue(
+				issues,
+				`${path}.walls[${index}].levelId`,
+				'missing_reference',
+				`Unknown levelId '${wall.levelId}'`,
+			);
+		}
+		wallLevelById.set(wall.id, wall.levelId);
+		if (!junctionIds.has(wall.startJunctionId)) {
+			addIssue(
+				issues,
+				`${path}.walls[${index}].startJunctionId`,
+				'missing_reference',
+				`Unknown junctionId '${wall.startJunctionId}'`,
+			);
+		}
+		if (!junctionIds.has(wall.endJunctionId)) {
+			addIssue(
+				issues,
+				`${path}.walls[${index}].endJunctionId`,
+				'missing_reference',
+				`Unknown junctionId '${wall.endJunctionId}'`,
+			);
+		}
+	}
+	for (const [index, region] of regions.entries()) {
+		if (!levelIds.has(region.levelId)) {
+			addIssue(
+				issues,
+				`${path}.regions[${index}].levelId`,
+				'missing_reference',
+				`Unknown levelId '${region.levelId}'`,
+			);
+		}
+		for (const [gapIndex, id] of region.intendedGaps.entries()) {
+			if (!wallIds.has(id)) {
+				addIssue(
+					issues,
+					`${path}.regions[${index}].intendedGaps[${gapIndex}]`,
+					'missing_reference',
+					`Unknown wallId '${id}'`,
+				);
 			}
+		}
+	}
+	for (const [index, object] of objects.entries()) {
+		if (!levelIds.has(object.levelId)) {
+			addIssue(
+				issues,
+				`${path}.objects[${index}].levelId`,
+				'missing_reference',
+				`Unknown levelId '${object.levelId}'`,
+			);
+		}
+		if (object.roomId && !roomIds.has(object.roomId)) {
+			addIssue(
+				issues,
+				`${path}.objects[${index}].roomId`,
+				'missing_reference',
+				`Unknown roomId '${object.roomId}'`,
+			);
 		}
 	}
 
@@ -119,31 +220,167 @@ export function parseDocument(
 		else previous.count += 1;
 	}
 
-	for (const [index, wall] of walls.entries()) {
-		if (!junctionIds.has(wall.startJunctionId)) {
+	const roomLevelById = checkRoomReferences({
+		rooms,
+		wallIds,
+		junctionIds,
+		wallLevelById,
+		junctions,
+		walls,
+		path,
+		issues,
+	});
+
+	// Step 5 — every Junction has ONE derived Level. The ownership helper is the
+	// same one projection and splice read; validation only attaches paths.
+	issues.push(...junctionOwnershipIssues({ levels, junctions, walls, rooms }, path));
+	for (const [index, opening] of openings.entries()) {
+		if (!wallIds.has(opening.wallId)) {
 			addIssue(
 				issues,
-				`${path}.walls[${index}].startJunctionId`,
+				`${path}.openings[${index}].wallId`,
 				'missing_reference',
-				`Unknown junctionId '${wall.startJunctionId}'`,
-			);
-		}
-		if (!junctionIds.has(wall.endJunctionId)) {
-			addIssue(
-				issues,
-				`${path}.walls[${index}].endJunctionId`,
-				'missing_reference',
-				`Unknown junctionId '${wall.endJunctionId}'`,
+				`Unknown wallId '${opening.wallId}'`,
 			);
 			continue;
 		}
+		const relation = opening.connectsRoomIds;
+		if (!relation) continue;
+		if (opening.kind !== 'door') {
+			addIssue(
+				issues,
+				`${path}.openings[${index}].connectsRoomIds`,
+				'invalid_value',
+				'Only door openings may define portal relations',
+			);
+		}
+		const hostLevel = wallLevelById.get(opening.wallId);
+		for (const [endpoint, roomId] of relation.entries()) {
+			if (!roomIds.has(roomId)) {
+				addIssue(
+					issues,
+					`${path}.openings[${index}].connectsRoomIds[${endpoint}]`,
+					'missing_reference',
+					`Unknown roomId '${roomId}'`,
+				);
+				continue;
+			}
+			const roomLevel = roomLevelById.get(roomId);
+			if (hostLevel !== undefined && roomLevel !== undefined && roomLevel !== hostLevel) {
+				addIssue(
+					issues,
+					`${path}.openings[${index}].connectsRoomIds[${endpoint}]`,
+					'cross_level_reference',
+					`Opening '${opening.id}' on Level '${hostLevel}' connects Room '${roomId}' on Level '${roomLevel}'`,
+				);
+			}
+		}
 	}
 
+	for (const [index, object] of objects.entries()) {
+		if (!object.roomId) continue;
+		const roomLevel = roomLevelById.get(object.roomId);
+		if (roomLevel !== undefined && roomLevel !== object.levelId) {
+			addIssue(
+				issues,
+				`${path}.objects[${index}].roomId`,
+				'cross_level_reference',
+				`Object '${object.id}' on Level '${object.levelId}' references Room '${object.roomId}' on Level '${roomLevel}'`,
+			);
+		}
+	}
+
+	if (issues.length === 0) {
+		// C1 Round certification is structural: it never reads Levels or material
+		// bands, so it stays with the shape/reference read.
+		issues.push(...validateRoundRooms({ junctions, walls, rooms }, path));
+	}
+	if (issues.length === 0 && options.physical !== false) {
+		// Step 7 — G5 over canonical evaluated material in every intersecting
+		// world band. World bands make cross-Level admission equal same-Level
+		// admission (R2); a Region's authored elevation is floor-relative. The
+		// full gate defers this phase until after per-Level topology.
+		issues.push(
+			...regionGeometryIssues(regions, (levelId) => levelById.get(levelId)?.elevation ?? 0),
+		);
+	}
+
+	if (issues.length > 0) return undefined;
+	return {
+		units: UNITS,
+		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
+		levels,
+		junctions,
+		walls,
+		rooms,
+		openings,
+		objects,
+		regions,
+		...(identity ? { identity } : {}),
+	};
+}
+
+/**
+ * Step 3 — document-scoped identity. One ledger for Levels and every family:
+ * a per-Level projection cannot see a duplicate that lives on another Level,
+ * which is exactly why the document gate owns this pass (R1).
+ */
+function checkDocumentIds(
+	families: {
+		levels: readonly LayoutLevel[];
+		junctions: readonly LayoutJunction[];
+		walls: readonly LayoutWall[];
+		rooms: readonly LayoutWallFirstRoom[];
+		openings: readonly LayoutWallOpening[];
+		objects: readonly LayoutObject[];
+		regions: readonly LayoutRegion[];
+	},
+	path: string,
+	issues: LayoutDocumentIssue[],
+): void {
+	const seenIds = new Map<string, string>();
+	const registerId = (id: string, idPath: string) => {
+		const previous = seenIds.get(id);
+		if (previous !== undefined) {
+			addIssue(issues, idPath, 'duplicate_id', `Duplicate Layout id '${id}'`);
+			return;
+		}
+		seenIds.set(id, idPath);
+	};
+	for (const [index, level] of families.levels.entries())
+		registerId(level.id, `${path}.levels[${index}].id`);
+	for (const [index, junction] of families.junctions.entries())
+		registerId(junction.id, `${path}.junctions[${index}].id`);
+	for (const [index, wall] of families.walls.entries())
+		registerId(wall.id, `${path}.walls[${index}].id`);
+	for (const [index, room] of families.rooms.entries())
+		registerId(room.id, `${path}.rooms[${index}].id`);
+	for (const [index, opening] of families.openings.entries())
+		registerId(opening.id, `${path}.openings[${index}].id`);
+	for (const [index, object] of families.objects.entries())
+		registerId(object.id, `${path}.objects[${index}].id`);
+	for (const [index, region] of families.regions.entries())
+		registerId(region.id, `${path}.regions[${index}].id`);
+}
+
+/** Steps 4–5 — Room boundaries, their derived Level and their closed outline. */
+function checkRoomReferences(input: {
+	rooms: LayoutWallFirstRoom[];
+	wallIds: ReadonlySet<string>;
+	junctionIds: ReadonlySet<string>;
+	wallLevelById: ReadonlyMap<string, string>;
+	junctions: LayoutJunction[];
+	walls: LayoutWall[];
+	path: string;
+	issues: LayoutDocumentIssue[];
+}): Map<string, string> {
+	const { rooms, wallIds, junctionIds, wallLevelById, junctions, walls, path, issues } = input;
 	const wallById = new Map(walls.map((wall) => [wall.id, wall] as const));
-	/** Wall side → the first Room that referenced it (I6). */
 	const wallSideOwner = new Map<string, string>();
+	const roomLevelById = new Map<string, string>();
 	for (const [index, room] of rooms.entries()) {
 		let referencesResolve = true;
+		const boundaryLevels = new Set<string>();
 		for (const [refIndex, ref] of room.boundary.entries()) {
 			if (!wallIds.has(ref.wallId)) {
 				referencesResolve = false;
@@ -153,7 +390,23 @@ export function parseDocument(
 					'missing_reference',
 					`Unknown wallId '${ref.wallId}'`,
 				);
+				continue;
 			}
+			const levelId = wallLevelById.get(ref.wallId);
+			if (levelId !== undefined) boundaryLevels.add(levelId);
+		}
+		if (referencesResolve && boundaryLevels.size > 1) {
+			// Step 5 — a Room is one planar subject; its boundary Walls must share
+			// one Level (space_spans_levels).
+			const [first, ...rest] = [...boundaryLevels];
+			addIssue(
+				issues,
+				`${path}.rooms[${index}].boundary`,
+				'space_spans_levels',
+				`Room '${room.id}' spans Levels '${first}' and '${rest.join("', '")}'`,
+			);
+		} else if (boundaryLevels.size === 1) {
+			roomLevelById.set(room.id, [...boundaryLevels][0]!);
 		}
 		const directedKeys = new Set(room.boundary.map((ref) => `${ref.wallId}:${ref.direction}`));
 		if (directedKeys.size !== room.boundary.length) {
@@ -226,74 +479,5 @@ export function parseDocument(
 			addIssue(issues, issuePath, issue.code, issue.message);
 		}
 	}
-
-	for (const [index, opening] of openings.entries()) {
-		if (!wallIds.has(opening.wallId)) {
-			addIssue(
-				issues,
-				`${path}.openings[${index}].wallId`,
-				'missing_reference',
-				`Unknown wallId '${opening.wallId}'`,
-			);
-		}
-		const relation = opening.connectsRoomIds;
-		if (!relation) continue;
-		if (opening.kind !== 'door') {
-			addIssue(
-				issues,
-				`${path}.openings[${index}].connectsRoomIds`,
-				'invalid_value',
-				'Only door openings may define portal relations',
-			);
-		}
-		if (!roomIds.has(relation[0])) {
-			addIssue(
-				issues,
-				`${path}.openings[${index}].connectsRoomIds[0]`,
-				'missing_reference',
-				`Unknown roomId '${relation[0]}'`,
-			);
-		}
-		if (!roomIds.has(relation[1])) {
-			addIssue(
-				issues,
-				`${path}.openings[${index}].connectsRoomIds[1]`,
-				'missing_reference',
-				`Unknown roomId '${relation[1]}'`,
-			);
-		}
-	}
-
-	for (const [index, object] of objects.entries()) {
-		if (object.roomId && !roomIds.has(object.roomId)) {
-			addIssue(
-				issues,
-				`${path}.objects[${index}].roomId`,
-				'missing_reference',
-				`Unknown roomId '${object.roomId}'`,
-			);
-		}
-	}
-
-	if (issues.length === 0) {
-		// C1 Round certification: replaces the legacy fixed-tolerance closed-circle
-		// check with one centre-local binary64 uncertainty-aware checker shared
-		// across isolated closed circles and open cubic rings.
-		issues.push(...validateRoundRooms({ junctions, walls, rooms }, path));
-	}
-
-	if (issues.length > 0) return undefined;
-	if (!floor) return undefined;
-	return {
-		units: UNITS,
-		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor,
-		junctions,
-		walls,
-		rooms,
-		openings,
-		objects,
-		regions,
-		...(identity ? { identity } : {}),
-	};
+	return roomLevelById;
 }

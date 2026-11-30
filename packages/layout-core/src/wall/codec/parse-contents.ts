@@ -157,6 +157,7 @@ export function parseObject(
 	assertAllowedKeys(record, OBJECT_KEYS, path, issues);
 
 	const id = readId(record.id, `${path}.id`, issues);
+	const levelId = readId(record.levelId, `${path}.levelId`, issues);
 	const kind = readEnum(
 		record.kind,
 		`${path}.kind`,
@@ -186,9 +187,10 @@ export function parseObject(
 			"Only profile objects may define 'profile'",
 		);
 	}
-	if (!id || !kind || !position || !rotation || !dimensions) return undefined;
+	if (!id || !levelId || !kind || !position || !rotation || !dimensions) return undefined;
 	return {
 		id,
+		levelId,
 		kind,
 		position,
 		rotation,

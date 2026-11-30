@@ -1,3 +1,4 @@
+import { firstLevel } from '../level/projection';
 import type { LayoutVec2 } from './coordinates';
 import type { LayoutDocumentWallFirst } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
@@ -119,10 +120,10 @@ export function compileWallFirstJunctions(
 		const minBand = Math.min(...legs.map((leg) => leg.bottomY));
 		const maxBand = Math.max(...legs.map((leg) => leg.topY));
 		const resolvedJunction: CompiledJunction = {
-			id: compiledJunctionId(document.floor.id, junctionId),
+			id: compiledJunctionId(firstLevel(document).id, junctionId),
 			cacheKey: cacheKeyOf([
 				'compiled-junction',
-				document.floor.id,
+				firstLevel(document).id,
 				junctionId,
 				point,
 				// Every resolution-affecting endpoint fact: thickness, frame, extent,
@@ -151,7 +152,7 @@ export function compileWallFirstJunctions(
 				...(roundedContinuation ? ['rounded-continuation'] : []),
 			]),
 			junctionId,
-			floorId: document.floor.id,
+			floorId: firstLevel(document).id,
 			point,
 			legs,
 			resolution: resolved.resolution,
@@ -194,7 +195,13 @@ export function junctionInputs(
 	const roundedContinuation =
 		tangentAnchors !== undefined && tangentAnchorsAllowContinuation(point, tangentAnchors);
 	return {
-		authored: [point, legs, document.floor.id, floorElevationOf(document), roundedContinuation],
+		authored: [
+			point,
+			legs,
+			firstLevel(document).id,
+			floorElevationOf(document),
+			roundedContinuation,
+		],
 		roundedContinuation,
 	};
 }

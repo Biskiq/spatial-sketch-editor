@@ -19,7 +19,7 @@ function planWallChain(
 	return planWallChainRaw({
 		...options,
 		capture: options.capture ?? freshCapture(),
-		levelId: options.levelId ?? options.baseline.floor.id
+		levelId: options.levelId ?? options.baseline.levels[0]!.id
 	});
 }
 
@@ -32,7 +32,7 @@ function planWallSegment(
 	return planWallSegmentRaw({
 		...options,
 		capture: options.capture ?? freshCapture(),
-		levelId: options.levelId ?? options.baseline.floor.id
+		levelId: options.levelId ?? options.baseline.levels[0]!.id
 	});
 }
 
@@ -41,7 +41,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
-		floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...document.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -114,6 +114,7 @@ describe('P23.9 open wall chains', () => {
 		baseline.walls = [
 			{
 				id: 'wall-top',
+				levelId: 'floor',
 				startJunctionId: 'j-a',
 				endJunctionId: 'j-b',
 				thickness: 0.2,

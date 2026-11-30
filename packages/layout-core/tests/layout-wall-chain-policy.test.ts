@@ -26,7 +26,7 @@ const p = (x: number, z: number): LayoutVec2 => [x, z];
 /** Empty wall-first document with a real floor record. */
 function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
-	return { ...document, floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 } };
+	return { ...document, levels: [{ ...document.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }] };
 }
 
 /**
@@ -49,7 +49,7 @@ function chain(
 		points,
 		close,
 		capture: freshCapture(),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 		...(endpointJunctionSnaps === undefined ? {} : { endpointJunctionSnaps })
 	});
 	if (plan.kind !== 'success') {
@@ -284,7 +284,7 @@ describe('T1.P02.S02 — drawing policy reads the Wall geometry the document sto
 			points,
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 	});

@@ -40,7 +40,7 @@ function awaitEmptyDocument(): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor', name: 'Floor', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 		junctions: [],
 		walls: [],
 		rooms: [],
@@ -57,7 +57,7 @@ function withOpening(document: LayoutDocumentWallFirst, offset: number, width = 
 		document,
 		{ wallId, kind: 'window', offset, width, height: 1.2, sillHeight: 1 },
 		mintLayoutIdCapture(() => 'c2-opening'),
-		document.floor.id
+		document.levels[0]!.id
 	);
 	if (plan.kind !== 'success') throw new Error(JSON.stringify(plan.rejection));
 	return plan.document;
@@ -214,7 +214,7 @@ describe('C2 product — Circle creation and radius semantics', () => {
 			base,
 			{ wallId, kind: 'window', offset: length - 0.6, width: 0.8, height: 1.2, sillHeight: 1 },
 			mintLayoutIdCapture(() => 'c2-seam-opening'),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		if (placed.kind === 'rejected') throw new Error(JSON.stringify(placed.rejection));
 		const openingId = placed.changedOpeningIds[0]!;
@@ -268,18 +268,18 @@ it(' refuses a new circular contact while allowing unrelated Room motion', () =>
 	const circleWall = circle.walls[0]!;
 	const outside = planWallChain({
 		baseline: circle, points: [[-8, 7], [8, 7]], close: false,
-		levelId: circle.floor.id, capture: mintLayoutIdCapture(() => 'outside-wall')
+		levelId: circle.levels[0]!.id, capture: mintLayoutIdCapture(() => 'outside-wall')
 	});
 	if (outside.kind !== 'success') throw new Error(outside.rejection.message);
 	expect(planTranslateClosedWall({ document: outside.document, wallId: circleWall.id, delta: [0, 4] }).kind).toBe('rejected');
 	expect(planResizeClosedWallRadius({ document: outside.document, wallId: circleWall.id, radius: 8 }).kind).toBe('rejected');
 	expect(planWallChain({
 		baseline: circle, points: [[-8, 1], [8, 1]], close: false,
-		levelId: circle.floor.id, capture: mintLayoutIdCapture(() => 'crossing-wall')
+		levelId: circle.levels[0]!.id, capture: mintLayoutIdCapture(() => 'crossing-wall')
 	}).kind).toBe('rejected');
 	const second = planCreateCircularRoom({
 		baseline: outside.document, center: [30, 0], rim: [32, 0],
-		levelId: circle.floor.id, capture: mintLayoutIdCapture(() => 'second-circle')
+		levelId: circle.levels[0]!.id, capture: mintLayoutIdCapture(() => 'second-circle')
 	});
 	if (second.kind !== 'success') throw new Error(second.rejection.message);
 	const existing = outside.document.walls.find((wall) => wall.id !== circleWall.id)!;

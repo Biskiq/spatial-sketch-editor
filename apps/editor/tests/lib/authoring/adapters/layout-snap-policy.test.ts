@@ -29,7 +29,7 @@ function fixture(): { document: LayoutDocumentWallFirst; wallId: string } {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -37,7 +37,7 @@ function fixture(): { document: LayoutDocumentWallFirst; wallId: string } {
 		chained.document,
 		{ wallId, kind: 'window', offset: 1, width: 1.2, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	return { document: opening.document, wallId };

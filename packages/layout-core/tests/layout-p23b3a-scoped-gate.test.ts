@@ -74,11 +74,12 @@ function documentOf(options: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: options.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: options.walls.map(
 			(seed): LayoutWall => ({
 				id: seed.id,
+				levelId: 'floor',
 				startJunctionId: seed.start,
 				endJunctionId: seed.end,
 				thickness: 0.2,
@@ -786,7 +787,7 @@ describe('P23B.3a S5 / R-3 — the WALL-CHAIN gate takes the SAME subject in bot
 			],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -820,7 +821,7 @@ describe('P23B.3a S5 / R-3 — the WALL-CHAIN gate takes the SAME subject in bot
 			],
 			close: false,
 			capture: freshCapture(),
-			levelId: INDEPENDENT_CURVE_CROSSING.floor.id
+			levelId: INDEPENDENT_CURVE_CROSSING.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;

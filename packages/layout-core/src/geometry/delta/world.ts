@@ -1,3 +1,4 @@
+import { firstLevel } from '../../level/projection';
 import type { CompiledRegionUnit } from '../../room/region-compile';
 import type { LayoutVec2 } from '../coordinates';
 import type {
@@ -237,8 +238,8 @@ export function buildRetainedCompileWorldFromPass(input: {
 			openingIndicesByHostWallId,
 		}),
 		openingIndicesByHostWallId,
-		floorId: document.floor.id,
-		floorElevation: document.floor.elevation,
+		floorId: firstLevel(document).id,
+		floorElevation: firstLevel(document).elevation,
 		defaultWallThickness: layoutItem(document, 'walls', 0)?.thickness ?? 0.1,
 		hydratedWithoutSources: false,
 		junctionDocIndexById,

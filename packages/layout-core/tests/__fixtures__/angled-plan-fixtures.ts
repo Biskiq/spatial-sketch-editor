@@ -44,7 +44,7 @@ export function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
-		floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...document.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -106,7 +106,7 @@ export function plan(
 		capture: freshCapture(),
 		...(hostSnaps.length > 0 ? { endpointHostSnaps: hostSnaps } : {}),
 		...(junctionSnaps.length > 0 ? { endpointJunctionSnaps: junctionSnaps } : {}),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 }
 
@@ -141,7 +141,7 @@ export function twoRoomsWithOneObliqueDivider(): LayoutDocumentWallFirst {
 		points: [p(0, -4), p(7, -4), p(7, 2), p(0, 2)],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseDocument().floor.id
+		levelId: baseDocument().levels[0]!.id
 	});
 	if (enclosure.kind !== 'success') throw new Error('enclosure failed');
 	const document = commit(enclosure.document, bottomStart, bottomEnd);

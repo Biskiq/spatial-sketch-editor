@@ -5,7 +5,7 @@ import type { LayoutDocumentIssue } from '../../plan/issue';
  * Validation result carrying the wall-first document type, not the legacy one.
  *
  * A success is **always** the canonical current-format document. There is one
- * recognized version (`8`) and no historical variant: a payload declaring anything
+ * recognized version (13) and no historical variant: a payload declaring anything
  * else fails as `unsupported_format_version`.
  */
 export type WallFirstLayoutValidationResult =
@@ -30,7 +30,7 @@ export type ParsedValue<T> = T | undefined;
 export const ROOT_KEYS = [
 	'units',
 	'formatVersion',
-	'floor',
+	'levels',
 	'junctions',
 	'walls',
 	'rooms',
@@ -51,15 +51,16 @@ export const IDENTITY_KEYS = [
 ] as const;
 
 /**
- * Canonical Floor key set. The current Floor has no vertical extent, so a
- * present `height` is `unknown_key`.
+ * Canonical Level key set. A Level has no vertical extent, so a present
+ * `height` is `unknown_key`.
  */
-export const FLOOR_KEYS_V5 = ['id', 'name', 'elevation'] as const;
+export const LEVEL_KEYS = ['id', 'name', 'elevation'] as const;
 
 export const JUNCTION_KEYS = ['id', 'point'] as const;
 
 export const WALL_KEYS = [
 	'id',
+	'levelId',
 	'startJunctionId',
 	'endJunctionId',
 	'thickness',
@@ -106,6 +107,7 @@ export const OPENING_KEYS = [
 
 export const OBJECT_KEYS = [
 	'id',
+	'levelId',
 	'kind',
 	'position',
 	'rotation',

@@ -61,6 +61,7 @@ function curvedRoomDocument(
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -68,11 +69,11 @@ function curvedRoomDocument(
 			top: { kind: 'level' },
 			centerline: chainOf([0, 0], [CHORD, 0], [3, 2], [8, -1])
 		},
-		{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+		{ id: 'wall-b', levelId: 'floor', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-c', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+		{ id: 'wall-c', levelId: 'floor', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+		{ id: 'wall-d', levelId: 'floor', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE }
 	];
 	document.rooms = [

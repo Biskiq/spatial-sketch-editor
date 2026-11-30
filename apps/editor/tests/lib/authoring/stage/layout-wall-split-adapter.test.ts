@@ -67,7 +67,7 @@ function sortedSurfaceFinishes(
 /** The S04/S05 enclosure with one Opening at an explicit station. */
 function enclosureFixture(openingOffset: number): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -78,7 +78,7 @@ function enclosureFixture(openingOffset: number): Fixture {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the A1 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -93,7 +93,7 @@ function enclosureFixture(openingOffset: number): Fixture {
 			sillHeight: 1
 		},
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`A1 opening fixture refused: ${opening.rejection.message}`);
 	return {
@@ -118,7 +118,7 @@ function twoSidedOpeningFixture(): Fixture & { readonly startOpeningId: string }
 			sillHeight: 1
 		},
 		freshCapture(),
-		fixture.document.floor.id
+		fixture.document.levels[0]!.id
 	);
 	if (second.kind === 'rejected') throw new Error(`A1 start-side Opening refused: ${second.rejection.message}`);
 	return { ...fixture, document: second.document, startOpeningId: second.changedOpeningIds[0]! };
@@ -127,7 +127,7 @@ function twoSidedOpeningFixture(): Fixture & { readonly startOpeningId: string }
 /** One open curved Wall between the same two junctions, with one Opening. */
 function curvedFixture(): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	base.junctions = [
 		{ id: 'curve-start', point: [0, 0] },
 		{ id: 'curve-end', point: [6, 0] }
@@ -135,6 +135,7 @@ function curvedFixture(): Fixture {
 	base.walls = [
 		{
 			id: 'curve-wall',
+			levelId: 'floor',
 			startJunctionId: 'curve-start',
 			endJunctionId: 'curve-end',
 			thickness: 0.2,
@@ -160,7 +161,7 @@ function curvedFixture(): Fixture {
 			sillHeight: 1
 		},
 		freshCapture(),
-		base.floor.id
+		base.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`A1 curved Opening refused: ${opening.rejection.message}`);
 	return {
@@ -174,13 +175,13 @@ function curvedFixture(): Fixture {
 /** One closed circular Wall and its Room. */
 function circularFixture(): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const plan = planCreateCircularRoom({
 		baseline: base,
 		center: [0, 0],
 		rim: [3, 0],
 		capture: freshCapture(),
-		levelId: base.floor.id,
+		levelId: base.levels[0]!.id,
 		roomNamePrefix: 'Room'
 	});
 	if (plan.kind !== 'success') throw new Error('the A1 circle fixture was refused');

@@ -57,7 +57,7 @@ const GENERATION = sceneSupportGenerationId('content-1');
 
 function supportedLayout(elevation = 0) {
 	const empty = createEmptyWallFirstLayoutDocument();
-	const baseline = { ...empty, floor: { ...empty.floor, elevation } };
+	const baseline = { ...empty, levels: [{ ...empty.levels[0]!, elevation }] };
 	const planned = planWallChain({
 		baseline,
 		points: [
@@ -68,7 +68,7 @@ function supportedLayout(elevation = 0) {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the support fixture enclosure was refused');
 	return planned.document;
@@ -2389,7 +2389,7 @@ describe('scene support — the explicit datum (R217.S17A)', () => {
 		const { resolveSceneSupport } = await import('@portfolio/project-model/scene-planning');
 		const { createEmptyWallFirstLayoutDocument } = await import('@portfolio/layout-core/wall');
 		const empty = createEmptyWallFirstLayoutDocument();
-		empty.floor.elevation = 1.25;
+		empty.levels[0]!.elevation = 1.25;
 		const open = resolveSceneSupport({ layout: empty, sourceContentId: 'c', point: [9, 9], requiredElevation: null });
 		expect(open).toMatchObject({ kind: 'resolved', support: { elevation: 1.25, orderKey: 'stage-datum', witnesses: [] } });
 		expect(resolveSceneSupport({ layout: empty, sourceContentId: 'c', point: [9, 9], requiredElevation: 4 })).toMatchObject({ kind: 'refused', code: 'no-support' });

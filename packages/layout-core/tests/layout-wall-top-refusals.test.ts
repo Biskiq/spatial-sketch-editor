@@ -41,7 +41,7 @@ function enclosure(): LayoutDocumentWallFirst {
 		points: RECT,
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 		height: 3
 	});
 	if (plan.kind !== 'success') throw new Error(plan.rejection.message);

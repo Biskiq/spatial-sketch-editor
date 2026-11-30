@@ -141,7 +141,7 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 			close: true,
 			height: 3,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		}),
 		'3 × 2 room'
 	);
@@ -155,7 +155,7 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 			room.document,
 			{ wallId: doorWall.id, kind: 'door', offset: 0.35, width: 0.9, height: 2.1, sillHeight: 0 },
 			freshCapture(),
-			room.document.floor.id
+			room.document.levels[0]!.id
 		),
 		'door'
 	);
@@ -165,7 +165,7 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 			door.document,
 			{ wallId: windowWall.id, kind: 'window', offset: 0.45, width: 1, height: 1, sillHeight: 0.9 },
 			freshCapture(),
-			door.document.floor.id
+			door.document.levels[0]!.id
 		),
 		'window'
 	);
@@ -175,9 +175,9 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 			window.document,
 			'plinth',
 			[1.5, 1],
-			window.document.floor.elevation,
+			window.document.levels[0]!.elevation,
 			nextLayoutPresetObjectId(window.document, freshCapture()),
-			window.document.floor.id
+			window.document.levels[0]!.id
 		),
 		'plinth'
 	);

@@ -115,11 +115,12 @@ function documentOf(options: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: options.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: options.walls.map(
 			(seed): LayoutWall => ({
 				id: seed.id,
+				levelId: 'floor',
 				startJunctionId: seed.start,
 				endJunctionId: seed.end,
 				thickness: 0.2,
@@ -432,6 +433,7 @@ function stubAttachedRoomDocument(): LayoutDocumentWallFirst {
 			...base.walls,
 			{
 				id: 'wall-stub',
+				levelId: 'floor',
 				startJunctionId: 'j-c',
 				endJunctionId: 'j-c-out',
 				thickness: 0.2,
@@ -488,6 +490,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 			objects: [
 				{
 					id: 'obj-1',
+					levelId: 'floor',
 					kind: 'box',
 					position: [1, 0.5, 1],
 					rotation: [0, 0, 0],
@@ -498,7 +501,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		};
 		const snapshot = JSON.stringify(sourceDocument);
 		const plan = success(
-			planDuplicateIsolatedRoom(sourceDocument, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, sourceDocument.floor.id)
+			planDuplicateIsolatedRoom(sourceDocument, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, sourceDocument.levels[0]!.id)
 		);
 		const cloneRoomId = plan.createdRoomId;
 		expect(cloneRoomId).toBe(copyId('room-1-copy'));
@@ -512,7 +515,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		expect(plan.createdOpeningIds).toEqual([copyId('opening-source-copy')]);
 		expect(plan.createdObjectIds).toEqual([copyId('obj-1-copy')]);
 		const repeatedPlan = success(
-			planDuplicateIsolatedRoom(sourceDocument, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, sourceDocument.floor.id)
+			planDuplicateIsolatedRoom(sourceDocument, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, sourceDocument.levels[0]!.id)
 		);
 		expect({
 			roomId: repeatedPlan.createdRoomId,
@@ -666,7 +669,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 			roomId: 'room-1',
 			delta: [0, 0]
 		}, REFERENCE_CAPTURE,
-		ISOLATED_ROOM_WITH_CURVE_CROSSING.floor.id);
+		ISOLATED_ROOM_WITH_CURVE_CROSSING.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') return;
 		expect(plan.rejection.code).toBe('topology_invalid');
@@ -677,7 +680,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		// Parity is ONE rule, not a stricter duplicate: the SAME batch over a document
 		// without the crossing is admitted, and the gate agrees with it.
 		const admitted = success(
-			planDuplicateIsolatedRoom(ISOLATED_ROOM, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, ISOLATED_ROOM.floor.id)
+			planDuplicateIsolatedRoom(ISOLATED_ROOM, { roomId: 'room-1', delta: [0, 0] }, REFERENCE_CAPTURE, ISOLATED_ROOM.levels[0]!.id)
 		);
 		expect(validateWallFirstTopology(admitted.document)).toBeUndefined();
 	});
@@ -687,12 +690,14 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		// representable", the topology gate answers "is this topology admissible".
 		// Wiring the duplicate batch to the gate must NOT be read as licence to give
 		// the codec a geometric rule.
-		expect(validateWallFirstLayoutDocument(ISOLATED_ROOM_WITH_CURVE_CROSSING).success).toBe(
-			true
-		);
-		const serialized = serializeWallFirstLayoutDocument(ISOLATED_ROOM_WITH_CURVE_CROSSING);
+		const codec = validateWallFirstLayoutDocument(ISOLATED_ROOM_WITH_CURVE_CROSSING);
+		expect(codec.success).toBe(true);
+		if (!codec.success) return;
+		// The codec result still exposes its canonical payload; the document-wide
+		// `serializeWallFirstLayoutDocument` is the gate-aware entry point and
+		// refuses this document because topology is a separate authority.
 		expect(
-			validateWallFirstLayoutDocument(JSON.parse(serialized) as LayoutDocumentWallFirst).success
+			validateWallFirstLayoutDocument(JSON.parse(codec.canonicalJson) as LayoutDocumentWallFirst).success
 		).toBe(true);
 		// Same document, same moment: the topology authority refuses it, and it is the
 		// ONLY authority that does.
@@ -730,7 +735,7 @@ describe('P23B.3a S6 — the FLIPPED verdict (F3), asserted where the S1 row was
 			],
 			close: false,
 			capture: REFERENCE_CAPTURE,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		const authored = success(plan);
 		const added = authored.document.walls.find((wall) => wall.id !== 'wall-a')!;
@@ -769,7 +774,7 @@ describe('P23B.3a S6 — the FLIPPED verdict (F3), asserted where the S1 row was
 			close: false,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'j-2' }],
 			capture: REFERENCE_CAPTURE,
-			levelId: twoIndependentWalls().floor.id
+			levelId: twoIndependentWalls().levels[0]!.id
 		});
 		const authored = success(plan);
 		const added = authored.document.walls.find((wall) => wall.id !== 'wall-a')!;
@@ -854,7 +859,7 @@ describe('P23B.3a S4 — the FLIPPED verdicts (F2, F4, F5), asserted where the S
 		// Pre-state validity: the base document is clean under the gate.
 		expect(validateWallFirstTopology(CURVED_BOW_AND_ROOM)).toBeUndefined();
 		const admitted = success(
-			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.floor.id)
+			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.levels[0]!.id)
 		);
 		// HALF 1 — PERMANENT: the chord-only batch gate sees nothing, because every
 		// cloned chord is clear of the bow's chord. This admission is not an S7
@@ -874,7 +879,7 @@ describe('P23B.3a S4 — the FLIPPED verdicts (F2, F4, F5), asserted where the S
 
 	it('R-c → F2 — an UNRELATED edit is no longer refused by the pre-existing crossing it did not cause', () => {
 		const admitted = success(
-			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.floor.id)
+			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.levels[0]!.id)
 		);
 		// S1 pinned the F-C1/F-C3 misattribution: the canonical gate refused this edit
 		// and blamed it for the CLONE's pre-existing crossing. S4 removes the
@@ -950,7 +955,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 				{ pointIndex: 1, junctionId: 'j-m' }
 			],
 			capture: REFERENCE_CAPTURE,
-			levelId: SHARED_WALL_ROOMS.floor.id
+			levelId: SHARED_WALL_ROOMS.levels[0]!.id
 		});
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') return;
@@ -981,7 +986,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 			],
 			close: false,
 			capture: REFERENCE_CAPTURE,
-			levelId: TWO_CROSSING_CURVED_WALLS.floor.id,
+			levelId: TWO_CROSSING_CURVED_WALLS.levels[0]!.id,
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -1074,7 +1079,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 			close: false,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'j-c' }],
 			capture: REFERENCE_CAPTURE,
-			levelId: SHARED_WALL_ROOMS.floor.id
+			levelId: SHARED_WALL_ROOMS.levels[0]!.id
 		});
 		const authored = success(plan);
 		const baselineWallIds = new Set(SHARED_WALL_ROOMS.walls.map((wall) => wall.id));
@@ -1093,7 +1098,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 		// policy and remain atomic.
 		const withStub = stubAttachedRoomDocument();
 		const snapshot = JSON.stringify(withStub);
-		const plan = planDuplicateIsolatedRoom(withStub, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, withStub.floor.id);
+		const plan = planDuplicateIsolatedRoom(withStub, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, withStub.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') return;
 		expect(plan.rejection.code).toBe('room_not_isolated');
@@ -1111,7 +1116,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 		// is the test above and is unchanged by this flip.
 		const snapshot = JSON.stringify(ISOLATED_ROOM);
 		const plan = success(
-			planDuplicateIsolatedRoom(ISOLATED_ROOM, { roomId: 'room-1', delta: [1, 0] }, REFERENCE_CAPTURE, ISOLATED_ROOM.floor.id)
+			planDuplicateIsolatedRoom(ISOLATED_ROOM, { roomId: 'room-1', delta: [1, 0] }, REFERENCE_CAPTURE, ISOLATED_ROOM.levels[0]!.id)
 		);
 		expect(plan.createdRoomId).toBe(copyId('room-1-copy'));
 		expect(JSON.stringify(ISOLATED_ROOM)).toBe(snapshot);
@@ -1119,7 +1124,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 
 	it('R-d — the import path ADMITS an independent-group crossing today AND must keep admitting it (no flip)', () => {
 		const admitted = success(
-			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.floor.id)
+			planDuplicateIsolatedRoom(CURVED_BOW_AND_ROOM, { roomId: 'room-1', delta: [10, 0] }, REFERENCE_CAPTURE, CURVED_BOW_AND_ROOM.levels[0]!.id)
 		);
 		// S7 PARITY, PROVEN BY CONSTRUCTION: the batch gate IS the canonical gate now
 		// (the duplicate path calls `validateWallFirstTopology`), so there is no verdict

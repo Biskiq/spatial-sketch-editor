@@ -84,7 +84,7 @@ function creatorModelEntry() {
 
 function fixtureDocument(): { document: LayoutDocumentWallFirst; terraceId: string; canopyId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -95,7 +95,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; terraceId: stri
 		],
 		close: true,
 		capture: captureFor('v1c-room'),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the V1c enclosure was refused');
 	const terrace = planCreateRegion({

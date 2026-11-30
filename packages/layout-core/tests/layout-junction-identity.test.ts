@@ -51,7 +51,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
-		floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...document.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -75,7 +75,7 @@ function commit(
 		start,
 		end,
 		...(declaredJunctions.length > 0 ? { endpointJunctionSnaps: declaredJunctions } : {}),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (result.kind !== 'success') {
 		throw new Error(`expected success, got ${JSON.stringify(result)}`);
@@ -88,7 +88,7 @@ function enclosure(): LayoutDocumentWallFirst {
 		baseline: baseDocument(),
 		points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)],
 		close: true,
-		levelId: baseDocument().floor.id,
+		levelId: baseDocument().levels[0]!.id,
 	});
 	if (result.kind !== 'success') throw new Error('enclosure failed');
 	return result.document;
@@ -100,7 +100,7 @@ function enclosureWithDivider(): LayoutDocumentWallFirst {
 		baseline: enclosure(),
 		start: p(0, 1),
 		end: p(4, 2.5),
-		levelId: enclosure().floor.id,
+		levelId: enclosure().levels[0]!.id,
 	});
 	if (divider.kind !== 'success') throw new Error('divider failed');
 	return divider.document;
@@ -192,7 +192,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), p(0, 0)],
 			close: false,
-			levelId: baseDocument().floor.id,
+			levelId: baseDocument().levels[0]!.id,
 		});
 		expect(exact.kind).toBe('success');
 		if (exact.kind !== 'success') return;
@@ -205,7 +205,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), [NEAR_MISS, NEAR_MISS]],
 			close: false,
-			levelId: baseDocument().floor.id,
+			levelId: baseDocument().levels[0]!.id,
 		});
 		expect(near.kind).toBe('success');
 		if (near.kind !== 'success') return;
@@ -224,7 +224,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), [NEAR_MISS, 0]],
 			close: false,
-			levelId: baseDocument().floor.id,
+			levelId: baseDocument().levels[0]!.id,
 		});
 		expect(ontoLeg.kind).toBe('rejected');
 		if (ontoLeg.kind !== 'rejected') return;
@@ -247,7 +247,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			// operation declares it: the declared anchor is what makes the sub-ulp
 			// coordinate an ADOPTION instead of a second record.
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: corner.id }],
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(result.kind).toBe('success');
 		if (result.kind !== 'success') return;
@@ -294,7 +294,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline,
 			start: p(0, 0),
 			end: p(1e-16, 1e-16),
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		expect(degenerate.kind).toBe('rejected');
 		if (degenerate.kind !== 'rejected') return;
@@ -308,7 +308,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), [1e-10, 1e-10]],
 			close: false,
-			levelId: baseDocument().floor.id,
+			levelId: baseDocument().levels[0]!.id,
 		});
 		expect(inside.kind).toBe('success');
 		if (inside.kind !== 'success') return;
@@ -321,7 +321,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), [NEAR_MISS, NEAR_MISS]],
 			close: false,
-			levelId: baseDocument().floor.id,
+			levelId: baseDocument().levels[0]!.id,
 		});
 		expect(outside.kind).toBe('success');
 		if (outside.kind !== 'success') return;
@@ -353,7 +353,7 @@ describe('P23.9 shared Junction identity predicate', () => {
 
 		let successes = 0;
 		for (const [start, end] of gestures) {
-			const result = planWallSegmentCaptured({ baseline: document, start, end, levelId: document.floor.id });
+			const result = planWallSegmentCaptured({ baseline: document, start, end, levelId: document.levels[0]!.id });
 			if (result.kind === 'rejected') {
 				// Honest geometry rejections are fine; a noding rejection here is the
 				// regression this bar exists to prevent.

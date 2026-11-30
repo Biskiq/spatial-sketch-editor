@@ -35,10 +35,11 @@ function shell(options: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: options.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: options.walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: wall.thickness ?? 0.2,
@@ -106,6 +107,7 @@ function isolatedRoomDocument(): LayoutDocumentWallFirst {
 		objects: [
 			{
 				id: 'obj-1',
+				levelId: 'floor',
 				kind: 'box',
 				position: [1, 0.5, 1],
 				rotation: [0, 0.4, 0],
@@ -114,6 +116,7 @@ function isolatedRoomDocument(): LayoutDocumentWallFirst {
 			},
 			{
 				id: 'obj-free',
+				levelId: 'floor',
 				kind: 'box',
 				position: [2, 0.5, 2],
 				rotation: [0, 0, 0],
@@ -386,7 +389,7 @@ describe('P23.6a — isolated Room rigid move', () => {
 		const plan = success(planWallFirstRoomMove(document, 'room-1', [-2, 7]));
 		expect(plan.document.objects).toHaveLength(document.objects.length);
 		expect(plan.document.openings).toEqual(document.openings);
-		expect(plan.document.floor).toEqual(document.floor);
+		expect(plan.document.levels[0]!).toEqual(document.levels[0]!);
 		expect(plan.document.formatVersion).toBe(document.formatVersion);
 		expect(plan.document.units).toBe(document.units);
 		// Unrelated Junction/Wall records are byte-identical.
@@ -588,6 +591,7 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 				...document.walls,
 				{
 					id: 'wall-stub',
+					levelId: 'floor',
 					startJunctionId: 'j-a',
 					endJunctionId: 'j-t',
 					thickness: 0.2,
@@ -629,13 +633,13 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 			],
 			walls: [
 				...document.walls,
-				{ id: 'wall-o1', startJunctionId: 'j-o1', endJunctionId: 'j-o2', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-o1', startJunctionId: 'j-o1', endJunctionId: 'j-o2', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const },
-				{ id: 'wall-o2', startJunctionId: 'j-o2', endJunctionId: 'j-o3', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-o2', startJunctionId: 'j-o2', endJunctionId: 'j-o3', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const },
-				{ id: 'wall-o3', startJunctionId: 'j-o3', endJunctionId: 'j-o4', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-o3', startJunctionId: 'j-o3', endJunctionId: 'j-o4', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const },
-				{ id: 'wall-o4', startJunctionId: 'j-o4', endJunctionId: 'j-o1', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'wall-o4', startJunctionId: 'j-o4', endJunctionId: 'j-o1', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const }
 			],
 			rooms: [
@@ -667,6 +671,7 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 				...document.objects,
 				{
 					id: 'obj-profile',
+					levelId: 'floor',
 					kind: 'profile',
 					position: [3, 0, 3],
 					rotation: [0, 0, 0],
@@ -810,11 +815,13 @@ describe('P23.6a — destination topology is the existing canonical gate', () =>
 		if (plan.kind !== 'success') return;
 		const before = document.walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.startJunctionId,
 			endJunctionId: wall.endJunctionId
 		}));
 		const after = plan.document.walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.startJunctionId,
 			endJunctionId: wall.endJunctionId
 		}));

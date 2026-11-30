@@ -27,7 +27,7 @@ function straightWall(): { document: LayoutDocumentWallFirst; wallId: string } {
 		],
 		close: false,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the fixture Wall was refused');
 	return { document: chained.document, wallId: chained.document.walls[0]!.id };

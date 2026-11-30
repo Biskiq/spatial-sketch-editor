@@ -47,7 +47,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions: [...junctionById].map(([id, point]) => ({ id, point })),
 		walls: walls.map(
 			(wall): LayoutWall =>
@@ -80,8 +80,8 @@ function buildUnion(documentValue: LayoutDocumentWallFirst) {
 	const museumMeshes: ReturnType<typeof buildMuseumWallMesh>[] = [];
 	for (const wall of compilation.geometry.walls) {
 		const resolved = ends.get(wall.wallId) ?? { start: null, end: null };
-		const editor = buildEditorWallMesh(wall, documentValue.floor.elevation, resolved);
-		const museum = buildMuseumWallMesh(wall, documentValue.floor.elevation, resolved);
+		const editor = buildEditorWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
+		const museum = buildMuseumWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
 		expect(editor.issues, `${wall.wallId} editor`).toEqual([]);
 		expect(museum.issues, `${wall.wallId} museum`).toEqual([]);
 		expect(editor.mesh, `${wall.wallId} editor mesh`).toBeDefined();
@@ -106,7 +106,7 @@ function boxesOf(documentValue: LayoutDocumentWallFirst): StraightWallBox[] {
 			end: [end[0], end[1]],
 			thickness: wall.thickness,
 			height: wall.height,
-			base: documentValue.floor.elevation
+			base: documentValue.levels[0]!.elevation
 		};
 	});
 }

@@ -67,7 +67,7 @@ type Mounted = {
 /** A 12 × 4 m enclosure with one rounded window at `openingOffset`. */
 function enclosureFixture(openingOffset: number): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -78,7 +78,7 @@ function enclosureFixture(openingOffset: number): Fixture {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the A8 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -94,7 +94,7 @@ function enclosureFixture(openingOffset: number): Fixture {
 			profile: 'rounded'
 		},
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`A8 Opening fixture refused: ${opening.rejection.message}`);
 	return {
@@ -118,7 +118,7 @@ function twoOpeningsFixture(): Fixture & { readonly secondOpeningId: string } {
 			sillHeight: 1
 		},
 		freshCapture(),
-		fixture.document.floor.id
+		fixture.document.levels[0]!.id
 	);
 	if (second.kind === 'rejected') throw new Error(`A8 second Opening refused: ${second.rejection.message}`);
 	return { ...fixture, document: second.document, secondOpeningId: second.changedOpeningIds[0]! };
@@ -138,7 +138,7 @@ function collidingFixture(): Fixture {
 			sillHeight: 1
 		},
 		freshCapture(),
-		fixture.document.floor.id
+		fixture.document.levels[0]!.id
 	);
 	if (second.kind === 'rejected') throw new Error(`A8 second Opening refused: ${second.rejection.message}`);
 	return { ...fixture, document: second.document };
@@ -147,7 +147,7 @@ function collidingFixture(): Fixture {
 /** One open curved Wall between two junctions, with one window. */
 function curvedFixture(): Fixture {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	base.junctions = [
 		{ id: 'curve-start', point: [0, 0] },
 		{ id: 'curve-end', point: [6, 0] }
@@ -155,6 +155,7 @@ function curvedFixture(): Fixture {
 	base.walls = [
 		{
 			id: 'curve-wall',
+			levelId: 'floor',
 			startJunctionId: 'curve-start',
 			endJunctionId: 'curve-end',
 			thickness: 0.2,
@@ -180,7 +181,7 @@ function curvedFixture(): Fixture {
 			sillHeight: 1
 		},
 		freshCapture(),
-		base.floor.id
+		base.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`A8 curved Opening refused: ${opening.rejection.message}`);
 	return { document: opening.document, wallId: 'curve-wall', openingId: opening.changedOpeningIds[0]! };

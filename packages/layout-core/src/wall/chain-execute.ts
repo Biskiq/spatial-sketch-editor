@@ -145,6 +145,7 @@ export function executeWallChainCandidate(
 			}
 			fragmentWalls.push({
 				id: fragId,
+				levelId: closedWall.levelId,
 				startJunctionId: startJ,
 				endJunctionId: endJ,
 				thickness: closedWall.thickness,
@@ -261,6 +262,7 @@ export function executeWallChainCandidate(
 		const id = allocator.nextWallId(taken, `wall-chain-${index + 1}`);
 		const wall: LayoutWall = {
 			id,
+			levelId: candidate.levels[0]!.id,
 			startJunctionId: startId,
 			endJunctionId: endId,
 			thickness,

@@ -21,7 +21,7 @@ function enclosure(height = 3): LayoutDocumentWallFirst {
 		points: RECT,
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 		height
 	});
 	if (plan.kind !== 'success') throw new Error(`enclosure failed: ${plan.rejection.message}`);
@@ -282,7 +282,7 @@ describe('T-V4 — region Wall relations', () => {
 			points: [[0, 0], [8, 0]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 			height: 3
 		});
 		if (chain.kind !== 'success') throw new Error(`wall chain failed: ${chain.rejection.message}`);
@@ -317,7 +317,7 @@ describe('T-V4 — region Wall relations', () => {
 			points: [[0, 0], [8, 0]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 			height: 3
 		});
 		if (chain.kind !== 'success') throw new Error(`wall chain failed: ${chain.rejection.message}`);
@@ -380,7 +380,7 @@ describe('T-V5 — fits are one-shot and store no link', () => {
 			points: [[0, 0], [1, 0]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 			height: 3
 		});
 		if (chain.kind !== 'success') throw new Error(`wall chain failed: ${chain.rejection.message}`);
@@ -464,7 +464,7 @@ describe('T-V5 — fits are one-shot and store no link', () => {
 			points: [[2, 2], [6, 2]],
 			close: false,
 			capture: freshCapture(),
-			levelId: withRoof.floor.id,
+			levelId: withRoof.levels[0]!.id,
 			height: 3
 		});
 		if (partition.kind !== 'success') throw new Error(`partition failed: ${partition.rejection.message}`);
@@ -503,7 +503,7 @@ describe('T-V5 — fits are one-shot and store no link', () => {
 			base,
 			{ wallId: wall.id, kind: 'window', offset: 2, width: 1, height: 2.5, sillHeight: 0 },
 			freshCapture(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		expect(opening.kind).toBe('success');
 		if (opening.kind !== 'success') return;
@@ -549,7 +549,7 @@ describe('T-V5 / §5.3 — Fit to space', () => {
 			center: [0, 0],
 			rim: [4, 0],
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(circular.kind).toBe('success');
 		if (circular.kind !== 'success') return;
@@ -749,7 +749,7 @@ describe('§5.3 — identity, order and metadata', () => {
 			center: [0, 0],
 			rim: [4, 0],
 			capture: freshCapture(),
-			levelId: circularBase.floor.id
+			levelId: circularBase.levels[0]!.id
 		});
 		expect(circular.kind).toBe('success');
 		if (circular.kind !== 'success') return;

@@ -82,7 +82,7 @@ function wallDocument(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions: [
 			{ id: 'j1', point: [0, 0] as LayoutVec2 },
 			{ id: 'j2', point: [5, 0] as LayoutVec2 },
@@ -90,6 +90,7 @@ function wallDocument(
 		walls: [
 			{
 				id: 'w1',
+				levelId: 'floor',
 				startJunctionId: 'j1',
 				endJunctionId: 'j2',
 				thickness: 0.2,
@@ -441,6 +442,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			walls: [
 				{
 					id: 'a',
+					levelId: 'floor',
 					startJunctionId: 'j1',
 					endJunctionId: 'j2',
 					thickness: 0.2,
@@ -450,6 +452,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 				},
 				{
 					id: 'b',
+					levelId: 'floor',
 					startJunctionId: 'j2',
 					endJunctionId: 'j3',
 					thickness: 0.2,
@@ -483,6 +486,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			],
 			walls: legs.map(([id], index) => ({
 				id: `w${index}`,
+				levelId: 'floor',
 				startJunctionId: 'center',
 				endJunctionId: id,
 				thickness: 0.2,
@@ -550,6 +554,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			junctions: [{ id: 'center', point: [0, 0] as LayoutVec2 }, ...legs],
 			walls: legs.map((leg, index) => ({
 				id: `w${index}`,
+				levelId: 'floor',
 				startJunctionId: 'center',
 				endJunctionId: leg.id,
 				thickness: 0.2,
@@ -602,6 +607,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			],
 			walls: legs.map(([id], index) => ({
 				id: `w${index}`,
+				levelId: 'floor',
 				startJunctionId: 'center',
 				endJunctionId: id,
 				thickness: 0.2,
@@ -641,6 +647,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			regions: [
 				{
 					id: 'terrace',
+					levelId: 'floor',
 					role: 'floor',
 					footprint: {
 						kind: 'polygon',
@@ -682,6 +689,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			regions: [
 				{
 					id: 'shed',
+					levelId: 'floor',
 					role: 'overhead',
 					footprint: {
 						kind: 'polygon',
@@ -723,6 +731,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			regions: [
 				{
 					id: 'gable',
+					levelId: 'floor',
 					role: 'overhead',
 					footprint: {
 						kind: 'polygon',
@@ -765,6 +774,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			regions: [
 				{
 					id: 'courtyard',
+					levelId: 'floor',
 					role: 'floor',
 					footprint: {
 						kind: 'polygon',
@@ -823,6 +833,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			walls: [
 				{
 					id: 'rotated',
+					levelId: 'floor',
 					startJunctionId: 'j1',
 					endJunctionId: 'j2',
 					thickness: 0.2,
@@ -977,6 +988,7 @@ describe('SL3c N13: curved Wall point-to-surface', () => {
 			walls: [
 				{
 					id: 'curve',
+					levelId: 'floor',
 					startJunctionId: 'j1',
 					endJunctionId: 'j2',
 					thickness: 0.2,
@@ -1057,6 +1069,7 @@ describe('SL3c N13: curved Wall hosting an Opening', () => {
 			walls: [
 				{
 					id: 'curve',
+					levelId: 'floor',
 					startJunctionId: 'j1',
 					endJunctionId: 'j2',
 					thickness: 0.2,

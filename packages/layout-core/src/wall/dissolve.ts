@@ -456,6 +456,7 @@ export function planDissolveJunction(
 	const joinedName = survivor.name ?? other.name;
 	const joinedWall: LayoutWall = {
 		id: survivor.id,
+		levelId: survivor.levelId,
 		startJunctionId: joinedStartId,
 		endJunctionId: joinedEndId,
 		thickness: survivor.thickness,

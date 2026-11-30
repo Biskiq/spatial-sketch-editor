@@ -499,7 +499,7 @@ export function surfaceTargetProblem(
 		target.revision.kind !== 'exact' ||
 		target.revision.contentRevision !== layoutUnit.header.contentRevision ||
 		target.location.kind !== 'layout-location' ||
-		target.location.levelId !== layout.floor.id ||
+		target.location.levelId !== layout.levels[0]!.id ||
 		target.location.structureInstancePath.length !== 0
 	) {
 		return refuse('Paint needs an exact qualified reference to each surface.', 'invalid-target');

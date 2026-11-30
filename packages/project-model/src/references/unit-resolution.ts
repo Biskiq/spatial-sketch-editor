@@ -369,7 +369,7 @@ export function createUnitSubjectResolvers(envelope: ProjectEnvelope): Reference
 	const cameraRevision = envelope.units.camera.header.contentRevision;
 	const experienceRevision = envelope.units.experience.header.contentRevision;
 	const layout = envelope.units.layout.data;
-	const levelId = layout.floor.id;
+	const levelId = layout.levels[0]!.id;
 	const layoutLocation: ReferenceLocation = {
 		kind: 'layout-location',
 		levelId,

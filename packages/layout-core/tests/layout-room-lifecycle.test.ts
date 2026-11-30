@@ -38,11 +38,11 @@ import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured Room removal: every call is a new edit with a new nonce. */
 const removeRoom = (document: LayoutDocumentWallFirst, roomId: string): WallFirstOpPlan =>
-	planRemoveRoomWithCapture(document, roomId, freshCapture(), document.floor.id);
+	planRemoveRoomWithCapture(document, roomId, freshCapture(), document.levels[0]!.id);
 
 /** One captured single-Wall delete: every call is a new edit with a new nonce. */
 const deleteWall = (document: LayoutDocumentWallFirst, wallId: string): WallFirstOpPlan =>
-	planDeleteWallWithCapture(document, wallId, freshCapture(), document.floor.id);
+	planDeleteWallWithCapture(document, wallId, freshCapture(), document.levels[0]!.id);
 
 type WallSeed = {
 	id: string;
@@ -82,10 +82,11 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 	const shell = {
 		units: 'meters' as const,
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,
@@ -164,10 +165,11 @@ function nestedOuterInnerDocument(): LayoutDocumentWallFirst {
 	const shell = {
 		units: 'meters' as const,
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,
@@ -437,6 +439,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 			objects: [
 				{
 					id: 'obj-1',
+					levelId: 'floor',
 					kind: 'box',
 					position: [4, 0, 2],
 					dimensions: [1, 1, 1],
@@ -445,6 +448,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 				},
 				{
 					id: 'obj-2',
+					levelId: 'floor',
 					kind: 'box',
 					position: [1, 0, 2],
 					dimensions: [1, 1, 1],

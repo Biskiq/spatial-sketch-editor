@@ -56,7 +56,7 @@ type Mounted = {
  */
 function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -67,7 +67,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the S05 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -82,7 +82,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 			sillHeight: 1
 		},
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	return { document: opening.document, wallId, openingId: opening.changedOpeningIds[0]! };
@@ -394,7 +394,7 @@ describe('bend point gestures', () => {
 		// A pre-curved Wall stays curved after the inserted knot is undone, so the
 		// selected Wall is still a valid Delete target while its named knot is not.
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		base.junctions = [
 			{ id: 'stale-a', point: [0, 0] },
 			{ id: 'stale-b', point: [6, 0] }
@@ -402,6 +402,7 @@ describe('bend point gestures', () => {
 		base.walls = [
 			{
 				id: 'stale-curve',
+				levelId: 'floor',
 				startJunctionId: 'stale-a',
 				endJunctionId: 'stale-b',
 				thickness: 0.2,
@@ -502,7 +503,7 @@ describe('bend point gestures', () => {
 
 	it('publishes bend marks and bends a curved Wall from a meta body press in one Undo step', async () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		base.junctions = [
 			{ id: 'c-a', point: [0, 0] },
 			{ id: 'c-b', point: [6, 0] }
@@ -510,6 +511,7 @@ describe('bend point gestures', () => {
 		base.walls = [
 			{
 				id: 'curved',
+				levelId: 'floor',
 				startJunctionId: 'c-a',
 				endJunctionId: 'c-b',
 				thickness: 0.2,
@@ -585,16 +587,16 @@ describe('bend point gestures', () => {
 
 	it('retries a refused Bend release without validating pointer moves', async () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		base.junctions = [{ id: 'bend-start', point: [0, 0] }, { id: 'bend-end', point: [6, 0] }];
 		base.walls = [{
-			id: 'bend-wall', startJunctionId: 'bend-start', endJunctionId: 'bend-end',
+			id: 'bend-wall', levelId: 'floor', startJunctionId: 'bend-start', endJunctionId: 'bend-end',
 			thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' }
 		}];
 		const circle = planCreateCircularRoom({
 			baseline: base, center: [3, 4.5], rim: [3.6, 4.5],
-			capture: freshCapture(), levelId: base.floor.id
+			capture: freshCapture(), levelId: base.levels[0]!.id
 		});
 		if (circle.kind !== 'success') throw new Error(circle.rejection.message);
 		const mounted = await mount({ document: circle.document, wallId: 'bend-wall', openingId: '' });
@@ -635,7 +637,7 @@ describe('bend point gestures', () => {
 
 	it('removes an existing knot by flattening it onto the neighbour chord, and Undo restores it', async () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		base.junctions = [
 			{ id: 'c-a', point: [0, 0] },
 			{ id: 'c-b', point: [6, 0] }
@@ -643,6 +645,7 @@ describe('bend point gestures', () => {
 		base.walls = [
 			{
 				id: 'curved',
+				levelId: 'floor',
 				startJunctionId: 'c-a',
 				endJunctionId: 'c-b',
 				thickness: 0.2,
@@ -701,7 +704,7 @@ describe('bend point gestures', () => {
 
 	it('plain-drags a connected curved Wall without changing its knots or Opening station', async () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		base.floor.elevation = ELEVATION;
+		base.levels[0]!.elevation = ELEVATION;
 		base.junctions = [
 			{ id: 'c-a', point: [0, 0] },
 			{ id: 'c-b', point: [6, 0] },
@@ -710,6 +713,7 @@ describe('bend point gestures', () => {
 		base.walls = [
 			{
 				id: 'curved',
+				levelId: 'floor',
 				startJunctionId: 'c-a',
 				endJunctionId: 'c-b',
 				thickness: 0.2,
@@ -719,6 +723,7 @@ describe('bend point gestures', () => {
 			} satisfies LayoutWall,
 			{
 				id: 'neighbour',
+				levelId: 'floor',
 				startJunctionId: 'c-b',
 				endJunctionId: 'c-c',
 				thickness: 0.2,
@@ -731,7 +736,7 @@ describe('bend point gestures', () => {
 			base,
 			{ wallId: 'curved', kind: 'window', offset: 1, width: 1, height: 1.2, sillHeight: 1 },
 			freshCapture(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		if (opened.kind === 'rejected') throw new Error(`opening fixture refused: ${opened.rejection.message}`);
 		const mounted = await mount({

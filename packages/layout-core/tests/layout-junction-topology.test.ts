@@ -24,6 +24,7 @@ function wall(
 ): LayoutWall {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId,
 		endJunctionId,
 		thickness: options.thickness ?? 0.2,
@@ -41,7 +42,7 @@ function document(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions,
 		walls,
 		rooms: [],

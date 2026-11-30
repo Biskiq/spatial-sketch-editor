@@ -52,7 +52,7 @@ async function enclosureProject(id: string, scale: number = 1): Promise<ProjectE
 		points,
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(`the enclosure no longer plans: ${plan.rejection.code}`);
 	return createUnitProject({ id, name: 'Session project', layout: plan.document });

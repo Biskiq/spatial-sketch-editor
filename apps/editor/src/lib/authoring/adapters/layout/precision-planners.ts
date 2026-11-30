@@ -638,7 +638,7 @@ function plinthPlanner(): DomainPlanner<ProjectEnvelope> {
 		}
 		// The captured datum must still be the mounted level's datum: placing at a
 		// stale elevation would create an object floating at the previous floor.
-		const datumMeters = request.snapshot.domain.source.units.layout.data.floor.elevation;
+		const datumMeters = request.snapshot.domain.source.units.layout.data.levels[0]!.elevation;
 		if (floorElevation !== datumMeters) {
 			return rejected(
 				'stale-datum',

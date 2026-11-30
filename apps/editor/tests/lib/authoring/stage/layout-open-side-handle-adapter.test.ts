@@ -40,6 +40,7 @@ type Mounted = {
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -114,7 +115,7 @@ function gallery(neighbour = false): LayoutDocumentWallFirst {
 				: [])
 		]
 	};
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 

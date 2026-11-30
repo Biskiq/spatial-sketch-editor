@@ -102,7 +102,7 @@ function enclosedLayout(): LayoutDocumentWallFirst {
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	return planned.document;

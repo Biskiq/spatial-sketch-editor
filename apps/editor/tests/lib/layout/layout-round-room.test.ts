@@ -17,6 +17,12 @@ import { createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtu
 
 const BIG_SHIFT: LayoutVec2 = [2 ** 32, -(2 ** 32)];
 
+function codecCanonical(document: LayoutDocumentWallFirst): string {
+	const result = validateWallFirstLayoutDocument(document);
+	if (!result.success) throw new Error(JSON.stringify(result.issues));
+	return result.canonicalJson;
+}
+
 function createCircle(options: {
 	center: LayoutVec2;
 	rim: LayoutVec2;
@@ -466,6 +472,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 				{
 					...wall,
 					id: 'wall-tiny',
+					levelId: 'floor',
 					startJunctionId: 'j-cut-a',
 					endJunctionId: 'j-cut-b',
 					centerline: wallCubicChain([], [tinySplit.left])
@@ -473,6 +480,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 				{
 					...wall,
 					id: 'wall-rest',
+					levelId: 'floor',
 					startJunctionId: 'j-cut-b',
 					endJunctionId: wall.startJunctionId,
 					centerline: wallCubicChain(
@@ -540,6 +548,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 				{
 					...wall,
 					id: 'wall-tiny',
+					levelId: 'floor',
 					startJunctionId: 'j-cut-a',
 					endJunctionId: 'j-cut-b',
 					centerline: wallCubicChain([], [tinySplit.left])
@@ -547,6 +556,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 				{
 					...wall,
 					id: 'wall-rest',
+					levelId: 'floor',
 					startJunctionId: 'j-cut-b',
 					endJunctionId: wall.startJunctionId,
 					centerline: wallCubicChain(
@@ -567,7 +577,9 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 			]
 		};
 		expect(validateWallFirstLayoutDocument(collapsedRing).success).toBe(true);
-		const before = serializeWallFirstLayoutDocument(collapsedRing);
+		// The collapsed ring is deliberately topology-invalid; the structural
+		// codec owns the byte snapshot the full writer refuses.
+		const before = codecCanonical(collapsedRing);
 		const destination: LayoutVec2 = [2 ** 40, -(2 ** 40)];
 		const scope = resolveIsolatedRoomGroupSubgraph(collapsedRing, collapsedRing.rooms[0]!.id, { includePhysicalAttachments: true });
 		if (scope.kind !== 'success') throw new Error(JSON.stringify(scope));
@@ -577,10 +589,10 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 		const move = planWallFirstRoomMove(collapsedRing, collapsedRing.rooms[0]!.id, destination);
 		expect(move.kind).toBe('rejected');
 		expect(move).not.toHaveProperty('document');
-		const copy = planDuplicateRoom(collapsedRing, { roomId: collapsedRing.rooms[0]!.id, delta: destination }, mintLayoutIdCapture(() => 'c3-collapse-copy'), collapsedRing.floor.id);
+		const copy = planDuplicateRoom(collapsedRing, { roomId: collapsedRing.rooms[0]!.id, delta: destination }, mintLayoutIdCapture(() => 'c3-collapse-copy'), collapsedRing.levels[0]!.id);
 		expect(copy.kind).toBe('rejected');
 		expect(copy).not.toHaveProperty('document');
-		expect(serializeWallFirstLayoutDocument(collapsedRing)).toBe(before);
+		expect(codecCanonical(collapsedRing)).toBe(before);
 	});
 
 	it('preserves resolvable corner classification under translation and never misclassifies corners as straight continuations at extreme coordinates', () => {
@@ -598,6 +610,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 				walls: [
 					{
 						id: 'w-a',
+						levelId: 'floor',
 						startJunctionId: 'j-start',
 						endJunctionId: 'j-corner',
 						thickness: 0.2,
@@ -607,6 +620,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 					},
 					{
 						id: 'w-b',
+						levelId: 'floor',
 						startJunctionId: 'j-corner',
 						endJunctionId: 'j-end',
 						thickness: 0.2,
@@ -696,7 +710,7 @@ describe('C3 · non-axis ring translation and copy', () => {
 		const roomId = current.rooms[0]!.id;
 		const seam = current.walls[0]!.startJunctionId;
 		const wallIds = current.rooms[0]!.boundary.map((ref) => ref.wallId);
-		const opening = planCreateWallFirstOpening(current, { wallId: wallIds[0]!, kind: 'window', offset: 1, width: 0.5 }, mintLayoutIdCapture(() => 'c3-phase-window'), current.floor.id);
+		const opening = planCreateWallFirstOpening(current, { wallId: wallIds[0]!, kind: 'window', offset: 1, width: 0.5 }, mintLayoutIdCapture(() => 'c3-phase-window'), current.levels[0]!.id);
 		if (opening.kind !== 'success') throw new Error(JSON.stringify(opening));
 		current = opening.document;
 		const reload = (doc: LayoutDocumentWallFirst) => {
@@ -718,7 +732,7 @@ describe('C3 · non-axis ring translation and copy', () => {
 			if (outward.kind !== 'success') throw new Error(JSON.stringify(outward));
 			const high = reload(outward.document);
 			expect(high.rooms[0]!.round).toEqual({ center: BIG_SHIFT, radius });
-			const copy = planDuplicateRoom(high, { roomId, delta: [-BIG_SHIFT[0] + 25, -BIG_SHIFT[1]] }, mintLayoutIdCapture(() => `c3-phase-copy-${i}`), high.floor.id);
+			const copy = planDuplicateRoom(high, { roomId, delta: [-BIG_SHIFT[0] + 25, -BIG_SHIFT[1]] }, mintLayoutIdCapture(() => `c3-phase-copy-${i}`), high.levels[0]!.id);
 			if (copy.kind !== 'success') throw new Error(JSON.stringify(copy));
 			expect(copy.document.rooms.find((room) => room.id === copy.createdRoomId)!.round).toEqual({ center: [25, 0], radius });
 			const back = planWallFirstRoomMove(high, roomId, [-BIG_SHIFT[0], -BIG_SHIFT[1]]);

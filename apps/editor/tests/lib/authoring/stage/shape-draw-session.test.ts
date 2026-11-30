@@ -27,13 +27,13 @@ let projectId = '';
 
 function roomDocument(elevation = 0): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = elevation;
+	base.levels[0]!.elevation = elevation;
 	const chained = planWallChain({
 		baseline: base,
 		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	return chained.document;

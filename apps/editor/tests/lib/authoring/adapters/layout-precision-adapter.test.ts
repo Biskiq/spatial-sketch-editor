@@ -90,7 +90,7 @@ type Mounted = {
 
 function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -101,7 +101,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the S04 enclosure was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -116,7 +116,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 			sillHeight: 1
 		},
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	return { document: opening.document, wallId, openingId: opening.changedOpeningIds[0]! };
@@ -511,13 +511,13 @@ describe('Layout precision', () => {
 			port: services.authoring
 		});
 		stale.setPlacement('1', '1');
-		// The mounted datum is `document.floor.elevation`; a different accepted datum
+		// The mounted datum is `document.levels[0]!.elevation`; a different accepted datum
 		// is refused by the planner. Drive that path through the planner itself.
 		const planner = createLayoutPlanners().find((entry) => entry.kind === 'layout-plinth-place')!;
 		const snapshot = host.coordinator().acceptedSnapshot();
 		const capture = freshCapture();
 		const capturedInputs = [
-			{ name: 'layout-working-level', value: document.floor.id },
+			{ name: 'layout-working-level', value: document.levels[0]!.id },
 			{ name: 'layout-id-nonce', value: capture.nonce }
 		];
 		const baseIntent = {
@@ -589,7 +589,7 @@ describe('Layout precision', () => {
 			capturedInputs,
 			allocatedIds: []
 		});
-		const workingLevel = { name: 'layout-working-level', value: document.floor.id };
+		const workingLevel = { name: 'layout-working-level', value: document.levels[0]!.id };
 		const nonce = { name: 'layout-id-nonce', value: capture.nonce };
 
 		// (a) no captured working level at all: the level is an explicit input, never read back.

@@ -245,7 +245,7 @@ describe('F.2 unit acceptance — one install, one history entry', () => {
 					[0, 0],
 					0,
 					nextLayoutPresetObjectId(candidateLayout, capture),
-					candidateLayout.floor.id
+					candidateLayout.levels[0]!.id
 				);
 				if (plan.kind !== 'success') throw new Error(`the Layout write fixture was refused: ${plan.kind}`);
 				return {

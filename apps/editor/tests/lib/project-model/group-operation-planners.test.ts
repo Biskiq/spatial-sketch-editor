@@ -646,6 +646,7 @@ describe('group planners', () => {
 		// region covers the point, so the reported overlap needs both.
 		const groundUnderMezzanine: LayoutRegion = {
 			id: 'region-ground-under-mezzanine',
+			levelId: 'floor',
 			role: 'floor',
 			footprint: {
 				kind: 'polygon',
@@ -758,6 +759,7 @@ describe('group planners', () => {
 		const base = groupedSceneFixture();
 		const ground: LayoutRegion = {
 			id: 'region-seam-ground',
+			levelId: 'floor',
 			role: 'floor',
 			footprint: {
 				kind: 'polygon',
@@ -924,6 +926,7 @@ describe('group planners', () => {
 		const base = groupedSceneFixture();
 		const ground: LayoutRegion = {
 			id: 'region-reseat-ground',
+			levelId: 'floor',
 			role: 'floor',
 			footprint: {
 				kind: 'polygon',

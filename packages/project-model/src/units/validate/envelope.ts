@@ -18,7 +18,7 @@ import {
 } from '../types';
 import { isDeeplyFrozenPlainJson, freezePlainJsonSubgraph } from './frozen-json';
 import { validateDependencyLock, samePin } from './lock';
-import { readDomainUnit } from './payload';
+import { readDomainUnit, type LayoutPayloadReadOptions } from './payload';
 import {
 	ENVELOPE_KEYS,
 	type EnvelopeDiagnostic,
@@ -46,14 +46,17 @@ export function sameCapabilities(
  */
 export const VALIDATED_ENVELOPE_CACHE = new WeakMap<object, EnvelopeValidation>();
 
-export function validateProjectEnvelope(input: unknown): EnvelopeValidation {
+export function validateProjectEnvelope(
+	input: unknown,
+	options: LayoutPayloadReadOptions = {},
+): EnvelopeValidation {
 	countWork('envelope:validate');
 	if (typeof input === 'object' && input !== null && isDeeplyFrozenPlainJson(input)) {
 		const cached = VALIDATED_ENVELOPE_CACHE.get(input);
 		if (cached !== undefined) return cached;
 	}
 	return p2311Measure('envelope-validate', () => {
-		const result = validateProjectEnvelopeOnce(input);
+		const result = validateProjectEnvelopeOnce(input, options);
 		if (result.success) {
 			freezePlainJsonSubgraph(result.envelope);
 			if (typeof input === 'object' && input !== null && isDeeplyFrozenPlainJson(input)) {
@@ -65,7 +68,10 @@ export function validateProjectEnvelope(input: unknown): EnvelopeValidation {
 	});
 }
 
-export function validateProjectEnvelopeOnce(input: unknown): EnvelopeValidation {
+export function validateProjectEnvelopeOnce(
+	input: unknown,
+	options: LayoutPayloadReadOptions = {},
+): EnvelopeValidation {
 	const reader = new ShapeReader();
 	const record = reader.object(input, '$', ENVELOPE_KEYS);
 	if (record === null) return { success: false, issues: reader.issues };
@@ -91,7 +97,7 @@ export function validateProjectEnvelopeOnce(input: unknown): EnvelopeValidation 
 	}
 	const unitsRecord = reader.object(record.units, '$.units', UNIT_DOMAINS);
 	if (unitsRecord === null) return { success: false, issues: reader.issues };
-	const layout = readDomainUnit(reader, unitsRecord.layout, '$.units.layout', 'layout');
+	const layout = readDomainUnit(reader, unitsRecord.layout, '$.units.layout', 'layout', options);
 	const scene = readDomainUnit(reader, unitsRecord.scene, '$.units.scene', 'scene');
 	const camera = readDomainUnit(reader, unitsRecord.camera, '$.units.camera', 'camera');
 	const experience = readDomainUnit(

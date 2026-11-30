@@ -46,6 +46,7 @@ function validDocumentWithRooms(count: number): LayoutDocumentWallFirst {
 		for (let side = 0; side < 4; side += 1) {
 			document.walls.push({
 				id: `wall-${index * 4 + side + 1}`,
+				levelId: 'floor',
 				startJunctionId: ids[side]!,
 				endJunctionId: ids[(side + 1) % 4]!,
 				thickness: 0.16,
@@ -143,6 +144,7 @@ describe('P23.12 allocation and ledger', () => {
 		document.walls = [
 			{
 				id: 'wall-1',
+				levelId: 'floor',
 				startJunctionId: 'junction-1',
 				endJunctionId: 'junction-2',
 				thickness: 0.16,

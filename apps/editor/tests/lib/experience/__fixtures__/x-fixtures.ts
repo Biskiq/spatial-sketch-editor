@@ -59,7 +59,7 @@ function world(): { layout: ReturnType<typeof createEmptyWallFirstLayoutDocument
 		close: true,
 		height: 3,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (room.kind !== 'success') throw new Error('x-fixtures: the 6 × 4 room was refused');
 	// x-paths' wall/door variant: a real compiled Opening in the front Wall. The
@@ -69,7 +69,7 @@ function world(): { layout: ReturnType<typeof createEmptyWallFirstLayoutDocument
 		room.document,
 		{ wallId: room.document.walls[0]!.id, kind: 'door', offset: 2.4, width: 1.2, height: 2.1 },
 		freshCapture(),
-		base.floor.id
+		base.levels[0]!.id
 	);
 	if (opening.kind !== 'success') throw new Error('x-fixtures: the doorway was refused');
 	const piano: ScenePrimitiveEntity = {

@@ -33,7 +33,7 @@ function layoutFixture(): { document: LayoutDocumentWallFirst; lowWallId: string
 		points: [[0, 0], [6, 0], [6, 4], [0, 4]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 
@@ -43,9 +43,9 @@ function layoutFixture(): { document: LayoutDocumentWallFirst; lowWallId: string
 		chained.document,
 		'plinth',
 		[2, 2],
-		chained.document.floor.elevation,
+		chained.document.levels[0]!.elevation,
 		'layout-plinth-integration',
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (withPlinth.kind !== 'success') throw new Error(`the plinth fixture was refused: ${withPlinth.rejection.message}`);
 

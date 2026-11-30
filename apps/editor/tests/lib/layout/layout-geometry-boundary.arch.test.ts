@@ -19,17 +19,20 @@ const layoutDir = resolve(packagesRoot, 'layout-core/src');
  * slice; none may return. The check is single-sourced in this one predicate so
  * the positive control (a synthetic reintroduction is detected) and the absence
  * proof cannot disagree about the grammar.
+ *
+ * `LayoutDocument` and `validateLayoutDocument` are deliberately absent: ML1's
+ * format-13 Level surface gives both names a new, unrelated meaning. The retired
+ * import paths stay in the grammar, so an old layout-types import is still
+ * refused.
  */
 const RETIRED_LAYOUT_FILES = ['layout-types.ts', 'layout-codec.ts', 'layout-room-frame.ts', 'layout-portals.ts'] as const;
 const RETIRED_LAYOUT_SYMBOLS = [
-	'LayoutDocument',
 	'LayoutFloor',
 	'LayoutRoom',
 	'LayoutRoomFrame',
 	'compileLayoutGeometry',
 	'legacyCompilerSource',
 	'createEmptyLayoutDocument',
-	'validateLayoutDocument',
 	'parseLayoutDocumentJson',
 	'serializeLayoutDocument',
 	'validateLayoutRoomGeometry',
