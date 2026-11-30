@@ -4,7 +4,7 @@
 		"filesOver600": 127,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 98,
+		"functionsOver200": 97,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -1094,13 +1094,6 @@
 			"line": 504,
 			"lines": 314,
 			"reason": "One image-derived Finish: asset identity, texture pin and allocation are decided together."
-		},
-		{
-			"file": "packages/layout-core/src/wall/codec/parse-document.ts",
-			"name": "parseDocument",
-			"line": 50,
-			"lines": 268,
-			"reason": "One wall document parser: the field walk and refusal order are the codec contract. ML1 adds Levels, the document identity ledger and derived-Level checks; the ledger and Room/Junction passes are helper functions, so the entry point stays one parser and is lowered to its current size."
 		},
 		{
 			"file": "packages/project-model/src/channels/negotiate.ts",
