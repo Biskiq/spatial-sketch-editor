@@ -1,0 +1,64 @@
+# Review handoff for the implementation PRs
+
+**Research closed and owner-accepted, 30 November 2026.** The [plan](proposal.md) and [three-PR roadmap](slices.md) are implementation-ready. PR #468 stays proposal-only.
+
+Accepted and not reopened:
+
+- the Biskiq-owned control plane, and the [engine decision](engine.md#adoption-decision);
+- the suite outcome; the 50% ambition was exploratory;
+- the integration policy;
+- risk-tiered acceptance in place of fixed shadow periods.
+
+One coding executor owns PR1–PR3. Independent frontier review is concentrated on PR2 and PR3.
+
+Provenance:
+
+- Product snapshot: `97a5960a9aa4af3fd6333d3955f5c5aca91ca9e5`.
+- First audit: `08efb05a0`.
+- Interrupted checkpoint: `8b3b9517e`.
+- Closed research: `e530f9eda`.
+
+## PR1: executor self-check
+
+There is no independent review. The executor shows, in the PR:
+
+- T0 manifest equality with main, minus the listed S0 removals;
+- every negative control in [PR1](slices.md#pr1-verification-performance);
+- measured per-lane runner time before and after.
+
+Any change that cannot show identical membership and outcomes is not guarantee-preserving and moves to PR3's activation.
+
+## PR2: what the reviewer must challenge
+
+| Claim | Falsify by |
+| --- | --- |
+| Obligation, computation and [certification identities](engine.md#identities) are separate | Find a field in one record that decides another's validity. Examples: a verifier change that leaves a certification valid, or an obligation rename that invalidates computations. |
+| Every [admission invariant](engine.md#receipt-admission-invariants) is enforced by recomputation, not by trusting the receipt | Submit the refusal corpus plus one receipt the executor did not anticipate. Candidates: a fork producer, a mismatched harness tree, a missing case, a different tree, a tampered blob. |
+| The documentation projection is sound | Find a projected obligation whose outcome changes when a docs-classified file changes. Also find a docs-classified path a product suite reads at runtime. |
+| Identical-tree fast reuse equals fresh execution | Compare every merge group while PR2 is open. A single mismatch blocks point B. |
+| Planner shadow selects every consequential failure | T2 items 1–4: canaries, envelope-only mutants, historical reds, broad-fallback controls. Look for a consequential test that reads outside its declared envelope (filesystem, git, network, generated files). The arch index and the `shipped-model-pins` history reader are the known cases. |
+| 15/18 replayed integrations would find every receipt | Check the stacked and rebased pairs (#464, #457, #456, #450, #449) for base-dependent inputs the [replay](frontier.md#discrete-replay-of-the-18-integrations) missed. |
+
+## PR3: what the reviewer must challenge
+
+| Claim | Falsify by |
+| --- | --- |
+| A candidate is never certified by a verifier it changes | Construct a PR that edits the gate, the planner, the manifest or the workflow YAML so as to pass a known-bad receipt. [Main's verifier](engine.md#verifier-changes) must still refuse it. Before activation C3, the YAML is the stated residual risk. |
+| Postsubmit accounts for every obligation | Add an obligation to the manifest without a producer. Postsubmit must fail, not omit it. |
+| The red-main path works end to end | Rerun the scratch-branch drill: issue, domain pause, bisect, revert PR, key quarantine on contradiction. |
+| Integration median 38 s holds on hosted runners | Receipt lookup and validation must fit inside the prepare job. A slow artifact download moves the median. |
+| One preflight per landing | Readiness counts after activation C5. Each extra preflight costs ~635.5 runner-s. |
+| Promotion binding costs about +14.5 s median | Measure it after C2. Exercise Vercel's documented race with rulesets before relying on it. |
+| Legacy removal leaves one system and one fresh fallback | After activation, no profile table, Lean matrix or parallel job topology remains. `verify audit` must reproduce a full fresh certification. |
+
+## Evidence limits
+
+- **Look-ahead bias.** The replay's file selection uses a static graph of the audit tip.
+- **Per-file weights.** One Full run's bodies, plus collection spread evenly across files.
+- **DB partition.** The three-way timing is assumed.
+- **Local probes.** The Bazel and Nx probes ran on a loaded Mac, on small scopes.
+- **Unmeasured.** Render behaviour, end-user escapes, consequential miss rates and readiness behaviour.
+
+## Reproduction and workspace
+
+The [probe notebook](probe-notebook.md) holds every script. On the original Mac, raw Actions data is under `/tmp/biskiq-radical-ci`. Cohort, mutation and Bazel material is under `/tmp/biskiq-v2`, with the disposable lab checkout at `/tmp/biskiq-v2/lab`. Temporary locations may expire; the PR is the durable record. No measurement process is running.
