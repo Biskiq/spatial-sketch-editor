@@ -893,7 +893,21 @@ function commandAccount() {
 	}
 	const candidateVerifier = currentVerifier(ctx.entries, ctx.manifest);
 	const membership = {};
-	for (const suite of plan.requiredSuites ?? []) {
+	const suiteNames = new Set(ctx.manifest.suites.map((suite) => suite.name));
+	const membershipSuites = new Set([
+		...(plan.requiredSuites ?? []),
+		...[...suiteNames].filter((suite) =>
+			readdirSync(evidence).some((name) => {
+				if (!name.endsWith('.manifest.json')) return false;
+				try {
+					return readJson(join(evidence, name)).suite === suite;
+				} catch {
+					return false;
+				}
+			}),
+		),
+	]);
+	for (const suite of membershipSuites) {
 		const entry = ctx.manifest.suites.find((candidate) => candidate.name === suite);
 		if (!entry) continue;
 		if (entry.inventory === 'command') {
@@ -928,7 +942,7 @@ function commandAccount() {
 				continue;
 			}
 			const lane = laneOfSuite(ctx.manifest, suite);
-			const count = Number(plan.lanes?.[lane] ?? 1);
+			const count = Number(plan.lanes?.[lane] ?? (lane === 'fast' ? (plan.full ? 4 : 2) : 1));
 			membership[suite] = {
 				shards:
 					lane === 'fast'
@@ -942,7 +956,6 @@ function commandAccount() {
 		}
 	}
 	const executions = [];
-	const suiteNames = new Set(ctx.manifest.suites.map((suite) => suite.name));
 	if (existsSync(evidence)) {
 		for (const name of readdirSync(evidence).filter((entry) => entry.endsWith('.manifest.json'))) {
 			try {
