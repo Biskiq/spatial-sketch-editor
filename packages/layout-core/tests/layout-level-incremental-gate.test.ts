@@ -723,6 +723,35 @@ describe('ML1 · incremental document gate', () => {
 		expect(gate.stats().recordsReused - before.recordsReused).toBeGreaterThan(0);
 	});
 
+	it('detects a family-array replacement on the retained root', () => {
+		const base = twoLevelOpenDocument();
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		// Replace the root property after admission. The gate must remember the
+		// admitted membership, not read this caller-owned array as its previous
+		// state and silently forget the removed Wall.
+		base.walls = base.walls.filter((wall) => wall.id !== 'ground-w0');
+		const before = gate.stats();
+		const result = gate.validate(base);
+		sameGateResult(result, validateLayoutDocument(base));
+		expect(codes(result)).toContain('missing_reference');
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(0);
+		expect(gate.stats().recordsReused - before.recordsReused).toBeGreaterThan(0);
+	});
+
+	it('detects an identity replacement on the retained root', () => {
+		const base = twoLevelOpenDocument();
+		const gate = createLayoutDocumentGateSession();
+		sameGateResult(gate.validate(base), validateLayoutDocument(base));
+		base.identity = { ...base.identity!, cursor: -1 };
+		const before = gate.stats();
+		const result = gate.validate(base);
+		sameGateResult(result, validateLayoutDocument(base));
+		expect(codes(result)).toContain('invalid_value');
+		expect(gate.stats().fullCalls - before.fullCalls).toBe(1);
+		expect(gate.stats().fallbacks - before.fallbacks).toBe(1);
+	});
+
 	it('falls back cleanly for malformed or extra-root candidates', () => {
 		const base = twoLevelOpenDocument();
 		const gate = createLayoutDocumentGateSession();

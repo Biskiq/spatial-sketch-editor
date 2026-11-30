@@ -2,6 +2,7 @@ import type { LayoutDocumentIssue } from '../plan/issue';
 import type {
 	LayoutDocument,
 	LayoutJunction,
+	LayoutLevel,
 	LayoutObject,
 	LayoutRegion,
 	LayoutWall,
@@ -47,9 +48,20 @@ export type GateStructureCounters = {
 };
 
 export type GateStructureState = {
-	readonly input: LayoutDocument;
 	readonly parsed: LayoutDocument;
 	readonly index: GateIndex;
+	/** Independent copy of the admitted family arrays; caller roots may change. */
+	readonly previousFamilies: {
+		readonly levels: readonly LayoutLevel[];
+		readonly junctions: readonly LayoutJunction[];
+		readonly walls: readonly LayoutWall[];
+		readonly rooms: readonly LayoutWallFirstRoom[];
+		readonly openings: readonly LayoutWallOpening[];
+		readonly objects: readonly LayoutObject[];
+		readonly regions: readonly LayoutRegion[];
+	};
+	/** The admitted identity reference, independent of later root replacement. */
+	readonly previousIdentity: LayoutDocument['identity'];
 	/** Records proven deeply immutable when this state was admitted. */
 	readonly inputProof: WeakSet<object>;
 	/** True when the admitted identity ledger was immutable at admission. */
@@ -86,8 +98,11 @@ export type GateIndex = {
 
 /**
  * Seed the incremental structural gate from a document the full reader has
- * already admitted. The full reader remains the authority on the shape and on
- * the first may not be representable by the typed model.
+ * already admitted. Retains an independent shallow snapshot of family
+ * membership and the identity reference, so caller root edits after admission
+ * are candidate changes rather than rewritten previous state. The full reader
+ * remains the authority on the shape and on the first may not be representable
+ * by the typed model.
  */
 export function createGateStructureState(
 	input: LayoutDocument,
@@ -104,8 +119,28 @@ export function createGateStructureState(
 		}
 	}
 	const identityProof = input.identity === undefined || isImmutableJson(input.identity);
+	// The caller owns the document root. Copy the array references now so a
+	// later `document.walls = [...]` (or an identity replacement) cannot rewrite
+	// the state this pass is diffing against.
+	const previousFamilies = {
+		levels: [...input.levels],
+		junctions: [...input.junctions],
+		walls: [...input.walls],
+		rooms: [...input.rooms],
+		openings: [...input.openings],
+		objects: [...input.objects],
+		regions: [...input.regions],
+	} as const;
+	const previousIdentity = input.identity;
 	freezeJsonTree(parsed);
-	return { input, parsed, index: buildIndex(parsed), inputProof, identityProof };
+	return {
+		parsed,
+		index: buildIndex(parsed),
+		previousFamilies,
+		previousIdentity,
+		inputProof,
+		identityProof,
+	};
 }
 
 /** Deeply frozen plain JSON. Reference reuse is sound only under this proof. */
@@ -348,21 +383,41 @@ export function assembleFamilies(
 	};
 	const diffs = {
 		junctions: diffFamily(
-			state.input.junctions,
+			state.previousFamilies.junctions,
 			state.parsed.junctions,
 			next.junctions,
 			state.inputProof,
 		),
-		walls: diffFamily(state.input.walls, state.parsed.walls, next.walls, state.inputProof),
-		rooms: diffFamily(state.input.rooms, state.parsed.rooms, next.rooms, state.inputProof),
+		walls: diffFamily(
+			state.previousFamilies.walls,
+			state.parsed.walls,
+			next.walls,
+			state.inputProof,
+		),
+		rooms: diffFamily(
+			state.previousFamilies.rooms,
+			state.parsed.rooms,
+			next.rooms,
+			state.inputProof,
+		),
 		openings: diffFamily(
-			state.input.openings,
+			state.previousFamilies.openings,
 			state.parsed.openings,
 			next.openings,
 			state.inputProof,
 		),
-		objects: diffFamily(state.input.objects, state.parsed.objects, next.objects, state.inputProof),
-		regions: diffFamily(state.input.regions, state.parsed.regions, next.regions, state.inputProof),
+		objects: diffFamily(
+			state.previousFamilies.objects,
+			state.parsed.objects,
+			next.objects,
+			state.inputProof,
+		),
+		regions: diffFamily(
+			state.previousFamilies.regions,
+			state.parsed.regions,
+			next.regions,
+			state.inputProof,
+		),
 	};
 	changes.junctions = diffs.junctions.change;
 	changes.walls = diffs.walls.change;
