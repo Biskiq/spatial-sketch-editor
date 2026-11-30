@@ -7,10 +7,10 @@
  * silent, because the creator's input did happen.
  */
 import type { StageHeightState } from './stage-height-state.svelte';
-import type { StageHorizonLevel } from '../stage-height-sheet';
+import type { StageHorizonLevel, StageHorizonTarget } from '../stage-height-sheet';
 import type { StageSession } from '../stage-session';
 
-export type HorizonTarget = { readonly levelId: string; readonly heightMeters: number };
+export type HorizonTarget = StageHorizonTarget;
 export type HorizonTargetKind = 'level' | 'surface';
 export type HorizonChangeCause = 'drag' | 'key' | 'tick';
 export type HorizonNavigation = (target: HorizonTarget, kind: HorizonTargetKind) => void;

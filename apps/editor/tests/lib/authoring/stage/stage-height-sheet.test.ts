@@ -339,13 +339,15 @@ describe('owner-declared ticks merge into the working horizon', () => {
 	});
 
 	it('keeps every distinct owner on a merged surface and the double-mark owner count', () => {
+		const groundBounds = { min: [1, 2, 1] as [number, number, number], max: [3, 2.4, 3] as [number, number, number] };
+		const galleryBounds = { min: [5, 2, 5] as [number, number, number], max: [7, 2, 7] as [number, number, number] };
 		const merged = mergeHorizonTicks({
 			levels: [FLOOR, GALLERY],
 			workingLevelId: 'floor',
 			declared: [
-				tick('found', 2.4, 'Ground shelf'),
+				tick('found', 2.4, 'Ground shelf', { bounds: groundBounds }),
 				// Gallery's own frame: 2.4 world is 1.6 m below its datum.
-				tick('found', -1.6, 'Gallery table', { levelId: 'gallery' })
+				tick('found', -1.6, 'Gallery table', { levelId: 'gallery', bounds: galleryBounds })
 			]
 		});
 		const mergedTick = merged.find((entry) => entry.kind === 'surface')!;
@@ -357,6 +359,22 @@ describe('owner-declared ticks merge into the working horizon', () => {
 			['floor', 2.4, ['Ground shelf']],
 			['gallery', -1.6, ['Gallery table']]
 		]);
+		expect(mergedTick.owners.map((owner) => owner.bounds)).toEqual([
+			groundBounds,
+			galleryBounds
+		]);
+		expect(mergedTick.bounds).toEqual({
+			min: [1, 2, 1],
+			max: [7, 2.4, 7]
+		});
+		// The chosen owner keeps its own bounds; the other Level never widens it.
+		const navigation = resolveHorizonNavigation({ tick: mergedTick, workingLevelId: 'gallery' });
+		expect(navigation).toEqual({
+			kind: 'navigate',
+			levelId: 'gallery',
+			heightMeters: -1.6,
+			bounds: galleryBounds
+		});
 	});
 
 	it('never merges two Level ticks, even when their datums are within the surface tolerance', () => {

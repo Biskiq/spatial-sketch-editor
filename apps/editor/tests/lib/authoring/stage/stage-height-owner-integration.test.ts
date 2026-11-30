@@ -18,6 +18,8 @@ import { createStageAcceptanceHost } from '$lib/authoring/stage/host-acceptance'
 import { mountStageAdapter } from '$lib/authoring/stage/stage-adapter-host';
 import { createStageFacade } from '$lib/authoring/stage/stage-facade';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
+import { createStageViewing } from '$lib/authoring/stage/route/stage-viewing';
+import { readStageLevelBounds } from '$lib/authoring/stage/route/stage-content-bounds.svelte';
 import { buildPaperPlan } from '$lib/authoring/stage/paper-plan';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -49,7 +51,7 @@ function layoutFixture(): { document: LayoutDocumentWallFirst; lowWallId: string
 	);
 	if (withPlinth.kind !== 'success') throw new Error(`the plinth fixture was refused: ${withPlinth.rejection.message}`);
 
-	const document: LayoutDocumentWallFirst = {
+	let document: LayoutDocumentWallFirst = {
 		...withPlinth.document,
 		walls: withPlinth.document.walls.map((wall) => ({
 			...wall,
@@ -217,6 +219,35 @@ describe('Height Sheet owner integration', () => {
 		expect(mounted.facade.heightTicks().map((tick) => [tick.kind, tick.heightMeters, tick.label])).toEqual([
 			['level', 0, 'Floor']
 		]);
+	});
+
+	it('leaves the camera still for surface navigation and reads the Level bounds', async () => {
+		const mounted = await mountFixture();
+		expect(readStageLevelBounds(mounted.facade, mounted.document.levels[0]!.id)).not.toBeNull();
+
+		const viewing = createStageViewing({
+			facade: () => mounted.facade,
+			rect: () => RECT,
+			stageInput: () => ({ drag: null }) as never,
+			shell: {
+				reducedMotion: false,
+				nowSeconds: () => 1,
+				patchDrafting: () => {},
+				setNotice: () => {}
+			},
+			session: { gesture: () => null },
+			lifecycle: () => ({ readingChange: () => {} }),
+			refresh: () => {}
+		});
+
+		// A surface move changes the horizon but not the camera.
+		const before = mounted.facade.camera.state();
+		viewing.navigateHorizon(
+			{ levelId: mounted.document.levels[0]!.id, heightMeters: 0.6 },
+			'surface'
+		);
+		expect(mounted.facade.heightSheet().height()).toBeCloseTo(0.6, 9);
+		expect(mounted.facade.camera.state().pose).toEqual(before.pose);
 	});
 
 	it('draws the derived Plan cut through Paper as the horizon moves and sinks', async () => {

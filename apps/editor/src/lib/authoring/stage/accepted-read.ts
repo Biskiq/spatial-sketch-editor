@@ -8,11 +8,7 @@ import type {
 	UnitDomain,
 } from '@portfolio/project-model/units';
 
-/**
- * One Level the admitted Layout actually has, read without assuming the
- * multi-Level format: today that is the authored floor, one Level whose datum
- * is the compiled Layout datum and whose next datum is unknown.
- */
+/** One Level the admitted Layout actually has, in the ML1 schema's order. */
 export type StageLayoutLevel = {
 	readonly id: string;
 	readonly name: string;
@@ -20,6 +16,12 @@ export type StageLayoutLevel = {
 	readonly elevationMeters: number;
 	/** World elevation of the next Level's datum, or null for the top Level. */
 	readonly nextElevationMeters: number | null;
+};
+
+/** One Level's compiled world bounds, used for destination-specific Fit. */
+export type StageLayoutLevelBounds = {
+	readonly min: [number, number, number];
+	readonly max: [number, number, number];
 };
 
 /** The domain read access a Stage snapshot publishes. Immutable by construction. */
@@ -42,6 +44,12 @@ export type StageDomainRead = {
 	 * invents a Level the source does not have.
 	 */
 	readonly levels: readonly StageLayoutLevel[];
+	/**
+	 * Compiled bounds per Level, keyed by the same ids as `levels`. A Level with
+	 * no compiled record is absent: the destination is empty, never the whole
+	 * document's extent.
+	 */
+	readonly levelBounds?: Readonly<Record<string, StageLayoutLevelBounds>>;
 	/** The evaluated level datum in project-world meters. */
 	readonly datumMeters: number;
 	/** The resolved runtime Scene. */

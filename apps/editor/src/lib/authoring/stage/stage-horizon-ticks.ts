@@ -18,6 +18,11 @@ export const HEIGHT_TICK_MERGE_TOLERANCE_METERS = 0.005;
  */
 export const HORIZON_RANGE_MARGIN_METERS = 5;
 
+export type StageHeightBounds = {
+	readonly min: [number, number, number];
+	readonly max: [number, number, number];
+};
+
 /** One height a consumer can declare: the Level datum or a found surface. */
 export type StageHeightTick = {
 	readonly kind: 'datum' | 'found';
@@ -25,10 +30,12 @@ export type StageHeightTick = {
 	readonly heightMeters: number;
 	readonly label: string;
 	/**
-	 * The Level the declaring owner works on. Omitted means the working Level,
-	 * which is the only single-Level answer today.
+	 * The Level that owns the declaration. A contributor that read a record's
+	 * `levelId`/`floorId` states it rather than assuming the working Level.
 	 */
 	readonly levelId?: string;
+	/** World bounds of the carrier, when the owner can measure them. */
+	readonly bounds?: StageHeightBounds;
 	/**
 	 * A carrier is a flat top or underside a creator can work on. Furniture is
 	 * not: it never makes a rail tick even when it has a usable top.
@@ -57,6 +64,8 @@ export type StageHorizonTick = {
 	readonly levelId: string;
 	/** Every Level that owns this height, ascending by datum. Merged surfaces keep all of them. */
 	readonly owners: readonly StageHorizonTickOwner[];
+	/** Union of the carrier bounds folded into this tick, in world metres. */
+	readonly bounds?: StageHeightBounds;
 };
 
 export type StageHorizonTickOwner = {
@@ -66,10 +75,24 @@ export type StageHorizonTickOwner = {
 	readonly heightMeters: number;
 	/** Surface labels folded onto this owner's Level tick, in declaration order. */
 	readonly surfaces?: readonly string[];
+	/** This owner's own carrier bounds, never another owner's. */
+	readonly bounds?: StageHeightBounds;
 };
 
 export function finite(value: number): boolean {
 	return Number.isFinite(value);
+}
+
+function unionBounds(
+	a: StageHeightBounds | null,
+	b: StageHeightBounds | null,
+): StageHeightBounds | null {
+	if (a === null) return b;
+	if (b === null) return a;
+	return {
+		min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])],
+		max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])],
+	};
 }
 
 export function sameHeight(a: number, b: number): boolean {
@@ -110,6 +133,7 @@ export function mergeHorizonTicks(input: {
 		anchor: boolean;
 		/** The surface's own declared label, which a folded tick keeps. */
 		surfaceLabel: string | null;
+		bounds: StageHeightBounds | null;
 	};
 	const candidates: Candidate[] = levels.map((level) => ({
 		world: level.elevationMeters,
@@ -118,6 +142,7 @@ export function mergeHorizonTicks(input: {
 		level,
 		anchor: true,
 		surfaceLabel: null,
+		bounds: null,
 	}));
 	for (const tick of input.declared) {
 		if (!finite(tick.heightMeters) || tick.label.length === 0) continue;
@@ -132,6 +157,7 @@ export function mergeHorizonTicks(input: {
 			level: datum ?? owner,
 			anchor: false,
 			surfaceLabel: tick.label,
+			bounds: tick.bounds ?? null,
 		});
 	}
 	candidates.sort((a, b) => {
@@ -149,6 +175,7 @@ export function mergeHorizonTicks(input: {
 			name: string;
 			heightMeters: number;
 			surfaces: string[];
+			bounds: StageHeightBounds | null;
 		};
 		const owners: OwnerDraft[] = [];
 		for (const candidate of group) {
@@ -159,12 +186,14 @@ export function mergeHorizonTicks(input: {
 					name: candidate.level.name,
 					heightMeters: candidate.world - candidate.level.elevationMeters,
 					surfaces: [],
+					bounds: null,
 				};
 				owners.push(owner);
 			}
 			if (candidate.surfaceLabel !== null && !owner.surfaces.includes(candidate.surfaceLabel)) {
 				owner.surfaces.push(candidate.surfaceLabel);
 			}
+			if (candidate.bounds !== null) owner.bounds = unionBounds(owner.bounds, candidate.bounds);
 		}
 		// Ascending by datum: the owner list is a stable statement of which Level is
 		// lower, never a consequence of publication order.
@@ -182,9 +211,14 @@ export function mergeHorizonTicks(input: {
 				name: levelCandidate.level.name,
 				heightMeters: 0,
 				surfaces: [],
+				bounds: null,
 			});
 		}
 		const world = levelCandidate?.world ?? group[0]!.world;
+		const bounds = group.reduce<StageHeightBounds | null>(
+			(sum, candidate) => unionBounds(sum, candidate.bounds),
+			null,
+		);
 		merged.push({
 			kind: levelCandidate === undefined ? 'surface' : 'level',
 			heightMeters: world - working.elevationMeters,
@@ -193,9 +227,12 @@ export function mergeHorizonTicks(input: {
 			// height do not depend on the order an owner happened to publish.
 			label: levelCandidate?.label ?? group[0]!.label,
 			levelId: levelCandidate?.level.id ?? group[0]!.level.id,
-			owners: owners.map(({ surfaces, ...owner }) =>
-				surfaces.length === 0 ? owner : { ...owner, surfaces },
-			),
+			owners: owners.map(({ surfaces, bounds: ownerBounds, ...owner }) => ({
+				...owner,
+				...(surfaces.length === 0 ? {} : { surfaces }),
+				...(ownerBounds === null ? {} : { bounds: ownerBounds }),
+			})),
+			...(bounds === null ? {} : { bounds }),
 		});
 		group = [];
 	};
@@ -276,12 +313,15 @@ export function resolveHorizonRelease(input: {
  * one. The working Level wins a merge it belongs to, because the creator is
  * already there.
  */
+export type StageHorizonTarget = {
+	readonly levelId: string;
+	readonly heightMeters: number;
+	/** The chosen carrier's own world bounds, absent for a Level anchor. */
+	readonly bounds?: StageHeightBounds;
+};
+
 export type StageHorizonNavigation =
-	| {
-			readonly kind: 'navigate';
-			readonly levelId: string;
-			readonly heightMeters: number;
-	  }
+	| ({ readonly kind: 'navigate' } & StageHorizonTarget)
 	| {
 			readonly kind: 'choose-owner';
 			readonly owners: readonly StageHorizonTickOwner[];
@@ -293,15 +333,31 @@ export function resolveHorizonNavigation(input: {
 }): StageHorizonNavigation {
 	const { tick, workingLevelId } = input;
 	if (tick.kind === 'level') {
-		return { kind: 'navigate', levelId: tick.levelId, heightMeters: 0 };
+		return {
+			kind: 'navigate',
+			levelId: tick.levelId,
+			heightMeters: 0,
+		};
 	}
 	const own = tick.owners.find((owner) => owner.levelId === workingLevelId);
 	if (own !== undefined) {
-		return { kind: 'navigate', levelId: workingLevelId, heightMeters: own.heightMeters };
+		const bounds = own.bounds ?? tick.bounds;
+		return {
+			kind: 'navigate',
+			levelId: workingLevelId,
+			heightMeters: own.heightMeters,
+			...(bounds === undefined ? {} : { bounds }),
+		};
 	}
 	if (tick.owners.length === 1) {
 		const owner = tick.owners[0]!;
-		return { kind: 'navigate', levelId: owner.levelId, heightMeters: owner.heightMeters };
+		const bounds = owner.bounds ?? tick.bounds;
+		return {
+			kind: 'navigate',
+			levelId: owner.levelId,
+			heightMeters: owner.heightMeters,
+			...(bounds === undefined ? {} : { bounds }),
+		};
 	}
 	return { kind: 'choose-owner', owners: tick.owners };
 }

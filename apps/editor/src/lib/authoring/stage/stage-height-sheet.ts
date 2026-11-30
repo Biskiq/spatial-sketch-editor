@@ -425,8 +425,10 @@ export function rehomeHorizon(
 }
 
 export type {
+	StageHeightBounds,
 	StageHeightTick,
 	StageHorizonLevel,
+	StageHorizonTarget,
 	StageHorizonTick,
 	StageHorizonTickOwner,
 } from './stage-horizon-ticks';

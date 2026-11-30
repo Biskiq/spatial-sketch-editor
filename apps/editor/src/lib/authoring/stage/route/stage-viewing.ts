@@ -9,7 +9,7 @@ import { scaleDetentIntent, type StageDraftingPatch } from '../stage-drafting';
 import type { StageFacade, StageIntentResult } from '../stage-facade';
 import { readingIntentClockSeconds } from '../stage-input';
 import type { StageSession } from '../stage-session';
-import { readStageContentBounds } from './stage-content-bounds.svelte';
+import { readStageContentBounds, readStageLevelBounds } from './stage-content-bounds.svelte';
 import type { StageInputArbiter } from './stage-input.svelte';
 import type { StageShellState } from './stage-shell-state.svelte';
 
@@ -78,16 +78,20 @@ export function createStageViewing(input: {
 		if (intent !== null) submit(intent, input.shell.nowSeconds());
 	}
 
-	function fit(): void {
+	function fit(bounds = stageContentBounds()): void {
 		const stage = input.facade();
 		const rect = input.rect();
 		if (stage === null || rect === null) return;
-		const bounds = readStageContentBounds(stage);
 		if (bounds === null) return;
 		submit(
 			{ kind: 'fit', bounds: { min: bounds.min, max: bounds.max }, rect },
 			input.shell.nowSeconds(),
 		);
+	}
+
+	function stageContentBounds() {
+		const stage = input.facade();
+		return stage === null ? null : readStageContentBounds(stage);
 	}
 
 	function zoomIn(): void {
@@ -109,14 +113,22 @@ export function createStageViewing(input: {
 	 * A Level or surface navigation, with the §6.5 camera rule.
 	 *
 	 * The horizon moves first, so the Plan cut and the chip already name the
-	 * destination. The camera then lifts by the world difference: in 3D as an
-	 * in-place transition, in Plan instantly (Plan reads one level at a time and
-	 * has no travel to show). If no part of the destination's bounds would be in
-	 * view after that lift, the destination is fitted; if there are no bounds at
-	 * all, the lift alone is the whole move. Scrubbing never comes here.
+	 * destination. A Level navigation lifts the camera by the world difference:
+	 * in 3D as an in-place transition, in Plan instantly (Plan reads one level at
+	 * a time and has no travel to show). A surface navigation preserves the
+	 * camera entirely. In both cases the destination's own bounds decide whether
+	 * a Fit is needed; no bounds means the horizon move alone is the whole move.
+	 * Scrubbing never comes here.
 	 */
 	function navigateHorizon(
-		target: { readonly levelId: string; readonly heightMeters: number },
+		target: {
+			readonly levelId: string;
+			readonly heightMeters: number;
+			readonly bounds?: {
+				readonly min: [number, number, number];
+				readonly max: [number, number, number];
+			};
+		},
 		kind: 'level' | 'surface',
 	): void {
 		const stage = input.facade();
@@ -132,34 +144,44 @@ export function createStageViewing(input: {
 		const rect = input.rect();
 		if (rect === null) return;
 		const current = stage.camera.state();
-		const instant = input.shell.reducedMotion || current.reading === 'plan';
-		const submitted = submit(
-			instant
-				? { kind: 'lift', deltaMeters: delta }
-				: { kind: 'lift', deltaMeters: delta, transition: true },
-			input.shell.nowSeconds(),
-		);
+		const now = input.shell.nowSeconds();
+		const submitted =
+			kind === 'level'
+				? submit(
+						input.shell.reducedMotion || current.reading === 'plan'
+							? { kind: 'lift', deltaMeters: delta }
+							: { kind: 'lift', deltaMeters: delta, transition: true },
+						now,
+					)
+				: null;
 		if (kind === 'level') {
 			input.shell.setNotice(
 				`Level: ${destination.name}, ${destination.elevationMeters.toFixed(2)} m`,
 			);
 		}
-		if (submitted === null || submitted.kind !== 'accepted') return;
-		const settled = advanceViewport(
-			submitted.state,
-			input.shell.nowSeconds() + (submitted.state.transition?.durationSeconds ?? 0),
+		if (kind === 'level' && (submitted === null || submitted.kind !== 'accepted')) return;
+		const shown = advanceViewport(
+			kind === 'level' && submitted?.kind === 'accepted' ? submitted.state : current,
+			now +
+				(kind === 'level' && submitted?.kind === 'accepted'
+					? (submitted.state.transition?.durationSeconds ?? 0)
+					: 0),
 		);
-		const bounds = readStageContentBounds(stage);
+		const bounds = target.bounds ?? readStageLevelBounds(stage, destination.id);
 		if (bounds === null) return;
+		const destinationPose =
+			kind === 'level' && shown.transition !== null ? shown.transition.toPose : shown.pose;
+		const destinationReading =
+			kind === 'level' && shown.transition !== null ? shown.transition.to : shown.reading;
 		const framed = boundsInView({
 			bounds: { min: bounds.min, max: bounds.max },
-			pose: settled.transition?.toPose ?? settled.pose,
+			pose: destinationPose,
 			rect,
-			reading: settled.transition?.to ?? settled.reading,
-			sceneRadiusMeters: settled.sceneRadiusMeters,
-			displayGroundYMeters: settled.displayGroundYMeters,
+			reading: destinationReading,
+			sceneRadiusMeters: shown.sceneRadiusMeters,
+			displayGroundYMeters: shown.displayGroundYMeters,
 		});
-		if (framed.kind === 'out-of-view') fit();
+		if (framed.kind === 'out-of-view') fit(bounds);
 	}
 
 	function navigateToLevel(levelId: string): void {
@@ -175,6 +197,10 @@ export function createStageViewing(input: {
 	function navigateToSurface(target: {
 		readonly levelId: string;
 		readonly heightMeters: number;
+		readonly bounds?: {
+			readonly min: [number, number, number];
+			readonly max: [number, number, number];
+		};
 	}): void {
 		navigateHorizon(target, 'surface');
 	}

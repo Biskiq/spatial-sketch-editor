@@ -23,6 +23,7 @@
 		resolveHorizonRelease,
 		type StageHeightCause,
 		type StageHorizonLevel,
+		type StageHorizonTarget,
 		type StageHorizonTick,
 		type StageHorizonTickOwner
 	} from '../stage-height-sheet';
@@ -72,10 +73,7 @@
 			cause: StageHeightCause
 		) => void;
 		/** A tick click is navigation, not a scrub. */
-		onNavigate: (
-			target: { readonly levelId: string; readonly heightMeters: number },
-			kind: 'level' | 'surface'
-		) => void;
+		onNavigate: (target: StageHorizonTarget, kind: 'level' | 'surface') => void;
 		/** PageUp/PageDown: a Level step, when the control's guards allow it. */
 		onLevelStep: (direction: 1 | -1) => void;
 		/** Creates a session pin at the current working height. Removal stays unexposed. */
@@ -397,21 +395,22 @@
 		return () => window.removeEventListener('pointerdown', onOutside, true);
 	});
 
+	function targetOf({ levelId, heightMeters, bounds }: StageHorizonTarget): StageHorizonTarget {
+		return { levelId, heightMeters, ...(bounds === undefined ? {} : { bounds }) };
+	}
+
 	function chooseTick(tick: StageHorizonTick): void {
 		const navigation = resolveHorizonNavigation({ tick, workingLevelId: levelId });
 		if (navigation.kind === 'choose-owner') {
 			ownerMenu = tick;
 			return;
 		}
-		onNavigate(
-			{ levelId: navigation.levelId, heightMeters: navigation.heightMeters },
-			tick.kind === 'level' ? 'level' : 'surface'
-		);
+		onNavigate(targetOf(navigation), tick.kind === 'level' ? 'level' : 'surface');
 	}
 
 	function chooseOwner(owner: StageHorizonTickOwner): void {
 		ownerMenu = null;
-		onNavigate({ levelId: owner.levelId, heightMeters: owner.heightMeters }, 'surface');
+		onNavigate(targetOf(owner), 'surface');
 	}
 
 	const ownerMenuStyle = $derived.by(() => {

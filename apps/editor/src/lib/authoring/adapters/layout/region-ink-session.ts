@@ -22,7 +22,7 @@ import { isStageDrag, stageUnitRevision } from '$lib/authoring/stage/stage-adapt
 import type { InkRoofForm } from './ink';
 import type { LayoutSessionPorts } from './session-ports';
 import { candidatePreviewOf } from './candidate-preview';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import {
@@ -82,6 +82,8 @@ export function createRegionInkSession(
 	 * lands: the Sheet is a session fact and may be keyboarded between clicks.
 	 */
 	let birthElevation: number | null = null;
+	/** The same birth plane in world metres, captured with the first press. */
+	let birthWorldElevation: number | null = null;
 
 	function publish(): void {
 		services.stage.notifySurfaceChange();
@@ -100,6 +102,7 @@ export function createRegionInkSession(
 		press = null;
 		refusal = null;
 		birthElevation = null;
+		birthWorldElevation = null;
 		capture = null;
 		endLease();
 	}
@@ -144,6 +147,22 @@ export function createRegionInkSession(
 		return birthElevation ?? elevationNow();
 	}
 
+	/**
+	 * The world plane every ring point is sampled on. The Sheet is a session
+	 * fact and can be keyboarded between taps, so the first press captures this
+	 * plane once; later points never follow the moving Sheet or the document
+	 * datum under the same pixel.
+	 */
+	function birthWorldElevationNow(): number {
+		if (birthWorldElevation !== null) return birthWorldElevation;
+		const sheet = services.stage.heightSheet?.();
+		const datumMeters =
+			sheet === undefined
+				? services.stage.snapshot().domain.datumMeters
+				: sheet.worldHeightMeters() - sheet.height();
+		return datumMeters + elevationNow();
+	}
+
 	function signedArea(ring: readonly LayoutVec2[]): number {
 		let twice = 0;
 		for (let index = 0; index < ring.length; index++) {
@@ -174,7 +193,7 @@ export function createRegionInkSession(
 	function nearFirstPoint(ctx: StageAdapterContext, css: readonly [number, number]): boolean {
 		const first = points[0];
 		if (first === undefined) return false;
-		const projected = ctx.project([first[0], ctx.snapshot.domain.datumMeters, first[1]]);
+		const projected = ctx.project([first[0], birthWorldElevationNow(), first[1]]);
 		if (projected === null) return false;
 		const { left, top } = ctx.evaluation.rect;
 		return (
@@ -269,9 +288,12 @@ export function createRegionInkSession(
 					return true;
 				}
 			}
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 			if (point === null) return true;
-			if (points.length === 0) birthElevation = Number(elevationNow().toFixed(9));
+			if (points.length === 0) {
+				birthElevation = Number(elevationNow().toFixed(9));
+				birthWorldElevation = birthWorldElevationNow();
+			}
 			// A region press is authored work and must own the pointer for the whole
 			// drag: the Stage cancels an adapter gesture that has no live lease before
 			// its first move.
@@ -319,7 +341,7 @@ export function createRegionInkSession(
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 			if (point !== null) hoverPoint = [point[0], point[1]];
 			if (press !== null && intent.evaluationId === press.evaluationId) {
 				press.dragging =
@@ -348,7 +370,7 @@ export function createRegionInkSession(
 
 	function hover(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
 		if (intent.phase !== 'move') return false;
-		const point = pointerDatumPoint(ctx, intent.css);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, birthWorldElevationNow());
 		if (point === null) return false;
 		hoverPoint = [point[0], point[1]];
 		publish();
