@@ -50,6 +50,16 @@ export function createLibraryHost(input: {
 		invoker?: HTMLElement | null,
 	) => Promise<unknown>;
 	readonly pickLook: NonNullable<LibraryProps['onLook']>;
+	/** My library: Customise… reads the item and its verified dependencies. */
+	readonly privateLibrary: () => {
+		customise(
+			entryKey: string,
+		): Promise<
+			| { readonly ok: true; readonly message: string }
+			| { readonly ok: false; readonly message: string; readonly superseded?: true }
+		>;
+		cancelDraftRequest(): void;
+	};
 }) {
 	const { shell } = input;
 	const libraryEntries = $derived.by(() => {
@@ -115,6 +125,7 @@ export function createLibraryHost(input: {
 	 * the invoking control unless the close hands the creator to the Stage.
 	 */
 	function closeLibrary(returnFocus = true): void {
+		input.privateLibrary().cancelDraftRequest();
 		input.finishes().clearLibrarySwap();
 		if (!shell.libraryOpen) return;
 		const returnsToPaint = shell.toolBeforeLibrary === 'paint';
@@ -210,6 +221,19 @@ export function createLibraryHost(input: {
 			return selected;
 		},
 		onCustomise(entry) {
+			if (entry.source === 'mine') {
+				closeLibrary(false);
+				input.commands().armWorldTool('paint');
+				void input
+					.privateLibrary()
+					.customise(entry.key)
+					.then((outcome) => {
+						if (outcome.ok || outcome.superseded) return;
+						input.commands().selectTool();
+						shell.setNotice(outcome.message);
+					});
+				return;
+			}
 			if (entry.ref === null) return;
 			closeLibrary(false);
 			if (input.finishes().openLibraryDraft(entry.ref)) input.commands().armWorldTool('paint');

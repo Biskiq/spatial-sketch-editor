@@ -108,7 +108,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const refresh = () => stageViewport.refresh();
 	const clearHover = () => stageInput.clearHover();
 	const interruptPress = (reason: StageInterruptionReason) => stageInput.interrupt(reason);
-
 	const routeInput = createRouteInput(() => input.page());
 	const { projectId, intent, studioEntry, placeCopyItem } = routeInput;
 	const subjectScope = createSubjectScope();
@@ -480,6 +479,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		draft: {
 			snapshot: ready.snapshot,
 			textureScope: () => stageAssets.textureScope,
+			setDraftTextureOverlay: stageAssets.setDraftOverlay,
 			selection: selected.get,
 			shell,
 			canShowEditor: () =>
@@ -554,8 +554,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		importArtwork: (files) => artwork.ports.importFiles(files),
 		importMaterial: (files, invoker) => appearance.ports.importMaterial(files, invoker),
 		pickLook: (id) => sky.ports.pickLibraryEntry(id),
+		privateLibrary: appearance.ports.privateLibrary,
 	});
-
 	const heightSheet = session.heightSheet();
 	const sky = createSkyFeature({
 		look: {

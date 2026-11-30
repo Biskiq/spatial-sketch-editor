@@ -8,7 +8,21 @@
  * reads as empty and a failed write is dropped, because losing a convenience
  * must never block painting.
  */
-import { PAINT_FAVOURITES_LIMIT, PAINT_RECENTS_LIMIT } from './paint-pick';
+import {
+	PAINT_FAVOURITES_LIMIT,
+	PAINT_RECENTS_LIMIT,
+	colourKey,
+	touchRecent,
+	type PaintColour,
+} from './paint-pick';
+
+export function rememberKey(prefs: PaintPreferences, key: string): PaintPreferences {
+	return { ...prefs, recentMaterials: touchRecent(prefs.recentMaterials, key) };
+}
+
+export function rememberColour(prefs: PaintPreferences, colour: PaintColour): PaintPreferences {
+	return { ...prefs, recentColours: touchRecent(prefs.recentColours, colourKey(colour)) };
+}
 
 export type PaintPreferences = {
 	readonly favouriteColours: readonly string[];

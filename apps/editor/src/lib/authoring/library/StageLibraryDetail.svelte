@@ -161,13 +161,16 @@ import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 				>Apply to {target.label}</button>
 			{/if}
 		{/if}
-		{#if !saved}<button
+		<button
 			type="button"
 			class="btn"
-			title="Open it in the Material editor as a draft — nothing is written until you apply"
+			title={saved
+				? 'Edit a draft of this saved material — Apply makes a project Finish, Save as new makes a private copy'
+				: 'Open it in the Material editor as a draft — nothing is written until you apply'}
 			data-library-customise
+			disabled={working || busy}
 			onclick={() => onCustomise(entry)}
-		>Customise…</button>{/if}
+		>Customise…</button>
 		{#if entry.source === 'project' && entry.ref !== null}
 			<button type="button" class="btn ghost" disabled={working || busy} onclick={() => onSaveMine(entry)}>Save to My library</button>
 		{/if}

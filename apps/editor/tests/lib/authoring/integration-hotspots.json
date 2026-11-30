@@ -72,13 +72,13 @@
 		"arrows": 14
 	},
 	"src/lib/authoring/look/appearance-feature.svelte.ts": {
-		"lines": 164,
+		"lines": 168,
 		"imports": 12,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 1,
-		"arrows": 14
+		"arrows": 15
 	},
 	"src/lib/authoring/artwork/artwork-feature.svelte.ts": {
 		"lines": 34,
@@ -243,13 +243,13 @@
 		"arrows": 17
 	},
 	"src/lib/authoring/look/finish-authoring.svelte.ts": {
-		"lines": 1312,
-		"imports": 26,
+		"lines": 1309,
+		"imports": 30,
 		"state": 6,
 		"derived": 0,
 		"effects": 0,
-		"functions": 40,
-		"arrows": 70
+		"functions": 34,
+		"arrows": 74
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-canvas-views.svelte.ts": {
 		"lines": 84,
@@ -270,22 +270,22 @@
 		"arrows": 53
 	},
 	"src/lib/authoring/look/finish-library.svelte.ts": {
-		"lines": 911,
-		"imports": 22,
+		"lines": 892,
+		"imports": 20,
 		"state": 4,
 		"derived": 0,
 		"effects": 0,
-		"functions": 24,
-		"arrows": 31
+		"functions": 25,
+		"arrows": 54
 	},
 	"src/lib/authoring/look/finish-authoring-contract.ts": {
-		"lines": 268,
-		"imports": 10,
+		"lines": 297,
+		"imports": 11,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 4,
-		"arrows": 25
+		"arrows": 27
 	},
 	"src/lib/authoring/experience/experience-controller.svelte.ts": {
 		"lines": 889,

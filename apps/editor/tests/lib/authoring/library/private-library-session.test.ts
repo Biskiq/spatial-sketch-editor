@@ -6,7 +6,12 @@
  * in-flight read, save and transfer before a callback can reach the Stage.
  */
 import { describe, expect, it, vi } from 'vitest';
+import {
+	createEmptyWallFirstLayoutDocument,
+	type LayoutDocumentWallFirst,
+} from '@portfolio/layout-core/wall';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+import type { SceneEntity } from '@portfolio/project-model/scene';
 import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
 import { createPrivateLibrarySession } from '$lib/authoring/library/private-library.svelte';
 import {
@@ -57,10 +62,50 @@ function payloadOf(name: string, color: string): MaterialLibraryPayload {
 
 const summary = summaryOf('item-1', 'Lobby oak');
 
-async function services(): Promise<StageAdapterServices> {
+/** One 4 × 3 m Room, enough for a floor-surface target to be present. */
+function roomLayout(): LayoutDocumentWallFirst {
+	const document = createEmptyWallFirstLayoutDocument();
+	document.junctions = [
+		{ id: 'j-a', point: [0, 0] },
+		{ id: 'j-b', point: [4, 0] },
+		{ id: 'j-c', point: [4, 3] },
+		{ id: 'j-d', point: [0, 3] },
+	];
+	document.walls = [
+		['wall-a', 'j-a', 'j-b'],
+		['wall-b', 'j-b', 'j-c'],
+		['wall-c', 'j-c', 'j-d'],
+		['wall-d', 'j-d', 'j-a'],
+	].map(([id, startJunctionId, endJunctionId]) => ({
+		id: id!,
+		levelId: 'floor',
+		startJunctionId: startJunctionId!,
+		endJunctionId: endJunctionId!,
+		thickness: 0.2,
+		height: 3,
+		top: { kind: 'level' as const },
+		centerline: { kind: 'line' as const },
+	}));
+	document.rooms = [
+		{
+			id: 'room-1',
+			name: 'Room 1',
+			boundary: document.walls.map((wall) => ({
+				wallId: wall.id,
+				direction: 'forward' as const,
+			})),
+			virtualEdges: [],
+			overhead: 'closed',
+		},
+	];
+	return document;
+}
+
+async function services(entities: readonly SceneEntity[] = []): Promise<StageAdapterServices> {
 	const project = await createUnitProject({
 		id: 'project-library',
 		name: 'Library',
+		layout: roomLayout(),
 		scene: {
 			formatVersion: SCENE_UNIT_FORMAT_VERSION,
 			textures: [],
@@ -72,7 +117,7 @@ async function services(): Promise<StageAdapterServices> {
 					overrides: { roughness: 0.9 },
 				},
 			],
-			entities: [],
+			entities: [...entities],
 			palette: [],
 		},
 	});
@@ -95,6 +140,8 @@ function fakeClient(overrides: Partial<MaterialLibraryClient> = {}): MaterialLib
 		save: vi.fn(async (input) => ({ ...summary, name: input.payload.name })),
 		remove: vi.fn(async () => undefined),
 		thumbnail: vi.fn(async () => new Uint8Array()),
+		images: vi.fn(async () => []),
+		saveCopy: vi.fn(async (input) => ({ ...summary, name: input.payload.name })),
 		putThumbnail: vi.fn(async () => undefined),
 		transfer: vi.fn(),
 		...overrides,
@@ -278,6 +325,56 @@ describe('T2.S8 U7 — private-library session', () => {
 		expect(outcome).toMatchObject({ ok: true, finishKey: expect.stringMatching(/^project:finish-/) });
 	});
 
+	it('registers a surface apply with an exact qualified Layout reference', async () => {
+		const stage = await services();
+		const client = fakeClient({
+			list: vi.fn(async () => [summary]),
+			transfer: vi.fn(async (_item, _destination, operationId) => ({
+				itemId: summary.id,
+				contentId: summary.contentId,
+				finishId: draftFinishId(operationId),
+				name: summary.name,
+				recipe,
+				recipeHash: 'sha256-transfer',
+				images: [],
+				savedBase: null,
+			})),
+		});
+		const session = createPrivateLibrarySession({
+			services: () => stage,
+			onNotice: vi.fn(),
+			onInserted: vi.fn(),
+			client,
+		});
+		await session.load();
+
+		const outcome = await session.applyDraft({
+			itemId: summary.id,
+			contentId: summary.contentId,
+			recipeHash: summary.recipeHash,
+			name: summary.name,
+			recipe,
+			targets: { entityIds: [], surfaces: [{ kind: 'room-floor', roomId: 'room-1' }] },
+		});
+
+		expect(outcome.ok).toBe(true);
+		const intent = (stage.authoring.accept as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+			readonly targets: readonly unknown[];
+		};
+		expect(intent.targets).toEqual([
+			{
+				version: 1,
+				domain: 'layout',
+				revision: { kind: 'exact', contentRevision: expect.anything() },
+				subject: { kind: 'room', id: 'room-1' },
+				instancePath: [],
+				location: { kind: 'layout-location', levelId: 'floor', structureInstancePath: [] },
+				componentId: 'floor',
+				capabilityId: null,
+			},
+		]);
+	});
+
 	it('ignores an obsolete transfer completion after disposal', async () => {
 		const stage = await services();
 		const transfer = deferred<MaterialLibraryTransfer>();
@@ -316,4 +413,149 @@ describe('T2.S8 U7 — private-library session', () => {
 		expect(outcome.message).toMatch(/closed before the insert finished/);
 		expect(onInserted).not.toHaveBeenCalled();
 	});
+
+	it('supersedes an older Customise read without changing the project revision', async () => {
+		const oldSummary = summaryOf('old', 'Old oak');
+		const newSummary = summaryOf('new', 'New oak');
+		const oldRead = deferred<Awaited<ReturnType<MaterialLibraryClient['read']>>>();
+		const newRead = deferred<Awaited<ReturnType<MaterialLibraryClient['read']>>>();
+		const ready = vi.fn((_draft: { readonly itemId: string }) => true);
+		const session = createPrivateLibrarySession({
+			services: () => null,
+			onNotice: vi.fn(),
+			onInserted: vi.fn(),
+			onDraftReady: ready,
+			client: fakeClient({
+				list: vi.fn(async () => [oldSummary, newSummary]),
+				read: vi.fn((item) => (item.id === 'old' ? oldRead.promise : newRead.promise)),
+			}),
+		});
+		await session.load();
+		const older = session.customise('mine:old');
+		const newer = session.customise('mine:new');
+		newRead.resolve({
+			payload: payloadOf('New oak', '#111111'),
+			contentId: newSummary.contentId,
+			recipeHash: newSummary.recipeHash,
+		});
+		expect(await newer).toMatchObject({ ok: true });
+		oldRead.resolve({
+			payload: payloadOf('Old oak', '#222222'),
+			contentId: oldSummary.contentId,
+			recipeHash: oldSummary.recipeHash,
+		});
+		expect(await older).toEqual({ ok: false, message: 'Cancelled.', superseded: true });
+		expect(ready).toHaveBeenCalledTimes(1);
+		expect(ready.mock.calls[0]![0]).toMatchObject({ itemId: 'new' });
+	});
+
+	it('cancels a Customise read before it can hand a draft to the editor', async () => {
+		const read = deferred<Awaited<ReturnType<MaterialLibraryClient['read']>>>();
+		const ready = vi.fn(() => true);
+		const session = createPrivateLibrarySession({
+			services: () => null,
+			onNotice: vi.fn(),
+			onInserted: vi.fn(),
+			onDraftReady: ready,
+			client: fakeClient({
+				list: vi.fn(async () => [summary]),
+				read: vi.fn(() => read.promise),
+			}),
+		});
+		await session.load();
+		const pending = session.customise('mine:item-1');
+		session.cancelDraftRequest();
+		read.resolve({
+			payload: payloadOf('Lobby oak', '#8a6a4a'),
+			contentId: summary.contentId,
+			recipeHash: summary.recipeHash,
+		});
+		expect(await pending).toEqual({ ok: false, message: 'Cancelled.', superseded: true });
+		expect(ready).not.toHaveBeenCalled();
+	});
+
+	it('refuses acceptance when the draft changed while the transfer was in flight', async () => {
+		const entity: SceneEntity = {
+			kind: 'primitive',
+			id: 'a',
+			name: 'a',
+			position: [0, 0, 0],
+			rotation: [0, 0, 0],
+			primitive: 'box',
+			dimensions: { width: 1, height: 1, depth: 1 },
+			materialId: 'wood-oak-veneer',
+			castShadow: true,
+			receiveShadow: true,
+		} as SceneEntity;
+		const stage = await services([entity]);
+		const transfer = deferred<MaterialLibraryTransfer>();
+		const client = fakeClient({
+			list: vi.fn(async () => [summary]),
+			read: vi.fn(async () => ({
+				payload: payloadOf('Lobby oak', '#8a6a4a'),
+				contentId: summary.contentId,
+				recipeHash: summary.recipeHash,
+			})),
+			transfer: vi.fn(() => transfer.promise),
+		});
+		const session = createPrivateLibrarySession({
+			services: () => stage,
+			onNotice: vi.fn(),
+			onInserted: vi.fn(),
+			onDraftReady: () => true,
+			client,
+		});
+		await session.load();
+		expect(await session.customise('mine:item-1')).toMatchObject({ ok: true });
+		let stale = false;
+		const pending = session.applyDraft({
+			itemId: summary.id,
+			contentId: summary.contentId,
+			recipeHash: summary.recipeHash,
+			name: 'Lobby oak',
+			recipe,
+			targets: { entityIds: ['a'], surfaces: [] },
+			stale: () => stale,
+		});
+		await vi.waitFor(() => expect(client.transfer).toHaveBeenCalled());
+		stale = true;
+		transfer.resolve({
+			itemId: summary.id,
+			contentId: summary.contentId,
+			finishId: draftFinishId('operation-id'),
+			name: 'Lobby oak',
+			recipe,
+			recipeHash: 'sha256-transfer',
+			images: [],
+			savedBase: null,
+		});
+		expect(await pending).toMatchObject({ ok: false });
+		expect(stage.authoring.accept).not.toHaveBeenCalled();
+	});
+
+	it('generates a Save-as-new thumbnail from the draft picture host', async () => {
+		const saveCopy = vi.fn(async (input: { payload: MaterialLibraryPayload }) => ({
+			...summaryOf('new-item', input.payload.name),
+			hasThumbnail: false,
+		}));
+		const putThumbnail = vi.fn(async () => undefined);
+		const thumbnailBytes = vi.fn(async () => new Blob([new Uint8Array([1, 2, 3])]));
+		const session = createPrivateLibrarySession({
+			services: () => null,
+			onNotice: vi.fn(),
+			onInserted: vi.fn(),
+			thumbnailBytes,
+			client: fakeClient({ saveCopy, putThumbnail }),
+		});
+		const outcome = await session.saveDraftCopy({
+			itemId: summary.id,
+			contentId: summary.contentId,
+			payload: payloadOf('New oak', '#111111'),
+			tileSource: { kind: 'catalogue', id: 'wood-oak-veneer' },
+		});
+		expect(outcome).toMatchObject({ ok: true });
+		expect(thumbnailBytes).toHaveBeenCalledWith({ kind: 'catalogue', id: 'wood-oak-veneer' });
+		await vi.waitFor(() => expect(putThumbnail).toHaveBeenCalledTimes(1));
+	});
+
 });
