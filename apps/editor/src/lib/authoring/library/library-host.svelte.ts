@@ -56,7 +56,7 @@ export function createLibraryHost(input: {
 			entryKey: string,
 		): Promise<
 			| { readonly ok: true; readonly message: string }
-			| { readonly ok: false; readonly message: string }
+			| { readonly ok: false; readonly message: string; readonly superseded?: true }
 		>;
 		cancelDraftRequest(): void;
 	};
@@ -228,7 +228,7 @@ export function createLibraryHost(input: {
 					.privateLibrary()
 					.customise(entry.key)
 					.then((outcome) => {
-						if (outcome.ok) return;
+						if (outcome.ok || outcome.superseded) return;
 						input.commands().selectTool();
 						shell.setNotice(outcome.message);
 					});

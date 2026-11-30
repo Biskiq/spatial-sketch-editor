@@ -197,11 +197,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		draft: () => libraryDraft,
 		instance: () => libraryDraftInstance(),
 		scenePalette: () => ports.scene()?.palette,
-		transfer: (value) =>
-			ports.transferItemDraft({
-				...value,
-				stale: () => libraryDraft?.item?.itemId !== value.itemId,
-			}),
+		transfer: (value) => ports.transferItemDraft(value),
 		saveCopy: (value) => ports.saveItemDraft(value),
 		busy: () => ports.busy(),
 		setBusy: (value) => ports.setBusy(value),
@@ -564,7 +560,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 	 */
 	function retargetLibraryDraft(pick: LibraryDraftPick): boolean {
 		const services = ports.services();
-		if (libraryDraft === null || services === null) return false;
+		if (libraryDraft === null || services === null || ports.busy()) return false;
 		const next = libraryTargetOfPick(pick, stageEnvelope(services.stage.snapshot()));
 		if (next === null) {
 			const kept = libraryDraftTarget();

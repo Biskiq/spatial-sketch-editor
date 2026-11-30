@@ -232,6 +232,14 @@ function savedItem(overrides: Partial<LibraryItemDraft> = {}): LibraryItemDraft 
 	};
 }
 
+function deferred<T>(): { readonly promise: Promise<T>; resolve(value: T): void } {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 describe('T2.S8 U5 — Library service', () => {
 	it('browses 21 curated entries and selects every user without a write', async () => {
 		const shared: SceneMaterialInstance = {
@@ -495,6 +503,69 @@ describe('T2.S8 U5 — Library service', () => {
 		expect(transfer.mock.calls[0]![0].targets).toEqual({ entityIds: [], surfaces: [surface] });
 		expect(typeof transfer.mock.calls[0]![0].stale).toBe('function');
 		expect(fx.finishes.activePick).toMatchObject({ kind: 'finish', key: 'project:finish-10' });
+	});
+
+	it('rejects retargeting while a saved item transfer is in flight and keeps its captured target', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn((_input: ItemTransferInput) => reply.promise);
+		const fx = await harness({ entities: [box('a'), box('b')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		expect(transfer.mock.calls[0]![0].target).toMatchObject({ kind: 'entity', entityId: 'a' });
+		expect(fx.finishes.retargetLibraryDraft({ kind: 'entity', entityId: 'b' })).toBe(false);
+		expect(fx.finishes.libraryDraftTarget()?.label).toBe('a');
+		reply.resolve({ ok: true, finishId: 'finish-11' });
+		expect(await applying).toBe(true);
+		expect(fx.finishes.libraryDraft).toBeNull();
+	});
+
+	it('refuses a saved item transfer when its captured recipe changes in flight', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn(async (input: ItemTransferInput): Promise<ItemTransferOutcome> => {
+			const transferred = await reply.promise;
+			return input.stale?.()
+				? { ok: false, message: 'The draft changed before the material could be added.' }
+				: transferred;
+		});
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		fx.finishes.setLibraryDraftStep('gloss');
+		expect(transfer.mock.calls[0]![0].stale?.()).toBe(true);
+		reply.resolve({ ok: true, finishId: 'finish-12' });
+		expect(await applying).toBe(false);
+		expect(fx.accepted).toEqual([]);
+		expect(fx.finishes.libraryDraft).not.toBeNull();
+		expect(fx.finishes.libraryDraftStatus().reason).toBe(
+			'The draft changed before the material could be added.',
+		);
+	});
+
+	it('refuses a saved item transfer when the same item id now has a different content id', async () => {
+		const reply = deferred<ItemTransferOutcome>();
+		const transfer = vi.fn(async (input: ItemTransferInput): Promise<ItemTransferOutcome> => {
+			const transferred = await reply.promise;
+			return input.stale?.()
+				? { ok: false, message: 'The draft changed before the material could be added.' }
+				: transferred;
+		});
+		const fx = await harness({ entities: [box('a')], transferItemDraft: transfer });
+		fx.selectEntity('a');
+		expect(fx.finishes.openItemLibraryDraft(savedItem())).toBe(true);
+		const applying = fx.finishes.applyLibraryDraft();
+		await vi.waitFor(() => expect(transfer).toHaveBeenCalledTimes(1));
+		fx.finishes.openItemLibraryDraft(
+			savedItem({ contentId: `sha256-${'d'.repeat(64)}` }),
+		);
+		expect(transfer.mock.calls[0]![0].stale?.()).toBe(true);
+		reply.resolve({ ok: true, finishId: 'finish-13' });
+		expect(await applying).toBe(false);
+		expect(fx.accepted).toEqual([]);
+		expect(fx.finishes.libraryDraft?.item?.contentId).toBe(`sha256-${'d'.repeat(64)}`);
 	});
 
 });

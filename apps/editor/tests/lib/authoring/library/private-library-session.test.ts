@@ -444,7 +444,7 @@ describe('T2.S8 U7 — private-library session', () => {
 			contentId: oldSummary.contentId,
 			recipeHash: oldSummary.recipeHash,
 		});
-		expect(await older).toEqual({ ok: false, message: 'Cancelled.' });
+		expect(await older).toEqual({ ok: false, message: 'Cancelled.', superseded: true });
 		expect(ready).toHaveBeenCalledTimes(1);
 		expect(ready.mock.calls[0]![0]).toMatchObject({ itemId: 'new' });
 	});
@@ -470,7 +470,7 @@ describe('T2.S8 U7 — private-library session', () => {
 			contentId: summary.contentId,
 			recipeHash: summary.recipeHash,
 		});
-		expect(await pending).toEqual({ ok: false, message: 'Cancelled.' });
+		expect(await pending).toEqual({ ok: false, message: 'Cancelled.', superseded: true });
 		expect(ready).not.toHaveBeenCalled();
 	});
 

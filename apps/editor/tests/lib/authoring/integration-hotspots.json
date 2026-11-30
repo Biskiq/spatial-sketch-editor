@@ -270,13 +270,13 @@
 		"arrows": 53
 	},
 	"src/lib/authoring/look/finish-library.svelte.ts": {
-		"lines": 896,
+		"lines": 892,
 		"imports": 20,
 		"state": 4,
 		"derived": 0,
 		"effects": 0,
 		"functions": 25,
-		"arrows": 55
+		"arrows": 54
 	},
 	"src/lib/authoring/look/finish-authoring-contract.ts": {
 		"lines": 297,

@@ -162,7 +162,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
-			"lines": 895,
+			"lines": 891,
 			"reason": "One Library draft session: browse, draft fields, target requalification, refusal and the swap hand-off share one draft and one Apply path."
 		},
 		{
@@ -668,8 +668,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
 			"name": "createFinishLibraryAuthoring",
-			"line": 92,
-			"lines": 704,
+			"line": 192,
+			"lines": 700,
 			"reason": "One Library draft session: its runes, planning reads, target and swap share one draft state machine."
 		},
 		{

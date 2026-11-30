@@ -8,7 +8,11 @@
  * itself, so the authority keeps one draft and one refusal channel.
  */
 import type { MaterialLibraryPayload } from '@portfolio/project-model/library';
-import type { PaletteSlot, Recipe } from '@portfolio/project-model/materials';
+import {
+	canonicalRecipeJson,
+	type PaletteSlot,
+	type Recipe,
+} from '@portfolio/project-model/materials';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
 import { composeSavedItemRecipe } from '../adapters/scene/library/material';
 import {
@@ -52,6 +56,48 @@ export type ItemDraftSupport = {
 	/** Start the editable preview on the qualified selection. */
 	open(item: LibraryItemDraft): boolean;
 };
+
+type ItemDraftTransferIdentity = {
+	readonly itemId: string;
+	readonly contentId: string;
+	readonly recipeHash: string;
+	readonly name: string;
+	readonly recipeJson: string;
+};
+
+/** Freeze everything the transfer is about to write, not just the item id. */
+function captureTransferIdentity(
+	draft: LibraryDraft,
+	item: LibraryItemDraft,
+	recipe: Recipe,
+): ItemDraftTransferIdentity {
+	return {
+		itemId: item.itemId,
+		contentId: item.contentId,
+		recipeHash: item.recipeHash,
+		name: draft.name,
+		recipeJson: canonicalRecipeJson(recipe),
+	};
+}
+
+/** A transfer may accept only the exact draft it captured. */
+function transferIdentityChanged(
+	draft: LibraryDraft | null,
+	captured: ItemDraftTransferIdentity,
+	current: ComposedItemDraft,
+): boolean {
+	const item = draft?.item;
+	return (
+		draft === null ||
+		item === undefined ||
+		item.itemId !== captured.itemId ||
+		item.contentId !== captured.contentId ||
+		item.recipeHash !== captured.recipeHash ||
+		draft.name !== captured.name ||
+		!current.ok ||
+		canonicalRecipeJson(current.recipe) !== captured.recipeJson
+	);
+}
 
 export function createItemDraftSupport(input: {
 	readonly draft: () => LibraryDraft | null;
@@ -171,6 +217,7 @@ export function createItemDraftSupport(input: {
 			input.refuse(composedValue.message);
 			return false;
 		}
+		const identity = captureTransferIdentity(draft, item, composedValue.recipe);
 		input.setBusy(true);
 		try {
 			const transferred = await input.transfer({
@@ -180,6 +227,7 @@ export function createItemDraftSupport(input: {
 				name: draft.name,
 				recipe: composedValue.recipe,
 				target,
+				stale: () => transferIdentityChanged(input.draft(), identity, composed()),
 			});
 			if (!transferred.ok) {
 				input.refuse(transferred.message);

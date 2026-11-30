@@ -338,6 +338,11 @@ Use `packages/layout-core/src/plan/surface-reference.ts` and producer(s) of the 
 
 **Outcome.** Produce one versioned evidence record for the landed foundation and final owner acceptance. Record known product boundaries and measured/unmeasured facts explicitly.
 
+- **P3 deferred browser obligations (unverified, not passed).** Complete these in the signed-in project pair before the final acceptance record:
+  - Apply a saved Finish and capture a distinct before/after Undo pair. The earlier `04`/`05` frames were byte-identical and were removed rather than counted.
+  - Exercise first-stroke entity Paint from a saved item on an eligible non-model-own object. The recorded run exercised only the surface path because the available items were model-own.
+  - Edit the second of two independent saved copies and verify the other copy and the source item stay unchanged. The recorded run verified only that both copies opened and the Library count moved from one to two.
+
 - Freeze an exact `main` commit and project fixture seed after P1–P9. Record accepted resource locks, recipes, surface identities and versioned fixture refs. Use the signed-in World route, private Library and real Desktop/coarse browser for the complete §7 script. Check settled Stage and detached Preview with same camera/lighting inputs and prepared fixture at actual native WebGPU and forced WebGL2 fallback. Do not edit production merely to obtain evidence.
 - Record every inventory id and U6 row as **pass**, **known accepted boundary**, **open regression** or **unmeasured outside gate**, with pinned PR/build evidence, viewport, pointer/device flags and failure reproduce steps. When any change follows a finding, rerun the named row plus its dependencies under the new commit rather than combining current rows with stale runs. Ownership is the existing P1–P9 or T1/T3/T4/T5 authority. Emulation satisfies tablet authoring acceptance. Physical iPad hardware is untested and outside the gate.
 - If a required criterion is still open, keep #405 open and attach the failing evidence to its owning result. Once the owner accepts the completed matrix, promote durable semantics to the existing contracts, retain approved prototypes and pinned evidence, and retire the active plans as specified in §7.

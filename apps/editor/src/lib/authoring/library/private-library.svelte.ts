@@ -47,7 +47,7 @@ export type PrivateLibraryStatus = 'idle' | 'loading' | 'ready' | 'offline';
 
 export type PrivateLibraryOutcome =
 	| { readonly ok: true; readonly message: string; readonly finishKey?: string }
-	| { readonly ok: false; readonly message: string };
+	| { readonly ok: false; readonly message: string; readonly superseded?: true };
 
 export type PrivateLibrarySession = ReturnType<typeof createPrivateLibrarySession>;
 
@@ -197,14 +197,14 @@ export function createPrivateLibrarySession(input: {
 		const current = () => generation === draftGeneration && !controller.signal.aborted && !disposed;
 		try {
 			const read = await client.read(listed.summary, controller.signal);
-			if (!current()) return { ok: false, message: 'Cancelled.' };
+			if (!current()) return { ok: false, message: 'Cancelled.', superseded: true };
 			const dependencies = await client.images(listed.summary, controller.signal);
-			if (!current()) return { ok: false, message: 'Cancelled.' };
+			if (!current()) return { ok: false, message: 'Cancelled.', superseded: true };
 			const sources = new Map<string, ReturnType<typeof draftImageSource>>();
 			for (const dependency of dependencies) {
 				sources.set(dependency.hash, draftImageSource(client, listed.summary, dependency));
 			}
-			if (!current()) return { ok: false, message: 'Cancelled.' };
+			if (!current()) return { ok: false, message: 'Cancelled.', superseded: true };
 			const ready =
 				input.onDraftReady?.({
 					itemId: listed.summary.id,
@@ -218,7 +218,7 @@ export function createPrivateLibrarySession(input: {
 			if (!ready) return { ok: false, message: 'The Material editor is not available here.' };
 			return { ok: true, message: `Customising “${read.payload.name}” · nothing is written` };
 		} catch (cause) {
-			if (!current()) return { ok: false, message: 'Cancelled.' };
+			if (!current()) return { ok: false, message: 'Cancelled.', superseded: true };
 			return { ok: false, message: messageOf(cause, 'That saved material could not be opened.') };
 		} finally {
 			signal.removeEventListener('abort', onLifecycleAbort);
