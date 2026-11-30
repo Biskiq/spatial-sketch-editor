@@ -64,6 +64,7 @@ import {
 	pointerDatumPoint,
 	pointerFloorSupport,
 	pointerPlaceSupport,
+	supportPointerRefusalMessage,
 } from './pointer-support';
 import {
 	publishSceneSurface,
@@ -225,10 +226,8 @@ export function createPlacementBinding(
 		const world = pointerDatumPoint(adapterContext, css);
 		const visible = pointerFloorSupport(adapterContext, css, null);
 		const refusal = visible.kind !== 'floor' ? moveSupportRefusal(visible) : null;
-		const message =
-			refusal?.kind === 'refused'
-				? refusal.message
-				: 'More than one floor could support this pointer position.';
+		const horizonMeters = services.stage.heightSheet?.().height() ?? 0;
+		const message = supportPointerRefusalMessage(visible, refusal, horizonMeters);
 		placementPointerRefusal = {
 			css: [css[0], css[1]],
 			world,

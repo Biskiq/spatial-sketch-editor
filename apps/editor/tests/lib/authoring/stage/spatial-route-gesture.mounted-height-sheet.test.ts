@@ -574,6 +574,14 @@ describe('mounted Height Sheet', () => {
 	const sliderNode = () => sheetNode()?.querySelector<HTMLElement>('[role="slider"]') ?? null;
 	const height = () => facade().session.heightSheet().height();
 	const pins = () => facade().session.heightSheet().pins();
+	/** The CSS y on the rail for a working height, through its own signed range. */
+	const yForHeight = (value: number): number => {
+		const slider = sliderNode();
+		if (slider === null) throw new Error('the Height Sheet slider is not mounted');
+		const min = Number(slider.getAttribute('aria-valuemin'));
+		const max = Number(slider.getAttribute('aria-valuemax'));
+		return RECT.bottom - ((value - min) / (max - min)) * RECT.height;
+	};
 	const canvasProbe = () => target.querySelector<HTMLElement>('[data-testid="stage-canvas"]');
 	const snapToggle = () => target.querySelector<HTMLButtonElement>('[data-drafting-snap]')!;
 	function trackPointer(type: string, clientY: number, pointerId = 7): void {
@@ -596,7 +604,8 @@ describe('mounted Height Sheet', () => {
 		expect(sheet).not.toBeNull();
 		const slider = sheet!.querySelector<HTMLElement>('[role="slider"]');
 		expect(slider).not.toBeNull();
-		expect(slider!.getAttribute('aria-valuenow')).toBe('1.2');
+		// §6.2: on open the working horizon is the Level's floor, not the Plan cut.
+		expect(slider!.getAttribute('aria-valuenow')).toBe('0');
 
 		const before = facade().snapshot().canonicalJson;
 		const historyBefore = host.history();
@@ -610,7 +619,7 @@ describe('mounted Height Sheet', () => {
 		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
 		await frame();
 		const raised = facade().session.heightSheet().height();
-		expect(raised).toBeGreaterThan(1.2);
+		expect(raised).toBeCloseTo(0.05, 6);
 		expect(Number(slider!.getAttribute('aria-valuenow'))).toBeCloseTo(raised, 6);
 
 		// Pins and a drag are the same session fact, not a source edit. The Sheet
@@ -621,15 +630,14 @@ describe('mounted Height Sheet', () => {
 		sheet!.querySelector<HTMLButtonElement>('button[aria-label^="Jump to pin at 0.40"]')!.click();
 		await frame();
 		expect(height()).toBeCloseTo(0.4, 6);
-		const max = Number(slider!.getAttribute('aria-valuemax'));
-		const fromY = RECT.bottom - (height() / max) * RECT.height;
+		const fromY = yForHeight(height());
 		trackPointer('pointerdown', fromY);
 		await frame();
 		trackPointer('pointermove', fromY + 48);
 		await frame();
 		trackPointer('pointerup', fromY + 48);
 		await frame();
-		expect(height()).toBeLessThan(raised);
+		expect(height()).toBeLessThan(0.4);
 		// The slider is still focused after the release, so the plane must remain
 		// up instead of starting its hide tail behind a focused control.
 		expect(canvasProbe()?.dataset.heightPlane).toBe('true');
@@ -671,8 +679,7 @@ describe('mounted Height Sheet', () => {
 		async (interruption) => {
 			const slider = sliderNode();
 			expect(slider).not.toBeNull();
-			const max = Number(slider!.getAttribute('aria-valuemax'));
-			const fromY = RECT.bottom - (height() / max) * RECT.height;
+			const fromY = yForHeight(height());
 			trackPointer('pointerdown', fromY);
 			await frame();
 			const stopped = height();
@@ -693,8 +700,7 @@ describe('mounted Height Sheet', () => {
 
 	it('keeps a drag with its initiating pointer through secondary contacts', async () => {
 		const slider = sliderNode()!;
-		const max = Number(slider.getAttribute('aria-valuemax'));
-		const fromY = RECT.bottom - (height() / max) * RECT.height;
+		const fromY = yForHeight(height());
 		const capture = vi.spyOn(HTMLElement.prototype, 'setPointerCapture');
 		trackPointer('pointerdown', fromY, 7);
 		await frame();
@@ -719,11 +725,10 @@ describe('mounted Height Sheet', () => {
 
 	it('invalidates a live control drag when session.replace resets to the same height', async () => {
 		const slider = sliderNode()!;
-		const max = Number(slider.getAttribute('aria-valuemax'));
-		const fromY = RECT.bottom - (height() / max) * RECT.height;
+		const fromY = yForHeight(height());
 		trackPointer('pointerdown', fromY, 7);
 		await frame();
-		expect(height()).toBeCloseTo(1.2, 6);
+		expect(height()).toBeCloseTo(0, 6);
 
 		// This is the route's actual replacement seam: activate() calls
 		// session.replace(snapshot) before rebuilding the facade.
@@ -731,46 +736,37 @@ describe('mounted Height Sheet', () => {
 		await frame();
 		trackPointer('pointermove', fromY + 120, 7);
 		await frame();
-		expect(height()).toBeCloseTo(1.2, 6);
+		expect(height()).toBeCloseTo(0, 6);
 		expect(sheetNode()!.querySelector('.snap')).toBeNull();
 	});
 
-	it('steps by the drafting increment, falls back to 0.1 m, jumps ticks and names the nearest', async () => {
-		// The route reads the merged tick set after the binding exists; force that
-		// read so the aria name is the owner's Floor, not an empty placeholder.
+	it('nudges by 0.05 m and 0.5 m, jumps a pin and homes to the floor', async () => {
 		facade().heightTicks();
 		await frame();
 		const slider = sliderNode();
 		expect(slider).not.toBeNull();
-		expect(slider!.getAttribute('aria-valuetext')).toMatch(/metres, nearest Floor/);
-		const step = draftingSnapIncrementMeters(facade().session.drafting()) ?? 0.1;
-		const start = height();
-		const max = Number(slider!.getAttribute('aria-valuemax'));
+		// The chip states ownership and the signed working height.
+		expect(slider!.getAttribute('aria-valuetext')).toMatch(/Floor · 0\.00 m/);
 		slider!.focus();
+
 		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
 		await frame();
-		expect(height()).toBeCloseTo(Math.min(max, start + step), 6);
+		expect(height()).toBeCloseTo(0.05, 6);
 
-		// Snap off: the same key steps a fixed 0.1 m.
-		snapToggle().click();
+		// Shift is the coarse scrub: 0.5 m, not a Project increment.
+		const beforeCoarse = height();
+		slider!.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true })
+		);
 		await frame();
-		const beforeFallback = height();
-		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-		await frame();
-		expect(height()).toBeCloseTo(Math.max(0, beforeFallback - 0.1), 6);
+		expect(height()).toBeCloseTo(beforeCoarse + 0.5, 6);
 
-		// Page Up/Down and Home walk the owner ticks and pins, not an invented grid.
+		// A pin is a jump target, and Home returns to the working Level's floor.
 		facade().session.heightSheet().addPin(0.75);
 		await frame();
-		facade().session.heightSheet().set(0.4, 'key');
-		await frame();
-		slider!.focus();
-		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }));
+		sheetNode()!.querySelector<HTMLButtonElement>('button[aria-label^="Jump to pin at 0.75"]')!.click();
 		await frame();
 		expect(height()).toBeCloseTo(0.75, 6);
-		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
-		await frame();
-		expect(height()).toBeCloseTo(0, 6);
 		slider!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
 		await frame();
 		expect(height()).toBe(0);

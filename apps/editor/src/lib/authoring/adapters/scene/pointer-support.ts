@@ -143,6 +143,19 @@ export function isStagePointerDrag(
 	return isStageDrag({ x: origin[0], y: origin[1] }, { x: point[0], y: point[1] });
 }
 
+export function supportPointerRefusalMessage(
+	support: FloorSupport,
+	refusal: SceneSessionOutcome | null,
+	horizonMeters: number,
+): string {
+	if (support.kind === 'none' && support.reason !== 'degenerate') {
+		return `Nothing to stand on here at ${horizonMeters.toFixed(2)} m. Move the sheet to a surface, or place on the floor.`;
+	}
+	return refusal?.kind === 'refused'
+		? refusal.message
+		: 'More than one floor could support this pointer position.';
+}
+
 export function moveSupportRefusal(
 	support: Exclude<ReturnType<typeof floorSupport>, { readonly kind: 'floor' }>,
 ): SceneSessionOutcome {

@@ -20,6 +20,8 @@ const allowed = new Map<string, Record<string, readonly string[]>>([
 		'./camera-session': ['createCameraSession', 'evaluationIdOf'],
 		'./facade/adapter-bindings': ['createAdapterBindings', 'HOST_STAGE_CAPABILITIES', 'SKIP_REBIND_CONTROL'],
 		'./facade/contribution-view': ['createContributionView'],
+		'./facade/horizon-cut': ['createHorizonPlanCut'],
+		'./facade/horizon-read': ['horizonLevelsOf', 'readHeightTicks'],
 		'./facade/no-selection-press': ['claimNoSelectionPress'],
 		'./facade/plan-view': ['createPlanView'],
 		'./facade/selection-pick': ['adapterForSelection', 'createSelectionPick', 'datumWorkingPlane'],
@@ -27,6 +29,12 @@ const allowed = new Map<string, Record<string, readonly string[]>>([
 		'./semantic-selection': ['primaryEntry'],
 		// Object Studio's pick scope: one pure predicate over a session-only cell.
 		'./subject-scope': ['SCOPE_HOST_OWNER', 'scopeAdmitsCardAction', 'scopeAdmitsEntity', 'scopeAdmitsOperation']
+	}],
+	[owner('horizon-cut'), {
+		'../stage-plan-cut': ['stagePlanCut']
+	}],
+	[owner('horizon-read'), {
+		'../stage-height-sheet': ['HORIZON_RANGE_MARGIN_METERS', 'mergeHorizonTicks']
 	}],
 	[owner('adapter-bindings'), {
 		[camera]: ['intersectWorkingPlane', 'pointerRay', 'projectWorld'],
@@ -41,7 +49,7 @@ const allowed = new Map<string, Record<string, readonly string[]>>([
 		[camera]: ['projectWorld'],
 		'../semantic-selection': ['primaryEntry', 'sameReference'],
 		'../stage-handles': ['admitStageHandles', 'projectStageHandles'],
-		'../stage-height-sheet': ['mergeStageHeightTicks'],
+		'../stage-height-sheet': ['mergeHorizonTicks'],
 		'./contribution-view-entries': ['findEntriesOf', 'inkReadingsOf', 'tasksOf']
 	}],
 	[owner('selection-pick'), {
@@ -89,7 +97,7 @@ const kernelEntries = new Set([
 ].map((specifier) => moduleTarget(facade, specifier)));
 const sharedHelpers = new Set([
 	'../plan-parameters', '../semantic-selection', '../stage-drafting', '../stage-handles',
-	'../stage-height-sheet', '../stage-pick', '$lib/platform/perf-marks',
+	'../stage-height-sheet', '../stage-horizon-ticks', '../stage-plan-cut', '../stage-pick', '$lib/platform/perf-marks',
 ].map((specifier) => moduleTarget(owner('selection-pick'), specifier)));
 sharedHelpers.add(moduleTarget(owner('contribution-view.ts'), './contribution-view-entries.ts'));
 

@@ -8,6 +8,20 @@ import type {
 	UnitDomain,
 } from '@portfolio/project-model/units';
 
+/**
+ * One Level the admitted Layout actually has, read without assuming the
+ * multi-Level format: today that is the authored floor, one Level whose datum
+ * is the compiled Layout datum and whose next datum is unknown.
+ */
+export type StageLayoutLevel = {
+	readonly id: string;
+	readonly name: string;
+	/** World elevation of the Level's floor datum, metres. */
+	readonly elevationMeters: number;
+	/** World elevation of the next Level's datum, or null for the top Level. */
+	readonly nextElevationMeters: number | null;
+};
+
 /** The domain read access a Stage snapshot publishes. Immutable by construction. */
 export type StageDomainRead = {
 	/** F.1 resolvers bound to this exact accepted identity, independent of encoding. */
@@ -22,6 +36,12 @@ export type StageDomainRead = {
 	 * with objects and no enclosure) while the authored level still exists.
 	 */
 	readonly layoutLevelId: string;
+	/**
+	 * The admitted Layout's Levels, ascending by datum. The working horizon and
+	 * every Level-scoped candidate set read this one authority; the host never
+	 * invents a Level the source does not have.
+	 */
+	readonly levels: readonly StageLayoutLevel[];
 	/** The evaluated level datum in project-world meters. */
 	readonly datumMeters: number;
 	/** The resolved runtime Scene. */

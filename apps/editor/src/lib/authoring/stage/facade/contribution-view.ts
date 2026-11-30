@@ -15,7 +15,7 @@ import {
 	type StageHandleDiagnostic,
 	type StageMarkView,
 } from '../stage-handles';
-import { mergeStageHeightTicks, type StageHeightTick } from '../stage-height-sheet';
+import type { StageHeightTick } from '../stage-height-sheet';
 import type { StageSession, StageLens, StageTask } from '../stage-session';
 import type { AdapterContextHandle, BoundAdapter } from './adapter-bindings';
 import { tasksOf, inkReadingsOf, findEntriesOf } from './contribution-view-entries';
@@ -666,8 +666,7 @@ export function createContributionView(input: ContributionViewPort) {
 				// A contributor that throws contributes no tick; the rest still count.
 			}
 		}
-		const _merged = mergeStageHeightTicks(declared);
-		return mergeStageHeightTicks(declared);
+		return declared;
 	}
 
 	return {

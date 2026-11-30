@@ -252,7 +252,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const ready = createProjectReadyPort(() => projectSession.boot);
 	const { requestReplacement, runReplacement, resumePendingSave, dismissResumeOffer } =
 		projectSession;
-
 	const selected = createStageSelectionPresentation();
 
 	const shell = wireStageShellState({
@@ -266,6 +265,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		selection: selected.get,
 		finishes: () => finishes,
 		selectSource: (id) => commands.selectSource(id),
+		horizonNavigation: () => viewing.navigateHorizon,
 	});
 	const experienceBinding = createStageExperienceBinding({
 		session,

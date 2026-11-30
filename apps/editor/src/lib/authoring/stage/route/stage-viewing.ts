@@ -1,4 +1,9 @@
-import type { ViewingIntent, ViewportRect } from '@portfolio/camera-core/viewport';
+import {
+	advanceViewport,
+	boundsInView,
+	type ViewingIntent,
+	type ViewportRect,
+} from '@portfolio/camera-core/viewport';
 import type { FeatureLifecycle } from '../../workspace/protocol';
 import { scaleDetentIntent, type StageDraftingPatch } from '../stage-drafting';
 import type { StageFacade, StageIntentResult } from '../stage-facade';
@@ -12,7 +17,10 @@ export function createStageViewing(input: {
 	readonly facade: () => StageFacade | null;
 	readonly rect: () => ViewportRect | null;
 	readonly stageInput: () => StageInputArbiter;
-	readonly shell: Pick<StageShellState, 'reducedMotion' | 'nowSeconds' | 'patchDrafting'>;
+	readonly shell: Pick<
+		StageShellState,
+		'reducedMotion' | 'nowSeconds' | 'patchDrafting' | 'setNotice'
+	>;
 	readonly session: Pick<StageSession, 'gesture'>;
 	readonly lifecycle: () => Pick<FeatureLifecycle, 'readingChange'>;
 	readonly refresh: () => void;
@@ -97,6 +105,80 @@ export function createStageViewing(input: {
 		);
 	}
 
+	/**
+	 * A Level or surface navigation, with the §6.5 camera rule.
+	 *
+	 * The horizon moves first, so the Plan cut and the chip already name the
+	 * destination. The camera then lifts by the world difference: in 3D as an
+	 * in-place transition, in Plan instantly (Plan reads one level at a time and
+	 * has no travel to show). If no part of the destination's bounds would be in
+	 * view after that lift, the destination is fitted; if there are no bounds at
+	 * all, the lift alone is the whole move. Scrubbing never comes here.
+	 */
+	function navigateHorizon(
+		target: { readonly levelId: string; readonly heightMeters: number },
+		kind: 'level' | 'surface',
+	): void {
+		const stage = input.facade();
+		if (stage === null) return;
+		if (input.session.gesture() !== null) return;
+		const sheet = stage.heightSheet();
+		const destination = sheet.levels().find((level) => level.id === target.levelId);
+		if (destination === undefined) return;
+		const fromWorld = sheet.worldHeightMeters();
+		const toWorld = destination.elevationMeters + target.heightMeters;
+		sheet.setHorizon({ levelId: destination.id, heightMeters: target.heightMeters }, 'tick');
+		const delta = toWorld - fromWorld;
+		const rect = input.rect();
+		if (rect === null) return;
+		const current = stage.camera.state();
+		const instant = input.shell.reducedMotion || current.reading === 'plan';
+		const submitted = submit(
+			instant
+				? { kind: 'lift', deltaMeters: delta }
+				: { kind: 'lift', deltaMeters: delta, transition: true },
+			input.shell.nowSeconds(),
+		);
+		if (kind === 'level') {
+			input.shell.setNotice(
+				`Level: ${destination.name}, ${destination.elevationMeters.toFixed(2)} m`,
+			);
+		}
+		if (submitted === null || submitted.kind !== 'accepted') return;
+		const settled = advanceViewport(
+			submitted.state,
+			input.shell.nowSeconds() + (submitted.state.transition?.durationSeconds ?? 0),
+		);
+		const bounds = readStageContentBounds(stage);
+		if (bounds === null) return;
+		const framed = boundsInView({
+			bounds: { min: bounds.min, max: bounds.max },
+			pose: settled.transition?.toPose ?? settled.pose,
+			rect,
+			reading: settled.transition?.to ?? settled.reading,
+			sceneRadiusMeters: settled.sceneRadiusMeters,
+			displayGroundYMeters: settled.displayGroundYMeters,
+		});
+		if (framed.kind === 'out-of-view') fit();
+	}
+
+	function navigateToLevel(levelId: string): void {
+		const stage = input.facade();
+		const level = stage
+			?.heightSheet()
+			.levels()
+			.find((candidate) => candidate.id === levelId);
+		if (level === undefined) return;
+		navigateHorizon({ levelId, heightMeters: 0 }, 'level');
+	}
+
+	function navigateToSurface(target: {
+		readonly levelId: string;
+		readonly heightMeters: number;
+	}): void {
+		navigateHorizon(target, 'surface');
+	}
+
 	function zoom(scale: number): void {
 		submit({ kind: 'zoom', scale }, input.shell.nowSeconds());
 	}
@@ -121,6 +203,9 @@ export function createStageViewing(input: {
 		endPressForReading,
 		patchDrafting,
 		requestScaleDetent,
+		navigateToLevel,
+		navigateToSurface,
+		navigateHorizon,
 		fit,
 		zoomIn,
 		zoomOut,

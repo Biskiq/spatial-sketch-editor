@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe,expect,it } from 'vitest';
 
 describe('shell coarse-pointer targets',()=>{
- for(const file of ['stage/shell/EditorCard','stage/shell/editor-index.css','stage/shell/StageDraftingControl','stage/shell/StageHeightSheet','stage/shell/StageInstrumentHost','adapters/layout/LayoutInkPalette']) {
+ for(const file of ['stage/shell/EditorCard','stage/shell/editor-index.css','stage/shell/StageDraftingControl','stage/shell/StageHeightSheet.css','stage/shell/StageInstrumentHost','adapters/layout/LayoutInkPalette']) {
   it(`${file} keeps a nonzero coarse target floor`,()=>{
    const path = file.endsWith('.css') ? file : `${file}.svelte`;
    const source=readFileSync(`src/lib/authoring/${path}`,'utf8');

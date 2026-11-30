@@ -117,6 +117,12 @@ function domainOf(
 	const unitRevisions = Object.fromEntries(
 		UNIT_DOMAINS.map((domain) => [domain, envelope.units[domain].header.contentRevision]),
 	) as Record<UnitDomain, string>;
+	const levels = envelope.units.layout.data.levels.map((level, index, all) => ({
+		id: level.id,
+		name: level.name,
+		elevationMeters: level.elevation,
+		nextElevationMeters: all[index + 1]?.elevation ?? null,
+	}));
 	return {
 		name: envelope.name,
 		references: createUnitReadContext({
@@ -127,7 +133,8 @@ function domainOf(
 			generationId: compileGenerationOf(sourceContentId),
 		}),
 		geometry: runtime.geometry,
-		layoutLevelId: envelope.units.layout.data.levels[0]!.id,
+		layoutLevelId: levels[0]!.id,
+		levels,
 		datumMeters: layoutDatumMeters(runtime.geometry),
 		scene: runtime.runtimeScene,
 		graph: runtime.graph,

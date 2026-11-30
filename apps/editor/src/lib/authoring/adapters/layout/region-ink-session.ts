@@ -76,6 +76,12 @@ export function createRegionInkSession(
 	let capture: LayoutIdCapture | null = null;
 	let lease: GestureAcquisition | null = null;
 	let committing = false;
+	/**
+	 * The elevation the shape was begun at. A Region is born on the horizon the
+	 * creator pressed at, not on whatever the Sheet reads when the last corner
+	 * lands: the Sheet is a session fact and may be keyboarded between clicks.
+	 */
+	let birthElevation: number | null = null;
 
 	function publish(): void {
 		services.stage.notifySurfaceChange();
@@ -93,6 +99,7 @@ export function createRegionInkSession(
 		hoverPoint = null;
 		press = null;
 		refusal = null;
+		birthElevation = null;
 		capture = null;
 		endLease();
 	}
@@ -105,12 +112,36 @@ export function createRegionInkSession(
 				: 'Flat Roof';
 	}
 
+	function horizonHeight(): number {
+		return services.stage.heightSheet?.().height() ?? 0;
+	}
+
+	function horizonLevelName(): string {
+		const levels = services.stage.snapshot().domain.levels;
+		const levelId = services.stage.heightSheet?.().levelId() ?? '';
+		return levels.find((level) => level.id === levelId)?.name ?? levels[0]?.name ?? 'this level';
+	}
+
+	/**
+	 * The horizon is signed, but a Region is not: a floor needs a top at or above
+	 * its Level's datum and an overhead an underside above it. Both tools refuse
+	 * below the datum with the one sentence that names the Level.
+	 */
+	function belowDatumRefusal(): string | null {
+		if (horizonHeight() >= 0) return null;
+		return `Floors below ${horizonLevelName()}'s floor belong to a level below. Add a level below, or raise the sheet.`;
+	}
+
 	function elevationNow(): number {
-		const sheet = services.stage.heightSheet?.().height() ?? 0;
-		if (ports.role() === 'floor') return Math.max(0, Number(sheet.toFixed(9)));
+		const sheet = horizonHeight();
+		if (ports.role() === 'floor') return Number(sheet.toFixed(9));
 		// An overhead at the datum takes the Wall creation default: a slab at the
 		// floor would be a floor region, not a roof.
 		return sheet > 0 ? Number(sheet.toFixed(9)) : REGION_OVERHEAD_DATUM_DEFAULT_METERS;
+	}
+
+	function birthElevationNow(): number {
+		return birthElevation ?? elevationNow();
 	}
 
 	function signedArea(ring: readonly LayoutVec2[]): number {
@@ -182,7 +213,7 @@ export function createRegionInkSession(
 			const contentRevision = stageUnitRevision(snapshot, 'layout');
 			const regionCapture = capture ?? mintLayoutIdCapture();
 			const regionId = regionIdFromCapture(document, regionCapture);
-			const elevation = elevationNow();
+			const elevation = birthElevationNow();
 			const outcome = await services.authoring.accept(
 				regionCreateIntent({
 					regionId,
@@ -230,8 +261,17 @@ export function createRegionInkSession(
 			return true;
 		}
 		if (intent.phase === 'down') {
+			if (points.length === 0) {
+				const refused = belowDatumRefusal();
+				if (refused !== null) {
+					refusal = refused;
+					publish();
+					return true;
+				}
+			}
 			const point = pointerDatumPoint(ctx, intent.css);
 			if (point === null) return true;
+			if (points.length === 0) birthElevation = Number(elevationNow().toFixed(9));
 			// A region press is authored work and must own the pointer for the whole
 			// drag: the Stage cancels an adapter gesture that has no live lease before
 			// its first move.
@@ -342,7 +382,7 @@ export function createRegionInkSession(
 			form: ports.form(),
 			mode: ports.mode(),
 			points: positiveRing(points),
-			elevation: elevationNow(),
+			elevation: birthElevationNow(),
 			thickness: REGION_BIRTH_THICKNESS_METERS,
 			hint:
 				ports.mode() === 'box'
@@ -356,11 +396,11 @@ export function createRegionInkSession(
 		const ring = workRing();
 		if (ring.length < 2) return [];
 		const { world } = previewCoordinates(y);
-		const elevation = y + elevationNow();
+		const elevation = y + birthElevationNow();
 		const label =
 			ports.role() === 'floor'
-				? `Terrace · ${elevationNow().toFixed(2)} m`
-				: `${roofWords()} · ${elevationNow().toFixed(2)} m underside`;
+				? `Terrace · ${birthElevationNow().toFixed(2)} m`
+				: `${roofWords()} · ${birthElevationNow().toFixed(2)} m underside`;
 		const first = ring[0]!;
 		const last = ring.at(-1)!;
 		return [

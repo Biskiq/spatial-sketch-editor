@@ -441,11 +441,12 @@ export function createLayoutContributions({
 			const datum = context.snapshot.domain.datumMeters;
 			const ticks: StageHeightTick[] = [{ kind: 'datum', heightMeters: 0, label: 'Floor' }];
 			// Authored regions are drawn surfaces: a Terrace's top and a Roof's
-			// underside are real heights a later region or a Wall can snap to.
+			// underside are real heights a later region or a Wall can snap to. The
+			// horizon is signed, so a surface below the datum is still a tick.
 			for (const region of context.snapshot.domain.geometry.regions) {
 				const authored = document.regions.find((candidate) => candidate.id === region.regionId);
 				const heightMeters = (region.role === 'floor' ? region.topY : region.bottomY) - datum;
-				if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
+				if (!Number.isFinite(heightMeters)) continue;
 				ticks.push({
 					kind: 'found',
 					heightMeters,
@@ -459,11 +460,14 @@ export function createLayoutContributions({
 				if (Math.abs(object.rotation[0]) > 1e-6 || Math.abs(object.rotation[2]) > 1e-6) continue;
 				const top = object.position[1] + object.dimensions[1] / 2;
 				const heightMeters = top - datum;
-				if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
+				if (!Number.isFinite(heightMeters)) continue;
 				ticks.push({
 					kind: 'found',
 					heightMeters,
 					label: `${object.kind === 'box' ? 'Box' : 'Cylinder'} ${object.id}`,
+					// A table top is not a working surface: furniture never makes a rail
+					// tick, even though its owner can still describe it.
+					role: 'object',
 				});
 			}
 			return ticks;

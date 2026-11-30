@@ -179,11 +179,10 @@ describe('Height Sheet owner integration', () => {
 			}
 		});
 
+		// Evaluated furniture bounds still exist, but §6.1 says furniture never
+		// makes a rail tick: the only tick is the working Level.
 		expect(mounted.facade.heightTicks().map((tick) => [tick.label, tick.heightMeters])).toEqual([
-			['Floor', 0],
-			['Box layout-plinth-integration', 1],
-			['Tilted primitive', 1.1],
-			['Tilted form', 1.25]
+			['Floor', 0]
 		]);
 	});
 
@@ -202,45 +201,46 @@ describe('Height Sheet owner integration', () => {
 		};
 		const mounted = await mountFixture({ entities: [rotatedPrimitive, rotatedForm()] });
 
-		expect(mounted.facade.heightTicks().map((tick) => tick.label)).toEqual([
-			'Floor',
-			'Box layout-plinth-integration'
-		]);
+		expect(mounted.facade.heightTicks().map((tick) => tick.label)).toEqual(['Floor']);
 	});
 
 	it('combines real Layout and Scene ticks, and drops only the Scene tick when its owner leaves', async () => {
 		const mounted = await mountFixture();
 		const ticks = mounted.facade.heightTicks();
 		expect(ticks.map((tick) => [tick.kind, tick.heightMeters, tick.label])).toEqual([
-			['datum', 0, 'Floor'],
-			['found', 0.75, 'Table'],
-			['found', 1, 'Box layout-plinth-integration']
+			['level', 0, 'Floor']
 		]);
 
+		// Dropping the Scene owner removes no rail tick, because furniture never
+		// contributed one; the Level catalog is the rail's only declaration here.
 		mounted.sceneRegistration.dispose();
-		expect(mounted.facade.heightTicks()).toEqual([
-			{ kind: 'datum', heightMeters: 0, label: 'Floor' },
-			{ kind: 'found', heightMeters: 1, label: 'Box layout-plinth-integration' }
+		expect(mounted.facade.heightTicks().map((tick) => [tick.kind, tick.heightMeters, tick.label])).toEqual([
+			['level', 0, 'Floor']
 		]);
 	});
 
-	it('draws the Height Sheet cut through Paper at 1.2 m → 0.6 m → 1.2 m', async () => {
+	it('draws the derived Plan cut through Paper as the horizon moves and sinks', async () => {
 		const mounted = await mountFixture();
 		const low = `${mounted.lowWallId}::`;
 		const tall = `${mounted.tallWallId}::`;
 
+		// On open the horizon is Floor and the cut is 1.2 m above it: the 0.9 m
+		// Wall is hidden, and the 3 m Wall spans the cut.
 		const initial = paperStreams(mounted.facade, mounted.snapshot);
 		expect([...initial].filter((entry) => entry.startsWith(low))).toEqual([`${low}hidden`]);
 		expect([...initial].filter((entry) => entry.startsWith(tall))).toEqual([`${tall}cut`]);
 
+		// At 0.6 m the cut is 1.8 m; the low Wall is still wholly beneath it.
 		mounted.facade.heightSheet().set(0.6, 'key');
-		const lowered = paperStreams(mounted.facade, mounted.snapshot);
-		expect([...lowered].filter((entry) => entry.startsWith(low))).toEqual([`${low}cut`]);
-		expect([...lowered].filter((entry) => entry.startsWith(tall))).toEqual([`${tall}cut`]);
+		const raised = paperStreams(mounted.facade, mounted.snapshot);
+		expect([...raised].filter((entry) => entry.startsWith(low))).toEqual([`${low}hidden`]);
+		expect([...raised].filter((entry) => entry.startsWith(tall))).toEqual([`${tall}cut`]);
 
-		mounted.facade.heightSheet().set(1.2, 'key');
-		const returned = paperStreams(mounted.facade, mounted.snapshot);
-		expect([...returned].filter((entry) => entry.startsWith(low))).toEqual([`${low}hidden`]);
-		expect([...returned].filter((entry) => entry.startsWith(tall))).toEqual([`${tall}cut`]);
+		// A sunken horizon clamps the cut 5 cm below Floor's datum, so both Walls
+		// are above the slice and drawn as projections.
+		mounted.facade.heightSheet().set(-0.5, 'key');
+		const pit = paperStreams(mounted.facade, mounted.snapshot);
+		expect([...pit].filter((entry) => entry.startsWith(low))).toEqual([`${low}projected`]);
+		expect([...pit].filter((entry) => entry.startsWith(tall))).toEqual([`${tall}projected`]);
 	});
 });

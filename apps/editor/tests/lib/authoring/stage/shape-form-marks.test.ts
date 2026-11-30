@@ -873,27 +873,19 @@ describe('Shape reading', () => {
 });
 
 describe('Scene owner height ticks', () => {
-	it('publishes a floor-standing form top and drops it with the Scene binding', async () => {
+	it('publishes no furniture top: a form never makes a rail tick', async () => {
 		const mounted = await mount();
-		const form = await createFloorForm(mounted);
-		const bounds = formSizeMeasurement(form).bounds;
-		if (bounds === null) throw new Error('the created form has no evaluated bounds');
+		await createFloorForm(mounted);
 		mounted.facade.camera.evaluate(RECT, SETTLE_CLOCK + 5);
 
 		const ticks = mounted.facade.heightTicks();
-		expect(ticks[0]).toMatchObject({ kind: 'datum', heightMeters: 0, label: 'Floor' });
-		const top = bounds.max[1];
-		const found = ticks.find(
-			(tick) => tick.kind === 'found' && Math.abs(tick.heightMeters - top) < 1e-6
-		);
-		expect(found).toBeDefined();
+		expect(ticks[0]).toMatchObject({ kind: 'level', heightMeters: 0, label: 'Floor' });
+		// §6.1: furniture never makes a tick, so even an upright floor-standing
+		// form's top is not a surface the rail can offer.
+		expect(ticks.some((tick) => tick.kind === 'surface')).toBe(false);
 
-		// The Scene binding is the owner. Without it the host does not compute a
-		// surface of its own, so the form's tick disappears.
+		// Dropping the Scene owner leaves the Level catalog tick alone.
 		mounted.sceneRegistration.dispose();
-		const after = mounted.facade.heightTicks();
-		expect(
-			after.some((tick) => tick.kind === 'found' && Math.abs(tick.heightMeters - top) < 1e-6)
-		).toBe(false);
+		expect(mounted.facade.heightTicks().map((tick) => tick.kind)).toEqual(['level']);
 	});
 });

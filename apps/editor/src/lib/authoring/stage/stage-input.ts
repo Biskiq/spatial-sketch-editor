@@ -159,7 +159,7 @@ export function stageKeyFromControl(target: unknown): boolean {
 		return (
 			(closest as (this: unknown, selector: string) => unknown).call(
 				target,
-				'button, a[href], summary, [role="button"], [role="menuitem"]',
+				'button, a[href], summary, [role="button"], [role="menuitem"], [role="slider"], [role="menu"], [role="listbox"], [role="dialog"], [data-pages-natively]',
 			) != null
 		);
 	} catch {

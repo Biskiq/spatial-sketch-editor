@@ -71,6 +71,7 @@ import type { LayoutSessionPorts } from './session-ports';
 import type { createSpaceCreateSession } from './space-create-session';
 import { type LayoutSnapWinner } from './snap';
 import { pointerDatumPoint } from './stage-pointer';
+import { wallHorizonRefusalFor } from './wall-horizon';
 import { createRegionInkSession } from './region-ink-session';
 import { createContributedInkReader } from './ink-contributed';
 import { previews as previewsOf } from './ink-previews';
@@ -763,26 +764,29 @@ export function createInkSession(
 		if (current?.lease?.kind === 'granted' && current.lease.lease.active)
 			current.lease.lease.release();
 	}
-
+	/** Publish one refusal and stop the pointer; the notice is the whole answer. */
+	function refuseInk(notice: string): false {
+		inkNotice = notice;
+		publish();
+		return false;
+	}
 	/** The Ink half of the pointer contract. */
 	function inkPointer(intent: StagePointerIntent, adapterContext: StageAdapterContext): boolean {
 		if (intent.phase === 'down') {
+			const startOfStroke = memory.reading === 'wall' && draft.points.length === 0;
+			const refused = startOfStroke ? wallHorizonRefusalFor(services.stage) : null;
+			if (refused !== null) return refuseInk(refused);
 			const target = inkTargetAt(adapterContext, intent.css);
-			if (target === null) {
-				inkNotice = 'That press does not land on the working plane.';
-				publish();
-				return false;
-			}
+			if (target === null) return refuseInk('That press does not land on the working plane.');
 			const acquisition = services.stage.acquireGesture({
 				owner: LAYOUT_INK_TASK,
 				evaluationId: intent.evaluationId,
 				policy: 'cancel-on-reading-change',
 			});
-			if (acquisition.kind !== 'granted') {
-				inkNotice = `The ${acquisition.owner} gesture owns the pointer; finish or cancel it first.`;
-				publish();
-				return false;
-			}
+			if (acquisition.kind !== 'granted')
+				return refuseInk(
+					`The ${acquisition.owner} gesture owns the pointer; finish or cancel it first.`,
+				);
 			inkPress = {
 				origin: intent.css,
 				evaluationId: intent.evaluationId,
@@ -967,11 +971,7 @@ export function createInkSession(
 		}
 		if (memory.reading !== 'wall' && memory.reading !== 'opening') {
 			const session = ensureContributedSession();
-			if (session === null) {
-				inkNotice = 'That reading is not available in this project.';
-				publish();
-				return false;
-			}
+			if (session === null) return refuseInk('That reading is not available in this project.');
 			const claimed = session.pointer(intent, adapterContext);
 			publish();
 			return claimed;
