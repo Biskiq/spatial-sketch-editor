@@ -414,6 +414,20 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		lightSession: lightInspection.ports.session,
 		refresh,
 	});
+	// Material editor drafts and Library Detail share one World sample reader, so
+	// both resolve a placed use against the same accepted Scene, Sky and frame.
+	const libraryWorldSample = createFinishWorldSampler({
+		snapshot: () => {
+			const snapshot = ready.snapshot();
+			const layout = ready.envelope()?.units.layout.data;
+			if (snapshot === null || layout === undefined) return null;
+			const { scene, datumMeters } = snapshot.domain;
+			return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
+		},
+		sky: () => sky.regions.canvas.sky ?? null,
+		bounds: () => contentBounds,
+		worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
+	});
 	const appearance = createAppearanceFeature({
 		thumbnailBytes: finishTiles.masterBytes,
 		finishes: {
@@ -475,18 +489,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			entries: () => library.view.props.entries,
 			tileSource: (entry) => library.ports.tileSource(entry),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
-			worldSample: createFinishWorldSampler({
-				snapshot: () => {
-					const snapshot = ready.snapshot();
-					const layout = ready.envelope()?.units.layout.data;
-					if (snapshot === null || layout === undefined) return null;
-					const { scene, datumMeters } = snapshot.domain;
-					return { scene, datumMeters, layout, revision: snapshot.sourceContentId };
-				},
-				sky: () => sky.regions.canvas.sky ?? null,
-				bounds: () => contentBounds,
-				worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
-			}),
+			worldSample: libraryWorldSample,
 		},
 		materialImport: {
 			api,
@@ -540,6 +543,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		finishes: () => finishes,
 		commands: () => commands,
 		scene: () => selectionView().scenePayload,
+		envelope: ready.envelope,
+		worldSample: libraryWorldSample,
 		looks: () => sky.libraryShelf,
 		lens: () => experience.lensState,
 		previewing: () => previewController.openState,

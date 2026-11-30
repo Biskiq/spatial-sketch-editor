@@ -16,7 +16,6 @@
 	import WorldToolbarLibrary from './WorldToolbarLibrary.svelte';
 	import { materials } from '$lib/content/materials';
 	import WorldFurnishStrip from './WorldFurnishStrip.svelte';
-	import WorldToolbarLibraryTabs from './WorldToolbarLibraryTabs.svelte';
 	import {
 		WORLD_FAMILIES,
 		familyOf,
@@ -222,15 +221,7 @@ import type { LookLibraryShelf } from '$lib/authoring/look/look-authoring.svelte
 		<div class="tier" id={plateId} hidden={!plateOpen} data-world-strip={activeFamily?.id ?? activeTool}>
 		<div class="row words">
 			<div class="strip words-strip">
-				{#if libraryOpen}
-					<WorldToolbarLibraryTabs
-						category={libraryCategory}
-						onCategory={(next) => (libraryCategory = next)}
-						{artworkShelf}
-						{lookShelf}
-						onClose={onLibrary}
-					/>
-				{:else if activeFamily !== null && !studio}
+				{#if activeFamily !== null && !studio}
 					<div class="subs" aria-label={`${activeFamily.label} tools`}>
 						{#each activeFamilyTools as tool (tool.id)}
 							<button
@@ -249,7 +240,8 @@ import type { LookLibraryShelf } from '$lib/authoring/look/look-authoring.svelte
 					{#if activeToolData.stage === 'planned'}
 						<span class="planned">Planned · {activeToolData.after}</span>
 					{/if}
-				{:else}
+				{/if}
+				{#if activeFamily === null || studio}
 					<span class="pn">
 						<b>{activeToolData.label}</b>
 						<span>{activeToolData.summary}</span>

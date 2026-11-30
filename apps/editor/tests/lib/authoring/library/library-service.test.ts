@@ -14,6 +14,7 @@ import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall'
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
 import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createFinishAuthoring } from '$lib/authoring/look/finish-authoring.svelte';
+import { libraryWorldTargetOf } from '$lib/authoring/library/library-target';
 import { createMemoryPaintPreferences } from '$lib/authoring/look/paint-preferences';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
@@ -170,7 +171,16 @@ async function harness(input: {
 		primary = entityReference(id);
 		ordered = [{ reference: primary }];
 	};
-	return { coordinator, finishes, accepted, notices, scene, selectEntity, selection: () => ({ ordered, primary }) };
+	return {
+		coordinator,
+		finishes,
+		accepted,
+		notices,
+		scene,
+		selectEntity,
+		envelope: () => coordinator.current().source,
+		selection: () => ({ ordered, primary }),
+	};
 }
 
 describe('T2.S8 U5 — Library service', () => {
@@ -196,6 +206,33 @@ describe('T2.S8 U5 — Library service', () => {
 		expect(fx.accepted).toEqual([]);
 		expect(fx.selection().ordered).toHaveLength(2);
 		expect(fx.selection().primary).toMatchObject({ subject: { kind: 'entity', id: 'a' } });
+
+		// This World: the sole user qualifies; the selected one wins when a shared
+		// Finish has two, and an unrelated selection never invents a target.
+		const entry = entries[0]!;
+		expect(entry.mapFacts?.map((fact) => fact.role)).toEqual(
+			expect.arrayContaining(['color', 'normal', 'roughness']),
+		);
+		expect(entry.mapFacts?.every((fact) => fact.provenance === 'base')).toBe(true);
+		const one = await harness({ entities: [box('a', 'oak')], materials: [shared] });
+		expect(libraryWorldTargetOf(one.finishes.libraryBrowse()[0]!, null, one.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'a' },
+			reason: null,
+		});
+		expect(libraryWorldTargetOf(entry, null, fx.envelope())).toEqual({
+			target: null,
+			reason: 'Select a placed use to see it in this room',
+		});
+		fx.selectEntity('b');
+		expect(libraryWorldTargetOf(entry, fx.selection().primary, fx.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'b' },
+			reason: null,
+		});
+		fx.selectEntity('a');
+		expect(libraryWorldTargetOf(entry, fx.selection().primary, fx.envelope())).toEqual({
+			target: { kind: 'entity', entityId: 'a' },
+			reason: null,
+		});
 	});
 
 	it('applies a browsed material to the selection as one assignment and one Undo', async () => {

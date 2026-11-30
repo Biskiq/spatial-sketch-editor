@@ -3,35 +3,61 @@
  * Generate the catalogue's 192×192 engineering reference derivatives (E7).
  * They are regression references, not product thumbnails.
  *
- * Each entry is drawn by the inspection host on `/dev/materials`, twice,
- * in separate page loads on WebGPU; differing bytes fail the run. Files are
- * named by entry and key, and the manifest records each file's SHA-256.
+ * Each entry is drawn by the inspection host on the current test-only tile
+ * harness (`tests/e2e/material-tiles/`), twice, in separate page loads on
+ * WebGPU; differing bytes fail the run. The harness's `engineeringTile` keeps
+ * the original E7 key and rig (sphere, no sample-tile framing, 192 px). Files
+ * are named by entry and key, and the manifest records each file's SHA-256.
  *
- * Usage (from `apps/editor`, with the dev server running):
- *   S8_GATE_BASE_URL=http://localhost:5199 node scripts/generate-material-thumbnails.mjs
+ * Usage (from `apps/editor`):
+ *   npx vite --config vite.material-tiles.config.ts   # serves 127.0.0.1:5331
+ *   node scripts/generate-material-thumbnails.mjs
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, openMaterials } from './s8-e7-browser.mjs';
+import { chromium } from '@playwright/test';
 
+const BASE_URL = process.env.MATERIAL_TILES_BASE_URL ?? 'http://127.0.0.1:5331';
 const BACKEND = 'webgpu';
 const OUT = fileURLToPath(new URL('../static/material-thumbnails/', import.meta.url));
 const MANIFEST = fileURLToPath(new URL('../src/lib/content/material-thumbnails.json', import.meta.url));
 
 let versions;
 
-async function capture(browser) {
-	const { context, page } = await openMaterials(browser, BACKEND);
+function launch() {
+	return chromium.launch({
+		headless: true,
+		args: ['--enable-unsafe-webgpu', '--enable-features=WebGPU', '--use-angle=metal', '--disable-gpu-sandbox'],
+	});
+}
+
+async function openHarness(browser) {
+	const context = await browser.newContext({ viewport: { width: 320, height: 240 }, deviceScaleFactor: 1 });
+	const page = await context.newPage();
+	const errors = [];
+	page.on('pageerror', (error) => errors.push(String(error)));
 	try {
-		const observed = await page.locator('main').getAttribute('data-e7-backend');
+		await page.goto(`${BASE_URL}/tests/e2e/material-tiles/index.html`, { waitUntil: 'domcontentloaded' });
+		await page.waitForSelector('main[data-tiles-ready="true"]', { timeout: 240_000 });
+	} catch (error) {
+		await context.close();
+		throw new Error(`${error instanceof Error ? error.message : error}\n${errors.join('\n')}`);
+	}
+	return { context, page };
+}
+
+async function capture(browser) {
+	const { context, page } = await openHarness(browser);
+	try {
+		const observed = await page.locator('main').getAttribute('data-tiles-backend');
 		if (observed !== BACKEND) throw new Error(`expected ${BACKEND}, observed ${observed}`);
 		versions = await page.evaluate(() => window.materialInspection.versions);
 		const ids = await page.evaluate(() => window.materialInspection.catalogue);
 		const rows = [];
 		for (const id of ids) {
-			const result = await page.evaluate((entry) => window.materialInspection.thumbnail(entry), id);
+			const result = await page.evaluate((entry) => window.materialInspection.engineeringTile(entry), id);
 			if (result.status !== 'ready') throw new Error(`${id}: ${JSON.stringify(result.issues)}`);
 			rows.push({ id, key: result.key, png: Buffer.from(result.png) });
 		}
@@ -41,7 +67,7 @@ async function capture(browser) {
 	}
 }
 
-const browser = await launch(BACKEND);
+const browser = await launch();
 try {
 	const first = await capture(browser);
 	const second = await capture(browser);
@@ -61,7 +87,7 @@ try {
 			width: png.readUInt32BE(16),
 			height: png.readUInt32BE(20),
 			geometry: 'sphere',
-			sha256: createHash('sha256').update(png).digest('hex')
+			sha256: createHash('sha256').update(png).digest('hex'),
 		};
 	});
 	const current = new Set(thumbnails.map((row) => row.file));
@@ -75,10 +101,10 @@ try {
 		purpose: 'engineering-reference',
 		backend: BACKEND,
 		versions,
-		thumbnails
+		thumbnails,
 	};
 	writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, '\t')}\n`);
-	console.log(`${thumbnails.length} reference derivatives written`);
+	console.log(`${thumbnails.length} engineering reference derivatives written`);
 } finally {
 	await browser.close();
 }

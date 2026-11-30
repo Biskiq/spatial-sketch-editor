@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import EditorCard from '$lib/authoring/stage/shell/EditorCard.svelte';
 import { mountWithProps } from '../../../../kit/dom';
 
@@ -19,7 +20,10 @@ describe('Card actions by subject', () => {
 				status: 'Default View set'
 			},
 			facts: [{ label: 'Views', value: '2' }],
-			writer: null,
+			writer:
+				options.kind === 'FORM'
+					? { adapterId: 'scene', summary: 'Object fields', fieldIds: [], subjectPanel: true }
+					: null,
 			actions: [],
 			nameWriter: null,
 			onClose: () => {},
@@ -46,5 +50,13 @@ describe('Card actions by subject', () => {
 		expect(bring).not.toBeNull();
 		bring!.click();
 		expect(onBringIntoView).toHaveBeenCalledOnce();
+	});
+
+	it('opens the subject panel for a writer that carries its own rows, even with no functions', () => {
+		const target = mountCard({ functions: [], kind: 'FORM' });
+		const trigger = target.querySelector<HTMLButtonElement>('[aria-label="Subject actions"]');
+		expect(trigger).not.toBeNull();
+		flushSync(() => trigger!.click());
+		expect(target.querySelector('[data-card-actions]')).not.toBeNull();
 	});
 });

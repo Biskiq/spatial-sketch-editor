@@ -198,7 +198,9 @@
 	const overflowActions = $derived(actions.filter((action) => !(writer?.inlineActions === true || action.inline === true)));
 	/** `•••` is shown only when the subject has a function or an action to hold. */
 	const hasSubjectActions = $derived(
-		(menu !== null ? menu.length > 0 : subjectFunctions.length > 0) || overflowActions.length > 0
+		(menu !== null ? menu.length > 0 : subjectFunctions.length > 0) ||
+			overflowActions.length > 0 ||
+			writer?.subjectPanel === true
 	);
 	$effect(() => {
 		void identityKey;

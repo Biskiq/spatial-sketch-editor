@@ -16,7 +16,15 @@ const TINY_PNG = new Uint8Array([
 	0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
 	0xae, 0x42, 0x60, 0x82
 ]);
-const png = (name: string) => new File([TINY_PNG], name, { type: 'image/png' });
+/** Minimal valid 2x2 RGB PNG, so a set can mix pixel dimensions. */
+const TINY_PNG_2X2 = new Uint8Array([
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73,
+	0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x40, 0x06, 0x00, 0x00,
+	0x0e, 0x00, 0x01, 0xa9, 0x91, 0x73, 0xb1, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+	0xae, 0x42, 0x60, 0x82
+]);
+const png = (name: string, bytes = TINY_PNG) => new File([bytes], name, { type: 'image/png' });
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -43,7 +51,7 @@ function editorBody() {
 	};
 }
 
-async function openSheet() {
+async function openSheet(files: File[] = [png('Oak_Color.png')]) {
 	const dom = editorBody();
 	dom.invoker.focus();
 	const session = createMaterialImportSession({
@@ -51,7 +59,7 @@ async function openSheet() {
 		expectedRevision: () => ({ projectId: 'p1', revisionId: 'r1' }),
 		materialProofs: () => createMaterialProofRegistry()
 	});
-	await session.start([png('Oak_Color.png')], [{ kind: 'entity', id: 'e1', label: 'Table' }], dom.invoker);
+	await session.start(files, [{ kind: 'entity', id: 'e1', label: 'Table' }], dom.invoker);
 	const mounted = mountWithProps(ImportSheetHost, { session }, { target: dom.slot });
 	let live = true;
 	const close = () => {
@@ -186,5 +194,21 @@ describe('Import captures its target at open', () => {
 		expect(appearance.view.targets).toEqual([{ kind: 'entity', id: 'chair', label: 'Chair' }]);
 		expect(appearance.view.selectedTargets()).toEqual([{ kind: 'entity', id: 'chair', label: 'Chair' }]);
 		appearance.cancel();
+	});
+});
+
+describe('Import warnings', () => {
+	it('shows the dimension warning for a set whose chosen maps differ in size', async () => {
+		const { session, dialog } = await openSheet([
+			png('Oak_Color.png'),
+			png('Oak_Normal.png', TINY_PNG_2X2)
+		]);
+		expect(session.candidate?.warnings.map((warning) => warning.code)).toContain('dimension-mismatch');
+		const details = dialog.querySelector<HTMLDetailsElement>('[data-import-files]')!;
+		details.open = true;
+		await settle();
+		const warnings = details.querySelector<HTMLElement>('[data-import-warnings]');
+		expect(warnings).not.toBeNull();
+		expect(warnings!.textContent).toContain('different pixel dimensions');
 	});
 });

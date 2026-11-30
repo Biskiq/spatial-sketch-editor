@@ -14,7 +14,7 @@
 	import type { CanvasRendererState } from '$lib/render/renderer-context';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
 	import { createInspectionHost } from '$lib/render/materials/inspection-host';
-	import { INSPECTION_VERSION } from '$lib/render/materials/inspection';
+	import { INSPECTION_THUMBNAIL_SIZE, INSPECTION_VERSION } from '$lib/render/materials/inspection';
 	import { INSPECTION_GEOMETRY_VERSION } from '$lib/render/materials/inspection-geometry';
 	import { INSPECTION_LIGHTING_VERSION } from '$lib/render/materials/inspection-lighting';
 	import {
@@ -48,6 +48,20 @@
 				},
 				sampleTileRecipe: SAMPLE_TILE_RECIPE,
 				catalogue: materials.map((material) => material.id),
+				/**
+				 * E7's 192 px engineering reference: the inspection rig's sphere, no
+				 * sample-tile framing, at the versioned reference size. Its key and rig
+				 * are unchanged from the original generator.
+				 */
+				async engineeringTile(id: MaterialId) {
+					const result = await host.thumbnail({
+						subject: { kind: 'catalogue', id },
+						width: INSPECTION_THUMBNAIL_SIZE,
+						height: INSPECTION_THUMBNAIL_SIZE,
+					});
+					if (result.status !== 'ready') return result;
+					return { status: result.status, key: result.key, png: [...result.png] };
+				},
 				/** `framing` overrides the catalogue hint (size qualification of imported-style windows). */
 				async sampleTile(
 					id: MaterialId,

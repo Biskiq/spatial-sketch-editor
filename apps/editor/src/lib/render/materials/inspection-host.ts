@@ -192,6 +192,15 @@ export type InspectionHost = {
 	}): void;
 	detach(): void;
 	observe(request: InspectionRequest, onState: (state: InspectionState) => void): () => void;
+	/**
+	 * Draw one independent, finite preview through the same host and lane.
+	 *
+	 * Unlike `observe`, several may be in flight: a Pair (Import's Flat Studio and
+	 * Sphere Grazing) settles each slot on its own result, and a newer request for
+	 * one slot aborts only that slot's read. Nothing is published and no frame is
+	 * cached; a caller that wants the last good frame keeps it itself.
+	 */
+	preview(request: InspectionRequest, signal?: AbortSignal): Promise<InspectionState>;
 	/** Reload the live request's failed images and redraw it (an image Retry). */
 	retry(): void;
 	thumbnail(
@@ -814,6 +823,7 @@ export function createInspectionHost(options: {
 		if (subject.kind === 'finish') owner = subject.scope.scopeId;
 		if (subject.kind === 'draft') owner = String(idOf(subject.draft));
 		const base = [
+			`canvas:${epoch}`,
 			owner,
 			inspectionSubjectIdentity(subject),
 			request.geometry,
@@ -973,6 +983,32 @@ export function createInspectionHost(options: {
 				});
 				schedulePump();
 			};
+		},
+
+		async preview(request, signal) {
+			if (disposed) return refused('host-disposed');
+			if (signal?.aborted) return refused('cancelled');
+			const current = session;
+			// A recovering context is pending, not refused: the slot keeps its place.
+			if (current === null) return { status: 'pending' };
+			const linked = linkSignals(
+				...(signal === undefined ? [] : [signal]),
+				current.controller.signal,
+			);
+			try {
+				if (!(await enterLane(linked.signal))) return refused('cancelled');
+				try {
+					if (linked.signal.aborted) return refused('cancelled');
+					const state = await withScope(request.subject, false, (scope) =>
+						drawRequest(current, request, scope, linked.signal, false),
+					);
+					return state ?? refused('cancelled');
+				} finally {
+					releaseLane();
+				}
+			} finally {
+				linked.done();
+			}
 		},
 
 		retry() {

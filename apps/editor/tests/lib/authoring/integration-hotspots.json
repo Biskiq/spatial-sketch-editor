@@ -1,6 +1,6 @@
 {
 	"src/lib/authoring/workspace/host/workspace-host.svelte.ts": {
-		"lines": 1013,
+		"lines": 1018,
 		"imports": 73,
 		"state": 0,
 		"derived": 0,
@@ -63,13 +63,13 @@
 		"arrows": 2
 	},
 	"src/lib/authoring/workspace/host/wiring/stage-viewport.ts": {
-		"lines": 46,
+		"lines": 47,
 		"imports": 3,
 		"state": 0,
 		"derived": 0,
 		"effects": 0,
 		"functions": 1,
-		"arrows": 13
+		"arrows": 14
 	},
 	"src/lib/authoring/look/appearance-feature.svelte.ts": {
 		"lines": 164,
@@ -270,12 +270,12 @@
 		"arrows": 53
 	},
 	"src/lib/authoring/look/finish-library.svelte.ts": {
-		"lines": 847,
+		"lines": 911,
 		"imports": 22,
 		"state": 4,
 		"derived": 0,
 		"effects": 0,
-		"functions": 22,
+		"functions": 24,
 		"arrows": 31
 	},
 	"src/lib/authoring/look/finish-authoring-contract.ts": {

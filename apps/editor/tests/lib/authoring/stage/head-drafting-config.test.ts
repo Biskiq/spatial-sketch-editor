@@ -49,6 +49,8 @@ type ControlProps = {
 	onHeightSheetSide?: (side: 'left' | 'right') => void;
 	reducedMotion?: boolean;
 	onToggleReducedMotion?: () => void;
+	lightInfluence?: boolean;
+	onLightInfluence?: (value: boolean) => void;
 	motionSpeed?: 'slow' | 'normal' | 'fast';
 	onMotionSpeed?: (value: 'slow' | 'normal' | 'fast') => void;
 };
@@ -183,7 +185,12 @@ describe('the Stage ⚙ holds viewing preferences and no drafting value', () => 
 		expect(panel.hidden).toBe(false);
 		// Each label names its own preference; the option words are checked separately.
 		const labels = [...panel.querySelectorAll('label > span')].map((span) => span.textContent?.trim());
-		expect(labels).toEqual(['Height Sheet', 'Reduce motion', 'Editor motion speed']);
+		expect(labels).toEqual([
+			'Show influence',
+			'Height Sheet',
+			'Reduce motion',
+			'Editor motion speed',
+		]);
 		const optionWords = [...panel.querySelectorAll('select')].map((select) =>
 			[...select.options].map((option) => option.textContent?.trim())
 		);
@@ -211,8 +218,15 @@ describe('the Stage ⚙ holds viewing preferences and no drafting value', () => 
 		const onPlanAppearance = vi.fn();
 		const onHeightSheetSide = vi.fn();
 		const onToggleReducedMotion = vi.fn();
+		const onLightInfluence = vi.fn();
 		const onMotionSpeed = vi.fn();
-		const host = mountControl({ onPlanAppearance, onHeightSheetSide, onToggleReducedMotion, onMotionSpeed });
+		const host = mountControl({
+			onPlanAppearance,
+			onHeightSheetSide,
+			onToggleReducedMotion,
+			onLightInfluence,
+			onMotionSpeed,
+		});
 		host.querySelector<HTMLButtonElement>('[data-plan-appearance="living"]')!.click();
 		await tick();
 		host.querySelector<HTMLButtonElement>('[data-stage-viewing]')!.click();
@@ -223,14 +237,18 @@ describe('the Stage ⚙ holds viewing preferences and no drafting value', () => 
 		selects[0]!.dispatchEvent(new Event('change', { bubbles: true }));
 		selects[1]!.value = 'fast';
 		selects[1]!.dispatchEvent(new Event('change', { bubbles: true }));
-		host.querySelector<HTMLInputElement>('[data-stage-viewing-panel] input[type="checkbox"]')!.dispatchEvent(
+		host.querySelector<HTMLInputElement>('[data-reduce-motion]')!.dispatchEvent(
 			new Event('change', { bubbles: true })
 		);
+		const influence = host.querySelector<HTMLInputElement>('[data-light-influence]')!;
+		influence.checked = false;
+		influence.dispatchEvent(new Event('change', { bubbles: true }));
 
 		expect(onPlanAppearance).toHaveBeenCalledWith('shaded');
 		expect(onHeightSheetSide).toHaveBeenCalledWith('left');
 		expect(onMotionSpeed).toHaveBeenCalledWith('fast');
 		expect(onToggleReducedMotion).toHaveBeenCalledTimes(1);
+		expect(onLightInfluence).toHaveBeenCalledWith(false);
 	});
 
 	it('closes on Escape, returns focus to the ⚙, and keeps the Escape from the Stage', async () => {

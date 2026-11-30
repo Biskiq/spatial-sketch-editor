@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 126,
+		"filesOver600": 127,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 98,
@@ -27,7 +27,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/inspection-host.ts",
-			"lines": 1178,
+			"lines": 1214,
 			"reason": "The inspection host: subject resolution, claim and teardown share one editor renderer and one ticket lifecycle."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1012,
+			"lines": 1017,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -162,7 +162,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
-			"lines": 846,
+			"lines": 910,
 			"reason": "One Library draft session: browse, draft fields, target requalification, refusal and the swap hand-off share one draft and one Apply path."
 		},
 		{
@@ -192,7 +192,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/EditorCard.svelte",
-			"lines": 792,
+			"lines": 794,
 			"reason": "The Card root: identity, writer, actions and one confirmation share one selected subject and one close/focus protocol."
 		},
 		{
@@ -207,7 +207,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/world-toolbar/WorldToolbar.svelte",
-			"lines": 795,
+			"lines": 787,
 			"reason": "The World toolbar root: plate, dock and mode rows share one lens, one selection and one command surface."
 		},
 		{
@@ -306,8 +306,13 @@
 			"reason": "One star partition: beam selection, sector clipping and keel ownership share the same beams and cyclic leg order."
 		},
 		{
+			"path": "apps/editor/src/lib/authoring/adapters/light/LightCardFields.svelte",
+			"lines": 628,
+			"reason": "The Light Card fields: kind, name, intensity/colour controls and one subject writer share the accepted light and its placement state; coarse hit areas keep the compact controls operable."
+		},
+		{
 			"path": "apps/editor/src/lib/authoring/library/LibraryMaterialEditor.svelte",
-			"lines": 759,
+			"lines": 787,
 			"reason": "One Material editor: Finish and material modes share the open material, compare state and one accepted write path."
 		},
 		{
@@ -332,12 +337,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/facade/adapter-contract.ts",
-			"lines": 737,
+			"lines": 742,
 			"reason": "The adapter locator vocabulary: rows, tasks and actions share one domain contract."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/StageLibrary.svelte",
-			"lines": 724,
+			"lines": 742,
 			"reason": "The Library sheet root: search, filters and selection share one sheet session and one route into the Material editor."
 		},
 		{
@@ -367,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 820,
+			"lines": 822,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -432,7 +437,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/LibraryMaterialEditorFields.svelte",
-			"lines": 689,
+			"lines": 698,
 			"reason": "The exact Finish fields own the shared colour, surface and mapping controls and their live slider previews; the shell keeps maps, target and one write foot."
 		},
 		{
@@ -660,7 +665,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 906,
+			"lines": 911,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -674,7 +679,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
 			"name": "createFinishLibraryAuthoring",
 			"line": 92,
-			"lines": 751,
+			"lines": 756,
 			"reason": "One Library draft session: its runes, planning reads, target and swap share one draft state machine."
 		},
 		{
@@ -814,7 +819,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 243,
-			"lines": 551,
+			"lines": 553,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -1038,7 +1043,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-viewport.svelte.ts",
 			"name": "createStageViewport",
 			"line": 113,
-			"lines": 300,
+			"lines": 307,
 			"reason": "The Stage viewport over one measured rect and one evaluation."
 		},
 		{

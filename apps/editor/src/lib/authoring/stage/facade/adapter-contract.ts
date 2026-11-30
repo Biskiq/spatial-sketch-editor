@@ -513,6 +513,11 @@ export type StageInstrumentContent = {
 	readonly summary: string;
 	readonly facts?: readonly StageCardFact[];
 	/**
+	 * The writer contributes its own rows to the Card's subject-actions panel, so
+	 * the trigger must show even when no action or function would open it.
+	 */
+	readonly subjectPanel?: boolean;
+	/**
 	 * The subject fields this content edits when it is the Card's writer. An ordinary
 	 * Card fact whose `fieldId` is listed is shown by this writer, so it is not repeated.
 	 */
