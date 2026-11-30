@@ -7,7 +7,7 @@ import type {
 	CompiledRoom,
 	LayoutBounds2,
 } from '../../geometry/types';
-import { subjectBaseY } from '../../geometry/subject-base';
+import { subjectBaseReader } from '../../geometry/subject-base';
 import { compiledWallTopPeak } from '../../wall/wall-top';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import type { LayoutVec2 } from '../../geometry/coordinates';
@@ -246,11 +246,12 @@ export function wallCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 		compareSourceIds((wall) => wall.wallId),
 	);
 	const candidates: Candidate[] = [];
+	// One indexed reader per Plan source set. The total policy for a compile that
+	// does not carry the Wall's Floor is the same documented origin the Section
+	// body uses, and it is named once in `subjectBaseReader`.
+	const baseOf = subjectBaseReader(geometry);
 	for (const wall of walls) {
-		// A compiled Wall always names a compiled Floor; the origin is the same
-		// documented fallback the compiler-backed Section body uses.
-		const baseY = subjectBaseY(geometry, wall) ?? 0;
-		for (const candidate of wallCandidatesOf(wall, baseY)) candidates.push(candidate);
+		for (const candidate of wallCandidatesOf(wall, baseOf(wall))) candidates.push(candidate);
 	}
 	return candidates;
 }
@@ -262,10 +263,12 @@ export function openingCandidates(geometry: CompiledLayoutGeometry): Candidate[]
 			if (!byId.has(opening.openingId)) byId.set(opening.openingId, opening);
 		}
 	}
+	const baseOf = subjectBaseReader(geometry);
 	const baseByWallId = new Map<string, number>();
-	for (const wall of geometry.walls) {
-		baseByWallId.set(wall.wallId, subjectBaseY(geometry, wall) ?? 0);
-	}
+	for (const wall of geometry.walls) baseByWallId.set(wall.wallId, baseOf(wall));
+	// An Opening inherits its host Wall's base. A missing host is a malformed
+	// record: the origin keeps it placeable, and it is the same documented
+	// fallback every compiled-subject consumer shares.
 	return [...byId.values()]
 		.sort(compareSourceIds((opening) => opening.openingId))
 		.map((opening) => openingCandidate(opening, baseByWallId.get(opening.segmentId) ?? 0));

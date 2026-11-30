@@ -11,7 +11,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon } from '../geometry/face-extraction';
-import { subjectBaseY } from '../geometry/subject-base';
+import { subjectBaseReader } from '../geometry/subject-base';
 import type {
 	CompiledLayoutGeometry,
 	CompiledPhysicalWall,
@@ -219,6 +219,9 @@ export function regionWallRelations(
 		};
 	}
 
+	// One indexed reader: every Wall the Region touches lifts through its own
+	// subject base, so ML11b's `baseOffset` reaches this reading unchanged.
+	const baseOf = subjectBaseReader(compiled);
 	const relations: RegionWallRelation[] = [];
 	const sloped = compiledRegion.form !== undefined && compiledRegion.form.kind !== 'flat';
 	const joins = sloped ? legJoinsByWall(compiled.junctions) : null;
@@ -226,11 +229,7 @@ export function regionWallRelations(
 		const plan = regionWallPlanClass(compiledRegion.footprint, wall);
 		if (plan.planClass === 'none') continue;
 		const coverage = regionWallCoverage(compiledRegion.footprint, wall, plan.planClass);
-		const topRange = regionWallTopOverStations(
-			wall,
-			subjectBaseY(compiled, wall) ?? 0,
-			coverage.intervals,
-		);
+		const topRange = regionWallTopOverStations(wall, baseOf(wall), coverage.intervals);
 		// A profiled top's vertical cue is drawn at the governing station of the
 		// covered intervals, where the clearance actually is; a level Wall keeps
 		// the retained nearest-contact cue.

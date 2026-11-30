@@ -14,7 +14,7 @@
  *
  * A consumer that adds a datum to an already-world value, or forgets to add one
  * to a floor-local value, is wrong only on a raised datum — which is exactly the
- * X0 defect ML0 closes. Every lift goes through `subjectBaseY`, so ML11b's Wall
+ * X0 defect ML0 closes. Every lift goes through this module, so ML11b's Wall
  * `baseOffset` changes this reader and nothing else (C1).
  */
 
@@ -46,7 +46,7 @@ export function floorDatumMap(
  *
  * `null` is deliberate: a caller that has a subject and no datum has contradictory
  * facts, and a silent `0` would place a raised subject on the origin. Callers with
- * a documented origin fallback (a legacy Section body) opt into it explicitly.
+ * a documented origin fallback opt into it through `subjectBaseReader`.
  */
 export function floorDatumOf(
 	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
@@ -60,6 +60,14 @@ export function floorDatumOf(
 	return null;
 }
 
+/** The Level datum plus the subject's own offset — the one arithmetic. */
+function liftedBase(datum: number | null, subject: SubjectBase): number | null {
+	if (datum === null) return null;
+	const offset = subject.baseOffset;
+	if (offset === undefined) return datum;
+	return Number.isFinite(offset) ? datum + offset : null;
+}
+
 /**
  * The world elevation a subject's floor-local values are measured from.
  *
@@ -71,9 +79,31 @@ export function subjectBaseY(
 	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
 	subject: SubjectBase,
 ): number | null {
-	const datum = floorDatumOf(compiled, subject.floorId);
-	if (datum === null) return null;
-	const offset = subject.baseOffset;
-	if (offset === undefined) return datum;
-	return Number.isFinite(offset) ? datum + offset : null;
+	return liftedBase(floorDatumOf(compiled, subject.floorId), subject);
+}
+
+/**
+ * A subject-base reader: the same lift, with the Floor table indexed once.
+ *
+ * A consumer that lifts thousands of spans or every Wall of a Section builds this
+ * once instead of rescanning the Floor table per record. It takes the **record**,
+ * not its `floorId`, so the ML11b Wall `baseOffset` reaches every such consumer
+ * without editing one of them.
+ *
+ * This is also the one **total** policy for a compiled subject. The compiled
+ * family always names the Floor it was compiled against, so the origin is reached
+ * only by geometry the compiler did not emit — a hand-built snapshot or a
+ * truncated compile. A Section body, a Plan candidate, the route advisory and the
+ * occlusion body keep their historical origin there. A caller that must
+ * *distinguish* contradictory facts reads `subjectBaseY` and handles `null`; the
+ * overhead query is the one such reader (C4).
+ */
+export type SubjectBaseReader = (subject: SubjectBase) => number;
+
+/** Build the indexed reader over one compiled Layout. */
+export function subjectBaseReader(
+	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
+): SubjectBaseReader {
+	const datums = floorDatumMap(compiled);
+	return (subject) => liftedBase(datums.get(subject.floorId) ?? null, subject) ?? 0;
 }

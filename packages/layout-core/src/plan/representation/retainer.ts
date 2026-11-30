@@ -16,7 +16,7 @@ import type {
 	LayoutBounds2,
 } from '../../geometry/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
-import { subjectBaseY } from '../../geometry/subject-base';
+import { subjectBaseReader } from '../../geometry/subject-base';
 import {
 	accumulateBounds,
 	emptyBounds,
@@ -724,6 +724,10 @@ export function createPlanRetainer(): PlanRetainer {
 		const openings = indexes.get('opening')!.byId;
 		const rooms = indexes.get('room-floor')!.byId;
 		const objects = indexes.get('object')!.byId;
+		// One indexed reader: a retained delta lifts each replaced Wall through the
+		// same subject base the complete walk uses, so ML11b's `baseOffset` reaches
+		// both paths without a second datum read.
+		const baseOf = subjectBaseReader(compiled);
 
 		// 1. Validate. Nothing is derived until every source the delta names is proved to be
 		// one this retainer hosts — a refusal must leave the retained state as it was.
@@ -737,7 +741,7 @@ export function createPlanRetainer(): PlanRetainer {
 
 		// 2. Derive exactly what the records say changed.
 		for (const wall of delta.walls) {
-			const baseY = subjectBaseY(compiled, wall) ?? 0;
+			const baseY = baseOf(wall);
 			derive('wall', wall.wallId, wallCandidatesOf(wall, baseY), measurement);
 			// A Wall record changing does not mean its Openings changed: they are their own
 			// compiled records, and the Plan's derivation reads their own fields. Deriving
@@ -784,10 +788,11 @@ export function createPlanRetainer(): PlanRetainer {
 		const openingIds = new Set<string>();
 		// Each subject's own base, never one document datum: a raised Level must
 		// shift its own Walls and Openings and leave every other Level untouched.
+		const baseOf = subjectBaseReader(compiled);
 		const baseByWallId = new Map<string, number>();
 		openingsAreUnique = true;
 		walkWalls(compiled, (wall) => {
-			baseByWallId.set(wall.wallId, subjectBaseY(compiled, wall) ?? 0);
+			baseByWallId.set(wall.wallId, baseOf(wall));
 			for (const opening of wall.openings) {
 				if (openingIds.has(opening.openingId)) {
 					openingsAreUnique = false;
@@ -801,11 +806,15 @@ export function createPlanRetainer(): PlanRetainer {
 			'wall',
 			(visit) => walkWalls(compiled, visit),
 			(wall) => wall.wallId,
-			(wall) => wallCandidatesOf(wall, subjectBaseY(compiled, wall) ?? 0),
-			(previous, wall) => wallUnchanged(previous, wall, subjectBaseY(compiled, wall) ?? 0),
+			(wall) => wallCandidatesOf(wall, baseOf(wall)),
+			(previous, wall) => wallUnchanged(previous, wall, baseOf(wall)),
 			measurement,
 			rederive,
 		);
+		// Every Opening list entry came from a walked Wall, so this only covers a
+		// malformed record; the origin is the documented compiled-subject fallback.
+		const openingBase = (opening: CompiledOpening): number =>
+			baseByWallId.get(opening.segmentId) ?? 0;
 		const openingsAdded =
 			walls === null
 				? null
@@ -815,15 +824,9 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const opening of openingList) visit(opening);
 						},
 						(opening) => opening.openingId,
-						(opening) => [
-							openingCandidate(opening, baseByWallId.get(opening.segmentId) ?? 0),
-						],
+						(opening) => [openingCandidate(opening, openingBase(opening))],
 						(previous, opening) =>
-							openingUnchanged(
-								previous,
-								opening,
-								baseByWallId.get(opening.segmentId) ?? 0,
-							),
+							openingUnchanged(previous, opening, openingBase(opening)),
 						measurement,
 						rederive,
 					);

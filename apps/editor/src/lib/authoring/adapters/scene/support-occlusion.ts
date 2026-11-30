@@ -31,7 +31,7 @@
  * seam does not ray-test model geometry or add imported-mesh intersection.
  */
 
-import { floorDatumOf } from '@portfolio/layout-core/geometry';
+import { subjectBaseReader } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { polygonContainsWithTolerance } from '@portfolio/layout-core/room';
 import type { PointerRay } from '@portfolio/camera-core/viewport';
@@ -234,11 +234,12 @@ export function supportOccluders(
 	exceptEntityId: string | null = null,
 ): readonly SupportOccluder[] {
 	const occluders: SupportOccluder[] = [];
+	// One indexed reader: the drawn body is world while every solid span is
+	// floor-local (X0), so a raised Wall is an occluder where it is actually
+	// drawn, and ML11b's base reaches the occluder without a second lift here.
+	const baseOf = subjectBaseReader(geometry);
 	for (const wall of geometry.walls ?? []) {
-		// A compiled solid span is floor-local (X0); the drawn body is world. The
-		// Wall's own Level datum is the only correct lift, so a raised Wall is an
-		// occluder where it is actually drawn rather than at the origin's height.
-		const baseY = floorDatumOf(geometry, wall.floorId) ?? 0;
+		const baseY = baseOf(wall);
 		for (const span of wall.solidSpans) {
 			const box = boxFromSpan(
 				`wall:${wall.wallId}:${span.sectionIndex}:${span.startDistance}`,

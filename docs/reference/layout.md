@@ -90,9 +90,16 @@ every query record's `elevation` are **world**. A floor-local value becomes worl
 subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
 subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
 `floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
-subject with no compiled Floor has no datum rather than datum 0. The Floor elevation is not a view
-fact: a working datum (the Plan cut, the Height Sheet, the creation plane) is separate session
-state and never lifts a compiled span. `test:arch` freezes both rules.
+subject with no compiled Floor has no datum rather than datum 0. A consumer that lifts many
+subjects builds `subjectBaseReader(compiled)` once: it indexes the Floor table and takes the
+record, so a Wall's future `baseOffset` reaches Section, Plan, route, occlusion, Region relations
+and fits without a second lift. That reader is also the one **total** policy: a compiled record
+always names the Floor it was compiled against, so the origin is reached only by geometry the
+compiler did not emit, which is the documented legacy fallback for those consumers. A reader that
+must distinguish contradictory facts — the overhead query — uses `subjectBaseY` and handles the
+`null`. The Floor elevation is not a view fact: a working datum (the Plan cut, the Height Sheet,
+the creation plane) is separate session state and never lifts a compiled span. `test:arch` freezes
+both rules.
 
 Split and crossing noding evaluate fragment ends in the source Wall's station frame and
 re-normalise each fragment to its own lowest end. A cut within `WALL_TOP_STATION_EPSILON` (1 nm)

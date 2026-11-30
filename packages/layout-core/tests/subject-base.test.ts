@@ -13,20 +13,25 @@
  * 2. The additive compiled `floorId` (C2) on Room, Junction and Region.
  * 3. The **local projection** of the compiled document, which must be identical
  *    at 0, +3.5 and −2.75 while every world scalar moves by exactly the datum.
- * 4. The raised-datum witness for Plan, Section, route and overhead.
+ * 4. The raised-datum witness for Plan (stateless and retained), Section, route
+ *    and overhead.
  *
  * Occluders and cutaway seams are editor-owned and proved in the editor lane.
  */
 import { describe, expect, it } from 'vitest';
 import {
 	compileWallFirstLayoutGeometry,
+	createLayoutCompileSession,
 	floorDatumMap,
 	floorDatumOf,
+	subjectBaseReader,
 	subjectBaseY,
 	type CompiledLayoutGeometry,
 } from '@portfolio/layout-core/geometry';
+import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { queryOverheadSupports, overheadSupportSnapshotOf } from '@portfolio/layout-core/room';
 import {
+	createPlanRetainer,
 	evaluateLayoutPlan,
 	evaluateLayoutSection,
 	routeCrossesWall,
@@ -255,6 +260,16 @@ describe('ML0 subject base', () => {
 
 		const map = floorDatumMap(compiled);
 		expect([...map.entries()]).toEqual([[RAISED_DATUM_FLOOR_ID, RAISED_DATUM_METERS]]);
+
+		// The indexed reader is the one total policy: it agrees with `subjectBaseY`
+		// on a real subject, adds ML11b's offset, and reads the origin only where a
+		// malformed record names no compiled Floor.
+		const baseOf = subjectBaseReader(compiled);
+		expect(baseOf({ floorId: RAISED_DATUM_FLOOR_ID })).toBe(RAISED_DATUM_METERS);
+		expect(baseOf({ floorId: RAISED_DATUM_FLOOR_ID, baseOffset: 0.75 })).toBe(
+			RAISED_DATUM_METERS + 0.75,
+		);
+		expect(baseOf({ floorId: 'no-such-floor' })).toBe(0);
 	});
 
 	it('carries the additive compiled floorId on Room, Junction and Region (C2)', () => {
@@ -332,6 +347,65 @@ describe('ML0 subject base', () => {
 		}
 		// The witness must actually exercise a cut, or the comparison is vacuous.
 		expect(reference.fragments.some((fragment) => fragment.ref.stream === 'cut')).toBe(true);
+	});
+
+	it('keeps the retained Plan exactly stateless on raised geometry', () => {
+		for (const elevation of SUBJECT_BASE_ELEVATIONS) {
+			const compiled = compile(elevation);
+			const retainer = createPlanRetainer();
+			// Cold: the complete walk, on a storey whose Walls do not stand at the origin.
+			const cold = planContext(elevation);
+			expect(retainer.evaluate(compiled, planParameters(), cold)).toEqual(
+				evaluateLayoutPlan(compiled, planParameters(), cold),
+			);
+			// Warm: the retained state answers the same question under a newer generation.
+			const warm = { ...cold, generationId: `${GENERATION}-retained` };
+			const retained = retainer.evaluate(compiled, planParameters(), warm);
+			expect(retained).toEqual(evaluateLayoutPlan(compiled, planParameters(), warm));
+			if (retained.kind !== 'evaluated') throw new Error(JSON.stringify(retained));
+			expect(retained.plan.cutElevationMeters).toBe(elevation + 1.2);
+		}
+	});
+
+	it('keeps a retained Plan delta exact after a raised Wall edit', () => {
+		const elevation = RAISED_DATUM_METERS;
+		const session = createLayoutCompileSession();
+		// No Region: the compiler's root delta refuses while a Region unit moves, and
+		// this case must reach `applyDelta`, the retained path a Wall edit takes.
+		const document = { ...raisedDatumLayout(elevation), regions: [] };
+		const first = session.compile(document).geometry;
+		const retainer = createPlanRetainer();
+		const context = planContext(elevation);
+		retainer.evaluate(first, planParameters(), context);
+
+		// One authored height change: the compiler proves the root delta, so the
+		// second evaluation is the retained path rather than a second complete walk.
+		const taller = {
+			...document,
+			walls: document.walls.map((wall) =>
+				wall.id === 'w1' ? { ...wall, height: wall.height + 0.6 } : wall,
+			),
+		};
+		const second = session.compile(taller).geometry;
+		const next = { ...context, generationId: `${GENERATION}-delta` };
+		const counts = new Map<string, number>();
+		const previous = setWorkObserver({
+			span() {},
+			count(name, amount) {
+				counts.set(name, (counts.get(name) ?? 0) + amount);
+			},
+		});
+		let retained: ReturnType<typeof evaluateLayoutPlan>;
+		try {
+			retained = retainer.evaluate(second, planParameters(), next);
+		} finally {
+			setWorkObserver(previous);
+		}
+		expect(retained).toEqual(evaluateLayoutPlan(second, planParameters(), next));
+		expect(counts.get('plan:source-delta-applied') ?? 0).toBeGreaterThan(0);
+		if (retained.kind !== 'evaluated') throw new Error(JSON.stringify(retained));
+		// The retained storey is lifted where it stands, not at the origin.
+		expect(retained.plan.cutElevationMeters).toBe(elevation + 1.2);
 	});
 
 	it('evaluates Section identically at 0, +3.5 and −2.75', () => {

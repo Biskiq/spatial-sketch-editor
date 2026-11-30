@@ -80,6 +80,15 @@ describe('ML0 subject-base ratchet', () => {
 		expect(filesReading(/\.floors\[0\]/)).toEqual([...FLOOR_INDEX_OWNERS].sort());
 	});
 
+	it('never repairs a missing subject datum with a silent origin', () => {
+		// The one total policy is `subjectBaseReader`; it is allowed to answer the
+		// origin and says so once. A `?? 0` after a `subjectBaseY` or `floorDatumOf`
+		// read is a second, silent policy that would place a raised subject on the
+		// origin — exactly the X0 defect ML0 closes.
+		expect(filesReading(/subjectBaseY\([^;]*?\)\s*\?\?\s*0/)).toEqual([]);
+		expect(filesReading(/floorDatumOf\([^;]*?\)\s*\?\?\s*0/)).toEqual([]);
+	});
+
 	it('reads the active datum only in its frozen owner list', () => {
 		expect(filesReading(/layoutDatumElevation|layoutDatumMeters/)).toEqual(
 			[...ACTIVE_DATUM_OWNERS].sort(),

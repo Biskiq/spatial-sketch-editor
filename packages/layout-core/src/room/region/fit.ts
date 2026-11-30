@@ -4,7 +4,7 @@ import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall } from '../../geometry/types';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
-import { subjectBaseY } from '../../geometry/subject-base';
+import { subjectBaseReader } from '../../geometry/subject-base';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
 import {
 	REGION_WALL_RELATION_EPSILON,
@@ -295,6 +295,9 @@ export function planFitRegionToWalls(
 			...skippedWallIds,
 		]);
 	}
+	// One indexed reader: every qualifying Wall lifts through its own subject
+	// base, so ML11b's `baseOffset` reaches the fit unchanged.
+	const baseOf = subjectBaseReader(compiled);
 	let elevation: number;
 	if (region.form.kind === 'flat') {
 		let highest = -Infinity;
@@ -306,7 +309,7 @@ export function planFitRegionToWalls(
 					compiledRegion.footprint,
 					wall,
 					plan.planClass,
-					subjectBaseY(compiled, wall) ?? 0,
+					baseOf(wall),
 				).maxY,
 			);
 		}
