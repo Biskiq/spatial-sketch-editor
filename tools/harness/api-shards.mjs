@@ -8,6 +8,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const API_SHARDS = {
 	auth: 'run-auth.mjs',
@@ -56,7 +57,7 @@ export function inventoryIssues(directory) {
 	return issues;
 }
 
-if (process.argv[1] && import.meta.url.endsWith('/api-shards.mjs')) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
 	const issues = inventoryIssues();
 	if (issues.length > 0) {
 		console.error(`api-shards: ${issues.join('; ')}`);

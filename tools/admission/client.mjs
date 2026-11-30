@@ -2,57 +2,148 @@
  * Admission client.
  *
  * The socket is owner-only. A client starts the service detached when the
- * socket is absent, then holds one connection open until a grant or refusal;
- * a queued request is answered on that same connection.
+ * socket is absent, then holds one connection open until a grant or refusal; a
+ * queued request is answered on that same connection. The granted connection
+ * is the lease: closing it — including when its process dies — returns capacity.
+ *
+ * Startup is atomic across worktrees. A lock directory beside the socket makes
+ * exactly one client the starter; the others wait for its socket instead of
+ * unlinking it or spawning a second service. A lock whose owner is dead, or
+ * older than the startup budget, is recovered.
  */
 import { spawn } from 'node:child_process';
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	unlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { connect } from 'node:net';
-import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defaultSocketPath } from './service.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const LOCK_TTL_MS = 10_000;
 
-function tryConnect(socketPath) {
+function delay(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function tryConnect(socketPath, timeoutMs = 1000) {
 	return new Promise((resolve, reject) => {
 		const socket = connect(socketPath);
-		socket.once('connect', () => resolve(socket));
-		socket.once('error', reject);
+		let settled = false;
+		let timer;
+		const done = (error) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			if (error) {
+				socket.destroy();
+				reject(error);
+			} else resolve(socket);
+		};
+		socket.once('connect', () => done());
+		socket.once('error', done);
+		timer = setTimeout(() => done(new Error(`admission: no service at ${socketPath}`)), timeoutMs);
+		timer.unref?.();
 	});
+}
+
+async function canConnect(socketPath) {
+	try {
+		const socket = await tryConnect(socketPath, 500);
+		socket.destroy();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function lockIsStale(lockPath) {
+	try {
+		const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'));
+		if (!Number.isFinite(owner.at) || Date.now() - owner.at > LOCK_TTL_MS) return true;
+		if (!Number.isInteger(owner.pid)) return false;
+		try {
+			process.kill(owner.pid, 0);
+			return false;
+		} catch {
+			return true;
+		}
+	} catch {
+		try {
+			return Date.now() - statSync(lockPath).mtimeMs > LOCK_TTL_MS;
+		} catch {
+			return true;
+		}
+	}
+}
+
+function takeLock(lockPath) {
+	try {
+		mkdirSync(lockPath, { mode: 0o700 });
+		writeFileSync(
+			join(lockPath, 'owner.json'),
+			JSON.stringify({ pid: process.pid, at: Date.now() }),
+		);
+		return true;
+	} catch (error) {
+		if (error.code === 'EEXIST') return false;
+		throw error;
+	}
+}
+
+function dropLock(lockPath) {
+	rmSync(lockPath, { recursive: true, force: true });
 }
 
 export async function ensureService({
 	socketPath = process.env.BISKIQ_ADMISSION_SOCKET ?? defaultSocketPath(),
 	start = true,
+	deadlineMs = 10_000,
 } = {}) {
-	try {
-		const socket = await tryConnect(socketPath);
-		socket.destroy();
-		return socketPath;
-	} catch {
-		if (!start) throw new Error(`admission: no service at ${socketPath}`);
-	}
-	const child = spawn(process.execPath, [join(HERE, 'service.mjs')], {
-		detached: true,
-		stdio: 'ignore',
-		env: { ...process.env, BISKIQ_ADMISSION_SOCKET: socketPath },
-	});
-	child.unref();
-	const deadline = Date.now() + 5000;
-	while (Date.now() < deadline) {
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		if (!existsSync(socketPath)) continue;
-		try {
-			const socket = await tryConnect(socketPath);
-			socket.destroy();
-			return socketPath;
-		} catch {
-			// Still starting.
+	if (await canConnect(socketPath)) return socketPath;
+	if (!start) throw new Error(`admission: no service at ${socketPath}`);
+	const lockPath = `${socketPath}.lock`;
+	const deadline = Date.now() + deadlineMs;
+	for (;;) {
+		if (await canConnect(socketPath)) return socketPath;
+		if (Date.now() > deadline)
+			throw new Error(`admission: the service did not start at ${socketPath}`);
+		if (takeLock(lockPath)) {
+			try {
+				if (await canConnect(socketPath)) return socketPath;
+				if (existsSync(socketPath)) {
+					if (await canConnect(socketPath)) return socketPath;
+					unlinkSync(socketPath);
+				}
+				const child = spawn(process.execPath, [join(HERE, 'service.mjs')], {
+					detached: true,
+					stdio: 'ignore',
+					env: { ...process.env, BISKIQ_ADMISSION_SOCKET: socketPath },
+				});
+				child.unref();
+				while (Date.now() < deadline) {
+					await delay(50);
+					if (await canConnect(socketPath)) return socketPath;
+				}
+				throw new Error(`admission: the service did not start at ${socketPath}`);
+			} finally {
+				dropLock(lockPath);
+			}
 		}
+		if (lockIsStale(lockPath)) {
+			dropLock(lockPath);
+			continue;
+		}
+		await delay(50);
 	}
-	throw new Error(`admission: the service did not start at ${socketPath}`);
 }
 
 /** One request/response exchange; the socket closes after the answer. */
@@ -77,7 +168,7 @@ export function request(socketPath, payload) {
 	});
 }
 
-/** Hold the connection until the server grants or refuses. */
+/** Hold the connection open until the server grants or refuses. */
 export function acquire(socketPath, payload) {
 	return new Promise((resolve, reject) => {
 		const socket = connect(socketPath);
@@ -94,10 +185,15 @@ export function acquire(socketPath, payload) {
 				if (line.trim() === '') continue;
 				const answer = JSON.parse(line);
 				if (answer.op === 'queued') continue;
-				socket.end();
-				if (answer.op === 'granted') resolve(answer);
-				else if (answer.op === 'refused') reject(new Error(`admission: ${answer.reason}`));
-				else reject(new Error(`admission: unexpected ${String(answer.op)}`));
+				if (answer.op === 'granted') {
+					// The server keeps this connection as the lease. It must not be
+					// ended here: closing it releases the granted capacity.
+					resolve({ ...answer, socket });
+				} else {
+					socket.end();
+					if (answer.op === 'refused') reject(new Error(`admission: ${answer.reason}`));
+					else reject(new Error(`admission: unexpected ${String(answer.op)}`));
+				}
 				return;
 			}
 		});

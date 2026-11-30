@@ -30,6 +30,7 @@ if (!['fast', 'arch', 'heavy', 'cohort', 'complete'].includes(lane ?? '')) {
 const cases = process.argv.includes('--cases');
 const output =
 	argument('--out') ?? join('.harness/evidence', `discover.${lane}${cases ? '.cases' : ''}.json`);
+const filesOutput = argument('--files-out');
 
 const directory = mkdtempSync(join(tmpdir(), 'biskiq-discover-'));
 const report = join(directory, 'list.json');
@@ -65,10 +66,27 @@ try {
 	console.error(`discover: unreadable list report (${error.message})`);
 	process.exit(1);
 }
+if (!Array.isArray(entries) || entries.length === 0) {
+	rmSync(directory, { recursive: true, force: true });
+	console.error('discover: the list report is not a nonempty array');
+	process.exit(1);
+}
 
 const files = new Map();
 const caseEntries = [];
 for (const entry of entries) {
+	if (
+		entry === null ||
+		typeof entry !== 'object' ||
+		typeof entry.file !== 'string' ||
+		entry.file.length === 0 ||
+		typeof entry.projectName !== 'string' ||
+		(cases && (typeof entry.name !== 'string' || entry.name.length === 0))
+	) {
+		rmSync(directory, { recursive: true, force: true });
+		console.error('discover: a list entry has no file, project or case name');
+		process.exit(1);
+	}
 	const path = repoPath(entry.file);
 	files.set(`${entry.projectName}\0${path}`, { path, project: entry.projectName });
 	if (cases)
@@ -97,6 +115,11 @@ const value = {
 		: {}),
 };
 writeJson(output, value);
+if (cases && filesOutput) {
+	// The same listing proves both the file and the case inventory: write the
+	// files-only sibling instead of collecting the lane a second time.
+	writeJson(filesOutput, { ...value, kind: 'files', cases: undefined });
+}
 console.log(
 	`discover: ${value.files.length} files${cases ? `, ${value.cases.length} cases` : ''} -> ${output}`,
 );

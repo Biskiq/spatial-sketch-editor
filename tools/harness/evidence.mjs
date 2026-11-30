@@ -161,28 +161,61 @@ export function manifestForCommand(meta) {
 }
 
 const TAP_TOTAL = /^#\s+(tests|pass|fail|skip|skipped|todo|cancelled)\s+(\d+)\s*$/;
+const TAP_PLAN = /^1\.\.(\d+)\s*$/;
+const TAP_TOTAL_KEYS = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
 
 /**
- * TAP totals from node:test. Node reports both `skip` and `skipped` depending
- * on version; either is accepted, and a run with no totals is unreadable rather
- * than empty.
+ * A complete TAP summary from node:test.
+ *
+ * "Complete" is the contract: one plan line, all six summary totals, no
+ * conflicting repetitions, and every test accounted for exactly once. A single
+ * stray `# pass` line is not evidence that a run finished, so a partial summary
+ * is unreadable rather than empty.
  */
-export function tapTotals(text) {
+export function tapSummary(text) {
 	const totals = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
-	let seen = false;
-	for (const line of text.split('\n')) {
-		const match = TAP_TOTAL.exec(line.trim());
+	const seen = {};
+	const problems = [];
+	let plan = null;
+	for (const raw of text.split('\n')) {
+		const line = raw.trim();
+		const planned = TAP_PLAN.exec(line);
+		if (planned) {
+			const value = Number(planned[1]);
+			if (plan !== null && plan !== value) problems.push(`conflicting plan ${plan} and ${value}`);
+			plan = value;
+			continue;
+		}
+		const match = TAP_TOTAL.exec(line);
 		if (!match) continue;
-		seen = true;
 		const key = match[1] === 'skip' ? 'skipped' : match[1];
-		totals[key] = Number(match[2]);
+		const value = Number(match[2]);
+		if (seen[key] !== undefined && seen[key] !== value) {
+			problems.push(`conflicting ${key} total ${seen[key]} and ${value}`);
+		}
+		seen[key] = value;
+		totals[key] = value;
+	}
+	for (const key of TAP_TOTAL_KEYS) {
+		if (seen[key] === undefined) problems.push(`missing ${key} total`);
+	}
+	if (plan === null) problems.push('missing plan line');
+	else if (seen.tests !== undefined && plan !== totals.tests) {
+		problems.push(`plan ${plan} does not match tests ${totals.tests}`);
+	}
+	if (seen.tests !== undefined) {
+		const accounted = totals.pass + totals.fail + totals.skipped + totals.todo + totals.cancelled;
+		if (accounted !== totals.tests) {
+			problems.push(`${accounted} accounted tests do not match ${totals.tests} total`);
+		}
 	}
 	const tapSkipLines = (text.match(/^not ok \d+ .*# (?:SKIP|TODO)/gm) ?? []).length;
-	return { totals, seen, tapSkipLines };
+	return { totals, plan, problems, tapSkipLines, ok: problems.length === 0 };
 }
 
 export function manifestForTap(meta, text) {
-	const { totals, seen, tapSkipLines } = tapTotals(text);
+	const summary = tapSummary(text);
+	const { totals, tapSkipLines } = summary;
 	return {
 		schemaVersion: SCHEMA_VERSION,
 		kind: 'tap',
@@ -206,7 +239,12 @@ export function manifestForTap(meta, text) {
 		files: [],
 		skipped: tapSkipLines > 0 ? [`tap-skip-lines:${tapSkipLines}`] : [],
 		todo: totals.todo > 0 ? [`tap-todo:${totals.todo}`] : [],
-		tap: { ...totals, cancelled: totals.cancelled, parsed: seen },
+		tap: {
+			...totals,
+			plan: summary.plan,
+			parsed: summary.ok,
+			problems: summary.problems,
+		},
 		exitCode: meta.exitCode,
 	};
 }

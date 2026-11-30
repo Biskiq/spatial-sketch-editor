@@ -163,7 +163,9 @@ if (suite.kind === 'vitest') {
 	const manifest = manifestForTap({ ...meta, exitCode: result.status ?? 1 }, result.stdout ?? '');
 	writeJson(manifestPath, manifest);
 	if (!manifest.tap.parsed) {
-		console.error(`run-suite: ${name} emitted no readable TAP totals`);
+		console.error(
+			`run-suite: ${name} emitted an incomplete TAP summary (${manifest.tap.problems.join('; ')})`,
+		);
 		process.exit(1);
 	}
 	console.log(
@@ -171,12 +173,19 @@ if (suite.kind === 'vitest') {
 			`${manifest.counts.failed} failed, ${manifest.counts.skipped} skipped, ${manifest.counts.todo} todo`,
 	);
 	if (result.status !== 0) process.exit(result.status ?? 1);
-	if (manifest.counts.failed > 0 || manifest.counts.skipped > 0 || manifest.counts.todo > 0) {
+	if (
+		manifest.counts.failed > 0 ||
+		manifest.counts.skipped > 0 ||
+		manifest.counts.todo > 0 ||
+		manifest.tap.cancelled > 0
+	) {
 		console.error(`run-suite: ${name} did not report a clean, skip-free TAP run`);
 		process.exit(1);
 	}
-	if (manifest.counts.cases === 0) {
-		console.error(`run-suite: ${name} reported zero tests`);
+	if (manifest.counts.cases === 0 || manifest.counts.passed !== manifest.counts.cases) {
+		console.error(
+			`run-suite: ${name} reported ${manifest.counts.passed} passed of zero-or-more tests`,
+		);
 		process.exit(1);
 	}
 } else {

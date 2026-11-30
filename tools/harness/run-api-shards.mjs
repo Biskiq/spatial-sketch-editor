@@ -15,8 +15,8 @@ import { join } from 'node:path';
 
 import pg from 'pg';
 
-import { API_SHARDS, inventoryIssues, shardFiles } from './api-shards.mjs';
-import { evidenceName, manifestForTap, tapTotals, writeJson } from './evidence.mjs';
+import { API_SHARDS, inventory, inventoryIssues, shardFiles } from './api-shards.mjs';
+import { evidenceName, manifestForTap, tapSummary, writeJson } from './evidence.mjs';
 
 const { Client, Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -28,6 +28,24 @@ const issues = inventoryIssues();
 if (issues.length > 0) {
 	console.error(`run-api-shards: ${issues.join('; ')}`);
 	process.exit(2);
+}
+// The three shard runners must assign every test file exactly once. This is
+// the same exact-membership rule the evidence checker enforces on the
+// manifests, proven here before any process starts.
+const complete = inventory();
+const assigned = Object.keys(API_SHARDS).flatMap((shard) => shardFiles(shard));
+const assignedSet = new Set(assigned);
+if (assigned.length !== complete.files.length || assignedSet.size !== complete.files.length) {
+	console.error(
+		`run-api-shards: shard membership is ${assignedSet.size} unique of ${complete.files.length} files`,
+	);
+	process.exit(2);
+}
+for (const shard of Object.keys(API_SHARDS)) {
+	if (shardFiles(shard).length === 0) {
+		console.error(`run-api-shards: shard ${shard} is empty`);
+		process.exit(2);
+	}
 }
 
 const evidenceDirectory = process.env.EVIDENCE_DIR ?? '.harness/evidence';
@@ -144,12 +162,26 @@ async function main() {
 		}));
 		manifest.counts.files = result.files.length;
 		writeJson(join(evidenceDirectory, `${evidenceName(meta.slug)}.manifest.json`), manifest);
-		const { totals, seen } = tapTotals(result.output);
+		const summary = tapSummary(result.output);
 		console.log(
-			`run-api-shards: ${result.shard} exit ${result.code}, ${totals.tests} tests, ${totals.pass} passed, ` +
-				`${totals.skipped} skipped, ${totals.todo} todo`,
+			`run-api-shards: ${result.shard} exit ${result.code}, ${summary.totals.tests} tests, ` +
+				`${summary.totals.pass} passed, ${summary.totals.skipped} skipped, ${summary.totals.todo} todo`,
 		);
-		if (result.code !== 0 || !seen || totals.fail > 0 || totals.skipped > 0 || totals.todo > 0) {
+		if (!summary.ok) {
+			console.error(
+				`run-api-shards: ${result.shard} incomplete TAP summary (${summary.problems.join('; ')})`,
+			);
+		}
+		if (
+			result.code !== 0 ||
+			!summary.ok ||
+			summary.totals.tests === 0 ||
+			summary.totals.pass !== summary.totals.tests ||
+			summary.totals.fail > 0 ||
+			summary.totals.skipped > 0 ||
+			summary.totals.todo > 0 ||
+			summary.totals.cancelled > 0
+		) {
 			failed = true;
 		}
 	}

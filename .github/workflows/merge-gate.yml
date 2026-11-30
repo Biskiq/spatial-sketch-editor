@@ -1,9 +1,10 @@
 # Single required check: merge gate.
 #
 # The gate re-derives the expected jobs from the classifier and fails closed.
-# Every suite writes a manifest; the evidence job fails when a manifest is
-# missing, a shard was dropped, a case was skipped or a lane was empty. A job
-# result is no longer the whole proof, and an upload failure cannot read green.
+# Every suite writes a manifest; the final merge-gate job runs the population
+# check and then the job-level gate. A missing manifest, dropped shard, skipped
+# case, malformed case inventory or lane mismatch fails the one required status,
+# so an upload failure cannot read green.
 name: Merge gate
 on:
   pull_request:
@@ -12,6 +13,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  # A failed merge group cancels its remaining verification jobs; the batch
+  # cannot merge and its evidence would be discarded.
+  actions: write
 concurrency:
   # A merge group is an isolated validation of one batch. Cancelling it when
   # another group appears would discard evidence GitHub is already waiting for.
@@ -83,7 +87,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.profile != 'minimal'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,16 +105,30 @@ jobs:
       # One install for every lane: discovery is a few seconds per lane and a
       # per-lane job would pay the install again for each one.
       - name: Write the canonical population
+        env:
+          PROFILE: ${{ needs.prepare.outputs.profile }}
         run: |
-          for lane in fast arch heavy cohort complete; do
-            node tools/harness/discover.mjs --lane "$lane" --out ".harness/evidence/discover.$lane.json"
+          for lane in fast arch heavy cohort; do
+            if [ "$PROFILE" = "full" ]; then
+              node tools/harness/discover.mjs --lane "$lane" --cases \
+                --out ".harness/evidence/discover.$lane.cases.json" \
+                --files-out ".harness/evidence/discover.$lane.json"
+            else
+              node tools/harness/discover.mjs --lane "$lane" --out ".harness/evidence/discover.$lane.json"
+            fi
           done
+          node tools/harness/discover.mjs --lane complete --out ".harness/evidence/discover.complete.json"
       - uses: actions/upload-artifact@v4
         with:
           name: evidence-discover
           path: .harness/evidence
           if-no-files-found: error
           retention-days: 14
+      - name: Cancel merge-group siblings on failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/harness/cancel-run.mjs
 
   lint:
     name: static checks
@@ -130,8 +148,13 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npx biome ci .
       - run: npm run test:tooling
-      - name: Admission service conformance
-        run: node --test tools/admission/admission.test.mjs
+      - name: Harness and admission controls
+        run: npm run test:harness
+      - name: Cancel merge-group siblings on failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/harness/cancel-run.mjs
 
   suite:
     name: ${{ matrix.job }}
@@ -140,7 +163,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      # A merge group cancels its matrix siblings on the first hard failure;
+      # pull requests run to completion and keep every diagnostic.
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
@@ -186,6 +211,11 @@ jobs:
           path: .harness/evidence
           if-no-files-found: warn
           retention-days: 14
+      - name: Cancel merge-group siblings on failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/harness/cancel-run.mjs
 
   api:
     name: npm run test:api
@@ -224,6 +254,11 @@ jobs:
         run: node tools/harness/api-shards.mjs
       - name: Run three isolated DB shards from one migrated template
         run: node tools/harness/run-api-shards.mjs
+      - name: Cancel merge-group siblings on failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/harness/cancel-run.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -232,10 +267,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  evidence:
-    name: verification evidence
+  gate:
+    name: merge gate
+    if: always()
     needs: [prepare, discover, lint, suite, api]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.profile != 'minimal'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -246,12 +281,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - name: Download all suite evidence
+        if: needs.prepare.outputs.profile != 'minimal'
+        uses: actions/download-artifact@v4
         with:
           pattern: evidence-*
           path: .harness/evidence
           merge-multiple: true
       - name: Require the exact population
+        if: needs.prepare.outputs.profile != 'minimal'
         env:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
@@ -259,22 +297,6 @@ jobs:
         run: |
           node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --plan .harness/plan.json > /dev/null
           node tools/harness/check-manifest.mjs --plan .harness/plan.json
-
-  gate:
-    name: merge gate
-    if: always()
-    needs: [prepare, discover, lint, suite, api, evidence]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - name: Require every expected job
         env:
           EVENT_NAME: ${{ github.event_name }}

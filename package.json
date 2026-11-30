@@ -34,6 +34,7 @@
     "check:project-model": "npm run check -w @portfolio/project-model",
     "test": "vitest run",
     "test:admitted": "node tools/admission/vitest.mjs",
+    "test:harness": "node --test tools/harness/*.test.mjs tools/admission/*.test.mjs",
     "test:fast": "vitest run --mode fast",
     "test:arch": "vitest run --mode arch",
     "test:heavy": "vitest run --mode heavy",

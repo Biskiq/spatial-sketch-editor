@@ -6,16 +6,16 @@
  * `success` result from every expected job. A missing, skipped, cancelled or
  * failed job fails the gate, as does an unknown event or profile.
  *
- * The evidence job is part of the expected set: it fails when a manifest is
- * missing, a shard was dropped, a case was skipped or a lane was empty. A job
- * result alone is no longer the whole proof, and the gate still refuses a merge
- * group that is not Full.
+ * The evidence checks run in this same job, before the job-level gate, so a
+ * missing manifest, dropped shard, skipped case or empty lane fails the one
+ * required status directly. A job result alone is never the whole proof, and
+ * the gate still refuses a merge group that is not Full.
  */
 const EVENTS = new Set(['pull_request', 'merge_group', 'workflow_dispatch']);
 const EXPECTED = {
 	minimal: ['prepare'],
-	lean: ['prepare', 'discover', 'lint', 'suite', 'evidence'],
-	full: ['prepare', 'discover', 'lint', 'suite', 'api', 'evidence'],
+	lean: ['prepare', 'discover', 'lint', 'suite'],
+	full: ['prepare', 'discover', 'lint', 'suite', 'api'],
 };
 
 function fail(message) {

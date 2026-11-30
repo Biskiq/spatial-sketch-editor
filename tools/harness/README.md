@@ -12,12 +12,13 @@ only contract here.
   suite still runs through its own producer and the evidence checker still
   requires its own manifest.
 - `matrix.mjs` turns the profile into the workflow matrix and writes
-  `.harness/plan.json`, the exact suite and lane population the evidence job
-  enforces.
+  `.harness/plan.json`, the exact suite and lane population the final merge-gate
+  job enforces.
 - `discover.mjs` writes the canonical population for one lane
   (`fast`, `arch`, `heavy`, `cohort`, `complete`). Files come from Vitest's own
-  project resolution; `--cases` adds the full case inventory where exact case-ID
-  equivalence is the point.
+  project resolution. Full certification runs `--cases` for the four execution
+  lanes, which writes both the case inventory and its files-only sibling
+  (`--files-out`) from one collection; Lean writes files only.
 - `shard.mjs` replaces positional `--shard` with longest-first placement over
   per-file history (`shard-history.json`). A cold file gets its lane's cohort
   median. `--verify` proves the shard files partition the canonical set exactly.
@@ -26,14 +27,22 @@ only contract here.
   OS/arch. A Vitest report is kept even when the suite fails. The TAP lane
   refuses any skip.
 - `run-group.mjs` runs one matrix job's suites. A pull request runs all of them
-  and reports the first failure; a merge group cancels siblings on the first
-  hard failure.
+  and reports the first failure; a merge group stops at the first hard failure.
+  The suite matrix also sets `fail-fast` for merge groups, and
+  `cancel-run.mjs` cancels the rest of the run through the Actions API.
 - `check-manifest.mjs` fails closed: every required suite must have a manifest,
-  every canonical file exactly once, zero skips/todos, and the lane discoveries
-  must partition `discover.complete.json`.
-- `gate.mjs` requires `success` from every job the profile implies, including
-  `discover` and `evidence`. A missing, skipped, cancelled or failed job fails;
-  a merge group must be Full.
+  every canonical file exactly once, zero skips/todos/cancellations, and the
+  lane discoveries must partition `discover.complete.json`. On Full, the union
+  of executed case IDs must equal the canonical case inventory with exact
+  multiplicity; a missing or malformed inventory fails. Inactive lanes (Heavy
+  or API when the plan says so) still own their discovery files but must have
+  no manifest. The API lane must have exactly the three declared shards, each
+  covering exactly its runner's files, with a complete and consistent TAP
+  summary and more than zero tests.
+- `gate.mjs` requires `success` from every job the profile implies. The gate job
+  runs the evidence checker before the job-level gate, so a missing artifact,
+  dropped shard or membership mismatch fails the single required status. A
+  missing, skipped, cancelled or failed job fails; a merge group must be Full.
 - `check-docs.mjs` resolves documentation links and written paths.
 - `api-shards.mjs` and `run-api-shards.mjs` run the DB lane in three isolated
   shards from one migrated template; the core shard starts empty so migrations
@@ -42,15 +51,21 @@ only contract here.
 ## Evidence
 
 Every suite job uploads its evidence directory as a GitHub Actions artifact
-(first-party `actions/upload-artifact`). The evidence job downloads them all,
-regenerates the plan from the prepare outputs and runs the checker. A missing
-artifact is a failure, so an upload problem can never read green.
+(first-party `actions/upload-artifact`). The final `merge gate` job downloads
+them all, regenerates the plan from the prepare outputs and runs the checker
+before the job-level gate. A missing artifact is a failure, so an upload
+problem can never read green.
 
 Manifests are schema-versioned JSON. `bodyMs` is the sum of assertion durations;
 `collectAndEnvironmentMs` is the file window minus that sum, because Vitest
 reports no finer split. `history.mjs` folds the manifests into
 `shard-history.json`, the per-file timing the shard planner reads; a file absent
 from history is cold and gets its lane's cohort median.
+
+The final `merge gate` job downloads every suite artifact, runs the population
+check and then requires the expected job results. Keeping both in one job saves
+a checkout and an executor without weakening either check: a failed population
+check fails the required status directly.
 
 ## Profiles
 
@@ -80,8 +95,13 @@ order-dependent pair and proves shared mode fails it while isolation passes.
 ## Local admission
 
 `node tools/admission/service.mjs` holds the machine budget: max(1, cores − 2)
-CPU slots and max(3 GiB, 25% of RAM) reserved for interactive work. The client
-starts it detached on an owner-only Unix socket. Use:
+CPU slots, with max(3 GiB, 25% of RAM) reserved for interactive work; the
+admission budget is the remainder, and memory is estimated per worker (1 GiB
+pure, 2 GiB mounted/compiler, 3 GiB DB/build). The client starts it detached on
+an owner-only Unix socket under a startup lock, so concurrent worktrees start
+exactly one service. A lease is the acquiring connection: a client that dies
+returns its capacity, and cancellation forwards the signal and waits for Vitest
+to exit before releasing. Use:
 
 ```sh
 npm run test:admitted -- run --mode fast
@@ -93,11 +113,13 @@ than overcommitting. `npm run harness:admission` is the conformance test.
 
 ## Merge queue
 
-The owner activates the prepared ruleset `.github/rulesets/main-branch.json`.
-It permits merge commits and sets the queue method to `MERGE` to preserve packet
-history and blame-ignore SHAs, with one entry per batch, `ALLGREEN`, three
-concurrent builds and a 60-minute check response timeout. Apply or restore it
-with:
+A merge group cancels its matrix siblings on the first hard failure and the
+failing job cancels the rest of the run through the Actions API; a pull request
+keeps every diagnostic. The owner activates the prepared ruleset
+`.github/rulesets/main-branch.json`. It permits merge commits and sets the queue
+method to `MERGE` to preserve packet history and blame-ignore SHAs, with one
+entry per batch, `ALLGREEN`, three concurrent builds and a 60-minute check
+response timeout. Apply or restore it with:
 
 ```sh
 gh api --method PUT repos/Biskiq/spatial-sketch-editor/rulesets/22803329 \

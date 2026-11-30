@@ -173,13 +173,12 @@ it('runs the lean profile for a code pull request and expands on its paths', () 
 		discover: { result: 'success' },
 		lint: { result: 'success' },
 		suite: { result: 'success' },
-		evidence: { result: 'success' },
 		api: { result: 'skipped' }
 	};
 	expect(fixture.run(GATE, { jobs: lean }).status).toBe(0);
-	// The evidence job is part of the proof: its failure fails the gate even
-	// when every suite job is green.
-	expect(fixture.run(GATE, { jobs: { ...lean, evidence: { result: 'failure' } } }).status).toBe(1);
+	// The population check runs inside the gate job; a failed suite job still
+	// fails the one required status.
+	expect(fixture.run(GATE, { jobs: { ...lean, suite: { result: 'failure' } } }).status).toBe(1);
 	expect(fixture.run(GATE, { jobs: { ...lean, discover: { result: 'skipped' } } }).status).toBe(1);
 	expect(
 		fixture.run(GATE, {
@@ -200,8 +199,7 @@ it('requires every Full job and refuses a non-Full merge group', () => {
 		discover: { result: 'success' },
 		lint: { result: 'success' },
 		suite: { result: 'success' },
-		api: { result: 'success' },
-		evidence: { result: 'success' }
+		api: { result: 'success' }
 	};
 	expect(fixture.run(GATE, { jobs: full }).status).toBe(1);
 	expect(
