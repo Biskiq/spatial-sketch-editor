@@ -78,7 +78,7 @@ export function layoutSeed(): ProofLayoutSeed {
 		[0, 0],
 		0,
 		nextLayoutPresetObjectId(document, capture),
-		document.floor.id
+		document.levels[0]!.id
 	);
 	if (plan.kind !== 'success' || plan.createdObjectId === undefined) {
 		throw new Error(
@@ -100,7 +100,7 @@ export function withLayoutObjects(base: ProofLayoutSeed, count: number): ProofLa
 			[index * 3, index * 2],
 			0,
 			nextLayoutPresetObjectId(document, capture),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		if (plan.kind !== 'success' || plan.createdObjectId === undefined) {
 			throw new Error(`conformance Layout object ${index} was refused`);
@@ -250,6 +250,7 @@ export function foldedPartitionDocument(anchor: LayoutVec2 = [3, 2]): LayoutDocu
 	document.walls = [
 		{
 			id: 'wall-p',
+			levelId: 'floor',
 			startJunctionId: 'j-p1',
 			endJunctionId: 'j-p2',
 			thickness: THICK,

@@ -88,7 +88,7 @@ async function supportedProject(
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: createEmptyWallFirstLayoutDocument().floor.id
+		levelId: createEmptyWallFirstLayoutDocument().levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error('the wall fixture was refused');
 	let layout = planned.document;

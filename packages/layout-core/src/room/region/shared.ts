@@ -27,7 +27,7 @@ export function reject(
 }
 
 export function layoutIds(document: LayoutDocumentWallFirst): Set<string> {
-	const ids = new Set<string>([document.floor.id]);
+	const ids = new Set<string>(document.levels.map((level) => level.id));
 	for (const collection of [
 		document.junctions,
 		document.walls,

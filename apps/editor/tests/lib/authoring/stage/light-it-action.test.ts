@@ -38,7 +38,7 @@ function fixtureLayout() {
 		points: [[0, 0], [8, 0], [8, 6], [0, 6]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (result.kind !== 'success') throw new Error('light-it fixture was refused');
 	return result.document;

@@ -61,13 +61,15 @@ export function g1DocumentWithRooms(
 	options: G1DocumentOptions = {}
 ): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
-	document.floor.id = 'floor-ground';
-	document.floor.name = 'Ground Floor';
-	document.floor.elevation = options.elevation ?? 0;
+	document.levels[0]!.id = 'floor-ground';
+	document.levels[0]!.name = 'Ground Floor';
+	document.levels[0]!.elevation = options.elevation ?? 0;
 	for (const roomSpec of rooms) {
 		appendRoom(document, roomSpec, options);
 	}
-	document.objects.push(...objects);
+	document.objects.push(
+		...objects.map((object) => ({ ...object, levelId: document.levels[0]!.id })),
+	);
 	return document;
 }
 
@@ -94,6 +96,7 @@ function appendRoom(
 	roomSpec.edges.forEach((edge, index) => {
 		document.walls.push({
 			id: wallIds[index]!,
+			levelId: document.levels[0]!.id,
 			startJunctionId: junctionFor(edge.start),
 			endJunctionId: junctionFor(edge.end),
 			thickness: roomSpec.wallThickness ?? DEFAULT_WALL_THICKNESS,
@@ -259,6 +262,7 @@ export function g1ElevatedFloorDocument(): LayoutDocumentWallFirst {
 export function g1Object(kind: LayoutObject['kind'], id: string, overrides: Partial<LayoutObject> = {}): LayoutObject {
 	const base: LayoutObject = {
 		id,
+		levelId: 'floor',
 		kind,
 		position: [1, 0.5, 1],
 		rotation: [0, 0, 0],

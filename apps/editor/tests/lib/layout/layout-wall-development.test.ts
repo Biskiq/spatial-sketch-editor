@@ -60,6 +60,7 @@ function documentOf(centerline: LayoutWall['centerline'], start: LayoutVec2, end
   document.walls = [
     {
       id: 'wall-a',
+      levelId: 'floor',
       startJunctionId: 'j-a',
       endJunctionId: 'j-b',
       thickness: 0.2,
@@ -836,7 +837,7 @@ describe('C3 checkpoint 4 — Opening stations in the developed frame', () => {
       document,
       { wallId, kind: 'window', offset, width, height: 1.2, sillHeight: 1 },
       mintLayoutIdCapture(() => `c3-opening-${document.openings.length}`),
-      document.floor.id
+      document.levels[0]!.id
     );
     if (placed.kind !== 'success') throw new Error(JSON.stringify(placed.rejection));
     return placed.document;

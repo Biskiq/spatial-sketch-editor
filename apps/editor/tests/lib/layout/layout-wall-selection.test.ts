@@ -27,7 +27,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
-		floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...document.levels[0]!, id: 'floor-1', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -37,7 +37,7 @@ function commitChain(
 	baseline: LayoutDocumentWallFirst,
 	points: [number, number][]
 ): LayoutDocumentWallFirst {
-	const plan = planWallChain({ baseline, points, close: false, capture: freshCapture(), levelId: baseline.floor.id });
+	const plan = planWallChain({ baseline, points, close: false, capture: freshCapture(), levelId: baseline.levels[0]!.id });
 	if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 	return plan.document;
 }
@@ -92,7 +92,7 @@ describe('P23.6 wall-first Room selection', () => {
 			points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)],
 			close: true,
 			capture: freshCapture(),
-			levelId: baseDocument().floor.id
+			levelId: baseDocument().levels[0]!.id
 		});
 		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 		return plan.document;

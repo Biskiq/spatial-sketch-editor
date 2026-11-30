@@ -103,7 +103,7 @@ describe('T-P1 · a level Wall compiles and meshes byte-identically to the pre-b
 
 			const joins = legJoinsByWall(geometry.junctions);
 			const meshes = geometry.walls.map((wall) => {
-				const built = buildStandaloneWallMesh(wall, document.floor.elevation, joins.get(wall.wallId) ?? null);
+				const built = buildStandaloneWallMesh(wall, document.levels[0]!.elevation, joins.get(wall.wallId) ?? null);
 				expect(built.issues).toEqual([]);
 				const mesh = built.mesh!;
 				return {

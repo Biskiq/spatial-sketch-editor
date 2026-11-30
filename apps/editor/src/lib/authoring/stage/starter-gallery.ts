@@ -104,7 +104,7 @@ export function buildStarterEnclosureLayout(): LayoutDocumentWallFirst {
 		points: STARTER_ENCLOSURE_POINTS.map((point) => [point[0], point[1]] as LayoutVec2),
 		close: true,
 		capture: STARTER_TEMPLATE_ID_CAPTURE,
-		levelId: baseline.floor.id,
+		levelId: baseline.levels[0]!.id,
 	});
 	if (plan.kind !== 'success') {
 		throw new Error(`the canonical starter enclosure no longer plans: ${plan.rejection.code}`);

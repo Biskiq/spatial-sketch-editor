@@ -63,6 +63,7 @@ function geometry() {
 	const document = g1DocumentWithRooms([g1RoomPolygon('room', [[0, 0], [8, 0], [8, 6], [0, 6]])]);
 	document.regions.push({
 		id: 'terrace',
+		levelId: document.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
 		elevation: 0.2,

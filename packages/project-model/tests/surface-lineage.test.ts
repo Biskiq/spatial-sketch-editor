@@ -16,6 +16,7 @@ function wallLayout(ids: readonly string[]): LayoutDocumentWallFirst {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.walls = ids.map((id, index) => ({
 		id,
+		levelId: 'floor',
 		startJunctionId: `${id}:start`,
 		endJunctionId: `${id}:end`,
 		thickness: 0.2,
@@ -33,6 +34,7 @@ function scene(assignments: CameraFreeSceneDocument['surfaceFinishes'] = []): Ca
 function slab(id: string, role: 'floor' | 'overhead', points: readonly [number, number][]): LayoutRegion {
 	return {
 		id,
+		levelId: 'floor-ground',
 		role,
 		footprint: { kind: 'polygon', points: points.map(([x, z]) => [x, z]) },
 		elevation: 0.2,
@@ -127,7 +129,7 @@ describe('Layout surface identity and lineage', () => {
 			points: [[2, 0], [2, 4]],
 			close: false,
 			capture: freshCapture(),
-			levelId: beforeLayout.floor.id,
+			levelId: beforeLayout.levels[0]!.id,
 			endpointHostSnaps: [
 				{ pointIndex: 0, wallId: bottom },
 				{ pointIndex: 1, wallId: top }
@@ -163,7 +165,7 @@ describe('Layout surface identity and lineage', () => {
 		const beforeLayout = g1DocumentWithRooms([g1RoomPolygon('source-space', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 		const sourceRoom = beforeLayout.rooms[0]!;
 		const duplicate = planDuplicateIsolatedRoom(
-			beforeLayout, { roomId: sourceRoom.id, delta: [12, 0] }, freshCapture(), beforeLayout.floor.id
+			beforeLayout, { roomId: sourceRoom.id, delta: [12, 0] }, freshCapture(), beforeLayout.levels[0]!.id
 		);
 		expect(duplicate.kind).toBe('success');
 		if (duplicate.kind !== 'success') return;
@@ -421,6 +423,7 @@ describe('Layout surface identity and lineage', () => {
 		const reference = { kind: 'region-face', regionId: 'straddles-notch', face: 'top' } as const;
 		document.regions.push({
 			id: reference.regionId,
+			levelId: 'floor-ground',
 			role: 'floor',
 			footprint: { kind: 'polygon', points: [[1, 1], [5, 1], [1, 5]] },
 			elevation: 0.2,

@@ -107,7 +107,8 @@ describe('P23B durable fixture contracts', () => {
 			}
 
 			expect(codec.success, spec.id).toBe(true);
-			const canonical = serializeWallFirstLayoutDocument(document);
+			if (!codec.success) continue;
+			const canonical = codec.canonicalJson;
 			expect(shape(document), spec.id).toEqual(verdict.shape);
 			expect(sha256(canonical), spec.id).toBe(verdict.canonicalSha256);
 			// The shipped gate this row pins: `admitted`, or the rejection code.
@@ -118,7 +119,7 @@ describe('P23B durable fixture contracts', () => {
 				// D-12 identity: a role change keeps the unrelated Room's id, the
 				// object's ownership and the Opening's host.
 				expect(topology, spec.id).toBeUndefined();
-				const changed = planDeleteWall(document, 'c-a1', freshCapture(), document.floor.id);
+				const changed = planDeleteWall(document, 'c-a1', freshCapture(), document.levels[0]!.id);
 				expect(changed.kind, spec.id).toBe('success');
 				if (changed.kind === 'success') {
 					expect(changed.document.rooms.map((room) => room.id), spec.id).toContain('room-k');

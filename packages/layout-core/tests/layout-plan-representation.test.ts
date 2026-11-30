@@ -40,7 +40,7 @@ function rectangleDocument(options: { elevation?: number; wallHeight?: number } 
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: options.elevation ?? 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: options.elevation ?? 0 }],
 		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: (
 			[
@@ -51,6 +51,7 @@ function rectangleDocument(options: { elevation?: number; wallHeight?: number } 
 			] as const
 		).map(([id, startJunctionId, endJunctionId]) => ({
 			id,
+			levelId: 'floor',
 			startJunctionId,
 			endJunctionId,
 			thickness: 0.2,

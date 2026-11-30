@@ -48,7 +48,7 @@ describe('P23.6e extra — angled neighbours stay distinct Rooms', () => {
 			points: [p(0, -4), p(3.5, -4), p(3.5, 1.5), p(0, 1.5)],
 			close: true,
 			capture: freshCapture(),
-			levelId: baseDocument().floor.id
+			levelId: baseDocument().levels[0]!.id
 		});
 		if (room.kind !== 'success') throw new Error('room birth failed');
 		return commit(room.document, p(0, 0.13), p(0.88, -4));
@@ -129,6 +129,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 			walls: [
 				{
 					id: 'host',
+					levelId: 'floor',
 					startJunctionId: 'host-a',
 					endJunctionId: 'host-b',
 					thickness: 0.1,
@@ -138,6 +139,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 				},
 				{
 					id: 'old-wall',
+					levelId: 'floor',
 					startJunctionId: 'existing',
 					endJunctionId: 'old-end',
 					thickness: 0.1,
@@ -153,7 +155,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 			points: [canonicalPoint, p(2, -2)],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(result.kind).toBe('success');
 		if (result.kind !== 'success') return;
@@ -174,6 +176,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 			walls: [
 				{
 					id: 'host',
+					levelId: 'floor',
 					startJunctionId: 'host-a',
 					endJunctionId: 'host-b',
 					thickness: 0.2,
@@ -264,6 +267,7 @@ describe('P23.6e extra — one Junction identity per physical node', () => {
 			walls: [
 				{
 					id: 'wall-a',
+					levelId: 'floor',
 					startJunctionId: 'junction-a',
 					endJunctionId: 'junction-b',
 					thickness: 0.2,
@@ -273,6 +277,7 @@ describe('P23.6e extra — one Junction identity per physical node', () => {
 				},
 				{
 					id: 'wall-b',
+					levelId: 'floor',
 					startJunctionId: 'junction-a',
 					endJunctionId: 'junction-c',
 					thickness: 0.2,
@@ -329,6 +334,7 @@ describe('P23.6e extra — one Junction identity per physical node', () => {
 			walls: [
 				{
 					id: 'wall-a',
+					levelId: 'floor',
 					startJunctionId: 'junction-a',
 					endJunctionId: 'junction-b',
 					thickness: 0.2,

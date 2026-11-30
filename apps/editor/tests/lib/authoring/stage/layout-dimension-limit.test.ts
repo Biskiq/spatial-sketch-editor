@@ -32,7 +32,7 @@ function standaloneWall(length = 6): { document: LayoutDocumentWallFirst; wallId
 		points: [[0, 0], [length, 0]],
 		close: false,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error(`the dimension fixture was refused: ${planned.rejection.code}`);
 	return { document: planned.document, wallId: planned.document.walls[0]!.id };
@@ -46,7 +46,7 @@ function enclosure(size: number): LayoutDocumentWallFirst {
 		points: [[0, 0], [size, 0], [size, size / 1.5], [0, size / 1.5]],
 		close: true,
 		capture: freshCapture(),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (planned.kind !== 'success') throw new Error(`the enclosure fixture was refused: ${planned.rejection.code}`);
 	return planned.document;
@@ -83,7 +83,7 @@ describe('the supported geometry dimension', () => {
 			points: [[0, 0], [6, 1]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (planned.kind !== 'success') throw new Error(planned.rejection.code);
 		const result = planExactWallLength(planned.document, {
@@ -117,7 +117,7 @@ describe('the supported geometry dimension', () => {
 			points: [[0, 0], [OVER_LIMIT, 0]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(refused).toMatchObject({
 			kind: 'rejected',
@@ -129,7 +129,7 @@ describe('the supported geometry dimension', () => {
 			points: [[0, 0], [LIMIT, 0]],
 			close: false,
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(accepted.kind).toBe('success');
 	});
@@ -184,7 +184,7 @@ describe('the supported geometry dimension', () => {
 			document,
 			{ wallId, kind: 'door', offset: 1, width: 1, height: 2.1, sillHeight: 0 },
 			freshCapture(),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		if (opening.kind === 'rejected') throw new Error(`the Opening fixture was refused: ${opening.rejection.code}`);
 		const openingId = opening.changedOpeningIds[0]!;
@@ -193,7 +193,7 @@ describe('the supported geometry dimension', () => {
 				opening.document,
 				{ wallId, kind: 'door', offset: 1, width: OVER_LIMIT, height: 2.1, sillHeight: 0 },
 				freshCapture(),
-				document.floor.id
+				document.levels[0]!.id
 			)
 		).toMatchObject({
 			kind: 'rejected',
@@ -275,7 +275,7 @@ describe('the supported geometry envelope at import', () => {
 			baseline,
 			{ wallId: baseline.walls[0]!.id, kind: 'door', offset: 1, width: 1, height: 2.1, sillHeight: 0 },
 			freshCapture(),
-			baseline.floor.id
+			baseline.levels[0]!.id
 		);
 		if (openingPlan.kind === 'rejected') throw new Error(`the Opening fixture was refused: ${openingPlan.rejection.code}`);
 

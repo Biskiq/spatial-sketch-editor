@@ -26,6 +26,7 @@ function regionDocument(): LayoutDocumentWallFirst {
 	]);
 	document.regions.push({
 		id: 'terrace',
+		levelId: document.levels[0]!.id,
 		role: 'floor',
 		footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
 		elevation: 0.2,
@@ -42,6 +43,7 @@ function slabsDocument(): LayoutDocumentWallFirst {
 	document.regions.push(
 		{
 			id: 'mat',
+			levelId: document.levels[0]!.id,
 			role: 'floor',
 			footprint: { kind: 'polygon', points: [[1, 1], [3, 1], [3, 2], [1, 2]] },
 			elevation: 0,
@@ -51,6 +53,7 @@ function slabsDocument(): LayoutDocumentWallFirst {
 		},
 		{
 			id: 'canopy',
+			levelId: document.levels[0]!.id,
 			role: 'overhead',
 			footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
 			elevation: 2.6,

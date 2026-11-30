@@ -257,8 +257,8 @@ export function layoutFacts(
 		}
 		const world =
 			region.role === 'overhead'
-				? document.floor.elevation + region.elevation
-				: document.floor.elevation + region.elevation;
+				? document.levels[0]!.elevation + region.elevation
+				: document.levels[0]!.elevation + region.elevation;
 		return [
 			{
 				label: 'Kind',

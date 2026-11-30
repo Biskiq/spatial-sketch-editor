@@ -40,7 +40,7 @@ const TAN30 = Math.tan(Math.PI / 6);
 let nonce = 0;
 
 function chain(baseline: LayoutDocumentWallFirst, points: LayoutVec2[], close: boolean, height: number) {
-	const plan = planWallChain({ baseline, points, close, capture: freshCapture(), levelId: baseline.floor.id, height });
+	const plan = planWallChain({ baseline, points, close, capture: freshCapture(), levelId: baseline.levels[0]!.id, height });
 	if (plan.kind !== 'success') throw new Error(plan.rejection.message);
 	return plan.document;
 }

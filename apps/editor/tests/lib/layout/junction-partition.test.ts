@@ -51,7 +51,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 		junctions: [...junctionById].map(([id, point]) => ({ id, point })),
 		walls: walls.map((wall): LayoutWall => {
 			const start = junctionById.get(wall.start[0])!;
@@ -102,8 +102,8 @@ function buildUnion(documentValue: LayoutDocumentWallFirst) {
 	const meshes: ReturnType<typeof buildEditorWallMesh>[] = [];
 	for (const wall of compilation.geometry.walls) {
 		const resolved = ends.get(wall.wallId) ?? { start: null, end: null };
-		const editor = buildEditorWallMesh(wall, documentValue.floor.elevation, resolved);
-		const museum = buildMuseumWallMesh(wall, documentValue.floor.elevation, resolved);
+		const editor = buildEditorWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
+		const museum = buildMuseumWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
 		expect(editor.issues, `${wall.wallId} editor`).toEqual([]);
 		expect(museum.issues, `${wall.wallId} museum`).toEqual([]);
 		// (e) the two copies are byte-identical for the same fixture.
@@ -125,7 +125,7 @@ function boxesOf(documentValue: LayoutDocumentWallFirst): StraightWallBox[] {
 			end: [end[0], end[1]],
 			thickness: wall.thickness,
 			height: wall.height,
-			base: documentValue.floor.elevation
+			base: documentValue.levels[0]!.elevation
 		};
 	});
 }
@@ -165,11 +165,12 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 		const documentValue: LayoutDocumentWallFirst = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
 			junctions: [...junctionById].map(([id, point]) => ({ id, point })),
 			walls: [
 				{
 					id: 'w1',
+					levelId: 'floor',
 					startJunctionId: 'ja',
 					endJunctionId: 'j',
 					thickness: 0.2,
@@ -183,6 +184,7 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 				},
 				{
 					id: 'w2',
+					levelId: 'floor',
 					startJunctionId: 'j',
 					endJunctionId: 'jb',
 					thickness: 0.2,
@@ -560,8 +562,8 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 		const ends = legJoinsByWall(compilation.geometry.junctions);
 		for (const wall of compilation.geometry.walls) {
 			const resolved = ends.get(wall.wallId) ?? { start: null, end: null };
-			const editor = buildEditorWallMesh(wall, documentValue.floor.elevation, resolved);
-			const museum = buildMuseumWallMesh(wall, documentValue.floor.elevation, resolved);
+			const editor = buildEditorWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
+			const museum = buildMuseumWallMesh(wall, documentValue.levels[0]!.elevation, resolved);
 			// Blocking, empty mesh — the renderer never becomes the first place an
 			// unpartitioned Junction becomes visible.
 			expect(editor.mesh, wall.wallId).toBeUndefined();

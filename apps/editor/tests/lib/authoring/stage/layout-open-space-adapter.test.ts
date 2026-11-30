@@ -46,6 +46,7 @@ type Mounted = {
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -84,7 +85,7 @@ function gallery(open: boolean): LayoutDocumentWallFirst {
 			}
 		]
 	};
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	if (!open) {
 		document.walls.push(wall('wall-d', 'j-d', 'j-a'));
 		document.rooms[0]!.boundary.push({ wallId: 'wall-d', direction: 'forward' });
@@ -95,7 +96,7 @@ function gallery(open: boolean): LayoutDocumentWallFirst {
 /** Two enclosed Rooms share one divider; Erase merges them into `room-a`. */
 function sharedRoomPair(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	document.junctions = [
 		junction('j-a', [0, 0]), junction('j-b', [4, 0]), junction('j-c', [4, 3]), junction('j-d', [0, 3]),
 		junction('j-e', [8, 0]), junction('j-f', [8, 3])
@@ -468,7 +469,7 @@ describe('Room Ink and accepted Open Space creation', () => {
 		expect(created.openings).toEqual([{ ...opening, wallId: openingWallId, offset: expect.closeTo(0.75) }]);
 
 		const reference = (kind: string, id: string, contentRevision: string) =>
-			layoutSubjectReference({ kind, id, contentRevision, levelId: baseline.floor.id });
+			layoutSubjectReference({ kind, id, contentRevision, levelId: baseline.levels[0]!.id });
 		const afterContentId = facade.snapshot().sourceContentId;
 		const births = [
 			['room', booth.id], ['junction', splitStart], ['junction', splitEnd],
@@ -503,7 +504,7 @@ describe('Room Ink and accepted Open Space creation', () => {
 		const snapshot = facade.snapshot();
 		const divided = await host.accept(wallChainCommitIntent({
 			...snapshot.acceptedRevision, contentRevision: stageUnitRevision(snapshot, 'layout'),
-			levelId: baseline.floor.id, capture: mintLayoutIdCapture(), operationId: 'divide-open-gallery',
+			levelId: baseline.levels[0]!.id, capture: mintLayoutIdCapture(), operationId: 'divide-open-gallery',
 			payload: {
 				points: [[2, 0], [2, 3]], close: false, junctionSnaps: [],
 				hostSnaps: [{ pointIndex: 0, wallId: 'wall-a' }, { pointIndex: 1, wallId: 'wall-c' }],
@@ -534,12 +535,12 @@ describe('Room Ink and accepted Open Space creation', () => {
 	it('rejects a forged target set and a stale revision through acceptance', async () => {
 		const baseline = { ...gallery(true), rooms: [] };
 		const { facade, host } = await mount(baseline);
-		const outline = findSpaceCreationOutline(baseline, baseline.floor.id, [2, 1.5]);
+		const outline = findSpaceCreationOutline(baseline, baseline.levels[0]!.id, [2, 1.5]);
 		if (outline.kind !== 'outline') throw new Error('Expected an outline');
 		const snapshot = facade.snapshot();
 		const intent = spaceCreateIntent({
 			cycle: outline.cycle, capture: mintLayoutIdCapture(), operationId: 'room-test-intent',
-			...snapshot.acceptedRevision, levelId: baseline.floor.id, contentRevision: stageUnitRevision(snapshot, 'layout')
+			...snapshot.acceptedRevision, levelId: baseline.levels[0]!.id, contentRevision: stageUnitRevision(snapshot, 'layout')
 		});
 		expect((await host.accept({ ...intent, targets: intent.targets.slice(1) })).kind).toBe('refused');
 		expect((await host.accept({ ...intent, expectedRevision: { ...intent.expectedRevision, revisionId: 'stale' } })).kind).toBe('refused');

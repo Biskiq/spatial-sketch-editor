@@ -236,7 +236,7 @@ export type WallChainPlanOptions = {
 	capture: LayoutIdCapture;
 	/**
 	 * The explicit working level. Required and refused unless it
-	 * names `baseline.floor.id`; the chain never infers its level from the document.
+	 * names `baseline.levels[0].id`; the chain never infers its level from the document.
 	 */
 	levelId: string;
 	/**

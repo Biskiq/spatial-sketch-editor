@@ -101,10 +101,10 @@ export const P23B11_PRODUCTION_CARRY_REFERENCE: readonly P23B11ProductionCarryRo
 	},
 	{
 		id: 'f-d12-exact-coincidence-role-change',
-		operationDocumentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240',
+		operationDocumentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36',
 		fidelity: true,
 		reconciliation: {
-			documentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240',
+			documentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36',
 			retiredRoomIds: [],
 			rooms: [
 				{ id: 'room-k', name: 'Room k' },
@@ -121,10 +121,10 @@ export const P23B11_PRODUCTION_CARRY_REFERENCE: readonly P23B11ProductionCarryRo
 	},
 	{
 		id: 'f-d12-full-containment-role-change',
-		operationDocumentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240',
+		operationDocumentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36',
 		fidelity: true,
 		reconciliation: {
-			documentSha256: 'be2e1bebe718ec466fb47acf5b9c84768be79ce9ab13dcf7cc4858468eeaa240',
+			documentSha256: '9e6db8e1b418f6ed8286c0d2f8cf8509dbee6f486ae4133a508505c820bf5c36',
 			retiredRoomIds: [],
 			rooms: [
 				{ id: 'room-k', name: 'Room k' },

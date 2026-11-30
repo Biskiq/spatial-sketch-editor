@@ -112,6 +112,7 @@ function cloneRoomEnclosure(
 		const rebuiltCenterline = roundRebuild?.wallCenterlines.get(wallId);
 		clonedWalls.push({
 			id: newId,
+			levelId: wall.levelId,
 			startJunctionId: junctionIdMap.get(wall.startJunctionId)!,
 			endJunctionId: junctionIdMap.get(wall.endJunctionId)!,
 			thickness: wall.thickness,

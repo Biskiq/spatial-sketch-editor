@@ -249,7 +249,7 @@ function scene(walls: WallSeed[], elevation = 0): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation },
+		levels: [{ id: 'floor-1', name: 'Floor 1', elevation }],
 		junctions: [...junctionById].map(([id, point]) => ({ id, point })),
 		walls: walls.map(
 			(wall): LayoutWall =>

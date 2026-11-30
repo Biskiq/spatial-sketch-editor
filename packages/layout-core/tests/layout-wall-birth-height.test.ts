@@ -37,7 +37,7 @@ function planWallSegment(
 	return planWallSegmentRaw({
 		...options,
 		capture: freshCapture(),
-		levelId: options.levelId ?? options.baseline.floor.id
+		levelId: options.levelId ?? options.baseline.levels[0]!.id
 	});
 }
 
@@ -47,7 +47,7 @@ function planWallChain(
 	return planWallChainRaw({
 		...options,
 		capture: freshCapture(),
-		levelId: options.levelId ?? options.baseline.floor.id
+		levelId: options.levelId ?? options.baseline.levels[0]!.id
 	});
 }
 
@@ -57,7 +57,7 @@ function planDuplicateIsolatedRoom(
 	document: RoomDuplicateArgs[0],
 	intent: RoomDuplicateArgs[1]
 ): ReturnType<typeof planDuplicateIsolatedRoomRaw> {
-	return planDuplicateIsolatedRoomRaw(document, intent, freshCapture(), document.floor.id);
+	return planDuplicateIsolatedRoomRaw(document, intent, freshCapture(), document.levels[0]!.id);
 }
 
 type WallSpec = { id: string; start: string; end: string; height: number };
@@ -70,10 +70,11 @@ function documentWith(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: Object.entries(points).map(([id, point]) => ({ id, point })),
 		walls: walls.map((wall) => ({
 			id: wall.id,
+			levelId: 'floor',
 			startJunctionId: wall.start,
 			endJunctionId: wall.end,
 			thickness: 0.2,

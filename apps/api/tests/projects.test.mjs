@@ -12,7 +12,7 @@ import { Pool } from 'pg';
 import test, { after, before } from 'node:test';
 
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE } from '@portfolio/layout-core/geometry';
-import { canonicalUnitJson } from '@portfolio/project-model/units';
+import { canonicalUnitJson, serializeValidatedProjectEnvelope } from '@portfolio/project-model/units';
 
 import { createApp } from '../dist/app.js';
 import { runMigrations } from '../dist/migrate.js';
@@ -46,8 +46,8 @@ function oversizedProjectDocument(projectId) {
 	const document = projectDocument('Oversized project', { id: projectId });
 	const layout = {
 		units: 'meters',
-		formatVersion: 12,
-		floor: { id: 'floor', name: 'Floor', elevation: 0 },
+		formatVersion: 13,
+		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 		junctions: [
 			{ id: 'j-1', point: [0, 0] },
 			{ id: 'j-2', point: [2000, 0] }
@@ -55,6 +55,7 @@ function oversizedProjectDocument(projectId) {
 		walls: [
 			{
 				id: 'w-1',
+				levelId: 'floor',
 				startJunctionId: 'j-1',
 				endJunctionId: 'j-2',
 				thickness: 0.2,
@@ -353,13 +354,32 @@ test('project payload just under 2 MiB is accepted', async () => {
 	assert.equal(response.json().version, 1);
 });
 
+test('a two-Level Layout Save is refused by the capability gate', async () => {
+	const projectId = track(nextProjectId());
+	const cookie = await sessionCookie(app, 'google:ml1-owner');
+	const request = await saveRequestBody(projectDocument('Two levels', { id: projectId }));
+	const envelope = JSON.parse(request.capture.canonicalJson);
+	envelope.units.layout.data.levels.push({ id: 'upper', name: 'Upper', elevation: 3 });
+	envelope.units.layout.header.contentRevision =
+		`sha256-${createHash('sha256').update(canonicalUnitJson(envelope.units.layout.data)).digest('hex')}`;
+	request.capture.canonicalJson = serializeValidatedProjectEnvelope(envelope);
+
+	const refused = await save(projectId, cookie, request);
+	assert.equal(refused.statusCode, 400, refused.body);
+	assert.equal(refused.json().error.code, 'invalid_project');
+	assert.ok(
+		refused.json().issues?.some((issue) => issue.code === 'multilevel_unavailable'),
+		refused.body
+	);
+});
+
 test('Layout regions round-trip and an outgoing Layout head remains listed and recoverable', async () => {
 	const projectId = track(nextProjectId());
 	const owner = await sessionCookie(app, 'google:v1a-owner');
 	const outsider = await sessionCookie(app, 'google:v1a-outsider');
 	const current = projectDocument('Raised platform', { id: projectId });
 	current.units.layout.data.regions.push({
-		id: 'platform', role: 'floor', footprint: { kind: 'polygon', points: [[0, 0], [2, 0], [2, 3], [0, 3]] },
+		id: 'platform', levelId: 'floor', role: 'floor', footprint: { kind: 'polygon', points: [[0, 0], [2, 0], [2, 3], [0, 3]] },
 		elevation: 0.45, thickness: 0.18, form: { kind: 'flat' }, intendedGaps: []
 	});
 	const request = await saveRequestBody(current);

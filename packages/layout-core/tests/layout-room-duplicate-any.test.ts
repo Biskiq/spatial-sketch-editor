@@ -44,7 +44,7 @@ function sharedWallDocument(withDoor = false): LayoutDocumentWallFirst {
 	const base: LayoutDocumentWallFirst = {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0.5 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0.5 }],
 		junctions: [
 			{ id: 'j-a', point: [0, 0] },
 			{ id: 'j-m', point: [3, 0] },
@@ -54,19 +54,19 @@ function sharedWallDocument(withDoor = false): LayoutDocumentWallFirst {
 			{ id: 'j-d', point: [0, 4] }
 		],
 		walls: [
-			{ id: 'wall-a1', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-a1', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-a2', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-a2', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-b', startJunctionId: 'j-b', endJunctionId: 'j-c', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-c1', startJunctionId: 'j-c', endJunctionId: 'j-n', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-c1', startJunctionId: 'j-c', endJunctionId: 'j-n', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-c2', startJunctionId: 'j-n', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-c2', startJunctionId: 'j-n', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-d', startJunctionId: 'j-d', endJunctionId: 'j-a', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-e', startJunctionId: 'j-m', endJunctionId: 'j-n', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-e', startJunctionId: 'j-m', endJunctionId: 'j-n', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' }, name: 'Party wall' }
 		],
 		rooms: [],
@@ -118,7 +118,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 		const capture = freshCapture();
 		const before = JSON.stringify(source);
 
-		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.floor.id));
+		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.levels[0]!.id));
 
 		// The source document is untouched: same ids, same party Wall, same Rooms.
 		expect(JSON.stringify(source)).toBe(before);
@@ -152,7 +152,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 	it('[cap:layout.room-duplicate edge] copies the Door without its outside relation and reports the dropped relation', () => {
 		const source = sharedWallDocument(true);
 		const capture = freshCapture();
-		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.floor.id));
+		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.levels[0]!.id));
 
 		expect(plan.droppedRoomRelations).toEqual([
 			{ openingId: 'opening:door:1', roomIds: ['room-left', 'room-right'] }
@@ -187,6 +187,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 				...base.walls,
 				{
 					id: 'wall-stub',
+					levelId: 'floor',
 					startJunctionId: 'j-m',
 					endJunctionId: 'j-t',
 					thickness: 0.2,
@@ -197,7 +198,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 			]
 		};
 		const capture = freshCapture();
-		const plan = success(planDuplicateRoom(withStub, { roomId: 'room-left', delta: [10, 0] }, capture, withStub.floor.id));
+		const plan = success(planDuplicateRoom(withStub, { roomId: 'room-left', delta: [10, 0] }, capture, withStub.levels[0]!.id));
 		expect(plan.createdWallIds).not.toContain(capturedId(capture, 'wall-stub-copy'));
 		expect(plan.document.walls.filter((wall) => wall.id === 'wall-stub')).toHaveLength(1);
 		expect(plan.createdWallIds).toHaveLength(4);
@@ -205,7 +206,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 
 	it('reports no dropped relation when the Room has no door relation', () => {
 		const source = sharedWallDocument();
-		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.floor.id));
+		const plan = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.levels[0]!.id));
 		expect(plan.droppedRoomRelations).toEqual([]);
 	});
 
@@ -216,6 +217,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 			objects: [
 				{
 					id: 'obj-profile',
+					levelId: 'floor',
 					kind: 'profile',
 					position: [1, 0.5, 1],
 					rotation: [0, 0, 0],
@@ -224,7 +226,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 				}
 			]
 		};
-		expect(rejection(planDuplicateRoom(withProfile, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), withProfile.floor.id)).code).toBe(
+		expect(rejection(planDuplicateRoom(withProfile, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), withProfile.levels[0]!.id)).code).toBe(
 			'profile_object_read_only'
 		);
 
@@ -232,7 +234,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 			...source,
 			walls: source.walls.filter((wall) => wall.id !== 'wall-d')
 		};
-		expect(rejection(planDuplicateRoom(missing, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), missing.floor.id)).code).toBe(
+		expect(rejection(planDuplicateRoom(missing, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), missing.levels[0]!.id)).code).toBe(
 			'invalid_reference'
 		);
 	});
@@ -240,20 +242,20 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 	it('keeps A4’s isolated planner refusing the shared-boundary Room', () => {
 		const source = sharedWallDocument();
 		expect(
-			rejection(planDuplicateIsolatedRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.floor.id)).code
+			rejection(planDuplicateIsolatedRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.levels[0]!.id)).code
 		).toBe('room_not_isolated');
 	});
 
 	it('derives every created id from the captured nonce, deterministically', () => {
 		const source = sharedWallDocument(true);
-		const first = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.floor.id));
-		const second = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.floor.id));
+		const first = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.levels[0]!.id));
+		const second = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, freshCapture(), source.levels[0]!.id));
 		expect(first.createdRoomId).not.toBe(second.createdRoomId);
 		expect(first.createdWallIds).not.toEqual(second.createdWallIds);
 		// One capture replays the same identities for Redo.
 		const capture = freshCapture();
-		const replayA = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.floor.id));
-		const replayB = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.floor.id));
+		const replayA = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.levels[0]!.id));
+		const replayB = success(planDuplicateRoom(source, { roomId: 'room-left', delta: [10, 0] }, capture, source.levels[0]!.id));
 		expect(replayA.createdRoomId).toBe(replayB.createdRoomId);
 		expect(replayA.createdWallIds).toEqual(replayB.createdWallIds);
 	});

@@ -61,7 +61,7 @@ function chain(
 		points,
 		close: options.close,
 		capture: options.captures(),
-		levelId: document.floor.id,
+		levelId: document.levels[0]!.id,
 		...(options.hostSnapEnds
 			? {
 					endpointHostSnaps: [
@@ -117,7 +117,7 @@ export function addOpenings(
 			current,
 			{ wallId: wall.id, kind, offset: length / 2 - 0.5 },
 			captures(),
-			current.floor.id
+			current.levels[0]!.id
 		);
 		if (plan.kind !== 'success') throw new Error(`opening refused on ${wall.id}`);
 		current = plan.document;

@@ -94,7 +94,7 @@ function componentPath(room: CompiledRoom): { floor: Mesh; floorShadow: Mesh; ce
 	floor.position.set(0, room.floorElevation, 0);
 	floor.rotation.set(-Math.PI / 2, 0, 0);
 
-	// `<T.ShapeGeometry args={[shapes.floor]} />` on the second mesh: a new
+	// `<T.ShapeGeometry args={[shapes.levels[0]!]} />` on the second mesh: a new
 	// triangulation of the same Shape.
 	const floorShadow = new Mesh(
 		new ShapeGeometry(floorShape),

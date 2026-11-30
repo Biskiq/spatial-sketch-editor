@@ -28,6 +28,7 @@ const ELEVATION = 0.5;
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -128,7 +129,7 @@ function hallAndBooth(): LayoutDocumentWallFirst {
 			overhead: 'closed',
 		}
 	];
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 
@@ -155,7 +156,7 @@ function lastWallOpenSpace(): LayoutDocumentWallFirst {
 			overhead: 'closed',
 		}
 	];
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 
@@ -170,10 +171,10 @@ describe('production Plan pick provider', () => {
 		const baseline = hallAndBooth();
 		baseline.walls.pop();
 		baseline.rooms.pop();
-		const outline = findSpaceCreationOutline(baseline, baseline.floor.id, [20, 20]);
+		const outline = findSpaceCreationOutline(baseline, baseline.levels[0]!.id, [20, 20]);
 		if (outline.kind !== 'outline') throw new Error('Expected the Booth outline.');
 		const plan = planCreateOpenSpace({
-			baseline, levelId: baseline.floor.id, capture: captureFor('nested-booth-pick'), cycle: outline.cycle
+			baseline, levelId: baseline.levels[0]!.id, capture: captureFor('nested-booth-pick'), cycle: outline.cycle
 		});
 		if (plan.kind !== 'planned') throw new Error(plan.message);
 		const mounted = await mount(plan.document);

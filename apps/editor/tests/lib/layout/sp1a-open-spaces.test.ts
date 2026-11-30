@@ -35,6 +35,7 @@ const POINTS = [
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -194,10 +195,10 @@ function compiledRoom(document: LayoutDocumentWallFirst) {
 }
 
 describe('SP1a — format 9 and canonical composition', () => {
-	it('T1 compiles an enclosed Space with the Layout 12 generated-surface bounds', () => {
+	it('T1 compiles an enclosed Space with the Layout 13 generated-surface bounds', () => {
 		const document = twoRoomDocument();
 		expect(document.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
-		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(12);
+		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(13);
 		const compiled = compileWallFirstLayoutGeometry(document);
 		expect(hasBlockingLayoutIssues(compiled.issues)).toBe(false);
 		expect(compiled.geometry.rooms).toHaveLength(2);
@@ -570,7 +571,7 @@ describe('SP1a — R-1 one-Wall certification', () => {
 			],
 			close: false,
 			capture: captureFor('sp1a-reclose'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-b' },
 				{ pointIndex: 3, junctionId: 'j-a' }
@@ -596,7 +597,7 @@ describe('SP1a — R-1 one-Wall certification', () => {
 			],
 			close: false,
 			capture: captureFor('sp1a-one-side'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'j-b' }]
 		});
 		expect(oneSide.kind).toBe('success');
@@ -614,15 +615,15 @@ describe('SP1a — R-2 persistence version ownership', () => {
 		});
 	}
 
-	it('has one authority: the Layout unit header and payload are both format 12', async () => {
+	it('has one authority: the Layout unit header and payload are both format 13', async () => {
 		const project = await projectWithOpenSpace();
 		expect(project.units.layout.header.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
 		expect(project.units.layout.data.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
 		expect(LAYOUT_UNIT_FORMAT_VERSION).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
-		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(12);
+		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(13);
 	});
 
-	it('Save then Load round-trips byte-identically at format 12', async () => {
+	it('Save then Load round-trips byte-identically at format 13', async () => {
 		const project = await projectWithOpenSpace();
 		const saved = serializeProjectEnvelope(project);
 		const loaded = validateProjectEnvelope(JSON.parse(saved));
@@ -635,10 +636,10 @@ describe('SP1a — R-2 persistence version ownership', () => {
 
 	it('T19 keeps virtual edges out of visitor geometry and releases the open Space', async () => {
 		const baseline = { ...openDocument('three-wall'), rooms: [] };
-		const outline = findSpaceCreationOutline(baseline, baseline.floor.id, [3, 2]);
+		const outline = findSpaceCreationOutline(baseline, baseline.levels[0]!.id, [3, 2]);
 		if (outline.kind !== 'outline') throw new Error('Expected a Room tool proposal.');
 		const plan = planCreateOpenSpace({
-			baseline, cycle: outline.cycle, levelId: baseline.floor.id, capture: captureFor('visitor-room-birth')
+			baseline, cycle: outline.cycle, levelId: baseline.levels[0]!.id, capture: captureFor('visitor-room-birth')
 		});
 		if (plan.kind !== 'planned') throw new Error(plan.message);
 		const project = await createUnitProject({ id: 'room-tool-visitor', name: 'Room tool visitor', layout: plan.document });

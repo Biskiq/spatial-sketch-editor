@@ -13,7 +13,7 @@ import { distance } from '../vec2';
 function cloneDocument(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
 	return {
 		...document,
-		floor: { ...document.floor },
+		levels: document.levels.map((level) => ({ ...level })),
 		junctions: document.junctions.map((junction) => ({
 			...junction,
 			point: [junction.point[0], junction.point[1]],

@@ -61,7 +61,7 @@ type Mounted = {
 /** A closed 6 × 4 enclosure: four Walls, one Room, no Opening. */
 function fixtureDocument(): LayoutDocumentWallFirst {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -72,7 +72,7 @@ function fixtureDocument(): LayoutDocumentWallFirst {
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	return chained.document;

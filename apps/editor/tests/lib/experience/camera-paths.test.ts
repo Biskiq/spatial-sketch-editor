@@ -479,7 +479,7 @@ describe('R217.S29 Camera paths', () => {
 			close: true,
 			height: 3,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		});
 		expect(room.kind).toBe('success');
 		if (room.kind !== 'success') return;
@@ -511,7 +511,7 @@ describe('R217.S29 Camera paths', () => {
 			close: true,
 			height: 3,
 			capture: freshCapture(),
-			levelId: base.floor.id
+			levelId: base.levels[0]!.id
 		});
 		expect(room.kind).toBe('success');
 		if (room.kind !== 'success') return;
@@ -519,7 +519,7 @@ describe('R217.S29 Camera paths', () => {
 			room.document,
 			{ wallId: room.document.walls[0]!.id, kind: 'door', offset: 2.4, width: 1.2, height: 2.1 },
 			freshCapture(),
-			base.floor.id
+			base.levels[0]!.id
 		);
 		expect(opening.kind).toBe('success');
 		if (opening.kind !== 'success') return;
@@ -535,14 +535,14 @@ describe('R217.S29 Camera paths', () => {
 		// Nonzero Floor datum: the same crossing at y=3.2 clears a datum-0 wall but
 		// is inside a wall whose floor is raised to 2.5 m.
 		const raised = createEmptyWallFirstLayoutDocument();
-		raised.floor.elevation = 2.5;
+		raised.levels[0]!.elevation = 2.5;
 		const raisedRoom = planWallChain({
 			baseline: raised,
 			points: [[0, 0], [6, 0], [6, 4], [0, 4]],
 			close: true,
 			height: 3,
 			capture: freshCapture(),
-			levelId: raised.floor.id
+			levelId: raised.levels[0]!.id
 		});
 		expect(raisedRoom.kind).toBe('success');
 		if (raisedRoom.kind !== 'success') return;

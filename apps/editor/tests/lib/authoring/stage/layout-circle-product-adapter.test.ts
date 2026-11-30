@@ -54,7 +54,7 @@ function circleFixture(): { document: LayoutDocumentWallFirst; wallId: string; o
 		created.document,
 		{ wallId: created.wallId, kind: 'window', offset: length * 0.2, width: 1.2, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		created.document.floor.id
+		created.document.levels[0]!.id
 	);
 	if (opening.kind !== 'success') throw new Error(JSON.stringify(opening.rejection));
 	return { document: opening.document, wallId: created.wallId, openingId: opening.changedOpeningIds[0]! };

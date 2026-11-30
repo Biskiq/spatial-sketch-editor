@@ -29,6 +29,7 @@ const LINE: LayoutWallCenterline = { kind: 'line' };
 function wall(id: string, start: string, end: string) {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,

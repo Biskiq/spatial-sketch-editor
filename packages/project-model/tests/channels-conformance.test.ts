@@ -33,17 +33,17 @@ const DOCUMENT = await createUnitProject({
 	name: 'Fixture',
 	layout: (() => {
 		const layout = createEmptyWallFirstLayoutDocument();
-		layout.floor = { id: 'floor-2', name: 'First floor', elevation: 3 };
+		layout.levels[0]! = { id: 'floor-2', name: 'First floor', elevation: 3 };
 		layout.junctions = [
 			{ id: 'junction-1', point: [0, 0] },
 			{ id: 'junction-2', point: [5, 0] },
 			{ id: 'junction-3', point: [5, 4] }
 		];
-		layout.walls = [
-			{ id: 'wall-1', startJunctionId: 'junction-1', endJunctionId: 'junction-2', thickness: 0.2, height: 3,
-			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-2', startJunctionId: 'junction-2', endJunctionId: 'junction-3', thickness: 0.1, height: 3,
-			top: { kind: 'level' }, centerline: { kind: 'line' } }
+				layout.walls = [
+			{ id: 'wall-1', levelId: 'floor-2', startJunctionId: 'junction-1', endJunctionId: 'junction-2', thickness: 0.2, height: 3,
+				top: { kind: 'level' }, centerline: { kind: 'line' } },
+			{ id: 'wall-2', levelId: 'floor-2', startJunctionId: 'junction-2', endJunctionId: 'junction-3', thickness: 0.1, height: 3,
+				top: { kind: 'level' }, centerline: { kind: 'line' } }
 		];
 		return layout;
 	})(),

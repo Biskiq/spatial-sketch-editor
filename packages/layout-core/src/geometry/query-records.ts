@@ -2,7 +2,7 @@ import type { FloorAndAabbsUnit } from './delta';
 import { registerDeferredGeneratedField } from './delta';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentWallFirst, LayoutLevel } from '../wall/types';
 import type {
 	CompiledCurveSample,
 	CompiledFloor,
@@ -507,7 +507,7 @@ export function emitBoundsAabb(
 }
 
 export function buildWallFirstFloorAndAggregateAabbs(
-	floor: LayoutDocumentWallFirst['floor'],
+	floor: LayoutLevel,
 	floorRoomIds: readonly string[],
 	floorBounds: LayoutBounds3 | null,
 	documentBounds: LayoutBounds3 | null,

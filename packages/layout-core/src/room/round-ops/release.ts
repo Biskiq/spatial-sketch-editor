@@ -362,6 +362,7 @@ export function planReleaseRoundRoom(options: {
 			};
 			const wallB: LayoutWall = {
 				id: secondWallId,
+				levelId: closedWall.levelId,
 				startJunctionId: cutJunctionId,
 				endJunctionId: seamJunctionId,
 				thickness: closedWall.thickness,
@@ -531,6 +532,7 @@ export function planReleaseRoundRoom(options: {
 			};
 			const wall2: LayoutWall = {
 				id: secondWallId,
+				levelId: closedWall.levelId,
 				startJunctionId: junction1Id,
 				endJunctionId: junction2Id,
 				thickness: closedWall.thickness,

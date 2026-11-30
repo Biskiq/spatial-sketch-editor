@@ -59,6 +59,7 @@ function documentOf(
 	}));
 	document.walls = walls.map((wall) => ({
 		id: wall.id,
+		levelId: 'floor',
 		startJunctionId: wall.start,
 		endJunctionId: wall.end,
 		thickness: 0.2,
@@ -338,6 +339,7 @@ describe('P23.11 slice 3 — curved Room face polygons', () => {
 	it('keeps the reverse traversal of a multi-knot Wall on the same curve', () => {
 		const wall: LayoutWall = {
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,

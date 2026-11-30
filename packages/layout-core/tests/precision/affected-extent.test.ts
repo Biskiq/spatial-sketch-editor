@@ -36,11 +36,12 @@ function documentOf(input: {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 		junctions: input.junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: input.walls.map(
 			(seed): LayoutWall => ({
 				id: seed.id,
+				levelId: 'floor',
 				startJunctionId: seed.start,
 				endJunctionId: seed.end,
 				thickness: 0.2,

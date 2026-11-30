@@ -1,3 +1,4 @@
+import { firstLevel } from '../level/projection';
 import { wallCenterlineSegment } from '../wall/centerline';
 import type {
 	CanonicalDeltaBuilders,
@@ -72,7 +73,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 		defaultWallThickness,
 	): EvaluatedRoomUnit {
 		const room = layoutItem(document, 'rooms', roomIndex)!;
-		const floor = document.floor;
+		const floor = firstLevel(document);
 		const wallThicknessBySegmentId: Record<string, number> = {};
 		const openingHeightLimitBySegmentId: Record<string, number> = {};
 		for (const ref of room.boundary) {
@@ -183,7 +184,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 		const start = pointById.get(wall.startJunctionId);
 		const end = pointById.get(wall.endJunctionId);
 		if (!start || !end) return null;
-		const floor = document.floor;
+		const floor = firstLevel(document);
 		const floorElevation = floor.elevation;
 		const segment = wallCenterlineSegment(wall, start, end, 'forward');
 		let sampled: SampledSegment;
@@ -363,10 +364,10 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 		const minBand = Math.min(...sortedLegs.map((leg) => leg.bottomY));
 		const maxBand = Math.max(...sortedLegs.map((leg) => leg.topY));
 		const resolvedJunction: CompiledJunction = {
-			id: compiledJunctionId(document.floor.id, junctionId),
+			id: compiledJunctionId(firstLevel(document).id, junctionId),
 			cacheKey: cacheKeyOf([
 				'compiled-junction',
-				document.floor.id,
+				firstLevel(document).id,
 				junctionId,
 				point,
 				sortedLegs.map((leg) => ({
@@ -389,7 +390,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 				...(roundedContinuation ? ['rounded-continuation'] : []),
 			]),
 			junctionId,
-			floorId: document.floor.id,
+			floorId: firstLevel(document).id,
 			point,
 			legs: sortedLegs,
 			resolution: resolved.resolution,

@@ -127,7 +127,7 @@ function domainOf(
 			generationId: compileGenerationOf(sourceContentId),
 		}),
 		geometry: runtime.geometry,
-		layoutLevelId: envelope.units.layout.data.floor.id,
+		layoutLevelId: envelope.units.layout.data.levels[0]!.id,
 		datumMeters: layoutDatumMeters(runtime.geometry),
 		scene: runtime.runtimeScene,
 		graph: runtime.graph,

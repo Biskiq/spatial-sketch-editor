@@ -25,6 +25,7 @@ import { buildP23BMatrixFixture, P23B_MATRIX_SPECS } from '../../../../../packag
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -132,7 +133,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document,
 			wallId: 'wall-b',
 			capture: captureFor('sp1c-open-first'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(first.kind).toBe('planned');
 		if (first.kind !== 'planned') return;
@@ -144,7 +145,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document: first.document,
 			wallId: 'wall-c',
 			capture: captureFor('sp1c-open-second'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(second.kind).toBe('planned');
 		if (second.kind !== 'planned') return;
@@ -161,7 +162,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document,
 			wallId: 'wall-a',
 			capture: captureFor('sp1c-last-wall'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(last.kind).toBe('planned');
 		if (last.kind !== 'planned') return;
@@ -177,14 +178,14 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document: enclosedRectangle(),
 			wallId: 'wall-b',
 			capture: captureFor('sp1c-runs-adjacent-first'),
-			levelId: enclosedRectangle().floor.id
+			levelId: enclosedRectangle().levels[0]!.id
 		});
 		if (first.kind !== 'planned') throw new Error('the first adjacent deletion did not plan');
 		const adjacent = planWallDeletion({
 			document: first.document,
 			wallId: 'wall-c',
 			capture: captureFor('sp1c-runs-adjacent-second'),
-			levelId: first.document.floor.id
+			levelId: first.document.levels[0]!.id
 		});
 		if (adjacent.kind !== 'planned') throw new Error('the second adjacent deletion did not plan');
 		const adjacentRoom = adjacent.document.rooms[0]!;
@@ -201,14 +202,14 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document: enclosedRectangle(),
 			wallId: 'wall-b',
 			capture: captureFor('sp1c-runs-opposite-first'),
-			levelId: enclosedRectangle().floor.id
+			levelId: enclosedRectangle().levels[0]!.id
 		});
 		if (oppositeFirst.kind !== 'planned') throw new Error('the first opposite deletion did not plan');
 		const opposite = planWallDeletion({
 			document: oppositeFirst.document,
 			wallId: 'wall-d',
 			capture: captureFor('sp1c-runs-opposite-second'),
-			levelId: oppositeFirst.document.floor.id
+			levelId: oppositeFirst.document.levels[0]!.id
 		});
 		if (opposite.kind !== 'planned') throw new Error('the second opposite deletion did not plan');
 		const oppositeRoom = opposite.document.rooms[0]!;
@@ -229,7 +230,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document,
 			wallId: 'room-0:wall-0',
 			capture: captureFor('sp1c-curved-erase'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		if (plan.kind !== 'planned') throw new Error('the curved outer-Wall deletion did not plan');
 		expect(plan.summary).toMatch(/Its area is now \d+\.\d{2} m²\./);
@@ -243,7 +244,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document: enclosed,
 			wallId: 'grid:h-0-0',
 			capture: captureFor('sp1c-overhead-merge-open'),
-			levelId: enclosed.floor.id
+			levelId: enclosed.levels[0]!.id
 		});
 		if (opened.kind !== 'planned') throw new Error('the opening deletion did not plan');
 		const document = opened.document;
@@ -254,7 +255,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 			document,
 			wallId: 'grid:v-1-0',
 			capture: captureFor('sp1c-overhead-merge'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		if (plan.kind !== 'planned') throw new Error('the shared-Wall deletion did not plan');
 		const merged = plan.spaceNotes.find((note) => note.reason === 'merged');
@@ -277,7 +278,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 				closed: false
 			},
 			capture: captureFor('sp1c-reclose-not-free-standing'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		if (redrawn.kind !== 'planned') throw new Error('the re-close did not plan');
 		expect(redrawn.consequence.kind).toBe('closes');
@@ -297,7 +298,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 				closed: false
 			},
 			capture: captureFor('sp1c-b3-division'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		if (divided.kind !== 'planned') throw new Error('the dividing stroke did not plan');
 		expect(divided.closedRoomIds).toEqual(['room-open']);
@@ -317,7 +318,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 				closed: false
 			},
 			capture: captureFor('sp1c-reclose'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(redrawn.kind).toBe('planned');
 		if (redrawn.kind !== 'planned') return;
@@ -329,7 +330,7 @@ describe('SP1c — Wall deletion consequence lines name the Space', () => {
 
 	it('Remove space keeps the Walls and the other Spaces', () => {
 		const document = threeWallOpenSpace();
-		const plan = planRemoveSpace(document, 'room-open', document.floor.id);
+		const plan = planRemoveSpace(document, 'room-open', document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toEqual([]);

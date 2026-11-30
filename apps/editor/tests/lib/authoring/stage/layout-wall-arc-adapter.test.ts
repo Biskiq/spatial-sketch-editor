@@ -42,7 +42,7 @@ type Mounted = {
 
 function emptyDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
-	document.floor.elevation = ELEVATION;
+	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 
@@ -59,7 +59,7 @@ function openShellDocument(): LayoutDocumentWallFirst {
 		],
 		close: false,
 		capture: freshCapture(),
-		levelId: document.floor.id
+		levelId: document.levels[0]!.id
 	});
 	if (shell.kind !== 'success') throw new Error(`the A3 shell was refused: ${shell.rejection.message}`);
 	return shell.document;

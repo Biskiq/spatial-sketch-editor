@@ -199,7 +199,7 @@ export function layoutSubjectReference(input: {
 
 export function createLayoutInstrument(options: LayoutInstrumentOptions): LayoutInstrument {
 	const mint = options.mintOperationId ?? (() => globalThis.crypto.randomUUID());
-	const levelId = options.document.floor.id;
+	const levelId = options.document.levels[0]!.id;
 	const accepted = new Map<string, string>(
 		layoutWritableFacts(options.document, options.subject).map((fact) => [
 			fact.id,
@@ -785,7 +785,7 @@ export function createLayoutInstrument(options: LayoutInstrumentOptions): Layout
 						targets: [],
 						payload: {
 							point: [point[0], point[1]],
-							floorElevation: options.document.floor.elevation,
+							floorElevation: options.document.levels[0]!.elevation,
 							objectId,
 						},
 						capture,

@@ -99,6 +99,7 @@ function appendRoom(
 		];
 		document.walls.push({
 			id: wallId,
+			levelId: 'floor',
 			startJunctionId: junctionIds[edge]!,
 			endJunctionId: junctionIds[(edge + 1) % vertices.length]!,
 			thickness: 0.2,
@@ -142,6 +143,7 @@ function appendRectangle(
 	for (let edge = 0; edge < points.length; edge += 1) {
 		document.walls.push({
 			id: wallIds[edge]!,
+			levelId: 'floor',
 			startJunctionId: junctionIds[edge]!,
 			endJunctionId: junctionIds[(edge + 1) % points.length]!,
 			thickness: 0.2,
@@ -174,7 +176,7 @@ function buildD12Fixture(kind: 'exact' | 'partial' | 'containment'): LayoutDocum
 		height: 2.1, sillHeight: 0, profile: 'rectangular'
 	});
 	document.objects.push({
-		id: 'obj-k', kind: 'box', position: [3, 0.5, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-k'
+		id: 'obj-k', levelId: 'floor', kind: 'box', position: [3, 0.5, 2], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: 'room-k'
 	});
 	return document;
 }
@@ -188,9 +190,9 @@ function buildN2Fixture(sameComponent: boolean): LayoutDocumentWallFirst {
 			{ id: 'j-b', point: [6, 4] }
 		);
 		document.walls.push(
-			{ id: 'wall-straight', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-straight', startJunctionId: 'j-a', endJunctionId: 'j-m', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' } },
-			{ id: 'wall-curved', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'wall-curved', startJunctionId: 'j-m', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: curve([6, 0], [6, 4], [1, -2], 'wall-curved:knot:1') }
 		);
 		return document;
@@ -202,9 +204,9 @@ function buildN2Fixture(sameComponent: boolean): LayoutDocumentWallFirst {
 		{ id: 'j-d', point: [8, 4] }
 	);
 	document.walls.push(
-		{ id: 'wall-straight', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-straight', startJunctionId: 'j-a', endJunctionId: 'j-b', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } },
-		{ id: 'wall-curved', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-curved', startJunctionId: 'j-c', endJunctionId: 'j-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: curve([0, 4], [8, 4], [4, -4], 'wall-curved:knot:1') }
 	);
 	return document;
@@ -214,7 +216,7 @@ function buildSelfIntersectionFixture(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push({ id: 'j-a', point: [0, 0] }, { id: 'j-b', point: [1, 0] });
 	document.walls.push({
-		id: 'wall-self-crossing', startJunctionId: 'j-a', endJunctionId: 'j-b',
+		id: 'wall-self-crossing', levelId: 'floor', startJunctionId: 'j-a', endJunctionId: 'j-b',
 		thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: curve([0, 0], [1, 0], [5, 0], 'wall-self-crossing:knot:1')
 	});
@@ -225,7 +227,7 @@ function buildZeroLengthFixture(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push({ id: 'j-a', point: [0, 0] }, { id: 'j-b', point: [0, 0] });
 	document.walls.push({
-		id: 'wall-zero-length', startJunctionId: 'j-a', endJunctionId: 'j-b',
+		id: 'wall-zero-length', levelId: 'floor', startJunctionId: 'j-a', endJunctionId: 'j-b',
 		thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' }
 	});
@@ -239,7 +241,7 @@ function buildOpenRoomBoundaryFixture(): LayoutDocumentWallFirst {
 	const wallIds = ['wall-0', 'wall-1', 'wall-2'];
 	for (let edge = 0; edge < wallIds.length; edge += 1) {
 		document.walls.push({
-			id: wallIds[edge]!, startJunctionId: `j-${edge}`, endJunctionId: `j-${edge + 1}`,
+			id: wallIds[edge]!, levelId: 'floor', startJunctionId: `j-${edge}`, endJunctionId: `j-${edge + 1}`,
 			thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: { kind: 'line' }
 		});
@@ -263,11 +265,11 @@ function buildComponentDuplicateJunctionFixture(): LayoutDocumentWallFirst {
 		['p-c1', 'p-c', 'p-d'], ['p-d1', 'p-d', 'p-a']
 	] as const;
 	for (const [id, startJunctionId, endJunctionId] of boundaryWalls) {
-		document.walls.push({ id, startJunctionId, endJunctionId, thickness: 0.2, height: 3,
+		document.walls.push({ id, levelId: 'floor', startJunctionId, endJunctionId, thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' } });
 	}
 	document.walls.push({
-		id: 'p-fold', startJunctionId: 'p-a', endJunctionId: 'p-dup',
+		id: 'p-fold', levelId: 'floor', startJunctionId: 'p-a', endJunctionId: 'p-dup',
 		thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: { kind: 'line' }
 	});

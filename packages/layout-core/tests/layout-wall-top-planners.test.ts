@@ -64,6 +64,7 @@ const allocator: NodingIdAllocator = {
 function wall(id: string, start: string, end: string, overrides: Partial<LayoutWall> = {}): LayoutWall {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -369,7 +370,7 @@ describe('§6.3 · split is exact at the cut (T-P2)', () => {
 			const plan = planWallSplit(document, 'w1', cut, allocator);
 			expect(plan.kind, `cut ${cut}`).toBe('success');
 			if (plan.kind !== 'success') continue;
-			const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.floor.id);
+			const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.levels[0]!.id);
 			expect(joined.kind, `cut ${cut}`).toBe('success');
 			if (joined.kind !== 'success') continue;
 			expect(joined.document.walls[0], `cut ${cut}`).toEqual(document.walls[0]);
@@ -447,7 +448,7 @@ describe('§6.3 · join and dissolve merge tops exactly', () => {
 		]);
 		// w2 starts at 4 m: continuity needs its start top to equal w1's end top.
 		document.walls[1] = { ...document.walls[1]!, height: 4, top: { kind: 'slope', startRise: 0, endRise: 1 } };
-		const plan = planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+		const plan = planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.walls[0]).toMatchObject({
@@ -462,7 +463,7 @@ describe('§6.3 · join and dissolve merge tops exactly', () => {
 				wall('w1', 'a', 'b', { top: first }),
 				wall('w2', 'b', 'c', { top: second, height: secondHeight })
 			]);
-			return planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+			return planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 		};
 
 		// Down then up: the joint is a valley, which has no level/slope/gable encoding.
@@ -489,7 +490,7 @@ describe('§6.3 · join and dissolve merge tops exactly', () => {
 			wall('w1', 'a', 'b', { top: { kind: 'slope', startRise: 0, endRise: 1 } }),
 			wall('w2', 'b', 'c', { height: 4 })
 		]);
-		const plan = planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+		const plan = planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 		expect(plan).toMatchObject({ kind: 'rejected', rejection: { code: 'wall_top_not_joinable' } });
 	});
 });
@@ -537,7 +538,7 @@ describe('§6.3 · duplicate, Room move, bend and straighten keep the top', () =
 			document,
 			{ roomId: 'room', delta: [10, 0] },
 			freshCapture(),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -614,7 +615,7 @@ describe('§3.3 · exact breakpoints and decimal apex cuts', () => {
 		const plan = planWallSplit(document, 'w1', 2.3, allocator);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
-		const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.floor.id);
+		const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.levels[0]!.id);
 		expect(joined.kind).toBe('success');
 		if (joined.kind !== 'success') return;
 		expect(serializeWallFirstLayoutDocument(joined.document)).toBe(
@@ -628,7 +629,7 @@ describe('§3.3 · exact breakpoints and decimal apex cuts', () => {
 			wall('w1', 'b', 'a', { top: slope }),
 			wall('w2', 'b', 'c', { top: slope })
 		]);
-		const joined = planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+		const joined = planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 		expect(joined.kind).toBe('success');
 		if (joined.kind !== 'success') return;
 		expect(joined.document.walls).toHaveLength(1);
@@ -647,7 +648,7 @@ describe('§3.3 · exact breakpoints and decimal apex cuts', () => {
 			wall('w1', 'a', 'b', { height: 4, top: { kind: 'slope', startRise: 0, endRise: peakRise } }),
 			wall('w2', 'b', 'c', { top: { kind: 'slope', startRise: 1 + peakRise / 2, endRise: 0 } })
 		]);
-		const joined = planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+		const joined = planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 		expect(joined.kind).toBe('success');
 		if (joined.kind !== 'success') return;
 		const merged = joined.document.walls[0]!;
@@ -768,7 +769,7 @@ describe('§6.3 · split then join preserves the geometry (oracle property)', ()
 						);
 					}
 				}
-				const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.floor.id);
+				const joined = planDissolveJunction(plan.document, plan.junctionId, freshCapture(), document.levels[0]!.id);
 				expect(joined.kind, label).toBe('success');
 				if (joined.kind !== 'success') continue;
 				expect(validateWallFirstLayoutDocument(joined.document).success, label).toBe(true);
@@ -826,7 +827,7 @@ function topDeviation(
 function roundTrip(document: LayoutDocumentWallFirst, cut: number): LayoutDocumentWallFirst {
 	const split = planWallSplit(document, 'w1', cut, allocator);
 	if (split.kind !== 'success') throw new Error(split.rejection.message);
-	const joined = planDissolveJunction(split.document, split.junctionId, freshCapture(), document.floor.id);
+	const joined = planDissolveJunction(split.document, split.junctionId, freshCapture(), document.levels[0]!.id);
 	if (joined.kind !== 'success') throw new Error(joined.rejection.message);
 	return joined.document;
 }
@@ -918,12 +919,13 @@ describe('T-P2 · split then join is geometrically equivalent and canonical', ()
 				? entry
 				: {
 						...entry,
+						levelId: 'floor',
 						startJunctionId: entry.endJunctionId,
 						endJunctionId: entry.startJunctionId,
 						top: reverseWallTop(entry.top, 10 - 6.1)
 					}
 		);
-		const joined = planDissolveJunction({ ...split.document, walls }, split.junctionId, freshCapture(), document.floor.id);
+		const joined = planDissolveJunction({ ...split.document, walls }, split.junctionId, freshCapture(), document.levels[0]!.id);
 		expect(joined.kind).toBe('success');
 		if (joined.kind !== 'success') return;
 		const merged = joined.document.walls[0]!;
@@ -979,7 +981,7 @@ describe('§6.3 · Split and Join keep the ceiling of every unchanged Room', () 
 		const cutJunction = plan.document.junctions.find(
 			(entry) => !shed.junctions.some((old) => old.id === entry.id)
 		)!;
-		const joined = planDissolveJunction(plan.document, cutJunction.id, freshCapture(), shed.floor.id);
+		const joined = planDissolveJunction(plan.document, cutJunction.id, freshCapture(), shed.levels[0]!.id);
 		expect(joined.kind).toBe('success');
 		if (joined.kind === 'success') expect(ceilingOf(joined.document)).toBe(5);
 	});
@@ -1007,7 +1009,7 @@ describe('§6.3 · Split and Join keep the ceiling of every unchanged Room', () 
 		);
 		expect(ceilingOf(document)).toBe(3.5);
 		unchanged(document, () => {
-			const plan = planDissolveJunction(document, 'b', freshCapture(), document.floor.id);
+			const plan = planDissolveJunction(document, 'b', freshCapture(), document.levels[0]!.id);
 			expect(plan).toMatchObject({
 				kind: 'rejected',
 				rejection: { code: 'room_ceiling_changed', roomIds: ['room'] }
@@ -1015,7 +1017,7 @@ describe('§6.3 · Split and Join keep the ceiling of every unchanged Room', () 
 		});
 		// Outside a Room the same join is an ordinary gable.
 		const free = documentOf({ a: [0, 0], b: [5, 0], c: [10, 0] }, [document.walls[0]!, document.walls[1]!]);
-		const plan = planDissolveJunction(free, 'b', freshCapture(), free.floor.id);
+		const plan = planDissolveJunction(free, 'b', freshCapture(), free.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind === 'success') {
 			expect(plan.document.walls[0]!.top).toEqual({
@@ -1145,7 +1147,7 @@ describe('§6.3 · near-degenerate fragments: one station rule, whole refusal', 
 				close: false,
 				endpointHostSnaps: [{ pointIndex: 1, wallId: 'w1' }],
 				capture: freshCapture(),
-				levelId: document.floor.id
+				levelId: document.levels[0]!.id
 			});
 			expect(plan).toMatchObject({ kind: 'rejected', rejection: { code: 'wall_top_split_degenerate' } });
 		});

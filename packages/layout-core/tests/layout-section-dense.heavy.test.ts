@@ -39,6 +39,7 @@ function denseDocument(): LayoutDocumentWallFirst {
 			const id = `wh-${row}-${column}`;
 			walls.push({
 				id,
+				levelId: 'floor',
 				startJunctionId: `j-${row}-${column}`,
 				endJunctionId: `j-${row}-${column + 1}`,
 				thickness: 0.2,
@@ -65,6 +66,7 @@ function denseDocument(): LayoutDocumentWallFirst {
 			const id = `wv-${row}-${column}`;
 			walls.push({
 				id,
+				levelId: 'floor',
 				startJunctionId: `j-${row}-${column}`,
 				endJunctionId: `j-${row + 1}-${column}`,
 				thickness: 0.2,
@@ -91,6 +93,7 @@ function denseDocument(): LayoutDocumentWallFirst {
 			if ((row + column) % 3 !== 0) continue;
 			regions.push({
 				id: `region-${row}-${column}`,
+				levelId: 'floor',
 				role: 'floor' as const,
 				footprint: {
 					kind: 'polygon' as const,

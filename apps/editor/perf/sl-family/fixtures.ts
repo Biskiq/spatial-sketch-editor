@@ -128,6 +128,7 @@ function gridDocument(options: GridOptions): LayoutDocumentWallFirst {
 		const endPoint = junctions.find((junction) => junction.id === end)!.point;
 		const bent = curveEvery !== undefined && wallIndex % curveEvery === 0;
 		walls.push({
+			levelId: 'floor',
 			id,
 			startJunctionId: start,
 			endJunctionId: end,

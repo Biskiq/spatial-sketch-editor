@@ -59,7 +59,7 @@ function fixtureDocument(
 	extraObjects: LayoutDocumentWallFirst['objects'] = []
 ): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
-	base.floor.elevation = ELEVATION;
+	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
 		baseline: base,
 		points: [
@@ -70,7 +70,7 @@ function fixtureDocument(
 		],
 		close: true,
 		capture: freshCapture(),
-		levelId: base.floor.id
+		levelId: base.levels[0]!.id
 	});
 	if (chained.kind !== 'success') throw new Error('the enclosure fixture was refused');
 	const wallId = chained.document.walls[0]!.id;
@@ -78,7 +78,7 @@ function fixtureDocument(
 		chained.document,
 		{ wallId, kind: 'window', offset: 1, width: 1.2, height: 1.2, sillHeight: 1 },
 		freshCapture(),
-		chained.document.floor.id
+		chained.document.levels[0]!.id
 	);
 	if (opening.kind === 'rejected') throw new Error(`opening fixture refused: ${opening.rejection.message}`);
 	opening.document.objects.push(...extraObjects);
@@ -738,6 +738,7 @@ describe('Layout owner height ticks', () => {
 		const mounted = await mount([
 			{
 				id: 'plinth-height-test',
+				levelId: 'floor',
 				kind: 'box',
 				position: [2, 1.25, 2],
 				rotation: [0, 0, 0],
@@ -758,6 +759,7 @@ describe('Layout owner height ticks', () => {
 		const mounted = await mount([
 			{
 				id: 'tilted-height-test',
+				levelId: 'floor',
 				kind: 'box',
 				position: [2, 1.25, 2],
 				rotation: [0.4, 0, 0],

@@ -75,7 +75,7 @@ it('compiles canonically when the prepared Layout belongs to different data', as
 	const outcome = await admitSource(source, CONTEXT, {
 		compileSession,
 		preparedLayout: {
-			data: { ...source.units.layout.data, floor: { ...source.units.layout.data.floor, elevation: 100 } },
+			data: { ...source.units.layout.data, levels: [{ ...source.units.layout.data.levels[0]!, elevation: 100 }] },
 			compiled: { geometry: baseline.snapshot.domain.geometry, issues: [] }
 		}
 	});

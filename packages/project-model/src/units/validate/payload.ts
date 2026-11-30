@@ -1,8 +1,12 @@
 import { countWork } from '@portfolio/layout-core/kernel';
-import { validateWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
+import {
+	validateLayoutDocument,
+	type LayoutDocumentGateSession,
+} from '@portfolio/layout-core/level';
 import { linkClonedCowCandidate } from '@portfolio/layout-core/world';
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import {
+	ADMITTED_LAYOUT_CAPABILITIES,
 	ADMITTED_UNIT_VERSIONS,
 	UNIT_DOMAINS,
 	type DomainUnit,
@@ -23,10 +27,39 @@ import { validateResourcePayload } from './resources';
 import { validateCameraFreeScenePayload } from './scene';
 import { HEADER_KEYS, delegatedIssues } from './shared';
 
-/** Strict read of the current wall-first Layout payload. */
-export function validateLayoutPayload(input: unknown): ShapeValidation<LayoutUnitPayload> {
-	const result = validateWallFirstLayoutDocument(input);
+/**
+ * Strict read of the current Layout payload, then the capability gate.
+ *
+ * The document gate admits every format-13 document, including one with several
+ * Levels; the capability constant is the single editor/product admission check
+ * (§7). This one reader covers Editor admission, Save and Load, image repair and
+ * visitor reads.
+ */
+export type LayoutPayloadReadOptions = {
+	readonly layoutGate?: LayoutDocumentGateSession;
+};
+
+export function validateLayoutPayload(
+	input: unknown,
+	options: LayoutPayloadReadOptions = {},
+): ShapeValidation<LayoutUnitPayload> {
+	const result =
+		options.layoutGate !== undefined && typeof input === 'object' && input !== null
+			? options.layoutGate.validate(input as never)
+			: validateLayoutDocument(input);
 	if (!result.success) return { success: false, issues: delegatedIssues(result.issues) };
+	if (!ADMITTED_LAYOUT_CAPABILITIES.multilevel && result.document.levels.length > 1) {
+		return {
+			success: false,
+			issues: [
+				{
+					path: '$.levels',
+					code: 'multilevel_unavailable',
+					message: "This project has more than one level, which this version can't open yet.",
+				},
+			],
+		};
+	}
 	if (typeof input === 'object' && input !== null) {
 		linkClonedCowCandidate(input as LayoutUnitPayload, result.document);
 	}
@@ -59,6 +92,7 @@ export const PAYLOAD_READERS: Readonly<Record<UnitDomain, PayloadReader>> = {
 export function validateUnitPayload(
 	domain: UnitDomain,
 	input: unknown,
+	options: LayoutPayloadReadOptions = {},
 ): ShapeValidation<UnitPayload> {
 	if (typeof input === 'object' && input !== null && isDeeplyFrozenPlainJson(input)) {
 		const cached = VALIDATED_PAYLOAD_CACHE[domain].get(input);
@@ -67,7 +101,7 @@ export function validateUnitPayload(
 			return cached;
 		}
 		countWork(`validation:payload-read:${domain}`);
-		const result = PAYLOAD_READERS[domain](input);
+		const result = PAYLOAD_READERS[domain](input, options);
 		if (result.success) {
 			freezePlainJsonSubgraph(result.value);
 			if (domain === 'layout') {
@@ -82,7 +116,7 @@ export function validateUnitPayload(
 		return result;
 	}
 	countWork(`validation:payload-read:${domain}`);
-	return PAYLOAD_READERS[domain](input);
+	return PAYLOAD_READERS[domain](input, options);
 }
 
 export function readUnitHeader(
@@ -128,11 +162,12 @@ export function readDomainUnit<D extends UnitDomain>(
 	input: unknown,
 	path: string,
 	domain: D,
+	options: LayoutPayloadReadOptions = {},
 ): DomainUnit<PayloadOf<D>> | null {
 	const record = reader.object(input, path, ['header', 'data']);
 	if (record === null) return null;
 	const header = readUnitHeader(reader, record.header, `${path}.header`, domain);
-	const payload = validateUnitPayload(domain, record.data);
+	const payload = validateUnitPayload(domain, record.data, options);
 	if (!payload.success) {
 		for (const issue of payload.issues) {
 			reader.problem(`${path}.data${issue.path.slice(1)}`, issue.code, issue.message);

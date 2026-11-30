@@ -315,6 +315,7 @@ function planWallSplitInternal(
 		});
 		walls.push({
 			id: newWallId,
+			levelId: candidate.levelId,
 			startJunctionId: junctionId,
 			endJunctionId: candidate.endJunctionId,
 			thickness: candidate.thickness,

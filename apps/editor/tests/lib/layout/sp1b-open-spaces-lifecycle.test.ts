@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildCorrespondenceComponents, interiorWitness, planWallFirstRoomMove, planWallFirstRoomRotation, reconcileRooms, roomBoundaryPolygon } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDeleteWalls, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planRemoveRoom, planRemoveSpace, planRoomMetadataUpdate, planWallChain, planWallSubdivision, serializeWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDeleteWalls, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planRemoveRoom, planRemoveSpace, planRoomMetadataUpdate, planWallChain, planWallSubdivision, validateWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 import { AuthoringHistory, type HistoryState } from '$lib/authoring/f4/history';
 import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -16,6 +16,7 @@ import { twoRoomDocument } from './__fixtures__/two-room-fixture';
 function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
 	return {
 		id,
+		levelId: 'floor',
 		startJunctionId: start,
 		endJunctionId: end,
 		thickness: 0.2,
@@ -153,7 +154,7 @@ function historyState(
 ): HistoryState<LayoutDocumentWallFirst> {
 	return {
 		source: document,
-		canonicalJson: serializeWallFirstLayoutDocument(document),
+		canonicalJson: structuralBytes(document),
 		sourceContentId: `sp1b:${operationId}`,
 		operationId,
 		blockingIssues: [],
@@ -184,6 +185,7 @@ function curvedChasmRoom(): LayoutDocumentWallFirst {
 		walls: [
 			{
 				id: 'wall-curved',
+				levelId: 'floor',
 				startJunctionId: 'j-a',
 				endJunctionId: 'j-b',
 				thickness: 0.2,
@@ -265,6 +267,12 @@ function distantOpenSpaceAndStrayJunction(): LayoutDocumentWallFirst {
 		overhead: 'closed',
 	});
 	return document;
+}
+
+function structuralBytes(document: LayoutDocumentWallFirst): string {
+	const result = validateWallFirstLayoutDocument(document);
+	if (!result.success) throw new Error(JSON.stringify(result.issues));
+	return result.canonicalJson;
 }
 
 function expectNoOrphanAnchors(document: LayoutDocumentWallFirst, allowed: readonly string[]): void {
@@ -416,7 +424,7 @@ function threeRoomRow(): LayoutDocumentWallFirst {
 describe('SP1b — Wall removal lifecycle', () => {
 	it('carries an open Space when one of its boundary Walls is erased', () => {
 		const document = threeWallOpenSpace();
-		const carried = planDeleteWall(document, 'wall-b', capture('sp1b-keep'), document.floor.id);
+		const carried = planDeleteWall(document, 'wall-b', capture('sp1b-keep'), document.levels[0]!.id);
 		expect(carried.kind).toBe('success');
 		if (carried.kind !== 'success') return;
 		expect(carried.document.rooms).toHaveLength(1);
@@ -431,7 +439,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('carries a Space whose FIRST boundary Wall was erased', () => {
 		const document = threeWallOpenSpace();
-		const plan = planDeleteWall(document, 'wall-a', capture('sp1b-first-wall'), document.floor.id);
+		const plan = planDeleteWall(document, 'wall-a', capture('sp1b-first-wall'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toHaveLength(1);
@@ -442,7 +450,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('carries a Space after opposite boundary Walls are erased together', () => {
 		const document = enclosedRectangle();
-		const plan = planDeleteWalls(document, ['wall-a', 'wall-c'], capture('sp1b-opposite'), document.floor.id);
+		const plan = planDeleteWalls(document, ['wall-a', 'wall-c'], capture('sp1b-opposite'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toHaveLength(1);
@@ -455,7 +463,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('an erased outside Wall carries an enclosed Room as an open Space with its metadata', () => {
 		const document = enclosedRectangle();
-		const plan = planDeleteWall(document, 'wall-b', capture('sp1b-enclosed-open'), document.floor.id);
+		const plan = planDeleteWall(document, 'wall-b', capture('sp1b-enclosed-open'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		const room = plan.document.rooms[0]!;
@@ -474,7 +482,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('support rule: removing the last Wall retires the Space with last-boundary-wall', () => {
 		const document = oneWallOpenSpace();
-		const plan = planDeleteWall(document, 'wall-a', capture('sp1b-last-wall'), document.floor.id);
+		const plan = planDeleteWall(document, 'wall-a', capture('sp1b-last-wall'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toEqual([]);
@@ -483,7 +491,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('open merge: deleting the shared Wall splices two Spaces into the lexical survivor', () => {
 		const document = sharedWallPair();
-		const plan = planDeleteWalls(document, ['m'], capture('sp1b-merge'), document.floor.id);
+		const plan = planDeleteWalls(document, ['m'], capture('sp1b-merge'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms.map((room) => room.id)).toEqual(['room-left']);
@@ -511,7 +519,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 			document,
 			['m', 'right-right'],
 			capture('sp1b-open-open'),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -523,7 +531,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('a removal set that would join three Spaces refuses as a whole', () => {
 		const document = threeRoomRow();
-		const plan = planDeleteWalls(document, ['m1', 'm2'], capture('sp1b-three-join'), document.floor.id);
+		const plan = planDeleteWalls(document, ['m1', 'm2'], capture('sp1b-three-join'), document.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind === 'rejected') {
 			expect(plan.rejection.message).toContain('joining three or more is unsupported');
@@ -533,7 +541,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 	it('open merge preserves survivor and overhead with generated surfaces', () => {
 		const overhead = sharedWallPair();
 		overhead.rooms[1]!.overhead = 'open-to-sky';
-		const survivor = planDeleteWalls(overhead, ['m'], capture('sp1b-overhead'), overhead.floor.id);
+		const survivor = planDeleteWalls(overhead, ['m'], capture('sp1b-overhead'), overhead.levels[0]!.id);
 		expect(survivor.kind).toBe('success');
 		if (survivor.kind === 'success') {
 			expect(survivor.document.rooms[0]!.id).toBe('room-left');
@@ -595,7 +603,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('Remove Room on a Room sharing a Wall retires it and preserves the neighbour', () => {
 		const document = sharedWallPair();
-		const plan = planRemoveRoom(document, 'room-left', capture('sp1b-remove-room'), document.floor.id);
+		const plan = planRemoveRoom(document, 'room-left', capture('sp1b-remove-room'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms.map((room) => room.id)).toEqual(['room-right']);
@@ -611,6 +619,7 @@ describe('SP1b — Remove space and metadata', () => {
 		document.objects = [
 			{
 				id: 'obj-1',
+				levelId: 'floor',
 				kind: 'box',
 				position: [1, 0, 1],
 				rotation: [0, 0, 0],
@@ -622,7 +631,7 @@ describe('SP1b — Remove space and metadata', () => {
 			document,
 			document.walls.map((candidate) => candidate.id),
 			capture('sp1b-all-walls'),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -635,6 +644,7 @@ describe('SP1b — Remove space and metadata', () => {
 		document.objects = [
 			{
 				id: 'obj-1',
+				levelId: 'floor',
 				kind: 'box',
 				position: [1, 0, 1],
 				rotation: [0, 0, 0],
@@ -642,7 +652,7 @@ describe('SP1b — Remove space and metadata', () => {
 				roomId: 'room-open'
 			}
 		];
-		const plan = planRemoveSpace(document, 'room-open', document.floor.id);
+		const plan = planRemoveSpace(document, 'room-open', document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toEqual([]);
@@ -656,7 +666,7 @@ describe('SP1b — Remove space and metadata', () => {
 
 	it('Remove space refuses an enclosed Room', () => {
 		const document = twoRoomDocument();
-		const plan = planRemoveSpace(document, document.rooms[0]!.id, document.floor.id);
+		const plan = planRemoveSpace(document, document.rooms[0]!.id, document.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind === 'rejected') expect(plan.rejection.code).toBe('not_open_space');
 	});
@@ -679,9 +689,11 @@ describe('SP1b — Remove space and metadata', () => {
 describe('SP1b — §5.2 acceptance', () => {
 	it('B1 vs §5.4: a self-crossing outline retires on erase and refuses a Junction move', () => {
 		const document = curvedChasmRoom();
-		const baselineJson = serializeWallFirstLayoutDocument(document);
+		// The chasm baseline is deliberately topologically self-crossing, so the
+		// structural codec owns its bytes; the full writer would refuse it.
+		const baselineJson = structuralBytes(document);
 
-		const erased = planDeleteWall(document, 'wall-curved', capture('sp1b-b1-erase'), document.floor.id);
+		const erased = planDeleteWall(document, 'wall-curved', capture('sp1b-b1-erase'), document.levels[0]!.id);
 		expect(erased.kind).toBe('success');
 		if (erased.kind !== 'success') return;
 		expect(erased.document.walls.some((candidate) => candidate.id === 'wall-curved')).toBe(false);
@@ -694,7 +706,7 @@ describe('SP1b — §5.2 acceptance', () => {
 		// The same chord reached by a non-erase edit is an atomic refusal: drag the
 		// open detour's virtual Junction X onto the A–B line.
 		const moveBaseline = curvedChasmOpenDetour();
-		const moveBaselineJson = serializeWallFirstLayoutDocument(moveBaseline);
+		const moveBaselineJson = structuralBytes(moveBaseline);
 		const moveHistory = new AuthoringHistory(historyState(moveBaseline, 'baseline'));
 		const moved = planExactJunctionMove(moveBaseline, 'j-x', [4, 0]);
 		expect(moved.kind).toBe('rejected');
@@ -703,17 +715,17 @@ describe('SP1b — §5.2 acceptance', () => {
 		expect(moved.rejection.message).toContain("Space 'Chasm'");
 		expect(moved.rejection.message).toContain('crosses itself');
 		// Nothing was written and a refusal adds no history entry.
-		expect(serializeWallFirstLayoutDocument(moveBaseline)).toBe(moveBaselineJson);
+		expect(structuralBytes(moveBaseline)).toBe(moveBaselineJson);
 		expect(moveHistory.depth).toBe(1);
 		// B1's destructive route did erase the Wall (the creator never loses the erase).
-		expect(serializeWallFirstLayoutDocument(document)).toBe(baselineJson);
+		expect(structuralBytes(document)).toBe(baselineJson);
 	});
 
 	it('I8: erase → open → last Wall → Remove space leaves no orphan anchor and spares an unrelated Junction', () => {
 		const document = distantOpenSpaceAndStrayJunction();
 		expectNoOrphanAnchors(document, ['j-stray']);
 
-		const opened = planDeleteWall(document, 'wall-b', capture('sp1b-i8-open'), document.floor.id);
+		const opened = planDeleteWall(document, 'wall-b', capture('sp1b-i8-open'), document.levels[0]!.id);
 		expect(opened.kind).toBe('success');
 		if (opened.kind !== 'success') return;
 		expect(opened.document.rooms.map((room) => room.id)).toEqual(['room-open', 'room-open-b']);
@@ -724,7 +736,7 @@ describe('SP1b — §5.2 acceptance', () => {
 			opened.document,
 			['wall-a', 'wall-c', 'wall-d'],
 			capture('sp1b-i8-last'),
-			opened.document.floor.id
+			opened.document.levels[0]!.id
 		);
 		expect(lastWall.kind).toBe('success');
 		if (lastWall.kind !== 'success') return;
@@ -737,7 +749,7 @@ describe('SP1b — §5.2 acceptance', () => {
 		expectNoOrphanAnchors(lastWall.document, ['j-stray']);
 
 		// Remove space releases only the second Space's virtual anchors.
-		const removed = planRemoveSpace(lastWall.document, 'room-open-b', lastWall.document.floor.id);
+		const removed = planRemoveSpace(lastWall.document, 'room-open-b', lastWall.document.levels[0]!.id);
 		expect(removed.kind).toBe('success');
 		if (removed.kind !== 'success') return;
 		expect(removed.document.junctions.map((candidate) => candidate.id).sort()).toEqual([
@@ -753,7 +765,7 @@ describe('SP1b — §5.2 acceptance', () => {
 		const baseline = enclosedRectangle();
 		const eraseCapture = capture('sp1b-history-erase');
 		const redrawCapture = capture('sp1b-history-redraw');
-		const erased = planDeleteWall(baseline, 'wall-b', eraseCapture, baseline.floor.id);
+		const erased = planDeleteWall(baseline, 'wall-b', eraseCapture, baseline.levels[0]!.id);
 		expect(erased.kind).toBe('success');
 		if (erased.kind !== 'success') return;
 		const redrawn = planWallChain({
@@ -764,7 +776,7 @@ describe('SP1b — §5.2 acceptance', () => {
 			],
 			close: false,
 			capture: redrawCapture,
-			levelId: erased.document.floor.id,
+			levelId: erased.document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-b' },
 				{ pointIndex: 1, junctionId: 'j-c' }
@@ -782,18 +794,18 @@ describe('SP1b — §5.2 acceptance', () => {
 		const erasedJson = historyState(erased.document, 'erase').canonicalJson;
 		const redrawnJson = historyState(redrawn.document, 'redraw').canonicalJson;
 
-		expect(serializeWallFirstLayoutDocument(history.current.source)).toBe(redrawnJson);
+		expect(structuralBytes(history.current.source)).toBe(redrawnJson);
 		history.undo();
-		expect(serializeWallFirstLayoutDocument(history.current.source)).toBe(erasedJson);
+		expect(structuralBytes(history.current.source)).toBe(erasedJson);
 		history.undo();
-		expect(serializeWallFirstLayoutDocument(history.current.source)).toBe(baselineJson);
+		expect(structuralBytes(history.current.source)).toBe(baselineJson);
 		history.redo();
-		expect(serializeWallFirstLayoutDocument(history.current.source)).toBe(erasedJson);
+		expect(structuralBytes(history.current.source)).toBe(erasedJson);
 		history.redo();
-		expect(serializeWallFirstLayoutDocument(history.current.source)).toBe(redrawnJson);
+		expect(structuralBytes(history.current.source)).toBe(redrawnJson);
 
 		// Replay with the same captures is byte-identical.
-		const replayErase = planDeleteWall(baseline, 'wall-b', eraseCapture, baseline.floor.id);
+		const replayErase = planDeleteWall(baseline, 'wall-b', eraseCapture, baseline.levels[0]!.id);
 		expect(replayErase.kind).toBe('success');
 		if (replayErase.kind !== 'success') return;
 		const replayRedraw = planWallChain({
@@ -804,7 +816,7 @@ describe('SP1b — §5.2 acceptance', () => {
 			],
 			close: false,
 			capture: redrawCapture,
-			levelId: replayErase.document.floor.id,
+			levelId: replayErase.document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-b' },
 				{ pointIndex: 1, junctionId: 'j-c' }
@@ -812,7 +824,7 @@ describe('SP1b — §5.2 acceptance', () => {
 		});
 		expect(replayRedraw.kind).toBe('success');
 		if (replayRedraw.kind !== 'success') return;
-		expect(serializeWallFirstLayoutDocument(replayRedraw.document)).toBe(redrawnJson);
+		expect(structuralBytes(replayRedraw.document)).toBe(redrawnJson);
 
 		// A different capture keeps the Space but derives different new Wall ids.
 		const alternate = planWallChain({
@@ -823,7 +835,7 @@ describe('SP1b — §5.2 acceptance', () => {
 			],
 			close: false,
 			capture: capture('sp1b-history-redraw-alt'),
-			levelId: replayErase.document.floor.id,
+			levelId: replayErase.document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-b' },
 				{ pointIndex: 1, junctionId: 'j-c' }
@@ -833,14 +845,14 @@ describe('SP1b — §5.2 acceptance', () => {
 		if (alternate.kind !== 'success') return;
 		expect(alternate.document.rooms.map((room) => room.id)).toEqual(['room-open']);
 		expect(alternate.document.rooms[0]!.virtualEdges).toEqual([]);
-		expect(serializeWallFirstLayoutDocument(alternate.document)).not.toBe(redrawnJson);
+		expect(structuralBytes(alternate.document)).not.toBe(redrawnJson);
 	});
 });
 
 describe('SP1b — adjacent operations', () => {
 	it('join refuses when an open side ends at the dissolved Junction', () => {
 		const document = threeWallOpenSpace();
-		const plan = planDissolveJunction(document, 'j-d', capture('sp1b-join'), document.floor.id);
+		const plan = planDissolveJunction(document, 'j-d', capture('sp1b-join'), document.levels[0]!.id);
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind === 'rejected') {
 			expect(plan.rejection.code).toBe('open_side_ends_here');
@@ -888,7 +900,7 @@ describe('SP1b — adjacent operations', () => {
 			{ wallId: 'wall-b2', direction: 'forward' },
 			{ wallId: 'wall-c', direction: 'forward' }
 		];
-		const plan = planDissolveJunction(document, 'j-mid', capture('sp1b-join-mid'), document.floor.id);
+		const plan = planDissolveJunction(document, 'j-mid', capture('sp1b-join-mid'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.rooms).toHaveLength(1);
@@ -902,7 +914,7 @@ describe('SP1b — adjacent operations', () => {
 			document,
 			{ roomId: 'room-open', delta: [10, 0] },
 			capture('sp1b-duplicate'),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -930,7 +942,7 @@ describe('SP1b — adjacent operations', () => {
 describe('SP1b — open merge provenance', () => {
 	it('coincident virtual edges do not splice two Spaces on a deleted Wall', () => {
 		const document = coincidentVirtualSidePair();
-		const plan = planDeleteWall(document, 'shared', capture('sp1b-coincident'), document.floor.id);
+		const plan = planDeleteWall(document, 'shared', capture('sp1b-coincident'), document.levels[0]!.id);
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
 		expect(plan.document.walls.some((candidate) => candidate.id === 'shared')).toBe(false);
@@ -957,14 +969,14 @@ describe('SP1b — open merge provenance', () => {
 describe('SP1b — §5.1 transition matrix', () => {
 	it('erasing a second outside Wall adjacent keeps the corner anchor and one open side', () => {
 		const document = enclosedRectangle();
-		const first = planDeleteWall(document, 'wall-a', capture('sp1b-adjacent-first'), document.floor.id);
+		const first = planDeleteWall(document, 'wall-a', capture('sp1b-adjacent-first'), document.levels[0]!.id);
 		expect(first.kind).toBe('success');
 		if (first.kind !== 'success') return;
 		const second = planDeleteWall(
 			first.document,
 			'wall-b',
 			capture('sp1b-adjacent-second'),
-			first.document.floor.id
+			first.document.levels[0]!.id
 		);
 		expect(second.kind).toBe('success');
 		if (second.kind !== 'success') return;
@@ -997,7 +1009,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-alternate-path'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-a' },
 				{ pointIndex: 3, junctionId: 'j-d' }
@@ -1026,7 +1038,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-divide'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointHostSnaps: [
 				{ pointIndex: 0, wallId: 'wall-a' },
 				{ pointIndex: 1, wallId: 'wall-c' }
@@ -1056,7 +1068,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-two-faces'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: 'wall-b' }],
 			endpointJunctionSnaps: [
 				{ pointIndex: 1, junctionId: 'j-a' },
@@ -1122,7 +1134,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-close'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-d' },
 				{ pointIndex: 1, junctionId: 'j-a' }
@@ -1146,7 +1158,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-partial-edge'),
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'j-a' }]
 		});
 		expect(plan.kind).toBe('success');
@@ -1174,7 +1186,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-cross-edge'),
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -1202,7 +1214,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			document,
 			['wall-a', 'wall-c'],
 			capture('sp1b-rotate-erase'),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(erased.kind).toBe('success');
 		if (erased.kind !== 'success') return;
@@ -1239,7 +1251,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			document,
 			['wall-a', 'wall-c'],
 			capture('sp1b-f2b-erase'),
-			document.floor.id
+			document.levels[0]!.id
 		);
 		expect(erased.kind).toBe('success');
 		if (erased.kind !== 'success') return;
@@ -1254,7 +1266,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-f2b-redraw-a'),
-			levelId: erased.document.floor.id,
+			levelId: erased.document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-a' },
 				{ pointIndex: 1, junctionId: 'j-b' }
@@ -1273,7 +1285,7 @@ describe('SP1b — §5.1 transition matrix', () => {
 			],
 			close: false,
 			capture: capture('sp1b-f2b-redraw-c'),
-			levelId: first.document.floor.id,
+			levelId: first.document.levels[0]!.id,
 			endpointJunctionSnaps: [
 				{ pointIndex: 0, junctionId: 'j-d' },
 				{ pointIndex: 1, junctionId: 'j-c' }

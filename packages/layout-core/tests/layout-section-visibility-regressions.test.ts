@@ -133,6 +133,7 @@ function fiveWallRoom(): LayoutDocumentWallFirst {
 			['w4', 'j3', 'j4'],
 			['w5', 'j4', 'j0'],
 		] as const).map(([id, startJunctionId, endJunctionId]) => ({
+			levelId: 'floor',
 			id,
 			startJunctionId,
 			endJunctionId,

@@ -201,7 +201,7 @@ export function planCommitLayoutObjectPreset(
 	floorElevation: number,
 	/** The identity captured before evaluation. */
 	capturedObjectId: string,
-	/** Explicit working level; must name `document.floor.id`. */
+	/** Explicit working level; must name one of the document's Levels. */
 	levelId: string,
 ): PrecisionPlan {
 	const levelIssue = layoutWorkingLevelIssue(document, levelId);
@@ -239,6 +239,7 @@ export function planCommitLayoutObjectPreset(
 	const objectId = capturedObjectId;
 	const object: LayoutObject = {
 		id: objectId,
+		levelId: document.levels[0]!.id,
 		kind: preset.kind,
 		position,
 		rotation: [0, 0, 0],

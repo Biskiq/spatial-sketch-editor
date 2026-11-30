@@ -366,6 +366,7 @@ export function cowSetWallScalar(
 		const w = nextWalls.get(idx)!;
 		nextWalls = nextWalls.set(idx, {
 			id: w.id,
+			levelId: w.levelId,
 			startJunctionId: w.startJunctionId,
 			endJunctionId: w.endJunctionId,
 			thickness: patch.thickness ?? w.thickness,
@@ -520,7 +521,7 @@ function buildCowWrapper(
 	return {
 		units: baseline.units,
 		formatVersion: baseline.formatVersion,
-		floor: baseline.floor,
+		levels: baseline.levels,
 		junctions: overrides.junctions ?? baseline.junctions,
 		walls: overrides.walls ?? baseline.walls,
 		rooms: overrides.rooms ?? baseline.rooms,
@@ -534,6 +535,7 @@ function buildCowWrapper(
 function cloneWallRecord(wall: LayoutWall, centerline: LayoutWallCenterline): LayoutWall {
 	return {
 		id: wall.id,
+		levelId: wall.levelId,
 		startJunctionId: wall.startJunctionId,
 		endJunctionId: wall.endJunctionId,
 		thickness: wall.thickness,
@@ -547,6 +549,7 @@ function cloneWallRecord(wall: LayoutWall, centerline: LayoutWallCenterline): La
 function cloneObjectRecord(object: LayoutObject): LayoutObject {
 	return {
 		id: object.id,
+		levelId: object.levelId,
 		kind: object.kind,
 		position: [object.position[0], object.position[1], object.position[2]],
 		rotation: [object.rotation[0], object.rotation[1], object.rotation[2]],

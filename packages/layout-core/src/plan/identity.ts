@@ -47,11 +47,7 @@
  * input document.
  */
 import type { LayoutDocumentIssue } from './issue';
-import type {
-	LayoutDocumentWallFirst,
-	LayoutIdentityFamily,
-	LayoutIdentityLedger,
-} from '../wall/types';
+import type { LayoutDocument, LayoutIdentityFamily, LayoutIdentityLedger } from '../wall/types';
 import { LAYOUT_IDENTITY_FAMILIES } from '../wall/types';
 
 /** Unambiguous 31-character suffix alphabet — `0 O 1 I L` are excluded. */
@@ -186,7 +182,7 @@ export function emptyLayoutIdentityLedger(): LayoutIdentityLedger {
 }
 
 /** The document's allocation cursor; `0` when the document carries no ledger. */
-export function layoutIdentityCursor(document: LayoutDocumentWallFirst): number {
+export function layoutIdentityCursor(document: LayoutDocument): number {
 	return document.identity?.cursor ?? 0;
 }
 
@@ -194,22 +190,20 @@ export function layoutIdentityCursor(document: LayoutDocumentWallFirst): number 
  * The session high-water mark is the document cursor — this accessor exists so
  * call sites read as bookkeeping rather than as authored content.
  */
-export function layoutIdentityHighWater(document: LayoutDocumentWallFirst): number {
+export function layoutIdentityHighWater(document: LayoutDocument): number {
 	return layoutIdentityCursor(document);
 }
 
 /** The reference assigned to one entity, or `undefined` when it has none yet. */
 export function referenceFor(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocument,
 	family: LayoutIdentityFamily,
 	id: string,
 ): string | undefined {
 	return document.identity?.[family]?.[id];
 }
 
-function liveIdsByFamily(
-	document: LayoutDocumentWallFirst,
-): Record<LayoutIdentityFamily, string[]> {
+function liveIdsByFamily(document: LayoutDocument): Record<LayoutIdentityFamily, string[]> {
 	return {
 		rooms: document.rooms.map((room) => room.id),
 		junctions: document.junctions.map((junction) => junction.id),
@@ -223,7 +217,7 @@ function liveIdsByFamily(
  * Is every live entity resolved, with no stale assignment, no duplicate token and
  * a cursor that sits above every token it issued?
  */
-export function layoutIdentityIsComplete(document: LayoutDocumentWallFirst): boolean {
+export function layoutIdentityIsComplete(document: LayoutDocument): boolean {
 	if (!document.identity) return false;
 	if (layoutIdentityCursorIssues(document).length > 0) return false;
 	const live = liveIdsByFamily(document);
@@ -251,9 +245,7 @@ export function layoutIdentityIsComplete(document: LayoutDocumentWallFirst): boo
  * could hand a live assignment to a different canonical ID — the one way a
  * hand-edited or stale payload could break the never-reassigned guarantee.
  */
-export function layoutIdentityCursorIssues(
-	document: LayoutDocumentWallFirst,
-): LayoutDocumentIssue[] {
+export function layoutIdentityCursorIssues(document: LayoutDocument): LayoutDocumentIssue[] {
 	const ledger = document.identity;
 	if (!ledger) return [];
 	const issues: LayoutDocumentIssue[] = [];
@@ -308,9 +300,7 @@ function highestAllocatedIndex(ledger: LayoutIdentityLedger): number {
  * This is bookkeeping, not authored content: it changes no assignment and no
  * geometry, and the authored fingerprint ignores the cursor entirely.
  */
-export function repairLayoutIdentityCursor(
-	document: LayoutDocumentWallFirst,
-): LayoutDocumentWallFirst {
+export function repairLayoutIdentityCursor(document: LayoutDocument): LayoutDocument {
 	const ledger = document.identity;
 	if (!ledger) return document;
 	const required = highestAllocatedIndex(ledger) + 1;
@@ -336,10 +326,7 @@ type MintOptions = {
  * Copy-on-write: returns the input object itself when nothing changed, so the
  * transient path is free.
  */
-function resolveLayoutIdentity(
-	document: LayoutDocumentWallFirst,
-	options: MintOptions,
-): LayoutDocumentWallFirst {
+function resolveLayoutIdentity(document: LayoutDocument, options: MintOptions): LayoutDocument {
 	const ledger = document.identity;
 	const base = Math.max(options.base ?? ledger?.cursor ?? 0, ledger?.cursor ?? 0);
 	const live = liveIdsByFamily(document);
@@ -387,9 +374,9 @@ function resolveLayoutIdentity(
  * whole allocation space.
  */
 export function withLayoutIdentity(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocument,
 	options: MintOptions = {},
-): LayoutDocumentWallFirst {
+): LayoutDocument {
 	return resolveLayoutIdentity(document, options);
 }
 
@@ -404,9 +391,9 @@ export function withLayoutIdentity(
  * minting.
  */
 export function promoteLayoutIdentity(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocument,
 	options: MintOptions = {},
-): { document: LayoutDocumentWallFirst; cursor: number } {
+): { document: LayoutDocument; cursor: number } {
 	const resolved = resolveLayoutIdentity(document, options);
 	return { document: resolved, cursor: layoutIdentityCursor(resolved) };
 }
@@ -424,11 +411,11 @@ export function promoteLayoutIdentity(
  * The ledger itself *is* authored — assignments are restored exactly by Undo — so
  * only the cursor is dropped.
  */
-export function layoutAuthoredCanonicalJson(document: LayoutDocumentWallFirst): string {
+export function layoutAuthoredCanonicalJson(document: LayoutDocument): string {
 	return JSON.stringify(stripIdentityCursor(document), null, 2) + '\n';
 }
 
-function stripIdentityCursor(document: LayoutDocumentWallFirst): unknown {
+function stripIdentityCursor(document: LayoutDocument): unknown {
 	const ledger = document.identity;
 	if (!ledger) return document;
 	// Key order is preserved (cursor first in the ledger, dropped here), so this

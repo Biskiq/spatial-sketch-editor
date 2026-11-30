@@ -29,7 +29,7 @@ export const LOWERED_DATUM_METERS = -2.75;
 /** The three datums every ML0 differential runs at. */
 export const SUBJECT_BASE_ELEVATIONS = [0, RAISED_DATUM_METERS, LOWERED_DATUM_METERS] as const;
 
-export const RAISED_DATUM_FLOOR_ID = 'floor-1';
+export const RAISED_DATUM_FLOOR_ID = 'floor';
 export const RAISED_DATUM_ROOM_ID = 'room-a';
 
 /**
@@ -50,7 +50,7 @@ export function raisedDatumLayout(
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: RAISED_DATUM_FLOOR_ID, name: 'Ground', elevation },
+		levels: [{ id: RAISED_DATUM_FLOOR_ID, name: 'Ground', elevation }],
 		junctions: corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
 		walls: (
 			[
@@ -61,6 +61,7 @@ export function raisedDatumLayout(
 			] as const
 		).map(([id, startJunctionId, endJunctionId]) => ({
 			id,
+			levelId: 'floor',
 			startJunctionId,
 			endJunctionId,
 			thickness: 0.2,
@@ -98,6 +99,7 @@ export function raisedDatumLayout(
 		regions: [
 			{
 				id: 'terrace',
+				levelId: 'floor',
 				role: 'floor' as const,
 				footprint: {
 					kind: 'polygon' as const,

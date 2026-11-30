@@ -78,6 +78,7 @@ function roomLayout(): LayoutDocumentWallFirst {
 		['wall-d', 'j-d', 'j-a'],
 	].map(([id, startJunctionId, endJunctionId]) => ({
 		id: id!,
+		levelId: 'floor',
 		startJunctionId: startJunctionId!,
 		endJunctionId: endJunctionId!,
 		thickness: 0.2,

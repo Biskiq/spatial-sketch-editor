@@ -36,7 +36,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
-		floor: { ...document.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 }
+		levels: [{ ...document.levels[0]!, id: 'floor-1', name: 'Floor 1', elevation: 0 }]
 	};
 }
 
@@ -67,7 +67,7 @@ function commitChain(
 		capture: freshCapture(),
 		...(junctionSnaps.length > 0 ? { endpointJunctionSnaps: junctionSnaps } : {}),
 		...(hostSnaps.length > 0 ? { endpointHostSnaps: hostSnaps } : {}),
-		levelId: baseline.floor.id
+		levelId: baseline.levels[0]!.id
 	});
 	if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 	return plan.document;

@@ -105,7 +105,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 		const shell = {
 			units: 'meters' as const,
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-			floor: { id: 'floor-1', name: 'Floor 1', elevation: 0 },
+			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
 			junctions: [
 				{ id: 'j1', point: p(0, 0) },
 				{ id: 'j2', point: p(12, 0) },
@@ -115,23 +115,24 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 				{ id: 'j6', point: p(0, 12) }
 			],
 			walls: [
-				{ id: 'w1', startJunctionId: 'j1', endJunctionId: 'j2', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w1', startJunctionId: 'j1', endJunctionId: 'j2', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'w2', startJunctionId: 'j2', endJunctionId: 'j3', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w2', startJunctionId: 'j2', endJunctionId: 'j3', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'w3', startJunctionId: 'j3', endJunctionId: 'j4', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w3', startJunctionId: 'j3', endJunctionId: 'j4', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'w4', startJunctionId: 'j4', endJunctionId: 'j5', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w4', startJunctionId: 'j4', endJunctionId: 'j5', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'w5', startJunctionId: 'j5', endJunctionId: 'j6', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w5', startJunctionId: 'j5', endJunctionId: 'j6', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const},
-				{ id: 'w6', startJunctionId: 'j6', endJunctionId: 'j1', thickness: 0.2, height: 3,
+				{ levelId: 'floor',  id: 'w6', startJunctionId: 'j6', endJunctionId: 'j1', thickness: 0.2, height: 3,
 				top: { kind: 'level' }, centerline: { kind: 'line' } as const}
 			],
 			openings: [],
 			objects: [
 				{
 					id: 'object-l',
+					levelId: 'floor',
 					kind: 'box',
 					position: [0.5, 0, 0.5],
 					rotation: [0, 0, 0],
@@ -170,7 +171,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 			start: p(20, 0),
 			end: p(22, 0),
 			capture: freshCapture(),
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (withWall.kind !== 'success') {
 			throw new Error(`wall draw should succeed: ${JSON.stringify(withWall.rejection)}`);
@@ -180,7 +181,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 			start: p(22, 0),
 			end: p(22, 2),
 			capture: freshCapture(),
-			levelId: withWall.document.floor.id
+			levelId: withWall.document.levels[0]!.id
 		});
 		if (candidate.kind !== 'success') {
 			throw new Error(`second wall draw should succeed: ${JSON.stringify(candidate.rejection)}`);
@@ -190,7 +191,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 			start: p(22, 2),
 			end: p(20, 2),
 			capture: freshCapture(),
-			levelId: candidate.document.floor.id
+			levelId: candidate.document.levels[0]!.id
 		});
 		if (final.kind !== 'success') {
 			throw new Error(`third wall draw should succeed: ${JSON.stringify(final.rejection)}`);
@@ -200,7 +201,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 			start: p(20, 2),
 			end: p(20, 0),
 			capture: freshCapture(),
-			levelId: final.document.floor.id
+			levelId: final.document.levels[0]!.id
 		});
 		if (closed.kind !== 'success') {
 			throw new Error(`closing wall draw should succeed: ${JSON.stringify(closed.rejection)}`);

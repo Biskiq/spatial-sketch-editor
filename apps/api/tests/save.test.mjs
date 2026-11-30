@@ -62,14 +62,15 @@ async function createProject(cookie, envelope) {
 }
 
 /**
- * The F.2 envelope for `id` with one real format-6 Wall in its Layout, so a
+ * The F.2 envelope for `id` with one real format-13 Wall in its Layout, so a
  * refusal test can mutate a Wall the capture already carries.
  */
 function envelopeWithWall(name, id) {
 	const envelope = projectDocument(name, { id });
-	const empty = envelope.units.layout.data;
+	const baseline = structuredClone(envelope.units.layout.data);
+	baseline.levels[0] = { id: 'floor-1', name: 'Floor 1', elevation: 0 };
 	const planned = planWallChain({
-		baseline: { ...empty, floor: { ...empty.floor, id: 'floor-1', name: 'Floor 1', elevation: 0 } },
+		baseline,
 		points: [[0, 0], [4, 0]],
 		close: false,
 		capture: mintLayoutIdCapture(),
@@ -399,7 +400,7 @@ test('a non-F2 envelope is refused as invalid_project and writes nothing', async
 	assert.equal(state.receipts, 0);
 });
 
-test('a format-6 Wall carrying a role key is refused as invalid_project and writes nothing', async () => {
+test('a format-13 Wall carrying a role key is refused as invalid_project and writes nothing', async () => {
 	const cookie = await sessionCookie(app, 'google:s04-save-1');
 	const projectId = track(nextProjectId());
 	const request = await saveRequestBody(envelopeWithWall('Boundary role Wall', projectId));

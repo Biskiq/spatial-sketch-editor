@@ -516,7 +516,8 @@ export function planCreateOpenSpace(input: {
 	cycle: SpaceCreationCycle;
 }) {
 	const { baseline, levelId, capture, cycle } = input;
-	if (levelId !== baseline.floor.id) return refuse('invalid-level', 'The working floor changed');
+	if (levelId !== baseline.levels[0]?.id)
+		return refuse('invalid-level', 'The working floor changed');
 	if (!isLayoutIdCapture(capture))
 		return refuse('invalid-capture', 'The outline is missing its identity capture');
 	if (!isSpaceCreationCycle(cycle)) return refuse('invalid-cycle', 'The outline is invalid');
@@ -860,7 +861,8 @@ export function createSpaceCreationOutlineQuery(
 ) {
 	let query: ReturnType<typeof createOutlineQuery> | undefined;
 	return (point: LayoutVec2): SpaceCreationOutline => {
-		if (levelId !== baseline.floor.id || !point.every(Number.isFinite)) return { kind: 'none' };
+		if (levelId !== baseline.levels[0]?.id || !point.every(Number.isFinite))
+			return { kind: 'none' };
 		query ??= createOutlineQuery(baseline);
 		return query(point);
 	};
@@ -913,7 +915,12 @@ export function findSpaceCreationReturn(
 		if (!path) continue;
 		const cycle = [...draft, ...path];
 		if (!isSpaceCreationCycle(cycle)) continue;
-		const result = planCreateOpenSpace({ baseline, capture, cycle, levelId: baseline.floor.id });
+		const result = planCreateOpenSpace({
+			baseline,
+			capture,
+			cycle,
+			levelId: baseline.levels[0]!.id,
+		});
 		if (result.kind === 'refused') {
 			rejectionCount += 1;
 			rejected = result;

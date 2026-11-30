@@ -20,6 +20,7 @@ import type {
 	LayoutDerivedWallRole,
 	LayoutDocumentWallFirst,
 	LayoutJunction,
+	LayoutLevel,
 	LayoutObject,
 	LayoutWall,
 	LayoutWallOpening,
@@ -127,7 +128,7 @@ export type CanonicalDeltaBuilders = {
 		reuse: LayoutCompileReuse,
 	): CompiledObjectsUnit;
 	buildFloorAndAabbs(
-		floor: LayoutDocumentWallFirst['floor'],
+		floor: LayoutLevel,
 		floorRoomIds: readonly string[],
 		floorBounds: LayoutBounds3 | null,
 		documentBounds: LayoutBounds3 | null,

@@ -55,7 +55,7 @@ export function surfaceReferenceOf(
 		instancePath: [],
 		location: {
 			kind: 'layout-location',
-			levelId: source.units.layout.data.floor.id,
+			levelId: source.units.layout.data.levels[0]!.id,
 			structureInstancePath: [],
 		},
 		componentId: surfaceTargetComponent(surface),

@@ -25,7 +25,7 @@ function emptyDocument(elevation = 0): LayoutDocumentWallFirst {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
-		floor: { id: 'floor', name: 'Floor', elevation },
+		levels: [{ id: 'floor', name: 'Floor', elevation }],
 		junctions: [],
 		walls: [],
 		rooms: [],
@@ -52,7 +52,7 @@ function planPreset(
 		document,
 		capture,
 		capturedObjectId,
-		plan: planCommitLayoutObjectPreset(document, presetId, point, elevation, capturedObjectId, document.floor.id)
+		plan: planCommitLayoutObjectPreset(document, presetId, point, elevation, capturedObjectId, document.levels[0]!.id)
 	};
 }
 
@@ -96,6 +96,7 @@ describe('P23.5 small architectural preset set', () => {
 		const object = plan.document.objects[0]!;
 		expect(object).toMatchObject({
 			id: capturedObjectId,
+			levelId: 'floor',
 			kind: 'cylinder',
 			position: [5, 1.5, 6],
 			rotation: [0, 0, 0],
@@ -107,11 +108,13 @@ describe('P23.5 small architectural preset set', () => {
 
 	it('commits Platform and Plinth as ordinary box objects', () => {
 		expect(committedObject('platform', [0, 0]).objects[0]).toMatchObject({
+			levelId: 'floor',
 			kind: 'box',
 			dimensions: [3, 0.2, 3],
 			position: [0, 0.1, 0]
 		});
 		expect(committedObject('plinth', [1, 2]).objects[0]).toMatchObject({
+			levelId: 'floor',
 			kind: 'box',
 			dimensions: [0.8, 1, 0.8],
 			position: [1, 0.5, 2]
@@ -199,6 +202,7 @@ describe('P23.5 small architectural preset set', () => {
 					// Same compiled identity as the captured preset object; only the
 					// allocation path differs.
 					id: presetDocument.objects[0]!.id,
+					levelId: 'floor',
 					kind: 'cylinder',
 					position: [5, 1.5, 6],
 					rotation: [0, 0, 0],

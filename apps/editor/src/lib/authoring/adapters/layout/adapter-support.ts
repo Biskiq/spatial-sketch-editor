@@ -179,13 +179,13 @@ export function layoutRoomNameTarget(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision,
-					levelId: document.floor.id,
+					levelId: document.levels[0]!.id,
 					targets: [
 						layoutSubjectReference({
 							kind: 'room',
 							id: roomId,
 							contentRevision,
-							levelId: document.floor.id,
+							levelId: document.levels[0]!.id,
 						}),
 					],
 					payload: { subjectKind: 'room', subjectId: roomId, name: trimmed },

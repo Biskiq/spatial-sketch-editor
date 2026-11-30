@@ -171,7 +171,7 @@ export function buildWallFirstRoomSource(
 
 	const ceilingHeight = roomCeilingHeight(room.boundary, maps.wallById);
 	const derivedCeiling =
-		ceilingHeight !== undefined ? document.floor.elevation + ceilingHeight : undefined;
+		ceilingHeight !== undefined ? document.levels[0]!.elevation + ceilingHeight : undefined;
 
 	return {
 		source: {

@@ -246,6 +246,7 @@ export function createClosedWallCircleDocument(options: {
 	document.junctions = [{ id: junctionId, point: [construction.seam[0], construction.seam[1]] }];
 	const wall: LayoutWall = {
 		id: wallId,
+		levelId: document.levels[0]!.id,
 		startJunctionId: junctionId,
 		endJunctionId: junctionId,
 		thickness,

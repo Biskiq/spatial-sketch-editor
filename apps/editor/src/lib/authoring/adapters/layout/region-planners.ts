@@ -250,7 +250,7 @@ function capturedIdentity(
 }
 
 function documentIds(document: LayoutDocumentWallFirst): Set<string> {
-	const ids = new Set<string>([document.floor.id]);
+	const ids = new Set<string>([document.levels[0]!.id]);
 	for (const collection of [
 		document.junctions,
 		document.walls,

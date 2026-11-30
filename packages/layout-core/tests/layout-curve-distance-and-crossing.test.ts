@@ -73,6 +73,7 @@ function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'wall-a',
+			levelId: 'floor',
 			startJunctionId: 'j-a',
 			endJunctionId: 'j-b',
 			thickness: 0.2,
@@ -264,6 +265,7 @@ function curvedWallDocument(): LayoutDocumentWallFirst {
 	document.walls = [
 		{
 			id: 'curved',
+			levelId: 'floor',
 			startJunctionId: 'c-a',
 			endJunctionId: 'c-b',
 			thickness: 0.2,
@@ -284,11 +286,11 @@ function curvedBoundaryHostDocument(
 		{ id: 'c-d', point: [0, 4] }
 	);
 	document.walls.push(
-		{ id: 'wall-right', startJunctionId: 'c-b', endJunctionId: 'c-c', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-right', startJunctionId: 'c-b', endJunctionId: 'c-c', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-top', startJunctionId: 'c-c', endJunctionId: 'c-d', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-top', startJunctionId: 'c-c', endJunctionId: 'c-d', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE },
-		{ id: 'wall-left', startJunctionId: 'c-d', endJunctionId: 'c-a', thickness: 0.2, height: 3,
+		{ levelId: 'floor',  id: 'wall-left', startJunctionId: 'c-d', endJunctionId: 'c-a', thickness: 0.2, height: 3,
 		top: { kind: 'level' }, centerline: LINE }
 	);
 	document.rooms = [
@@ -358,7 +360,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 				[5, 2]
 			],
 			close: false,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -391,7 +393,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 			],
 			close: false,
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: 'c-b' }],
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') return;
@@ -411,7 +413,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 				[-1, 3]
 			],
 			close: false,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		expect(plan.kind).toBe('success');
 	});
@@ -425,7 +427,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 				[9, 0]
 			],
 			close: false,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		expect(plan.kind).toBe('success');
 	});
@@ -438,7 +440,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 			{ id: 's-b', point: [8, 0] }
 		];
 		document.walls = [
-			{ id: 'host', startJunctionId: 's-a', endJunctionId: 's-b', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'host', startJunctionId: 's-a', endJunctionId: 's-b', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: LINE }
 		];
 		// P23B.3a S6 — the author's chain attaches to the host Wall (the declaration a
@@ -454,7 +456,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 			],
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 0, wallId: 'host' }],
-			levelId: document.floor.id
+			levelId: document.levels[0]!.id
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -470,7 +472,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 			{ id: 's-b', point: [8, 0] }
 		];
 		document.walls = [
-			{ id: 'host', startJunctionId: 's-a', endJunctionId: 's-b', thickness: 0.2, height: 3,
+			{ levelId: 'floor',  id: 'host', startJunctionId: 's-a', endJunctionId: 's-b', thickness: 0.2, height: 3,
 			top: { kind: 'level' }, centerline: LINE }
 		];
 		const plan = planWallChainCaptured({
@@ -480,7 +482,7 @@ describe('P23.11 fix 3 — authoring crosses a curved Wall only where the compon
 				[4, 3]
 			],
 			close: false,
-			levelId: document.floor.id,
+			levelId: document.levels[0]!.id,
 		});
 		expect(plan.kind).toBe('success');
 		if (plan.kind !== 'success') return;
@@ -504,7 +506,7 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 			start: [hit.point[0], hit.point[1] - 2],
 			end: hit.point,
 			endpointHostWallId: 'curved',
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (plan.kind !== 'success') throw new Error(`expected curved T success, got ${JSON.stringify(plan.rejection)}`);
 
@@ -551,7 +553,7 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 			points: [[hit.point[0], hit.point[1] - 2], hit.point],
 			close: false,
 			endpointHostSnaps: [{ pointIndex: 1, wallId: 'curved' }],
-			levelId: seed.floor.id
+			levelId: seed.levels[0]!.id
 		});
 		if (plan.kind !== 'success') throw new Error(`expected boundary-host T success, got ${JSON.stringify(plan.rejection)}`);
 		const authored = wallOf(plan.document, plan.authoredWallIds[0]!);
@@ -593,7 +595,7 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 			start: [hit.point[0], hit.point[1] - 2],
 			end: hit.point,
 			endpointHostWallId: 'curved',
-			levelId: seed.floor.id
+			levelId: seed.levels[0]!.id
 		});
 		expect(plan.kind).toBe('rejected');
 		if (plan.kind !== 'rejected') return;
@@ -610,7 +612,7 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 			baseline,
 			start: [outside[0] - 0.2, outside[1]],
 			end: outside,
-			levelId: baseline.floor.id,
+			levelId: baseline.levels[0]!.id,
 		});
 		if (plan.kind !== 'success') throw new Error(`expected disconnected near-miss success, got ${JSON.stringify(plan.rejection)}`);
 		expect(plan.splitWallIds).not.toContain('curved');
@@ -630,7 +632,7 @@ describe('P23.11 blocker 2 — authored endpoint T onto a curved host', () => {
 			start: [-2, 0],
 			end: [5e-10, -5e-10],
 			endpointJunctionSnaps: [{ pointIndex: 1, junctionId: 'c-a' }],
-			levelId: baseline.floor.id
+			levelId: baseline.levels[0]!.id
 		});
 		if (plan.kind !== 'success') throw new Error(`expected endpoint adoption, got ${JSON.stringify(plan.rejection)}`);
 		const authored = wallOf(plan.document, plan.authoredWallIds[0]!);
