@@ -18,7 +18,13 @@
  * `baseOffset` changes this reader and nothing else (C1).
  */
 
-import type { CompiledLayoutGeometry } from './types';
+/**
+ * The Floor facts a base needs: a compiled Floor table, or any record that names
+ * one. Only identity and datum are read, so a hand-built snapshot is accepted too.
+ */
+export type SubjectBaseFloors = {
+	readonly floors: readonly { readonly floorId: string; readonly elevation: number }[];
+};
 
 /**
  * A compiled record whose vertical values are floor-local.
@@ -31,27 +37,29 @@ export type SubjectBase = {
 	readonly baseOffset?: number;
 };
 
-/** Every compiled Floor's datum, keyed by `floorId`. The only such map in the family. */
-export function floorDatumMap(
-	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
-): Map<string, number> {
+/**
+ * Every compiled Floor's datum, keyed by `floorId`. The only such map in the family.
+ *
+ * A datum that is not finite is left out: it is not a height, it is a missing
+ * height, and the scalar reader refuses it for the same reason.
+ */
+export function floorDatumMap(compiled: SubjectBaseFloors): Map<string, number> {
 	const map = new Map<string, number>();
-	for (const floor of compiled.floors) map.set(floor.floorId, floor.elevation);
+	for (const floor of compiled.floors) {
+		if (Number.isFinite(floor.elevation)) map.set(floor.floorId, floor.elevation);
+	}
 	return map;
 }
 
 /**
  * One compiled Floor's datum in world metres, or `null` when this geometry does
- * not carry that Floor.
+ * not carry that Floor or carries a non-finite datum for it.
  *
  * `null` is deliberate: a caller that has a subject and no datum has contradictory
  * facts, and a silent `0` would place a raised subject on the origin. Callers with
  * a documented origin fallback opt into it through `subjectBaseReader`.
  */
-export function floorDatumOf(
-	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
-	floorId: string,
-): number | null {
+export function floorDatumOf(compiled: SubjectBaseFloors, floorId: string): number | null {
 	for (const floor of compiled.floors) {
 		if (floor.floorId === floorId) {
 			return Number.isFinite(floor.elevation) ? floor.elevation : null;
@@ -60,9 +68,18 @@ export function floorDatumOf(
 	return null;
 }
 
-/** The Level datum plus the subject's own offset — the one arithmetic. */
+/**
+ * The Level datum plus the subject's own offset — the one arithmetic, and the one
+ * finite rule.
+ *
+ * Missing and non-finite are the same fact here: neither is a height, so neither
+ * makes a base. `subjectBaseY` answers that with `null`; `subjectBaseReader`
+ * answers it with the origin, which is also its answer for a Floor this geometry
+ * does not carry. The two readers can never disagree about which subjects have a
+ * base — only about how a base-less subject is reported.
+ */
 function liftedBase(datum: number | null, subject: SubjectBase): number | null {
-	if (datum === null) return null;
+	if (datum === null || !Number.isFinite(datum)) return null;
 	const offset = subject.baseOffset;
 	if (offset === undefined) return datum;
 	return Number.isFinite(offset) ? datum + offset : null;
@@ -75,10 +92,7 @@ function liftedBase(datum: number | null, subject: SubjectBase): number | null {
  * reads the elevation of the qualified surface it rests on instead; that is a
  * Scene-side subject and never reaches this layout-core reader.
  */
-export function subjectBaseY(
-	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
-	subject: SubjectBase,
-): number | null {
+export function subjectBaseY(compiled: SubjectBaseFloors, subject: SubjectBase): number | null {
 	return liftedBase(floorDatumOf(compiled, subject.floorId), subject);
 }
 
@@ -93,17 +107,17 @@ export function subjectBaseY(
  * This is also the one **total** policy for a compiled subject. The compiled
  * family always names the Floor it was compiled against, so the origin is reached
  * only by geometry the compiler did not emit — a hand-built snapshot or a
- * truncated compile. A Section body, a Plan candidate, the route advisory and the
- * occlusion body keep their historical origin there. A caller that must
- * *distinguish* contradictory facts reads `subjectBaseY` and handles `null`; the
- * overhead query is the one such reader (C4).
+ * truncated compile — or by a datum or `baseOffset` that is not finite. A Section
+ * body, a Plan candidate, the route advisory and the occlusion body keep their
+ * historical origin there. A caller that must *distinguish* contradictory facts
+ * reads `subjectBaseY` and handles `null`; the overhead query is the one such
+ * reader (C4). Both forms agree on which subjects have a base; only the report
+ * differs.
  */
 export type SubjectBaseReader = (subject: SubjectBase) => number;
 
 /** Build the indexed reader over one compiled Layout. */
-export function subjectBaseReader(
-	compiled: Pick<CompiledLayoutGeometry, 'floors'>,
-): SubjectBaseReader {
+export function subjectBaseReader(compiled: SubjectBaseFloors): SubjectBaseReader {
 	const datums = floorDatumMap(compiled);
 	return (subject) => liftedBase(datums.get(subject.floorId) ?? null, subject) ?? 0;
 }

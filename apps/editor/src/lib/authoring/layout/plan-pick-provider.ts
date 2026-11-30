@@ -9,8 +9,10 @@ import {
 import type { Vec3 } from '@portfolio/camera-core/camera';
 import {
 	indexedCompiledWall,
+	subjectBaseReader,
 	type CompiledLayoutGeometry,
 	type OverheadSource,
+	type SubjectBaseReader,
 } from '@portfolio/layout-core/geometry';
 import {
 	eligiblePlanFragments,
@@ -92,7 +94,11 @@ export function createPlanPickProvider(
 		// and filtering out ineligible sources is order-preserving. Sorting here again
 		// was an `O(F log F)` pass that could not change the array it sorted.
 		const fragments = eligiblePlanFragments(plan);
-		const boxes = fragments.map((fragment) => pickBoxOf(fragment, geometry, plan.datumMeters));
+		// One indexed subject base: ML11b's `baseOffset` reaches this index unchanged.
+		const baseOf = subjectBaseReader(geometry);
+		const boxes = fragments.map((fragment) =>
+			pickBoxOf(fragment, geometry, plan.datumMeters, baseOf),
+		);
 		const retained: RetainedPickIndex = { index: createPlanPickIndex(boxes), fragments };
 		pickIndexes.set(plan, retained);
 		return retained;
@@ -117,16 +123,14 @@ export function createPlanPickProvider(
 				.filter((fragment) => fragment.ref.sourceKind === 'opening')
 				.map((fragment) => [fragment.ref.sourceId, fragment]),
 		);
-		const elevations = new Map(geometry.floors.map((floor) => [floor.floorId, floor.elevation]));
+		const baseOf = subjectBaseReader(geometry);
 		const targets = geometry.walls.flatMap((wall) =>
 			wall.openings.flatMap((opening) => {
 				const fragment = fragments.get(opening.openingId);
 				if (fragment === undefined) return [];
-				const faces = compiledOpeningFaceLoops(
-					wall,
-					opening,
-					elevations.get(wall.floorId) ?? 0,
-				).map((face) => face.map((point) => new Vector3(...point)));
+				const faces = compiledOpeningFaceLoops(wall, opening, baseOf(wall)).map((face) =>
+					face.map((point) => new Vector3(...point)),
+				);
 				return [
 					{ fragment, wallId: wall.wallId, faces, bounds: new Box3().setFromPoints(faces.flat()) },
 				];
@@ -141,15 +145,17 @@ export function createPlanPickProvider(
 	 *
 	 * **Conservative on purpose, and never the Plan cut.** A Wall fragment is drawn
 	 * as faces at the compiled Wall's own extent (a lintel starts where the Opening
-	 * ends), so the compiled Wall's bounds are the box. A flat fragment is tested at
-	 * its own elevation only, so its plan extent at that elevation is exact. Deriving
-	 * the box from the cut elevation would prune precisely the Walls above it — the
-	 * defect the face surfaces were introduced to fix, moved into a broad phase.
+	 * ends), so the compiled Wall's bounds plus its own base and height are the
+	 * box. A flat fragment is tested at its own elevation only, so its plan extent
+	 * at that elevation is exact. Deriving the box from the cut elevation would
+	 * prune precisely the Walls above it — the defect the face surfaces were
+	 * introduced to fix, moved into a broad phase.
 	 */
 	function pickBoxOf(
 		fragment: PlanFragment,
 		geometry: CompiledLayoutGeometry,
 		datumMeters: number,
+		baseOf: SubjectBaseReader,
 	): PlanPickBox {
 		const planBounds = planExtentOf(fragment.geometry);
 		const elevation = Number.isFinite(fragment.elevationMeters)
@@ -158,16 +164,18 @@ export function createPlanPickProvider(
 		if (fragment.ref.sourceKind === 'wall') {
 			const wall = indexedCompiledWall(geometry, fragment.ref.sourceId);
 			if (wall !== undefined) {
-				// The compiled Wall's own bounds plus its declared vertical extent. The
+				// The compiled Wall's own bounds plus its declared vertical extent,
+				// measured from that Wall's own base — never the Plan cut datum. The
 				// union is deliberate: `pickSurfacesOf` may fall back to the fragment's
 				// whole line at full Wall height, and a box narrowed to the solid spans
 				// would prune a hit the exact test would have made.
+				const baseY = baseOf(wall);
 				return {
 					minX: Math.min(wall.bounds3.min[0], planBounds.minX),
-					minY: Math.min(wall.bounds3.min[1], datumMeters),
+					minY: Math.min(wall.bounds3.min[1], baseY),
 					minZ: Math.min(wall.bounds3.min[2], planBounds.minZ),
 					maxX: Math.max(wall.bounds3.max[0], planBounds.maxX),
-					maxY: Math.max(wall.bounds3.max[1], datumMeters + wall.height, elevation),
+					maxY: Math.max(wall.bounds3.max[1], baseY + wall.height, elevation),
 					maxZ: Math.max(wall.bounds3.max[2], planBounds.maxZ),
 				};
 			}

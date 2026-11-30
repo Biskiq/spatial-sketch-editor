@@ -13,7 +13,11 @@
  * geometry revision, stub height), so a stationary Camera and an unchanged cut set
  * rebuild nothing, and a cut-set change re-runs only the affected components.
  */
-import type { CompiledJunction, CompiledPhysicalWall } from '@portfolio/layout-core/geometry';
+import {
+	subjectBaseReader,
+	type CompiledJunction,
+	type CompiledPhysicalWall,
+} from '@portfolio/layout-core/geometry';
 import {
 	sectionMeshes,
 	type CapAssemblyIssue,
@@ -196,10 +200,14 @@ export function assembleCutawayCaps(input: {
 		return { components: [], issues: [], failedWallIds: new Set(), candidateTriangles: 0 };
 	}
 	const stubTopY = input.stubTopY;
-	const elevationByFloor = new Map(input.floors.map((floor) => [floor.floorId, floor.elevation]));
+	// One indexed subject base: a seam's band lifts from its own Wall's base, so
+	// ML11b's `baseOffset` reaches the caps unchanged.
+	const baseOf = subjectBaseReader({ floors: input.floors });
 	const elevationOfWall = (wallId: string): number => {
 		const wall = input.walls.find((candidate) => candidate.wallId === wallId);
-		return wall === undefined ? 0 : (elevationByFloor.get(wall.floorId) ?? 0);
+		// A Wall missing from the cut set is a host-record miss, not a missing
+		// datum: no seam reads this answer for an absent Wall.
+		return wall === undefined ? 0 : baseOf(wall);
 	};
 	const sourceByWall = new Map<string, SectionInput>();
 	for (const source of input.sources) {

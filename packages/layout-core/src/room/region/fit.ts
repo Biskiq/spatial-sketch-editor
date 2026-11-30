@@ -4,7 +4,7 @@ import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall } from '../../geometry/types';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
-import { subjectBaseReader } from '../../geometry/subject-base';
+import { subjectBaseReader, subjectBaseY } from '../../geometry/subject-base';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
 import {
 	REGION_WALL_RELATION_EPSILON,
@@ -262,11 +262,17 @@ export function planFitRegionToWalls(
 		]);
 	}
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === regionId);
-	const floor =
-		compiledRegion === undefined
-			? undefined
-			: compiled.floors.find((candidate) => candidate.floorId === compiledRegion.floorId);
-	if (floor === undefined || compiledRegion === undefined) {
+	if (compiledRegion === undefined) {
+		return reject(
+			'invalid_candidate_document',
+			`Region '${regionId}' is not part of this compiled Layout`,
+			[regionId],
+		);
+	}
+	// The Region's own base, from the one reader. A missing Floor and a
+	// non-finite datum are the same contradiction and the same refusal.
+	const regionBase = subjectBaseY(compiled, compiledRegion);
+	if (regionBase === null) {
 		return reject(
 			'invalid_candidate_document',
 			`Region '${regionId}' is not part of this compiled Layout`,
@@ -313,14 +319,14 @@ export function planFitRegionToWalls(
 				).maxY,
 			);
 		}
-		elevation = highest - floor.elevation;
+		elevation = highest - regionBase;
 	} else {
 		// A sloped roof moves straight down or up to first contact (§7.3).
 		const sloped = slopedRoofElevation(
 			compiled,
 			compiledRegion,
 			region,
-			floor.elevation,
+			baseOf,
 			qualifying,
 		);
 		if ('refusal' in sloped) return sloped.refusal;
@@ -378,17 +384,26 @@ export function planFitWallsToRegion(
 		]);
 	}
 	const compiledRegion = compiled.regions.find((candidate) => candidate.regionId === regionId);
-	const floor =
-		compiledRegion === undefined
-			? undefined
-			: compiled.floors.find((candidate) => candidate.floorId === compiledRegion.floorId);
-	if (floor === undefined || compiledRegion === undefined) {
+	if (compiledRegion === undefined) {
 		return reject(
 			'invalid_candidate_document',
 			`Region '${regionId}' is not part of this compiled Layout`,
 			[regionId],
 		);
 	}
+	// The Region's own base, from the one reader. A missing Floor and a
+	// non-finite datum are the same contradiction and the same refusal.
+	const regionBase = subjectBaseY(compiled, compiledRegion);
+	if (regionBase === null) {
+		return reject(
+			'invalid_candidate_document',
+			`Region '${regionId}' is not part of this compiled Layout`,
+			[regionId],
+		);
+	}
+	// One indexed reader: a sloped fit derives each Wall's profile from that
+	// Wall's own base, so ML11b's `baseOffset` reaches the fit unchanged.
+	const baseOf = subjectBaseReader(compiled);
 	const chosen = [...new Set(wallIds)];
 	if (chosen.length === 0)
 		return reject('invalid_value', 'Choose at least one Wall to fit', [regionId]);
@@ -399,7 +414,7 @@ export function planFitWallsToRegion(
 	}
 	// A flat underside is one target height for every Wall, read before
 	// eligibility exactly as before V3b; a sloped one is derived per Wall.
-	const targetHeight = compiledRegion.bottomY - floor.elevation;
+	const targetHeight = compiledRegion.bottomY - regionBase;
 	if (region.form.kind === 'flat') {
 		if (!Number.isFinite(targetHeight) || targetHeight <= 0) {
 			return reject(
@@ -439,7 +454,7 @@ export function planFitWallsToRegion(
 			compiled,
 			region,
 			compiledRegion,
-			floorElevation: floor.elevation,
+			baseOf,
 			eligible,
 			skippedWallIds,
 		});

@@ -11,7 +11,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon } from '../geometry/face-extraction';
-import { subjectBaseReader } from '../geometry/subject-base';
+import { subjectBaseReader, subjectBaseY } from '../geometry/subject-base';
 import type {
 	CompiledLayoutGeometry,
 	CompiledPhysicalWall,
@@ -201,10 +201,10 @@ export function regionWallRelations(
 			message: `Region '${region.id}' is not part of this compiled Layout.`,
 		};
 	}
-	const floor = compiled.floors.find(
-		(candidate) => candidate.floorId === compiledRegion.floorId,
-	);
-	if (floor === undefined) {
+	// The Region's own base, from the one reader: a missing Floor and a
+	// non-finite datum are the same contradiction and the same refusal.
+	const regionBase = subjectBaseY(compiled, compiledRegion);
+	if (regionBase === null) {
 		return {
 			kind: 'unavailable',
 			code: 'missing-floor',
@@ -233,14 +233,14 @@ export function regionWallRelations(
 		// A profiled top's vertical cue is drawn at the governing station of the
 		// covered intervals, where the clearance actually is; a level Wall keeps
 		// the retained nearest-contact cue.
-		const governing = regionWallTopGoverningStation(wall, floor.elevation, coverage.intervals);
+		const governing = regionWallTopGoverningStation(wall, baseOf(wall), coverage.intervals);
 		const vertical =
 			joins !== null && (plan.planClass === 'through' || plan.planClass === 'edge')
 				? compiledRegionWallExtrema(
 						compiledRegion,
 						wall,
 						joins.get(wall.wallId),
-						floor.elevation,
+						baseOf(wall),
 						REGION_WALL_RELATION_EPSILON,
 					)
 				: null;

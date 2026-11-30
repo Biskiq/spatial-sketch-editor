@@ -16,7 +16,11 @@ import { evaluateFormMesh, formEvaluationKey } from '$lib/content/form-evaluatio
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 import { buildRegionMeshGeometry } from '$lib/render/layout/region-mesh-builder';
 import { legJoinsByWall } from '@portfolio/layout-core/wall';
-import type { CompiledLayoutGeometry, CompiledRegion } from '@portfolio/layout-core/geometry';
+import {
+	subjectBaseY,
+	type CompiledLayoutGeometry,
+	type CompiledRegion,
+} from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import type {
 	RuntimeScene,
@@ -200,11 +204,13 @@ function wallSideFacts(
 ): TargetFacts | null {
 	const wall = geometry.walls.find((candidate) => candidate.wallId === surface.wallId);
 	if (wall === undefined) return null;
-	const floor = geometry.floors.find((candidate) => candidate.floorId === wall.floorId);
-	if (floor === undefined) return null;
+	// A Wall with no finite subject base has no sheet to measure: the request
+	// answers "not analysed" rather than a chart anchored on the origin.
+	const baseY = subjectBaseY(geometry, wall);
+	if (baseY === null) return null;
 	const built = buildStandaloneWallMesh(
 		wall,
-		floor.elevation,
+		baseY,
 		legJoinsByWall(geometry.junctions).get(wall.wallId) ?? null,
 	);
 	if (built.mesh === undefined || built.mesh.indices.length === 0) return null;

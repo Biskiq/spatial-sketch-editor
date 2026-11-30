@@ -272,6 +272,35 @@ describe('ML0 subject base', () => {
 		expect(baseOf({ floorId: 'no-such-floor' })).toBe(0);
 	});
 
+	it('treats a missing and a non-finite datum as the same fact in both readers', () => {
+		const compiled = compile(RAISED_DATUM_METERS);
+		const baseOf = subjectBaseReader(compiled);
+		// The scalar and indexed forms cannot disagree about which subjects have a
+		// base; only about how a base-less subject is reported.
+		for (const wall of compiled.walls) expect(baseOf(wall)).toBe(subjectBaseY(compiled, wall));
+		for (const region of compiled.regions) {
+			expect(baseOf(region)).toBe(subjectBaseY(compiled, region));
+		}
+
+		// A datum that is not a height is a missing datum. The scalar refuses it and
+		// the indexed reader takes the same origin it uses for a Floor it does not
+		// carry, so neither can put a raised subject on the origin silently.
+		const poisoned = {
+			floors: [{ floorId: RAISED_DATUM_FLOOR_ID, elevation: Number.NaN }],
+		} as unknown as Pick<CompiledLayoutGeometry, 'floors'>;
+		expect(floorDatumMap(poisoned).size).toBe(0);
+		expect(floorDatumOf(poisoned, RAISED_DATUM_FLOOR_ID)).toBeNull();
+		expect(subjectBaseY(poisoned, { floorId: RAISED_DATUM_FLOOR_ID })).toBeNull();
+		expect(subjectBaseReader(poisoned)({ floorId: RAISED_DATUM_FLOOR_ID })).toBe(0);
+
+		// An offset that is not a height is the same missing fact, never a silent
+		// Level datum: the reader does not answer `datum + NaN`.
+		for (const offset of [Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(subjectBaseY(compiled, { floorId: RAISED_DATUM_FLOOR_ID, baseOffset: offset })).toBeNull();
+			expect(baseOf({ floorId: RAISED_DATUM_FLOOR_ID, baseOffset: offset })).toBe(0);
+		}
+	});
+
 	it('carries the additive compiled floorId on Room, Junction and Region (C2)', () => {
 		for (const elevation of SUBJECT_BASE_ELEVATIONS) {
 			const compiled = compile(elevation);

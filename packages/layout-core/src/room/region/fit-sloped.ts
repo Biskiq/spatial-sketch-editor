@@ -21,6 +21,7 @@ import type {
 	CompiledPhysicalWall,
 	CompiledRegion,
 } from '../../geometry/types';
+import { subjectBaseReader, type SubjectBaseReader } from '../../geometry/subject-base';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
 import { WALL_HEIGHT_EPSILON } from '../../wall/heights';
@@ -67,7 +68,7 @@ export function slopedRoofElevation(
 	compiled: CompiledLayoutGeometry,
 	compiledRegion: CompiledRegion,
 	region: LayoutRegion,
-	floorElevation: number,
+	baseOf: SubjectBaseReader,
 	walls: readonly CompiledPhysicalWall[],
 ): { readonly elevation: number } | { readonly refusal: RegionPlan } {
 	const joins = legJoinsByWall(compiled.junctions);
@@ -77,7 +78,7 @@ export function slopedRoofElevation(
 			compiledRegion,
 			wall,
 			joins.get(wall.wallId),
-			floorElevation,
+			baseOf(wall),
 			REGION_WALL_RELATION_EPSILON,
 		);
 		if (extrema.kind !== 'certified')
@@ -96,22 +97,24 @@ export function planSlopedFitWalls(input: {
 	readonly compiled: CompiledLayoutGeometry;
 	readonly region: LayoutRegion;
 	readonly compiledRegion: CompiledRegion;
-	readonly floorElevation: number;
+	/** Every Wall's own world base; the reader takes the record, so ML11b needs no edit here. */
+	readonly baseOf: SubjectBaseReader;
 	readonly eligible: readonly CompiledPhysicalWall[];
 	readonly skippedWallIds: readonly string[];
 }): RegionPlan {
-	const { document, compiled, region, compiledRegion, floorElevation } = input;
+	const { document, compiled, region, compiledRegion, baseOf } = input;
 	const facts = compiledRegionFormFacts(compiledRegion);
 	const eligible = [...input.eligible].sort((left, right) => compareIds(left.wallId, right.wallId));
 	const joins = legJoinsByWall(compiled.junctions);
 	const fitted = new Map<string, WallTopSlice>();
 	for (const wall of eligible) {
 		const source = document.walls.find((entry) => entry.id === wall.wallId)!;
-		const profile = fittedProfile(facts, region, wall, source, floorElevation);
+		const baseY = baseOf(wall);
+		const profile = fittedProfile(facts, region, wall, source, baseY);
 		if ('refusal' in profile) return profile.refusal;
 		// The allowance is measured on the Wall's own strip under its new profile;
 		// Junction patches read the Wall's own new end top, the lowest they can be.
-		const extrema = profiledExtrema(facts, wall, profile, joins.get(wall.wallId), floorElevation);
+		const extrema = profiledExtrema(facts, wall, profile, joins.get(wall.wallId), baseY);
 		if (extrema.kind !== 'certified') return uncertified(region.id, wall.wallId, extrema);
 		const allowance = Math.max(0, extrema.gap.clearance);
 		const overrun = extrema.overrun + allowance;
@@ -150,7 +153,6 @@ function admitFittedWalls(
 	candidate: LayoutDocumentWallFirst,
 	input: {
 		readonly region: LayoutRegion;
-		readonly floorElevation: number;
 		readonly skippedWallIds: readonly string[];
 	},
 	eligible: readonly CompiledPhysicalWall[],
@@ -186,6 +188,9 @@ function admitFittedWalls(
 			accepted.issues,
 		);
 	}
+	// Each fitted Wall is re-certified on the accepted compile through its own
+	// base: the fit never carries a datum across from the pre-fit geometry.
+	const baseOf = subjectBaseReader(accepted.geometry);
 	const joins = legJoinsByWall(accepted.geometry.junctions);
 	for (const wall of eligible) {
 		const compiledWall = accepted.geometry.walls.find((entry) => entry.wallId === wall.wallId);
@@ -196,7 +201,7 @@ function admitFittedWalls(
 		}
 		const extrema = regionWallVerticalExtrema(
 			facts,
-			compiledWallStrip(compiledWall, joins.get(wall.wallId), input.floorElevation),
+			compiledWallStrip(compiledWall, joins.get(wall.wallId), baseOf(compiledWall)),
 			wall.wallId,
 			REGION_WALL_RELATION_EPSILON,
 		);
@@ -233,7 +238,7 @@ function fittedProfile(
 	region: LayoutRegion,
 	wall: CompiledPhysicalWall,
 	source: LayoutWall,
-	floorElevation: number,
+	baseY: number,
 ): WallTopSlice | { readonly refusal: RegionPlan } {
 	const kind = region.form.kind;
 	if (wallIsClosed(source)) {
@@ -248,8 +253,8 @@ function fittedProfile(
 	const first = wall.samples[0]!.point;
 	const last = wall.samples.at(-1)!.point;
 	const length = wall.samples.at(-1)!.distance;
-	const startRise = regionUndersideAt(facts, first) - floorElevation;
-	const endRise = regionUndersideAt(facts, last) - floorElevation;
+	const startRise = regionUndersideAt(facts, first) - baseY;
+	const endRise = regionUndersideAt(facts, last) - baseY;
 	const crossing = ridgeCrossing(facts, wall);
 	const curved = source.centerline.kind !== 'line';
 	if (curved) {
@@ -265,7 +270,7 @@ function fittedProfile(
 		return { height: Math.max(startRise, endRise), top: { kind: 'level' } };
 	}
 	if (crossing !== null) {
-		const apexRise = crossing.underside - floorElevation;
+		const apexRise = crossing.underside - baseY;
 		if (apexRise > Math.max(startRise, endRise) + WALL_HEIGHT_EPSILON) {
 			return normalizeWallTop(0, {
 				kind: 'gable',
@@ -313,16 +318,16 @@ function profiledExtrema(
 	wall: CompiledPhysicalWall,
 	slice: WallTopSlice,
 	ends: WallStripEnds | undefined,
-	floorElevation: number,
+	baseY: number,
 ): RegionWallVerticalExtrema {
 	const topProfile = compiledWallTopProfile(slice, wall.length);
 	const profiled = { ...wall, height: slice.height, topProfile };
-	const pieces = compiledWallStrip(profiled, ends, floorElevation).map((piece) =>
+	const pieces = compiledWallStrip(profiled, ends, baseY).map((piece) =>
 		piece.kind === 'patch' && piece.source === 'junction-keel'
 			? {
 					...piece,
 					topY:
-						floorElevation +
+						baseY +
 						compiledWallEndTop(topProfile, slice.height, piece.end === 'end', wall.length),
 				}
 			: piece,
