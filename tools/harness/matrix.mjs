@@ -10,7 +10,8 @@
  * shards are replaced by the duration-balanced planner, so their count is an
  * input to the plan rather than a positional `--shard`.
  */
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { SUITES, requiredSuites } from './suites.mjs';
 
@@ -81,5 +82,9 @@ const plan = {
 	include,
 };
 const planPath = argument('--plan');
-if (planPath) writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+if (planPath) {
+	// A fresh CI checkout has no .harness directory yet.
+	mkdirSync(dirname(planPath), { recursive: true });
+	writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+}
 console.log(JSON.stringify({ include }));
