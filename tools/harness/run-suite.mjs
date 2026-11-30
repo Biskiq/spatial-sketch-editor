@@ -88,7 +88,7 @@ if (suite.kind === 'vitest') {
 	const command = [
 		...suite.args,
 		...(planned ?? []),
-		...(shard ? [`--shard=${shard}`] : []),
+		...(shard && !planned ? [`--shard=${shard}`] : []),
 		...(workers ? [`--maxWorkers=${workers}`] : []),
 		'--reporter=default',
 		'--reporter=json',
