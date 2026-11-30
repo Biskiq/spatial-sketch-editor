@@ -6,9 +6,11 @@ implemented but remains shadow because owner approval point B1 is not given; the
 fresh fast job still runs and the comparison is recorded.
 
 Base: `origin/main` at `b25f63fd9`. Branch: `codex/incremental-verification-pr2`.
-Functional integration head: `ab59967df16b2344c81263d6a6788862795ef227`.
+Functional integration head: `9e7640ec73243aac1d191931a49deb0d25576f65`.
 The handoff/measurement documentation follows in a separate documentation commit;
-the functional head above is the CI-qualified review target.
+the functional head above is the review target. Hosted Full run `46539813943`
+was executed at `028ba6911`; the follow-up only tightens the A5 comparison and
+the synthetic tree-refusal test.
 
 ## What is new
 
@@ -88,36 +90,51 @@ consumes the reuse decision. The group's source identity is the non-base parent
 from `merge_group.base_sha`; the synthetic execution head is separate, and the
 record keeps both.
 
-## Integration findings resolved in this head
+## Remaining findings resolved in this head
 
-1. **Canonical discovery sealing.** `discovery-seal` now requires
-   `discover.<lane>.cases.json` for every lane and refuses a files-only sibling.
-   The workflow generates cases unconditionally, including `complete`; the
-   production CLI/producer path is covered by `workflow-discovery.test.mjs`.
-2. **Separate identities.** Producer records carry `sourceHead`,
-   `executionHead`, `sourceRepository` and the legacy `headSha` alias. For a
-   merge group, `run-suite` derives the source head from the trusted event's
-   base SHA and the non-base parent; the workflow no longer uses the synthetic
-   group head as `SOURCE_HEAD`. Shadow records preserve source, execution and
-   candidate-projection identities.
-3. **Execution-bound inputs.** `run-suite` captures declared main inputs at the
-   producing execution and writes them into the manifest. `seal` reads only the
-   manifest's execution inputs and refuses missing required inputs; shadow reuse
-   recovers inputs from producer parts and refuses disagreement or loss.
-4. **Accounting.** `account` consumes admitted receipt records and verified
-   fresh manifests, not file presence. Integration reports unselected rows as
-   `deferred`; postsubmit and audit require the complement. Fresh evidence is
-   bound to the current execution head and its required inputs.
-5. **Fail-closed policy.** The shadow path resolves main's verifier first; if it
-   cannot, the decision is A2 even when the candidate verifier and artifacts are
-   available. Candidate-verifier fallback was removed.
-6. **Conservative widening.** Unresolved local dependency edges, `new Function`
-   syntax, binary/unavailable source bytes and any opaque dependency in the
-   closure now force Full. Negative controls are in `planner.test.mjs`.
+1. **A3/A5 history authority.** Admission resolves the candidate's required
+   history inputs independently at the trusted policy base and compares them
+   with the inputs bound into the producer execution. A receipt can no longer
+   make its own freshness true. A changed ledger refuses at A5; a missing
+   candidate or producer input refuses at A3. The history control includes both
+   directions and a producer-input omission.
+2. **Complete accounting membership.** A verified suite execution satisfies an
+   obligation only when every expected shard is present once and the union of
+   files and case IDs equals the independently discovered membership. A single
+   successful fast shard cannot satisfy a multi-shard suite; a complete shard
+   set with a missing case also refuses. The Full fast lane is checked as four
+   shards, the PR fast lane as two, and the API lane as its three named shards.
+3. **API participation.** API TAP shards now carry the same producer identity
+   and execution-input capture as Vitest suites. The API job materializes main,
+   seals three receipt parts, uploads them, and the gate downloads them with the
+   other evidence. Hosted Full run `46539813943` ran all three DB shards and
+   sealed `3` parts / `1` suite receipt; the API manifests name source and
+   execution head `028ba6911` and contain 177 passing tests across 18 files.
+4. **Stronger synthetic control.** `workflow-shadow.test.mjs` now builds distinct
+   base, source, PR-execution and merge-group commits. The PR run's trusted
+   `head_sha` is the execution commit, while its source identity comes from the
+   run's pull-request metadata. The CLI independently fetches the producer
+   execution commit, recomputes its projected tree and refuses if that tree does
+   not match the receipt computation; the valid record exposes
+   `producerExecutionTree` alongside `producerExecutionHead`.
+5. **Discovery cost and scope.** `complete` is now files-only and remains the
+   independent file-partition check. Cases are collected for the active lanes:
+   fast, arch and cohort, plus heavy only when the profile runs it. Lean no longer
+   pays for a heavy case listing and no run pays for a duplicate complete case
+   listing. `discovery-seal` seals the canonical cases that exist and no longer
+   demands a complete case record. Canonical listing on hosted Full run
+   `46539813943` was **175.3 s**, down from **582.0 s** on run `46534904654`
+   (69.9% less); the complete files listing alone fell from 277.6 s to 0.4 s.
+
+## Earlier findings retained
+
+The earlier corrections for canonical case sealing, separate source/execution
+identities, execution-bound inputs, fail-closed policy and conservative graph
+widening remain in force.
 
 ## T1 evidence
 
-- Admission corpus: 10 tests under `tools/verify/admission.test.mjs`, plus the
+- Admission corpus: 11 tests under `tools/verify/admission.test.mjs`, plus the
   workflow-facing `workflow-seal.test.mjs` hit and A1/A3/A6 refusals.
 - Projection soundness: deleting every docs-classified file leaves every
   projected obligation's computation identity unchanged; every docs-reading
@@ -127,11 +144,12 @@ record keeps both.
 - Shadow comparison: exact case-map equality and one-case missing/extra
   detection.
 - Workflow: merge groups run `shadow-reuse` and record `reuse-shadow.json`; no
-  gate status consumes it. `workflow-shadow.test.mjs` builds a real synthetic
-  group in a temporary git repository, serves the PR artifact through the GitHub
-  store, and exercises a hit, an A3 candidate-identity refusal and an A2
-  main-verifier refusal. Every group while PR2 is open must compare equal before
-  B1.
+  gate status consumes it. `workflow-shadow.test.mjs` builds distinct source,
+  PR-execution and group commits in a temporary git repository, serves the PR
+  artifact through the GitHub store, and exercises a hit with independently
+  validated execution-tree identity, an A3 candidate-identity refusal, an A3
+  wrong-execution-tree refusal and an A2 main-verifier refusal. Every group while
+  PR2 is open must compare equal before B1.
 
 Measured: hit 53.0 ms median / 60.0 ms p95; miss 2.7 ms median; sealed discovery
 load 19.0 ms. Full details in [pr2-measurements.md](pr2-measurements.md).
@@ -158,20 +176,23 @@ npm run test:harness
 npx biome ci .
 ```
 
-Last local results at `ab59967df`: manifest 28 obligations / 659 tests / 14
-suites; `test:harness` **112 passed, 0 failed, 1 integration test skipped**;
+Last local results at `9e7640ec7`: manifest 28 obligations / 659 tests / 14
+suites; `test:harness` **115 passed, 0 failed, 1 integration test skipped**;
 with `VERIFY_WORKFLOW_INTEGRATION=1` the real fast discovery producer + CLI seal
-also passed (2/2). `npx biome ci .` passed with 18 warnings; the workflow YAML
-parsed. Measurement script exit 0; historical replay 24 + 18.
+also passed. `npx biome ci .` passed with 18 pre-existing warnings; the workflow
+YAML parsed. Measurement script exit 0; historical replay 24 + 18.
 
-Actions run `46534904654` (PR [#472](https://github.com/Biskiq/spatial-sketch-editor/pull/472),
-head `ab59967df`, Lean) passed every required job. The corrected producer path
-sealed **5 canonical discovery identities** and suite receipts (6 checks, 2 arch,
-1 build, 1+1 fast shards). `shadow-compare` still reported 0 selection misses,
-0 run-but-not-planned and 4 unscheduled suites. Accounting correctly refused
-with A2 because the event base `b25f63fd9` predates `tools/verify/obligations.json`;
-that is the required fail-closed result on this PR, not a green accounting row.
-No candidate fallback was used.
+Hosted Full run `46539813943` (`workflow_dispatch`, head `028ba6911`) passed
+**every job**: prepare, discover, both static jobs, 4 fast shards, arch, heavy,
+cohort, build and the API job. The final code head adds only the A5 bound-input
+comparison and the tree-refusal control after that run. The API job ran all three DB shards and sealed
+`3` receipt parts / `1` suite receipt. `discovery-seal` produced **4 canonical
+identities** (fast, arch, cohort, heavy); the complete inventory was files-only.
+`evidence` reported 17 manifests / 12 required suites. Accounting satisfied
+**26 of 28 obligations**; `tooling.static` and `docs.links` remain missing
+because those suites still produce no verifier manifest. That is reported, not
+hidden. The earlier A2-only PR run `46534904654` remains the fail-closed policy
+control.
 
 ## Known limits and review questions
 
@@ -181,8 +202,8 @@ No candidate fallback was used.
 - **T1 projection was executed for the test lanes.** `project-docs-execute.mjs`
   deleted 116 docs-classified files and ran fast (145 s), arch (47 s), heavy
   (26 s) and cohort (5 s), all exit 0, then restored every file. The identity
-  proof also covers command-inventory lanes; the API TAP lane was not run locally
-  because it needs the service stack.
+  proof also covers command-inventory lanes; the API TAP lane was exercised in
+  hosted Full run `46539813943`, not locally because it needs the service stack.
 - **Planner stays shadow.** Historical group replay puts 11/18 deltas into Full,
   mostly unresolved dynamic imports and configs. That is conservative, not a
   miss; no selection is activated.
@@ -198,9 +219,12 @@ No candidate fallback was used.
   certification carry it. A new verifier never inherits an old receipt or
   certification.
 - **Workflow steps are non-blocking.** `continue-on-error` on every shadow step;
-  `Require the exact population` and `merge gate` are unchanged. PR run
-  `46534904654` is green at the functional head; the prior runs
-  (`46523948901`, `46524927361`, `46525812105`) predate the corrected path.
+  `Require the exact population` and `merge gate` are unchanged. Full run
+  `46539813943` is green at `028ba6911`. It records two expected
+  accounting gaps (`tooling.static`, `docs.links`) because those suites still
+  have no manifest producer; the other 26 obligations are satisfied by bound
+  executions. Earlier runs (`46523948901`, `46524927361`, `46525812105`) predate
+  the corrected path.
 - **Live merge-group qualification remains.** The shadow test is synthetic. A
   real group must prove: candidate/base parents are fetched at depth 2; the base
   verifier resolves with `VERIFY_POLICY_REF`; every suite job materializes main
@@ -211,7 +235,8 @@ No candidate fallback was used.
   required jobs; shadow compare found 0 selection misses among scheduled suites,
   with 4 suites unscheduled. `account` reported 9 unaccounted obligations because
   heavy/API/tooling/docs lanes were skipped or had no manifest on that event.
-  Those runs predate the execution-bound accounting changes. Run `46534904654`
-  qualifies the corrected producer/seal/discovery path; its accounting A2 refusal
-  is correct because the base has no manifest. After merge, the merge group must
-  satisfy or declare every lane under the landed verifier.
+  Those runs predate the execution-bound accounting changes. Full run
+  `46539813943` qualifies the corrected producer, API sealing, shard-complete
+  accounting and discovery path; its two tooling/docs gaps are explicit. After
+  merge, the merge group must satisfy or declare every lane under the landed
+  verifier.

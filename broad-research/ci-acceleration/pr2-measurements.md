@@ -35,6 +35,17 @@ semantics match; a raw `discover.*.json` is never admitted as an exact-case
 inventory. Discovery still runs in shadow; the saving is not claimed until the
 preflight/PR-reuse path consumes it.
 
+### Hosted discovery correction
+
+The canonical listing had a redundant fifth pass: `complete` re-imported the
+entire editor population after fast, arch, heavy and cohort had already listed
+their disjoint lanes. Run `46534904654` spent **582.0 s** in canonical listing
+(complete alone 277.6 s). The corrected Full run `46539813943` spends **175.3 s**
+(fast 152.6 s, arch 15.4 s, cohort 3.1 s, heavy 3.7 s, complete files-only
+0.4 s), a **406.7 s / 69.9% reduction**. The complete suite is still listed with
+`--filesOnly`; it remains the independent file-partition check, not a case
+inventory. Lean additionally skips the heavy case listing.
+
 ## Projection execution control
 
 `node tools/verify/project-docs-execute.mjs` moved all **116** docs-classified
@@ -90,26 +101,39 @@ Replay uses the current tree graph, not a historical checkout.
 
 ## Identity, discovery and accounting resolution
 
-Integration findings were resolved in commits `e79eb8484` and `ab59967df`
-without activating reuse. The measured planner/admission numbers above remain
-valid; the following are correctness checks rather than new latency claims.
+Integration findings were resolved through commits `e79eb8484`, `ab59967df`,
+`028ba6911` and `9e7640ec7` without activating reuse. The measured planner/admission numbers
+above remain valid; the following are correctness checks rather than new latency
+claims.
 
 - Discovery sealing now prefers the canonical `discover.<lane>.cases.json` and
   refuses a files-only sibling. A real fast discovery through
   `tools/harness/discover.mjs` plus `cli.mjs discovery-seal` sealed a case
   inventory in 162.7 s; synthetic lanes filled the remaining identities. This is
-  a correctness run, not a discovery speed claim.
+  a correctness run, not a discovery speed claim. The complete pass is now
+  files-only and is not sealed as a case identity.
 - `run-suite` writes source head, synthetic execution head and execution-time
   main inputs into the manifest. A real command suite (`check:camera-core`)
   sealed through the CLI and admitted through a GitHub artifact fetch in the
-  workflow-facing test.
+  workflow-facing test. Admission resolves the history input at the trusted
+  policy base, not from the receipt, and refuses a changed ledger at A5.
+- API TAP shards use the same producer contract. Hosted Full run `46539813943`
+  sealed three API parts and one suite receipt; the API manifests name source and
+  execution head `028ba6911` and contain 177 passing tests across 18 files.
 - Accounting accepts only `admitted: true` receipt records or verified fresh
-  executions bound to the current execution head. Integration `not-selected` is
-  recorded as `deferred`, not not-applicable; postsubmit requires it.
+  executions bound to the current execution head, and a fresh suite must cover
+  every expected shard and the exact file/case membership. A single shard cannot
+  satisfy a multi-shard suite. Integration `not-selected` is recorded as
+  `deferred`, not not-applicable; postsubmit requires it.
+- Full run `46539813943` satisfies 26 of 28 obligations; `tooling.static` and
+  `docs.links` are explicitly missing because those suites still produce no
+  verifier manifest.
 - The shadow policy path fails closed at A2 when main's verifier cannot be
   resolved; no candidate-verifier fallback remains.
-- Negative controls now force Full for unresolved local dependency edges,
+- Negative controls force Full for unresolved local dependency edges,
   unsupported `new Function`, unavailable source bytes, and binary sources.
+- The synthetic merge-group test now separates source, PR execution and group
+  commits and independently validates the producer execution tree.
 
 ## Runner consumption and critical path
 
@@ -151,10 +175,19 @@ The same run's `verify account` reported **9 unaccounted obligations**: heavy,
 cohort, API, tooling and docs lanes were skipped or produced no manifest on that
 PR. That was the expected no-silent-omission result for the pre-finding
 accounting path, not a green accounting claim. The corrected path requires
-admitted receipts or verified fresh executions. The follow-up run `46534904654`
-(Lean, green) sealed all 5 canonical discovery identities and suite receipts;
-accounting then refused at A2 because the event base has no verifier manifest.
-That is the intended fail-closed result before the verifier lands on main. The
+admitted receipts or verified fresh executions. The follow-up PR run
+`46534904654` (Lean, green) sealed all 5 canonical discovery identities (before
+the complete case pass was removed) and suite receipts; accounting then refused
+at A2 because the event base has no verifier manifest. That is the intended
+fail-closed result before the verifier lands on main.
+
+Hosted Full run `46539813943` (green, head `028ba6911`) exercises the corrected
+path: 4 canonical lane identities, complete files-only partition, 17 manifests,
+all 12 required suites, three API shards sealed, and shard/case-complete
+accounting. It reports 26/28 obligations satisfied; `tooling.static` and
+`docs.links` remain missing because those suites still have no manifest producer.
+The follow-up `9e7640ec7` tightens the A5 bound-input comparison and adds the
+synthetic wrong-tree refusal; it does not change the measured path. The
 merge-group run must satisfy or explicitly declare every lane before B1.
 
 ## Recalibration against PR1
@@ -179,13 +212,17 @@ as a PR2 prediction.
 - No planner activation; selection remains shadow-only and no gate semantics
   changed.
 - The corrected producer/seal/discovery path ran on PR Actions
-  (`46534904654`, Lean, green on required jobs). No claim about a real merge group
+  (`46534904654`, Lean) and the actual hosted Full path ran on
+  `46539813943` (all jobs green, API included). No claim about a real merge group
   is made; the synthetic workflow tests cover the artifact, identity, refusal and
-  accounting paths, but not GitHub's live parent/artifact availability.
+  execution-tree paths, but not GitHub's live parent/artifact availability.
 - No claim that unselected integration rows are not applicable. They are
   deferred until postsubmit covers them.
 - The PR's accounting run refused at A2 because the declared base predates the
-  manifest. That is the fail-closed policy result; it is not a completed
-  accounting pass.
+  manifest. Full accounting now satisfies 26/28; tooling/docs are explicit gaps,
+  not a completed accounting pass.
+- No claim that the 175.3 s discovery measurement is stable across runner
+  contention; it is the measured hosted Full run against the 582.0 s hosted
+  baseline.
 - No downloaded-artifact latency measurement; the store's digest verification is
   covered by tests, not by a production network sample.
