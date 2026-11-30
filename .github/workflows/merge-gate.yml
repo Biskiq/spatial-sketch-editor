@@ -338,6 +338,9 @@ jobs:
       - name: Account for every obligation (shadow, non-blocking)
         if: needs.prepare.outputs.profile != 'minimal'
         continue-on-error: true
+        env:
+          # The policy commit is the event's declared base, not a moving ref.
+          VERIFY_POLICY_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
         run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --admitted .harness/verify/admitted-receipts.json --out .harness/verify/accounting.json
       - name: Compare the shadow plan with the executed population
         if: needs.prepare.outputs.profile != 'minimal'
