@@ -1,6 +1,6 @@
 # Verification measurements and replay
 
-This is the evidence for [the proposal](proposal.md). The audit uses public Actions timestamps and logs, the live branch rules and controlled local probes. All times are seconds unless specified. The snapshot of main is [97a5960a9](https://github.com/Biskiq/spatial-sketch-editor/tree/97a5960a9aa4af3fd6333d3955f5c5aca91ca9e5).
+This is the evidence for [the original proposal](initial-proposal.md). The audit uses public Actions timestamps and logs, the live branch rules and controlled local probes. All times are seconds unless specified. The snapshot of main is [97a5960a9](https://github.com/Biskiq/spatial-sketch-editor/tree/97a5960a9aa4af3fd6333d3955f5c5aca91ca9e5).
 
 ## Population and definitions
 
