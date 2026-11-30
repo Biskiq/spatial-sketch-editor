@@ -186,6 +186,24 @@ test('concurrent clients start exactly one service from a fresh socket', async (
 	await waitFor(() => !existsSync(socketPath), 6000);
 });
 
+test('a live lock is not evicted even after the startup budget', async (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'biskiq-admission-live-lock-'));
+	const socketPath = join(directory, 'admission.sock');
+	const lockPath = `${socketPath}.lock`;
+	t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 2 }));
+
+	mkdirSync(lockPath);
+	writeFileSync(
+		join(lockPath, 'owner.json'),
+		JSON.stringify({ pid: process.pid, at: Date.now() - 60_000 }),
+	);
+	await assert.rejects(
+		() => ensureService({ socketPath, deadlineMs: 300 }),
+		/admission: the service did not start/,
+	);
+	assert.equal(existsSync(lockPath), true, 'a live lock must survive the waiter');
+});
+
 test('a stale lock and a stale socket are recovered', async (t) => {
 	const directory = mkdtempSync(join(tmpdir(), 'biskiq-admission-stale-'));
 	const socketPath = join(directory, 'admission.sock');

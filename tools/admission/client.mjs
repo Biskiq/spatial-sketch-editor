@@ -68,14 +68,19 @@ async function canConnect(socketPath) {
 function lockIsStale(lockPath) {
 	try {
 		const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'));
-		if (!Number.isFinite(owner.at) || Date.now() - owner.at > LOCK_TTL_MS) return true;
-		if (!Number.isInteger(owner.pid)) return false;
-		try {
-			process.kill(owner.pid, 0);
-			return false;
-		} catch {
-			return true;
+		// A live owner is never evicted, however long its startup takes. Two
+		// starters must not run even when the machine is slow; the waiter gives
+		// up at its own deadline and the next attempt reuses the lock.
+		if (Number.isInteger(owner.pid)) {
+			try {
+				process.kill(owner.pid, 0);
+				return false;
+			} catch {
+				return true;
+			}
 		}
+		if (!Number.isFinite(owner.at)) return true;
+		return Date.now() - owner.at > LOCK_TTL_MS;
 	} catch {
 		try {
 			return Date.now() - statSync(lockPath).mtimeMs > LOCK_TTL_MS;
