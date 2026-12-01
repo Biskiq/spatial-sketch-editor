@@ -1182,6 +1182,8 @@ jobs:
 
   audit-static:
     name: audit static
+    # The audit certifies only executions that start after its plan.
+    needs: audit-plan
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')
@@ -1220,6 +1222,8 @@ jobs:
 
   audit-api:
     name: audit npm run test:api
+    # The audit certifies only executions that start after its plan.
+    needs: audit-plan
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')
