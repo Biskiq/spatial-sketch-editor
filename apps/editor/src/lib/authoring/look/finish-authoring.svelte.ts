@@ -70,16 +70,9 @@ import {
 	toggleFavourite as toggleFavouriteKey,
 	type PaintColour,
 	type PaintArmedDraft,
-	type PaintDraftPick,
-	type PaintItemDraftPick,
 	type PaintPick,
 } from './paint-pick';
-import {
-	createDevicePaintPreferences,
-	rememberColour,
-	rememberKey,
-	type PaintPreferences,
-} from './paint-preferences';
+import { createDevicePaintPreferences, type PaintPreferences } from './paint-preferences';
 import { createItemDraftReach } from './paint-item-draft';
 import { stageEnvelope, type StageAdapterServices } from '../stage/stage-adapter-host';
 import {

@@ -45,7 +45,7 @@ import {
 import { type ObjectStore } from '../object-store.js';
 import { queryRows, withTransaction } from '../project-persistence.js';
 import { randomUUID } from 'node:crypto';
-import { type PreparedImage, copyLibrarySourceImage, copyVerifiedImage } from './image-copy.js';
+import { type PreparedImage, copyLibrarySourceImage } from './image-copy.js';
 import {
 	type MaterialLibraryLibrarySaveBody,
 	parseMaterialLibraryLibrarySaveBody,
