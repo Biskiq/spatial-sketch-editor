@@ -41,11 +41,6 @@ function polygonNormal(points: readonly Vec3[]): Vec3 {
 	return [nx, ny, nz];
 }
 
-function _normalize(vector: Vec3): Vec3 {
-	const length = Math.hypot(vector[0], vector[1], vector[2]);
-	return length > 0 ? [vector[0] / length, vector[1] / length, vector[2] / length] : [0, 0, 0];
-}
-
 function faceProjection(face: SectionFace, frame: SectionFrame): FaceProjection | null {
 	const { origin, along, normal, halfLength, depthMeters } = frame.parameters;
 	const [ox, oz] = origin;
