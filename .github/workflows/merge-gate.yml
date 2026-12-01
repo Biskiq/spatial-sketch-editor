@@ -1165,10 +1165,12 @@ jobs:
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Collect the canonical inventory in this run
         # The audit collects its own inventory. It never materializes an
-        # admitted record, because a reused answer cannot prove freshness.
+        # admitted record, because a reused answer cannot prove freshness. It
+        # also lists the fast lane isolated and fails on any difference from
+        # the non-isolated listing every other discovery uses.
         run: |
           for lane in fast arch heavy cohort tooling; do
-            node tools/harness/discover.mjs --lane "$lane" --cases \
+            node tools/harness/discover.mjs --lane "$lane" --cases --verify-isolation \
               --out ".harness/evidence/discover.$lane.cases.json" \
               --files-out ".harness/evidence/discover.$lane.json"
           done

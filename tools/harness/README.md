@@ -19,7 +19,10 @@ only contract here.
   (`fast`, `arch`, `heavy`, `cohort`, `complete`). Files come from Vitest's own
   project resolution. Full certification runs `--cases` for the four execution
   lanes, which writes both the case inventory and its files-only sibling
-  (`--files-out`) from one collection.
+  (`--files-out`) from one collection. The fast lane's cases are listed without
+  per-file isolation (execution stays isolated); the fresh audit passes
+  `--verify-isolation`, which also lists it isolated and fails on any
+  difference.
 - `shard.mjs` replaces positional `--shard` with longest-first placement over
   per-file history (`shard-history.json`). A cold file gets its lane's cohort
   median. `--verify` proves the shard files partition the canonical set exactly.
@@ -83,9 +86,10 @@ Full run executes depends on the event:
   admits only identity-bound evidence from the preflight. A preflight is
   optional: enqueueing without one costs the group its own discovery and fast
   work, which is cheaper than a preflight in every measured lifecycle.
-- A preflight widens its planned fast files to the whole lane, the fast-reuse
-  producer, only when they cover at least a third of the lane, the measured
-  break-even. Below that the group runs its own planned fast work.
+- Selected fast work runs the whole lane in a preflight and a group alike;
+  partial fast evidence is never credited downstream (fast reuse and
+  postsubmit both need complete membership), so a subset only moved the
+  whole-lane run to the push.
 - A planner fallback, a verifier change, readiness off, or a base that cannot
   plan, runs the Full matrix.
 

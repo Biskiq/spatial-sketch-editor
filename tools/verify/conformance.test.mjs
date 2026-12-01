@@ -95,7 +95,7 @@ test('the successor verifier refuses a discovery that edits its payload', () => 
 		identity: 'a'.repeat(64),
 		projection: null,
 		verifier: { digest: 'b'.repeat(64), policyEpoch: 1 },
-		collection: 'vitest-list-v1',
+		collection: 'vitest-list-v2',
 		producer: null,
 		admitted: null,
 		digest: 'c'.repeat(64),

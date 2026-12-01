@@ -100,7 +100,7 @@ export function fixtureDiscoveries({ runId = '100', event = 'schedule', admitted
 		],
 		head: HEAD,
 		projection: null,
-		collection: 'vitest-list-v1',
+		collection: 'vitest-list-v2',
 		admitted,
 		producer: { runId, event, executionHead: HEAD, sourceHead: HEAD },
 	}));

@@ -191,15 +191,11 @@ test('an enabled domain narrows only itself and keeps the rest Full', () => {
 	assert.deepEqual(plan.forcedFull, ['api.checks']);
 	assert.deepEqual(plan.requiredSuites, [SUITE_BY_LANE.fast, 'npm run check:api'].sort());
 	assert.equal(plan.expectedInventory, 'admitted-discovery');
-	// The plan is a schedule: the consequential selection runs its envelope as
-	// a file subset, the forced-Full command suite runs whole.
-	assert.deepEqual(plan.suites[SUITE_BY_LANE.fast], {
-		lane: 'fast',
-		scope: 'files',
-		files: ['apps/x/tests/a.test.ts'],
-	});
+	// The plan is a schedule: the selected fast work and the forced-Full
+	// command suite each run their whole lane.
+	assert.deepEqual(plan.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
 	assert.deepEqual(plan.suites['npm run check:api'], { lane: 'checks', scope: 'lane', files: [] });
-	assert.deepEqual(plan.lanes, { fast: 1, arch: 0, heavy: 0, cohort: 0 });
+	assert.deepEqual(plan.lanes, { fast: 4, arch: 0, heavy: 0, cohort: 0 });
 	assert.equal(plan.base, BASE);
 	assert.equal(plan.verifierDigest, VERIFIER.digest);
 });
@@ -351,44 +347,37 @@ test('a Full integration plan is not certified as selected', () => {
 	assert.match(result.reason, /no integration domain is enabled/);
 });
 
-test('a consequential selection runs its whole envelope, not the refined subset', () => {
+test('selected fast work runs the whole lane, which covers any envelope or refinement', () => {
+	// Partial fast evidence is never credited downstream, so neither a
+	// consequential envelope nor a recoverable refinement runs as a subset.
 	const manifest = fixtureManifest();
 	manifest.obligations[0].tests = ['apps/x/tests/a.test.ts', 'apps/x/tests/d.test.ts'];
 	const narrow = {
 		...PLAN,
 		obligations: [{ ...PLAN.obligations[0], files: ['apps/x/tests/a.test.ts'] }],
 	};
-	const result = plan(manifest, { plan: narrow });
-	assert.deepEqual(result.suites[SUITE_BY_LANE.fast].files, [
-		'apps/x/tests/a.test.ts',
-		'apps/x/tests/d.test.ts',
-	]);
+	const whole = { lane: 'fast', scope: 'lane', files: [] };
+	const consequential = plan(manifest, { plan: narrow });
+	assert.deepEqual(consequential.suites[SUITE_BY_LANE.fast], whole);
+	assert.equal(consequential.lanes.fast, 4);
 	manifest.obligations[0].harmClass = 'recoverable';
 	const recoverable = plan(manifest, { plan: narrow, safetyNet: safetyNet(manifest) });
-	assert.deepEqual(recoverable.suites[SUITE_BY_LANE.fast].files, ['apps/x/tests/a.test.ts']);
+	assert.deepEqual(recoverable.suites[SUITE_BY_LANE.fast], whole);
 });
 
-test('a forced-Full complement in a file-scoped lane runs the whole lane', () => {
+test('a forced-Full complement runs its whole lane', () => {
 	const manifest = fixtureManifest({ domains: { core: { label: 'Core' }, ui: { label: 'UI' } } });
 	manifest.obligations.push({
 		...manifest.obligations[0],
 		id: 'ui.fast',
 		domain: 'ui',
-		tests: [],
+		tests: ['apps/x/tests/d.test.ts'],
 	});
 	const result = plan(manifest, { safetyNet: safetyNet(manifest) });
 	assert.equal(result.mode, 'selected');
 	assert.ok(result.forcedFull.includes('ui.fast'));
-	// ui.fast owns no test file pattern, so its complement cannot be a subset.
 	assert.deepEqual(result.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
 	assert.equal(result.lanes.fast, 4);
-	manifest.obligations.at(-1).tests = ['apps/x/tests/d.test.ts'];
-	const subset = plan(manifest, { safetyNet: safetyNet(manifest) });
-	assert.deepEqual(subset.suites[SUITE_BY_LANE.fast].files, [
-		'apps/x/tests/a.test.ts',
-		'apps/x/tests/d.test.ts',
-	]);
-	assert.equal(subset.lanes.fast, 2);
 });
 
 test('an admitted suite is accounted from its receipt, not scheduled', () => {
@@ -513,36 +502,20 @@ test('a readiness preflight runs the plan over every domain and keeps the whole 
 	assert.deepEqual(result.lanes, { fast: 2, arch: 0, heavy: 0, cohort: 0 });
 });
 
-test('a preflight widens its fast work to the whole lane only when that pays', () => {
+test('a preflight runs selected fast work as its whole lane and none otherwise', () => {
 	const manifest = fixtureManifest();
-	const many = Array.from({ length: 9 }, (_, index) => `apps/x/tests/z${index}.test.ts`);
 	const preflight = (planValue) =>
 		integrationPlan({
 			manifest,
 			purpose: 'preflight',
 			plan: planValue,
-			testPaths: [...TEST_PATHS, ...many],
 			base: BASE,
 			verifier: VERIFIER,
 		});
-	// One of eleven fast files is below the break-even: the plan runs as is.
+	// One selected fast file still runs the whole lane, which feeds fast reuse.
 	const small = preflight(PLAN);
-	assert.deepEqual(small.suites[SUITE_BY_LANE.fast], {
-		lane: 'fast',
-		scope: 'files',
-		files: ['apps/x/tests/a.test.ts'],
-	});
-	assert.equal(small.lanes.fast, 1);
-	// Four of eleven is above it: the whole lane runs and feeds fast reuse.
-	const files = ['apps/x/tests/a.test.ts', ...many.slice(0, 3)];
-	manifest.obligations.find((entry) => entry.id === 'core.fast').tests = files;
-	const large = preflight({
-		...PLAN,
-		obligations: [{ ...PLAN.obligations[0], mode: 'closure', files }],
-		suites: { [SUITE_BY_LANE.fast]: { files } },
-	});
-	assert.deepEqual(large.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
-	assert.equal(large.lanes.fast, 2);
+	assert.deepEqual(small.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
+	assert.equal(small.lanes.fast, 2);
 	// No selected fast work schedules no fast lane at all.
 	const none = preflight({ ...PLAN, obligations: [], suites: {} });
 	assert.equal(none.mode, 'selected', none.reason);

@@ -98,7 +98,7 @@ test('the identity binds toolchain, platform, configuration and environment', ()
 	assert.notEqual(base, discoveryIdentity({ lane: 'fast', entries, verifier, env: { CI: '1' } }));
 	assert.notEqual(
 		base,
-		discoveryIdentity({ lane: 'fast', entries, verifier, env: {}, collection: 'vitest-list-v2' }),
+		discoveryIdentity({ lane: 'fast', entries, verifier, env: {}, collection: 'vitest-list-v1' }),
 	);
 	assert.notEqual(
 		base,
