@@ -1,13 +1,21 @@
+/**
+ * The CI profile classifier and the job-level gate, driven as the workflow
+ * drives them: in a real git checkout with a real event payload.
+ *
+ * The profile is Minimal or Full; the planner, not the path, narrows a Full
+ * population. This test belongs to the verifier, so a verifier-changing run
+ * exercises the candidate's own classifier rather than the base overlay.
+ */
+import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import test, { afterEach } from 'node:test';
 
-const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const PLAN = join(REPO_ROOT, 'tools/harness/plan.mjs');
-const GATE = join(REPO_ROOT, 'tools/harness/gate.mjs');
-const temp: string[] = [];
+const PLAN = join(import.meta.dirname, 'plan.mjs');
+const GATE = join(import.meta.dirname, 'gate.mjs');
+const temp = [];
 
 afterEach(() => {
 	for (const path of temp.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -16,12 +24,16 @@ afterEach(() => {
 function repo() {
 	const root = mkdtempSync(join(tmpdir(), 'verification-profile-'));
 	temp.push(root);
-	const git = (...args: string[]) =>
-		execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+	const git = (...args) =>
+		execFileSync('git', args, {
+			cwd: root,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		}).trim();
 	git('init', '-q');
 	git('config', 'user.name', 'Profile fixture');
 	git('config', 'user.email', 'profile@example.test');
-	const commit = (files: Record<string, string>) => {
+	const commit = (files) => {
 		for (const [path, text] of Object.entries(files)) {
 			const file = join(root, path);
 			mkdirSync(dirname(file), { recursive: true });
@@ -32,7 +44,7 @@ function repo() {
 		return git('rev-parse', 'HEAD');
 	};
 	const base = commit({ 'README.md': 'baseline' });
-	const run = (script: string, options: { event?: string; baseSha?: string; jobs?: object } = {}) => {
+	const run = (script, options = {}) => {
 		const head = git('rev-parse', 'HEAD');
 		const baseSha = options.baseSha ?? base;
 		const eventFile = join(root, '.git', 'event.json');
@@ -40,8 +52,8 @@ function repo() {
 			eventFile,
 			JSON.stringify({
 				pull_request: { base: { sha: baseSha } },
-				merge_group: { base_sha: baseSha, head_sha: head }
-			})
+				merge_group: { base_sha: baseSha, head_sha: head },
+			}),
 		);
 		return spawnSync(process.execPath, [script], {
 			cwd: root,
@@ -53,21 +65,29 @@ function repo() {
 				EVENT_NAME: options.event ?? 'pull_request',
 				GITHUB_EVENT_PATH: eventFile,
 				GITHUB_OUTPUT: join(root, '.git', 'output'),
-				...(options.jobs ? { CI_GATE_JOBS: JSON.stringify(options.jobs) } : {})
-			}
+				...(options.jobs ? { CI_GATE_JOBS: JSON.stringify(options.jobs) } : {}),
+			},
 		});
 	};
 	return {
 		base,
 		commit,
 		run,
-		readOutputs: () => Object.fromEntries(
-			readFileSync(join(root, '.git', 'output'), 'utf8').trim().split('\n').map((line) => line.split('='))
-		)
+		readOutputs: () =>
+			Object.fromEntries(
+				readFileSync(join(root, '.git', 'output'), 'utf8')
+					.trim()
+					.split('\n')
+					.map((line) => line.split('=')),
+			),
 	};
 }
 
-it.each([
+function pick(value, shape) {
+	return Object.fromEntries(Object.keys(shape).map((key) => [key, value[key]]));
+}
+
+const CASES = [
 	['docs/design-system.md', 'minimal'],
 	['docs/reference/architecture.md', 'minimal'],
 	['broad-research/notes.md', 'minimal'],
@@ -88,56 +108,68 @@ it.each([
 	['.github/workflows/merge-gate.yml', 'full'],
 	['tools/harness/new.extension', 'full'],
 	['apps/editor/vitest.config.ts', 'full'],
-	['broad-research/probe.json', 'full']
-])('classifies %s as %s', (path, profile) => {
-	const fixture = repo();
-	fixture.commit({ [path]: 'fixture' });
-	const result = fixture.run(PLAN);
-	expect(result.stderr).toBe('');
-	expect(JSON.parse(result.stdout).profile).toBe(profile);
-});
+	['broad-research/probe.json', 'full'],
+];
 
-it('never narrows a Full pull request by path; the planner selects what runs', () => {
+for (const [path, profile] of CASES) {
+	test(`classifies ${path} as ${profile}`, () => {
+		const fixture = repo();
+		fixture.commit({ [path]: 'fixture' });
+		const result = fixture.run(PLAN);
+		assert.equal(result.stderr, '');
+		assert.equal(JSON.parse(result.stdout).profile, profile);
+	});
+}
+
+test('never narrows a Full pull request by path; the planner selects what runs', () => {
 	for (const path of ['apps/api/AGENTS.md', 'apps/api/src/index.ts', 'apps/editor/src/lib/a.ts']) {
 		const fixture = repo();
 		fixture.commit({ [path]: 'export const ok = true;\n' });
-		expect(fixture.run(PLAN).status).toBe(0);
-		expect(fixture.readOutputs()).toMatchObject({ profile: 'full', heavy: '1', api: '1' });
+		assert.equal(fixture.run(PLAN).status, 0);
+		assert.deepEqual(pick(fixture.readOutputs(), { profile: 'full', heavy: '1', api: '1' }), {
+			profile: 'full',
+			heavy: '1',
+			api: '1',
+		});
 	}
 	const docs = repo();
 	docs.commit({ 'docs/note.md': 'notes' });
-	expect(docs.run(PLAN).status).toBe(0);
-	expect(docs.readOutputs()).toMatchObject({ profile: 'minimal', heavy: '0', api: '0' });
+	assert.equal(docs.run(PLAN).status, 0);
+	assert.deepEqual(pick(docs.readOutputs(), { profile: 'minimal', heavy: '0', api: '0' }), {
+		profile: 'minimal',
+		heavy: '0',
+		api: '0',
+	});
 });
 
-it('keeps ordinary CSS edits Minimal when existing resource references are unchanged', () => {
+test('keeps ordinary CSS edits Minimal when existing resource references are unchanged', () => {
 	const fixture = repo();
 	const path = 'apps/editor/src/lib/design/tokens.css';
 	const css = '@font-face { src: url(/fonts/ui.ttf); }\n:root { --accent: blue; }\n';
 	const baseSha = fixture.commit({ [path]: css });
 	fixture.commit({ [path]: css.replace('blue', 'red') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('minimal');
+	assert.equal(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile, 'minimal');
 	fixture.commit({ [path]: css.replace('/fonts/ui.ttf', '/fonts/new.ttf') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('full');
+	assert.equal(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile, 'full');
 });
 
-it('requires identical non-CSS bytes and a plain terminal Svelte style block', () => {
+test('requires identical non-CSS bytes and a plain terminal Svelte style block', () => {
 	const component = '<button>Close</button>\n<style>button { color: blue; }</style>\n';
 	const fixture = repo();
 	const path = 'apps/editor/src/lib/authoring/Panel.svelte';
 	const baseSha = fixture.commit({ [path]: component });
 	fixture.commit({ [path]: component.replace('blue', 'red') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('minimal');
+	assert.equal(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile, 'minimal');
 	fixture.commit({ [path]: component.replace('Close', 'Open') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('full');
+	assert.equal(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile, 'full');
 });
 
-it('fails closed on an unavailable comparison', () => {
+test('fails closed on an unavailable comparison', () => {
 	const fixture = repo();
-	expect(fixture.run(PLAN, { baseSha: 'b'.repeat(40) }).status).not.toBe(0);
+	assert.notEqual(fixture.run(PLAN, { baseSha: 'b'.repeat(40) }).status, 0);
 });
 
-it('certifies Minimal only with a successful prepare job', () => {
+test('certifies Minimal only with a successful prepare job', () => {
 	const fixture = repo();
 	fixture.commit({ 'docs/note.md': 'notes' });
 	const jobs = {
@@ -145,54 +177,63 @@ it('certifies Minimal only with a successful prepare job', () => {
 		lint: { result: 'skipped' },
 		suite: { result: 'skipped' },
 		api: { result: 'skipped' },
-		goldens: { result: 'skipped' }
+		goldens: { result: 'skipped' },
 	};
-	expect(fixture.run(GATE, { jobs }).status).toBe(0);
-	expect(fixture.run(GATE, { jobs: { ...jobs, prepare: { result: 'failure' } } }).status).toBe(1);
-	expect(fixture.run(GATE, { jobs: { ...jobs, lint: { result: 'success' } } }).status).toBe(0);
+	assert.equal(fixture.run(GATE, { jobs }).status, 0);
+	assert.equal(fixture.run(GATE, { jobs: { ...jobs, prepare: { result: 'failure' } } }).status, 1);
+	assert.equal(fixture.run(GATE, { jobs: { ...jobs, lint: { result: 'success' } } }).status, 0);
 });
 
-it('uses Full for a documentation-only merge group', () => {
+test('uses Full for a documentation-only merge group', () => {
 	const fixture = repo();
 	fixture.commit({ 'docs/note.md': 'notes' });
-	expect(fixture.run(PLAN, { event: 'merge_group' }).status).toBe(0);
-	expect(fixture.readOutputs()).toMatchObject({ profile: 'full', base: fixture.base });
+	assert.equal(fixture.run(PLAN, { event: 'merge_group' }).status, 0);
+	assert.deepEqual(pick(fixture.readOutputs(), { profile: 'full', base: fixture.base }), {
+		profile: 'full',
+		base: fixture.base,
+	});
 });
 
-it('refuses the retired Lean profile', () => {
+test('refuses the retired Lean profile', () => {
 	const fixture = repo();
 	const lean = {
 		prepare: { result: 'success', outputs: { profile: 'lean', heavy: '0', api: '0' } },
 		discover: { result: 'success' },
 		lint: { result: 'success' },
-		suite: { result: 'success' }
+		suite: { result: 'success' },
 	};
-	expect(fixture.run(GATE, { jobs: lean }).status).toBe(1);
+	assert.equal(fixture.run(GATE, { jobs: lean }).status, 1);
 });
 
-it('requires every Full job and refuses a non-Full merge group', () => {
+test('requires every Full job and refuses a non-Full merge group', () => {
 	const fixture = repo();
 	const full = {
 		prepare: { result: 'success' },
 		discover: { result: 'success' },
 		lint: { result: 'success' },
 		suite: { result: 'success' },
-		api: { result: 'success' }
+		api: { result: 'success' },
 	};
-	expect(fixture.run(GATE, { jobs: full }).status).toBe(1);
-	expect(
+	assert.equal(fixture.run(GATE, { jobs: full }).status, 1);
+	assert.equal(
 		fixture.run(GATE, {
 			jobs: {
 				...full,
-				prepare: { result: 'success', outputs: { profile: 'full' } }
-			}
-		}).status
-	).toBe(0);
-	expect(
+				prepare: { result: 'success', outputs: { profile: 'full' } },
+			},
+		}).status,
+		0,
+	);
+	assert.equal(
 		fixture.run(GATE, {
-			jobs: { ...full, prepare: { result: 'success', outputs: { profile: 'full' } }, api: { result: 'skipped' } },
-			event: 'merge_group'
-		}).status
-	).toBe(1);
-	expect(fixture.run(GATE, { jobs: full, event: 'push' }).status).toBe(1);
+			jobs: {
+				...full,
+				prepare: { result: 'success', outputs: { profile: 'full' } },
+				api: { result: 'skipped' },
+			},
+			event: 'merge_group',
+		}).status,
+		1,
+	);
+	assert.equal(fixture.run(GATE, { jobs: full, event: 'push' }).status, 1);
 });

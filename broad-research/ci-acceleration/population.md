@@ -939,7 +939,7 @@ Every Vitest entry file in the reference Full is assigned once below. Counts are
 | [spot-render-wiring.test.ts](../../apps/editor/tooling-tests/perf/spot-render-wiring.test.ts) | 2 | 7 |
 | [shipped-asset-audit.test.ts](../../apps/editor/tooling-tests/shipped-asset-audit.test.ts) | 8 | 15 |
 | [test-projects.test.ts](../../apps/editor/tooling-tests/test-projects.test.ts) | 2 | 4 |
-| [verification-profile.test.ts](../../apps/editor/tooling-tests/verification-profile.test.ts) | 30 | 3238 |
+| [verification-profile.test.ts](../../tools/harness/profile.test.mjs) | 30 | 3238 |
 
 </details>
 
