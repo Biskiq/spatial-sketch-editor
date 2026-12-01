@@ -218,6 +218,35 @@ jobs:
             --evidence .harness/evidence \
             --out .harness/verify/admission.json \
             --admitted-out .harness/verify/admitted
+      - name: Plan the selective integration gate (dormant unless a domain is enabled)
+        id: integration
+        if: github.event_name == 'merge_group' && vars.VERIFY_INTEGRATION_DOMAINS != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
+        run: |
+          # The safety net is main's latest complete postsubmit. Without one,
+          # `integrationPlan` refuses to narrow and the Full population runs.
+          run=$(gh run list --workflow "Merge gate" --branch main --event push --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run" ]; then
+            gh run download "$run" --name verify-postsubmit --dir .harness/verify/postsubmit || true
+            gh run download "$run" --name verify-red-main --dir .harness/verify/red || true
+          fi
+          if [ -f .harness/verify/postsubmit/postsubmit-certification.json ]; then
+            cp .harness/verify/postsubmit/postsubmit-certification.json .harness/verify/postsubmit-certification.json
+          fi
+          if [ -f .harness/verify/red/red-main.json ]; then
+            cp .harness/verify/red/red-main.json .harness/verify/red-main.json
+          fi
+          node tools/verify/cli.mjs integration \
+            --head "$GITHUB_SHA" \
+            --base "${{ github.event.merge_group.base_sha }}" \
+            --plan .harness/verify/plan.json \
+            --safety-net .harness/verify/postsubmit-certification.json \
+            --red-main .harness/verify/red-main.json \
+            --out .harness/verify/integration-plan.json
       - name: Upload the upstream admission
         if: always()
         continue-on-error: true
@@ -650,37 +679,6 @@ jobs:
           args=()
           if [ -f .harness/verify/admission.json ]; then args+=(--admission .harness/verify/admission.json); fi
           node tools/harness/check-manifest.mjs --plan .harness/plan.json "${args[@]}"
-      - name: Fetch the postsubmit safety net and red-main flags
-        if: vars.VERIFY_INTEGRATION_DOMAINS != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(gh run list --workflow "Merge gate" --branch main --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run" ]; then
-            gh run download "$run" --name verify-postsubmit --dir .harness/verify/postsubmit || true
-            gh run download "$run" --name verify-red-main --dir .harness/verify/red || true
-          fi
-          if [ -f .harness/verify/postsubmit/postsubmit-certification.json ]; then
-            cp .harness/verify/postsubmit/postsubmit-certification.json .harness/verify/postsubmit-certification.json
-          fi
-          if [ -f .harness/verify/red/red-main.json ]; then
-            cp .harness/verify/red/red-main.json .harness/verify/red-main.json
-          fi
-      - name: Plan the selective integration gate (dormant unless a domain is enabled)
-        if: needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode == 'certification'
-        continue-on-error: true
-        env:
-          VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS || '' }}
-        run: |
-          node tools/verify/cli.mjs integration \
-            --head "$GITHUB_SHA" \
-            --base "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}" \
-            --plan .harness/verify/plan.json \
-            --safety-net .harness/verify/postsubmit-certification.json \
-            --red-main .harness/verify/red-main.json \
-            --out .harness/verify/integration-plan.json
       - name: Certify the selective integration plan (non-blocking until C1)
         if: needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode == 'certification'
         continue-on-error: true
