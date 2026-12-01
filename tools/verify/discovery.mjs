@@ -66,6 +66,27 @@ export function discoveryIdentity({
 	});
 }
 
+/**
+ * A canonical inventory must name every case once.
+ *
+ * `path::name` is not injective — two tests in one file may share a name — and a
+ * listing that repeats an id cannot be told apart from one that does not. The
+ * duplicate is refused at the point the inventory is sealed, so the ambiguity
+ * cannot enter the evidence chain in the first place.
+ */
+function assertUniqueCases(lane, cases) {
+	if (!Array.isArray(cases)) return;
+	const seen = new Set();
+	for (const entry of cases) {
+		if (seen.has(entry.id)) {
+			throw new Error(
+				`discovery for ${lane} lists ${entry.id} twice; a canonical inventory must name each case once`,
+			);
+		}
+		seen.add(entry.id);
+	}
+}
+
 export function discoveryRecord({
 	lane,
 	kind,
@@ -76,10 +97,12 @@ export function discoveryRecord({
 	projection = null,
 	head = null,
 	producer = null,
+	admitted = null,
 	env = process.env,
 	runner = null,
 	root = process.cwd(),
 }) {
+	assertUniqueCases(lane, cases);
 	const identity = discoveryIdentity({ lane, entries, verifier, projection, env, runner, root });
 	const payload = {
 		schemaVersion: SCHEMA_VERSION,
@@ -94,6 +117,7 @@ export function discoveryRecord({
 		verifier: { digest: verifier.digest, policyEpoch: verifier.policyEpoch },
 		collection: COLLECTION_SEMANTICS,
 		producer,
+		admitted,
 	};
 	return { ...payload, digest: digest(payload) };
 }
@@ -112,6 +136,10 @@ export function readDiscoveryFile(path) {
 		cases:
 			kind === 'cases' ? value.cases.map((entry) => ({ id: entry.id, path: entry.path })) : null,
 		head: value.head ?? null,
+		// Provenance travels with the payload. A materialized discovery was listed
+		// by another run, so sealing it again must not relabel it as this run's.
+		producer: value.producer ?? null,
+		admitted: value.admitted ?? null,
 	};
 }
 
@@ -154,7 +182,10 @@ export function sealDiscovery({
 		entries,
 		projection,
 		head: value.head,
-		producer,
+		// The payload's own producer wins: re-sealing admitted evidence records
+		// who listed it, not who ran the seal.
+		producer: value.producer ?? producer,
+		admitted: value.admitted ?? null,
 		env,
 		runner,
 		root,
@@ -198,6 +229,16 @@ export function verifyDiscoveryRecord(
 
 export function discoveryPayloadDigest(record) {
 	return sha256(canonicalJson({ files: record.files, cases: record.cases }));
+}
+
+/**
+ * The file list alone.
+ *
+ * A Lean run reads only the file inventory for lanes it does not certify by
+ * case, so that inventory is bound separately rather than left unverifiable.
+ */
+export function discoveryFilesDigest(record) {
+	return sha256(canonicalJson({ files: record.files }));
 }
 
 /** Load and verify canonical discovery for a suite lane. */

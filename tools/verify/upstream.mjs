@@ -18,9 +18,13 @@
  *   default path runs every job exactly as before.
  */
 import { producerMatchesRun } from './admission.mjs';
-import { suiteProjection } from './computations.mjs';
+import { inventoryFromDiscovery, suiteProjection } from './computations.mjs';
 import { ensureCommit } from './context.mjs';
-import { verifyDiscoveryRecord } from './discovery.mjs';
+import {
+	discoveryFilesDigest,
+	discoveryPayloadDigest,
+	verifyDiscoveryRecord,
+} from './discovery.mjs';
 import { FAST_SUITE, decideFastReuse, compareReuse } from './reuse.mjs';
 import { treeDigest, verifierAt, projectedTreeDigest } from './snapshot.mjs';
 
@@ -184,10 +188,12 @@ export async function admitUpstream({
 			base,
 			verifierDigest: currentVerifier.digest,
 			policyEpoch: currentVerifier.policyEpoch,
+			runningVerifierDigest: null,
 			producerRunId: null,
 			producerExecutionHead: null,
 			producerExecutionTree: null,
 		},
+		activation: { allowed: false, code: null, reason: 'not evaluated' },
 		discovery: {},
 		fast: { hit: false, code: null, reason: 'not attempted' },
 		timings: {},
@@ -197,6 +203,31 @@ export async function admitUpstream({
 		record.timings = { ...stats, totalMs: Date.now() - started };
 		return record;
 	};
+
+	// The activation boundary. A merge group settles A2 against main's verifier,
+	// so a branch that changes the verifier is dormant: it cannot reuse evidence
+	// produced under a different one. Activation is stronger — the admitting code
+	// itself must be main's, or a modified verifier could certify its own change.
+	// A8 refuses to *apply* anything when the running verifier is not the policy
+	// verifier; the decision is still recorded.
+	const activationStart = Date.now();
+	let runningVerifier = null;
+	try {
+		runningVerifier = verifierAt(root, { revision: 'HEAD' }).verifier;
+	} catch {
+		// A tree without the verifier cannot activate; the refusal below is the answer.
+	}
+	stats.activationMs = Date.now() - activationStart;
+	record.identities.runningVerifierDigest = runningVerifier?.digest ?? null;
+	record.activation =
+		runningVerifier !== null && runningVerifier.digest === currentVerifier.digest
+			? { allowed: true, code: null, reason: null }
+			: {
+					allowed: false,
+					code: 'A8',
+					reason:
+						"the admitting verifier is not the policy verifier; activation requires main's verifier to execute",
+				};
 
 	let runs;
 	try {
@@ -330,12 +361,19 @@ export async function admitUpstream({
 			code: decision.code,
 			reason: decision.reason,
 			identity: decision.identity ?? null,
+			// The gate recomputes this from the materialized payload, so an
+			// edited inventory cannot ride on a valid identity.
+			payloadDigest: decision.hit ? discoveryPayloadDigest(decision.record) : null,
+			filesDigest: decision.hit ? discoveryFilesDigest(decision.record) : null,
 			record: decision.hit ? decision.record : null,
 		};
 	}
 	stats.discoveryMs = Date.now() - discoveryStart;
 
-	// Fast reuse admission.
+	// Fast reuse admission. The canonical inventory is the record just admitted,
+	// not a file: a fresh `prepare` job has no evidence directory to read.
+	const sealedFast = record.discovery.fast?.hit ? record.discovery.fast.record : null;
+	const admittedInventory = sealedFast ? inventoryFromDiscovery(sealedFast, 'fast') : null;
 	const reuseStart = Date.now();
 	let decision;
 	try {
@@ -351,6 +389,7 @@ export async function admitUpstream({
 			},
 			parts,
 			evidenceDirectory,
+			admittedInventory,
 			env,
 			mainBlobs: candidateInputs,
 			runner,
@@ -388,10 +427,10 @@ export async function admitUpstream({
 	// `applied` is the scheduling decision. It is only true when the evidence
 	// was admitted and the corresponding switch is on; B1 stays off until the
 	// independent review and the owner's approval.
-	if (record.fast.hit && record.enabled.fast) {
+	if (record.fast.hit && record.enabled.fast && record.activation.allowed) {
 		record.applied.fast = true;
 	}
-	if (record.enabled.discovery) {
+	if (record.enabled.discovery && record.activation.allowed) {
 		record.applied.discovery = DISCOVERY_LANES.filter((lane) => record.discovery[lane]?.hit);
 	}
 	record.fresh = {

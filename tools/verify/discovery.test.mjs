@@ -221,30 +221,30 @@ test('exact-case admission refuses a file-only discovery', () => {
 	root.remove();
 });
 
-test('exact-case discovery counts duplicate ids', () => {
-	const root = tempRoot();
-	const directory = join(root.root, 'evidence');
-	mkdirSync(directory, { recursive: true });
+test('a canonical inventory may not name one case twice', () => {
 	const { entries, verifier } = fixture();
-	const record = discoveryRecord({
-		lane: 'fast',
-		kind: 'cases',
-		files: ['apps/editor/tests/fixture.test.ts'],
-		cases: [
-			{ id: 'apps/editor/tests/fixture.test.ts::case', path: 'apps/editor/tests/fixture.test.ts' },
-			{ id: 'apps/editor/tests/fixture.test.ts::case', path: 'apps/editor/tests/fixture.test.ts' },
-		],
-		verifier,
-		entries,
-	});
-	writeFileSync(join(directory, 'discovery.fast.receipt.json'), JSON.stringify(record));
-	const result = admittedDiscovery({
-		evidenceDirectory: directory,
-		lane: 'fast',
-		entries,
-		verifier,
-	});
-	assert.equal(result.ok, true);
-	assert.equal(result.cases.get('apps/editor/tests/fixture.test.ts::case'), 2);
-	root.remove();
+	// `path::name` is not injective. Two tests sharing a name cannot be told
+	// apart, so the inventory that would contain them is refused rather than
+	// counted, and the listing has to give each case a distinct name.
+	assert.throws(
+		() =>
+			discoveryRecord({
+				lane: 'fast',
+				kind: 'cases',
+				files: ['apps/editor/tests/fixture.test.ts'],
+				cases: [
+					{
+						id: 'apps/editor/tests/fixture.test.ts::case',
+						path: 'apps/editor/tests/fixture.test.ts',
+					},
+					{
+						id: 'apps/editor/tests/fixture.test.ts::case',
+						path: 'apps/editor/tests/fixture.test.ts',
+					},
+				],
+				verifier,
+				entries,
+			}),
+		/name each case once/,
+	);
 });

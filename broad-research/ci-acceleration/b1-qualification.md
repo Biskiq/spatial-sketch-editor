@@ -91,17 +91,21 @@ The computation identity matching the producer's recorded id byte for byte is
 the proof that the identity refactor changed no semantic input: a single
 different field would have produced a miss.
 
-**Why the report says 6 848 and 6 847.** The fast inventory holds **6 848 case
+**Why the report says 6 848 and 6 847.** The fast inventory held **6 848 case
 entries** but **6 847 distinct ids**:
-`packages/project-model/tests/program-conformance.test.ts` declares two tests
+`packages/project-model/tests/program-conformance.test.ts` declared two tests
 under the identical `describe > it` name
 ("Experience 4 Presentation steps, entry and invitation > refuses step-count"),
-so `path::name` collides for that pair. Both sides hold the same multiplicity
+so `path::name` collided for that pair. Both sides held the same multiplicity
 (2), and the comparison is a multiset — it compares ids *and* counts — so it
-proves both entries transferred. 6 847 is the map size (`reused.size`,
-`fresh.size`), not the entry count. The id scheme is therefore not injective,
-which is a known limit rather than a difference: an inventory containing a
-colliding pair can count its two entries but cannot name them apart.
+proved both entries transferred. 6 847 was the map size (`reused.size`,
+`fresh.size`), not the entry count.
+
+That collision is resolved in this branch: the second row now names its case
+("an extra step for a single View"), so the inventory is injective, and the
+canonical inventory refuses a repeated id at both ends — `discoveryRecord` will
+not seal one, and the gate's evidence checker rejects one (`repeats the case
+id`). A future duplicate is a red gate, not a silent count.
 
 Replayed with the producer's exact toolchain (Node `v22.23.5`), its runner
 identity (`linux`/`x64`/`ubuntu24`, `CI=1`) and main's verifier read from git.
@@ -224,7 +228,7 @@ plan that both schedules and admits, and a missing admission record all fail.
 
 ```
 node tools/verify/cli.mjs manifest-check   # 28 obligations, 659 files, 14 suites, epoch 1
-npm run test:harness                       # 136 pass, 0 fail, 1 skipped (needs a real lane listing)
+npm run test:harness                       # 147 pass, 0 fail, 1 skipped (needs a real lane listing)
 npx biome ci .                             # 0 errors, 18 pre-existing warnings
 ```
 

@@ -7,9 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { inventoryFromDiscovery } from './computations.mjs';
 import { discoveryRecord } from './discovery.mjs';
 import { compareReuse, decideFastReuse, evidenceParts } from './reuse.mjs';
 import {
@@ -82,6 +83,20 @@ test('an exact producer receipt is a shadow hit', () => {
 	assert.equal(decision.hit, true, decision.reason);
 	// Accounting credits one receipt per obligation the removed suite owns;
 	// a hit that names none would leave the lane unaccounted.
+	assert.deepEqual(decision.obligations, ['fixture.obligation']);
+	value.root.remove();
+});
+
+test('an admitted inventory replaces the evidence directory', () => {
+	const value = fixture();
+	// A fresh prepare job has no evidence directory. The expected population is
+	// the record the admission just verified, read explicitly.
+	const inventory = inventoryFromDiscovery(
+		JSON.parse(readFileSync(join(value.root.root, 'discovery.fast.receipt.json'), 'utf8')),
+		'fast',
+	);
+	const decision = decide(value, { evidenceDirectory: null, admittedInventory: inventory });
+	assert.equal(decision.hit, true, decision.reason);
 	assert.deepEqual(decision.obligations, ['fixture.obligation']);
 	value.root.remove();
 });

@@ -152,6 +152,35 @@ export function suiteLane(manifest, suite) {
 }
 
 /**
+ * The inventory shape `suiteInventory` returns, from an already-admitted record.
+ *
+ * Upstream admission holds the sealed record it just verified, and there is no
+ * evidence directory in a fresh `prepare` job to read it back from. Passing the
+ * admitted payload explicitly keeps the expected population independent of the
+ * filesystem and of any execution report.
+ */
+export function inventoryFromDiscovery(record, lane) {
+	const files = record.files
+		.map((entry) => (typeof entry === 'string' ? entry : entry.path))
+		.slice()
+		.sort();
+	const cases = new Map();
+	for (const entry of record.cases ?? []) cases.set(entry.id, (cases.get(entry.id) ?? 0) + 1);
+	return {
+		kind: record.inventoryKind === 'cases' ? 'cases' : 'files',
+		lane,
+		files,
+		cases: record.inventoryKind === 'cases' ? cases : null,
+		digest: digest({
+			kind: 'cases',
+			lane,
+			files,
+			cases: [...cases].sort(),
+		}),
+	};
+}
+
+/**
  * The expected inventory, from canonical discovery or the API inventory.
  *
  * A files-only discovery is reported as such. It can never satisfy exact-case

@@ -87,7 +87,8 @@ export function decideFastReuse({
 	currentVerifier,
 	producer,
 	parts,
-	evidenceDirectory,
+	evidenceDirectory = null,
+	admittedInventory = null,
 	env = process.env,
 	mainBlobs = {},
 	runner = null,
@@ -125,24 +126,29 @@ export function decideFastReuse({
 		mainBlobs,
 		runner,
 	});
-	let inventory;
-	try {
-		inventory = suiteInventory({
-			manifest,
-			suite: FAST_SUITE,
-			evidenceDirectory,
-			entries,
-			verifier: currentVerifier,
-			env,
-			runner,
-		});
-	} catch (error) {
-		return {
-			hit: false,
-			code: 'A7',
-			reason: `canonical inventory failed closed: ${error.message}`,
-			expected,
-		};
+	// The canonical inventory comes from an admitted record when the caller holds
+	// one (upstream admission has no evidence directory), and from the sealed
+	// artifact on disk otherwise. Both are identity-bound; neither is a report.
+	let inventory = admittedInventory;
+	if (!inventory) {
+		try {
+			inventory = suiteInventory({
+				manifest,
+				suite: FAST_SUITE,
+				evidenceDirectory,
+				entries,
+				verifier: currentVerifier,
+				env,
+				runner,
+			});
+		} catch (error) {
+			return {
+				hit: false,
+				code: 'A7',
+				reason: `canonical inventory failed closed: ${error.message}`,
+				expected,
+			};
+		}
 	}
 	if (inventory.kind !== 'cases') {
 		return {

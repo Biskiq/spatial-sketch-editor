@@ -383,13 +383,36 @@ describe('Experience 4 Presentation steps, entry and invitation', () => {
 		expect(validateExecutionProgram(twoViews()).success).toBe(true);
 	});
 
+	// Each row needs its own case name: two rows sharing `step-count` produced two
+	// tests whose `path::name` id was identical, which a case inventory cannot
+	// tell apart. The distinct labels keep the inventory injective.
 	it.each([
-		['step-count', { viewIds: ['view-1', 'view-2'], steps: [] }],
-		['step-count', { viewIds: ['view-1'], steps: [{ kind: 'cut', viewId: 'view-1' }] }],
-		['view-mismatch', { viewIds: ['view-1', 'view-2'], steps: [{ kind: 'cut', viewId: 'view-1' }] }],
-		['duplicate-identity', { viewIds: ['view-1', 'view-1'], steps: [{ kind: 'cut', viewId: 'view-1' }] }],
-		['out-of-range', { viewIds: [], steps: [] }]
-	])('refuses %s', (code, shape) => {
+		{
+			code: 'step-count',
+			case: 'a missing step between neighbouring Views',
+			shape: { viewIds: ['view-1', 'view-2'], steps: [] },
+		},
+		{
+			code: 'step-count',
+			case: 'an extra step for a single View',
+			shape: { viewIds: ['view-1'], steps: [{ kind: 'cut', viewId: 'view-1' }] },
+		},
+		{
+			code: 'view-mismatch',
+			case: 'a step that names another View',
+			shape: { viewIds: ['view-1', 'view-2'], steps: [{ kind: 'cut', viewId: 'view-1' }] },
+		},
+		{
+			code: 'duplicate-identity',
+			case: 'the same View identity twice',
+			shape: { viewIds: ['view-1', 'view-1'], steps: [{ kind: 'cut', viewId: 'view-1' }] },
+		},
+		{
+			code: 'out-of-range',
+			case: 'no Views at all',
+			shape: { viewIds: [], steps: [] },
+		},
+	])('refuses $code for $case', ({ code, shape }) => {
 		const base = program();
 		expect(codes({ ...base, presentations: [{ ...base.presentations[0]!, ...shape }, base.presentations[1]!] })).toContain(code);
 	});

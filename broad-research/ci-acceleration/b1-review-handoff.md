@@ -48,14 +48,18 @@ and which is never a fork. A record from another run is refused at `A1`; a recor
 produced under another verifier is refused at `A2`. The identity never contains
 the producer, because one answer may legitimately be produced by several runs.
 
-**Known limit the review should weigh.** The case id is `path::name`, which is
-not injective: this repository contains one file declaring two tests under the
-same `describe > it` name, so the fast inventory has 6 848 entries and 6 847
-distinct ids. Every comparison is a *multiset* (`Map<id, count>`), so the pair is
-counted, not collapsed — the hosted comparison proved 2 against 2. But an
-inventory containing a colliding pair cannot name its two entries apart, so an
-exact-case claim over such a file is a claim about counts, not identities. This
-is recorded, measured and visible; it is not silently tolerated.
+**Duplicate ids are now impossible, not merely visible.** `path::name` is not
+injective, and this repository had one file declaring two tests under the same
+`describe > it` name, so the fast inventory had 6 848 entries and 6 847 distinct
+ids. The pair was counted rather than collapsed (the comparison is a multiset),
+but an inventory that cannot name its entries apart is not certifiable.
+
+This is resolved at both ends. The second test row now has its own descriptive
+name ("an extra step for a single View"), which restores injectivity, and the
+rule is enforced rather than assumed: `discoveryRecord` refuses to seal a case
+list that repeats an id, and the gate's evidence checker rejects one with
+`repeats the case id`. A future collision fails closed at the seal and at the
+gate instead of being counted.
 
 Independent canonical inventory is preserved by construction: the expected
 population for a suite is read only from a sealed, admitted discovery record. No
@@ -111,6 +115,12 @@ fast.hit === true`, and nothing else. `matrix --admission` then drops exactly
 `npm run test:fast`, writes `plan.admittedVerifier` from
 `identities.verifierDigest`, and leaves every other suite in place.
 
+The fast admission reads the canonical inventory from the record it just
+verified, passed explicitly as `admittedInventory`. It does not read an evidence
+directory: a fresh `prepare` job has none, and a replay that points at one is not
+a live path. `decideFastReuse` still falls back to the sealed artifact for the
+shadow comparison, where an evidence directory exists.
+
 Removing a job is only sound if the gate can still prove the exact membership
 that job would have produced. `check-manifest --admission` does that, and it is
 the part the review should read hardest:
@@ -119,6 +129,10 @@ the part the review should read hardest:
 - its **file set** must equal the canonical discovery's file set;
 - its **case multiset** must equal the canonical discovery's case multiset,
   including multiplicity;
+- the materialized discovery's own payload is bound: the gate recomputes a
+  digest over its files and cases and requires the value the admission recorded
+  (`filesDigest` for a files-only read, `payloadDigest` for a case read), so an
+  inventory cannot be trimmed or extended while keeping a valid identity;
 - the admission must name the obligations the fast suite owns — one per
   obligation, none repeated, none empty — and accounting credits one receipt per
   named obligation. A refusal here is deliberate: an admission that removed the
@@ -137,11 +151,16 @@ against *that*; when it is on, the inventory was admitted against the candidate
 tree in `prepare` and materialized into the evidence directory. In neither case
 does the execution report define the expected population.
 
-Discovery materialization has its own binding: a materialized file carries no
-single execution head (it was admitted across commits), so it carries
-`admitted.identity`, and `check-manifest` refuses it unless the admission record
-names the same identity and marks that lane applied. A hand-written "admitted"
-file is not evidence.
+Discovery materialization has its own binding, and it keeps provenance. A
+materialized file carries no single execution head (it was admitted across
+commits), so it carries `admitted.identity`, the payload/files digests, and the
+**original producer**; re-sealing it in `discover` preserves that producer
+instead of relabelling the listing as this run's (`readDiscoveryFile` and
+`sealDiscovery` take the payload's producer over the local one).
+`check-manifest` refuses the file unless the admission record names the same
+identity, marks that lane applied, and the recomputed payload digest matches. A
+hand-written "admitted" file is not evidence, and a reused inventory never
+claims to have been collected by the run that consumed it.
 
 ## 4. Independent activation switches and dependencies
 
@@ -154,6 +173,11 @@ They are independent: fast reuse works with discovery admission off (the
 canonical inventory is collected fresh and the receipt is compared against it),
 and discovery admission works with fast reuse off (the shards still run). Neither
 implies the other, and each fails closed on its own.
+
+Both are gated by `activation.allowed` as well. A switch says *what* may be
+reused; `A8` says *whether this process may reuse anything at all*. With either
+switch on but the admitting verifier not equal to the policy verifier, `applied`
+stays empty and the recorded decision is still visible in the admission JSON.
 
 Both share two prerequisites, and both are refusals rather than fallbacks when
 they fail: the event must be `merge_group` (a `pull_request` run has no
@@ -205,16 +229,35 @@ execution commit. `A2` refuses unless the two digests are identical, so:
 - a producer run is admitted only if it is a successful `merge-gate` run for the
   candidate source head, and never a fork.
 
+**Two boundaries, not one.** They are different requirements and the review
+should keep them separate.
+
+- The *dormant merge boundary* is `A2`: a merge group settles admission against
+  main's verifier, so a branch that changes `tools/verify` produces evidence
+  under a different digest and simply gets no hit. This is why this branch cannot
+  show a live hit before it lands, and why that absence is correct rather than a
+  defect.
+- The *activation boundary* is `A8`. Before `admit` may set `applied`, it
+  resolves the verifier of the tree it is actually running (`HEAD`) and requires
+  it to equal the policy verifier. A branch that changes the verifier therefore
+  cannot activate: its own prepare job runs its own modified verifier, `A8`
+  fails, and every job runs fresh. `A2` alone would not catch a forged producer
+  receipt; `A8` refuses to act on one in the first place.
+
+`A8` is recorded in `identities.runningVerifierDigest` and
+`activation: {allowed, code, reason}`, so the refusal is auditable rather than
+implicit.
+
 **The residual, stated plainly.** The admitting code executes from the candidate
 checkout. A candidate that rewrites `tools/verify` to fabricate a digest equal to
-main's would defeat `A2` — the mechanism cannot cryptographically separate the
+main's would defeat `A2` and `A8` — neither can cryptographically separate the
 verifier from the tree it runs in. What makes that a bad trade is that such a
 change is exactly what the digest covers, it is visible in the diff, and it
 widens the lane obligations. This is the reason the switches stay off, the
 reason this review is independent, and the reason activation requires the
 owner's explicit approval rather than a passing CI run. The claim is *a changed
-verifier cannot silently reuse main's evidence*; it is not *a malicious verifier
-cannot lie about itself*.
+verifier cannot silently reuse main's evidence, and cannot activate itself*; it
+is not *a malicious verifier cannot lie about itself*.
 
 ## Evidence in the branch
 
@@ -230,14 +273,24 @@ cannot lie about itself*.
 - `tools/verify/workflow-shadow.test.mjs` — the live `A2` refusal, the `A1`
   source contradiction, the missing producer, the unfetchable commit, the
   non-`merge_group` event.
-- `node tools/verify/cli.mjs manifest-check`, `npm run test:harness` (136 pass,
+- `tools/verify/activation.test.mjs` — the end-to-end control. It builds a clean
+  temporary checkout with an empty evidence directory, seals the producer's
+  artifacts from that checkout's own git objects, then drives `verify admit`,
+  `harness/matrix`, `verify discovery-materialize` and `harness/check-manifest`
+  for every switch state: off/off, discovery only, fast only, both, a corrupted
+  materialized payload, missing artifacts, and a candidate that changes the
+  verifier. It proves the resulting plan (which shards run) and the gate
+  (exact population, payload binding, obligations, fallbacks).
+- `node tools/verify/cli.mjs manifest-check`, `npm run test:harness` (147 pass,
   0 fail, 1 skipped), `npx biome ci .` (0 errors).
 
 ## What this does not claim
 
 - No live hit has run end to end in a merge group. Any group for this branch has
   main's previous verifier as its base, so `A2` refuses by design; the first live
-  comparison is the first group after this lands.
+  comparison is the first group after this lands. The end-to-end control is a
+  real CLI chain in a temporary checkout, which is stronger than a unit fixture
+  and weaker than a hosted run.
 - No heavy-lane hosted payload exists (the producer was Lean).
 - The complete-population listing is still collected; only per-lane case listings
   are reusable.

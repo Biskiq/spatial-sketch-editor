@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { discoveryPayloadDigest } from '../verify/discovery.mjs';
 import { API_SHARDS, shardFiles } from './api-shards.mjs';
 import { tapSummary } from './evidence.mjs';
 
@@ -27,6 +28,11 @@ function fixture() {
 	const root = mkdtempSync(join(tmpdir(), 'biskiq-evidence-test-'));
 	const evidence = join(root, 'evidence');
 	mkdirSync(evidence, { recursive: true });
+	// The obligation manifest the checker validates the admitted lane against.
+	write(root, 'obligations.json', {
+		schemaVersion: 1,
+		obligations: [{ id: 'fixture.obligation', producers: { fast: 'npm run test:fast' } }],
+	});
 	return { root, evidence };
 }
 
@@ -168,9 +174,12 @@ function complete(evidence, options = {}) {
 function run(p, evidence, env = {}, extra = []) {
 	const planPath = join(evidence, '..', 'plan.json');
 	write(join(evidence, '..'), 'plan.json', p);
+	const manifestPath = join(evidence, '..', 'obligations.json');
+	// A test may supply its own obligation manifest; the fixture's is the default.
+	const manifestArgs = extra.includes('--manifest') ? [] : ['--manifest', manifestPath];
 	const result = spawnSync(
 		process.execPath,
-		[CHECKER, '--plan', planPath, '--evidence', evidence, ...extra],
+		[CHECKER, '--plan', planPath, '--evidence', evidence, ...manifestArgs, ...extra],
 		{
 			encoding: 'utf8',
 			env: { ...process.env, GITHUB_SHA: '', ...env },
@@ -247,9 +256,18 @@ test('the complete Full population passes', () => {
 });
 
 /** A discovery materialized from an admitted record, not from a listing. */
-function admittedDiscoveryFiles(evidence, lane, files, { identity = 'identity-1' } = {}) {
+function discoveryPayload(files) {
+	return { files, cases: files.map((path) => ({ id: `${path}::case`, path })) };
+}
+
+function admittedDiscoveryFiles(
+	evidence,
+	lane,
+	files,
+	{ identity = 'identity-1', payloadDigest = discoveryPayloadDigest(discoveryPayload(files)) } = {},
+) {
 	const listed = files.map((path) => ({ path }));
-	const admitted = { identity, producerExecutionHead: null, verifierDigest: 'v1' };
+	const admitted = { identity, payloadDigest, producerExecutionHead: null, verifierDigest: 'v1' };
 	write(evidence, `discover.${lane}.cases.json`, {
 		schemaVersion: 1,
 		kind: 'cases',
@@ -269,12 +287,16 @@ function admittedDiscoveryFiles(evidence, lane, files, { identity = 'identity-1'
 	});
 }
 
-function discoveryAdmission({ lanes = ['fast'], identity = 'identity-1' } = {}) {
+function discoveryAdmission({
+	lanes = ['fast'],
+	identity = 'identity-1',
+	payloadDigest = discoveryPayloadDigest(discoveryPayload(FAST)),
+} = {}) {
 	return {
 		...fastAdmission(),
 		applied: { discovery: lanes, fast: false },
 		discovery: Object.fromEntries(
-			lanes.map((lane) => [lane, { hit: true, code: null, reason: null, identity }]),
+			lanes.map((lane) => [lane, { hit: true, code: null, reason: null, identity, payloadDigest }]),
 		),
 	};
 }
@@ -315,6 +337,60 @@ test('a discovery the admission did not apply fails', () => {
 	admittedDiscoveryFiles(evidence, 'fast', FAST);
 	write(evidence, 'admission.json', discoveryAdmission({ lanes: [] }));
 	fails(plan(), evidence, /was not applied/, {}, ['--admission', join(evidence, 'admission.json')]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('a materialized discovery whose admission names no payload digest fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	admittedDiscoveryFiles(evidence, 'fast', FAST);
+	write(evidence, 'admission.json', discoveryAdmission({ payloadDigest: null }));
+	fails(plan(), evidence, /names no payload digest/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('a canonical inventory may not repeat a case id', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	const duplicate = {
+		schemaVersion: 1,
+		kind: 'cases',
+		lane: 'fast',
+		head: null,
+		files: [{ path: FAST[0] }],
+		cases: [
+			{ path: FAST[0], name: 'case', id: `${FAST[0]}::case` },
+			{ path: FAST[0], name: 'case', id: `${FAST[0]}::case` },
+		],
+	};
+	write(evidence, 'discover.fast.cases.json', duplicate);
+	fails(plan(), evidence, /repeats the case id/);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted fast lane that omits an owned obligation fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	const manifest = {
+		schemaVersion: 1,
+		obligations: [
+			{ id: 'fixture.obligation', producers: { fast: 'npm run test:fast' } },
+			{ id: 'fixture.second', producers: { fast: 'npm run test:fast' } },
+		],
+	};
+	write(join(evidence, '..'), 'two-obligations.json', manifest);
+	write(evidence, 'admission.json', fastAdmission());
+	fails(admittedPlan(), evidence, /names 1 obligations/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+		'--manifest',
+		join(evidence, '..', 'two-obligations.json'),
+	]);
 	rmSync(root, { recursive: true, force: true });
 });
 

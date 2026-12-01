@@ -27,11 +27,11 @@ import {
 } from './computations.mjs';
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
 import { changedPaths, explainPlan, planDelta } from './planner.mjs';
-import { sealDiscovery } from './discovery.mjs';
+import { discoveryFilesDigest, discoveryPayloadDigest, sealDiscovery } from './discovery.mjs';
 import { producerForExecution } from '../harness/producer.mjs';
 import { partRecord } from './records.mjs';
 import { decideFastReuse, compareReuse, shadowRecord } from './reuse.mjs';
-import { admitUpstream, discoveryEnabled, fastReuseEnabled } from './upstream.mjs';
+import { DISCOVERY_LANES, admitUpstream, discoveryEnabled, fastReuseEnabled } from './upstream.mjs';
 import {
 	committedEntries,
 	resolveRevision,
@@ -856,7 +856,12 @@ async function commandAdmit() {
 	}
 	const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 	const repository = process.env.GITHUB_REPOSITORY;
-	if (!token || !repository) return noop('GITHUB_TOKEN and GITHUB_REPOSITORY are required', 'A7');
+	// A local artifact directory needs a repository identity but no token; the
+	// e2e control drives this path, and the workflow never selects it.
+	const artifacts = argument('--artifacts');
+	if (!repository || (!token && !artifacts)) {
+		return noop('GITHUB_TOKEN and GITHUB_REPOSITORY are required', 'A7');
+	}
 	if (!ensureCommit(ROOT, candidate, { token })) {
 		return noop('the candidate commit is unavailable', 'A3');
 	}
@@ -869,12 +874,14 @@ async function commandAdmit() {
 	if (projectedTreeDigest(candidateEntries) !== projectedTreeDigest(ctx.entries)) {
 		return noop('the PR source tree does not match the merge-group candidate projection', 'A3');
 	}
-	const { GitHubArtifactStore } = await import('./store.mjs');
-	const store = new GitHubArtifactStore({
-		repository,
-		token,
-		api: process.env.GITHUB_API_URL,
-	});
+	const { DirectoryArtifactStore, GitHubArtifactStore } = await import('./store.mjs');
+	const store = artifacts
+		? new DirectoryArtifactStore({ root: artifacts, runs: argument('--runs') })
+		: new GitHubArtifactStore({
+				repository,
+				token,
+				api: process.env.GITHUB_API_URL,
+			});
 	const candidateInputs = mainBlobs(
 		ROOT,
 		ctx.manifest,
@@ -900,15 +907,20 @@ async function commandAdmit() {
 		candidateInputs,
 		freshManifests: fresh,
 	});
-	writeJson(output, record);
-	// Materialize admitted evidence so the jobs that consume it read the exact
-	// bytes that were verified, not a second copy fetched later.
+	// Ship each admitted payload once, in admitted/, so the jobs that consume it
+	// read the exact bytes that were verified rather than a second copy fetched
+	// later. The decision then names the payload by digest instead of embedding
+	// a second copy of every inventory.
 	for (const lane of record.applied.discovery) {
 		writeJson(join(admittedOut, `discovery.${lane}.receipt.json`), record.discovery[lane].record);
 	}
 	if (record.applied.fast) {
 		writeJson(join(admittedOut, 'fast.receipt.json'), record.fast.receipt);
 	}
+	for (const lane of DISCOVERY_LANES) {
+		if (record.discovery[lane]) record.discovery[lane].record = null;
+	}
+	writeJson(output, record);
 	const discoverySummary = Object.entries(record.discovery)
 		.map(([lane, value]) => `${lane}:${value.hit ? 'hit' : `miss(${value.code})`}`)
 		.join(' ');
@@ -960,14 +972,25 @@ function commandDiscoveryMaterialize() {
 		// checker requires the admission record to name the same identity.
 		const admittedMarker = {
 			identity: record.identity,
+			// The gate recomputes this digest from the files and cases below, so the
+			// payload cannot be edited while keeping a valid identity.
+			payloadDigest: discoveryPayloadDigest(record),
+			filesDigest: discoveryFilesDigest(record),
+			producerRunId: record.producer?.runId ?? null,
 			producerExecutionHead: record.producer?.executionHead ?? null,
 			verifierDigest: record.verifier?.digest ?? null,
+		};
+		const provenance = {
+			// Not this run: another run listed these cases and this job only
+			// re-sealed the admitted payload.
+			producer: record.producer ?? null,
 		};
 		writeJson(join(evidence, `discover.${lane}.cases.json`), {
 			schemaVersion: 1,
 			kind: 'cases',
 			lane,
 			head: null,
+			...provenance,
 			admitted: admittedMarker,
 			files: files.map((path) => ({ path })),
 			cases,
@@ -977,6 +1000,7 @@ function commandDiscoveryMaterialize() {
 			kind: 'files',
 			lane,
 			head: null,
+			...provenance,
 			admitted: admittedMarker,
 			files: files.map((path) => ({ path })),
 		});

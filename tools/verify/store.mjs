@@ -293,6 +293,77 @@ export class GitHubArtifactStore {
 	}
 }
 
+/**
+ * A directory of producer artifacts, for the end-to-end control.
+ *
+ * The layout is the one the GitHub store produces after extraction:
+ * `<root>/<runId>/<artifactName>/<files...>`, plus `<root>/runs.json` for run
+ * metadata. It exists so a test can drive the real CLI from a clean checkout
+ * with no network and no replay state; the workflow never selects it.
+ */
+export class DirectoryArtifactStore {
+	constructor({ root, runs = null } = {}) {
+		if (!root) throw new Error('an artifact directory is required');
+		this.root = root;
+		this.runsPath = runs ?? join(root, 'runs.json');
+	}
+
+	async findRuns({ headSha, event = 'pull_request' } = {}) {
+		const value = existsSync(this.runsPath) ? readJson(this.runsPath) : [];
+		const runs = Array.isArray(value) ? value : (value.workflow_runs ?? []);
+		return runs.filter(
+			(run) =>
+				(run.event ?? event) === event &&
+				(!headSha ||
+					run.head_sha === headSha ||
+					(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha)),
+		);
+	}
+
+	async listArtifacts(runId) {
+		const directory = join(this.root, String(runId));
+		if (!existsSync(directory)) return [];
+		return readdirSync(directory, { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => ({ name: entry.name, id: entry.name, expired: false }));
+	}
+
+	async downloadArtifact(artifactId) {
+		throw new Error(`artifact ${artifactId} must be read by runEvidence`);
+	}
+
+	async runEvidence(runId, prefix = 'evidence-', { stats = null } = {}) {
+		const artifacts = await this.listArtifacts(runId);
+		const selected = artifacts
+			.filter((artifact) => artifact.name.startsWith(prefix))
+			.sort((a, b) => a.name.localeCompare(b.name));
+		const result = [];
+		let bytes = 0;
+		for (const artifact of selected) {
+			const directory = join(this.root, String(runId), artifact.name);
+			const files = new Map();
+			const walk = (current, relative) => {
+				for (const entry of readdirSync(current, { withFileTypes: true })) {
+					const path = join(current, entry.name);
+					const name = relative ? `${relative}/${entry.name}` : entry.name;
+					if (entry.isDirectory()) walk(path, name);
+					else files.set(name, readFileSync(path));
+				}
+			};
+			walk(directory, '');
+			for (const content of files.values()) bytes += content.byteLength;
+			result.push({ ...artifact, files });
+		}
+		if (stats) {
+			stats.listMs = (stats.listMs ?? 0) + 1;
+			stats.downloadMs = (stats.downloadMs ?? 0) + 1;
+			stats.bytes = (stats.bytes ?? 0) + bytes;
+			stats.artifacts = (stats.artifacts ?? 0) + selected.length;
+		}
+		return result;
+	}
+}
+
 export function readEvidenceFiles(files, prefix = '') {
 	const selected = new Map();
 	for (const [name, content] of files) {
