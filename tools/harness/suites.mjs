@@ -60,6 +60,10 @@ export const SUITES = [
 		name: 'npm run test:cohort',
 		kind: 'vitest',
 		args: ['npx', 'vitest', 'run', '--config', 'apps/editor/vitest.cohort.config.ts'],
+		// The audit must not benefit from shared isolation: it runs the same
+		// files with isolation on, so a shared-mode pass is never its only
+		// evidence.
+		auditArgs: ['npx', 'vitest', 'run', '--config', 'apps/editor/vitest.cohort-isolated.config.ts'],
 		slug: 'test-cohort',
 		lane: 'cohort',
 	},

@@ -1,0 +1,220 @@
+/**
+ * Postsubmit controls.
+ *
+ * The negative ones matter most: an obligation without a producer, evidence
+ * from another tree, a missing obligation and a push that did not fast-forward
+ * must all fail the certification rather than narrow it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+	certifyPostsubmit,
+	postsubmitMisses,
+	postsubmitPlan,
+	postsubmitReceipts,
+	suitesForMisses,
+} from './postsubmit.mjs';
+import {
+	BASE,
+	HEAD,
+	SUITE_BY_LANE,
+	VERIFIER,
+	fixtureExecution,
+	fixtureManifest,
+	fixtureMembership,
+} from './pr3-fixtures.mjs';
+
+function completeInput(overrides = {}) {
+	const manifest = fixtureManifest();
+	const plan = postsubmitPlan({ manifest, head: HEAD, base: BASE });
+	return {
+		manifest,
+		plan,
+		headSha: HEAD,
+		baseSha: BASE,
+		verifier: VERIFIER,
+		executions: [
+			fixtureExecution({ lane: 'fast' }),
+			fixtureExecution({ lane: 'arch' }),
+			fixtureExecution({ lane: 'heavy' }),
+			fixtureExecution({ lane: 'cohort' }),
+		],
+		membership: fixtureMembership(),
+		fastForward: true,
+		runId: '200',
+		...overrides,
+	};
+}
+
+test('a complete fresh run certifies every obligation', () => {
+	const result = certifyPostsubmit(completeInput());
+	assert.equal(result.ok, true);
+	assert.equal(result.certification.purpose, 'postsubmit');
+	assert.equal(result.certification.status, 'complete');
+	assert.equal(result.certification.obligations.length, 4);
+	assert.equal(result.certification.headSha, HEAD);
+	assert.equal(result.certification.verifierDigest, VERIFIER.digest);
+});
+
+test('a missing obligation fails postsubmit instead of being omitted', () => {
+	const input = completeInput();
+	input.executions = input.executions.filter((execution) => execution.suite !== SUITE_BY_LANE.heavy);
+	const result = certifyPostsubmit(input);
+	assert.equal(result.ok, false);
+	assert.match(result.failures.join(' '), /core\.heavy/);
+});
+
+test('an obligation without a producer fails postsubmit', () => {
+	const manifest = fixtureManifest({
+		extraObligations: [
+			{
+				id: 'core.orphan',
+				owner: 'core',
+				domain: 'core',
+				harmClass: 'consequential',
+				freshness: 'tree',
+				readsDocs: false,
+				producers: {},
+				tests: [],
+				envelope: ['apps/x/src/**'],
+			},
+		],
+	});
+	const input = completeInput({ manifest });
+	input.plan = postsubmitPlan({ manifest, head: HEAD, base: BASE });
+	const result = certifyPostsubmit(input);
+	assert.equal(result.ok, false);
+	assert.match(result.failures.join(' '), /core\.orphan has no producer/);
+});
+
+test('a push that did not fast-forward is refused', () => {
+	const result = certifyPostsubmit(completeInput({ fastForward: false }));
+	assert.equal(result.ok, false);
+	assert.match(result.failures.join(' '), /fast-forward/);
+});
+
+test('evidence from another tree does not satisfy an obligation', () => {
+	const input = completeInput();
+	input.executions = input.executions.map((execution) => ({
+		...execution,
+		producer: { ...execution.producer, executionHead: BASE },
+	}));
+	const result = certifyPostsubmit(input);
+	assert.equal(result.ok, false);
+	assert.match(result.failures.join(' '), /was executed at/);
+});
+
+test('a case that was skipped or renamed fails complete accounting', () => {
+	const input = completeInput();
+	input.membership = {
+		...input.membership,
+		[SUITE_BY_LANE.fast]: {
+			shards: [null],
+			files: ['apps/x/tests/a.test.ts'],
+			cases: new Map([
+				['apps/x/tests/a.test.ts::a', 1],
+				['apps/x/tests/a.test.ts::renamed', 1],
+			]),
+		},
+	};
+	const result = certifyPostsubmit(input);
+	assert.equal(result.ok, false);
+	const row = result.accounting.rows.find((entry) => entry.id === 'core.fast');
+	assert.match(row.missing[0].reason, /expected 1 execution/);
+});
+
+test('admitted receipts replace only the lanes they name', () => {
+	const manifest = fixtureManifest();
+	const receipts = [
+		{
+			admitted: true,
+			obligation: 'core.fast',
+			suite: SUITE_BY_LANE.fast,
+			receiptDigest: 'r'.repeat(64),
+			verifierDigest: VERIFIER.digest,
+			policyEpoch: VERIFIER.policyEpoch,
+		},
+	];
+	const misses = postsubmitMisses({ manifest, admittedReceipts: receipts });
+	assert.deepEqual(
+		misses.map((miss) => miss.obligation).sort(),
+		['core.arch', 'core.cohort', 'core.heavy'],
+	);
+	const suites = suitesForMisses({ manifest, misses });
+	assert.deepEqual(suites.sort(), [
+		SUITE_BY_LANE.arch,
+		SUITE_BY_LANE.cohort,
+		SUITE_BY_LANE.heavy,
+	].sort());
+
+	const result = certifyPostsubmit(
+		completeInput({
+			manifest,
+			admittedReceipts: receipts,
+			executions: [fixtureExecution({ lane: 'arch' }), fixtureExecution({ lane: 'heavy' }), fixtureExecution({ lane: 'cohort' })],
+		}),
+	);
+	assert.equal(result.ok, true, 'a receipt plus the fresh misses completes accounting');
+	assert.equal(
+		result.certification.obligations.find((row) => row.id === 'core.fast').sources[0].source,
+		'admitted-receipt',
+	);
+});
+
+test('an admission that is not bound to the pushed head credits nothing', () => {
+	const admission = {
+		kind: 'admission',
+		activation: { allowed: true },
+		identities: {
+			sourceHead: BASE,
+			verifierDigest: VERIFIER.digest,
+			policyEpoch: VERIFIER.policyEpoch,
+		},
+		applied: { fast: true },
+		fast: {
+			hit: true,
+			obligations: ['core.fast'],
+			receipt: {
+				suite: SUITE_BY_LANE.fast,
+				receiptDigest: 'r'.repeat(64),
+				computation: { id: 'c'.repeat(64) },
+				verifier: { digest: VERIFIER.digest, policyEpoch: VERIFIER.policyEpoch },
+			},
+		},
+	};
+	assert.deepEqual(
+		postsubmitReceipts({ admission, verifier: VERIFIER, head: HEAD, manifest: fixtureManifest() }),
+		[],
+	);
+	assert.deepEqual(
+		postsubmitReceipts({
+			admission: { ...admission, identities: { ...admission.identities, sourceHead: HEAD } },
+			verifier: VERIFIER,
+			head: HEAD,
+			manifest: fixtureManifest(),
+		}).length,
+		1,
+	);
+	assert.deepEqual(
+		postsubmitReceipts({
+			admission: {
+				...admission,
+				identities: { ...admission.identities, sourceHead: HEAD, verifierDigest: 'd'.repeat(64) },
+			},
+			verifier: VERIFIER,
+			head: HEAD,
+			manifest: fixtureManifest(),
+		}),
+		[],
+	);
+});
+
+test('the postsubmit plan names every obligation, not a delta', () => {
+	const manifest = fixtureManifest();
+	const plan = postsubmitPlan({ manifest, head: HEAD, base: BASE });
+	assert.equal(plan.purpose, 'postsubmit');
+	assert.equal(plan.obligations.length, manifest.obligations.length);
+	assert.equal(plan.reuse, 'admitted-or-fresh');
+	assert.equal(plan.accounting, 'complete');
+});

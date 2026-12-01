@@ -32,7 +32,31 @@ import {
 	suiteInventory,
 	suiteProjection,
 } from './computations.mjs';
+import { activationState } from './activation.mjs';
+import { anchorCheck, anchorExpectation, anchorReport } from './anchor.mjs';
+import { auditPlan, certifyAudit } from './audit.mjs';
+import {
+	executionSummary,
+	executionsFrom,
+	membershipFor,
+	readEvidence,
+} from './collect.mjs';
+import { certifyIntegration, integrationPlan } from './integration.mjs';
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
+import {
+	certifyPostsubmit,
+	postsubmitMisses,
+	postsubmitPlan,
+	postsubmitReceipts,
+	suitesForMisses,
+} from './postsubmit.mjs';
+import { activationSteps, deploymentCheckReport, promotionDecision } from './promotion.mjs';
+import {
+	diagnosticSelection,
+	labelAction,
+	readinessPreflight,
+	readinessRequest,
+} from './readiness.mjs';
 import { changedPaths, explainPlan, planDelta } from './planner.mjs';
 import { discoveryFilesDigest, discoveryPayloadDigest, sealDiscovery } from './discovery.mjs';
 import { producerForExecution } from '../harness/producer.mjs';
@@ -49,7 +73,7 @@ import {
 	worktreeEntries,
 	projectedTreeDigest,
 } from './snapshot.mjs';
-import { LocalStore } from './store.mjs';
+import { GitHubArtifactStore, LocalStore } from './store.mjs';
 
 const ROOT = process.cwd();
 
@@ -1361,6 +1385,528 @@ function commandPolicy() {
 	);
 }
 
+/**
+ * Postsubmit: certify the merge commit from the group's evidence.
+ *
+ * The first invocation plans and reports the misses; the push run executes
+ * exactly those. The second certifies complete accounting. The state file keeps
+ * the admitted receipts between the two, so nothing is re-fetched or
+ * re-admitted.
+ */
+async function fetchGroupEvidence({ runId, evidenceDirectory, verifyDirectory }) {
+	const repository = process.env.GITHUB_REPOSITORY;
+	if (!repository) throw new Error('GITHUB_REPOSITORY is required to read a producer run');
+	const store = new GitHubArtifactStore({
+		repository,
+		token: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN,
+	});
+	const run = await store.getRun(runId);
+	const evidence = await store.runEvidence(runId, 'evidence-');
+	const verify = await store.runEvidence(runId, 'verify-');
+	for (const artifact of [...evidence, ...verify]) {
+		const target = artifact.name.startsWith('verify-') ? verifyDirectory : evidenceDirectory;
+		for (const [name, content] of artifact.files) {
+			const destination = join(target, name);
+			mkdirSync(dirname(destination), { recursive: true });
+			writeFileSync(destination, content);
+		}
+	}
+	return run;
+}
+
+function assertGroupRun(run, { head }) {
+	if (run.event !== 'merge_group') {
+		throw new Error(`the producer run is a ${run.event} run, not a merge group`);
+	}
+	if (run.conclusion !== 'success') {
+		throw new Error(`the producer run is ${run.conclusion}, not successful`);
+	}
+	if (run.head_sha !== head) {
+		throw new Error(
+			`main is ${head} but the merge group tested ${run.head_sha}; the queue did not fast-forward`,
+		);
+	}
+}
+
+async function commandPostsubmit() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	if (!head) fail('postsubmit needs --head or GITHUB_SHA');
+	const base = argument('--base') ?? null;
+	const evidenceDirectory = argument('--evidence') ?? '.harness/evidence';
+	const verifyDirectory = argument('--verify-dir') ?? '.harness/verify';
+	const statePath = argument('--state') ?? join(verifyDirectory, 'postsubmit.json');
+	const ctx = context({ revision: head });
+	const policyValue = verifierAt(ROOT, { revision: head }).verifier;
+
+	if (has('--certify')) {
+		if (!existsSync(statePath)) fail(`no postsubmit state at ${statePath}`, 1);
+		const state = readJson(statePath);
+		const evidence = readEvidence(evidenceDirectory);
+		const executions = executionsFrom(evidence, {
+			executionHead: head,
+			manifest: ctx.manifest,
+		});
+		const membership = membershipFor({
+			manifest: ctx.manifest,
+			plan: state.plan,
+			evidenceDirectory,
+			entries: ctx.entries,
+			verifier: policyValue,
+			runner: runnerInfo(),
+		});
+		const notApplicablePath = argument('--not-applicable');
+		const notApplicable =
+			notApplicablePath && existsSync(notApplicablePath) ? readJson(notApplicablePath) : {};
+		const result = certifyPostsubmit({
+			manifest: ctx.manifest,
+			plan: state.plan,
+			headSha: head,
+			baseSha: state.base,
+			verifier: policyValue,
+			admittedReceipts: state.receipts,
+			executions,
+			membership,
+			notApplicable,
+			fastForward: state.fastForward === true,
+			runId: process.env.GITHUB_RUN_ID ?? null,
+		});
+		const output = argument('--out') ?? join(verifyDirectory, 'postsubmit-certification.json');
+		writeJson(
+			output,
+			result.certification ?? {
+				schemaVersion: 1,
+				kind: 'certification',
+				purpose: 'postsubmit',
+				headSha: head,
+				status: 'incomplete',
+				failures: result.failures,
+			},
+		);
+		console.log(
+			`postsubmit: ${result.ok ? 'complete' : 'INCOMPLETE'} — ${state.receipts.length} admitted receipts, ` +
+				`${executionSummary(executions).executions} fresh executions, ${result.failures.length} failures`,
+		);
+		for (const failure of result.failures) console.log(`  ${failure}`);
+		if (!result.ok) process.exitCode = 1;
+		return;
+	}
+
+	const groupRun = argument('--group-run');
+	let fastForward = false;
+	if (groupRun) {
+		const run = await fetchGroupEvidence({ runId: groupRun, evidenceDirectory, verifyDirectory });
+		assertGroupRun(run, { head });
+		fastForward = true;
+	} else if (has('--fast-forward')) {
+		fastForward = true;
+	}
+	const evidence = readEvidence(evidenceDirectory);
+	const receipts = postsubmitReceipts({
+		admission: evidence.admission,
+		verifier: policyValue,
+		head,
+		manifest: ctx.manifest,
+	});
+	const plan = postsubmitPlan({ manifest: ctx.manifest, head, base });
+	const misses = postsubmitMisses({ manifest: ctx.manifest, admittedReceipts: receipts });
+	const requiredSuites = suitesForMisses({ manifest: ctx.manifest, misses });
+	const state = {
+		schemaVersion: 1,
+		kind: 'postsubmit-state',
+		head,
+		base,
+		fastForward,
+		verifierDigest: policyValue.digest,
+		policyEpoch: policyValue.policyEpoch,
+		receipts,
+		misses,
+		requiredSuites,
+		plan,
+	};
+	writeJson(statePath, state);
+	writeJson(argument('--plan-out') ?? join(verifyDirectory, 'postsubmit-plan.json'), {
+		...plan,
+		receipts: receipts.length,
+		misses,
+		requiredSuites,
+	});
+	console.log(
+		`postsubmit: ${ctx.manifest.obligations.length} obligations, ${receipts.length} admitted receipts, ` +
+			`${misses.length} misses in ${requiredSuites.length} suites`,
+	);
+}
+
+/** The daily audit: plan every obligation, then certify this run's fresh full execution. */
+function commandAudit() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	if (!head) fail('audit needs --head or GITHUB_SHA');
+	const base = argument('--base') ?? null;
+	const ctx = context({ revision: head });
+	const planPath = argument('--plan') ?? '.harness/verify/audit-plan.json';
+	const evidenceDirectory = argument('--evidence') ?? '.harness/evidence';
+	const output = argument('--out') ?? '.harness/verify/audit-certification.json';
+
+	if (!has('--certify')) {
+		const plan = auditPlan({ manifest: ctx.manifest, head, base });
+		writeJson(planPath, plan);
+		console.log(
+			`audit: ${plan.obligations.length} obligations, ${plan.requiredSuites.length} suites, reuse ${plan.reuse}, isolation ${plan.isolation}`,
+		);
+		return;
+	}
+
+	const plan = existsSync(planPath) ? readJson(planPath) : auditPlan({ manifest: ctx.manifest, head, base });
+	const policyValue = verifierAt(ROOT, { revision: head }).verifier;
+	const evidence = readEvidence(evidenceDirectory);
+	const executions = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
+	const discoveries = evidence.discoveries.map((entry) => entry.value).filter(Boolean);
+	const membership = membershipFor({
+		manifest: ctx.manifest,
+		plan,
+		evidenceDirectory,
+		entries: ctx.entries,
+		verifier: policyValue,
+		runner: runnerInfo(),
+	});
+	const notApplicablePath = argument('--not-applicable');
+	const notApplicable =
+		notApplicablePath && existsSync(notApplicablePath) ? readJson(notApplicablePath) : {};
+	const result = certifyAudit({
+		manifest: ctx.manifest,
+		plan,
+		headSha: head,
+		baseSha: base,
+		verifier: policyValue,
+		runId: process.env.GITHUB_RUN_ID ?? null,
+		executions,
+		membership,
+		discoveries,
+		notApplicable,
+	});
+	writeJson(
+		output,
+		result.certification ?? {
+			schemaVersion: 1,
+			kind: 'certification',
+			purpose: 'audit',
+			headSha: head,
+			status: 'incomplete',
+			failures: result.failures,
+		},
+	);
+	console.log(
+		`audit: ${result.ok ? 'complete' : 'INCOMPLETE'} — ${executionSummary(executions).executions} executions, ` +
+			`${discoveries.length} fresh discoveries, ${result.failures.length} failures`,
+	);
+	for (const failure of result.failures) console.log(`  ${failure}`);
+	if (!result.ok) process.exitCode = 1;
+}
+
+/** The plan-driven integration gate, and the certification the anchor compares. */
+function commandIntegration() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	const base = argument('--base') ?? null;
+	if (!head) fail('integration needs --head or GITHUB_SHA');
+	const ctx = context({ revision: head });
+	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
+	const output = argument('--out') ?? '.harness/verify/integration-plan.json';
+	const safetyNetPath = argument('--safety-net');
+	let safetyNet = null;
+	if (safetyNetPath && existsSync(safetyNetPath)) {
+		try {
+			safetyNet = readJson(safetyNetPath);
+		} catch {
+			safetyNet = null;
+		}
+	}
+	let redDomains = [];
+	const redPath = argument('--red-main');
+	if (redPath && existsSync(redPath)) {
+		try {
+			redDomains = (readJson(redPath).domains ?? [])
+				.filter((entry) => entry.state === 'paused')
+				.map((entry) => entry.id);
+		} catch {
+			redDomains = [];
+		}
+	}
+	let plan = null;
+	try {
+		plan = existsSync(planPath) ? readJson(planPath) : null;
+	} catch {
+		plan = null;
+	}
+
+	if (has('--certify')) {
+		const integrationPath = argument('--integration-plan') ?? output;
+		const integration = readJson(integrationPath);
+		if (integration.mode !== 'selected') {
+			console.log(`integration: ${integration.mode} — nothing to certify (${integration.reason})`);
+			writeJson(argument('--certification-out') ?? '.harness/verify/certification.json', {
+				schemaVersion: 1,
+				kind: 'certification',
+				purpose: 'integration',
+				headSha: head,
+				baseSha: base,
+				status: 'full',
+				reason: integration.reason,
+			});
+			return;
+		}
+		const evidenceDirectory = argument('--evidence') ?? '.harness/evidence';
+		const policyValue = verifierAt(ROOT, { revision: head }).verifier;
+		const evidence = readEvidence(evidenceDirectory);
+		const executions = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
+		const membership = membershipFor({
+			manifest: ctx.manifest,
+			plan: { ...plan, requiredSuites: integration.requiredSuites },
+			evidenceDirectory,
+			entries: ctx.entries,
+			verifier: policyValue,
+			runner: runnerInfo(),
+		});
+		const result = certifyIntegration({
+			manifest: ctx.manifest,
+			plan: integration,
+			admittedReceipts: [],
+			executions,
+			membership,
+			policyEpoch: policyValue.policyEpoch,
+			verifier: policyValue,
+			headSha: head,
+			baseSha: base,
+			account,
+		});
+		writeJson(argument('--certification-out') ?? '.harness/verify/certification.json', result.certification ?? {
+			schemaVersion: 1,
+			kind: 'certification',
+			purpose: 'integration',
+			headSha: head,
+			status: 'incomplete',
+			reason: result.reason,
+		});
+		console.log(`integration: ${result.ok ? 'certified' : 'INCOMPLETE'} — ${result.reason ?? 'complete'}`);
+		if (!result.ok) process.exitCode = 1;
+		return;
+	}
+
+	const value = integrationPlan({
+		manifest: ctx.manifest,
+		plan,
+		testPaths: ctx.testPaths,
+		safetyNet,
+		redDomains,
+	});
+	writeJson(output, value);
+	console.log(
+		`integration: ${value.mode} — ${value.reason}` +
+			(value.mode === 'selected'
+				? ` (${value.selected.length} selected, ${value.forcedFull.length} full, ${value.deferred.length} deferred)`
+				: ''),
+	);
+}
+
+/** Dry-run the gate's full population check and emit its certification claim. */
+function commandCertify() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	const base = argument('--base') ?? null;
+	if (!head) fail('certify needs --head or GITHUB_SHA');
+	const ctx = context({ revision: head });
+	const evidenceDirectory = argument('--evidence') ?? '.harness/evidence';
+	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
+	const verifierPath = argument('--verifier-ref') ?? 'origin/main';
+	const policyValue = verifierForRef(ROOT, verifierPath).verifier;
+	const plan = existsSync(planPath) ? readJson(planPath) : null;
+	const evidence = readEvidence(evidenceDirectory);
+	const executions = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
+	const membership = membershipFor({
+		manifest: ctx.manifest,
+		plan: plan ?? { requiredSuites: ctx.manifest.suites.map((suite) => suite.name), full: true },
+		evidenceDirectory,
+		entries: ctx.entries,
+		verifier: policyValue,
+		runner: runnerInfo(),
+	});
+	const receipts = postsubmitReceipts({
+		admission: evidence.admission,
+		verifier: policyValue,
+		head,
+		manifest: ctx.manifest,
+	});
+	const accounting = account({
+		manifest: ctx.manifest,
+		plan: plan ?? { obligations: [] },
+		admittedReceipts: receipts,
+		executions,
+		membership,
+		mode: 'integration',
+		policyEpoch: policyValue.policyEpoch,
+		verifierDigest: policyValue.digest,
+	});
+	const certification = {
+		schemaVersion: 1,
+		kind: 'certification',
+		purpose: 'integration',
+		headSha: head,
+		baseSha: base,
+		planDigest: plan?.digest ?? null,
+		verifierDigest: policyValue.digest,
+		policyEpoch: policyValue.policyEpoch,
+		status: accounting.ok ? 'complete' : 'incomplete',
+		reason: accounting.ok ? null : accounting.failures.join('; '),
+	};
+	certification.id = digest({ kind: 'certification', ...certification });
+	writeJson(argument('--out') ?? '.harness/verify/certification.json', certification);
+	console.log(
+		`certify: ${certification.status} — ${executionSummary(executions).executions} executions, ` +
+			`${accounting.failures.length} failures`,
+	);
+	if (!accounting.ok) process.exitCode = 1;
+}
+
+function commandReadiness() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	const ctx = head ? context({ revision: head }) : context({ worktree: true });
+	const labels = (argument('--labels') ?? '')
+		.split(',')
+		.map((label) => label.trim())
+		.filter(Boolean);
+	const request = readinessRequest({
+		eventName: argument('--event') ?? process.env.GITHUB_EVENT_NAME ?? null,
+		action: argument('--action') ?? null,
+		labels,
+		reviewState: argument('--review-state') ?? null,
+	});
+	const changedPath = argument('--changed');
+	const changed = changedPath && existsSync(changedPath) ? readJson(changedPath) : [];
+	const selection = diagnosticSelection({ manifest: ctx.manifest, changed });
+	const label = labelAction({
+		eventName: argument('--event') ?? process.env.GITHUB_EVENT_NAME ?? null,
+		action: argument('--action') ?? null,
+		labels,
+	});
+	const output = {
+		schemaVersion: 1,
+		kind: 'readiness',
+		request,
+		selection,
+		label,
+		preflight: request.requested ? 'ready' : 'diagnostic',
+	};
+	writeJson(argument('--out') ?? '.harness/verify/readiness.json', output);
+	console.log(
+		`readiness: ${output.preflight}${request.trigger ? ` (${request.trigger})` : ''}, ` +
+			`${selection.suites.length} diagnostic suites, collect ${selection.collect}`,
+	);
+	if (request.requested) {
+		const preflight = readinessPreflight({ plan: null, trigger: request.trigger });
+		writeJson('.harness/verify/readiness-preflight.json', { kind: 'preflight', ...preflight });
+	}
+}
+
+function commandRedMain() {
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	if (!head) fail('red-main needs --head or GITHUB_SHA');
+	const ctx = context({ revision: head });
+	const certificationPath = argument('--certification');
+	if (!certificationPath || !existsSync(certificationPath)) {
+		fail('red-main needs --certification pointing at a postsubmit or audit certification');
+	}
+	const certification = readJson(certificationPath);
+	const historyPath = argument('--history');
+	let history = null;
+	if (historyPath && existsSync(historyPath)) {
+		const value = readJson(historyPath);
+		history = Array.isArray(value) ? { commits: value, good: argument('--good') ?? null } : value;
+	}
+	const contradictionPath = argument('--contradiction');
+	const contradiction =
+		contradictionPath && existsSync(contradictionPath) ? readJson(contradictionPath) : null;
+	const record = redMainRoute({
+		head,
+		base: argument('--base') ?? null,
+		certification,
+		manifest: ctx.manifest,
+		history,
+		contradiction,
+		automation: process.env.VERIFY_RED_MAIN_AUTOMATION === '1',
+		runUrl: argument('--run-url') ?? null,
+	});
+	writeJson(argument('--out') ?? '.harness/verify/red-main.json', record);
+	console.log(
+		record.red
+			? `red-main: ${record.failed.length} failed obligations, domains ${record.domains.map((entry) => entry.id).join(', ') || '(none)'}, revert ${record.revert?.required ? 'required' : 'not required'}`
+		: 'red-main: green, nothing to route',
+	);
+}
+
+function commandPromotion() {
+	if (has('--instructions')) {
+		const ctx = context();
+		for (const line of activationSteps({ manifest: ctx.manifest })) console.log(line);
+		return;
+	}
+	const sha = argument('--sha') ?? process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
+	if (!sha) fail('promotion needs --sha or a deployment commit');
+	const certificationPath = argument('--certification');
+	const ctx = context({ revision: argument('--head') ?? 'HEAD' });
+	const policyValue = verifierForRef(ROOT, argument('--verifier-ref') ?? 'origin/main').verifier;
+	const certification =
+		certificationPath && existsSync(certificationPath) ? readJson(certificationPath) : null;
+	const decision = promotionDecision({
+		certification,
+		manifest: ctx.manifest,
+		verifier: policyValue,
+		sha,
+	});
+	writeJson(argument('--out') ?? '.harness/verify/promotion.json', decision);
+	console.log(deploymentCheckReport(decision));
+	if (!decision.promote) process.exitCode = 1;
+}
+
+function commandAnchor() {
+	const base = argument('--base');
+	const head = argument('--head') ?? process.env.GITHUB_SHA;
+	if (!base || !head) fail('anchor needs --base and --head');
+	const claimedPath = argument('--claimed') ?? '.harness/verify/certification.json';
+	const claimed = existsSync(claimedPath) ? readJson(claimedPath) : null;
+	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
+	const planDigest = argument('--plan-digest') ?? (existsSync(planPath) ? readJson(planPath).digest : null);
+	const baseVerifier = verifierAt(ROOT, { revision: base }).verifier;
+	const expected = anchorExpectation({
+		verifier: baseVerifier,
+		planDigest,
+		headSha: head,
+		baseSha: base,
+		purpose: claimed?.purpose ?? 'integration',
+	});
+	const check = anchorCheck({ claimed, expected });
+	const report = anchorReport({ claimed, expected, check, verifierRevision: base });
+	writeJson(argument('--out') ?? '.harness/verify/anchor.json', report);
+	console.log(
+		`anchor: ${check.ok ? 'matches' : 'REFUSED'} main's derivation at ${base.slice(0, 12)}`,
+	);
+	for (const mismatch of check.mismatches) console.log(`  ${mismatch}`);
+	if (!check.ok) process.exitCode = 1;
+}
+
+function commandActivation() {
+	const ctx = has('--worktree')
+		? context({ worktree: true })
+		: context({ revision: argument('--head') ?? 'HEAD' });
+	const state = activationState({ manifest: ctx.manifest });
+	writeJson('.harness/verify/activation.json', state);
+	if (has('--json')) {
+		console.log(JSON.stringify(state, null, 2));
+		return;
+	}
+	for (const entry of state.switches) {
+		console.log(`  ${entry.id.padEnd(18)} ${entry.enabled ? 'ON ' : 'off'} ${entry.variable} (C${entry.approval.slice(1)})`);
+	}
+	console.log(`  live on merge      ${state.live.join(', ')}`);
+	console.log(`  domains enabled    ${state.domains.enabled.join(', ') || '(none)'}`);
+}
+
 async function main() {
 	const command = process.argv[2];
 	if (command === 'manifest-check') commandManifestCheck();
@@ -1375,11 +1921,18 @@ async function main() {
 	else if (command === 'account') commandAccount();
 	else if (command === 'run') await commandRun();
 	else if (command === 'policy') commandPolicy();
-	else if (command === 'audit')
-		fail('audit is the PR3 fresh Full fallback and is not implemented in PR2');
+	else if (command === 'postsubmit') await commandPostsubmit();
+	else if (command === 'audit') commandAudit();
+	else if (command === 'integration') commandIntegration();
+	else if (command === 'certify') commandCertify();
+	else if (command === 'readiness') commandReadiness();
+	else if (command === 'red-main') commandRedMain();
+	else if (command === 'promotion') commandPromotion();
+	else if (command === 'anchor') commandAnchor();
+	else if (command === 'activation') commandActivation();
 	else
 		fail(
-			'usage: verify manifest-check|plan|explain|run|seal|discovery-seal|discovery-materialize|admit|shadow-reuse|shadow-compare|account|policy',
+			'usage: verify manifest-check|plan|explain|run|seal|discovery-seal|discovery-materialize|admit|shadow-reuse|shadow-compare|account|postsubmit|audit|integration|certify|readiness|red-main|promotion|anchor|activation|policy',
 		);
 }
 
