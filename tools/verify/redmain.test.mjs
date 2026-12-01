@@ -15,14 +15,13 @@ function redCertification(failedIds, { harmClass = 'consequential' } = {}) {
 	const manifest = fixtureManifest();
 	const rows = manifest.obligations.map((obligation) => ({
 		id: obligation.id,
-		status: failedIds.includes(obligation.id) ? 'missing' : 'satisfied',
-		reason: failedIds.includes(obligation.id)
-			? 'no admitted receipt and no verified execution'
-			: null,
+		status: failedIds.includes(obligation.id) ? 'failed' : 'satisfied',
+		cause: failedIds.includes(obligation.id) ? 'obligation' : null,
+		reason: failedIds.includes(obligation.id) ? 'npm run test:arch reported a failure' : null,
 	}));
 	return {
 		manifest,
-		certification: fixtureCertification({ status: 'incomplete', rows }),
+		certification: fixtureCertification({ status: 'failed', rows }),
 		harmClass,
 	};
 }
@@ -66,11 +65,12 @@ test('a recoverable-only failure fixes forward without a revert', () => {
 	manifest.obligations[0].harmClass = 'recoverable';
 	const rows = manifest.obligations.map((obligation, index) => ({
 		id: obligation.id,
-		status: index === 0 ? 'missing' : 'satisfied',
+		status: index === 0 ? 'failed' : 'satisfied',
+		cause: index === 0 ? 'obligation' : null,
 	}));
 	const route = redMainRoute({
 		head: HEAD,
-		certification: fixtureCertification({ status: 'incomplete', rows }),
+		certification: fixtureCertification({ status: 'failed', rows }),
 		manifest,
 		history: { commits: ['a'.repeat(40), HEAD], good: 'a'.repeat(40) },
 	});
@@ -78,6 +78,58 @@ test('a recoverable-only failure fixes forward without a revert', () => {
 	assert.equal(route.revert, null);
 	assert.match(route.fixForwardUntil, /^\d{4}-\d{2}-\d{2}T/);
 	assert.match(route.issue.body, /Fix forward/);
+});
+
+test('an unproven failure pauses its domain but authorizes no revert', () => {
+	const manifest = fixtureManifest();
+	const rows = manifest.obligations.map((obligation, index) => ({
+		id: obligation.id,
+		status: index === 0 ? 'missing' : 'satisfied',
+		cause: index === 0 ? 'infrastructure' : null,
+		reason: index === 0 ? 'npm run test:fast: missing apps/x/tests/a.test.ts' : null,
+	}));
+	const route = redMainRoute({
+		head: HEAD,
+		certification: { ...fixtureCertification({ status: 'failed', rows }), cause: 'infrastructure' },
+		manifest,
+	});
+	assert.equal(route.red, true);
+	assert.equal(route.route, 'rerun');
+	assert.equal(route.cause, 'infrastructure');
+	assert.deepEqual(route.failed, []);
+	assert.deepEqual(
+		route.unproven.map((entry) => entry.id),
+		['core.fast'],
+	);
+	assert.deepEqual(route.domains, [{ id: 'core', state: 'paused' }]);
+	assert.equal(route.revert, null);
+	assert.equal(route.fixForwardUntil, null);
+	assert.match(route.issue.body, /Unproven obligations/);
+});
+
+test('a failed certification without rows pauses every domain it cannot prove', () => {
+	const manifest = fixtureManifest();
+	for (const certification of [
+		null,
+		{ kind: 'certification', status: 'incomplete', failures: ['no group run'] },
+		{ ...fixtureCertification({ status: 'failed' }), cause: 'unknown', failures: ['not FF'] },
+	]) {
+		const route = redMainRoute({ head: HEAD, certification, manifest });
+		assert.equal(route.red, true);
+		assert.equal(route.route, 'rerun');
+		assert.equal(route.unproven.length, manifest.obligations.length);
+		assert.deepEqual(route.domains, [{ id: 'core', state: 'paused' }]);
+		assert.equal(route.revert, null);
+	}
+	// A "complete" record that omits an obligation is not green either.
+	const omitted = fixtureCertification();
+	omitted.obligations = omitted.obligations.slice(1);
+	const route = redMainRoute({ head: HEAD, certification: omitted, manifest });
+	assert.equal(route.red, true);
+	assert.deepEqual(
+		route.unproven.map((entry) => entry.id),
+		['core.fast'],
+	);
 });
 
 test('a green certification routes nothing', () => {

@@ -8,9 +8,13 @@
  * obligation that is neither satisfied nor explicitly declared fails the
  * certification. Silence is never an answer.
  */
-import { account } from './accounting.mjs';
+import { SUITES } from '../harness/suites.mjs';
+import { account, coverage } from './accounting.mjs';
 import { admittedReceiptsFrom } from './collect.mjs';
-import { certificationRecord } from './records.mjs';
+import { certificationRecord, failedCertificationRecord } from './records.mjs';
+
+/** The Full lane shape every postsubmit accounts against (matrix `buildPlan('full')`). */
+export const POSTSUBMIT_LANES = Object.freeze({ fast: 4, arch: 1, heavy: 1, cohort: 1 });
 
 /**
  * Receipts a postsubmit may credit from the merge group's own admission.
@@ -69,6 +73,11 @@ export function postsubmitPlan({ manifest, head, base = null }) {
 			harmClass: obligation.harmClass,
 		})),
 		requiredSuites: suites.sort(),
+		// Membership is derived per lane shard count. The group ran the Full
+		// matrix, so the plan must say so; a Lean default would refuse every
+		// four-shard group execution as a membership conflict.
+		full: true,
+		lanes: { ...POSTSUBMIT_LANES },
 		reuse: 'admitted-or-fresh',
 		expectedInventory: 'admitted-or-fresh-discovery',
 		accounting: 'complete',
@@ -76,27 +85,54 @@ export function postsubmitPlan({ manifest, head, base = null }) {
 }
 
 /**
+ * Group executions the push may credit.
+ *
+ * A group execution is credited per suite only when it covers the suite's
+ * complete membership: every expected shard once, and exactly the canonical
+ * files and cases of the group's own sealed discovery. Membership comes from
+ * the caller, never from the manifests being checked. A suite whose evidence
+ * is partial, duplicated or unprovable is refused and becomes a miss; its
+ * partial evidence is never combined with fresh push evidence.
+ */
+export function creditGroupEvidence({ manifest, plan, executions = [], membership = {} }) {
+	const credited = [];
+	const refusals = [];
+	const required = new Set(plan?.requiredSuites ?? []);
+	for (const suite of manifest.suites.map((entry) => entry.name).sort()) {
+		if (!required.has(suite)) continue;
+		const records = executions.filter((execution) => execution.suite === suite);
+		if (records.length === 0) continue;
+		const covered = coverage(records, membership[suite]);
+		if (covered.ok) {
+			credited.push({
+				suite,
+				shards: covered.shards,
+				manifestDigests: records.map((record) => record.manifestDigest).sort(),
+			});
+		} else {
+			refusals.push({ suite, reason: covered.reason });
+		}
+	}
+	return { credited, refusals };
+}
+
+/**
  * Obligations whose evidence must be executed in the push run.
  *
- * A receipt is credited only when the accounting document already contains an
- * admitted row for that obligation and suite. Everything else is a miss and
- * must run: a miss never becomes complete accounting by being ignored.
+ * A lane is satisfied only by an admitted receipt for that obligation and
+ * suite, or by a suite whose group evidence `creditGroupEvidence` proved
+ * complete. Everything else is a miss and must run fresh: a miss never becomes
+ * complete accounting by being ignored.
  */
-export function postsubmitMisses({ manifest, admittedReceipts = [], executions = [] }) {
+export function postsubmitMisses({ manifest, admittedReceipts = [], credited = [] }) {
 	const satisfied = new Set(
 		admittedReceipts
 			.filter((receipt) => receipt?.admitted === true)
 			.map((receipt) => `${receipt.obligation}\0${receipt.suite}`),
 	);
-	// A verified execution of the certified tree satisfies every obligation its
-	// suite produces. Certification still checks the exact membership; treating
-	// the suite as satisfied here only avoids executing it a second time.
-	const executed = new Set(executions.map((execution) => execution.suite));
-	for (const obligation of manifest.obligations) {
-		for (const suite of Object.values(obligation.producers ?? {})) {
-			if (executed.has(suite)) satisfied.add(`${obligation.id}\0${suite}`);
-		}
-	}
+	const proven = new Set(
+		credited.map((entry) => (typeof entry === 'string' ? entry : entry.suite)),
+	);
 	const misses = [];
 	for (const obligation of manifest.obligations) {
 		const lanes = Object.keys(obligation.producers ?? {});
@@ -109,7 +145,7 @@ export function postsubmitMisses({ manifest, admittedReceipts = [], executions =
 			continue;
 		}
 		for (const [lane, suite] of Object.entries(obligation.producers)) {
-			if (satisfied.has(`${obligation.id}\0${suite}`)) continue;
+			if (satisfied.has(`${obligation.id}\0${suite}`) || proven.has(suite)) continue;
 			misses.push({ obligation: obligation.id, lane, suite, reason: 'no admitted receipt' });
 		}
 	}
@@ -126,11 +162,50 @@ export function suitesForMisses({ manifest, misses }) {
 }
 
 /**
+ * What the push run must execute for a miss set.
+ *
+ * A missed Vitest suite needs a fresh canonical discovery of its lane, because
+ * the group's discovery proves the group's membership, not the push run's. A
+ * missed TAP suite needs the API job; a missed standalone producer needs the
+ * static job. Nothing that was credited runs again.
+ */
+export function missSchedule({ manifest, misses }) {
+	const requiredSuites = suitesForMisses({ manifest, misses });
+	const registry = new Map(SUITES.map((suite) => [suite.name, suite]));
+	const discoverLanes = new Set();
+	const staticSuites = [];
+	let api = false;
+	for (const name of requiredSuites) {
+		const suite = registry.get(name);
+		if (!suite) continue;
+		if (suite.kind === 'tap') api = true;
+		if (suite.standalone) staticSuites.push(name);
+		if (suite.kind === 'vitest' && suite.lane) discoverLanes.add(suite.lane);
+	}
+	const order = ['fast', 'arch', 'heavy', 'cohort', 'tooling'];
+	return {
+		requiredSuites,
+		discoverLanes: order.filter((lane) => discoverLanes.has(lane)),
+		api,
+		staticSuites: staticSuites.sort(),
+		matrixSuites: requiredSuites.filter(
+			(name) => registry.get(name)?.kind !== 'tap' && !registry.get(name)?.standalone,
+		),
+	};
+}
+
+/**
  * Certify the merge commit.
  *
  * `fastForward` is established by the caller from the pushed commit and the
  * group commit's identity. A postsubmit that certifies a tree the group did not
  * test is refused rather than relabelled.
+ *
+ * Every failure path returns a certification: the structured rows are what
+ * red-main routes, so a failure that carried only strings would read green.
+ * `failedSuites` names the suites whose producer reported a real failure at
+ * this head; a row they cannot satisfy is an obligation failure, and any other
+ * unsatisfied row is an infrastructure failure.
  */
 export function certifyPostsubmit({
 	manifest,
@@ -142,16 +217,19 @@ export function certifyPostsubmit({
 	executions = [],
 	membership = {},
 	notApplicable = {},
+	failedSuites = new Set(),
 	fastForward,
 	runId = null,
 	account: accountImpl = account,
 }) {
 	const failures = [];
+	let cause = 'infrastructure';
 	if (plan?.purpose !== 'postsubmit') failures.push('the plan is not a postsubmit plan');
-	if (!verifier || typeof verifier.digest !== 'string')
-		failures.push('the policy verifier is missing');
+	const verifierValid = Boolean(verifier) && typeof verifier.digest === 'string';
+	if (!verifierValid) failures.push('the policy verifier is missing');
 	if (fastForward !== true) {
 		failures.push('the push does not fast-forward main to the certified group commit');
+		cause = 'unknown';
 	}
 	for (const obligation of manifest.obligations) {
 		if (Object.keys(obligation.producers ?? {}).length === 0) {
@@ -160,35 +238,51 @@ export function certifyPostsubmit({
 	}
 	// A fresh execution proves the commit it actually executed. Evidence from
 	// another tree is a miss, never a substitute.
+	const current = [];
 	for (const execution of executions) {
 		if (execution.producer?.executionHead !== headSha) {
 			failures.push(
 				`${execution.suite} was executed at ${execution.producer?.executionHead ?? '(none)'}, not ${headSha}`,
 			);
+			cause = 'unknown';
+			continue;
 		}
+		current.push(execution);
+	}
+	const accounting =
+		verifierValid && plan?.purpose === 'postsubmit'
+			? accountImpl({
+					manifest,
+					plan: { obligations: plan.obligations.map((obligation) => ({ id: obligation.id })) },
+					admittedReceipts,
+					executions: current,
+					membership,
+					notApplicable,
+					mode: 'postsubmit',
+					policyEpoch: verifier.policyEpoch ?? manifest.policyEpoch,
+					verifierDigest: verifier.digest,
+				})
+			: null;
+	if (accounting && !accounting.ok) failures.push(...accounting.failures);
+	if (accounting && accounting.deferred.length > 0) {
+		failures.push(`postsubmit deferred ${accounting.deferred.join(', ')}`);
 	}
 	if (failures.length > 0) {
-		return { ok: false, certification: null, failures, accounting: null };
-	}
-	const accounting = accountImpl({
-		manifest,
-		plan: { obligations: plan.obligations.map((obligation) => ({ id: obligation.id })) },
-		admittedReceipts,
-		executions,
-		membership,
-		notApplicable,
-		mode: 'postsubmit',
-		policyEpoch: verifier.policyEpoch ?? manifest.policyEpoch,
-		verifierDigest: verifier.digest,
-	});
-	if (!accounting.ok) {
-		return { ok: false, certification: null, failures: accounting.failures, accounting };
-	}
-	if (accounting.deferred.length > 0) {
+		const certification = failedCertificationRecord({
+			purpose: 'postsubmit',
+			headSha,
+			baseSha,
+			planDigest: plan?.digest ?? plan?.head ?? null,
+			verifier: verifierValid ? verifier : null,
+			accounting,
+			failures,
+			failedSuites,
+			cause,
+		});
 		return {
 			ok: false,
-			certification: null,
-			failures: [`postsubmit deferred ${accounting.deferred.join(', ')}`],
+			certification: { ...certification, producer: { runId, planHead: plan?.head ?? null } },
+			failures,
 			accounting,
 		};
 	}
@@ -219,4 +313,25 @@ export function certifyPostsubmit({
 		failures: [],
 		accounting,
 	};
+}
+
+/**
+ * The certification a postsubmit writes when it cannot even plan: no state,
+ * no tested group run, or no verifier. Nothing proves any obligation, so the
+ * record is an infrastructure failure with no satisfied rows, and red-main
+ * pauses every domain until a complete certification exists.
+ */
+export function infrastructureCertification({
+	purpose = 'postsubmit',
+	headSha,
+	baseSha = null,
+	reason,
+}) {
+	return failedCertificationRecord({
+		purpose,
+		headSha,
+		baseSha,
+		failures: [reason],
+		cause: 'infrastructure',
+	});
 }

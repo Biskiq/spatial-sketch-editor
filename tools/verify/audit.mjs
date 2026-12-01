@@ -11,7 +11,7 @@
  * reused or skipped result fails it.
  */
 import { account } from './accounting.mjs';
-import { certificationRecord } from './records.mjs';
+import { certificationRecord, failedCertificationRecord } from './records.mjs';
 import { COLLECTION_SEMANTICS } from './discovery.mjs';
 
 const DISCOVERY_LANES = ['fast', 'arch', 'heavy', 'cohort'];
@@ -70,9 +70,11 @@ export function certifyAudit({
 	discoveries = [],
 	notApplicable = {},
 	admittedReceipts = [],
+	failedSuites = new Set(),
 	account: accountImpl = account,
 }) {
 	const failures = [];
+	let cause = 'infrastructure';
 	if (plan?.purpose !== 'audit') failures.push('the plan is not an audit plan');
 	if (plan?.reuse !== 'never') failures.push('the audit plan permits reuse');
 	if (plan?.collect !== 'fresh') failures.push('the audit plan permits admitted discovery');
@@ -122,29 +124,53 @@ export function certifyAudit({
 		if (!sealedLanes.has(lane)) failures.push(`no fresh canonical discovery for ${lane}`);
 	}
 
+	// Only executions that are properties of this run are accounted. Anything
+	// else already failed the audit above, and its rows still name what is
+	// unproven so red-main can route the failure.
+	const own = executions.filter(
+		(execution) =>
+			String(execution.producer?.runId ?? '') === String(runId ?? 'missing') &&
+			AUDIT_EVENTS.has(execution.producer?.event) &&
+			execution.isolation === 'isolated' &&
+			execution.producer?.executionHead === headSha &&
+			!(plan?.createdAt && execution.startedAt && execution.startedAt < plan.createdAt),
+	);
+	if (own.length !== executions.length) cause = 'unknown';
+	const verifierValid = Boolean(verifier) && typeof verifier.digest === 'string';
+	const accounting =
+		verifierValid && plan?.purpose === 'audit'
+			? accountImpl({
+					manifest,
+					plan: { obligations: plan.obligations.map((obligation) => ({ id: obligation.id })) },
+					admittedReceipts: [],
+					executions: own,
+					membership,
+					notApplicable,
+					mode: 'audit',
+					policyEpoch: verifier.policyEpoch ?? manifest.policyEpoch,
+					verifierDigest: verifier.digest,
+				})
+			: null;
+	if (accounting && !accounting.ok) failures.push(...accounting.failures);
+	if (accounting && accounting.deferred.length > 0) {
+		failures.push(`the audit deferred ${accounting.deferred.join(', ')}`);
+	}
 	if (failures.length > 0) {
-		return { ok: false, certification: null, failures, accounting: null };
-	}
-
-	const accounting = accountImpl({
-		manifest,
-		plan: { obligations: plan.obligations.map((obligation) => ({ id: obligation.id })) },
-		admittedReceipts: [],
-		executions,
-		membership,
-		notApplicable,
-		mode: 'audit',
-		policyEpoch: verifier.policyEpoch ?? manifest.policyEpoch,
-		verifierDigest: verifier.digest,
-	});
-	if (!accounting.ok) {
-		return { ok: false, certification: null, failures: accounting.failures, accounting };
-	}
-	if (accounting.deferred.length > 0) {
+		const certification = failedCertificationRecord({
+			purpose: 'audit',
+			headSha,
+			baseSha,
+			planDigest: plan?.createdAt ?? null,
+			verifier: verifierValid ? verifier : null,
+			accounting,
+			failures,
+			failedSuites,
+			cause,
+		});
 		return {
 			ok: false,
-			certification: null,
-			failures: [`the audit deferred ${accounting.deferred.join(', ')}`],
+			certification: { ...certification, producer: { runId, isolation: 'isolated' } },
+			failures,
 			accounting,
 		};
 	}

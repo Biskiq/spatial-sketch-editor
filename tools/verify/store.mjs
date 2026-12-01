@@ -237,6 +237,20 @@ export class GitHubArtifactStore {
 		return runs.filter(matches);
 	}
 
+	/** One page of workflow runs filtered by the REST query parameters. */
+	async listRuns(filters = {}) {
+		const query = new URLSearchParams({ per_page: '100', ...filters });
+		const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
+		return value.workflow_runs ?? [];
+	}
+
+	/** Issues filtered by the REST query parameters (pull requests excluded). */
+	async listIssues(filters = {}) {
+		const query = new URLSearchParams({ per_page: '100', ...filters });
+		const value = await this.json(`/repos/${this.repository}/issues?${query}`);
+		return (Array.isArray(value) ? value : []).filter((issue) => !issue.pull_request);
+	}
+
 	async listArtifacts(runId) {
 		const value = await this.json(
 			`/repos/${this.repository}/actions/runs/${runId}/artifacts?per_page=100`,

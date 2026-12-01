@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { account } from './accounting.mjs';
+import { digest } from './canonical.mjs';
 import { certifyIntegration, integrationPlan } from './integration.mjs';
 import {
 	BASE,
@@ -20,6 +21,7 @@ import {
 	fixtureManifest,
 	fixtureMembership,
 } from './pr3-fixtures.mjs';
+import { safetyNetState } from './safetynet.mjs';
 
 const TEST_PATHS = [
 	'apps/x/tests/a.test.ts',
@@ -68,7 +70,45 @@ function manifestWithApi() {
 	return manifest;
 }
 
-const SAFETY_NET = fixtureCertification({ purpose: 'postsubmit' });
+/**
+ * The safety net for BASE: main's push run for exactly that commit succeeded
+ * and uploaded a complete certification whose id names its bytes and whose
+ * rows prove every obligation in `manifest`.
+ */
+function safetyNet(
+	manifest,
+	{ later = [], issues = [], certification = {}, run = {}, verifier = VERIFIER } = {},
+) {
+	const value = {
+		...fixtureCertification({
+			rows: manifest.obligations.map((obligation) => ({ id: obligation.id, status: 'satisfied' })),
+		}),
+		headSha: BASE,
+		...certification,
+	};
+	return safetyNetState({
+		manifest,
+		base: BASE,
+		verifier,
+		run: { id: 700, event: 'push', head_sha: BASE, conclusion: 'success', ...run },
+		certification: { ...value, id: certification.id ?? digest(value) },
+		later,
+		issues,
+	});
+}
+
+function plan(manifest, extra = {}) {
+	return integrationPlan({
+		manifest,
+		plan: PLAN,
+		testPaths: TEST_PATHS,
+		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
+		...extra,
+	});
+}
 
 test('with no domain enabled the integration gate is Full', () => {
 	const manifest = fixtureManifest();
@@ -77,7 +117,9 @@ test('with no domain enabled the integration gate is Full', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: {},
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	assert.equal(plan.mode, 'full');
 	assert.match(plan.reason, /no integration domain/);
@@ -92,9 +134,12 @@ test('no postsubmit safety net keeps every domain Full', () => {
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
 		safetyNet: null,
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	assert.equal(plan.mode, 'full');
-	assert.match(plan.reason, /no postsubmit certification/);
+	assert.equal(plan.code, 'S5-not-operational');
+	assert.match(plan.reason, /no safety-net state/);
 });
 
 test('an unknown domain keeps every domain Full', () => {
@@ -104,7 +149,9 @@ test('an unknown domain keeps every domain Full', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core,typo' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	assert.equal(plan.mode, 'full');
 	assert.equal(plan.code, 'unknown-domain');
@@ -112,12 +159,15 @@ test('an unknown domain keeps every domain Full', () => {
 });
 
 test('a planner or store error falls back to Full', () => {
+	const manifest = fixtureManifest();
 	const plan = integrationPlan({
-		manifest: fixtureManifest(),
+		manifest,
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 		error: 'artifact download failed',
 	});
 	assert.equal(plan.mode, 'full');
@@ -131,7 +181,9 @@ test('an enabled domain narrows only itself and keeps the rest Full', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	assert.equal(plan.mode, 'selected');
 	assert.deepEqual(plan.selected, ['core.fast']);
@@ -139,6 +191,17 @@ test('an enabled domain narrows only itself and keeps the rest Full', () => {
 	assert.deepEqual(plan.forcedFull, ['api.checks']);
 	assert.deepEqual(plan.requiredSuites, [SUITE_BY_LANE.fast, 'npm run check:api'].sort());
 	assert.equal(plan.expectedInventory, 'admitted-discovery');
+	// The plan is a schedule: the consequential selection runs its envelope as
+	// a file subset, the forced-Full command suite runs whole.
+	assert.deepEqual(plan.suites[SUITE_BY_LANE.fast], {
+		lane: 'fast',
+		scope: 'files',
+		files: ['apps/x/tests/a.test.ts'],
+	});
+	assert.deepEqual(plan.suites['npm run check:api'], { lane: 'checks', scope: 'lane', files: [] });
+	assert.deepEqual(plan.lanes, { fast: 1, arch: 0, heavy: 0, cohort: 0 });
+	assert.equal(plan.base, BASE);
+	assert.equal(plan.verifierDigest, VERIFIER.digest);
 });
 
 test('a red domain is never narrowed', () => {
@@ -148,7 +211,9 @@ test('a red domain is never narrowed', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 		redDomains: ['core'],
 	});
 	assert.equal(plan.mode, 'selected');
@@ -165,7 +230,9 @@ test('an integration certification covers the plan exactly', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	const membership = {
 		...fixtureMembership(),
@@ -203,7 +270,9 @@ test('a deferred set that differs from the plan is refused', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	const tampered = { ...plan, deferred: [] };
 	const result = certifyIntegration({
@@ -228,7 +297,9 @@ test('a Full integration plan is not certified as selected', () => {
 		plan: PLAN,
 		testPaths: TEST_PATHS,
 		env: {},
-		safetyNet: SAFETY_NET,
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
 	});
 	const result = certifyIntegration({
 		manifest,
@@ -241,4 +312,135 @@ test('a Full integration plan is not certified as selected', () => {
 	});
 	assert.equal(result.ok, false);
 	assert.match(result.reason, /no integration domain is enabled/);
+});
+
+test('a consequential selection runs its whole envelope, not the refined subset', () => {
+	const manifest = fixtureManifest();
+	manifest.obligations[0].tests = ['apps/x/tests/a.test.ts', 'apps/x/tests/d.test.ts'];
+	const narrow = {
+		...PLAN,
+		obligations: [{ ...PLAN.obligations[0], files: ['apps/x/tests/a.test.ts'] }],
+	};
+	const result = plan(manifest, { plan: narrow });
+	assert.deepEqual(result.suites[SUITE_BY_LANE.fast].files, [
+		'apps/x/tests/a.test.ts',
+		'apps/x/tests/d.test.ts',
+	]);
+	manifest.obligations[0].harmClass = 'recoverable';
+	const recoverable = plan(manifest, { plan: narrow, safetyNet: safetyNet(manifest) });
+	assert.deepEqual(recoverable.suites[SUITE_BY_LANE.fast].files, ['apps/x/tests/a.test.ts']);
+});
+
+test('a forced-Full complement in a file-scoped lane runs the whole lane', () => {
+	const manifest = fixtureManifest({ domains: { core: { label: 'Core' }, ui: { label: 'UI' } } });
+	manifest.obligations.push({
+		...manifest.obligations[0],
+		id: 'ui.fast',
+		domain: 'ui',
+		tests: [],
+	});
+	const result = plan(manifest, { safetyNet: safetyNet(manifest) });
+	assert.equal(result.mode, 'selected');
+	assert.ok(result.forcedFull.includes('ui.fast'));
+	// ui.fast owns no test file pattern, so its complement cannot be a subset.
+	assert.deepEqual(result.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
+	assert.equal(result.lanes.fast, 4);
+	manifest.obligations.at(-1).tests = ['apps/x/tests/d.test.ts'];
+	const subset = plan(manifest, { safetyNet: safetyNet(manifest) });
+	assert.deepEqual(subset.suites[SUITE_BY_LANE.fast].files, [
+		'apps/x/tests/a.test.ts',
+		'apps/x/tests/d.test.ts',
+	]);
+	assert.equal(subset.lanes.fast, 2);
+});
+
+test('an admitted suite is accounted from its receipt, not scheduled', () => {
+	const manifest = manifestWithApi();
+	const result = plan(manifest, { admittedSuites: [SUITE_BY_LANE.fast] });
+	assert.equal(result.suites[SUITE_BY_LANE.fast].scope, 'admitted');
+	assert.deepEqual(result.scheduledSuites, ['npm run check:api']);
+	assert.deepEqual(result.admittedSuites, [SUITE_BY_LANE.fast]);
+	assert.equal(result.lanes.fast, 0);
+});
+
+test('the safety net binds the exact base, verifier and epoch', () => {
+	const manifest = fixtureManifest();
+	const other = plan(manifest, { base: 'd'.repeat(40) });
+	assert.equal(other.mode, 'full');
+	assert.match(other.reason, /not d{40}/);
+	const epoch = plan(manifest, { verifier: { ...VERIFIER, policyEpoch: 4 } });
+	assert.equal(epoch.mode, 'full');
+	assert.match(epoch.reason, /another verifier or epoch/);
+	const gatheredUnderOther = plan(manifest, {
+		safetyNet: safetyNet(manifest, { verifier: { digest: 'e'.repeat(64), policyEpoch: 3 } }),
+	});
+	assert.equal(gatheredUnderOther.mode, 'full');
+});
+
+test('identity fields alone do not make a certification operational', () => {
+	const manifest = fixtureManifest();
+	const forged = plan(manifest, {
+		safetyNet: safetyNet(manifest, { certification: { id: 'f'.repeat(64) } }),
+	});
+	assert.equal(forged.mode, 'full');
+	assert.match(forged.reason, /id does not verify/);
+	const partial = plan(manifest, {
+		safetyNet: safetyNet(manifest, {
+			certification: { obligations: [{ id: 'core.fast', status: 'satisfied' }] },
+		}),
+	});
+	assert.equal(partial.mode, 'full');
+	assert.match(partial.reason, /does not prove core.arch/);
+	const failedRun = plan(manifest, {
+		safetyNet: safetyNet(manifest, { run: { conclusion: 'failure' } }),
+	});
+	assert.equal(failedRun.mode, 'full');
+	// A state whose operational flag was flipped is re-checked, not trusted.
+	const flipped = { ...safetyNet(manifest, { run: { conclusion: 'failure' } }), operational: true };
+	assert.equal(plan(manifest, { safetyNet: flipped }).mode, 'selected');
+	const flippedForged = {
+		...safetyNet(manifest, { certification: { id: 'f'.repeat(64) } }),
+		operational: true,
+	};
+	assert.equal(plan(manifest, { safetyNet: flippedForged }).mode, 'full');
+});
+
+test('an older green certification cannot authorize narrowing after a newer failure', () => {
+	const manifest = manifestWithApi();
+	const later = (record) => [
+		{ run: { id: 701, event: 'schedule', conclusion: 'failure' }, record },
+	];
+	const paused = plan(manifest, {
+		safetyNet: safetyNet(manifest, {
+			later: later({ kind: 'red-main', red: true, domains: [{ id: 'core', state: 'paused' }] }),
+		}),
+	});
+	assert.equal(paused.mode, 'selected');
+	assert.deepEqual(paused.paused, ['core']);
+	assert.deepEqual(paused.selected, []);
+	const unreadable = plan(manifest, { safetyNet: safetyNet(manifest, { later: later(null) }) });
+	assert.deepEqual(unreadable.paused, ['api', 'core']);
+	assert.deepEqual(unreadable.selected, []);
+	const issue = plan(manifest, {
+		safetyNet: safetyNet(manifest, {
+			issues: [{ number: 9, body: 'Domains paused: core\n' }],
+		}),
+	});
+	assert.deepEqual(issue.paused, ['core']);
+});
+
+test('a quarantined key family returns Full', () => {
+	const manifest = fixtureManifest();
+	const result = plan(manifest, {
+		safetyNet: safetyNet(manifest, {
+			later: [
+				{
+					run: { id: 702, event: 'push', conclusion: 'failure' },
+					record: { kind: 'red-main', domains: [], quarantine: [{ keyFamily: 'vitest:fast' }] },
+				},
+			],
+		}),
+	});
+	assert.equal(result.mode, 'full');
+	assert.equal(result.code, 'quarantine');
 });

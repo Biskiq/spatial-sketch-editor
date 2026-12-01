@@ -132,4 +132,91 @@ export function certificationRecord({
 	return { ...value, id: digest(value) };
 }
 
+/** A certification's id must name its own bytes; any edit is a different record. */
+export function certificationIdVerifies(certification) {
+	if (certification === null || typeof certification !== 'object') return false;
+	if (typeof certification.id !== 'string') return false;
+	const { id: _id, producer: _producer, ...value } = certification;
+	return digest(value) === certification.id;
+}
+
+/**
+ * Obligation rows for a certification that did not complete.
+ *
+ * A failed certification keeps the structured accounting, never only its
+ * strings: red-main routing reads these rows. A row whose producer reported a
+ * real failure is `failed` (an obligation failure); a row with no verified
+ * evidence is `missing` with cause `infrastructure`, because nothing proves
+ * the obligation either way.
+ */
+export function failureRows(accounting, failedSuites = new Set()) {
+	return (accounting?.rows ?? []).map((row) => {
+		if (row.status === 'satisfied' || row.status === 'not-applicable') {
+			return { id: row.id, status: row.status, cause: null, reason: row.reason ?? null };
+		}
+		const failing = (row.missing ?? []).filter((entry) => failedSuites.has(entry.suite));
+		if (failing.length > 0) {
+			return {
+				id: row.id,
+				status: 'failed',
+				cause: 'obligation',
+				reason: `${failing.map((entry) => entry.suite).join(', ')} reported a failure`,
+			};
+		}
+		return {
+			id: row.id,
+			status: row.status === 'invalid' ? 'invalid' : 'missing',
+			cause: 'infrastructure',
+			reason:
+				(row.missing ?? [])
+					.map((entry) => `${entry.suite}${entry.reason ? `: ${entry.reason}` : ''}`)
+					.join('; ') ||
+				row.reason ||
+				'no verified evidence',
+		};
+	});
+}
+
+/**
+ * The record a failed postsubmit or audit writes.
+ *
+ * `cause` is `obligation` when a producer proved a failure, `infrastructure`
+ * when evidence is absent, and `unknown` when the certification could not even
+ * reach accounting (for example evidence from another head). Red-main routing
+ * treats the last two conservatively.
+ */
+export function failedCertificationRecord({
+	purpose,
+	headSha,
+	baseSha = null,
+	planDigest = null,
+	verifier = null,
+	accounting = null,
+	failures = [],
+	failedSuites = new Set(),
+	cause = null,
+}) {
+	const obligations = failureRows(accounting, failedSuites);
+	const derived = obligations.some((row) => row.status === 'failed')
+		? 'obligation'
+		: obligations.some((row) => row.cause === 'infrastructure')
+			? 'infrastructure'
+			: null;
+	const value = {
+		schemaVersion: SCHEMA_VERSION,
+		kind: 'certification',
+		purpose,
+		headSha,
+		baseSha,
+		planDigest,
+		verifierDigest: verifier?.digest ?? null,
+		policyEpoch: verifier?.policyEpoch ?? null,
+		obligations,
+		status: 'failed',
+		cause: derived ?? cause ?? 'unknown',
+		failures: [...failures],
+	};
+	return { ...value, id: digest(value) };
+}
+
 export { canonicalJson };

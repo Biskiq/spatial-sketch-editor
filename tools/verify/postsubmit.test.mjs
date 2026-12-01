@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
 	certifyPostsubmit,
+	creditGroupEvidence,
 	postsubmitMisses,
 	postsubmitPlan,
 	postsubmitReceipts,
@@ -222,18 +223,63 @@ test('an admission that is not bound to the certified tree credits nothing', () 
 	);
 });
 
-test('an execution of the certified tree satisfies its obligation without a rerun', () => {
+test('group evidence is credited only when it covers the sealed membership exactly', () => {
 	const manifest = fixtureManifest();
-	const misses = postsubmitMisses({
+	const plan = postsubmitPlan({ manifest, head: HEAD, base: BASE });
+	const membership = fixtureMembership();
+	const complete = creditGroupEvidence({
 		manifest,
-		admittedReceipts: [],
+		plan,
 		executions: [fixtureExecution({ lane: 'heavy' })],
+		membership,
 	});
+	assert.deepEqual(
+		complete.credited.map((entry) => entry.suite),
+		['npm run test:heavy'],
+	);
+	const misses = postsubmitMisses({ manifest, admittedReceipts: [], credited: complete.credited });
 	assert.deepEqual(misses.map((miss) => miss.obligation).sort(), [
 		'core.arch',
 		'core.cohort',
 		'core.fast',
 	]);
+
+	// An execution that dropped a case, or a duplicated shard, is refused and
+	// stays a miss: a partial group result is never credited.
+	const partial = creditGroupEvidence({
+		manifest,
+		plan,
+		executions: [{ ...fixtureExecution({ lane: 'heavy' }), cases: [] }],
+		membership,
+	});
+	assert.deepEqual(partial.credited, []);
+	assert.match(partial.refusals[0].reason, /expected 1 execution/);
+	const duplicated = creditGroupEvidence({
+		manifest,
+		plan,
+		executions: [fixtureExecution({ lane: 'heavy' }), fixtureExecution({ lane: 'heavy' })],
+		membership,
+	});
+	assert.deepEqual(duplicated.credited, []);
+	const unproven = creditGroupEvidence({
+		manifest,
+		plan,
+		executions: [fixtureExecution({ lane: 'heavy' })],
+		membership: {},
+	});
+	assert.deepEqual(unproven.credited, []);
+	assert.equal(
+		postsubmitMisses({ manifest, credited: unproven.credited }).some(
+			(miss) => miss.obligation === 'core.heavy',
+		),
+		true,
+	);
+});
+
+test('the postsubmit plan accounts against the Full lane shape the group ran', () => {
+	const plan = postsubmitPlan({ manifest: fixtureManifest(), head: HEAD, base: BASE });
+	assert.equal(plan.full, true);
+	assert.equal(plan.lanes.fast, 4);
 });
 
 test('the postsubmit plan names every obligation, not a delta', () => {

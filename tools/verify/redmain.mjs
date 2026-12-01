@@ -13,30 +13,79 @@ import { NOT_APPLICABLE_TRIGGERS } from './accounting.mjs';
 
 const FIX_FORWARD_HOURS = 24;
 
-/** Failed obligations from one certification, with their domains and harm. */
+/**
+ * Failed and unproven obligations from one certification.
+ *
+ * Only a row whose producer reported a real failure (`status: failed`) is an
+ * obligation failure. A missing, invalid or incomplete row, an obligation the
+ * certification does not name, or a non-complete certification with no rows
+ * at all is *unproven*: infrastructure or unknown. Unproven is never green —
+ * its domains pause like a failure — but it does not authorize a revert,
+ * because nothing proved the commit wrong.
+ */
 export function classifyFailure({ certification, manifest }) {
 	const rows = Array.isArray(certification?.obligations) ? certification.obligations : [];
+	const complete = certification?.kind === 'certification' && certification?.status === 'complete';
+	const named = new Map(rows.map((row) => [row.id, row]));
 	const failed = [];
-	for (const row of rows) {
-		if (row.status === 'satisfied' || row.status === 'not-applicable') continue;
-		const obligation = manifest.obligations.find((entry) => entry.id === row.id);
-		if (!obligation) continue;
-		failed.push({
-			id: row.id,
-			domain: obligation.domain ?? null,
-			harmClass: obligation.harmClass,
-			freshness: obligation.freshness,
-			status: row.status,
-			reason: row.reason ?? null,
-			triggers: NOT_APPLICABLE_TRIGGERS.has(row.trigger) ? row.trigger : null,
-		});
+	const unproven = [];
+	const entry = (obligation, row, fallback) => ({
+		id: obligation.id,
+		domain: obligation.domain ?? null,
+		harmClass: obligation.harmClass,
+		freshness: obligation.freshness,
+		status: row?.status ?? 'missing',
+		cause: row?.cause ?? fallback,
+		reason: row?.reason ?? null,
+		triggers: NOT_APPLICABLE_TRIGGERS.has(row?.trigger) ? row.trigger : null,
+	});
+	const certificationCause =
+		certification?.cause === 'obligation' ? 'unknown' : (certification?.cause ?? 'unknown');
+	for (const obligation of manifest.obligations) {
+		const row = named.get(obligation.id);
+		if (row?.status === 'satisfied' || row?.status === 'not-applicable') continue;
+		if (row?.status === 'failed' && row.cause !== 'infrastructure') {
+			failed.push(entry(obligation, row, 'obligation'));
+			continue;
+		}
+		if (!row && complete) {
+			// A complete certification that silently omits an obligation is not
+			// complete; the omission is unproven, never satisfied.
+			unproven.push({
+				...entry(obligation, null, 'unknown'),
+				reason: 'not named by the certification',
+			});
+			continue;
+		}
+		if (!row) {
+			unproven.push({
+				...entry(obligation, null, certificationCause),
+				reason: (certification?.failures ?? [])[0] ?? 'no certification row',
+			});
+			continue;
+		}
+		unproven.push(entry(obligation, row, 'infrastructure'));
 	}
-	const domains = [...new Set(failed.map((entry) => entry.domain).filter(Boolean))].sort();
+	// A failed certification whose every row is satisfied still failed (for
+	// example a push that did not fast-forward). Its failure is unknown and
+	// applies to the whole commit.
+	if (!complete && failed.length === 0 && unproven.length === 0) {
+		for (const obligation of manifest.obligations) {
+			unproven.push({
+				...entry(obligation, null, certificationCause),
+				status: certification?.status ?? 'missing',
+				reason: (certification?.failures ?? [])[0] ?? 'the certification did not complete',
+			});
+		}
+	}
+	const affected = [...failed, ...unproven];
+	const domains = [...new Set(affected.map((item) => item.domain).filter(Boolean))].sort();
 	return {
 		failed,
+		unproven,
 		domains,
-		consequential: failed.filter((entry) => entry.harmClass === 'consequential'),
-		recoverable: failed.filter((entry) => entry.harmClass === 'recoverable'),
+		consequential: failed.filter((item) => item.harmClass === 'consequential'),
+		recoverable: failed.filter((item) => item.harmClass === 'recoverable'),
 	};
 }
 
@@ -103,9 +152,18 @@ function shorten(sha) {
 	return typeof sha === 'string' ? sha.slice(0, 12) : '(unknown)';
 }
 
-export function renderIssue({ head, failures, domains, revert, contradiction, runUrl = null }) {
+export function renderIssue({
+	head,
+	failures,
+	unproven = [],
+	domains,
+	revert,
+	contradiction,
+	runUrl = null,
+	purpose = 'postsubmit',
+}) {
 	const lines = [
-		'# Red main: postsubmit certification failed',
+		`# Red main: ${purpose} certification failed`,
 		'',
 		`Commit: \`${head}\``,
 		`Domains paused: ${domains.length > 0 ? domains.join(', ') : '(none)'}`,
@@ -118,11 +176,22 @@ export function renderIssue({ head, failures, domains, revert, contradiction, ru
 			`- \`${failure.id}\` — ${failure.harmClass}, domain ${failure.domain ?? '(none)'}, ${failure.status}${failure.reason ? `: ${failure.reason}` : ''}`,
 		);
 	}
+	if (failures.length === 0) lines.push('- (none proven)');
+	if (unproven.length > 0) {
+		lines.push('', '## Unproven obligations (infrastructure or unknown)', '');
+		for (const item of unproven) {
+			lines.push(
+				`- \`${item.id}\` — ${item.harmClass}, domain ${item.domain ?? '(none)'}, ${item.cause}${item.reason ? `: ${item.reason}` : ''}`,
+			);
+		}
+	}
 	lines.push('', '## Route', '');
 	lines.push(
 		revert.required
 			? `- A revert PR is required because a consequential obligation failed: \`${revert.branch}\`.`
-			: `- Fix forward within ${FIX_FORWARD_HOURS}h; no consequential obligation failed.`,
+			: failures.length > 0
+				? `- Fix forward within ${FIX_FORWARD_HOURS}h; no consequential obligation failed.`
+				: '- Rerun the certification. Nothing proved the commit wrong, so no revert is authorized; the owner triages the infrastructure failure.',
 	);
 	lines.push(
 		'- The paused domains run their full population until this issue is closed and a fresh certification is complete.',
@@ -177,7 +246,7 @@ export function redMainRoute({
 	runUrl = null,
 }) {
 	const classified = classifyFailure({ certification, manifest });
-	if (classified.failed.length === 0) {
+	if (classified.failed.length === 0 && classified.unproven.length === 0) {
 		return {
 			schemaVersion: 1,
 			kind: 'red-main',
@@ -217,26 +286,35 @@ export function redMainRoute({
 		head,
 		base,
 		domains: classified.domains.map((domain) => ({ id: domain, state: 'paused' })),
+		cause: classified.failed.length > 0 ? 'obligation' : (certification?.cause ?? 'unknown'),
+		route: classified.failed.length > 0 ? (revertRequired ? 'revert' : 'fix-forward') : 'rerun',
 		failed: classified.failed,
+		unproven: classified.unproven,
 		consequential: classified.consequential.map((entry) => entry.id),
 		recoverable: classified.recoverable.map((entry) => entry.id),
 		issue: {
-			title: `Red main: ${classified.failed.length} obligation(s) failed at ${shorten(head)}`,
+			title:
+				classified.failed.length > 0
+					? `Red main: ${classified.failed.length} obligation(s) failed at ${shorten(head)}`
+					: `Red main: ${classified.unproven.length} obligation(s) unproven at ${shorten(head)}`,
 			labels: ['red-main', 'verification'],
 			body: renderIssue({
 				head,
 				failures: classified.failed,
+				unproven: classified.unproven,
 				domains: classified.domains,
 				revert: revert ?? { required: false },
 				contradiction,
 				runUrl,
+				purpose: certification?.purpose ?? 'postsubmit',
 			}),
 		},
 		bisect: { ...bisect, strategy: 'first-parent-halving' },
 		revert,
-		fixForwardUntil: revertRequired
-			? null
-			: new Date(Date.now() + FIX_FORWARD_HOURS * 3600 * 1000).toISOString(),
+		fixForwardUntil:
+			revertRequired || classified.failed.length === 0
+				? null
+				: new Date(Date.now() + FIX_FORWARD_HOURS * 3600 * 1000).toISOString(),
 		quarantine,
 	};
 	return record;

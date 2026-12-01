@@ -141,33 +141,3 @@ export function activationState({ manifest, env = process.env }) {
 		live: LIVE_ON_MERGE.map((entry) => entry.id),
 	};
 }
-
-/**
- * S5 before S6.
- *
- * Selective integration may only narrow a domain when the postsubmit safety net
- * is operational for this candidate. The evidence is the latest postsubmit
- * certification for the current main commit, not a switch: if the safety net
- * has not produced a complete certification, every domain stays Full.
- */
-export function safetyNetOperational(certification, { head = null } = {}) {
-	if (certification === null || typeof certification !== 'object') {
-		return { ok: false, reason: 'no postsubmit certification is available for main' };
-	}
-	if (certification.kind !== 'certification') {
-		return { ok: false, reason: 'the safety-net record is not a certification' };
-	}
-	if (certification.purpose !== 'postsubmit') {
-		return { ok: false, reason: `the safety-net certification is for ${certification.purpose}` };
-	}
-	if (certification.status !== 'complete') {
-		return { ok: false, reason: `the postsubmit certification is ${certification.status}` };
-	}
-	if (head !== null && certification.headSha !== head) {
-		return {
-			ok: false,
-			reason: `the postsubmit certification is for ${certification.headSha}, not ${head}`,
-		};
-	}
-	return { ok: true, reason: null };
-}

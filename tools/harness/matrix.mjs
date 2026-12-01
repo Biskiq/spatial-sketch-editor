@@ -103,6 +103,72 @@ export function buildPlan(profile, options = {}) {
 }
 
 /**
+ * The canonical files a selective plan may run, in canonical order.
+ *
+ * Every planned file must be canonical: a planned file that the lane does not
+ * collect would make the subset unprovable, so it is refused rather than
+ * silently dropped.
+ */
+export function plannedSubset(canonical, planned) {
+	const known = new Set(canonical);
+	const outside = planned.filter((file) => !known.has(file));
+	if (outside.length > 0) {
+		throw new Error(`planned files are not canonical: ${outside.join(', ')}`);
+	}
+	const wanted = new Set(planned);
+	return canonical.filter((file) => wanted.has(file));
+}
+
+/**
+ * The matrix for a selected integration plan (S6).
+ *
+ * Only the plan's scheduled suites run. The fast lane runs the plan's file
+ * subset over `lanes.fast` shards, each shard re-deriving its share from the
+ * same subset; every other required suite runs its whole lane. A suite the
+ * plan marks admitted is not scheduled. Anything other than a selected plan
+ * is refused, so the caller falls back to the Full matrix.
+ */
+export function integrationMatrix(integration) {
+	if (integration?.kind !== 'integration-plan' || integration.mode !== 'selected') {
+		throw new Error('the integration plan is not selected');
+	}
+	const scheduled = new Set(integration.scheduledSuites ?? []);
+	const required = integration.requiredSuites ?? [];
+	const heavy = required.includes('npm run test:heavy');
+	const api = required.includes('npm run test:api');
+	const plan = buildPlan('full', { heavy: true, api: true, only: [...scheduled] });
+	const fastShards = Number(integration.lanes?.fast ?? 0);
+	const scoped = integration.suites?.['npm run test:fast']?.scope === 'files';
+	const fast = [];
+	if (scheduled.has('npm run test:fast')) {
+		for (let index = 1; index <= fastShards; index += 1) {
+			fast.push({
+				job: `fast ${index}/${fastShards}`,
+				slug: `test-fast-${index}`,
+				suites: ['npm run test:fast'],
+				lane: 'fast',
+				shard: `${index}/${fastShards}`,
+				planned: true,
+				integration: scoped,
+			});
+		}
+	}
+	const include = [...fast, ...plan.include.filter((entry) => entry.lane !== 'fast')];
+	return {
+		schemaVersion: 1,
+		profile: 'selected',
+		heavy,
+		api,
+		fastShards,
+		requiredSuites: [...required],
+		admitted: [...(integration.admittedSuites ?? [])],
+		lanes: { ...integration.lanes },
+		include,
+		integrationDigest: integration.digest,
+	};
+}
+
+/**
  * The admitted suites a scheduling decision may remove.
  *
  * Only an admission that was admitted *and* applied is read, so a shadow
@@ -133,6 +199,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 			// A missing or malformed admission is not a hit; every job still runs.
 			admission = null;
 		}
+	}
+	const integrationPath = argument('--integration-plan');
+	if (integrationPath) {
+		let plan;
+		try {
+			plan = integrationMatrix(JSON.parse(readFileSync(integrationPath, 'utf8')));
+		} catch (error) {
+			console.error(`matrix: ${error.message}`);
+			process.exit(2);
+		}
+		const planPath = argument('--plan');
+		if (planPath) {
+			mkdirSync(dirname(planPath), { recursive: true });
+			writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+		}
+		console.log(JSON.stringify({ include: plan.include }));
+		process.exit(0);
 	}
 	let only = null;
 	const inlineOnly = argument('--only');

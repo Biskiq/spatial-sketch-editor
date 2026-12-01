@@ -12,8 +12,15 @@
  * `mode: 'full'` and the gate schedules exactly what it schedules today.
  */
 import { digest, matchesAny } from './canonical.mjs';
-import { enabledDomains, safetyNetOperational } from './activation.mjs';
+import { enabledDomains } from './activation.mjs';
+import { laneOfSuite } from './computations.mjs';
 import { certificationRecord } from './records.mjs';
+import { safetyNetOperational } from './safetynet.mjs';
+
+/** Lanes whose execution is sharded by file and can therefore run a subset. */
+const FILE_SCOPED_LANES = new Set(['fast']);
+/** The merge group runs the Full lane shape; a narrowed fast lane never exceeds it. */
+export const INTEGRATION_FAST_SHARDS = 4;
 
 function testFilesFor(obligation, testPaths) {
 	return testPaths.filter((path) => matchesAny(path, obligation.tests ?? [])).sort();
@@ -23,7 +30,19 @@ function testFilesFor(obligation, testPaths) {
  * Decide the integration population.
  *
  * Inputs are the planner's plan for the candidate, the manifest's domain table,
- * the safety-net certification for main, and the domains main has flagged red.
+ * the safety-net state for the exact base, and the domains main has flagged
+ * red. The selected plan is a schedule, not only an accounting claim: each
+ * required suite says whether it runs a file subset or its whole lane, and
+ * the lane counts are what the matrix and membership both use.
+ *
+ * - A selected consequential obligation runs its sound envelope (every test
+ *   it owns); only a recoverable obligation runs the planner's refined files.
+ * - Every obligation outside an enabled, unpaused domain runs its complete
+ *   test set as the forced-Full complement.
+ * - A suite admitted upstream (B1) is not scheduled; its receipt is
+ *   accounted instead.
+ * - Any error, an unknown domain, a planner fallback, a quarantined key
+ *   family or a safety net that is not operational for this base returns Full.
  */
 export function integrationPlan({
 	manifest,
@@ -31,7 +50,10 @@ export function integrationPlan({
 	testPaths,
 	env = process.env,
 	safetyNet = null,
+	base = null,
+	verifier = null,
 	redDomains = [],
+	admittedSuites = [],
 	error = null,
 }) {
 	const activation = enabledDomains({ manifest, env });
@@ -47,12 +69,13 @@ export function integrationPlan({
 		mode: 'full',
 		reason,
 		code,
+		base,
 		enabled: activation.domains,
 		refused: activation.unknown,
-		selected,
+		selected: [],
 		forcedFull: [],
 		deferred: [],
-		suites,
+		suites: {},
 		requiredSuites: [],
 		planDigest: plan?.digest ?? null,
 		digest: digest({
@@ -71,17 +94,28 @@ export function integrationPlan({
 	if (activation.domains.length === 0) return full('no integration domain is enabled');
 	if (!plan || typeof plan !== 'object') return full('the candidate has no plan', 'no-plan');
 	if (plan.full) return full('the planner fell back to Full', 'planner-full');
+	if (!verifier || typeof verifier.digest !== 'string') {
+		return full('the policy verifier is unavailable', 'A7');
+	}
 
-	const operational = safetyNetOperational(safetyNet);
+	const operational = safetyNetOperational(safetyNet, { base, verifier, manifest });
 	if (!operational.ok) return full(operational.reason, 'S5-not-operational');
+	if ((safetyNet.quarantined ?? []).length > 0) {
+		return full(
+			`key families ${safetyNet.quarantined.join(', ')} are quarantined after contradictory evidence`,
+			'quarantine',
+		);
+	}
 
-	const paused = new Set(redDomains);
+	const paused = new Set([...redDomains, ...(safetyNet.redDomains ?? [])]);
 	for (const domain of activation.domains) if (paused.has(domain)) domains.set(domain, 'paused');
 
 	const selectedIds = new Set((plan.obligations ?? []).map((obligation) => obligation.id));
-	const addSuite = (suite, files) => {
-		const entry = suites[suite] ?? { files: new Set() };
+	const addSuite = (suite, files, { whole = false } = {}) => {
+		const lane = laneOfSuite(manifest, suite);
+		const entry = suites[suite] ?? { files: new Set(), whole: false, lane };
 		for (const file of files) entry.files.add(file);
+		if (whole || !FILE_SCOPED_LANES.has(lane)) entry.whole = true;
 		suites[suite] = entry;
 	};
 
@@ -91,8 +125,11 @@ export function integrationPlan({
 		const narrowed = activation.domains.includes(domain) && !paused.has(domain);
 		if (!narrowed) {
 			forcedFull.push(obligation.id);
+			// The complement is the obligation's whole test set. One that owns
+			// no file pattern has no provable subset and runs its whole lane.
+			const complement = testFilesFor(obligation, testPaths);
 			for (const suite of Object.values(obligation.producers ?? {})) {
-				addSuite(suite, testFilesFor(obligation, testPaths));
+				addSuite(suite, complement, { whole: complement.length === 0 });
 			}
 			continue;
 		}
@@ -104,21 +141,51 @@ export function integrationPlan({
 		}
 		selected.push(obligation.id);
 		const planned = plan.obligations.find((entry) => entry.id === obligation.id);
-		const files = planned?.files?.length ? planned.files : testFilesFor(obligation, testPaths);
-		for (const suite of Object.values(obligation.producers ?? {})) addSuite(suite, files);
+		const envelope = testFilesFor(obligation, testPaths);
+		const refined =
+			obligation.harmClass === 'consequential' || !planned?.files?.length
+				? envelope
+				: planned.files.filter((file) => envelope.includes(file) || testPaths.includes(file));
+		for (const suite of Object.values(obligation.producers ?? {})) {
+			addSuite(suite, refined, { whole: planned?.mode === 'full' || refined.length === 0 });
+		}
 	}
 
-	const suiteRows = Object.fromEntries(
-		Object.entries(suites)
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([suite, value]) => [suite, { files: [...value.files].sort() }]),
-	);
+	const admitted = new Set(admittedSuites);
+	const suiteRows = {};
+	for (const [suite, value] of Object.entries(suites).sort(([a], [b]) => a.localeCompare(b))) {
+		// A file-scoped suite with nothing selected still owes its obligations
+		// evidence; it runs its whole lane rather than an empty subset.
+		const whole = value.whole || value.files.size === 0;
+		suiteRows[suite] = {
+			lane: value.lane,
+			scope: admitted.has(suite) ? 'admitted' : whole ? 'lane' : 'files',
+			files: whole ? [] : [...value.files].sort(),
+		};
+	}
+	const required = Object.keys(suiteRows).sort();
+	const fast = Object.entries(suiteRows).find(([, row]) => row.lane === 'fast')?.[1] ?? null;
+	const lanes = {
+		fast:
+			!fast || fast.scope === 'admitted'
+				? 0
+				: fast.scope === 'files'
+					? Math.min(INTEGRATION_FAST_SHARDS, fast.files.length)
+					: INTEGRATION_FAST_SHARDS,
+		arch: required.some((suite) => suiteRows[suite].lane === 'arch') ? 1 : 0,
+		heavy: required.some((suite) => suiteRows[suite].lane === 'heavy') ? 1 : 0,
+		cohort: required.some((suite) => suiteRows[suite].lane === 'cohort') ? 1 : 0,
+	};
 	const value = {
 		schemaVersion: 1,
 		kind: 'integration-plan',
 		mode: 'selected',
 		reason: `domains ${activation.domains.join(', ')} run the plan`,
 		code: null,
+		base,
+		verifierDigest: verifier.digest,
+		policyEpoch: verifier.policyEpoch,
+		safetyNetRun: safetyNet.runId ?? null,
 		enabled: activation.domains,
 		refused: [],
 		paused: [...paused].sort(),
@@ -126,7 +193,10 @@ export function integrationPlan({
 		forcedFull: forcedFull.sort(),
 		deferred: deferred.sort(),
 		suites: suiteRows,
-		requiredSuites: Object.keys(suiteRows).sort(),
+		requiredSuites: required,
+		scheduledSuites: required.filter((suite) => suiteRows[suite].scope !== 'admitted'),
+		admittedSuites: required.filter((suite) => suiteRows[suite].scope === 'admitted'),
+		lanes,
 		planDigest: plan.digest,
 		expectedInventory: 'admitted-discovery',
 	};

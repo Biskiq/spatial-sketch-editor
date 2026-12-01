@@ -29,7 +29,7 @@ export function requiredLanes(obligation) {
  * independently discovered membership. The requirement is supplied by the
  * caller; it is never inferred from the manifests being checked.
  */
-function covers(records, requirement) {
+export function coverage(records, requirement) {
 	if (!requirement || requirement.error) {
 		return { ok: false, reason: requirement?.error ?? 'no expected membership for this suite' };
 	}
@@ -89,6 +89,8 @@ function covers(records, requirement) {
  * @param {Record<string,{trigger:string,reason:string}>} [input.notApplicable]
  * @param {'integration'|'postsubmit'|'audit'} [input.mode]
  */
+const coverageOf = coverage;
+
 export function account({
 	manifest,
 	plan,
@@ -134,7 +136,7 @@ export function account({
 				(candidate) => candidate.suite === suite && candidate.manifestDigest,
 			);
 			if (records.length > 0) {
-				if (!coverage.has(suite)) coverage.set(suite, covers(records, membership[suite]));
+				if (!coverage.has(suite)) coverage.set(suite, coverageOf(records, membership[suite]));
 				const covered = coverage.get(suite);
 				if (covered.ok) {
 					satisfied.push({

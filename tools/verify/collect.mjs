@@ -124,6 +124,33 @@ export function executionsFrom(
 }
 
 /**
+ * Suites whose producer at this head reported a real failure.
+ *
+ * Distinguishes "the obligation failed" from "no evidence exists": a failed
+ * case, a nonzero exit or a failed TAP total is an obligation failure, while an
+ * absent or unreadable manifest is not. Red-main routing depends on the
+ * difference, so it is read from the manifests, never from failure strings.
+ */
+export function failedSuitesFrom(evidence, { executionHead = null } = {}) {
+	const failed = new Set();
+	for (const entry of evidence.manifests ?? []) {
+		const value = entry.value;
+		if (!value?.suite) continue;
+		if (executionHead && value.producer?.executionHead !== executionHead) continue;
+		const counts = value.counts ?? {};
+		const tapFailed = value.kind === 'tap' && (value.tap?.fail > 0 || value.tap?.cancelled > 0);
+		const exitFailed = typeof value.exitCode === 'number' && value.exitCode !== 0;
+		const caseFailed =
+			(counts.failed ?? 0) > 0 ||
+			(value.files ?? []).some((file) =>
+				(file.cases ?? []).some((test) => test.status === 'failed'),
+			);
+		if (tapFailed || exitFailed || caseFailed) failed.add(value.suite);
+	}
+	return failed;
+}
+
+/**
  * Expected membership per suite.
  *
  * Command suites need an exit status only. The API lane is a fixed three-shard
@@ -195,13 +222,35 @@ export function membershipFor({
 			}
 			const lane = laneOfSuite(manifest, suite);
 			const count = Number(plan.lanes?.[lane] ?? (lane === 'fast' ? (plan.full ? 4 : 2) : 1));
+			// A selective integration plan schedules a file subset of a sharded
+			// lane. Its membership is the canonical inventory restricted to that
+			// subset, never the files the execution happened to report; a planned
+			// file outside the canonical inventory has no membership at all.
+			const scoped = plan.suites?.[suite]?.scope === 'files' ? plan.suites[suite].files : null;
+			let files = inventory.files;
+			let cases = inventory.cases;
+			if (scoped) {
+				const canonical = new Set(inventory.files);
+				const outside = scoped.filter((file) => !canonical.has(file));
+				if (outside.length > 0) {
+					membership[suite] = {
+						error: `planned files outside the canonical inventory: ${outside.join(', ')}`,
+					};
+					continue;
+				}
+				const wanted = new Set(scoped);
+				files = inventory.files.filter((file) => wanted.has(file));
+				cases = new Map(
+					[...inventory.cases].filter(([id]) => wanted.has(id.slice(0, id.indexOf('::')))),
+				);
+			}
 			membership[suite] = {
 				shards:
 					lane === 'fast'
 						? Array.from({ length: count }, (_, index) => `${index + 1}/${count}`)
 						: [null],
-				files: inventory.files,
-				cases: inventory.cases,
+				files,
+				cases,
 			};
 		} catch (error) {
 			membership[suite] = { error: error.message };

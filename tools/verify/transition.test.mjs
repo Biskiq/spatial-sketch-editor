@@ -8,9 +8,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { activationState, enabledDomains, safetyNetOperational, switchOn } from './activation.mjs';
+import { activationState, enabledDomains, switchOn } from './activation.mjs';
 import { anchorCheck, anchorExpectation } from './anchor.mjs';
 import { promotionDecision, activationSteps } from './promotion.mjs';
+import { certificationOperational } from './safetynet.mjs';
 
 const manifest = {
 	schemaVersion: 1,
@@ -76,10 +77,14 @@ test('an unknown integration domain is refused, not ignored', () => {
 });
 
 test('selective integration needs a complete postsubmit certification', () => {
-	assert.equal(safetyNetOperational(null).ok, false);
-	assert.equal(safetyNetOperational({ kind: 'certification', purpose: 'integration' }).ok, false);
+	assert.equal(certificationOperational(null).ok, false);
 	assert.equal(
-		safetyNetOperational({ kind: 'certification', purpose: 'postsubmit', status: 'incomplete' }).ok,
+		certificationOperational({ kind: 'certification', purpose: 'integration' }).ok,
+		false,
+	);
+	assert.equal(
+		certificationOperational({ kind: 'certification', purpose: 'postsubmit', status: 'incomplete' })
+			.ok,
 		false,
 	);
 	const complete = {
@@ -88,8 +93,8 @@ test('selective integration needs a complete postsubmit certification', () => {
 		status: 'complete',
 		headSha: 'b'.repeat(40),
 	};
-	assert.equal(safetyNetOperational(complete).ok, true);
-	assert.equal(safetyNetOperational(complete, { head: 'c'.repeat(40) }).ok, false);
+	assert.equal(certificationOperational(complete).ok, true);
+	assert.equal(certificationOperational(complete, { head: 'c'.repeat(40) }).ok, false);
 });
 
 test('a complete postsubmit certification promotes production', () => {

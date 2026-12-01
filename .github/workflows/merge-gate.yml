@@ -78,6 +78,9 @@ jobs:
       mode: ${{ steps.population.outputs.mode }}
       run_suites: ${{ steps.population.outputs.run_suites }}
       group_run: ${{ steps.postsubmit.outputs.run }}
+      postsubmit_api: ${{ steps.postsubmit.outputs.api }}
+      discover_lanes: ${{ steps.postsubmit.outputs.discover_lanes }}
+      static_suites: ${{ steps.postsubmit.outputs.static_suites }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -289,21 +292,30 @@ jobs:
           mkdir -p .harness/verify
           run=$(gh run list --workflow "Merge gate" --commit "$GITHUB_SHA" --event merge_group \
             --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then
-            # No group tested this commit, so there is nothing to certify. The
-            # postsubmit job fails closed; this step reports the reason.
-            echo "postsubmit: no successful merge-group run for $GITHUB_SHA" >&2
-            echo "run=" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
+          # Without a tested group nothing is credited: every obligation is a
+          # miss and runs fresh here, and the certification still fails
+          # because main moved to a commit the queue did not test.
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          # Group artifacts land in their own directory. The push run's fresh
+          # evidence directory only ever holds what this run executed.
           node tools/verify/cli.mjs postsubmit \
             --head "$GITHUB_SHA" \
             --base "$(git rev-parse HEAD^1 2>/dev/null || true)" \
             --group-run "$run" \
-            --evidence .harness/evidence \
+            --group-dir .harness/group \
             --verify-dir .harness/verify \
-            --plan-out .harness/verify/postsubmit-plan.json
+            --plan-out .harness/verify/postsubmit-plan.json \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Upload the postsubmit state
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-postsubmit-plan
+          path: |
+            .harness/verify/postsubmit.json
+            .harness/verify/postsubmit-plan.json
+          if-no-files-found: warn
+          retention-days: 30
       - id: suites
         if: steps.plan.outputs.profile != 'minimal'
         env:
@@ -345,9 +357,13 @@ jobs:
   discover:
     name: discover
     needs: prepare
+    # A push collects fresh canonical discovery only for the lanes its misses
+    # execute; the group's discovery proves the group's membership, not this
+    # run's.
     if: >-
       needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode != 'diagnostic' &&
-      github.event_name != 'push' && github.event_name != 'schedule'
+      github.event_name != 'schedule' &&
+      (github.event_name != 'push' || needs.prepare.outputs.discover_lanes != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -372,6 +388,7 @@ jobs:
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Download the upstream admission
+        if: github.event_name != 'push'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -382,7 +399,7 @@ jobs:
       # record, so the partition check still validates an inventory that no
       # execution report produced.
       - name: Materialize admitted discovery
-        if: env.VERIFY_DISCOVERY_ADMISSION == '1'
+        if: env.VERIFY_DISCOVERY_ADMISSION == '1' && github.event_name != 'push'
         continue-on-error: true
         run: node tools/verify/cli.mjs discovery-materialize --admitted .harness/verify/admitted --evidence .harness/evidence
       # One install for every lane. Exact cases are collected only for lanes
@@ -390,7 +407,23 @@ jobs:
       # file-partition check, never a second full case listing. The complete
       # files-only artifact still independently proves every lane file belongs
       # to exactly one lane.
+      - name: Collect the missed lanes for postsubmit
+        if: github.event_name == 'push'
+        env:
+          LANES: ${{ needs.prepare.outputs.discover_lanes }}
+        run: |
+          for lane in ${LANES//,/ }; do
+            node tools/harness/discover.mjs --lane "$lane" --cases \
+              --out ".harness/evidence/discover.$lane.cases.json" \
+              --files-out ".harness/evidence/discover.$lane.json"
+          done
+      - name: Seal the postsubmit discovery
+        if: github.event_name == 'push'
+        env:
+          LANES: ${{ needs.prepare.outputs.discover_lanes }}
+        run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence --lanes "$LANES"
       - name: Write the canonical population
+        if: github.event_name != 'push'
         env:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
@@ -417,6 +450,7 @@ jobs:
           node tools/harness/discover.mjs --lane complete \
             --out ".harness/evidence/discover.complete.json"
       - name: Seal canonical discovery identities (shadow, non-blocking)
+        if: github.event_name != 'push'
         continue-on-error: true
         run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence --admitted .harness/verify/admitted
       - uses: actions/upload-artifact@v4
@@ -434,7 +468,11 @@ jobs:
   lint:
     name: static checks
     needs: prepare
-    if: needs.prepare.outputs.profile != 'minimal'
+    # A push runs only the static producers postsubmit missed; the group
+    # already ran lint and the harness controls on this exact tree.
+    if: >-
+      needs.prepare.outputs.profile != 'minimal' &&
+      (github.event_name != 'push' || needs.prepare.outputs.static_suites != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -453,11 +491,14 @@ jobs:
         # checkout while passing locally against stale types.
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npx biome ci .
+        if: github.event_name != 'push'
       - name: Tooling and documentation obligations
         # These two producers run here rather than in the matrix, but postsubmit
         # certifies them like every other obligation, so they write the same
         # manifest every other suite writes.
-        run: node tools/harness/run-group.mjs --suites "npm run test:tooling|docs-check" --fail-fast 1
+        env:
+          STATIC_SUITES: ${{ github.event_name == 'push' && needs.prepare.outputs.static_suites || 'npm run test:tooling|docs-check' }}
+        run: node tools/harness/run-group.mjs --suites "$STATIC_SUITES" --fail-fast 1
       - name: Seal static execution receipts
         if: always()
         continue-on-error: true
@@ -470,6 +511,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Harness and admission controls
+        if: github.event_name != 'push'
         run: npm run test:harness
       - name: Cancel merge-group siblings on failure
         if: failure() && github.event_name == 'merge_group'
@@ -555,10 +597,12 @@ jobs:
     needs: prepare
     # The API suite is a TAP shard set, not a matrix entry: it runs whenever the
     # plan requires it and this population actually executes suites.
+    # On push it runs exactly when postsubmit missed the API obligation, even
+    # if no matrix suite was missed.
     if: >-
-      needs.prepare.outputs.run_suites == '1' &&
-      needs.prepare.outputs.mode == 'certification' &&
-      needs.prepare.outputs.api == '1'
+      (github.event_name == 'push' && needs.prepare.outputs.postsubmit_api == '1') ||
+      (github.event_name != 'push' && needs.prepare.outputs.run_suites == '1' &&
+      needs.prepare.outputs.mode != 'diagnostic' && needs.prepare.outputs.api == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -747,7 +791,7 @@ jobs:
   postsubmit:
     name: postsubmit certification
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [prepare, lint, suite, api]
+    needs: [prepare, discover, lint, suite, api]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -766,28 +810,33 @@ jobs:
           pattern: evidence-*
           path: .harness/evidence
           merge-multiple: true
+      - name: Download the postsubmit state
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: verify-postsubmit-plan
+          path: .harness/verify
       - name: Certify every obligation for the merge commit
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          PREPARE: ${{ needs.prepare.result }}
         run: |
-          group="${{ needs.prepare.outputs.group_run }}"
-          if [ -z "$group" ]; then
-            echo "postsubmit: the push has no tested merge-group run" >&2
-            exit 1
+          # Every outcome writes a certification, including a prepare that
+          # never planned: red-main routes the structured record, not a log.
+          args=()
+          if [ "$PREPARE" != "success" ]; then
+            args+=(--infrastructure "the postsubmit plan job concluded $PREPARE")
           fi
-          node tools/verify/cli.mjs postsubmit \
-            --head "$GITHUB_SHA" \
-            --base "$(git rev-parse HEAD^1 2>/dev/null || true)" \
-            --group-run "$group" \
-            --evidence .harness/evidence \
-            --verify-dir .harness/verify \
-            --plan-out .harness/verify/postsubmit-plan.json
+          # Credited suites are re-read from the group run into their own
+          # directory; fresh push evidence is never overwritten.
           node tools/verify/cli.mjs postsubmit --certify \
             --head "$GITHUB_SHA" \
+            --base "$(git rev-parse HEAD^1 2>/dev/null || true)" \
             --state .harness/verify/postsubmit.json \
+            --group-dir .harness/group \
             --evidence .harness/evidence \
-            --out .harness/verify/postsubmit-certification.json
+            --out .harness/verify/postsubmit-certification.json "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1070,10 +1119,16 @@ jobs:
       always() &&
       (github.event_name == 'push' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')) &&
-      (needs.postsubmit.result == 'failure' || needs.audit.result == 'failure')
+      (needs.postsubmit.result == 'failure' || needs.postsubmit.result == 'cancelled' ||
+      needs.audit.result == 'failure' || needs.audit.result == 'cancelled')
     needs: [postsubmit, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      # The revert branch push runs only under C4; the issue write is live.
+      contents: write
+      issues: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1093,24 +1148,28 @@ jobs:
       - name: Route the failure
         env:
           VERIFY_RED_MAIN_AUTOMATION: ${{ vars.VERIFY_RED_MAIN_AUTOMATION || '0' }}
+          POSTSUBMIT: ${{ needs.postsubmit.result }}
+          AUDIT: ${{ needs.audit.result }}
         run: |
-          if [ -f .harness/verify/postsubmit-certification.json ]; then
-            certification=.harness/verify/postsubmit-certification.json
-          elif [ -f .harness/verify/audit-certification.json ]; then
-            certification=.harness/verify/audit-certification.json
+          # A missing or untrustworthy certification is routed as an
+          # infrastructure failure that pauses every domain, never skipped.
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            purpose=postsubmit; conclusion="$POSTSUBMIT"
           else
-            echo "red-main: no certification was produced; nothing to route" >&2
-            exit 1
+            purpose=audit; conclusion="$AUDIT"
           fi
+          certification=".harness/verify/$purpose-certification.json"
           git rev-list --first-parent --reverse -n 50 "$GITHUB_SHA" \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify({commits:s.split("\n").filter(Boolean),good:process.env.GOOD||null})))' \
             > .harness/verify/history.json
           node tools/verify/cli.mjs red-main \
             --head "$GITHUB_SHA" \
+            --purpose "$purpose" \
+            --conclusion "$conclusion" \
             --certification "$certification" \
             --history .harness/verify/history.json \
             --out .harness/verify/red-main.json
-      - name: Open the red-main issue
+      - name: Open or update the red-main issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1118,19 +1177,27 @@ jobs:
           if [ -f .harness/verify/issue-body.md ]; then
             gh label create red-main --color B60205 --description "Main is red" || true
             gh label create verification --color 0E8A16 --description "Verification" || true
-            gh issue create \
-              --title "$(cat .harness/verify/issue-title.txt)" \
-              --body-file .harness/verify/issue-body.md \
-              --label red-main --label verification
+            # One issue per red commit: a rerun comments on it instead of
+            # opening a duplicate. The safety net reads open issues' bodies.
+            existing=$(gh issue list --state open --label red-main --search "$GITHUB_SHA in:body" \
+              --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file .harness/verify/issue-body.md
+            else
+              gh issue create \
+                --title "$(cat .harness/verify/issue-title.txt)" \
+                --body-file .harness/verify/issue-body.md \
+                --label red-main --label verification
+            fi
           fi
       - name: Open the revert PR (owner-authorized automation only)
         if: vars.VERIFY_RED_MAIN_AUTOMATION == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          branch=$(node -p 'const r=require("./.harness/verify/red-main.json"); r.revert && r.revert.required ? r.revert.branch : ""')
+          branch=$(node -p 'const r=require("./.harness/verify/red-main.json"); r.revert && r.revert.required && r.revert.authorized ? r.revert.branch : ""')
           if [ -z "$branch" ]; then
-            echo "red-main: no consequential failure; no revert is required"
+            echo "red-main: no proven consequential failure; no revert is required"
             exit 0
           fi
           git config user.name "biskiq-ci"
@@ -1138,7 +1205,9 @@ jobs:
           git checkout -b "$branch"
           # The red commit is a merge commit: revert against its mainline.
           git revert -m 1 --no-edit "$GITHUB_SHA"
-          git push origin "$branch"
+          # The checkout keeps no credentials; the push names the token for
+          # this one write. The ruleset still protects main itself.
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           gh pr create --head "$branch" --base main \
             --title "$(node -p 'require("./.harness/verify/red-main.json").revert.title')" \
             --body-file .harness/verify/issue-body.md
