@@ -383,9 +383,9 @@ describe('Experience 4 Presentation steps, entry and invitation', () => {
 		expect(validateExecutionProgram(twoViews()).success).toBe(true);
 	});
 
-	// Each row needs its own case name: two rows sharing `step-count` produced two
-	// tests whose `path::name` id was identical, which a case inventory cannot
-	// tell apart. The distinct labels keep the inventory injective.
+	// The case label describes the input shape and forms the case ID used by
+	// canonical discovery. The code field is the diagnostic under test and
+	// can be shared by multiple inputs.
 	it.each([
 		{
 			code: 'step-count',
