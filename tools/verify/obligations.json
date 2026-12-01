@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 1,
 	"manifestVersion": 1,
-	"policyEpoch": 7,
+	"policyEpoch": 8,
 	"collectionSemantics": "vitest-json-v1",
 	"docsProjection": {
 		"id": "docs-v1",

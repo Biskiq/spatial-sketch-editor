@@ -250,12 +250,17 @@ export function certifyIntegration({
 		policyEpoch,
 		verifierDigest: verifier?.digest ?? null,
 	});
-	const deferred = accounting.deferred.slice().sort();
-	if (JSON.stringify(deferred) !== JSON.stringify(plan.deferred.slice().sort())) {
+	// Only a declared obligation may be deferred. A declared one may instead
+	// be satisfied: an admitted whole-lane receipt (B1) or a whole-lane run
+	// can cover more than the plan selected, and that is stronger than a
+	// deferral, not a gap. Postsubmit still covers every obligation.
+	const declared = new Set(plan.deferred);
+	const undeclared = accounting.deferred.filter((id) => !declared.has(id)).sort();
+	if (undeclared.length > 0) {
 		return {
 			ok: false,
 			mode: plan.mode,
-			reason: `accounting defers ${deferred.join(', ') || '(none)'} but the plan declared ${plan.deferred.join(', ') || '(none)'}`,
+			reason: `accounting defers ${undeclared.join(', ')}, which the plan never declared (declared: ${plan.deferred.join(', ') || '(none)'})`,
 			accounting,
 		};
 	}

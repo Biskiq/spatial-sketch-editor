@@ -290,6 +290,43 @@ test('a deferred set that differs from the plan is refused', () => {
 	assert.match(result.reason, /declared/);
 });
 
+test('a declared deferral that is satisfied anyway still certifies', () => {
+	// B1 admits the preflight's whole fast-lane receipt, which can cover
+	// obligations the plan deferred. Covering more than planned is not a gap.
+	const manifest = manifestWithApi();
+	const plan = integrationPlan({
+		manifest,
+		plan: PLAN,
+		testPaths: TEST_PATHS,
+		env: { VERIFY_INTEGRATION_DOMAINS: 'core' },
+		safetyNet: safetyNet(manifest),
+		base: BASE,
+		verifier: VERIFIER,
+	});
+	assert.deepEqual(plan.deferred, ['core.arch', 'core.cohort', 'core.heavy']);
+	const executions = [
+		...['fast', 'arch', 'heavy', 'cohort'].map((lane) => fixtureExecution({ lane })),
+		{ ...fixtureExecution({ lane: 'fast' }), suite: 'npm run check:api', files: [], cases: [] },
+	];
+	const result = certifyIntegration({
+		manifest,
+		plan,
+		executions,
+		membership: { ...fixtureMembership(), 'npm run check:api': { shards: [null], files: [] } },
+		policyEpoch: VERIFIER.policyEpoch,
+		verifier: VERIFIER,
+		headSha: HEAD,
+		baseSha: BASE,
+		account,
+	});
+	assert.equal(result.ok, true, result.reason);
+	const statuses = Object.fromEntries(
+		result.certification.obligations.map((row) => [row.id, row.status]),
+	);
+	assert.equal(statuses['core.arch'], 'satisfied');
+	assert.equal(statuses['core.heavy'], 'satisfied');
+});
+
 test('a Full integration plan is not certified as selected', () => {
 	const manifest = fixtureManifest();
 	const plan = integrationPlan({
