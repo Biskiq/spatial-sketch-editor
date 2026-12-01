@@ -907,6 +907,59 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  audit-api:
+    name: audit npm run test:api
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: biskiq
+          POSTGRES_PASSWORD: biskiq
+          POSTGRES_DB: biskiq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U biskiq"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
+      EVIDENCE_ISOLATION: isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Materialize main for declared execution inputs
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install only the API workspace
+        run: npm ci -w @biskiq/api --prefer-offline --no-audit --no-fund
+      - name: Prove the three-shard inventory
+        run: node tools/harness/api-shards.mjs
+      - name: Run three isolated DB shards
+        run: node tools/harness/run-api-shards.mjs
+      - name: Seal API receipts
+        if: always()
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-audit-api
+          path: .harness/evidence
+          if-no-files-found: warn
+          retention-days: 30
+
   audit-suite:
     name: audit ${{ matrix.job }}
     needs: audit-plan
@@ -972,7 +1025,7 @@ jobs:
       always() &&
       (github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit'))
-    needs: [audit-plan, audit-discover, audit-static, audit-suite]
+    needs: [audit-plan, audit-discover, audit-static, audit-api, audit-suite]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

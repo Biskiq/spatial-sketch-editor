@@ -28,6 +28,7 @@ go live on merge; they weaken nothing.
 | `anchor.mjs` | independent re-derivation of a claimed certification with main's code |
 | `activation.mjs` | the switch table, live-on-merge list and enabled domains |
 | `collect.mjs` | evidence collection shared by the three certifications |
+| `drill.mjs` | the scratch drill: accounting, manifest refusals, routing, audit freshness |
 | `conformance.test.mjs` | fixed known-good/known-bad fixtures the successor verifier must admit or refuse |
 
 The CLI exposes `postsubmit`, `audit`, `integration`, `certify`, `readiness`,
@@ -68,6 +69,13 @@ required until C3.
 | Verifier anchor workflow | yes | hosted PR run | runs unrequired | ruleset entry (C3) |
 | Legacy removal | no (by design) | — | — | after activation |
 
+The matrix follows the **planner's** population. When the planner falls back
+to Full (verifier paths, configuration, deletions, unresolved imports,
+unavailable bytes), `prepare` forces the Full profile, so the run certifies the
+population its plan demands instead of producing an honest but empty claim.
+This is engine rule 2's fresh Full fallback for the job set; the anchor workflow
+supplies the same requirement under main's code.
+
 Two deliberate deviations, stated plainly:
 
 1. **Selective integration changes certification, not the executed job set.**
@@ -96,6 +104,11 @@ Two deliberate deviations, stated plainly:
   no complete postsubmit certification on main it returns Full with
   `code: S5-not-operational`. There is no switch that can bypass this.
 - **No new dependencies.** First-party GitHub actions only; no npm change.
+- **Static producers are evidence.** `npm run test:tooling` and `docs-check` run
+  in the static job and in `audit-static`, with their own canonical discovery
+  and sealed receipts. They are required suites, not lint-adjacent scripts, so
+  complete accounting can prove them. Before this change the docs check wrote
+  no manifest at all.
 
 ## Evidence
 
@@ -251,12 +264,6 @@ the PR does not shrink the workflow.
 
 ## Open questions for the review
 
-- **Verifier-change Full population.** The engine's rule 2 asks a
-  verifier-changing candidate to run the fresh Full fallback. This PR keeps the
-  PR matrix at Lean and relies on the dispatched audit for that Full evidence.
-  Wiring the plan to force Full for verifier paths is a small, separate change;
-  doing it here would have changed the PR's own required jobs. Flagged rather
-  than decided unilaterally.
 - **Anchor wait semantics.** A required anchor that waits for the gate creates
   a second check on the same SHA. The bounded wait and fail-closed timeout are
   deliberate; the reviewer should confirm the ruleset behaviour at C3.

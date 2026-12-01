@@ -56,6 +56,7 @@ import {
 import { changedPaths, explainPlan, planDelta } from './planner.mjs';
 import { discoveryFilesDigest, discoveryPayloadDigest, sealDiscovery } from './discovery.mjs';
 import { producerForExecution } from '../harness/producer.mjs';
+import { redMainRoute } from './redmain.mjs';
 import { partRecord } from './records.mjs';
 import { decideFastReuse, compareReuse, shadowRecord } from './reuse.mjs';
 import { DISCOVERY_LANES, admitUpstream, discoveryEnabled, fastReuseEnabled } from './upstream.mjs';
