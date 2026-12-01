@@ -146,9 +146,10 @@ so the rendered issue and revert plan can be read without rerunning it.
 
 | Run | Purpose | Result |
 | --- | --- | --- |
-| PR #478 merge gate | Lean certification of the candidate | see the PR checks |
-| `verifier-anchor` on PR #478 | anchor waits for the claim, main has no anchor yet | skipped with an explicit message, as designed |
-| dispatched audit on `codex/pr3-ci-transition` | fresh, isolated **Full** certification | see below |
+| [PR #478 merge gate (46578752130)](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46578752130) | Full population: 4 fast shards, arch, heavy, checks, build, API | **success**; the required status is the population check |
+| [PR #478 merge gate, Lean (46574432548)](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46574432548) | an earlier head that did not touch verifier paths | success, Lean population |
+| [audit dispatch (46578771061)](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46578771061) | fresh, isolated **Full** certification with its own discovery | **complete, 28/28 satisfied**, policy epoch 3, 19 executions, 5 sealed discoveries |
+| `verifier-anchor` on PR #478 | the anchor waits for the claim; main has no anchor command yet | skipped with an explicit message, as designed |
 | merge group | Full certification of the batch | happens after approval, in the queue |
 | push to main | postsubmit certification | happens after merge; it is the postsubmit trigger |
 
@@ -157,6 +158,26 @@ push to main is what runs postsubmit, and the queue is what creates a merge
 group. The review therefore relies on the modules' harness tests, the local
 postsubmit plan, and this PR's gate run. A reviewer who wants a hosted
 postsubmit before merge must merge a rehearsal PR; that is an owner decision.
+
+### Why this PR's own claim is incomplete, and why that is correct
+
+PR3 changes verifier paths. The gate emits its claim **under main's verifier**
+(policy epoch 2), which cannot validate discovery identities sealed by the
+candidate verifier. The result is an honest `incomplete` claim even though the
+population check is green and the candidate's own accounting is complete
+(`accounting.json`: 28 rows, `ok: true`).
+
+That is engine rule 1 working: a candidate is never certified by a verifier it
+changes. The same run's audit — which uses the candidate verifier and is not a
+merge decision — is **complete**: `28/28 satisfied`, epoch 3, five sealed
+discoveries, nineteen isolated executions. The machinery is sound; the
+incompleteness is the verifier boundary, not a failure to account. Rule 2's separate path — Full under main's verifier plus the successor
+conformance suite — is only partly in this PR: the conformance suite and the
+anchor workflow exist, but the "Full under main's verifier" run is the
+dispatched audit, which executes the candidate's code. **This is the main open
+guarantee question for the reviewer.** It does not weaken any PR1/B1 guarantee,
+and it is why C3 must not be activated until the verifier-change path is
+reviewed and completed.
 
 ## Activation runbook (owner only, after this PR merges and its evidence passes)
 
@@ -264,6 +285,13 @@ the PR does not shrink the workflow.
 
 ## Open questions for the review
 
+- **Verifier-change Full run.** Rule 2 asks for the fresh Full fallback *under
+  main's verifier*. The anchor re-derives the claim and runs the conformance
+  suite with main's code, but the executed population still runs the
+  candidate's harness. Closing this needs a job that checks out the base, copies
+  the candidate tree into it, and runs the suites with base tooling — a
+  contained follow-up, not a dormant switch. Until then, a verifier-changing
+  PR's claim is incomplete by design (see above), and C3 stays off.
 - **Anchor wait semantics.** A required anchor that waits for the gate creates
   a second check on the same SHA. The bounded wait and fail-closed timeout are
   deliberate; the reviewer should confirm the ruleset behaviour at C3.
