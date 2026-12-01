@@ -64,7 +64,6 @@ export class CanvasLifecycle {
 	private failure: GenerationFailure | null = null;
 	private episodeLosses = 0;
 	private episodeTimer: unknown = null;
-	private episodeOpen = false;
 
 	constructor(
 		options: {
@@ -180,7 +179,6 @@ export class CanvasLifecycle {
 	}
 
 	private openEpisode(): void {
-		this.episodeOpen = true;
 		this.closeEpisodeTimer();
 		this.episodeTimer = this.clock.set(() => {
 			this.episodeTimer = null;
@@ -188,7 +186,6 @@ export class CanvasLifecycle {
 			// Thirty seconds without loss ends the episode: the surface is stable and
 			// a later loss starts a new episode with its own single retry.
 			this.episodeLosses = 0;
-			this.episodeOpen = false;
 		}, this.episodeMs);
 	}
 
