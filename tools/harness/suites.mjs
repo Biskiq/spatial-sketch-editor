@@ -140,16 +140,9 @@ export const SUITES = [
 /** Every suite the gate and the report can require. */
 export const REQUIRED_SUITES = SUITES.map((suite) => suite.name);
 
-export function requiredSuites(profile, { heavy = false, api = false } = {}) {
+export function requiredSuites(profile) {
 	if (profile === 'full') return REQUIRED_SUITES;
 	if (profile === 'minimal') return [];
-	if (profile === 'lean') {
-		return REQUIRED_SUITES.filter((name) => {
-			if (name === 'npm run test:heavy') return heavy;
-			if (name === 'npm run test:api') return api;
-			return true;
-		});
-	}
 	throw new Error(`unknown verification profile: ${profile}`);
 }
 

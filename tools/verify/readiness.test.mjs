@@ -146,7 +146,16 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 	assert.deepEqual([record.headSha, record.executionHead, record.base], [source, execution, base]);
 	const success = { result: 'success' };
 	const jobs = {
-		prepare: { ...success, outputs: { profile: 'lean', mode: 'preflight' } },
+		// The preflight runs the plan: a selected population on a pull request.
+		prepare: {
+			...success,
+			outputs: {
+				profile: 'full',
+				mode: 'preflight',
+				integration_mode: 'selected',
+				matrix: '{"include":[{"job":"fast 1/2"}]}',
+			},
+		},
 		discover: success,
 		lint: success,
 		suite: success,
@@ -180,20 +189,17 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 	assert.equal((await gate()).status, 0);
 });
 
-test('the layout follows the gate scheduling policy, including a forced Full pull request', () => {
+test('a Full claim binds the four-shard layout for every event', () => {
 	assert.equal(executionLayout({}), null, 'outside CI the plan keeps its own rule');
-	for (const eventName of ['merge_group', 'push', 'workflow_dispatch', 'schedule']) {
+	for (const eventName of [
+		'pull_request',
+		'merge_group',
+		'push',
+		'workflow_dispatch',
+		'schedule',
+	]) {
 		assert.deepEqual(executionLayout({ eventName }), { fast: 4 }, eventName);
 	}
-	assert.deepEqual(executionLayout({ eventName: 'pull_request' }), { fast: 2 });
-	assert.deepEqual(executionLayout({ eventName: 'pull_request', verifierChange: true }), {
-		fast: 4,
-	});
-	// The `fullness` step forces Full when an ordinary pull request's plan
-	// falls back, so the claim must expect the Full layout too.
-	assert.deepEqual(executionLayout({ eventName: 'pull_request', plannerFull: true }), {
-		fast: 4,
-	});
 });
 
 test('the plan identity covers the scheduled layout', async (t) => {

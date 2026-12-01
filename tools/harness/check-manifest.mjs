@@ -8,9 +8,10 @@
  * the union of executed case IDs must equal it with exact multiplicity. A
  * missing, malformed or stale artifact is a failure, not an absent result.
  *
- * Lanes that the plan intentionally leaves inactive (for example Heavy on a
- * Lean run) keep their discovery artifacts: their files still belong to the
- * complete suite and must be attributed to them, but no manifest may exist.
+ * Lanes that the plan intentionally leaves inactive (a suite a postsubmit or
+ * admitted run does not schedule) keep their discovery artifacts: their files
+ * still belong to the complete suite and must be attributed to them, but no
+ * manifest may exist.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -73,7 +74,7 @@ const plan = planPath
 			lanes: JSON.parse(process.env.LANES ?? '{}'),
 		};
 record(plan, 'the plan is not an object');
-if (plan.profile !== 'full' && plan.profile !== 'lean') {
+if (plan.profile !== 'full') {
 	fail(`unknown certification profile ${JSON.stringify(plan.profile)}`);
 }
 if (!Array.isArray(plan.requiredSuites) || plan.requiredSuites.length === 0) {
@@ -287,13 +288,9 @@ const laneSuites = {
 };
 const discoveries = new Map();
 for (const lane of LANES) {
-	// An admitted fast lane is always certified against its exact case
-	// inventory, even on the Lean profile, because the receipt that replaced the
-	// shards can only be proven by an exact case multiset.
-	discoveries.set(
-		lane,
-		readDiscovery(lane, plan.profile === 'full' || (lane === 'fast' && fastAdmitted)),
-	);
+	// Full certifies every lane against its exact case inventory; an admitted
+	// fast receipt can only be proven by an exact case multiset in any case.
+	discoveries.set(lane, readDiscovery(lane, true));
 }
 const complete = readDiscovery('complete', false);
 
@@ -316,8 +313,7 @@ for (const lane of LANES) {
 	// payload digest from the files and cases on disk and require the admitted
 	// value, so a materialized inventory cannot be trimmed or extended while
 	// keeping a valid identity.
-	// A Lean run reads only the file list for lanes it does not certify by case;
-	// each shape is bound by the digest the admission recorded for it.
+	// Each inventory shape is bound by the digest the admission recorded for it.
 	const cases = caseList !== null;
 	const expected = cases
 		? admission.discovery?.[lane]?.payloadDigest

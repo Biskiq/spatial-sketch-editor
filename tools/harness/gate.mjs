@@ -2,14 +2,18 @@
 /**
  * Fail-closed merge gate.
  *
- * The gate re-derives the job set from the classifier profile and requires a
- * `success` result from every expected job. A missing, skipped, cancelled or
+ * The gate re-derives the job set from the profile (Minimal or Full), the
+ * readiness mode and the integration plan, and requires a `success` result
+ * from every expected job. A missing, skipped, cancelled or
  * failed job fails the gate, as does an unknown event or profile.
  *
  * The evidence checks run in this same job, before the job-level gate, so a
  * missing manifest, dropped shard, skipped case or empty lane fails the one
  * required status directly. A job result alone is never the whole proof, and
  * the gate still refuses a merge group that is not Full.
+ *
+ * A selected plan is admitted only at a certification boundary: a merge group,
+ * or a pull request's explicit readiness preflight.
  *
  * A diagnostic push is the one non-certifying mode. It exists only once the
  * readiness trigger is active, only on a pull request, and it never reports a
@@ -20,8 +24,6 @@ import { appendFileSync, readFileSync } from 'node:fs';
 const EVENTS = new Set(['pull_request', 'merge_group', 'workflow_dispatch']);
 const EXPECTED = {
 	minimal: ['prepare'],
-	diagnostic: ['prepare', 'lint', 'suite'],
-	lean: ['prepare', 'discover', 'lint', 'suite'],
 	full: ['prepare', 'discover', 'lint', 'suite', 'api'],
 };
 
@@ -63,8 +65,12 @@ if (event === 'merge_group' && profile !== 'full') fail('a merge group must run 
 const mode = jobs?.prepare?.outputs?.mode ?? 'certification';
 const outputs = jobs?.prepare?.outputs ?? {};
 const integrationMode = outputs.integration_mode;
-if (integrationMode === 'selected' && (event !== 'merge_group' || mode !== 'certification')) {
-	fail('selected integration requires merge-group certification');
+if (
+	integrationMode === 'selected' &&
+	!(event === 'merge_group' && mode === 'certification') &&
+	!(event === 'pull_request' && mode === 'preflight')
+) {
+	fail('a selected plan requires merge-group certification or a readiness preflight');
 }
 if (mode === 'preflight') {
 	if (
@@ -109,15 +115,12 @@ if (outputs.verifier_changed === '1') {
 	if ((process.env.VERIFY_READINESS ?? process.env.READINESS) !== '1') {
 		fail('a diagnostic population requires the readiness switch to be active');
 	}
-	if (profile === 'full') fail('a diagnostic run cannot claim the Full profile');
 	expected = ['prepare', 'lint'];
 	if (outputs.matrix && outputs.matrix !== '{"include":[]}') expected.push('suite');
 } else {
 	if (!['certification', 'preflight'].includes(mode))
 		fail(`unknown prepare mode ${JSON.stringify(mode)}`);
 	expected = [...EXPECTED[profile]];
-	// Heavy runs inside the suite matrix; only the DB lane can add a job.
-	if (profile === 'lean' && (outputs.api ?? process.env.API) === '1') expected.push('api');
 }
 for (const id of expected) {
 	const job = jobs[id];

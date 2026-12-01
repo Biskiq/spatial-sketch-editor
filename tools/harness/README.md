@@ -3,10 +3,11 @@
 The classifier, the suite contract, the evidence checker and the gate are the
 only contract here.
 
-- `plan.mjs` classifies the tested delta and publishes the profile and job flags.
-  Code pull requests run Lean with heavy and API verification for their affected
-  paths. Eligible Markdown and styles run Minimal. Merge groups and manual
-  dispatch run Full. Invalid events, checkouts and deltas fail the gate.
+- `plan.mjs` classifies the tested delta as Minimal (eligible Markdown and
+  styles) or Full, and publishes the profile and job flags. It never narrows a
+  Full population by path: the base verifier's plan does. Merge groups, pushes
+  and manual dispatch are Full. Invalid events, checkouts and deltas fail the
+  gate.
 - `suites.mjs` is the suite contract. A suite is `command`, `vitest` or `tap`.
   `group` lets homogeneous short suites share one checkout and install; each
   suite still runs through its own producer and the evidence checker still
@@ -18,7 +19,7 @@ only contract here.
   (`fast`, `arch`, `heavy`, `cohort`, `complete`). Files come from Vitest's own
   project resolution. Full certification runs `--cases` for the four execution
   lanes, which writes both the case inventory and its files-only sibling
-  (`--files-out`) from one collection; Lean writes files only.
+  (`--files-out`) from one collection.
 - `shard.mjs` replaces positional `--shard` with longest-first placement over
   per-file history (`shard-history.json`). A cold file gets its lane's cohort
   median. `--verify` proves the shard files partition the canonical set exactly.
@@ -71,14 +72,22 @@ check fails the required status directly.
 
 Minimal covers Markdown in `docs/` (except `docs/README.md`), `broad-research/`
 and `README.md`, regular CSS edits and additions, and Svelte edits proven
-style-only. Lean runs static checks (Biome, tooling and admission tests), the
-fast shards, arch, the shared cohort, the grouped editor/package checks, and the
-build; edits to `AGENTS.md`, `apps/api/AGENTS.md` and `docs/README.md` run Lean
-so the full tooling and arch gates cover routing changes. Heavy joins Lean for
-`packages/**` or `apps/editor/src/lib/{layout,render,authoring}/**`. API joins
-Lean for `apps/api/**` (excluding `apps/api/AGENTS.md`) or `packages/**`. Full
-runs at merge group or manual dispatch. The highest applicable profile wins, and
-a merge group must be Full.
+style-only. Every other delta is Full, and a merge group is always Full. What a
+Full run executes depends on the event:
+
+- A diagnostic push runs its cheap lanes when touched, and the harness controls
+  only when it touches `tools/`, `.github/` or the dependency set. No claim.
+- A readiness preflight (`verify` label or ready-for-review) and a merge group
+  run the base verifier's selective plan (`integration --purpose preflight` or
+  `integration`). The group replans the whole manifest on its own tree and
+  admits only identity-bound evidence from the preflight. A preflight is
+  optional: enqueueing without one costs the group its own discovery and fast
+  work, which is cheaper than a preflight in every measured lifecycle.
+- A preflight widens its planned fast files to the whole lane, the fast-reuse
+  producer, only when they cover at least a third of the lane, the measured
+  break-even. Below that the group runs its own planned fast work.
+- A planner fallback, a verifier change, readiness off, or a base that cannot
+  plan, runs the Full matrix.
 
 ## Shared-isolation cohort
 
@@ -132,14 +141,14 @@ Repository variables switch each capability on; [`activation.mjs`](../verify/act
 is the registry. Unsetting one restores the stronger behaviour it replaced, so
 each is also the rollback.
 
-| Variable | Live value | Off restores |
-| --- | --- | --- |
-| `VERIFY_READINESS` | `1` (C5) | Every push runs a full Lean certification |
-| `VERIFY_DISCOVERY_ADMISSION` | `1` | Every boundary collects canonical discovery fresh |
-| `VERIFY_FAST_REUSE` | `1` (B1) | Every merge group runs its fast shards fresh |
-| `VERIFY_INTEGRATION_DOMAINS` | `editor,packages,checks,tooling,api` (C1) | Every merge group runs Full |
-| `VERIFY_PROMOTION_BINDING` | `1` (C2a) | Postsubmit does not bind the promotion decision |
-| `VERIFY_RED_MAIN_AUTOMATION` | unset (C4) | A red main is routed but opens no revert PR |
+| Variable                     | Live value                                | Off restores                                      |
+| ---------------------------- | ----------------------------------------- | ------------------------------------------------- |
+| `VERIFY_READINESS`           | `1` (C5)                                  | Every non-Minimal push runs a Full certification  |
+| `VERIFY_DISCOVERY_ADMISSION` | `1`                                       | Every boundary collects canonical discovery fresh |
+| `VERIFY_FAST_REUSE`          | `1` (B1)                                  | Every merge group runs its fast shards fresh      |
+| `VERIFY_INTEGRATION_DOMAINS` | `editor,packages,checks,tooling,api` (C1) | Every merge group runs Full                       |
+| `VERIFY_PROMOTION_BINDING`   | `1` (C2a)                                 | Postsubmit does not bind the promotion decision   |
+| `VERIFY_RED_MAIN_AUTOMATION` | unset (C4)                                | A red main is routed but opens no revert PR       |
 
 C2b, the hosting gate, is deferred until a production host is chosen. That
 host must deploy only a main commit whose `postsubmit certification` passed.

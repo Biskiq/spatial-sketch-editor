@@ -3,6 +3,7 @@
 # One workflow carries the whole lifecycle:
 #
 #   pull_request                diagnostic push, or a `verify` readiness preflight
+#                               that runs the plan (or Full when it falls back)
 #   merge_group                 selected integration certification, or Full
 #   push to main                postsubmit certification of the merge commit
 #   schedule / dispatch audit   the fresh, fully isolated Full fallback
@@ -11,7 +12,9 @@
 # The activation switches are repository variables (VERIFY_*). Each one off
 # restores the stronger behaviour it replaced; see tools/harness/README.md.
 #
-# The gate re-derives the expected jobs from the classifier and fails closed.
+# The profile is Minimal (documentation or style only) or Full; the planner
+# decides what a Full pull request or merge group runs. The gate re-derives the
+# expected jobs and fails closed.
 # Every suite writes a manifest; the final merge-gate job runs the population
 # check and then the job-level gate. A missing manifest, dropped shard, skipped
 # case, malformed case inventory or lane mismatch fails the one required status,
@@ -77,6 +80,7 @@ jobs:
       mode: ${{ steps.population.outputs.mode }}
       run_suites: ${{ steps.population.outputs.run_suites }}
       verifier_changed: ${{ steps.verifier.outputs.changed }}
+      harness_touched: ${{ steps.readiness.outputs.harness_touched }}
       verifier_base: ${{ steps.verifier.outputs.base }}
       verifier_bootstrap: ${{ steps.verifier.outputs.bootstrap }}
       integration_mode: ${{ steps.integration.outputs.mode }}
@@ -158,8 +162,8 @@ jobs:
         id: readiness
         if: github.event_name != 'push'
         env:
-          # Activation switch. Off by default: every push runs the Lean set
-          # exactly as today, whatever label it carries.
+          # Activation switch. Off: every non-Minimal push runs Full, whatever
+          # label it carries.
           VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
           EVENT_ACTION: ${{ github.event.action }}
           EVENT_LABEL: ${{ github.event.label.name }}
@@ -173,6 +177,12 @@ jobs:
               > .harness/verify/changed.json
           else
             echo '[]' > .harness/verify/changed.json
+          fi
+          # A diagnostic push runs the harness controls only when it touches
+          # the harness, the workflows or the dependency set.
+          if [ -z "$base" ] || git diff --name-only "$base" "$GITHUB_SHA" \
+            | grep -qE '^(tools/|\.github/|package(-lock)?\.json$)'; then
+            echo "harness_touched=1" >> "$GITHUB_OUTPUT"
           fi
           labels=$(node -e 'const e=require(process.env.GITHUB_EVENT_PATH);process.stdout.write((e.pull_request?.labels??[]).map(l=>l.name).join(","))')
           node tools/verify/cli.mjs readiness \
@@ -201,26 +211,20 @@ jobs:
           else
             node tools/verify/cli.mjs plan --head "$HEAD" --shadow --out .harness/verify/plan.json
           fi
-      - name: Force Full for a verifier or fallback delta
+      - name: Force Full for a verifier delta
         id: fullness
         env:
           PLANNED: ${{ steps.plan.outputs.profile }}
           PLANNED_HEAVY: ${{ steps.plan.outputs.heavy }}
           PLANNED_API: ${{ steps.plan.outputs.api }}
           VERIFIER_CHANGED: ${{ steps.verifier.outputs.changed }}
-          MODE: ${{ steps.readiness.outputs.mode }}
         run: |
           profile="$PLANNED"
           heavy="$PLANNED_HEAVY"
           api="$PLANNED_API"
-          # The planner falls back to Full for verifier paths, configuration,
-          # deletions, unresolved imports and unavailable bytes. That fallback
-          # is a guarantee, not a forecast: the run must execute the population
-          # the plan demands, or its claim is incomplete by construction.
-          if [ "$VERIFIER_CHANGED" = "1" ] || {
-            [ "$MODE" != "diagnostic" ] && [ -f .harness/verify/plan.json ] && [ "$(node -p "require('./.harness/verify/plan.json').full === true")" = "true" ]
-          }; then
-            echo "plan: the planner fell back to Full; the matrix follows"
+          # A verifier change is never Minimal. A planner fallback needs no step
+          # here: its integration plan is Full, and so is the matrix.
+          if [ "$VERIFIER_CHANGED" = "1" ]; then
             profile=full
             heavy=1
             api=1
@@ -296,12 +300,20 @@ jobs:
           path: .harness/verify
           if-no-files-found: warn
           retention-days: 14
-      - name: Plan the selective integration gate (dormant unless a domain is enabled)
+      # A merge group runs the plan for enabled domains when the safety net is
+      # operational. A readiness preflight runs the plan over every domain (it
+      # lands nothing) and always keeps the whole fast lane for fast reuse.
+      # Either one falls back to the Full matrix when the plan is not selected.
+      - name: Plan the selective population
         id: integration
-        if: github.event_name == 'merge_group' && steps.verifier.outputs.changed != '1' && vars.VERIFY_INTEGRATION_DOMAINS != ''
+        if: >-
+          steps.verifier.outputs.changed != '1' && steps.fullness.outputs.profile != 'minimal' &&
+          ((github.event_name == 'merge_group' && vars.VERIFY_INTEGRATION_DOMAINS != '') ||
+          steps.readiness.outputs.mode == 'preflight')
         continue-on-error: true
         env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          PURPOSE: ${{ github.event_name == 'merge_group' && 'integration' || 'preflight' }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
@@ -315,8 +327,10 @@ jobs:
           trap 'git worktree remove --force "$verifier"' EXIT
           node "$verifier/tools/verify/cli.mjs" plan --base "$BASE_SHA" --head "$GITHUB_SHA" \
             --out .harness/verify/integration-input-plan.json
-          node "$verifier/tools/verify/cli.mjs" safety-net --base "$BASE_SHA" --out .harness/verify/safety-net.json
-          node "$verifier/tools/verify/cli.mjs" integration --head "$GITHUB_SHA" --base "$BASE_SHA" \
+          if [ "$PURPOSE" = "integration" ]; then
+            node "$verifier/tools/verify/cli.mjs" safety-net --base "$BASE_SHA" --out .harness/verify/safety-net.json
+          fi
+          node "$verifier/tools/verify/cli.mjs" integration --purpose "$PURPOSE" --head "$GITHUB_SHA" --base "$BASE_SHA" \
             --plan .harness/verify/integration-input-plan.json --safety-net .harness/verify/safety-net.json \
             --admission .harness/verify/admission.json --out .harness/verify/integration-plan.json \
             --github-output "$GITHUB_OUTPUT"
@@ -393,7 +407,7 @@ jobs:
             if [ -z "$ONLY" ]; then
               matrix='{"include":[]}'
             else
-              matrix=$(node tools/harness/matrix.mjs --profile lean --heavy 0 --api 0 --only "$ONLY")
+              matrix=$(node tools/harness/matrix.mjs --profile full --heavy 1 --api 1 --only "$ONLY")
             fi
           else
             # An applied admission removes the suite it admitted from the matrix;
@@ -618,7 +632,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Harness and admission controls
-        if: github.event_name != 'push' && needs.prepare.outputs.verifier_changed != '1'
+        if: >-
+          github.event_name != 'push' && needs.prepare.outputs.verifier_changed != '1' &&
+          (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.harness_touched == '1')
         run: npm run test:harness
       - name: Cancel merge-group siblings on failure
         if: failure() && github.event_name == 'merge_group'
@@ -630,8 +646,7 @@ jobs:
     name: ${{ matrix.job }}
     needs: prepare
     if: >-
-      needs.prepare.outputs.run_suites == '1' &&
-      (needs.prepare.outputs.profile == 'full' || needs.prepare.outputs.profile == 'lean')
+      needs.prepare.outputs.run_suites == '1' && needs.prepare.outputs.profile == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -918,15 +933,16 @@ jobs:
           args=()
           if [ -f .harness/verify/admission.json ]; then args+=(--admission .harness/verify/admission.json); fi
           node "$harness/check-manifest.mjs" --plan .harness/plan.json "${args[@]}"
-      - name: Certify the selective integration plan
+      - name: Certify the selective plan
         if: needs.prepare.outputs.integration_mode == 'selected'
         env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+          PURPOSE: ${{ github.event_name == 'merge_group' && 'integration' || 'preflight' }}
         run: |
           verifier="$RUNNER_TEMP/base-integration"
           git worktree add --quiet --detach "$verifier" "$BASE_SHA"
           trap 'git worktree remove --force "$verifier"' EXIT
-          node "$verifier/tools/verify/cli.mjs" integration --certify --require-selected \
+          node "$verifier/tools/verify/cli.mjs" integration --certify --require-selected --purpose "$PURPOSE" \
             --head "$GITHUB_SHA" --base "$BASE_SHA" \
             --integration-plan .harness/verify/integration-plan.json \
             --admission .harness/verify/admission.json \

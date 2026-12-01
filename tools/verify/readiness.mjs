@@ -10,8 +10,8 @@
  * can admit. The preflight first asks the base verifier to admit discovery for
  * its lanes and collects once on a miss.
  *
- * With the switch off, the workflow keeps today's Lean set on every push; this
- * module only reports what *would* run and never changes the default path.
+ * With the switch off, every non-Minimal push runs Full; this module only
+ * reports what *would* run and never changes the default path.
  */
 import { matchesAny } from './canonical.mjs';
 

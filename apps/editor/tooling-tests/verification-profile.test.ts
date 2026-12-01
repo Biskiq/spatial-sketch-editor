@@ -73,22 +73,22 @@ it.each([
 	['broad-research/notes.md', 'minimal'],
 	['README.md', 'minimal'],
 	['apps/editor/src/lib/design/layout.css', 'minimal'],
-	['AGENTS.md', 'lean'],
-	['docs/README.md', 'lean'],
-	['apps/api/AGENTS.md', 'lean'],
-	['apps/editor/src/lib/authoring/Panel.svelte', 'lean'],
-	['apps/editor/src/lib/authoring/camera/dial.ts', 'lean'],
-	['apps/editor/src/lib/unknown.extension', 'lean'],
-	['apps/editor/src/lib/layout/new-kernel.ts', 'lean'],
-	['packages/geometry-core/src/core.ts', 'lean'],
-	['apps/editor/src/routes/p/[id]/+page.ts', 'lean'],
-	['apps/editor/src/lib/authoring/save/payload.ts', 'lean'],
-	['apps/editor/src/contract.json', 'lean'],
-	['apps/editor/tests/lib/changed.test.ts', 'lean'],
-	['.github/workflows/merge-gate.yml', 'lean'],
-	['tools/harness/new.extension', 'lean'],
-	['apps/editor/vitest.config.ts', 'lean'],
-	['broad-research/probe.json', 'lean']
+	['AGENTS.md', 'full'],
+	['docs/README.md', 'full'],
+	['apps/api/AGENTS.md', 'full'],
+	['apps/editor/src/lib/authoring/Panel.svelte', 'full'],
+	['apps/editor/src/lib/authoring/camera/dial.ts', 'full'],
+	['apps/editor/src/lib/unknown.extension', 'full'],
+	['apps/editor/src/lib/layout/new-kernel.ts', 'full'],
+	['packages/geometry-core/src/core.ts', 'full'],
+	['apps/editor/src/routes/p/[id]/+page.ts', 'full'],
+	['apps/editor/src/lib/authoring/save/payload.ts', 'full'],
+	['apps/editor/src/contract.json', 'full'],
+	['apps/editor/tests/lib/changed.test.ts', 'full'],
+	['.github/workflows/merge-gate.yml', 'full'],
+	['tools/harness/new.extension', 'full'],
+	['apps/editor/vitest.config.ts', 'full'],
+	['broad-research/probe.json', 'full']
 ])('classifies %s as %s', (path, profile) => {
 	const fixture = repo();
 	fixture.commit({ [path]: 'fixture' });
@@ -97,16 +97,17 @@ it.each([
 	expect(JSON.parse(result.stdout).profile).toBe(profile);
 });
 
-it('runs Lean without Postgres API for apps/api/AGENTS.md and enables API for API source', () => {
-	const docsFixture = repo();
-	docsFixture.commit({ 'apps/api/AGENTS.md': '# API area context\n' });
-	expect(docsFixture.run(PLAN).status).toBe(0);
-	expect(docsFixture.readOutputs()).toMatchObject({ profile: 'lean', heavy: '0', api: '0' });
-
-	const codeFixture = repo();
-	codeFixture.commit({ 'apps/api/src/index.ts': 'export const ok = true;\n' });
-	expect(codeFixture.run(PLAN).status).toBe(0);
-	expect(codeFixture.readOutputs()).toMatchObject({ profile: 'lean', heavy: '0', api: '1' });
+it('never narrows a Full pull request by path; the planner selects what runs', () => {
+	for (const path of ['apps/api/AGENTS.md', 'apps/api/src/index.ts', 'apps/editor/src/lib/a.ts']) {
+		const fixture = repo();
+		fixture.commit({ [path]: 'export const ok = true;\n' });
+		expect(fixture.run(PLAN).status).toBe(0);
+		expect(fixture.readOutputs()).toMatchObject({ profile: 'full', heavy: '1', api: '1' });
+	}
+	const docs = repo();
+	docs.commit({ 'docs/note.md': 'notes' });
+	expect(docs.run(PLAN).status).toBe(0);
+	expect(docs.readOutputs()).toMatchObject({ profile: 'minimal', heavy: '0', api: '0' });
 });
 
 it('keeps ordinary CSS edits Minimal when existing resource references are unchanged', () => {
@@ -117,7 +118,7 @@ it('keeps ordinary CSS edits Minimal when existing resource references are uncha
 	fixture.commit({ [path]: css.replace('blue', 'red') });
 	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('minimal');
 	fixture.commit({ [path]: css.replace('/fonts/ui.ttf', '/fonts/new.ttf') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('lean');
+	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('full');
 });
 
 it('requires identical non-CSS bytes and a plain terminal Svelte style block', () => {
@@ -128,7 +129,7 @@ it('requires identical non-CSS bytes and a plain terminal Svelte style block', (
 	fixture.commit({ [path]: component.replace('blue', 'red') });
 	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('minimal');
 	fixture.commit({ [path]: component.replace('Close', 'Open') });
-	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('lean');
+	expect(JSON.parse(fixture.run(PLAN, { baseSha }).stdout).profile).toBe('full');
 });
 
 it('fails closed on an unavailable comparison', () => {
@@ -151,13 +152,6 @@ it('certifies Minimal only with a successful prepare job', () => {
 	expect(fixture.run(GATE, { jobs: { ...jobs, lint: { result: 'success' } } }).status).toBe(0);
 });
 
-it('publishes the heavy and API flags for a Lean change touching a package', () => {
-	const fixture = repo();
-	fixture.commit({ 'packages/layout-core/src/wall/types.ts': 'export type Wall = { id: string };' });
-	expect(fixture.run(PLAN).status).toBe(0);
-	expect(fixture.readOutputs()).toMatchObject({ profile: 'lean', heavy: '1', api: '1' });
-});
-
 it('uses Full for a documentation-only merge group', () => {
 	const fixture = repo();
 	fixture.commit({ 'docs/note.md': 'notes' });
@@ -165,31 +159,15 @@ it('uses Full for a documentation-only merge group', () => {
 	expect(fixture.readOutputs()).toMatchObject({ profile: 'full', base: fixture.base });
 });
 
-it('runs the lean profile for a code pull request and expands on its paths', () => {
+it('refuses the retired Lean profile', () => {
 	const fixture = repo();
-	fixture.commit({ 'apps/editor/src/lib/authoring/camera/dial.ts': 'export const dial = 1;' });
 	const lean = {
-		prepare: { result: 'success', outputs: { profile: 'lean', heavy: '1', api: '0' } },
+		prepare: { result: 'success', outputs: { profile: 'lean', heavy: '0', api: '0' } },
 		discover: { result: 'success' },
 		lint: { result: 'success' },
-		suite: { result: 'success' },
-		api: { result: 'skipped' }
+		suite: { result: 'success' }
 	};
-	expect(fixture.run(GATE, { jobs: lean }).status).toBe(0);
-	// The population check runs inside the gate job; a failed suite job still
-	// fails the one required status.
-	expect(fixture.run(GATE, { jobs: { ...lean, suite: { result: 'failure' } } }).status).toBe(1);
-	expect(fixture.run(GATE, { jobs: { ...lean, discover: { result: 'skipped' } } }).status).toBe(1);
-	expect(
-		fixture.run(GATE, {
-			jobs: { ...lean, prepare: { result: 'success', outputs: { profile: 'lean', heavy: '1', api: '1' } } }
-		}).status
-	).toBe(1);
-	expect(
-		fixture.run(GATE, {
-			jobs: { ...lean, prepare: { result: 'success', outputs: { profile: 'lean', heavy: '0', api: '0' } } }
-		}).status
-	).toBe(0);
+	expect(fixture.run(GATE, { jobs: lean }).status).toBe(1);
 });
 
 it('requires every Full job and refuses a non-Full merge group', () => {
