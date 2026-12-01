@@ -28,6 +28,18 @@ executes the revert. It also exercises contradiction quarantine, admission
 refusal A6, integration fallback and promotion decisions. The drill renders
 the issue and revert PR under `.harness/drill/`.
 
+## Evidence at the final functional head `c4153838f`
+
+| Check | Result |
+| --- | --- |
+| Hosted PR gate, run 46591995714 | success: base-overlay Full population, `qualify successor verifier`, DB-backed `test:api`, merge gate |
+| Verifier anchor, run 46591995728 | success (bootstrap: base support unavailable) |
+| Dispatched audit, run 46594719199 | success; certification `complete`, policy epoch 3, 28/28 obligations `satisfied` from `verified-execution`, verifier digest `47f5dbe8…` |
+| Scratch drill | passes; bisect check validates `refs/bisect/bad` against the red merge SHA, not Git's message text |
+| Readiness preflight | bound to the real plan (`--plan`); a record with a placeholder or missing plan is refused |
+
+Earlier hosted failure (run 46588229189) was the drill matching `first bad commit`; hosted Git prints `first 'bad' commit`.
+
 ## Qualification still needed
 
 - **Before approval** require a successful hosted PR gate at the exact final
