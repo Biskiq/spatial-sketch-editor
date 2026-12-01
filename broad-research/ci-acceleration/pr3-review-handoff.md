@@ -116,13 +116,13 @@ Two deliberate deviations, stated plainly:
 
 | Check | Result |
 | --- | --- |
-| `npm run test:harness` | 201 tests, **200 pass, 0 fail**, 1 pre-existing skip |
+| `npm run test:harness` | 202 tests, **201 pass, 0 fail**, 1 pre-existing skip |
 | `npx biome ci .` | clean |
 | `node tools/verify/cli.mjs manifest-check` | 28 obligations, 659 owned files, 14 suites, epoch 3 |
 | `node tools/verify/drill.mjs` | **9/9 checks passed** |
 | `npm run check:docs` | passes and now produces a manifest |
 
-The harness total moved from 148 (pre-PR1 baseline) to 201 because every PR3
+The harness total moved from 148 (pre-PR1 baseline) to 202 because every PR3
 module has its own negative controls.
 
 ### Drill output
