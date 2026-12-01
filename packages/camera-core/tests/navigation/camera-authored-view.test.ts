@@ -1,9 +1,9 @@
 /**
  * R217.S28 — exact authored View evaluation in the one Camera path.
  *
- * The bounded extension is not a second evaluator: it adds an authored FOV to
- * the existing inspection pose, so a View's eye, target and vertical FOV all come
- * back out of `evaluateViewport`. These assertions pin that agreement, plus the
+ * The bounded extension is not a second evaluator. It adds an authored FOV to
+ * the existing inspection pose, so `evaluateViewport` returns a View's eye,
+ * target and vertical FOV. These assertions pin that agreement and the
  * fixed-eye operations the Stage gestures use.
  */
 import { describe, expect, it } from 'vitest';
