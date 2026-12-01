@@ -348,8 +348,6 @@ jobs:
     if: needs.prepare.outputs.profile == 'full' || (needs.prepare.outputs.profile == 'lean' && needs.prepare.outputs.api == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      SOURCE_HEAD: ${{ needs.prepare.outputs.source }}
     services:
       postgres:
         image: postgres:16
@@ -366,6 +364,7 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
+      SOURCE_HEAD: ${{ needs.prepare.outputs.source }}
     steps:
       - uses: actions/checkout@v4
         with:
