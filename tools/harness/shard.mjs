@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { repoPath, writeJson } from './evidence.mjs';
+import { plannedSubset } from './matrix.mjs';
 
 function argument(name) {
 	const index = process.argv.indexOf(name);
@@ -74,7 +75,23 @@ function history() {
 }
 
 const verify = process.argv.includes('--verify');
-const files = canonicalFiles();
+// A selected integration plan names a subset of the canonical lane. Every
+// shard derives its share from that same subset, and a planned file the lane
+// does not collect fails the shard instead of being dropped.
+const onlyFilesPath = argument('--only-files');
+let files = canonicalFiles();
+if (onlyFilesPath) {
+	try {
+		const integration = JSON.parse(readFileSync(onlyFilesPath, 'utf8'));
+		const row = integration?.suites?.['npm run test:fast'];
+		if (lane !== 'fast' || row?.scope !== 'files') {
+			fail(`${onlyFilesPath} schedules no file subset for the ${lane} lane`);
+		}
+		files = plannedSubset(files, row.files);
+	} catch (error) {
+		fail(`unusable --only-files ${onlyFilesPath}: ${error.message}`);
+	}
+}
 const { durations, known, median } = history();
 
 if (verify) {

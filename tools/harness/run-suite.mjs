@@ -53,6 +53,9 @@ const manifestPath = join(evidenceDirectory, `${base}.manifest.json`);
 const producer = producerForExecution({ job: process.env.GITHUB_JOB ?? null });
 const executionHead = producer.executionHead;
 const executionInputs = executionInputsFor();
+// The audit declares isolated execution; every other lane uses its own
+// configuration. The value is recorded so a certification can require it.
+const isolation = process.env.EVIDENCE_ISOLATION === 'isolated' ? 'isolated' : 'lane';
 const meta = {
 	suite: suite.name,
 	slug: suite.slug,
@@ -62,6 +65,7 @@ const meta = {
 	runId: process.env.GITHUB_RUN_ID ?? null,
 	producer,
 	executionInputs,
+	isolation,
 	startedAt: new Date().toISOString(),
 };
 
@@ -91,8 +95,9 @@ const started = Date.now();
 let result;
 
 if (suite.kind === 'vitest') {
+	const configured = isolation === 'isolated' && suite.auditArgs ? suite.auditArgs : suite.args;
 	const command = [
-		...suite.args,
+		...configured,
 		...(planned ?? []),
 		...(shard && !planned ? [`--shard=${shard}`] : []),
 		...(workers ? [`--maxWorkers=${workers}`] : []),

@@ -1,0 +1,109 @@
+# Independent base-verifier derivation. The ruleset requirement stays dormant until C3.
+name: Verifier anchor
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+jobs:
+  anchor:
+    name: verifier anchor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Materialize the declared base
+        id: base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          if ! git cat-file -e "$BASE_SHA:tools/verify/anchor.mjs" 2>/dev/null; then
+            echo "anchor: base support is unavailable during bootstrap"
+            exit 0
+          fi
+          git worktree add --quiet --detach "$RUNNER_TEMP/anchor-base" "$BASE_SHA"
+          echo "supported=1" >> "$GITHUB_OUTPUT"
+      - name: Find the completed gate for this source
+        if: steps.base.outputs.supported == '1'
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          run=""
+          for _ in $(seq 1 110); do
+            run=$(gh run list --workflow "Merge gate" --commit "$SOURCE" \
+              --event "$GITHUB_EVENT_NAME" --limit 1 --json databaseId,status,conclusion \
+              --jq '.[0] | select(.status=="completed" and .conclusion=="success") | .databaseId // empty')
+            if [ -n "$run" ]; then break; fi
+            sleep 15
+          done
+          if [ -z "$run" ]; then
+            echo "anchor: the merge gate produced no successful run" >&2
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Re-derive certification and qualification with the base verifier
+        if: steps.base.outputs.supported == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.claim.outputs.run }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
+        run: |
+          gh run download "$RUN" --name verify-certification --dir .harness/verify
+          gh run download "$RUN" --pattern 'evidence-*' --dir .harness/evidence
+          for artifact in .harness/evidence/evidence-*; do
+            cp -R "$artifact"/. .harness/evidence/
+          done
+
+          verifier="$RUNNER_TEMP/anchor-base"
+          cli="$verifier/tools/verify/cli.mjs"
+          changed=$(node "$verifier/tools/verify/overlay.mjs" detect "$BASE_SHA" "$GITHUB_SHA")
+          policy=()
+          qualification=()
+          if [ "$changed" = "1" ]; then
+            policy+=(--base-policy)
+            qualification+=(--require-qualification --qualification .harness/qualification/qualification.json)
+            gh run download "$RUN" --name verify-qualification --dir .harness/qualification
+            VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
+          fi
+          node "$cli" plan --base "$BASE_SHA" --head "$GITHUB_SHA" "${policy[@]}" \
+            --out .harness/verify/anchor-plan.json
+          if [ -f .harness/verify/integration-plan.json ] &&
+            [ "$(node -p "require('./.harness/verify/integration-plan.json').mode")" = "selected" ]; then
+            node "$cli" integration --base "$BASE_SHA" --head "$GITHUB_SHA" \
+              --plan .harness/verify/anchor-plan.json --safety-net .harness/verify/safety-net.json \
+              --admission .harness/verify/admission.json --out .harness/verify/anchor-integration.json
+            node "$cli" integration --certify --require-selected --base "$BASE_SHA" --head "$GITHUB_SHA" \
+              --integration-plan .harness/verify/anchor-integration.json --admission .harness/verify/admission.json \
+              --certification-out .harness/verify/anchor-certification.json
+          else
+            node "$cli" certify --base "$BASE_SHA" --head "$GITHUB_SHA" "${policy[@]}" \
+              --plan .harness/verify/anchor-plan.json --admission .harness/verify/admission.json \
+              --out .harness/verify/anchor-certification.json
+          fi
+          node "$cli" anchor --base "$BASE_SHA" --head "$GITHUB_SHA" "${qualification[@]}" \
+            --claimed .harness/verify/certification.json --derived .harness/verify/anchor-certification.json
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.base.outputs.supported == '1'
+        with:
+          name: verify-anchor
+          path: .harness/verify/anchor*.json
+          if-no-files-found: warn
+          retention-days: 30

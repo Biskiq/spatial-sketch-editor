@@ -26,6 +26,7 @@ const LANES = new Set([
 	'docs',
 	'build',
 ]);
+const DOMAIN = /^[a-z][a-z0-9-]*$/;
 const MANIFEST_PATH = 'tools/verify/obligations.json';
 
 export class ManifestError extends Error {
@@ -104,6 +105,19 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 	if (!Array.isArray(manifest.obligations) || manifest.obligations.length === 0) {
 		fail('the manifest has no obligations');
 	}
+	// Domains are the unit of selective integration activation. An obligation
+	// without a declared domain could never be narrowed and could not be paused
+	// by red-main routing, so the manifest refuses it.
+	if (manifest.domains === null || typeof manifest.domains !== 'object') {
+		fail('the manifest declares no domains');
+	}
+	for (const [id, entry] of Object.entries(manifest.domains)) {
+		if (!DOMAIN.test(id)) fail(`invalid domain id ${id}`);
+		if (typeof entry?.label !== 'string' || entry.label.length === 0) {
+			fail(`domain ${id} has no label`);
+		}
+	}
+	const usedDomains = new Set();
 	if (!Array.isArray(manifest.suites) || manifest.suites.length === 0) {
 		fail('the manifest has no suites');
 	}
@@ -136,6 +150,13 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 		if (typeof obligation.owner !== 'string' || obligation.owner.length === 0) {
 			fail(`${obligation.id} has no owner`);
 		}
+		if (
+			typeof obligation.domain !== 'string' ||
+			!Object.hasOwn(manifest.domains, obligation.domain)
+		) {
+			fail(`${obligation.id} has no declared domain`);
+		}
+		usedDomains.add(obligation.domain);
 		if (!HARM.has(obligation.harmClass)) fail(`${obligation.id} has no harm class`);
 		if (!FRESHNESS.has(obligation.freshness)) fail(`${obligation.id} has no freshness class`);
 		if (typeof obligation.readsDocs !== 'boolean') {
@@ -167,6 +188,12 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 		if (!obligation.producers || typeof obligation.producers !== 'object') {
 			fail(`${obligation.id} has no producer map`);
 		}
+		// An obligation with no producer can never be satisfied. Refusing it at
+		// manifest validation keeps the failure where it is cheap to see instead
+		// of discovering it in a postsubmit that can never complete.
+		if (Object.keys(obligation.producers).length === 0) {
+			fail(`${obligation.id} has no producer`);
+		}
 		for (const [lane, suite] of Object.entries(obligation.producers)) {
 			if (!LANES.has(lane)) fail(`${obligation.id} names unknown producer lane ${lane}`);
 			const entry = suiteEntry(manifest, suite);
@@ -181,6 +208,10 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 			}
 			if (!isRepositoryPath(input.path)) fail(`${obligation.id} declares an invalid input`);
 		}
+	}
+
+	for (const id of Object.keys(manifest.domains)) {
+		if (!usedDomains.has(id)) fail(`domain ${id} owns no obligation`);
 	}
 
 	for (const testPath of testPaths ?? []) {

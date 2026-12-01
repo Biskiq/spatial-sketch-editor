@@ -137,7 +137,12 @@ export function planDelta({
 		const path = change.path;
 		if (LOCKFILE.test(path)) {
 			fallbacks.push({ code: 'lockfile', path, reason: 'the lockfile changes the toolchain' });
-		} else if (HARNESS.test(path) || path === manifest.path) {
+		} else if (
+			HARNESS.test(path) ||
+			path === manifest.path ||
+			matchesAny(path, manifest.verifierPaths ?? []) ||
+			(change.from && matchesAny(change.from, manifest.verifierPaths ?? []))
+		) {
 			fallbacks.push({ code: 'harness', path, reason: 'verifier code changed' });
 		} else if (CONFIG.test(path) && !isTestPath(path)) {
 			fallbacks.push({ code: 'config', path, reason: 'configuration or workflow changed' });
@@ -377,6 +382,8 @@ export function planDelta({
 		schemaVersion: 1,
 		kind: 'plan',
 		purpose,
+		base: base ?? null,
+		head: head ?? null,
 		manifest: {
 			version: manifest.manifestVersion,
 			policyEpoch: manifest.policyEpoch,

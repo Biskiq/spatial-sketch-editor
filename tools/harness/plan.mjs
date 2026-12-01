@@ -91,8 +91,23 @@ export function createPlan(eventName, event, head) {
 	if (!SHA.test(head ?? '') || git('rev-parse', 'HEAD').trim() !== head) {
 		throw new Error('checkout does not match the tested SHA');
 	}
-	if (eventName === 'workflow_dispatch') {
+	if (eventName === 'workflow_dispatch' || eventName === 'schedule') {
+		// Postsubmit and the daily audit certify the whole manifest; neither is
+		// a delta, so both always carry the Full population.
 		return { profile: 'full', head, heavy: true, api: true };
+	}
+	if (eventName === 'push') {
+		if (process.env.GITHUB_REF !== 'refs/heads/main') {
+			throw new Error('a push certification is only defined for main');
+		}
+		const before = event?.before;
+		return {
+			profile: 'full',
+			head,
+			base: SHA.test(before ?? '') ? before : null,
+			heavy: true,
+			api: true,
+		};
 	}
 	const group = eventName === 'merge_group';
 	if (!group && eventName !== 'pull_request') throw new Error('unsupported CI event');

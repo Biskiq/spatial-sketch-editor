@@ -248,6 +248,7 @@ export const CONFIG_PATHS = [
 	'apps/editor/vitest.arch.config.ts',
 	'apps/editor/vitest.heavy.config.ts',
 	'apps/editor/vitest.cohort.config.ts',
+	'apps/editor/vitest.cohort-isolated.config.ts',
 	'apps/editor/vitest.tooling.config.ts',
 	'apps/editor/vitest.shared.ts',
 	'packages/camera-core/vitest.config.ts',

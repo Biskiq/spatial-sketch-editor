@@ -31,11 +31,17 @@ export function buildPlan(profile, options = {}) {
 	// expected population still names it, so the evidence checker can require
 	// the admitted receipt instead of a fresh manifest.
 	const admitted = [...(options.admitted ?? [])];
+	// A postsubmit or diagnostic run names exactly the suites it must execute.
+	// The filter never adds a suite and never changes lane semantics.
+	const only = options.only ? new Set(options.only) : null;
+	const allowed = (suite) => !only || only.has(suite.name);
 	const fastAdmitted = admitted.includes('npm run test:fast');
-	const fastShards = fastAdmitted ? 0 : profile === 'full' ? 4 : 2;
+	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast')
+		.filter(allowed)
+		.map((suite) => suite.name);
+	const fastShards = fastAdmitted || fastSuites.length === 0 ? 0 : profile === 'full' ? 4 : 2;
 
 	const include = [];
-	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast').map((suite) => suite.name);
 	for (let index = 1; index <= fastShards; index += 1) {
 		include.push({
 			job: `fast ${index}/${fastShards}`,
@@ -47,6 +53,10 @@ export function buildPlan(profile, options = {}) {
 		});
 	}
 	for (const suite of SUITES) {
+		if (!allowed(suite)) continue;
+		// A standalone producer runs inside the static job; it is never a matrix
+		// entry, but its manifest is still required evidence.
+		if (suite.standalone) continue;
 		if (suite.kind === 'tap') continue;
 		if (suite.lane === 'fast') continue;
 		if (suite.lane === 'heavy' && !heavy) continue;
@@ -69,7 +79,17 @@ export function buildPlan(profile, options = {}) {
 	}
 
 	const archJob = include.find((entry) => entry.lane === 'arch');
-	if (archJob) archJob.suites.push('npm run test:cohort');
+	const cohortSuite = SUITES.find((suite) => suite.lane === 'cohort');
+	if (cohortSuite && allowed(cohortSuite)) {
+		if (archJob) archJob.suites.push(cohortSuite.name);
+		else
+			include.push({
+				job: cohortSuite.name,
+				slug: cohortSuite.slug,
+				suites: [cohortSuite.name],
+				lane: 'cohort',
+			});
+	}
 
 	return {
 		schemaVersion: 1,
@@ -78,7 +98,7 @@ export function buildPlan(profile, options = {}) {
 		api,
 		fastShards,
 		requiredSuites: requiredSuites(profile, { heavy, api }).filter(
-			(name) => !admitted.includes(name),
+			(name) => !admitted.includes(name) && (!only || only.has(name)),
 		),
 		admitted,
 		lanes: {
@@ -88,6 +108,72 @@ export function buildPlan(profile, options = {}) {
 			cohort: 1,
 		},
 		include,
+	};
+}
+
+/**
+ * The canonical files a selective plan may run, in canonical order.
+ *
+ * Every planned file must be canonical: a planned file that the lane does not
+ * collect would make the subset unprovable, so it is refused rather than
+ * silently dropped.
+ */
+export function plannedSubset(canonical, planned) {
+	const known = new Set(canonical);
+	const outside = planned.filter((file) => !known.has(file));
+	if (outside.length > 0) {
+		throw new Error(`planned files are not canonical: ${outside.join(', ')}`);
+	}
+	const wanted = new Set(planned);
+	return canonical.filter((file) => wanted.has(file));
+}
+
+/**
+ * The matrix for a selected integration plan (S6).
+ *
+ * Only the plan's scheduled suites run. The fast lane runs the plan's file
+ * subset over `lanes.fast` shards, each shard re-deriving its share from the
+ * same subset; every other required suite runs its whole lane. A suite the
+ * plan marks admitted is not scheduled. Anything other than a selected plan
+ * is refused, so the caller falls back to the Full matrix.
+ */
+export function integrationMatrix(integration) {
+	if (integration?.kind !== 'integration-plan' || integration.mode !== 'selected') {
+		throw new Error('the integration plan is not selected');
+	}
+	const scheduled = new Set(integration.scheduledSuites ?? []);
+	const required = integration.requiredSuites ?? [];
+	const heavy = required.includes('npm run test:heavy');
+	const api = required.includes('npm run test:api');
+	const plan = buildPlan('full', { heavy: true, api: true, only: [...scheduled] });
+	const fastShards = Number(integration.lanes?.fast ?? 0);
+	const scoped = integration.suites?.['npm run test:fast']?.scope === 'files';
+	const fast = [];
+	if (scheduled.has('npm run test:fast')) {
+		for (let index = 1; index <= fastShards; index += 1) {
+			fast.push({
+				job: `fast ${index}/${fastShards}`,
+				slug: `test-fast-${index}`,
+				suites: ['npm run test:fast'],
+				lane: 'fast',
+				shard: `${index}/${fastShards}`,
+				planned: true,
+				integration: scoped,
+			});
+		}
+	}
+	const include = [...fast, ...plan.include.filter((entry) => entry.lane !== 'fast')];
+	return {
+		schemaVersion: 1,
+		profile: 'selected',
+		heavy,
+		api,
+		fastShards,
+		requiredSuites: [...required],
+		admitted: [...(integration.admittedSuites ?? [])],
+		lanes: { ...integration.lanes },
+		include,
+		integrationDigest: integration.digest,
 	};
 }
 
@@ -106,6 +192,23 @@ export function admittedSuites(record) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	const integrationPath = argument('--integration-plan');
+	if (integrationPath) {
+		let plan;
+		try {
+			plan = integrationMatrix(JSON.parse(readFileSync(integrationPath, 'utf8')));
+		} catch (error) {
+			console.error(`matrix: ${error.message}`);
+			process.exit(2);
+		}
+		const planPath = argument('--plan');
+		if (planPath) {
+			mkdirSync(dirname(planPath), { recursive: true });
+			writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+		}
+		console.log(JSON.stringify({ include: plan.include }));
+		process.exit(0);
+	}
 	const profile = argument('--profile');
 	if (profile !== 'lean' && profile !== 'full') {
 		console.error('matrix: --profile lean|full is required');
@@ -123,9 +226,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 			admission = null;
 		}
 	}
+	let only = null;
+	const inlineOnly = argument('--only');
+	if (inlineOnly) only = inlineOnly.split('|').filter(Boolean);
+	const onlyFile = argument('--only-file');
+	if (onlyFile) {
+		try {
+			const value = JSON.parse(readFileSync(onlyFile, 'utf8'));
+			if (!Array.isArray(value.requiredSuites)) throw new Error('requiredSuites is not an array');
+			only = value.requiredSuites;
+		} catch (error) {
+			console.error(`matrix: unreadable --only-file ${onlyFile}: ${error.message}`);
+			process.exit(2);
+		}
+	}
 	let plan;
 	try {
-		plan = buildPlan(profile, { heavy, api, admitted: admittedSuites(admission) });
+		plan = buildPlan(profile, { heavy, api, admitted: admittedSuites(admission), only });
 	} catch (error) {
 		console.error(`matrix: ${error.message}`);
 		process.exit(2);

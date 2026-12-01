@@ -9,6 +9,13 @@ services:
     buildCommand: npm ci && npm run build:api
     startCommand: npm run start -w @biskiq/api
     healthCheckPath: /health/live
+    # C2 (owner-only, not active): production promotion must wait for a complete
+    # postsubmit certification. Activation sets
+    #   autoDeployTrigger: checksPass
+    # together with the Vercel Deployment Check and VERIFY_PROMOTION_BINDING=1.
+    # The line is intentionally absent so merging this repository cannot change
+    # live hosting behaviour. See
+    # broad-research/ci-acceleration/pr3-review-handoff.md#activation-runbook.
     envVars:
       - key: DATABASE_URL
         sync: false

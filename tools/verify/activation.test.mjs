@@ -54,6 +54,8 @@ const COMMANDS = [
 	'npm run check:layout-core',
 	'npm run check:geometry-core',
 	'npm run check:project-model',
+	// The static job's documentation reference check is a command suite too.
+	'docs-check',
 ];
 
 function write(root, path, content) {
@@ -86,6 +88,7 @@ function manifest() {
 	const obligation = (id, lane, tests) => ({
 		id,
 		owner: `owner-${lane}`,
+		domain: 'fixture',
 		harmClass: 'consequential',
 		freshness: 'tree',
 		readsDocs: false,
@@ -99,6 +102,7 @@ function manifest() {
 		manifestVersion: 1,
 		policyEpoch: 1,
 		path: 'tools/verify/obligations.json',
+		domains: { fixture: { label: 'Fixture domain' } },
 		verifierPaths: ['tools/harness/**', 'tools/verify/**'],
 		docsProjection: { id: 'docs-v1', paths: ['^docs/.*\\.md$'] },
 		// The real suite registry, so the manifest validates exactly as the
@@ -492,6 +496,13 @@ function freshEvidence(evidence, { fast, head }) {
 	writeJson(evidence, 'arch.manifest.json', lane('npm run test:arch', ARCH));
 	writeJson(evidence, 'cohort.manifest.json', lane('npm run test:cohort', COHORT));
 	writeJson(evidence, 'heavy.manifest.json', lane('npm run test:heavy', HEAVY));
+	// The tooling suite runs in the static job, outside the lane partition, but
+	// its manifest is required evidence like every other suite.
+	writeJson(
+		evidence,
+		'test-tooling.manifest.json',
+		lane('npm run test:tooling', ['apps/editor/tooling-tests/fixture.test.ts']),
+	);
 	for (const shard of Object.keys(API_SHARDS)) {
 		writeJson(evidence, `test-api-${shard}.manifest.json`, {
 			schemaVersion: 1,

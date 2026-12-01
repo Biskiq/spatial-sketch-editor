@@ -41,10 +41,12 @@ function buildRepository() {
 		...manifest,
 		path: 'tools/verify/obligations.json',
 		verifierPaths: ['tools/harness/**'],
+		domains: { fixture: { label: 'Fixture' } },
 		obligations: [
 			{
 				id: 'fixture.obligation',
 				owner: 'fixture',
+				domain: 'fixture',
 				harmClass: 'consequential',
 				freshness: 'tree',
 				readsDocs: false,
