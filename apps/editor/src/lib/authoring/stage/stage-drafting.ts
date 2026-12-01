@@ -5,7 +5,8 @@
  * Camera mode or a source writer:
  *
  * - **Grid** is on or off and always draws the fixed 1 m minor and 5 m major
- *  levels. Drawing thins with zoom; the values never change.
+ *  levels. Zooming out thins the drawn lines; the 1 m and 5 m spacings never
+ *  change.
  * - **Snap** is on or off, may be temporarily **held** by Alt/Option, and always
  *  rounds to the fixed 0.5 m increment.
  * - **Scale** is a reading of the current Camera evaluation, reachable through
