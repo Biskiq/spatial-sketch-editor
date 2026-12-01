@@ -14,6 +14,7 @@ import {
 	readinessPreflight,
 	readinessRequest,
 } from './readiness.mjs';
+import { executionLayout } from './planner.mjs';
 import { fixtureManifest } from './pr3-fixtures.mjs';
 
 test('only an explicit per-SHA request starts certification', () => {
@@ -179,14 +180,31 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 	assert.equal((await gate()).status, 0);
 });
 
-test('the plan records the fast shard layout the event schedules', async (t) => {
+test('the layout follows the gate scheduling policy, including a forced Full pull request', () => {
+	assert.equal(executionLayout({}), null, 'outside CI the plan keeps its own rule');
+	for (const eventName of ['merge_group', 'push', 'workflow_dispatch', 'schedule']) {
+		assert.deepEqual(executionLayout({ eventName }), { fast: 4 }, eventName);
+	}
+	assert.deepEqual(executionLayout({ eventName: 'pull_request' }), { fast: 2 });
+	assert.deepEqual(executionLayout({ eventName: 'pull_request', verifierChange: true }), {
+		fast: 4,
+	});
+	// The `fullness` step forces Full when an ordinary pull request's plan
+	// falls back, so the claim must expect the Full layout too.
+	assert.deepEqual(executionLayout({ eventName: 'pull_request', plannerFull: true }), {
+		fast: 4,
+	});
+});
+
+test('the plan identity covers the scheduled layout', async (t) => {
 	const { ciEnv, cli, commit, readJsonFile, scratchRepository } = await import('./scratch.mjs');
+	const { digest } = await import('./canonical.mjs');
 	const { join } = await import('node:path');
 	const repo = scratchRepository();
 	t.after(repo.remove);
 	const base = repo.head();
 	const head = commit(repo.root, { 'src/value.txt': '2\n' }, 'ordinary change');
-	const layout = async (event, extra = []) => {
+	const plan = async (event, extra = []) => {
 		const env = event
 			? ciEnv({ event, sha: head, runId: 1 })
 			: { ...process.env, GITHUB_EVENT_NAME: '' };
@@ -199,13 +217,18 @@ test('the plan records the fast shard layout the event schedules', async (t) => 
 		assert.equal(result.status, 0, result.stderr);
 		return readJsonFile(join(repo.root, out));
 	};
-	// An ordinary merge group runs the Full profile, so its claim and the
-	// anchor both expect four fast shards whatever the delta selects. A pull
-	// request runs Lean, even when the planner falls back to Full.
-	assert.equal((await layout('merge_group')).lanes.fast, 4);
-	assert.equal((await layout('push')).lanes.fast, 4);
-	assert.equal((await layout('workflow_dispatch')).lanes.fast, 4);
-	assert.equal((await layout('pull_request')).lanes.fast, 2);
-	assert.equal((await layout('pull_request', ['--base-policy'])).lanes.fast, 4);
-	assert.equal((await layout(null)).lanes, undefined, 'outside CI the plan keeps its own rule');
+	const local = await plan(null);
+	assert.equal(local.lanes, undefined);
+	// This delta is outside every envelope, so the planner falls back to Full.
+	// An ordinary pull request with that plan is forced Full by the gate.
+	const forced = await plan('pull_request');
+	assert.equal(forced.full, true);
+	assert.deepEqual(forced.lanes, { fast: 4 });
+	const group = await plan('merge_group');
+	assert.deepEqual(group.lanes, { fast: 4 });
+	for (const value of [local, forced, group]) {
+		const { digest: recorded, ...body } = value;
+		assert.equal(recorded, digest(body), 'the digest is computed over the final plan');
+	}
+	assert.notEqual(forced.digest, local.digest, 'the layout changes the plan identity');
 });
