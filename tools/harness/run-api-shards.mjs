@@ -151,6 +151,9 @@ async function main() {
 			suite: 'npm run test:api',
 			slug: `api-${result.shard}`,
 			shard: result.shard,
+			// The audit runs every shard under the same isolation switch the
+			// vitest suites read; report it so the certification can require it.
+			isolation: process.env.EVIDENCE_ISOLATION === 'isolated' ? 'isolated' : undefined,
 			event: process.env.EVENT_NAME ?? process.env.GITHUB_EVENT_NAME ?? null,
 			head: producer.executionHead,
 			runId: process.env.GITHUB_RUN_ID ?? null,
