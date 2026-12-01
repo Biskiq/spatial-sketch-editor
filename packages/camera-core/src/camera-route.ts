@@ -95,37 +95,6 @@ function findConnectionPath(fromNodeId: string, toNodeId: string, graph: CameraG
 	throw new Error(`No camera route from ${fromNodeId} to ${toNodeId}`);
 }
 
-function findDirectConnectionSafe(
-	fromNodeId: string,
-	toNodeId: string,
-	graph: CameraGraph,
-): OrientedConnection | undefined {
-	const connection = graph.connections.find(
-		(candidate) =>
-			(candidate.fromNodeId === fromNodeId && candidate.toNodeId === toNodeId) ||
-			(candidate.fromNodeId === toNodeId && candidate.toNodeId === fromNodeId),
-	);
-	if (!connection) return undefined;
-	const reversed = connection.toNodeId === fromNodeId;
-	return { connection, fromNodeId, toNodeId, reversed };
-}
-
-function _findDirectConnection(
-	fromNodeId: string,
-	toNodeId: string,
-	graph: CameraGraph,
-): OrientedConnection {
-	const direct = findDirectConnectionSafe(fromNodeId, toNodeId, graph);
-	if (!direct) {
-		throw new CameraRouteError(
-			'gap',
-			`The guided camera route is missing a connection from ${fromNodeId} to ${toNodeId}`,
-			{ fromNodeId, toNodeId },
-		);
-	}
-	return direct;
-}
-
 function pointsEqual(left: Vec3, right: Vec3) {
 	return left[0] === right[0] && left[1] === right[1] && left[2] === right[2];
 }
