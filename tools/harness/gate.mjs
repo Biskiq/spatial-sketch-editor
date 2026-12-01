@@ -17,7 +17,8 @@
  *
  * A diagnostic push is the one non-certifying mode. It exists only once the
  * readiness trigger is active, only on a pull request, and it never reports a
- * merge group.
+ * merge group. Outside a verifier change its population runs in the gate job
+ * itself, before this check, so a failed diagnostic fails the gate directly.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -115,8 +116,7 @@ if (outputs.verifier_changed === '1') {
 	if ((process.env.VERIFY_READINESS ?? process.env.READINESS) !== '1') {
 		fail('a diagnostic population requires the readiness switch to be active');
 	}
-	expected = ['prepare', 'lint'];
-	if (outputs.matrix && outputs.matrix !== '{"include":[]}') expected.push('suite');
+	expected = ['prepare'];
 } else {
 	if (!['certification', 'preflight'].includes(mode))
 		fail(`unknown prepare mode ${JSON.stringify(mode)}`);
