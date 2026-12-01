@@ -139,7 +139,9 @@ changes the verifier, and fails on any disagreement.
   without write permission re-derives the claim, and a report job that runs no
   candidate code posts `verifier anchor` as a commit status on the group
   commit. It takes the base from the group commit's first parent and requires
-  the queue branch to name the same base.
+  the queue branch to name the same base. While the polling merge-group job
+  remains, `VERIFY_ANCHOR_EVENT=0` withdraws this report and leaves that job
+  authoritative.
 - **Pull requests.** The anchor runs on open, push, reopen and ready-for-review,
   and is the queue entry condition. A newer push cancels the older anchor. A
   push that makes no claim passes with a notice: a Minimal delta after the gate

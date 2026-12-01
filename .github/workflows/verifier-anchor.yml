@@ -184,7 +184,11 @@ jobs:
   # holds no write permission; the report job below posts its verdict.
   group-derive:
     name: derive the merge-group anchor
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group'
+    # VERIFY_ANCHOR_EVENT=0 is the rollback switch while the polling job still
+    # exists: it withdraws this report and leaves that job authoritative.
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      vars.VERIFY_ANCHOR_EVENT != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -304,7 +308,9 @@ jobs:
   # derive job's verdict as the required context on the group commit.
   group-report:
     name: report the merge-group anchor
-    if: always() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group'
+    if: >-
+      always() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      vars.VERIFY_ANCHOR_EVENT != '0'
     needs: group-derive
     runs-on: ubuntu-24.04
     timeout-minutes: 5
