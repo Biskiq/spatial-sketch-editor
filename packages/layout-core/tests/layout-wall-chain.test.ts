@@ -510,15 +510,14 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 	it('a divider declaring two INDEPENDENT rooms is refused atomically — that is the deferred Join (P23B.3a S6 review)', () => {
 		const baseline = twoRoomBaseline();
 		const snapshot = structuredClone(baseline);
-		// PRE-POLICY (recorded history): this divider used to be drawn from (-1, 1.5)
-		// to (11, 1.5), and the planner inferred a connection to every Wall it
-		// crossed, so ONE chain split BOTH Rooms (four Rooms) and thereby made the
-		// two independently authored Rooms one connected group. Under the ratified
-		// four-class model that is operation class 4 — a deliberate Join/Connect,
-		// which D-10 defers — so a chain that DECLARES two previously independent
-		// components is refused rather than bridged. A legitimate author draws one
-		// divider per Room until Join/Connect ships; the per-Room 1→2 divider stays
-		// covered by the boundary suites above and below.
+		// Before the four-class policy, this divider ran from (-1, 1.5) to
+		// (11, 1.5) and the planner connected it to every Wall it crossed. One
+		// chain then split both Rooms into four and merged two independently
+		// authored Rooms into one connected group. Under the four-class model that
+		// is operation class 4, a deliberate Join/Connect, which D-10 defers. A
+		// chain that declares two previously independent components is therefore
+		// refused, not bridged. Authors draw one divider per Room; the boundary
+		// suites above and below cover that per-Room 1→2 divider.
 		expectRejected(
 			planWallChain({
 				baseline,
