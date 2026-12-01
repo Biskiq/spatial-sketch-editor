@@ -44,9 +44,18 @@ Any change that cannot show identical membership and outcomes is not guarantee-p
 These are PR2 admission requirements, not suggestions:
 
 - **Lean cannot admit exact-case receipts on its own.** PR1's Lean evidence is file-only. An exact-case admission must use Full's canonical case inventory, or Lean must first gain the same collected case identity; a file-level Lean manifest must not be accepted as an exact-case receipt.
-- **Canonical discovery is identity-bound reusable evidence.** Full's case population is now the critical path (the listing alone measured about 200 s of a 251 s discovery job). S2 must store the population with its identity (head/tree, lane and file set, harness/config version and collection semantics) and reuse it for every matching integration instead of recollecting it.
+- **Canonical discovery is identity-bound reusable evidence.** Full's case population is now the critical path (the listing alone measured about 200 s of a 251 s discovery job). S2 stores the population with its complete collection identity (lane, tree/projection, toolchain, platform, configuration, registration-affecting environment, verifier and collection semantics). A certification boundary admits it before collecting; an identity miss or doubt collects once. Exact file/case multiset membership remains independent of every execution report.
 - **Harden abandoned worker lifecycle before S9b.** Admission is not an enforced resource authority until abandoned workers, dead clients, orphaned services, restarts, PID reuse, startup-lock recovery and cancellation cleanup are proven end to end. Until then it remains advisory.
 - **Shard counts are measured, not fixed.** Choose 1, 2 or 4 shards by critical-path improvement against runner consumption. Four-shard Full is the current certification topology, not a permanent requirement.
+
+## PR3 activation requirements carried from PR2
+
+These are not PR2 scope and are not activated by this branch:
+
+- **Discovery reuse.** S3 readiness, S5 postsubmit/audit and S6 integration attempt admitted discovery before scheduling fresh collection. Ordinary diagnostic pushes run no canonical case collection once S3 activates. A miss or identity doubt collects once; an execution report cannot supply the expected population.
+- **Exact membership.** Every boundary preserves independent canonical files and exact case multiset; a missing, duplicate or extra case refuses. Only deterministic file-partition parallelism may be considered later, after cold-miss measurements and a partition-equivalence proof.
+- **S5/S6 ordering.** The postsubmit safety net goes live before any selected integration domain, which goes live before per-domain Full removal. Discovery admission is part of each activation's preflight, not a new slice.
+- **Preserved trust model.** No OIDC attestations, blanket receipt TTLs, replacement identity architecture or new execution backend are part of this transition.
 
 ## PR3: what the reviewer must challenge
 

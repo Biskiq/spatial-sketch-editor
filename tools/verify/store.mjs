@@ -1,0 +1,291 @@
+/**
+ * Receipt and discovery stores.
+ *
+ * GitHub Actions artifacts are the production store. The API is read with the
+ * job token; run metadata is fetched by the admitting job and never taken from
+ * a receipt. The local store is the same interface on disk, for the CLI and
+ * adversarial tests; local records are never trusted.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { canonicalJson } from './canonical.mjs';
+import { verifyPart, verifyReceipt } from './records.mjs';
+import { readZip } from './zip.mjs';
+
+function ensure(path) {
+	mkdirSync(dirname(path), { recursive: true });
+}
+
+function readJson(path) {
+	return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function writeJson(path, value) {
+	ensure(path);
+	writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function sha256(buffer) {
+	return createHash('sha256').update(buffer).digest('hex');
+}
+
+export class LocalStore {
+	constructor(root) {
+		this.root = root;
+		this.base = join(root, '.harness/receipts');
+		this.computations = join(this.base, 'computations');
+		this.discoveries = join(this.base, 'discovery');
+		this.artifacts = join(this.base, 'artifacts');
+		this.quarantinePath = join(this.base, 'quarantine.json');
+	}
+
+	putArtifact(name, bytes) {
+		const value = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+		const artifact = { name, digest: sha256(value), size: value.byteLength };
+		writeJson(join(this.artifacts, `${artifact.digest}.json`), {
+			...artifact,
+			body: value.toString('base64'),
+		});
+		return artifact;
+	}
+
+	getArtifact(digest) {
+		const path = join(this.artifacts, `${digest}.json`);
+		if (!existsSync(path)) return null;
+		const value = readJson(path);
+		return { ...value, body: Buffer.from(value.body, 'base64') };
+	}
+
+	quarantine() {
+		if (!existsSync(this.quarantinePath)) return {};
+		try {
+			return readJson(this.quarantinePath);
+		} catch {
+			return {};
+		}
+	}
+
+	isQuarantined(computationId) {
+		return Boolean(this.quarantine()[computationId]);
+	}
+
+	addQuarantine(computationId, reason) {
+		const value = this.quarantine();
+		value[computationId] = { reason, at: new Date().toISOString() };
+		writeJson(this.quarantinePath, value);
+		return value[computationId];
+	}
+
+	putReceipt(receipt) {
+		const problem = verifyReceipt(receipt);
+		if (problem) throw new Error(problem);
+		if (this.isQuarantined(receipt.computation.id)) {
+			throw new Error(`computation ${receipt.computation.id} is quarantined`);
+		}
+		const path = join(this.computations, receipt.computation.id);
+		const existing = existsSync(path) ? readJson(path) : [];
+		const key = `${receipt.producer?.runId ?? 'local'}:${receipt.producer?.attempt ?? 0}`;
+		const same = existing.find(
+			(entry) => `${entry.producer?.runId ?? 'local'}:${entry.producer?.attempt ?? 0}` === key,
+		);
+		if (same) {
+			if (same.receiptDigest !== receipt.receiptDigest) {
+				this.addQuarantine(
+					receipt.computation.id,
+					'contradictory receipts for one producer attempt',
+				);
+				throw new Error('contradictory receipts for one producer attempt');
+			}
+			return receipt;
+		}
+		const outcomes = new Set(
+			existing.map((entry) => entry.outcome?.digest ?? JSON.stringify(entry.outcome)),
+		);
+		const outcome = receipt.outcome?.digest ?? JSON.stringify(receipt.outcome);
+		if (existing.length > 0 && !outcomes.has(outcome)) {
+			this.addQuarantine(receipt.computation.id, 'contradictory outcomes for one computation');
+			throw new Error('contradictory outcomes for one computation');
+		}
+		existing.push(receipt);
+		writeJson(path, existing);
+		return receipt;
+	}
+
+	getReceipt(computationId) {
+		if (this.isQuarantined(computationId)) return null;
+		const path = join(this.computations, computationId);
+		if (!existsSync(path)) return null;
+		const value = readJson(path);
+		return value.length > 0 ? value[value.length - 1] : null;
+	}
+
+	listReceipts() {
+		if (!existsSync(this.computations)) return [];
+		return readdirSync(this.computations)
+			.filter((name) => !name.startsWith('.'))
+			.flatMap((name) => {
+				try {
+					return readJson(join(this.computations, name));
+				} catch {
+					return [];
+				}
+			});
+	}
+
+	putPart(part) {
+		const problem = verifyPart(part);
+		if (problem) throw new Error(problem);
+		const key = `${part.computationId}-${part.shard ?? 'all'}-${part.partDigest}`;
+		writeJson(join(this.base, 'parts', `${key}.json`), part);
+		return part;
+	}
+
+	getPart(digest) {
+		if (!existsSync(join(this.base, 'parts'))) return null;
+		for (const name of readdirSync(join(this.base, 'parts'))) {
+			if (!name.endsWith(`${digest}.json`)) continue;
+			try {
+				return readJson(join(this.base, 'parts', name));
+			} catch {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	putDiscovery(discovery) {
+		const path = join(this.discoveries, `${discovery.identity}.json`);
+		if (existsSync(path)) {
+			const existing = readJson(path);
+			if (existing.digest !== discovery.digest) {
+				throw new Error('contradictory discovery records for one identity');
+			}
+			return existing;
+		}
+		writeJson(path, discovery);
+		return discovery;
+	}
+
+	getDiscovery(identity) {
+		const path = join(this.discoveries, `${identity}.json`);
+		return existsSync(path) ? readJson(path) : null;
+	}
+}
+
+/**
+ * GitHub's REST API on a job token.
+ *
+ * Artifacts are downloaded as ZIPs and verified against the digest the receipt
+ * names. Run metadata is the authority for A1; a receipt cannot claim its own
+ * producer.
+ */
+export class GitHubArtifactStore {
+	constructor({
+		repository,
+		token,
+		api = 'https://api.github.com',
+		fetchImpl = globalThis.fetch,
+	} = {}) {
+		if (!repository) throw new Error('repository is required');
+		this.repository = repository;
+		this.token = token;
+		this.api = api.replace(/\/$/, '');
+		this.fetch = fetchImpl;
+	}
+
+	headers(extra = {}) {
+		const headers = {
+			Accept: 'application/vnd.github+json',
+			'X-GitHub-Api-Version': '2022-11-28',
+			'User-Agent': 'biskiq-verify',
+			...extra,
+		};
+		if (this.token) headers.Authorization = `Bearer ${this.token}`;
+		return headers;
+	}
+
+	async json(path) {
+		const response = await this.fetch(`${this.api}${path}`, { headers: this.headers() });
+		if (!response.ok) throw new Error(`GitHub API ${path} answered ${response.status}`);
+		return response.json();
+	}
+
+	async getRun(runId) {
+		return this.json(`/repos/${this.repository}/actions/runs/${runId}`);
+	}
+
+	async findRuns({ headSha, event = 'pull_request', perPage = 100 }) {
+		// A pull_request run's head_sha is the synthetic execution commit, not
+		// the PR source head. Ask for the event's runs and match the trusted
+		// pull_requests head identity as well as the execution head.
+		const query = new URLSearchParams({ event, per_page: String(perPage) });
+		const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
+		return (value.workflow_runs ?? []).filter(
+			(run) =>
+				!headSha ||
+				run.head_sha === headSha ||
+				(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha),
+		);
+	}
+
+	async listArtifacts(runId) {
+		const value = await this.json(
+			`/repos/${this.repository}/actions/runs/${runId}/artifacts?per_page=100`,
+		);
+		return value.artifacts ?? [];
+	}
+
+	async downloadArtifact(artifactId) {
+		const response = await this.fetch(
+			`${this.api}/repos/${this.repository}/actions/artifacts/${artifactId}/zip`,
+			{ headers: this.headers(), redirect: 'follow' },
+		);
+		if (!response.ok) throw new Error(`artifact ${artifactId} answered ${response.status}`);
+		const buffer = Buffer.from(await response.arrayBuffer());
+		return { buffer, digest: sha256(buffer), files: readZip(buffer) };
+	}
+
+	/** Every artifact of a run whose name starts with `prefix`, extracted. */
+	async runEvidence(runId, prefix = 'evidence-') {
+		const artifacts = await this.listArtifacts(runId);
+		const selected = artifacts
+			.filter((artifact) => artifact.name.startsWith(prefix) && !artifact.expired)
+			.sort((a, b) => a.name.localeCompare(b.name));
+		const result = [];
+		for (const artifact of selected) {
+			const download = await this.downloadArtifact(artifact.id);
+			if (artifact.digest && artifact.digest !== `sha256:${download.digest}`) {
+				throw new Error(`artifact ${artifact.name} digest does not verify`);
+			}
+			result.push({ ...artifact, ...download });
+		}
+		return result;
+	}
+}
+
+export function readEvidenceFiles(files, prefix = '') {
+	const selected = new Map();
+	for (const [name, content] of files) {
+		if (!name.startsWith(prefix)) continue;
+		const relative = name.slice(prefix.length).replace(/^\/+/, '');
+		selected.set(relative, content);
+	}
+	return selected;
+}
+
+export function parseJsonFiles(files) {
+	const value = new Map();
+	for (const [name, content] of files) {
+		if (!name.endsWith('.json')) continue;
+		try {
+			value.set(name, JSON.parse(content.toString('utf8')));
+		} catch {
+			// A malformed artifact file is a miss, never a silently ignored result.
+		}
+	}
+	return value;
+}
+
+export { canonicalJson };

@@ -20,6 +20,7 @@ import {
 	manifestFromReport,
 	writeJson,
 } from './evidence.mjs';
+import { executionInputsFor, producerForExecution } from './producer.mjs';
 import { suiteFor } from './suites.mjs';
 
 function argument(name) {
@@ -49,13 +50,18 @@ const base = evidenceName(suite.slug, shard);
 const reportPath = resolve(evidenceDirectory, `${base}.report.json`);
 const diagnosticsPath = resolve(evidenceDirectory, `${base}.diagnostics.json`);
 const manifestPath = join(evidenceDirectory, `${base}.manifest.json`);
+const producer = producerForExecution({ job: process.env.GITHUB_JOB ?? null });
+const executionHead = producer.executionHead;
+const executionInputs = executionInputsFor();
 const meta = {
 	suite: suite.name,
 	slug: suite.slug,
 	shard,
 	event: process.env.EVENT_NAME ?? process.env.GITHUB_EVENT_NAME ?? null,
-	head: process.env.GITHUB_SHA ?? null,
+	head: executionHead,
 	runId: process.env.GITHUB_RUN_ID ?? null,
+	producer,
+	executionInputs,
 	startedAt: new Date().toISOString(),
 };
 

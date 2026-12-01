@@ -21,6 +21,8 @@
 
 Fixed shadow periods are replaced by [risk-tiered acceptance evidence](slices.md#acceptance-evidence): deliberately constructed adversarial fixtures, canaries, historical replays and per-item switches. S10, the backend entry, stays conditional and out of scope. By completion one authoritative verification system and one fresh Full fallback remain; the [legacy machinery](slices.md#legacy-removal) is deleted.
 
+The 30 November [advisor refinements](slices.md#advisor-refinements-30-november-2026) refine S2 activation and the S3/S5/S6 discovery requirements: identity-bound reusable discovery, no diagnostic case collection after S3 activation, admission before fresh collection, independent exact membership, and partition parallelism only after measurement and equivalence. They add no slice or research PR and do not reopen the trust model.
+
 ## What the replay predicts
 
 A discrete hit/miss replay of the same 18 integrations is in [frontier.md](frontier.md#discrete-replay-of-the-18-integrations). Every obligation is either reused whole or rerun whole. The replay uses measured hosted setup per lane, measured per-pair queue handoff and Vercel timings, per-file work weights and the existing suite. **15/18** groups find every required result already proven on the identical candidate, or need none. One misses only the fresh DB suite. One broad change misses everything. A third misses one history-reading file. Each row is a different layer; they do not add up.
