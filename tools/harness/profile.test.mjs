@@ -66,6 +66,7 @@ function repo() {
 				GITHUB_EVENT_PATH: eventFile,
 				GITHUB_OUTPUT: join(root, '.git', 'output'),
 				...(options.jobs ? { CI_GATE_JOBS: JSON.stringify(options.jobs) } : {}),
+				...(options.env ?? {}),
 			},
 		});
 	};
@@ -236,4 +237,32 @@ test('requires every Full job and refuses a non-Full merge group', () => {
 		1,
 	);
 	assert.equal(fixture.run(GATE, { jobs: full, event: 'push' }).status, 1);
+});
+
+test('a diagnostic push is gated on prepare alone; its population runs in the gate job', () => {
+	const fixture = repo();
+	const diagnostic = {
+		prepare: { result: 'success', outputs: { profile: 'full', mode: 'diagnostic' } },
+		discover: { result: 'skipped' },
+		lint: { result: 'skipped' },
+		suite: { result: 'skipped' },
+		api: { result: 'skipped' },
+	};
+	const env = { VERIFY_READINESS: '1' };
+	assert.equal(fixture.run(GATE, { jobs: diagnostic, env }).status, 0);
+	assert.equal(fixture.run(GATE, { jobs: diagnostic, env: { VERIFY_READINESS: '0' } }).status, 1);
+	assert.equal(fixture.run(GATE, { jobs: diagnostic, env, event: 'merge_group' }).status, 1);
+	assert.equal(
+		fixture.run(GATE, { jobs: { ...diagnostic, prepare: { result: 'failure' } }, env }).status,
+		1,
+	);
+	// A verifier change keeps fresh Full verification in its own jobs.
+	const verifier = {
+		...diagnostic,
+		prepare: {
+			result: 'success',
+			outputs: { profile: 'full', mode: 'diagnostic', verifier_changed: '1' },
+		},
+	};
+	assert.equal(fixture.run(GATE, { jobs: verifier, env }).status, 1);
 });

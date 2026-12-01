@@ -81,6 +81,7 @@ jobs:
       run_suites: ${{ steps.population.outputs.run_suites }}
       verifier_changed: ${{ steps.verifier.outputs.changed }}
       harness_touched: ${{ steps.readiness.outputs.harness_touched }}
+      diagnostic_suites: ${{ steps.readiness.outputs.suites }}
       verifier_base: ${{ steps.verifier.outputs.base }}
       verifier_bootstrap: ${{ steps.verifier.outputs.bootstrap }}
       integration_mode: ${{ steps.integration.outputs.mode }}
@@ -564,10 +565,12 @@ jobs:
     name: static checks
     needs: prepare
     # A push runs only the static producers postsubmit missed; the group
-    # already ran lint and the harness controls on this exact tree.
+    # already ran lint and the harness controls on this exact tree. An ordinary
+    # diagnostic push runs its static checks inside the merge gate job.
     if: >-
       needs.prepare.outputs.profile != 'minimal' &&
-      (github.event_name != 'push' || needs.prepare.outputs.static_suites != '')
+      (github.event_name != 'push' || needs.prepare.outputs.static_suites != '') &&
+      (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -650,7 +653,8 @@ jobs:
     name: ${{ matrix.job }}
     needs: prepare
     if: >-
-      needs.prepare.outputs.run_suites == '1' && needs.prepare.outputs.profile == 'full'
+      needs.prepare.outputs.run_suites == '1' && needs.prepare.outputs.profile == 'full' &&
+      (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -870,7 +874,15 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'verify')
     needs: [prepare, discover, lint, suite, api, qualify]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      # An ordinary diagnostic push (readiness active, no explicit request, not a
+      # verifier change, not Minimal) runs its whole population in this job:
+      # static checks, tooling and documentation, and the touched cheap suites,
+      # concurrently. It certifies nothing, and a separate job per suite cost
+      # more in setup than the suites themselves. A verifier change and every
+      # certifying mode keep their own jobs.
+      DIAGNOSE: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.mode == 'diagnostic' && needs.prepare.outputs.verifier_changed != '1' && needs.prepare.outputs.profile != 'minimal' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -889,22 +901,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: ${{ env.DIAGNOSE == 'true' && 'npm' || '' }}
+      - name: Install for the diagnostic population
+        if: env.DIAGNOSE == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Formatting and lint
+        if: env.DIAGNOSE == 'true'
+        run: npx biome ci .
+      - name: Run the diagnostic suites concurrently
+        if: env.DIAGNOSE == 'true'
+        env:
+          SUITES: ${{ needs.prepare.outputs.diagnostic_suites }}
+        run: |
+          npm exec -w @portfolio/editor -- svelte-kit sync
+          suites=$(printf 'npm run test:tooling|docs-check|%s' "$SUITES" | tr '|' '\n' | sed '/^$/d' | sort -u | paste -sd'|' -)
+          node tools/harness/run-group.mjs --suites "$suites" --parallel 1
+      - name: Harness and admission controls
+        if: env.DIAGNOSE == 'true' && needs.prepare.outputs.harness_touched == '1'
+        run: npm run test:harness
       - name: Download all suite evidence
-        if: needs.prepare.outputs.profile != 'minimal'
+        if: needs.prepare.outputs.profile != 'minimal' && env.DIAGNOSE != 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: evidence-*
           path: .harness/evidence
           merge-multiple: true
       - name: Download the upstream admission
-        if: needs.prepare.outputs.profile != 'minimal'
+        if: needs.prepare.outputs.profile != 'minimal' && env.DIAGNOSE != 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: verify-admission
           path: .harness/verify
       - name: Download the incremental plan
-        if: needs.prepare.outputs.profile != 'minimal' || needs.prepare.outputs.mode == 'preflight'
+        if: env.DIAGNOSE != 'true' && (needs.prepare.outputs.profile != 'minimal' || needs.prepare.outputs.mode == 'preflight')
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -995,7 +1025,7 @@ jobs:
             --plan .harness/verify/certification-plan.json --admission .harness/verify/admission.json \
             --out .harness/verify/certification.json
       - name: Upload the certification claim
-        if: always() && needs.prepare.outputs.profile != 'minimal'
+        if: always() && needs.prepare.outputs.profile != 'minimal' && env.DIAGNOSE != 'true'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
