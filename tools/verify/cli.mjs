@@ -8,7 +8,14 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -396,6 +403,7 @@ function commandSeal() {
 
 function commandDiscoverySeal() {
 	const evidence = argument('--evidence') ?? '.harness/evidence';
+	const admittedDirectory = argument('--admitted') ?? '.harness/verify/admitted';
 	const ctx = context({ revision: process.env.GITHUB_SHA ?? 'HEAD' });
 	const verifier = currentVerifier(ctx.entries, ctx.manifest);
 	// The producing execution is part of the record, so a certification
@@ -433,6 +441,7 @@ function commandDiscoverySeal() {
 				projection,
 				requireCases: true,
 				producer,
+				admittedDirectory,
 				env: process.env,
 				runner: runnerInfo(),
 			});
@@ -480,6 +489,26 @@ async function commandShadowReuse() {
 		return;
 	}
 	try {
+		const admissionPath = argument('--admission') ?? '.harness/verify/admission.json';
+		if (existsSync(admissionPath)) {
+			const admission = readJson(admissionPath);
+			if (
+				admission.kind === 'admission' &&
+				admission.applied?.fast === true &&
+				admission.fast?.hit === true
+			) {
+				writeJson(
+					output,
+					shadowRecord({
+						decision: admission.fast,
+						identities: admission.identities,
+						comparisonStatus: 'skipped-applied',
+					}),
+				);
+				console.log('shadow-reuse: comparison skipped because fast reuse was applied');
+				return;
+			}
+		}
 		const ctx = context({ revision: 'HEAD' });
 		// Trusted admission uses main's verifier. A candidate verifier is never a
 		// substitute; if the policy ref cannot be resolved, this is a miss.
@@ -833,13 +862,6 @@ async function commandAdmit() {
 		console.log(`admit: ${reason}; every job runs fresh`);
 	};
 	if (process.env.GITHUB_EVENT_NAME !== 'merge_group') return noop('not a merge group');
-	const ctx = context({ revision: 'HEAD' });
-	let current;
-	try {
-		current = policy().verifier;
-	} catch (error) {
-		return noop(`main verifier is unavailable: ${error.message}`, 'A2');
-	}
 	const parents = git('rev-list', '--parents', '-n1', 'HEAD').trim().split(/\s+/).slice(1);
 	let declaredBase = null;
 	try {
@@ -854,6 +876,22 @@ async function commandAdmit() {
 	if (!candidate || !declaredBase || !parents.includes(declaredBase)) {
 		return noop('the merge-group base and candidate parents are not both present', 'A3');
 	}
+	// The workflow checks out the exact base in a separate worktree. The
+	// directory containing this entry point is independent of the group cwd.
+	const verifierRoot = join(import.meta.dirname, '..', '..');
+	if (
+		realpathSync(verifierRoot) === realpathSync(ROOT) ||
+		resolveRevision(verifierRoot) !== declaredBase
+	) {
+		return noop('admission must execute from the declared base worktree', 'A8');
+	}
+	let current;
+	try {
+		current = verifierAt(verifierRoot, { revision: declaredBase }).verifier;
+	} catch (error) {
+		return noop(`base verifier is unavailable: ${error.message}`, 'A2');
+	}
+	const ctx = context({ revision: 'HEAD' });
 	const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 	const repository = process.env.GITHUB_REPOSITORY;
 	// A local artifact directory needs a repository identity but no token; the
@@ -882,11 +920,7 @@ async function commandAdmit() {
 				token,
 				api: process.env.GITHUB_API_URL,
 			});
-	const candidateInputs = mainBlobs(
-		ROOT,
-		ctx.manifest,
-		process.env.VERIFY_POLICY_REF ?? 'origin/main',
-	);
+	const candidateInputs = mainBlobs(ROOT, ctx.manifest, declaredBase);
 	const fresh = existsSync(evidence)
 		? readdirSync(evidence)
 				.filter((name) => /^test-fast.*\.manifest\.json$/.test(name))
@@ -941,9 +975,15 @@ async function commandAdmit() {
 function commandDiscoveryMaterialize() {
 	const admitted = argument('--admitted') ?? '.harness/verify/admitted';
 	const evidence = argument('--evidence') ?? '.harness/evidence';
+	const admissionPath = argument('--admission') ?? '.harness/verify/admission.json';
+	if (!existsSync(admissionPath)) return;
+	const admission = readJson(admissionPath);
+	if (admission.kind !== 'admission' || !Array.isArray(admission.applied?.discovery)) return;
 	const lanes = (argument('--lanes') ?? 'fast,arch,heavy,cohort').split(',').filter(Boolean);
 	let written = 0;
 	for (const lane of lanes) {
+		const decision = admission.discovery?.[lane];
+		if (!admission.applied.discovery.includes(lane) || decision?.hit !== true) continue;
 		const path = join(admitted, `discovery.${lane}.receipt.json`);
 		if (!existsSync(path)) continue;
 		let record;
@@ -959,6 +999,17 @@ function commandDiscoveryMaterialize() {
 			process.exitCode = 1;
 			continue;
 		}
+		const payloadDigest = discoveryPayloadDigest(record);
+		const filesDigest = discoveryFilesDigest(record);
+		if (
+			record.identity !== decision.identity ||
+			payloadDigest !== decision.payloadDigest ||
+			filesDigest !== decision.filesDigest
+		) {
+			console.error(`discovery-materialize: ${lane} does not match the applied admission`);
+			process.exitCode = 1;
+			continue;
+		}
 		const files = record.files.map((entry) => (typeof entry === 'string' ? entry : entry.path));
 		const cases = record.cases.map((entry) => {
 			const prefix = `${entry.path}::`;
@@ -967,22 +1018,20 @@ function commandDiscoveryMaterialize() {
 			}
 			return { id: entry.id, name: entry.id.slice(prefix.length), path: entry.path };
 		});
-		// No single execution head produced this artifact: it was admitted across
-		// commits. It carries the admitted identity instead, and the evidence
-		// checker requires the admission record to name the same identity.
+		// The inventory was collected at the producer's head. The materialized
+		// files carry the admitted identity instead of the consumer's head.
 		const admittedMarker = {
 			identity: record.identity,
 			// The gate recomputes this digest from the files and cases below, so the
 			// payload cannot be edited while keeping a valid identity.
-			payloadDigest: discoveryPayloadDigest(record),
-			filesDigest: discoveryFilesDigest(record),
+			payloadDigest,
+			filesDigest,
 			producerRunId: record.producer?.runId ?? null,
 			producerExecutionHead: record.producer?.executionHead ?? null,
 			verifierDigest: record.verifier?.digest ?? null,
 		};
 		const provenance = {
-			// Not this run: another run listed these cases and this job only
-			// re-sealed the admitted payload.
+			// Preserve the execution that collected the inventory.
 			producer: record.producer ?? null,
 		};
 		writeJson(join(evidence, `discover.${lane}.cases.json`), {
@@ -1334,7 +1383,7 @@ async function main() {
 		);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
 	main().catch((error) => {
 		console.error(`verify: ${error.message}`);
 		process.exit(2);

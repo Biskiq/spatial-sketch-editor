@@ -151,16 +151,15 @@ against *that*; when it is on, the inventory was admitted against the candidate
 tree in `prepare` and materialized into the evidence directory. In neither case
 does the execution report define the expected population.
 
-Discovery materialization has its own binding, and it keeps provenance. A
-materialized file carries no single execution head (it was admitted across
-commits), so it carries `admitted.identity`, the payload/files digests, and the
-**original producer**; re-sealing it in `discover` preserves that producer
-instead of relabelling the listing as this run's (`readDiscoveryFile` and
-`sealDiscovery` take the payload's producer over the local one).
-`check-manifest` refuses the file unless the admission record names the same
-identity, marks that lane applied, and the recomputed payload digest matches. A
-hand-written "admitted" file is not evidence, and a reused inventory never
-claims to have been collected by the run that consumed it.
+Materialization keeps the original producer alongside the admitted identity and
+payload digests. During sealing, the discover job verifies the materialized files,
+cases and producer against the original receipt and republishes that receipt
+with its original head, verifier and digest. A later admission checks the
+receipt against the trusted run metadata and the execution head verified for
+that run. An artifact uploaded under the consumer's run ID still names the
+original producer and is refused at A1 when offered as the consumer's discovery.
+`check-manifest` requires the applied lane, admitted identity and recomputed
+payload digest before it accepts the materialized inventory.
 
 ## 4. Independent activation switches and dependencies
 
@@ -174,10 +173,10 @@ canonical inventory is collected fresh and the receipt is compared against it),
 and discovery admission works with fast reuse off (the shards still run). Neither
 implies the other, and each fails closed on its own.
 
-Both are gated by `activation.allowed` as well. A switch says *what* may be
-reused; `A8` says *whether this process may reuse anything at all*. With either
-switch on but the admitting verifier not equal to the policy verifier, `applied`
-stays empty and the recorded decision is still visible in the admission JSON.
+Both switches require `activation.allowed`. A8 requires execution from the
+base worktree and prevents applying a hit when the group changes verifier
+bytes. The admission JSON records the group's verifier digest for comparison
+with the base policy verifier.
 
 Both share two prerequisites, and both are refusals rather than fallbacks when
 they fail: the event must be `merge_group` (a `pull_request` run has no
@@ -197,8 +196,8 @@ assert it:
   defaults are the empty case.
 - A missing `verify-admission` artifact, a malformed JSON, or an absent
   `--admission` leaves the plan unchanged; every suite runs.
-- `discovery-materialize` with nothing admitted writes nothing, so `discover`
-  lists fresh.
+- `discovery-materialize` requires an applied decision and matching payload
+  digests. A receipt left behind without its admission leaves discovery fresh.
 - `check-manifest` without `--admission` and `lanes.fast < 1` fails; with an
   admission that does not say `applied.fast`, it also fails; and an applied fast
   admission that names no obligations is refused before accounting sees it. A
@@ -213,51 +212,26 @@ every switch, every miss and every error.
 
 ## 6. Protection against self-certification by a modified verifier
 
-The admitting verifier is main's, not the candidate's. `commandAdmit` resolves
-`policy().verifier` at `VERIFY_POLICY_REF` — the merge group's base sha — and
-`verifierAt` reads the workflow blob, the harness tree and the engine tree from
-*that* commit's objects. The producer's verifier is read from the producer's own
-execution commit. `A2` refuses unless the two digests are identical, so:
+The workflow checks out the declared base in a separate detached worktree and
+runs its CLI with the group checkout as the working directory. The CLI verifies
+that its own worktree is the event's base and derives policy and declared
+history inputs from that commit. A base without upstream admission leaves the
+fresh Full path in place. The non-blocking gate shadow also runs from the base
+worktree and can report A2 when the producer's verifier differs from the base.
 
-- a PR that changes `tools/verify` produces receipts under its own verifier
-  digest, which differs from main's, and **cannot reuse its own evidence** — it
-  falls back to fresh execution;
-- a receipt cannot be relabelled: the digest covers the verifier blobs, and the
-  execution tree and verifier are recomputed rather than read;
-- the removed job's receipt must be under the plan's admitted verifier, which is
-  main's digest — the same rule, applied again at the gate;
-- a producer run is admitted only if it is a successful `merge-gate` run for the
-  candidate source head, and never a fork.
+A8 also compares the group's verifier with the base verifier. A difference
+keeps `applied` empty, even when an artifact would otherwise hit. The verifier
+comparison enforces the fresh fallback. The separate base worktree establishes
+which code makes the decision.
 
-**Two boundaries, not one.** They are different requirements and the review
-should keep them separate.
+GitHub executes the candidate workflow YAML. As specified in
+[engine.md](engine.md#verifier-changes), owner review of verifier changes remains
+part of the bootstrap until C3. The required job and population checks remain
+in place with both variables unset.
 
-- The *dormant merge boundary* is `A2`: a merge group settles admission against
-  main's verifier, so a branch that changes `tools/verify` produces evidence
-  under a different digest and simply gets no hit. This is why this branch cannot
-  show a live hit before it lands, and why that absence is correct rather than a
-  defect.
-- The *activation boundary* is `A8`. Before `admit` may set `applied`, it
-  resolves the verifier of the tree it is actually running (`HEAD`) and requires
-  it to equal the policy verifier. A branch that changes the verifier therefore
-  cannot activate: its own prepare job runs its own modified verifier, `A8`
-  fails, and every job runs fresh. `A2` alone would not catch a forged producer
-  receipt; `A8` refuses to act on one in the first place.
-
-`A8` is recorded in `identities.runningVerifierDigest` and
-`activation: {allowed, code, reason}`, so the refusal is auditable rather than
-implicit.
-
-**The residual, stated plainly.** The admitting code executes from the candidate
-checkout. A candidate that rewrites `tools/verify` to fabricate a digest equal to
-main's would defeat `A2` and `A8` — neither can cryptographically separate the
-verifier from the tree it runs in. What makes that a bad trade is that such a
-change is exactly what the digest covers, it is visible in the diff, and it
-widens the lane obligations. This is the reason the switches stay off, the
-reason this review is independent, and the reason activation requires the
-owner's explicit approval rather than a passing CI run. The claim is *a changed
-verifier cannot silently reuse main's evidence, and cannot activate itself*; it
-is not *a malicious verifier cannot lie about itself*.
+The fast shadow report records `skipped-applied` when an upstream hit removed
+the fast shards. It records a mismatch when fresh manifests were expected and
+their case multiset differs, including when every expected manifest is absent.
 
 ## Evidence in the branch
 
@@ -273,28 +247,33 @@ is not *a malicious verifier cannot lie about itself*.
 - `tools/verify/workflow-shadow.test.mjs` — the live `A2` refusal, the `A1`
   source contradiction, the missing producer, the unfetchable commit, the
   non-`merge_group` event.
-- `tools/verify/activation.test.mjs` — the end-to-end control. It builds a clean
-  temporary checkout with an empty evidence directory, seals the producer's
-  artifacts from that checkout's own git objects, then drives `verify admit`,
-  `harness/matrix`, `verify discovery-materialize` and `harness/check-manifest`
-  for every switch state: off/off, discovery only, fast only, both, a corrupted
-  materialized payload, missing artifacts, and a candidate that changes the
-  verifier. It proves the resulting plan (which shards run) and the gate
-  (exact population, payload binding, obligations, fallbacks).
-- `node tools/verify/cli.mjs manifest-check`, `npm run test:harness` (147 pass,
-  0 fail, 1 skipped), `npx biome ci .` (0 errors).
+- `tools/verify/activation.test.mjs` drives the Full merge-group classifier,
+  base-worktree admission, four-shard matrix, materialization, exact population
+  checker and job-level gate. The seven scenarios cover every switch
+  combination, corrupted materialization, absent evidence and a changed
+  verifier. The combined-switch case uses the GitHub artifact adapter with
+  digest-checked ZIPs served by a local HTTP fixture. The discovery-only case
+  seals and re-admits the original receipt and rejects it when offered under
+  another run.
+- The [hosted run at aed1766ae](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46556439816)
+  produced exact-case Heavy discovery (10 files, 101 cases) and all three API
+  shards (177 passes, zero skips). This was a Heavy-enabled PR run.
 
-## What this does not claim
+## Dormant merge and live B1 acceptance
 
-- No live hit has run end to end in a merge group. Any group for this branch has
-  main's previous verifier as its base, so `A2` refuses by design; the first live
-  comparison is the first group after this lands. The end-to-end control is a
-  real CLI chain in a temporary checkout, which is stronger than a unit fixture
-  and weaker than a hosted run.
-- No heavy-lane hosted payload exists (the producer was Lean).
-- The complete-population listing is still collected; only per-lane case listings
-  are reusable.
-- No shard-count change, no selective domain gating, no PR3 work.
+The dormant change can use the fresh Full gate with both variables unset.
+The existing base has no upstream-admit entry point, so it cannot apply
+this PR's evidence in its own merge group.
+
+Live B1 qualification needs a post-merge hosted Full group whose producer and
+group use the landed verifier, with exact-case Heavy evidence on the producer.
+With the switches unset, inspect the upstream hits and confirm that the fast
+shadow comparison equals the four fresh shards. Qualify against the activation
+policy epoch required by [the verifier contract](engine.md#verifier-changes).
+After owner approval of B1, the first hosted group with fast reuse enabled must
+pass the Full population and job checks with the fast shards removed. Discovery
+activation follows the [accepted roadmap](slices.md#s2-identities-receipt-store-admission-and-exact-tree-fast-reuse).
+The independent complete-population listing still runs.
 
 ## Questions the review should answer
 

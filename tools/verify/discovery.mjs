@@ -153,6 +153,7 @@ export function sealDiscovery({
 	cases = null,
 	requireCases = false,
 	producer = null,
+	admittedDirectory = null,
 	env = process.env,
 	runner = null,
 	root = process.cwd(),
@@ -173,6 +174,32 @@ export function sealDiscovery({
 	if (requireCases && value.kind !== 'cases') {
 		throw new Error(`discovery for ${lane} is files-only; canonical cases are required`);
 	}
+	if (value.admitted || value.producer) {
+		if (!admittedDirectory)
+			throw new Error(`admitted discovery for ${lane} has no original receipt`);
+		const original = JSON.parse(
+			readFileSync(join(admittedDirectory, `discovery.${lane}.receipt.json`), 'utf8'),
+		);
+		const verified = verifyDiscoveryRecord(original, {
+			lane,
+			entries,
+			verifier,
+			projection,
+			env,
+			runner,
+			root,
+		});
+		if (
+			!verified.ok ||
+			original.inventoryKind !== value.kind ||
+			original.identity !== value.admitted?.identity ||
+			discoveryPayloadDigest(original) !== discoveryPayloadDigest(value) ||
+			digest(original.producer) !== digest(value.producer)
+		) {
+			throw new Error(`materialized discovery for ${lane} does not match its original receipt`);
+		}
+		return original;
+	}
 	return discoveryRecord({
 		lane,
 		kind: value.kind,
@@ -182,10 +209,7 @@ export function sealDiscovery({
 		entries,
 		projection,
 		head: value.head,
-		// The payload's own producer wins: re-sealing admitted evidence records
-		// who listed it, not who ran the seal.
-		producer: value.producer ?? producer,
-		admitted: value.admitted ?? null,
+		producer,
 		env,
 		runner,
 		root,

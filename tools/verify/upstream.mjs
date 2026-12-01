@@ -103,6 +103,9 @@ export function admitDiscoveryRecord({
 	}
 	const producerProblem = producerMatchesRun({ producer: record.producer }, producerRun, policy);
 	if (producerProblem) return { hit: false, code: 'A1', reason: producerProblem };
+	if (record.head && record.head !== record.producer.executionHead) {
+		return { hit: false, code: 'A1', reason: 'discovery head does not match its producer' };
+	}
 	if (!producerVerifier || producerVerifier.digest !== verifier.digest) {
 		return {
 			hit: false,
@@ -188,7 +191,7 @@ export async function admitUpstream({
 			base,
 			verifierDigest: currentVerifier.digest,
 			policyEpoch: currentVerifier.policyEpoch,
-			runningVerifierDigest: null,
+			groupVerifierDigest: null,
 			producerRunId: null,
 			producerExecutionHead: null,
 			producerExecutionTree: null,
@@ -204,29 +207,24 @@ export async function admitUpstream({
 		return record;
 	};
 
-	// The activation boundary. A merge group settles A2 against main's verifier,
-	// so a branch that changes the verifier is dormant: it cannot reuse evidence
-	// produced under a different one. Activation is stronger — the admitting code
-	// itself must be main's, or a modified verifier could certify its own change.
-	// A8 refuses to *apply* anything when the running verifier is not the policy
-	// verifier; the decision is still recorded.
+	// Admission runs with the base code. A verifier-changing group must still
+	// execute fresh, even if the looked-up producer happens to match the base.
 	const activationStart = Date.now();
-	let runningVerifier = null;
+	let groupVerifier = null;
 	try {
-		runningVerifier = verifierAt(root, { revision: 'HEAD' }).verifier;
+		groupVerifier = verifierAt(root, { revision: 'HEAD' }).verifier;
 	} catch {
 		// A tree without the verifier cannot activate; the refusal below is the answer.
 	}
 	stats.activationMs = Date.now() - activationStart;
-	record.identities.runningVerifierDigest = runningVerifier?.digest ?? null;
+	record.identities.groupVerifierDigest = groupVerifier?.digest ?? null;
 	record.activation =
-		runningVerifier !== null && runningVerifier.digest === currentVerifier.digest
+		groupVerifier?.digest === currentVerifier.digest
 			? { allowed: true, code: null, reason: null }
 			: {
 					allowed: false,
 					code: 'A8',
-					reason:
-						"the admitting verifier is not the policy verifier; activation requires main's verifier to execute",
+					reason: 'the merge group changes the base verifier; fresh execution is required',
 				};
 
 	let runs;
@@ -329,6 +327,9 @@ export async function admitUpstream({
 		};
 		return finish();
 	}
+	// Apply the verified execution head to every receipt from this run,
+	// including discovery records produced in a separate job.
+	producerRun.executionHead = producerExecutionHead;
 
 	// Discovery admission, one lane at a time.
 	const discoveryStart = Date.now();

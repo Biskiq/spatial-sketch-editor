@@ -224,6 +224,7 @@ export function compareReuse({ parts, freshManifests }) {
 export function shadowRecord({
 	decision,
 	comparison = null,
+	comparisonStatus = comparison ? (comparison.equal ? 'equal' : 'mismatch') : 'not-run',
 	identities = null,
 	retrieval = null,
 	error = null,
@@ -239,10 +240,11 @@ export function shadowRecord({
 			hit: Boolean(decision?.hit),
 			code: decision?.code ?? null,
 			reason: decision?.reason ?? null,
-			computationId: decision?.expected?.id ?? null,
+			computationId: decision?.expected?.id ?? decision?.computationId ?? null,
 			expected: decision?.expected ?? null,
 		},
 		comparison,
+		comparisonStatus,
 		error,
 	};
 }

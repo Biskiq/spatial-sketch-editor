@@ -15,24 +15,33 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
 	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+
+import { API_SHARDS } from '../harness/api-shards.mjs';
+import { digest } from './canonical.mjs';
+import { storedZip } from './testkit.mjs';
 
 const TOOLS = join(import.meta.dirname, '..', '..', 'tools');
 const REPOSITORY = 'Biskiq/spatial-sketch-editor';
 const RUN_ID = 7001;
+const CONSUMER_RUN_ID = 8001;
 
-const FAST = ['apps/editor/tests/fast-a.test.ts', 'apps/editor/tests/fast-b.test.ts'];
+const FAST = ['a', 'b', 'c', 'd'].map((name) => `apps/editor/tests/fast-${name}.test.ts`);
 const ARCH = ['apps/editor/tests/a.arch.test.ts'];
 const COHORT = ['apps/editor/tests/cohort-a.test.ts'];
 const HEAVY = ['apps/editor/tests/h.heavy.test.ts'];
@@ -90,7 +99,7 @@ function manifest() {
 		manifestVersion: 1,
 		policyEpoch: 1,
 		path: 'tools/verify/obligations.json',
-		verifierPaths: ['tools/harness/**'],
+		verifierPaths: ['tools/harness/**', 'tools/verify/**'],
 		docsProjection: { id: 'docs-v1', paths: ['^docs/.*\\.md$'] },
 		// The real suite registry, so the manifest validates exactly as the
 		// production one does; only the obligations are fixtures.
@@ -100,13 +109,24 @@ function manifest() {
 			obligation('fixture.arch', 'arch', ARCH),
 			obligation('fixture.cohort', 'cohort', COHORT),
 			obligation('fixture.heavy', 'heavy', HEAVY),
+			{
+				...obligation('fixture.api', 'tap', Object.keys(API_SHARDS).map(apiFile)),
+				producers: { tap: 'npm run test:api' },
+				freshness: 'service',
+			},
 		],
 	};
 }
 
+function apiFile(shard) {
+	return `apps/api/tests/${shard}.test.mjs`;
+}
+
 /** A clean checkout: the real tooling, a minimal tree, a synthetic merge group. */
-function checkout() {
+function checkout(t) {
 	const root = mkdtempSync(join(tmpdir(), 'biskiq-activation-'));
+	const baseDirectory = join(root, 'base-verifier');
+	t.after(() => rmSync(root, { recursive: true, force: true }));
 	cpSync(TOOLS, join(root, 'tools'), { recursive: true });
 	writeJson(root, 'tools/verify/obligations.json', manifest());
 	write(root, 'package-lock.json', '{"lockfileVersion":3}\n');
@@ -119,6 +139,17 @@ function checkout() {
 	);
 	write(root, 'apps/editor/src/value.ts', 'export const value = 1;\n');
 	for (const path of ALL) write(root, path, '// fixture test\n');
+	for (const [shard, runner] of Object.entries(API_SHARDS)) {
+		write(root, apiFile(shard), '// fixture test\n');
+		write(root, `apps/api/tests/${runner}`, `import './${shard}.test.mjs';\n`);
+	}
+	write(
+		root,
+		'apps/api/tests/run.mjs',
+		Object.keys(API_SHARDS)
+			.map((shard) => `import './${shard}.test.mjs';\n`)
+			.join(''),
+	);
 	write(root, 'docs/README.md', '# Docs\n');
 
 	git(root, 'init', '-q', '-b', 'main');
@@ -139,7 +170,7 @@ function checkout() {
 	const execution = git(root, 'commit-tree', `${group}^{tree}`, '-m', 'producer execution');
 	const event = join(root, 'event.json');
 	writeJson(root, 'event.json', { merge_group: { base_sha: base, head_sha: group } });
-	return { root, base, candidate, group, execution, event };
+	return { root, base, baseDirectory, candidate, group, execution, event };
 }
 
 const ENV = (repo, extra = {}) => {
@@ -153,7 +184,9 @@ const ENV = (repo, extra = {}) => {
 		GITHUB_EVENT_NAME: 'merge_group',
 		GITHUB_EVENT_PATH: repo.event,
 		GITHUB_SHA: repo.group,
-		VERIFY_POLICY_REF: 'origin/main',
+		VERIFY_POLICY_REF: repo.base,
+		GITHUB_RUN_ID: String(CONSUMER_RUN_ID),
+		GITHUB_RUN_ATTEMPT: '2',
 		...extra,
 	};
 	delete value.NODE_ENV;
@@ -177,7 +210,7 @@ const [execution, source, out, runId] = process.argv.slice(2);
 const lanes = ${JSON.stringify({ fast: FAST, arch: ARCH, cohort: COHORT, heavy: HEAVY })};
 const entries = committedEntries(process.cwd(), execution).entries;
 const manifest = committedManifest(process.cwd(), execution);
-const { verifier } = verifierAt(process.cwd(), { revision: 'origin/main' });
+const { verifier } = verifierAt(process.cwd(), { revision: execution });
 const runner = runnerInfo();
 const producer = {
   repository: ${JSON.stringify(REPOSITORY)},
@@ -186,7 +219,7 @@ const producer = {
   event: 'pull_request',
   runId: Number(runId),
   attempt: 1,
-  job: 'fast 1/2',
+  job: 'suite',
   sourceHead: source,
   headSha: source,
   executionHead: execution,
@@ -199,16 +232,17 @@ const write = (path, value) => {
   writeFileSync(path, JSON.stringify(value, null, 2));
 };
 const computation = suiteComputation({ entries, manifest, suite: 'npm run test:fast', runner });
-const files = lanes.fast;
-const part = makePart({
-  computation,
-  verifier,
-  producer,
-  shard: '1/2',
-  files,
-  ids: files.map((path) => path + '::case'),
-});
-write(join(out, runId, 'evidence-test-fast', 'part-1.receipt-part.json'), part);
+for (const [index, files] of [[lanes.fast[0], lanes.fast[1]], lanes.fast.slice(2)].entries()) {
+  const part = makePart({
+    computation,
+    verifier,
+    producer,
+    shard: (index + 1) + '/2',
+    files,
+    ids: files.map((path) => path + '::case'),
+  });
+  write(join(out, runId, 'evidence-test-fast-' + (index + 1), 'fast.receipt-part.json'), part);
+}
 for (const [lane, listed] of Object.entries(lanes)) {
   const suite = 'npm run test:' + lane;
   const record = discoveryRecord({
@@ -219,7 +253,8 @@ for (const [lane, listed] of Object.entries(lanes)) {
     verifier,
     entries,
     projection: suiteProjection(manifest, suite),
-    producer,
+    producer: { ...producer, job: 'discover' },
+    head: execution,
     runner,
   });
   write(join(out, runId, 'evidence-discover', 'discovery.' + lane + '.receipt.json'), record);
@@ -260,54 +295,123 @@ function run(root, script, args, env) {
 	return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
-/** Everything one merge group does after `prepare`. */
-function group(repo, { discovery, fast }) {
+/** Drive the Full merge-group classifier and the upstream admission. */
+async function group(repo, { discovery, fast, hosted = false }) {
 	const evidence = join(repo.root, '.harness', 'evidence');
 	const admitted = join(repo.root, '.harness', 'verify', 'admitted');
 	const admission = join(repo.root, '.harness', 'verify', 'admission.json');
 	const plan = join(repo.root, '.harness', 'verify', 'plan.json');
 	mkdirSync(evidence, { recursive: true });
 	const env = ENV(repo, {
+		GITHUB_OUTPUT: join(repo.root, 'outputs'),
 		VERIFY_DISCOVERY_ADMISSION: discovery ? '1' : undefined,
 		VERIFY_FAST_REUSE: fast ? '1' : undefined,
 	});
+	const classify = run(repo.root, 'tools/harness/plan.mjs', [], env);
+	assert.equal(classify.status, 0, classify.output);
+	const classified = JSON.parse(classify.output);
+	assert.equal(classified.profile, 'full');
+	assert.equal(classified.heavy, true);
+	assert.equal(classified.api, true);
+	git(repo.root, 'worktree', 'add', '-q', '--detach', repo.baseDirectory, repo.base);
 	const artifacts = join(repo.root, 'artifacts');
-	const admit = run(
-		repo.root,
-		'tools/verify/cli.mjs',
-		[
-			'admit',
-			'--evidence',
-			evidence,
-			'--out',
-			admission,
-			'--admitted-out',
-			admitted,
-			'--artifacts',
-			artifacts,
-		],
-		env,
-	);
-	assert.equal(admit.status, 0, admit.output);
+	const cli = join(repo.baseDirectory, 'tools/verify/cli.mjs');
+	const args = ['admit', '--evidence', evidence, '--out', admission, '--admitted-out', admitted];
+	if (hosted) await admitThroughGitHubStore(repo, cli, args, env, artifacts);
+	else {
+		const admit = run(repo.root, cli, [...args, '--artifacts', artifacts], env);
+		assert.equal(admit.status, 0, admit.output);
+	}
 	const matrix = run(
 		repo.root,
 		'tools/harness/matrix.mjs',
-		['--profile', 'lean', '--admission', admission, '--plan', plan],
+		[
+			'--profile',
+			classified.profile,
+			'--heavy',
+			'1',
+			'--api',
+			'1',
+			'--admission',
+			admission,
+			'--plan',
+			plan,
+		],
 		env,
 	);
 	assert.equal(matrix.status, 0, matrix.output);
-	const materialize = run(
-		repo.root,
-		'tools/verify/cli.mjs',
-		['discovery-materialize', '--admitted', admitted, '--evidence', evidence],
-		env,
-	);
-	assert.equal(materialize.status, 0, materialize.output);
-	return { evidence, admitted, admission, plan, env, admit: admit.output };
+	if (discovery) {
+		const materialize = run(
+			repo.root,
+			'tools/verify/cli.mjs',
+			['discovery-materialize', '--admitted', admitted, '--evidence', evidence],
+			env,
+		);
+		assert.equal(materialize.status, 0, materialize.output);
+	}
+	return { evidence, admitted, admission, plan, env, matrix: JSON.parse(matrix.output) };
+}
+
+async function admitThroughGitHubStore(repo, cli, args, env, artifacts) {
+	const runDirectory = join(artifacts, String(RUN_ID));
+	const archives = readdirSync(runDirectory)
+		.sort()
+		.map((name, index) => {
+			const directory = join(runDirectory, name);
+			const zip = storedZip(
+				Object.fromEntries(
+					readdirSync(directory).map((file) => [file, readFileSync(join(directory, file), 'utf8')]),
+				),
+			);
+			return {
+				zip,
+				metadata: {
+					name,
+					id: index + 1,
+					digest: `sha256:${createHash('sha256').update(zip).digest('hex')}`,
+				},
+			};
+		});
+	const requested = [];
+	const server = createServer((request, response) => {
+		const url = new URL(request.url, 'http://localhost');
+		if (url.pathname.endsWith('/actions/runs')) {
+			response.end(readFileSync(join(artifacts, 'runs.json')));
+		} else if (url.pathname.endsWith(`/runs/${RUN_ID}/artifacts`)) {
+			response.end(JSON.stringify({ artifacts: archives.map(({ metadata }) => metadata) }));
+		} else {
+			const artifact = archives.find(({ metadata }) =>
+				url.pathname.endsWith(`/artifacts/${metadata.id}/zip`),
+			);
+			if (!artifact) {
+				response.writeHead(404).end();
+				return;
+			}
+			requested.push(artifact.metadata.name);
+			response.end(artifact.zip);
+		}
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try {
+		await promisify(execFile)(process.execPath, [cli, ...args], {
+			cwd: repo.root,
+			env: {
+				...env,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+			},
+		});
+		assert.deepEqual(
+			requested.sort(),
+			archives.map(({ metadata }) => metadata.name),
+		);
+	} finally {
+		server.close();
+	}
 }
 
 /** The discover job's own output for a lane it collects, plus the other suites. */
-function freshEvidence(evidence, { fast }) {
+function freshEvidence(evidence, { fast, head }) {
 	const clear = (name) => {
 		if (existsSync(join(evidence, name))) return false;
 		return true;
@@ -316,7 +420,7 @@ function freshEvidence(evidence, { fast }) {
 		schemaVersion: 1,
 		kind: 'cases',
 		lane,
-		head: null,
+		head,
 		files: files.map((path) => ({ path })),
 		cases: files.map((path) => ({ path, name: 'case', id: `${path}::case` })),
 	});
@@ -339,15 +443,15 @@ function freshEvidence(evidence, { fast }) {
 		schemaVersion: 1,
 		kind: 'files',
 		lane: 'complete',
-		head: null,
+		head,
 		files: ALL.map((path) => ({ path })),
 	});
 	const shard = (index) => ({
 		schemaVersion: 1,
 		kind: 'vitest',
 		suite: 'npm run test:fast',
-		shard: `${index}/2`,
-		head: null,
+		shard: `${index}/4`,
+		head,
 		runner: { os: 'linux', arch: 'x64', node: 'v22' },
 		counts: { files: 1, cases: 1, passed: 1, failed: 0, skipped: 0, todo: 0 },
 		files: [
@@ -360,14 +464,15 @@ function freshEvidence(evidence, { fast }) {
 		todo: [],
 	});
 	if (fast) {
-		writeJson(evidence, 'fast-1.manifest.json', shard(1));
-		writeJson(evidence, 'fast-2.manifest.json', shard(2));
+		for (let index = 1; index <= FAST.length; index += 1) {
+			writeJson(evidence, `test-fast.shard-${index}-4.manifest.json`, shard(index));
+		}
 	}
 	const lane = (suite, files) => ({
 		schemaVersion: 1,
 		kind: 'vitest',
 		suite,
-		head: null,
+		head,
 		runner: { os: 'linux', arch: 'x64', node: 'v22' },
 		counts: {
 			files: files.length,
@@ -386,12 +491,29 @@ function freshEvidence(evidence, { fast }) {
 	});
 	writeJson(evidence, 'arch.manifest.json', lane('npm run test:arch', ARCH));
 	writeJson(evidence, 'cohort.manifest.json', lane('npm run test:cohort', COHORT));
+	writeJson(evidence, 'heavy.manifest.json', lane('npm run test:heavy', HEAVY));
+	for (const shard of Object.keys(API_SHARDS)) {
+		writeJson(evidence, `test-api-${shard}.manifest.json`, {
+			schemaVersion: 1,
+			kind: 'tap',
+			suite: 'npm run test:api',
+			shard,
+			head,
+			exitCode: 0,
+			runner: { os: 'linux', arch: 'x64', node: 'v22' },
+			counts: { files: 1, cases: 1, passed: 1, failed: 0, skipped: 0, todo: 0 },
+			files: [{ path: apiFile(shard) }],
+			skipped: [],
+			todo: [],
+			tap: { parsed: true, tests: 1, plan: 1, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 },
+		});
+	}
 	for (const suite of COMMANDS) {
 		writeJson(evidence, `${suite.replace(/\W+/g, '-')}.manifest.json`, {
 			schemaVersion: 1,
 			kind: 'command',
 			suite,
-			head: null,
+			head,
 			counts: { files: 0, cases: 0, passed: 0, failed: 0, skipped: 0, todo: 0 },
 			files: [],
 			skipped: [],
@@ -402,7 +524,7 @@ function freshEvidence(evidence, { fast }) {
 }
 
 function check(repo, plan, evidence, admission, env) {
-	return run(
+	const population = run(
 		repo.root,
 		'tools/harness/check-manifest.mjs',
 		[
@@ -417,61 +539,127 @@ function check(repo, plan, evidence, admission, env) {
 		],
 		env,
 	);
+	if (population.status !== 0) return population;
+	const jobs = Object.fromEntries(
+		['prepare', 'discover', 'lint', 'suite', 'api'].map((job) => [job, { result: 'success' }]),
+	);
+	jobs.prepare.outputs = { profile: 'full', heavy: '1', api: '1' };
+	return run(repo.root, 'tools/harness/gate.mjs', [], {
+		...env,
+		EVENT_NAME: 'merge_group',
+		CI_GATE_JOBS: JSON.stringify(jobs),
+	});
 }
 
-function clean(repo) {
-	rmSync(repo.root, { recursive: true, force: true });
-}
-
-test('both switches off: every suite runs and the admission applies nothing', () => {
-	const repo = checkout();
+test('both switches off: every suite runs and the admission applies nothing', async (t) => {
+	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: false, fast: false });
+	const result = await group(repo, { discovery: false, fast: false });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.equal(admission.fast.hit, true, admission.fast.reason);
 	assert.deepEqual(admission.applied, { discovery: [], fast: false });
 	const plan = JSON.parse(readFileSync(result.plan, 'utf8'));
 	assert.deepEqual(plan.admitted, []);
-	assert.deepEqual(plan.lanes, { fast: 2, arch: 1, heavy: 0, cohort: 1 });
-	freshEvidence(result.evidence, { fast: true });
+	assert.deepEqual(plan.lanes, { fast: 4, arch: 1, heavy: 1, cohort: 1 });
+	const baseline = run(repo.root, 'tools/harness/matrix.mjs', ['--profile', 'full'], result.env);
+	assert.equal(baseline.status, 0, baseline.output);
+	assert.deepEqual(result.matrix, JSON.parse(baseline.output));
+	const directOutput = join(repo.root, 'candidate-admission.json');
+	const direct = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		['admit', '--out', directOutput],
+		result.env,
+	);
+	assert.equal(direct.status, 0, direct.output);
+	assert.equal(JSON.parse(readFileSync(directOutput, 'utf8')).code, 'A8');
+	freshEvidence(result.evidence, { fast: true, head: repo.group });
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	clean(repo);
 });
 
-test('discovery only: the inventory is materialized and the shards still run', () => {
-	const repo = checkout();
+test('discovery only: the inventory is materialized and the shards still run', async (t) => {
+	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: true, fast: false });
+	const result = await group(repo, { discovery: true, fast: false });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.deepEqual(admission.applied, {
 		discovery: ['fast', 'arch', 'heavy', 'cohort'],
 		fast: false,
 	});
 	const plan = JSON.parse(readFileSync(result.plan, 'utf8'));
-	assert.equal(plan.lanes.fast, 2);
+	assert.equal(plan.lanes.fast, 4);
 	const materialized = JSON.parse(
 		readFileSync(join(result.evidence, 'discover.fast.cases.json'), 'utf8'),
 	);
 	// Provenance: the payload names the run that listed it, not this one.
 	assert.equal(materialized.producer.runId, RUN_ID);
 	assert.equal(materialized.admitted.identity, admission.discovery.fast.identity);
-	freshEvidence(result.evidence, { fast: true });
-	// Fresh evidence must not overwrite the materialized payload.
-	assert.equal(
-		JSON.parse(readFileSync(join(result.evidence, 'discover.fast.cases.json'), 'utf8')).admitted
-			.identity,
-		admission.discovery.fast.identity,
+	freshEvidence(result.evidence, { fast: true, head: repo.group });
+	const seal = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		['discovery-seal', '--evidence', result.evidence, '--admitted', result.admitted],
+		result.env,
 	);
+	assert.equal(seal.status, 0, seal.output);
+	const artifacts = join(repo.root, 'artifacts');
+	const name = 'discovery.fast.receipt.json';
+	const resealed = readFileSync(join(result.evidence, name), 'utf8');
+	const originalPath = join(String(RUN_ID), 'evidence-discover', name);
+	assert.deepEqual(
+		JSON.parse(resealed),
+		JSON.parse(readFileSync(join(artifacts, originalPath), 'utf8')),
+	);
+
+	const readmit = () => {
+		const output = join(repo.root, 'readmission.json');
+		const result = run(
+			repo.root,
+			join(repo.baseDirectory, 'tools/verify/cli.mjs'),
+			['admit', '--out', output, '--artifacts', artifacts],
+			ENV(repo, { VERIFY_DISCOVERY_ADMISSION: '1', VERIFY_FAST_REUSE: '0' }),
+		);
+		assert.equal(result.status, 0, result.output);
+		return JSON.parse(readFileSync(output, 'utf8'));
+	};
+	write(artifacts, originalPath, resealed);
+	assert.equal(readmit().discovery.fast.hit, true);
+
+	const { digest: _originalDigest, ...wrongExecution } = JSON.parse(resealed);
+	wrongExecution.head = repo.group;
+	wrongExecution.producer.executionHead = repo.group;
+	writeJson(artifacts, originalPath, { ...wrongExecution, digest: digest(wrongExecution) });
+	const wrongHead = readmit();
+	assert.equal(wrongHead.discovery.fast.code, 'A1');
+	assert.match(wrongHead.discovery.fast.reason, /execution head/);
+
+	// Publishing the same receipt under a consumer's run cannot make the
+	// consumer its producer. The run metadata and original producer must agree.
+	const runs = JSON.parse(readFileSync(join(artifacts, 'runs.json'), 'utf8'));
+	runs.workflow_runs[0].id = CONSUMER_RUN_ID;
+	writeJson(artifacts, 'runs.json', runs);
+	write(artifacts, join(String(CONSUMER_RUN_ID), 'evidence-discover', name), resealed);
+	const borrowed = readmit();
+	assert.equal(borrowed.discovery.fast.code, 'A1');
+	assert.match(borrowed.discovery.fast.reason, /run id/);
+	assert.deepEqual(borrowed.applied.discovery, []);
+	const badSeal = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		['discovery-seal', '--evidence', result.evidence, '--admitted', join(repo.root, 'missing')],
+		result.env,
+	);
+	assert.equal(badSeal.status, 1, badSeal.output);
+
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	clean(repo);
 });
 
-test('fast only: the shards are removed and the receipt proves their population', () => {
-	const repo = checkout();
+test('fast only: the shards are removed and the receipt proves their population', async (t) => {
+	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: false, fast: true });
+	const result = await group(repo, { discovery: false, fast: true });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.equal(admission.applied.fast, true);
 	assert.equal(admission.fast.obligations.includes('fixture.fast'), true);
@@ -479,32 +667,63 @@ test('fast only: the shards are removed and the receipt proves their population'
 	assert.equal(plan.lanes.fast, 0);
 	assert.equal(plan.requiredSuites.includes('npm run test:fast'), false);
 	assert.deepEqual(plan.admitted, ['npm run test:fast']);
-	freshEvidence(result.evidence, { fast: false });
+	freshEvidence(result.evidence, { fast: false, head: repo.group });
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	clean(repo);
+	const shadowPath = join(repo.root, 'shadow.json');
+	const shadow = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		[
+			'shadow-reuse',
+			'--evidence',
+			result.evidence,
+			'--admission',
+			result.admission,
+			'--out',
+			shadowPath,
+		],
+		result.env,
+	);
+	assert.equal(shadow.status, 0, shadow.output);
+	const report = JSON.parse(readFileSync(shadowPath, 'utf8'));
+	assert.equal(report.decision.hit, true);
+	assert.equal(report.comparison, null);
+	assert.equal(report.comparisonStatus, 'skipped-applied');
 });
 
-test('both enabled: the admitted inventory and the admitted receipt agree exactly', () => {
-	const repo = checkout();
+test('both enabled: the admitted inventory and the admitted receipt agree exactly', async (t) => {
+	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: true, fast: true });
+	const result = await group(repo, { discovery: true, fast: true, hosted: true });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.deepEqual(admission.applied.discovery, ['fast', 'arch', 'heavy', 'cohort']);
 	assert.equal(admission.applied.fast, true);
 	const plan = JSON.parse(readFileSync(result.plan, 'utf8'));
 	assert.equal(plan.lanes.fast, 0);
-	freshEvidence(result.evidence, { fast: false });
+	freshEvidence(result.evidence, { fast: false, head: repo.group });
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	clean(repo);
+	for (const [name, message] of [
+		['discover.heavy.cases.json', /heavy has no canonical case inventory/],
+		['discover.complete.json', /complete has no canonical discovery artifact/],
+		['test-api-core.manifest.json', /API lane produced 2 shard manifests/],
+	]) {
+		const path = join(result.evidence, name);
+		const original = readFileSync(path);
+		rmSync(path);
+		const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
+		assert.equal(gate.status, 1, gate.output);
+		assert.match(gate.output, message);
+		writeFileSync(path, original);
+	}
 });
 
-test('a corrupted materialized payload is refused', () => {
-	const repo = checkout();
+test('a corrupted materialized payload is refused', async (t) => {
+	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: true, fast: true });
-	freshEvidence(result.evidence, { fast: false });
+	const result = await group(repo, { discovery: true, fast: true });
+	freshEvidence(result.evidence, { fast: false, head: repo.group });
 	const path = join(result.evidence, 'discover.fast.cases.json');
 	const value = JSON.parse(readFileSync(path, 'utf8'));
 	writeJson(result.evidence, 'discover.fast.cases.json', {
@@ -514,31 +733,53 @@ test('a corrupted materialized payload is refused', () => {
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.notEqual(gate.status, 0);
 	assert.match(gate.output, /does not match the admitted payload/);
-	clean(repo);
 });
 
-test('missing producer evidence falls back to every suite', () => {
-	const repo = checkout();
-	const result = group(repo, { discovery: true, fast: true });
+test('missing producer evidence falls back to every suite', async (t) => {
+	const repo = checkout(t);
+	const result = await group(repo, { discovery: true, fast: true });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.deepEqual(admission.applied, { discovery: [], fast: false });
 	assert.equal(admission.fast.hit, false);
 	const plan = JSON.parse(readFileSync(result.plan, 'utf8'));
-	assert.deepEqual(plan.lanes, { fast: 2, arch: 1, heavy: 0, cohort: 1 });
-	freshEvidence(result.evidence, { fast: true });
+	assert.deepEqual(plan.lanes, { fast: 4, arch: 1, heavy: 1, cohort: 1 });
+	producer(repo, join(repo.root, 'artifacts'));
+	const name = 'discovery.fast.receipt.json';
+	mkdirSync(result.admitted, { recursive: true });
+	cpSync(
+		join(repo.root, 'artifacts', String(RUN_ID), 'evidence-discover', name),
+		join(result.admitted, name),
+	);
+	rmSync(result.admission);
+	const materialize = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		['discovery-materialize', '--admitted', result.admitted, '--evidence', result.evidence],
+		result.env,
+	);
+	assert.equal(materialize.status, 0, materialize.output);
+	assert.equal(existsSync(join(result.evidence, 'discover.fast.cases.json')), false);
+	writeJson(dirname(result.admission), 'admission.json', admission);
+	freshEvidence(result.evidence, { fast: true, head: repo.group });
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	clean(repo);
 });
 
-test('a candidate verifier is never allowed to activate itself', () => {
-	const repo = checkout();
-	// The candidate changes the verifier. Its own evidence can never activate:
-	// the admitting code is not main's, so A8 refuses to apply anything even
-	// when the other invariants are satisfied.
+test('a candidate verifier is never allowed to activate itself', async (t) => {
+	const repo = checkout(t);
+	// Give the candidate CLI a distinct, failing entry point. A8 must come
+	// from the base CLI while A2 still sees the producer's changed verifier.
 	git(repo.root, 'checkout', '-q', 'candidate');
-	write(repo.root, 'tools/harness/run-suite.mjs', 'export const executor = 2;\n');
-	git(repo.root, 'add', '-A');
+	const candidateCli = 'tools/verify/cli.mjs';
+	write(
+		repo.root,
+		candidateCli,
+		readFileSync(join(repo.root, candidateCli), 'utf8').replace(
+			'async function commandAdmit() {',
+			'async function commandAdmit() { throw new Error("candidate admission must not run");',
+		),
+	);
+	git(repo.root, 'add', candidateCli);
 	git(repo.root, 'commit', '-q', '-m', 'change the verifier');
 	repo.candidate = git(repo.root, 'rev-parse', 'HEAD');
 	git(repo.root, 'checkout', '-q', 'main');
@@ -557,13 +798,16 @@ test('a candidate verifier is never allowed to activate itself', () => {
 		merge_group: { base_sha: repo.base, head_sha: repo.group },
 	});
 	producer(repo, join(repo.root, 'artifacts'));
-	const result = group(repo, { discovery: true, fast: true });
+	const result = await group(repo, { discovery: true, fast: true });
 	const admission = JSON.parse(readFileSync(result.admission, 'utf8'));
 	assert.equal(admission.activation.allowed, false);
 	assert.equal(admission.activation.code, 'A8');
+	assert.equal(admission.discovery.fast.code, 'A2');
 	assert.deepEqual(admission.applied, { discovery: [], fast: false });
 	const plan = JSON.parse(readFileSync(result.plan, 'utf8'));
-	assert.deepEqual(plan.lanes, { fast: 2, arch: 1, heavy: 0, cohort: 1 });
+	assert.deepEqual(plan.lanes, { fast: 4, arch: 1, heavy: 1, cohort: 1 });
 	assert.deepEqual(plan.admitted, []);
-	clean(repo);
+	freshEvidence(result.evidence, { fast: true, head: repo.group });
+	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
+	assert.equal(gate.status, 0, gate.output);
 });

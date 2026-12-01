@@ -217,11 +217,8 @@ export class GitHubArtifactStore {
 	}
 
 	async findRuns({ headSha, event = 'pull_request', perPage = 100, pages = 3 }) {
-		// A pull_request run's head_sha is the synthetic execution commit, not
-		// the PR source head. Ask for the event's runs and match the trusted
-		// pull_requests head identity as well as the execution head. The source
-		// head is the only identity a merge group can look up by, so a page that
-		// misses it is not an answer.
+		// Search by PR source head. GitHub can omit pull_requests metadata,
+		// so also match the run's head_sha as reported by the runs endpoint.
 		const matches = (run) =>
 			!headSha ||
 			run.head_sha === headSha ||

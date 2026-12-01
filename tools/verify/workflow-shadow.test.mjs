@@ -256,6 +256,8 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	}
 	const record = JSON.parse(readFileSync(output));
 	assert.equal(record.decision.hit, true, JSON.stringify(record));
+	assert.equal(record.comparisonStatus, 'mismatch');
+	assert.equal(record.comparison.equal, false);
 	assert.equal(record.identities.sourceHead, repo.candidate);
 	assert.equal(record.identities.executionHead, repo.group);
 	assert.equal(record.identities.producerExecutionHead, repo.prExecution);

@@ -201,28 +201,18 @@ semantics, and refuses a record sealed for another platform.
 admission replaces the fresh fast shards; a missing case, another verifier, a
 plan that both schedules and admits, and a missing admission record all fail.
 
-## Remaining blockers
+## Hosted qualification still required
 
-1. **The live hit is not yet a live run.** A merge group settles A2 against
-   main's verifier. This branch changes the verifier, so any group for it has a
-   base — main — whose verifier is the previous one, and admission refuses at
-   `A2`. That is correct. The first live comparison is the first merge group
-   after this branch lands.
-2. **The first hosted `shadow-reuse` cannot be green before the merge.** The
-   same `A2` result. The replay above is the only way to see the decision before
-   landing, and it is labelled as such.
-3. **Discovery of the complete population is still collected.** A discovery hit
-   removes the per-lane case listings, not the `complete` files listing: deriving
-   the expected population from the lanes it is meant to check would be
-   circular. The discover job keeps its checkout, install and sync.
-4. **The heavy lane was not exercised on hosted data.** The producer was a Lean
-   PR, so heavy discovery has no hosted payload to admit; the coverage comes from
-   the unit controls.
-5. **Independent frontier review and owner approval are outstanding.** Until
-   both, `VERIFY_FAST_REUSE` and `VERIFY_DISCOVERY_ADMISSION` stay unset.
-6. **Shard count and the artifact store remain as PR2 left them.** No shard
-   decision is taken here, and production artifact latency is measured from this
-   host, not from a hosted runner.
+The historical replay used a Lean producer and did not include Heavy discovery.
+The [run at aed1766ae](https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46556439816)
+included 101 Heavy cases and 177 API passes across three shards with zero skips.
+A post-merge hosted Full group must still prove admission of a Heavy-enabled
+producer under the landed verifier and compare the admitted fast result with
+its fresh four-shard execution before the owner approves activation. See
+[the review handoff](b1-review-handoff.md#dormant-merge-and-live-b1-acceptance).
+
+The discover job retains checkout, install, sync and independently lists the
+complete file population. An admitted inventory saves a per-lane listing.
 
 ## Verification
 
