@@ -1,53 +1,34 @@
-/**
- * The independent verifier anchor.
- *
- * A candidate is never certified by a verifier it changes. The gate already
- * loads the admitting verifier from the declared base. The anchor is the
- * independent second derivation: it runs from the default branch's code and
- * recomputes the expected certification identity for the candidate, then
- * compares it with the certification the gate emitted. Any difference is a
- * refusal, so a modified gate cannot publish a status main would not.
- *
- * Until C3 the anchor job is dormant and the workflow YAML is the stated
- * residual risk. It is a job in the single merge-gate workflow rather than a
- * second workflow file: the merge gate already declares `merge_group`, so a
- * ruleset-required check name is satisfied in the queue, and the repository
- * keeps one verification workflow.
- */
+/** Compare a gate claim with the base verifier's independent certification. */
 import { digest } from './canonical.mjs';
-
-const PURPOSES = new Set(['integration', 'postsubmit', 'audit', 'release', 'preflight']);
-
-/**
- * The identity fields the anchor re-derives with main's code.
- *
- * The obligation rows are not compared here: they are the gate's accounting,
- * and the anchor's job is to establish that the certification was produced by
- * the admitted verifier over the expected plan. A mismatched plan digest is a
- * different certification even when every row looks plausible.
- */
-export function anchorExpectation({ verifier, planDigest, headSha, baseSha, purpose }) {
-	if (!verifier || typeof verifier.digest !== 'string') {
-		throw new Error('anchor: the policy verifier is unavailable');
-	}
-	if (!PURPOSES.has(purpose)) throw new Error(`anchor: unknown certification purpose ${purpose}`);
-	const value = {
-		verifierDigest: verifier.digest,
-		policyEpoch: verifier.policyEpoch,
-		planDigest,
-		headSha,
-		baseSha,
-		purpose,
-	};
-	return { ...value, id: digest({ kind: 'anchor-expectation', ...value }) };
-}
+import { certificationIdVerifies } from './records.mjs';
 
 /** Compare the gate's claim with the anchor's independent derivation. */
-export function anchorCheck({ claimed, expected }) {
+export function anchorCheck({ claimed, expected, qualified = false }) {
 	const mismatches = [];
 	if (!claimed || claimed.kind !== 'certification') {
 		return { ok: false, mismatches: ['no certification was emitted by the gate'] };
 	}
+	if (
+		!expected ||
+		expected.status !== 'complete' ||
+		!certificationIdVerifies(expected) ||
+		!Array.isArray(expected.obligations)
+	) {
+		return {
+			ok: false,
+			mismatches: ['the base verifier did not independently certify the population'],
+		};
+	}
+	if (claimed.status !== 'complete' || !certificationIdVerifies(claimed)) {
+		mismatches.push('the claimed certification is incomplete or its id does not verify');
+	}
+	if (
+		!Array.isArray(claimed.obligations) ||
+		digest(claimed.obligations) !== digest(expected.obligations)
+	) {
+		mismatches.push('the claimed obligation rows differ from the base derivation');
+	}
+	if (!qualified) mismatches.push('successor qualification did not pass');
 	const fields = [
 		['purpose', 'purpose'],
 		['headSha', 'headSha'],

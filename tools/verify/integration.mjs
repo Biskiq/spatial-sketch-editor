@@ -11,7 +11,7 @@
  * `applied` is false by default: with no domain enabled this module reports
  * `mode: 'full'` and the gate schedules exactly what it schedules today.
  */
-import { digest, matchesAny } from './canonical.mjs';
+import { digest, laneOfTest, matchesAny } from './canonical.mjs';
 import { enabledDomains } from './activation.mjs';
 import { laneOfSuite } from './computations.mjs';
 import { certificationRecord } from './records.mjs';
@@ -47,7 +47,9 @@ function testFilesFor(obligation, testPaths) {
 export function integrationPlan({
 	manifest,
 	plan,
+	head = null,
 	testPaths,
+	cohort = new Set(),
 	env = process.env,
 	safetyNet = null,
 	base = null,
@@ -114,8 +116,9 @@ export function integrationPlan({
 	const addSuite = (suite, files, { whole = false } = {}) => {
 		const lane = laneOfSuite(manifest, suite);
 		const entry = suites[suite] ?? { files: new Set(), whole: false, lane };
-		for (const file of files) entry.files.add(file);
-		if (whole || !FILE_SCOPED_LANES.has(lane)) entry.whole = true;
+		const laneFiles = files.filter((file) => laneOfTest(file, cohort) === lane);
+		for (const file of laneFiles) entry.files.add(file);
+		if (whole || laneFiles.length === 0 || !FILE_SCOPED_LANES.has(lane)) entry.whole = true;
 		suites[suite] = entry;
 	};
 
@@ -183,6 +186,7 @@ export function integrationPlan({
 		reason: `domains ${activation.domains.join(', ')} run the plan`,
 		code: null,
 		base,
+		head,
 		verifierDigest: verifier.digest,
 		policyEpoch: verifier.policyEpoch,
 		safetyNetRun: safetyNet.runId ?? null,

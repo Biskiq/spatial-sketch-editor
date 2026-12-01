@@ -49,7 +49,7 @@ concurrency:
   # A merge group is an isolated validation of one batch. Cancelling it when
   # another group appears would discard evidence GitHub is already waiting for.
   # A superseded push or audit is safe to cancel; the newer commit is the tip.
-  group: merge-gate-${{ github.event_name }}-${{ github.event.merge_group.head_sha || github.ref }}
+  group: merge-gate-${{ github.event_name }}-${{ github.event.action == 'labeled' && github.event.label.name != 'verify' && github.run_id || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' && github.event_name != 'push' }}
 env:
   CI: '1'
@@ -63,7 +63,7 @@ jobs:
     name: classify and plan
     # A readiness label event without the label is not a verification run.
     if: >-
-      (github.event.action != 'labeled' || contains(github.event.pull_request.labels.*.name, 'verify')) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'verify') &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose != 'audit'))
     runs-on: ubuntu-24.04
@@ -77,6 +77,12 @@ jobs:
       matrix: ${{ steps.suites.outputs.matrix }}
       mode: ${{ steps.population.outputs.mode }}
       run_suites: ${{ steps.population.outputs.run_suites }}
+      verifier_changed: ${{ steps.verifier.outputs.changed }}
+      verifier_base: ${{ steps.verifier.outputs.base }}
+      verifier_bootstrap: ${{ steps.verifier.outputs.bootstrap }}
+      integration_mode: ${{ steps.integration.outputs.mode }}
+      integration_api: ${{ steps.integration.outputs.api }}
+      integration_static: ${{ steps.integration.outputs.static_suites }}
       group_run: ${{ steps.postsubmit.outputs.run }}
       postsubmit_api: ${{ steps.postsubmit.outputs.api }}
       discover_lanes: ${{ steps.postsubmit.outputs.discover_lanes }}
@@ -131,13 +137,34 @@ jobs:
           node-version: 22
       - id: plan
         run: node tools/harness/plan.mjs
+      - name: Detect changes to the base verifier
+        id: verifier
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          detector=tools/verify/overlay.mjs
+          if git cat-file -e "$BASE_SHA:$detector" 2>/dev/null; then
+            verifier="$RUNNER_TEMP/base-detect"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            detector="$verifier/$detector"
+          else
+            echo 'bootstrap=1' >> "$GITHUB_OUTPUT"
+          fi
+          changed=$(node "$detector" detect "$BASE_SHA" "$GITHUB_SHA")
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Decide the push population (readiness trigger)
         id: readiness
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name != 'push'
         env:
           # Activation switch. Off by default: every push runs the Lean set
           # exactly as today, whatever label it carries.
           VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          SOURCE_HEAD: ${{ steps.source.outputs.source || github.sha }}
         run: |
           mkdir -p .harness/verify
           base="${{ steps.plan.outputs.base }}"
@@ -151,9 +178,10 @@ jobs:
           labels=$(node -e 'const e=require(process.env.GITHUB_EVENT_PATH);process.stdout.write((e.pull_request?.labels??[]).map(l=>l.name).join(","))')
           node tools/verify/cli.mjs readiness \
             --event "$GITHUB_EVENT_NAME" \
-            --action "${{ github.event.action }}" \
+            --action "$EVENT_ACTION" \
+            --label "$EVENT_LABEL" \
+            --head "$GITHUB_SHA" --base "$base" \
             --labels "$labels" \
-            --review-state "${{ github.event.pull_request.draft && 'draft' || 'ready_for_review' }}" \
             --changed .harness/verify/changed.json \
             --github-output "$GITHUB_OUTPUT" \
             --out .harness/verify/readiness.json
@@ -189,6 +217,8 @@ jobs:
           PLANNED: ${{ steps.plan.outputs.profile }}
           PLANNED_HEAVY: ${{ steps.plan.outputs.heavy }}
           PLANNED_API: ${{ steps.plan.outputs.api }}
+          VERIFIER_CHANGED: ${{ steps.verifier.outputs.changed }}
+          MODE: ${{ steps.readiness.outputs.mode }}
         run: |
           profile="$PLANNED"
           heavy="$PLANNED_HEAVY"
@@ -197,7 +227,9 @@ jobs:
           # deletions, unresolved imports and unavailable bytes. That fallback
           # is a guarantee, not a forecast: the run must execute the population
           # the plan demands, or its claim is incomplete by construction.
-          if [ -f .harness/verify/plan.json ] && [ "$(node -p "require('./.harness/verify/plan.json').full === true")" = "true" ]; then
+          if [ "$VERIFIER_CHANGED" = "1" ] || {
+            [ "$MODE" != "diagnostic" ] && [ -f .harness/verify/plan.json ] && [ "$(node -p "require('./.harness/verify/plan.json').full === true")" = "true" ]
+          }; then
             echo "plan: the planner fell back to Full; the matrix follows"
             profile=full
             heavy=1
@@ -217,7 +249,7 @@ jobs:
           fi
       - name: Admit reusable evidence upstream (shadow, non-blocking)
         id: admit
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' && steps.verifier.outputs.changed != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -246,33 +278,28 @@ jobs:
             --admitted-out .harness/verify/admitted
       - name: Plan the selective integration gate (dormant unless a domain is enabled)
         id: integration
-        if: github.event_name == 'merge_group' && vars.VERIFY_INTEGRATION_DOMAINS != ''
+        if: github.event_name == 'merge_group' && steps.verifier.outputs.changed != '1' && vars.VERIFY_INTEGRATION_DOMAINS != ''
         continue-on-error: true
         env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
-          # The safety net is main's latest complete postsubmit. Without one,
-          # `integrationPlan` refuses to narrow and the Full population runs.
-          run=$(gh run list --workflow "Merge gate" --branch main --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run" ]; then
-            gh run download "$run" --name verify-postsubmit --dir .harness/verify/postsubmit || true
-            gh run download "$run" --name verify-red-main --dir .harness/verify/red || true
+          if ! git cat-file -e "$BASE_SHA:tools/verify/safetynet.mjs" 2>/dev/null; then
+            echo "integration: the base cannot read its safety net; Full"
+            exit 0
           fi
-          if [ -f .harness/verify/postsubmit/postsubmit-certification.json ]; then
-            cp .harness/verify/postsubmit/postsubmit-certification.json .harness/verify/postsubmit-certification.json
-          fi
-          if [ -f .harness/verify/red/red-main.json ]; then
-            cp .harness/verify/red/red-main.json .harness/verify/red-main.json
-          fi
-          node tools/verify/cli.mjs integration \
-            --head "$GITHUB_SHA" \
-            --base "${{ github.event.merge_group.base_sha }}" \
-            --plan .harness/verify/plan.json \
-            --safety-net .harness/verify/postsubmit-certification.json \
-            --red-main .harness/verify/red-main.json \
-            --out .harness/verify/integration-plan.json
+          verifier="$RUNNER_TEMP/base-integration"
+          git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          node "$verifier/tools/verify/cli.mjs" plan --base "$BASE_SHA" --head "$GITHUB_SHA" \
+            --out .harness/verify/integration-input-plan.json
+          node "$verifier/tools/verify/cli.mjs" safety-net --base "$BASE_SHA" --out .harness/verify/safety-net.json
+          node "$verifier/tools/verify/cli.mjs" integration --head "$GITHUB_SHA" --base "$BASE_SHA" \
+            --plan .harness/verify/integration-input-plan.json --safety-net .harness/verify/safety-net.json \
+            --admission .harness/verify/admission.json --out .harness/verify/integration-plan.json \
+            --github-output "$GITHUB_OUTPUT"
       - name: Upload the upstream admission
         if: always()
         continue-on-error: true
@@ -317,7 +344,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - id: suites
-        if: steps.plan.outputs.profile != 'minimal'
+        if: steps.fullness.outputs.profile != 'minimal'
         env:
           EVENT: ${{ github.event_name }}
           PROFILE: ${{ steps.fullness.outputs.profile }}
@@ -325,12 +352,24 @@ jobs:
           API: ${{ steps.fullness.outputs.api }}
           MODE: ${{ steps.readiness.outputs.mode }}
           ONLY: ${{ steps.readiness.outputs.suites }}
+          INTEGRATION_MODE: ${{ steps.integration.outputs.mode }}
+          VERIFIER_CHANGED: ${{ steps.verifier.outputs.changed }}
+          BASE_SHA: ${{ steps.verifier.outputs.base }}
         run: |
+          harness=tools/harness
+          if [ "$VERIFIER_CHANGED" = "1" ]; then
+            verifier="$RUNNER_TEMP/base-matrix"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            harness="$verifier/tools/harness"
+          fi
           if [ "$EVENT" = "push" ]; then
             # Only the lanes the group did not already prove run here.
             matrix=$(node tools/harness/matrix.mjs --profile full --heavy 1 --api 1 \
               --only-file .harness/verify/postsubmit-plan.json)
-          elif [ "$MODE" = "diagnostic" ]; then
+          elif [ "$INTEGRATION_MODE" = "selected" ]; then
+            matrix=$(node tools/harness/matrix.mjs --integration-plan .harness/verify/integration-plan.json)
+          elif [ "$MODE" = "diagnostic" ] && [ "$VERIFIER_CHANGED" != "1" ]; then
             if [ -z "$ONLY" ]; then
               matrix='{"include":[]}'
             else
@@ -339,7 +378,7 @@ jobs:
           else
             # An applied admission removes the suite it admitted from the matrix;
             # a shadow decision never does, because `applied` stays false.
-            matrix=$(node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" \
+            matrix=$(node "$harness/matrix.mjs" --profile "$PROFILE" --heavy "$HEAVY" --api "$API" \
               --admission .harness/verify/admission.json --plan .harness/plan.json)
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -361,7 +400,8 @@ jobs:
     # execute; the group's discovery proves the group's membership, not this
     # run's.
     if: >-
-      needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode != 'diagnostic' &&
+      needs.prepare.outputs.profile != 'minimal' &&
+      (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1') &&
       github.event_name != 'schedule' &&
       (github.event_name != 'push' || needs.prepare.outputs.discover_lanes != '')
     runs-on: ubuntu-24.04
@@ -385,6 +425,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Overlay the base verifier
+        if: needs.prepare.outputs.verifier_changed == '1'
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          detector=tools/verify/overlay.mjs
+          if git cat-file -e "$BASE_SHA:$detector" 2>/dev/null; then
+            verifier="$RUNNER_TEMP/base-overlay"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            detector="$verifier/$detector"
+          fi
+          node "$detector" apply "$BASE_SHA" "$GITHUB_SHA"
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Download the upstream admission
@@ -427,8 +481,12 @@ jobs:
         env:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
+          VERIFIER_CHANGED: ${{ needs.prepare.outputs.verifier_changed }}
+          VERIFIER_BOOTSTRAP: ${{ needs.prepare.outputs.verifier_bootstrap }}
         run: |
-          for lane in fast arch cohort tooling; do
+          lanes=(fast arch cohort)
+          if [ "$VERIFIER_BOOTSTRAP" != "1" ] || [ "$VERIFIER_CHANGED" != "1" ]; then lanes+=(tooling); fi
+          for lane in "${lanes[@]}"; do
             if [ -f ".harness/evidence/discover.$lane.cases.json" ]; then
               echo "discover: $lane admitted upstream; collection skipped"
               continue
@@ -452,6 +510,8 @@ jobs:
       - name: Seal canonical discovery identities (shadow, non-blocking)
         if: github.event_name != 'push'
         continue-on-error: true
+        env:
+          VERIFY_EXECUTION_BASE: ${{ needs.prepare.outputs.verifier_changed == '1' && needs.prepare.outputs.verifier_base || '' }}
         run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence --admitted .harness/verify/admitted
       - uses: actions/upload-artifact@v4
         with:
@@ -485,6 +545,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Overlay the base verifier
+        if: needs.prepare.outputs.verifier_changed == '1'
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          detector=tools/verify/overlay.mjs
+          if git cat-file -e "$BASE_SHA:$detector" 2>/dev/null; then
+            verifier="$RUNNER_TEMP/base-overlay"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            detector="$verifier/$detector"
+          fi
+          node "$detector" apply "$BASE_SHA" "$GITHUB_SHA"
       - name: Generate SvelteKit types
         # The tooling suite imports the workspace tsconfig, which extends the
         # generated one. Without this the suite fails to load in a fresh
@@ -492,13 +566,25 @@ jobs:
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npx biome ci .
         if: github.event_name != 'push'
+      - name: Run the base static producers during bootstrap
+        if: needs.prepare.outputs.verifier_changed == '1' && needs.prepare.outputs.verifier_bootstrap == '1'
+        run: |
+          npm run test:tooling
+          node tools/harness/check-docs.mjs
       - name: Tooling and documentation obligations
+        if: needs.prepare.outputs.verifier_changed != '1' || needs.prepare.outputs.verifier_bootstrap != '1'
         # These two producers run here rather than in the matrix, but postsubmit
         # certifies them like every other obligation, so they write the same
         # manifest every other suite writes.
         env:
-          STATIC_SUITES: ${{ github.event_name == 'push' && needs.prepare.outputs.static_suites || 'npm run test:tooling|docs-check' }}
-        run: node tools/harness/run-group.mjs --suites "$STATIC_SUITES" --fail-fast 1
+          STATIC_SUITES: ${{ needs.prepare.outputs.static_suites }}
+          INTEGRATION_MODE: ${{ needs.prepare.outputs.integration_mode }}
+          INTEGRATION_STATIC: ${{ needs.prepare.outputs.integration_static }}
+        run: |
+          suites='npm run test:tooling|docs-check'
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then suites="$STATIC_SUITES"; fi
+          if [ "$INTEGRATION_MODE" = "selected" ]; then suites="$INTEGRATION_STATIC"; fi
+          if [ -n "$suites" ]; then node tools/harness/run-group.mjs --suites "$suites" --fail-fast 1; fi
       - name: Seal static execution receipts
         if: always()
         continue-on-error: true
@@ -511,7 +597,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Harness and admission controls
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && needs.prepare.outputs.verifier_changed != '1'
         run: npm run test:harness
       - name: Cancel merge-group siblings on failure
         if: failure() && github.event_name == 'merge_group'
@@ -552,18 +638,43 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Overlay the base verifier
+        if: needs.prepare.outputs.verifier_changed == '1'
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          detector=tools/verify/overlay.mjs
+          if git cat-file -e "$BASE_SHA:$detector" 2>/dev/null; then
+            verifier="$RUNNER_TEMP/base-overlay"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            detector="$verifier/$detector"
+          fi
+          node "$detector" apply "$BASE_SHA" "$GITHUB_SHA"
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
       - name: Require the Linux x64 lane that folds the native golden job
         if: matrix.lane == 'fast'
         run: |
           node -e "if(process.platform!=='linux'||process.arch!=='x64')process.exit(1);console.log('runner',process.platform,process.arch,process.version)"
+      - name: Download the selected integration plan
+        if: matrix.integration
+        uses: actions/download-artifact@v4
+        with:
+          name: verify-admission
+          path: .harness/verify
       - name: Plan duration-balanced files
         if: matrix.planned
         env:
           SHARD: ${{ matrix.shard }}
+          INTEGRATION: ${{ matrix.integration }}
         run: |
-          node tools/harness/shard.mjs --lane "${{ matrix.lane }}" --index "${SHARD%%/*}" --total "${SHARD##*/}" --out "$RUNNER_TEMP/shard.json"
+          args=()
+          if [ "$INTEGRATION" = "true" ]; then
+            args+=(--only-files .harness/verify/integration-plan.json)
+          fi
+          node tools/harness/shard.mjs --lane "${{ matrix.lane }}" --index "${SHARD%%/*}" --total "${SHARD##*/}" --out "$RUNNER_TEMP/shard.json" "${args[@]}"
       - name: Run the suites
         env:
           SUITES: ${{ join(matrix.suites, '|') }}
@@ -601,8 +712,9 @@ jobs:
     # if no matrix suite was missed.
     if: >-
       (github.event_name == 'push' && needs.prepare.outputs.postsubmit_api == '1') ||
-      (github.event_name != 'push' && needs.prepare.outputs.run_suites == '1' &&
-      needs.prepare.outputs.mode != 'diagnostic' && needs.prepare.outputs.api == '1')
+      (needs.prepare.outputs.integration_mode == 'selected' && needs.prepare.outputs.integration_api == '1') ||
+      (github.event_name != 'push' && needs.prepare.outputs.integration_mode != 'selected' && needs.prepare.outputs.run_suites == '1' &&
+      (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1') && needs.prepare.outputs.api == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -635,6 +747,20 @@ jobs:
           cache: npm
       - name: Install only the API workspace
         run: npm ci -w @biskiq/api --prefer-offline --no-audit --no-fund
+      - name: Overlay the base verifier
+        if: needs.prepare.outputs.verifier_changed == '1'
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          detector=tools/verify/overlay.mjs
+          if git cat-file -e "$BASE_SHA:$detector" 2>/dev/null; then
+            verifier="$RUNNER_TEMP/base-overlay"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            detector="$verifier/$detector"
+          fi
+          node "$detector" apply "$BASE_SHA" "$GITHUB_SHA"
       - name: Prove the three-shard inventory
         run: node tools/harness/api-shards.mjs
       - name: Run three isolated DB shards from one migrated template
@@ -656,14 +782,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  qualify:
+    name: qualify successor verifier
+    needs: prepare
+    if: needs.prepare.outputs.verifier_changed == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Run base conformance and successor harness
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          verifier="$RUNNER_TEMP/qualification-base"
+          git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          if [ -f "$verifier/tools/verify/conformance.test.mjs" ]; then
+            VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
+          else
+            echo "qualification: base conformance unavailable during bootstrap"
+          fi
+          npm run test:harness
+          mkdir -p .harness/qualification
+          node -e 'const [headSha,baseSha]=process.argv.slice(1); console.log(JSON.stringify({headSha,baseSha,status:"passed"}))' \
+            "$GITHUB_SHA" "$BASE_SHA" > .harness/qualification/qualification.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verify-qualification
+          path: .harness/qualification/qualification.json
+          if-no-files-found: error
+          retention-days: 14
+
   gate:
-    name: merge gate
+    name: ${{ (github.event.action == 'labeled' && github.event.label.name != 'verify') && 'unrelated label event' || 'merge gate' }}
     if: >-
       always() &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose != 'audit')) &&
-      (github.event.action != 'labeled' || contains(github.event.pull_request.labels.*.name, 'verify'))
-    needs: [prepare, discover, lint, suite, api]
+      (github.event.action != 'labeled' || github.event.label.name == 'verify')
+    needs: [prepare, discover, lint, suite, api, qualify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -673,8 +838,14 @@ jobs:
           # candidate tree can be compared without a guessed checkout.
           fetch-depth: 2
           persist-credentials: false
-      - name: Materialize main for the policy verifier
-        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: Materialize main and the declared policy verifier
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
+        run: |
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          if [ -n "$BASE_SHA" ] && ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -693,7 +864,7 @@ jobs:
           name: verify-admission
           path: .harness/verify
       - name: Download the shadow plan
-        if: needs.prepare.outputs.profile != 'minimal'
+        if: needs.prepare.outputs.profile != 'minimal' || needs.prepare.outputs.mode == 'preflight'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -735,39 +906,87 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Require the exact population
-        if: needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode != 'diagnostic'
+        if: >-
+          needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.integration_mode != 'selected' &&
+          (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1')
         env:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
           API: ${{ needs.prepare.outputs.api }}
+          VERIFIER_CHANGED: ${{ needs.prepare.outputs.verifier_changed }}
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
         run: |
+          harness=tools/harness
+          if [ "$VERIFIER_CHANGED" = "1" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            verifier="$RUNNER_TEMP/base-population"
+            git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+            trap 'git worktree remove --force "$verifier"' EXIT
+            harness="$verifier/tools/harness"
+          fi
           # Rebuild the plan from the same admission the scheduler used, so a
           # replaced lane is checked against its admitted receipt and every
           # other lane is checked exactly as before.
-          node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" \
+          node "$harness/matrix.mjs" --profile "$PROFILE" --heavy "$HEAVY" --api "$API" \
             --admission .harness/verify/admission.json --plan .harness/plan.json > /dev/null
           args=()
           if [ -f .harness/verify/admission.json ]; then args+=(--admission .harness/verify/admission.json); fi
-          node tools/harness/check-manifest.mjs --plan .harness/plan.json "${args[@]}"
-      - name: Certify the selective integration plan (non-blocking until C1)
-        if: needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode == 'certification'
-        continue-on-error: true
+          node "$harness/check-manifest.mjs" --plan .harness/plan.json "${args[@]}"
+      - name: Certify the selective integration plan
+        if: needs.prepare.outputs.integration_mode == 'selected'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
-          node tools/verify/cli.mjs integration --certify \
-            --head "$GITHUB_SHA" \
-            --base "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}" \
+          verifier="$RUNNER_TEMP/base-integration"
+          git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          node "$verifier/tools/verify/cli.mjs" integration --certify --require-selected \
+            --head "$GITHUB_SHA" --base "$BASE_SHA" \
             --integration-plan .harness/verify/integration-plan.json \
+            --admission .harness/verify/admission.json \
             --evidence .harness/evidence \
-            --certification-out .harness/verify/integration-certification.json
-      - name: Emit the certification claim (non-blocking until C3)
-        if: needs.prepare.outputs.profile != 'minimal' && needs.prepare.outputs.mode == 'certification'
-        continue-on-error: true
+            --certification-out .harness/verify/certification.json
+      - name: Certify the Full verifier-change population
+        if: needs.prepare.outputs.verifier_changed == '1' && needs.prepare.outputs.verifier_bootstrap != '1'
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base }}
         run: |
-          node tools/verify/cli.mjs certify \
-            --head "$GITHUB_SHA" \
-            --base "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}" \
-            --plan .harness/verify/plan.json \
-            --evidence .harness/evidence \
+          verifier="$RUNNER_TEMP/base-certification"
+          git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          node "$verifier/tools/verify/cli.mjs" plan --base "$BASE_SHA" --head "$GITHUB_SHA" --base-policy \
+            --out .harness/verify/certification-plan.json
+          node "$verifier/tools/verify/cli.mjs" certify --base "$BASE_SHA" --head "$GITHUB_SHA" --base-policy \
+            --plan .harness/verify/certification-plan.json --out .harness/verify/certification.json
+      - name: Emit the certification claim (non-blocking until C3)
+        if: >-
+          needs.prepare.outputs.profile != 'minimal' &&
+          (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1') &&
+          needs.prepare.outputs.integration_mode != 'selected' &&
+          (needs.prepare.outputs.verifier_changed != '1' || needs.prepare.outputs.verifier_bootstrap == '1')
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.verifier_base || github.sha }}
+          BOOTSTRAP: ${{ needs.prepare.outputs.verifier_changed == '1' && needs.prepare.outputs.verifier_bootstrap == '1' }}
+        run: |
+          verifier="$RUNNER_TEMP/base-certification"
+          git worktree add --quiet --detach "$verifier" "$BASE_SHA"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          cli="$verifier/tools/verify/cli.mjs"
+          args=()
+          if [ "$BOOTSTRAP" = "true" ]; then
+            cli=tools/verify/cli.mjs
+            args+=(--bootstrap --base-policy)
+          fi
+          if [ "$BASE_SHA" = "$GITHUB_SHA" ]; then
+            node "$cli" plan --head "$GITHUB_SHA" --out .harness/verify/certification-plan.json
+            base=()
+          else
+            node "$cli" plan --base "$BASE_SHA" --head "$GITHUB_SHA" --out .harness/verify/certification-plan.json
+            base=(--base "$BASE_SHA")
+          fi
+          node "$cli" certify "${base[@]}" "${args[@]}" --verifier-ref "$BASE_SHA" --head "$GITHUB_SHA" \
+            --plan .harness/verify/certification-plan.json --admission .harness/verify/admission.json \
             --out .harness/verify/certification.json
       - name: Upload the certification claim
         if: always() && needs.prepare.outputs.profile != 'minimal'
@@ -784,9 +1003,37 @@ jobs:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
           API: ${{ needs.prepare.outputs.api }}
-          READINESS: ${{ vars.VERIFY_READINESS || '0' }}
+          VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
+          SOURCE_HEAD: ${{ needs.prepare.outputs.source || github.sha }}
+          READINESS_BASE: ${{ needs.prepare.outputs.base }}
           CI_GATE_JOBS: ${{ toJSON(needs) }}
         run: node tools/harness/gate.mjs
+
+  dispatch-audit:
+    name: dispatch audit for verification changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dispatch the fresh Full audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          if ! git cat-file -e "$PUSH_BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$PUSH_BASE"
+          fi
+          changed=$(node tools/verify/overlay.mjs audit "$PUSH_BASE" "$GITHUB_SHA")
+          if [ "$changed" = "1" ]; then
+            gh workflow run merge-gate.yml --ref main -f purpose=audit
+          fi
 
   postsubmit:
     name: postsubmit certification
@@ -1116,7 +1363,7 @@ jobs:
   red-main:
     name: red main routing
     if: >-
-      always() &&
+      always() && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')) &&
       (needs.postsubmit.result == 'failure' || needs.postsubmit.result == 'cancelled' ||

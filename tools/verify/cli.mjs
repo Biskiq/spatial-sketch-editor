@@ -34,7 +34,7 @@ import {
 	suiteProjection,
 } from './computations.mjs';
 import { activationState } from './activation.mjs';
-import { anchorCheck, anchorExpectation, anchorReport } from './anchor.mjs';
+import { anchorCheck, anchorReport } from './anchor.mjs';
 import { auditPlan, certifyAudit } from './audit.mjs';
 import {
 	admittedReceiptsFrom,
@@ -67,7 +67,12 @@ import { discoveryFilesDigest, discoveryPayloadDigest, sealDiscovery } from './d
 import { producerForExecution } from '../harness/producer.mjs';
 import { redMainRoute } from './redmain.mjs';
 import { gatherSafetyNet, safetyNetState } from './safetynet.mjs';
-import { certificationIdVerifies, partRecord } from './records.mjs';
+import {
+	certificationIdVerifies,
+	certificationRecord,
+	failureRows,
+	partRecord,
+} from './records.mjs';
 import { decideFastReuse, compareReuse, shadowRecord } from './reuse.mjs';
 import { DISCOVERY_LANES, admitUpstream, discoveryEnabled, fastReuseEnabled } from './upstream.mjs';
 import {
@@ -129,11 +134,12 @@ function cohortSet() {
 	}
 }
 
-function context({ worktree = false, revision = 'HEAD' } = {}) {
+function context({ worktree = false, revision = 'HEAD', manifestRevision = null } = {}) {
 	const head = resolveRevision(ROOT, revision);
 	const entries = worktree ? worktreeEntries(ROOT) : committedEntries(ROOT, revision).entries;
 	let manifest;
-	if (worktree) manifest = loadManifest(ROOT);
+	if (manifestRevision) manifest = committedManifest(ROOT, manifestRevision);
+	else if (worktree) manifest = loadManifest(ROOT);
 	else {
 		try {
 			manifest = committedManifest(ROOT, head);
@@ -191,8 +197,14 @@ function worktreeChangeList() {
 	return changes.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function planFor({ base = null, head = null, worktree = false, purpose = 'integration' } = {}) {
-	const ctx = context({ worktree, revision: head ?? 'HEAD' });
+function planFor({
+	base = null,
+	head = null,
+	worktree = false,
+	purpose = 'integration',
+	manifestRevision = null,
+} = {}) {
+	const ctx = context({ worktree, revision: head ?? 'HEAD', manifestRevision });
 	const delta = (base ?? head) ? { base, head: head ?? ctx.head } : eventDelta();
 	const changed =
 		worktree && !delta.base
@@ -238,7 +250,12 @@ function printPlan(plan) {
 async function commandPlan() {
 	const base = argument('--base') ?? null;
 	const head = argument('--head') ?? null;
-	const { plan } = planFor({ base, head, purpose: has('--shadow') ? 'shadow' : 'integration' });
+	const { plan } = planFor({
+		base,
+		head,
+		manifestRevision: has('--base-policy') ? base : null,
+		purpose: has('--shadow') ? 'shadow' : 'integration',
+	});
 	const output = argument('--out');
 	if (output) writeJson(output, plan);
 	if (has('--json')) console.log(JSON.stringify(plan, null, 2));
@@ -433,10 +450,13 @@ function commandSeal() {
 }
 
 function commandDiscoverySeal() {
+	const base = process.env.VERIFY_EXECUTION_BASE || null;
 	const evidence = argument('--evidence') ?? '.harness/evidence';
 	const admittedDirectory = argument('--admitted') ?? '.harness/verify/admitted';
-	const ctx = context({ revision: process.env.GITHUB_SHA ?? 'HEAD' });
-	const verifier = currentVerifier(ctx.entries, ctx.manifest);
+	const ctx = context({ revision: process.env.GITHUB_SHA ?? 'HEAD', manifestRevision: base });
+	const verifier = base
+		? verifierAt(ROOT, { revision: base }).verifier
+		: currentVerifier(ctx.entries, ctx.manifest);
 	// The producing execution is part of the record, so a certification
 	// boundary can apply the trusted-producer and verifier rules to a discovery
 	// produced by another run.
@@ -1876,6 +1896,7 @@ function commandIntegration() {
 		const certificationOut =
 			argument('--certification-out') ?? '.harness/verify/certification.json';
 		if (integration.mode !== 'selected') {
+			if (has('--require-selected')) fail('the integration plan must be selected', 1);
 			console.log(`integration: ${integration.mode} — nothing to certify (${integration.reason})`);
 			writeJson(certificationOut, {
 				schemaVersion: 1,
@@ -1892,7 +1913,11 @@ function commandIntegration() {
 			!verifier ||
 			integration.base !== base ||
 			integration.verifierDigest !== verifier.digest ||
-			integration.policyEpoch !== verifier.policyEpoch
+			integration.policyEpoch !== verifier.policyEpoch ||
+			integration.head !== head ||
+			digest(
+				Object.fromEntries(Object.entries(integration).filter(([key]) => key !== 'digest')),
+			) !== integration.digest
 		) {
 			writeJson(certificationOut, {
 				schemaVersion: 1,
@@ -1962,19 +1987,29 @@ function commandIntegration() {
 	const value = integrationPlan({
 		manifest: ctx.manifest,
 		plan,
+		head,
 		testPaths: ctx.testPaths,
+		cohort: ctx.cohort,
 		safetyNet,
 		base,
 		verifier,
 		admittedSuites: appliedSuites(admission),
-		error,
+		error:
+			error ??
+			(plan && (plan.base !== base || plan.head !== head)
+				? 'the input plan is for another base or head'
+				: null),
 	});
 	writeJson(output, value);
 	const githubOutput = argument('--github-output');
 	if (githubOutput) {
+		const scheduled = value.scheduledSuites ?? [];
+		const staticSuites = SUITES.filter(
+			(suite) => suite.standalone && scheduled.includes(suite.name),
+		);
 		appendFileSync(
 			githubOutput,
-			`mode=${value.mode}\napi=${value.requiredSuites.includes('npm run test:api') ? 1 : 0}\n`,
+			`mode=${value.mode}\napi=${scheduled.includes('npm run test:api') ? 1 : 0}\nstatic_suites=${staticSuites.map((suite) => suite.name).join('|')}\n`,
 		);
 	}
 	console.log(
@@ -1990,13 +2025,16 @@ function commandCertify() {
 	const head = argument('--head') ?? process.env.GITHUB_SHA;
 	const base = argument('--base') ?? null;
 	if (!head) fail('certify needs --head or GITHUB_SHA');
-	const ctx = context({ revision: head });
+	const ctx = context({ revision: head, manifestRevision: has('--base-policy') ? base : null });
 	const evidenceDirectory = argument('--evidence') ?? '.harness/evidence';
 	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
-	const verifierPath = argument('--verifier-ref') ?? 'origin/main';
+	const verifierPath = argument('--verifier-ref') ?? base ?? 'origin/main';
 	const policyValue = verifierForRef(ROOT, verifierPath).verifier;
 	const plan = existsSync(planPath) ? readJson(planPath) : null;
+	if (!plan || plan.base !== base || plan.head !== head)
+		fail('the certification plan does not match this base and head', 1);
 	const evidence = readEvidence(evidenceDirectory);
+	const admission = readOptional(argument('--admission')) ?? evidence.admission;
 	const executions = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
 	const membership = membershipFor({
 		manifest: ctx.manifest,
@@ -2007,7 +2045,7 @@ function commandCertify() {
 		runner: runnerInfo(),
 	});
 	const receipts = postsubmitReceipts({
-		admission: evidence.admission,
+		admission,
 		verifier: policyValue,
 		head,
 		manifest: ctx.manifest,
@@ -2022,25 +2060,24 @@ function commandCertify() {
 		policyEpoch: policyValue.policyEpoch,
 		verifierDigest: policyValue.digest,
 	});
-	const certification = {
-		schemaVersion: 1,
-		kind: 'certification',
+	const bootstrap = has('--bootstrap');
+	const ok =
+		accounting.ok && !bootstrap && accounting.rows.length === ctx.manifest.obligations.length;
+	const certification = certificationRecord({
 		purpose: 'integration',
 		headSha: head,
 		baseSha: base,
-		planDigest: plan?.digest ?? null,
-		verifierDigest: policyValue.digest,
-		policyEpoch: policyValue.policyEpoch,
-		status: accounting.ok ? 'complete' : 'incomplete',
-		reason: accounting.ok ? null : accounting.failures.join('; '),
-	};
-	certification.id = digest({ kind: 'certification', ...certification });
+		planDigest: plan.digest,
+		verifier: policyValue,
+		obligations: failureRows(accounting, failedSuitesFrom(evidence, { executionHead: head })),
+		status: ok ? 'complete' : 'incomplete',
+	});
 	writeJson(argument('--out') ?? '.harness/verify/certification.json', certification);
 	console.log(
 		`certify: ${certification.status} — ${executionSummary(executions).executions} executions, ` +
 			`${accounting.failures.length} failures`,
 	);
-	if (!accounting.ok) process.exitCode = 1;
+	if (!ok) process.exitCode = 1;
 }
 
 function commandReadiness() {
@@ -2053,8 +2090,7 @@ function commandReadiness() {
 	const request = readinessRequest({
 		eventName: argument('--event') ?? process.env.GITHUB_EVENT_NAME ?? null,
 		action: argument('--action') ?? null,
-		labels,
-		reviewState: argument('--review-state') ?? null,
+		label: argument('--label') ?? null,
 	});
 	const changedPath = argument('--changed');
 	const changed = changedPath && existsSync(changedPath) ? readJson(changedPath) : [];
@@ -2099,8 +2135,14 @@ function commandReadiness() {
 		`readiness: ${output.preflight}${request.trigger ? ` (${request.trigger})` : ''}, ` +
 			`${selection.suites.length} diagnostic suites, collect ${selection.collect}`,
 	);
-	if (request.requested) {
-		const preflight = readinessPreflight({ plan: null, trigger: request.trigger });
+	if (mode === 'preflight') {
+		const preflight = readinessPreflight({
+			plan: null,
+			trigger: request.trigger,
+			headSha: process.env.SOURCE_HEAD || head,
+			executionHead: head,
+			base: argument('--base') || null,
+		});
 		writeJson('.harness/verify/readiness-preflight.json', { kind: 'preflight', ...preflight });
 	}
 }
@@ -2201,19 +2243,15 @@ function commandAnchor() {
 	if (!base || !head) fail('anchor needs --base and --head');
 	const claimedPath = argument('--claimed') ?? '.harness/verify/certification.json';
 	const claimed = existsSync(claimedPath) ? readJson(claimedPath) : null;
-	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
-	const planDigest =
-		argument('--plan-digest') ?? (existsSync(planPath) ? readJson(planPath).digest : null);
-	const baseVerifier = verifierAt(ROOT, { revision: base }).verifier;
-	const expected = anchorExpectation({
-		verifier: baseVerifier,
-		planDigest,
-		headSha: head,
-		baseSha: base,
-		purpose: claimed?.purpose ?? 'integration',
-	});
-	const check = anchorCheck({ claimed, expected });
-	const report = anchorReport({ claimed, expected, check, verifierRevision: base });
+	const derived = readOptional(argument('--derived'));
+	const qualification = readOptional(argument('--qualification'));
+	const required = has('--require-qualification');
+	const qualified =
+		qualification?.headSha === head &&
+		qualification?.baseSha === base &&
+		qualification?.status === 'passed';
+	const check = anchorCheck({ claimed, expected: derived, qualified: !required || qualified });
+	const report = anchorReport({ claimed, expected: derived, check, verifierRevision: base });
 	writeJson(argument('--out') ?? '.harness/verify/anchor.json', report);
 	console.log(
 		`anchor: ${check.ok ? 'matches' : 'REFUSED'} main's derivation at ${base.slice(0, 12)}`,

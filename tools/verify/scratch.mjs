@@ -127,6 +127,7 @@ export function scratchRepository({
 	writeFileSync(join(root, 'state/docs.txt'), 'pass\n');
 	mkdirSync(join(root, 'src'), { recursive: true });
 	writeFileSync(join(root, 'src/value.txt'), '1\n');
+	writeFileSync(join(root, '.gitignore'), '/.harness/\n/.scratch/\n/.base/\n');
 	git(root, 'init', '-q', '-b', 'main');
 	git(root, 'config', 'user.email', 'verify@example.invalid');
 	git(root, 'config', 'user.name', 'verify');

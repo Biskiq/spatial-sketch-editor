@@ -80,7 +80,16 @@ export function buildPlan(profile, options = {}) {
 
 	const archJob = include.find((entry) => entry.lane === 'arch');
 	const cohortSuite = SUITES.find((suite) => suite.lane === 'cohort');
-	if (archJob && cohortSuite && allowed(cohortSuite)) archJob.suites.push('npm run test:cohort');
+	if (cohortSuite && allowed(cohortSuite)) {
+		if (archJob) archJob.suites.push(cohortSuite.name);
+		else
+			include.push({
+				job: cohortSuite.name,
+				slug: cohortSuite.slug,
+				suites: [cohortSuite.name],
+				lane: 'cohort',
+			});
+	}
 
 	return {
 		schemaVersion: 1,
@@ -183,23 +192,6 @@ export function admittedSuites(record) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const profile = argument('--profile');
-	if (profile !== 'lean' && profile !== 'full') {
-		console.error('matrix: --profile lean|full is required');
-		process.exit(2);
-	}
-	const heavy = (argument('--heavy') ?? (profile === 'full' ? '1' : '0')) === '1';
-	const api = (argument('--api') ?? (profile === 'full' ? '1' : '0')) === '1';
-	let admission = null;
-	const admissionPath = argument('--admission');
-	if (admissionPath) {
-		try {
-			admission = JSON.parse(readFileSync(admissionPath, 'utf8'));
-		} catch {
-			// A missing or malformed admission is not a hit; every job still runs.
-			admission = null;
-		}
-	}
 	const integrationPath = argument('--integration-plan');
 	if (integrationPath) {
 		let plan;
@@ -216,6 +208,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		}
 		console.log(JSON.stringify({ include: plan.include }));
 		process.exit(0);
+	}
+	const profile = argument('--profile');
+	if (profile !== 'lean' && profile !== 'full') {
+		console.error('matrix: --profile lean|full is required');
+		process.exit(2);
+	}
+	const heavy = (argument('--heavy') ?? (profile === 'full' ? '1' : '0')) === '1';
+	const api = (argument('--api') ?? (profile === 'full' ? '1' : '0')) === '1';
+	let admission = null;
+	const admissionPath = argument('--admission');
+	if (admissionPath) {
+		try {
+			admission = JSON.parse(readFileSync(admissionPath, 'utf8'));
+		} catch {
+			// A missing or malformed admission is not a hit; every job still runs.
+			admission = null;
+		}
 	}
 	let only = null;
 	const inlineOnly = argument('--only');

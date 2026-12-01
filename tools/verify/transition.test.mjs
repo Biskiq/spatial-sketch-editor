@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { activationState, enabledDomains, switchOn } from './activation.mjs';
-import { anchorCheck, anchorExpectation } from './anchor.mjs';
+import { anchorCheck } from './anchor.mjs';
+import { certificationRecord } from './records.mjs';
 import { promotionDecision, activationSteps } from './promotion.mjs';
 import { certificationOperational } from './safetynet.mjs';
 
@@ -183,33 +184,22 @@ test('promotion activation is documented and never applied by the module', () =>
 	assert.match(steps.join('\n'), /autoDeployTrigger: checksPass/);
 });
 
-test('the anchor re-derives the certification identity from main code', () => {
-	const headSha = 'b'.repeat(40);
-	const baseSha = 'c'.repeat(40);
-	const expected = anchorExpectation({
+test('the anchor requires complete verifying claims, equal rows and qualification', () => {
+	const fields = {
 		verifier,
+		headSha: 'b'.repeat(40),
+		baseSha: 'c'.repeat(40),
 		planDigest: 'p'.repeat(64),
-		headSha,
-		baseSha,
 		purpose: 'integration',
-	});
-	const claimed = {
-		kind: 'certification',
-		purpose: 'integration',
-		headSha,
-		baseSha,
-		planDigest: 'p'.repeat(64),
-		verifierDigest: verifier.digest,
-		policyEpoch: verifier.policyEpoch,
+		obligations: [{ id: 'core.fast', status: 'satisfied' }],
 	};
-	assert.equal(anchorCheck({ claimed, expected }).ok, true);
-	assert.equal(
-		anchorCheck({ claimed: { ...claimed, planDigest: 'q'.repeat(64) }, expected }).ok,
-		false,
-	);
-	assert.equal(
-		anchorCheck({ claimed: { ...claimed, verifierDigest: 'e'.repeat(64) }, expected }).ok,
-		false,
-	);
-	assert.equal(anchorCheck({ claimed: null, expected }).ok, false);
+	const expected = certificationRecord(fields);
+	const check = (claimed, qualified = true) => anchorCheck({ claimed, expected, qualified }).ok;
+	assert.equal(check(expected), true);
+	assert.equal(check(expected, false), false);
+	assert.equal(check({ ...expected, id: 'forged' }), false);
+	assert.equal(check(certificationRecord({ ...fields, status: 'incomplete' })), false);
+	assert.equal(check(certificationRecord({ ...fields, obligations: [] })), false);
+	assert.equal(check(certificationRecord({ ...fields, planDigest: 'q'.repeat(64) })), false);
+	assert.equal(check(null), false);
 });

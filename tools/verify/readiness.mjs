@@ -19,22 +19,16 @@ export const READINESS_LABEL = 'verify';
 const DIAGNOSTIC_LANES = new Set(['checks', 'arch', 'tooling', 'docs']);
 
 /** Whether this event is an explicit per-SHA readiness request. */
-export function readinessRequest({
-	eventName = null,
-	action = null,
-	labels = [],
-	reviewState = null,
-	draft = false,
-} = {}) {
+export function readinessRequest({ eventName = null, action = null, label = null } = {}) {
 	if (eventName === 'workflow_dispatch') {
 		return { requested: true, trigger: 'workflow_dispatch' };
 	}
-	if (eventName !== 'pull_request') return { requested: false, trigger: null };
-	if (labels.includes(READINESS_LABEL)) return { requested: true, trigger: 'label' };
-	if (action === 'ready_for_review' || reviewState === 'ready_for_review') {
+	if (eventName === 'pull_request' && action === 'labeled' && label === READINESS_LABEL) {
+		return { requested: true, trigger: 'label' };
+	}
+	if (eventName === 'pull_request' && action === 'ready_for_review') {
 		return { requested: true, trigger: 'ready_for_review' };
 	}
-	if (draft) return { requested: false, trigger: null };
 	return { requested: false, trigger: null };
 }
 
@@ -72,12 +66,15 @@ export function diagnosticSelection({ manifest, changed = [] } = {}) {
 }
 
 /** The preflight plan an explicit request runs: the plan, with receipts. */
-export function readinessPreflight({ plan, trigger }) {
+export function readinessPreflight({ plan, trigger, headSha, executionHead, base }) {
 	return {
 		...plan,
 		purpose: 'preflight',
 		preflight: true,
 		requestedBy: trigger,
+		headSha,
+		executionHead,
+		base,
 		collect: 'admitted-or-fresh',
 		receipts: 'produce',
 	};

@@ -8,6 +8,7 @@
 		"paths": ["^(docs|broad-research)/.*\\.md$", "^README\\.md$"]
 	},
 	"verifierPaths": [
+		".github/workflows/verifier-anchor.yml",
 		".github/workflows/merge-gate.yml",
 		"tools/harness/**",
 		"tools/verify/**",

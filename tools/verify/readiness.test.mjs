@@ -21,10 +21,13 @@ test('only an explicit per-SHA request starts certification', () => {
 		requested: true,
 		trigger: 'workflow_dispatch',
 	});
-	assert.deepEqual(readinessRequest({ eventName: 'pull_request', labels: [READINESS_LABEL] }), {
-		requested: true,
-		trigger: 'label',
-	});
+	assert.deepEqual(
+		readinessRequest({ eventName: 'pull_request', action: 'labeled', label: READINESS_LABEL }),
+		{
+			requested: true,
+			trigger: 'label',
+		},
+	);
 	assert.deepEqual(readinessRequest({ eventName: 'pull_request', action: 'ready_for_review' }), {
 		requested: true,
 		trigger: 'ready_for_review',
@@ -82,4 +85,72 @@ test('a readiness request is a preflight that produces receipts', () => {
 	assert.equal(preflight.receipts, 'produce');
 	assert.equal(preflight.requestedBy, 'label');
 	assert.equal(preflight.digest, plan.digest, 'the plan identity is unchanged');
+});
+
+test('readiness CLI binds a preflight to the source, execution and base that gate checks', async (t) => {
+	const { ciEnv, cli, commit, readJsonFile, scratchRepository, script } = await import(
+		'./scratch.mjs'
+	);
+	const { join } = await import('node:path');
+	const repo = scratchRepository();
+	t.after(repo.remove);
+	const base = repo.head();
+	const source = commit(repo.root, { 'src/value.txt': '2\n' }, 'source');
+	const execution = commit(repo.root, { 'src/value.txt': '3\n' }, 'synthetic execution');
+	const env = ciEnv({
+		event: 'pull_request',
+		sha: execution,
+		runId: 1,
+		extra: { SOURCE_HEAD: source, VERIFY_READINESS: '1' },
+	});
+	for (const action of ['opened', 'synchronize', 'reopened', 'labeled', 'ready_for_review']) {
+		const args = [
+			'readiness',
+			'--base',
+			base,
+			'--action',
+			action,
+			'--labels',
+			'verify,unrelated',
+			'--label',
+			'unrelated',
+		];
+		const result = await cli(repo.root, args, env);
+		assert.equal(result.status, 0, result.stderr);
+		const { mode } = readJsonFile(join(repo.root, '.harness/verify/readiness.json'));
+		assert.equal(mode, action === 'ready_for_review' ? 'preflight' : 'diagnostic', action);
+	}
+	const record = readJsonFile(join(repo.root, '.harness/verify/readiness-preflight.json'));
+	assert.deepEqual([record.headSha, record.executionHead, record.base], [source, execution, base]);
+	const success = { result: 'success' };
+	const jobs = {
+		prepare: { ...success, outputs: { profile: 'lean', mode: 'preflight' } },
+		discover: success,
+		lint: success,
+		suite: success,
+	};
+	const gate = (extra = {}) =>
+		script(repo.root, 'tools/harness/gate.mjs', [], {
+			...env,
+			EVENT_NAME: 'pull_request',
+			READINESS_BASE: base,
+			CI_GATE_JOBS: JSON.stringify(jobs),
+			...extra,
+		});
+	assert.equal((await gate()).status, 0);
+	for (const mismatch of [
+		{ VERIFY_READINESS: '0' },
+		{ SOURCE_HEAD: base },
+		{ GITHUB_SHA: source },
+		{ READINESS_BASE: source },
+	]) {
+		assert.equal((await gate(mismatch)).status, 1);
+	}
+	const labelResult = await cli(
+		repo.root,
+		['readiness', '--base', base, '--action', 'labeled', '--label', 'verify'],
+		env,
+	);
+	assert.equal(labelResult.status, 0, labelResult.stderr);
+	assert.equal((await gate()).status, 0);
 });

@@ -169,5 +169,8 @@ test('the workflow enables merge-group matrix cancellation and cancel steps', ()
 	assert.match(workflow, /fail-fast: \$\{\{ github\.event_name == 'merge_group' \}\}/);
 	assert.match(workflow, /Cancel merge-group siblings on failure/g);
 	assert.doesNotMatch(workflow, /name: verification evidence/);
-	assert.match(workflow, /name: merge gate/);
+	assert.match(
+		workflow,
+		/name: .*github\.event\.label\.name != 'verify'.*'unrelated label event' \|\| 'merge gate'/,
+	);
 });
