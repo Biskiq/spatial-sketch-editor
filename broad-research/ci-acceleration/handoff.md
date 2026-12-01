@@ -87,7 +87,7 @@ The activations C1–C5 are live and the legacy profile system is gone. These de
 
 - **Consequential obligations.** The accepted [integration policy](proposal.md) stands: a consequential obligation runs whole when any file in its sound envelope changes, and the postsubmit safety net runs the unselected complement. The merge group is the blocking boundary. A stronger promise, that every consequential obligation is proven before merge, was proposed in review and is not the contract.
 - **Readiness preflight is optional.** An ordinary push is diagnostic. The `verify` label runs a preflight over every domain; the merge group certifies whether or not one ran. Turning readiness off now means Full, not Lean, because Lean no longer exists.
-- **Whole-fast B1 production.** A preflight runs the whole fast lane, so a later group can reuse it (B1), once its plan selects at least a third of the lane. The one-third threshold is a provisional economic heuristic from one measured break-even, not an established optimum; the measurements below test it.
+- **Whole-fast execution.** Selected fast work runs the whole lane in a preflight and a group alike (#503). The earlier preflight-only one-third threshold counted only the group: partial fast evidence is never credited downstream, so a group subset moved a whole-lane re-run (about 470 runner-seconds) to the postsubmit push. A subset costs about 124 + 360p runner-seconds and the whole lane about 485, so the whole lane is cheaper at every p > 0. The integration plan no longer computes file subsets; a consequential envelope is contained in its whole lane.
 - **C3 anchor.** The anchor is repository-level. The event-driven merge-group anchor runs from main's YAML on `workflow_run` once a group's gate completes. Its rollback switch read `vars.VERIFY_ANCHOR_EVENT != '0'`; an unset variable is `null`, which Actions compares as the number 0, so the report never ran and the polling job stayed authoritative throughout. A push-triggered probe confirmed the coercion. The condition now spells out its default (#497). Its first live run then failed on #498's group: the queue had already fast-forwarded main to the group commit, and the derive job's depth-1 fetch of main made that commit a shallow boundary, dropping `HEAD^1`; main's tip is now fetched only when missing (#499). The event-driven anchor then re-derived #499's and #500's groups, and GraphQL `isRequired` confirmed that its `github-actions` commit status alone satisfies the ruleset's `verifier anchor` (integration 15368), so the polling merge-group job and the `VERIFY_ANCHOR_EVENT` switch were removed. This removes about 5 runner-min of waiting per group. Residual risk: a candidate's pull-request anchor runs the candidate's YAML, so only the merge-group anchor is independent of the candidate.
 - **Transient store errors.** One artifact 503 made a postsubmit INCOMPLETE, which correctly failed closed but paused every domain. The artifact store now retries 429, 5xx and network errors with bounded backoff; bytes are still digested, so a retry admits nothing new.
 - **C2.** C2a (promotion binding) is active. C2b is deferred: a future host may deploy only SHAs whose postsubmit certification passed. Existing hosting is untouched.
@@ -96,3 +96,66 @@ The activations C1–C5 are live and the legacy profile system is gone. These de
 - **Verifier tests live under the verifier.** A candidate test outside the verifier paths that exercises verifier code runs against the base's code after the overlay; the profile classifier test moved to `tools/harness/`.
 - **Rejected or deferred.** Job packing (the repository is public, so minutes are unbilled and the gain is small); receipt caching beyond B1; S10; general-purpose caches; any permission change.
 - **Known costs.** A lagging safety net forces Full. Artifact egress is throttled under bursts, so downloads retry. The shrunken size budget costs occasional rebaselines.
+
+## Bounded improvements and measured outcome, 1 December 2026
+
+Three bounded changes followed the closeout:
+
+- **Same-identity discovery admission (#502).** A postsubmit push admits the group's sealed discovery for each missed lane. It recomputes the identity for its own tree, projection, toolchain, runner, configuration, environment and verifier, and reads the inventory back at certification. This completes S5. A verifier-changing landing still collects fresh, because its group evidence was produced under the candidate verifier and base-verifier authority refuses it (#501 and #502 refused all five lanes, as designed).
+- **Non-isolated fast listing (#503, `vitest-list-v2`).**
+  - The fast lane's cases are listed with `--no-isolate`. Execution stays isolated, so a divergent listing fails exact membership closed.
+  - A cross-job partition of the isolated listing was proven equivalent first: two parts composed to the same 6,848 cases over 595 files, with no gap or overlap. It was not adopted, because it saves less and adds jobs.
+  - Every fresh audit runs `--verify-isolation`, which lists the lane both ways and fails on any file or case difference. The first CI audit passed. In it, the non-isolated listing took 34 s and the isolated listing 179 s.
+- **Whole-fast execution (#503).** See the decision above.
+
+Measured lifecycles after all three. Ready means enqueue for a no-preflight landing and the `verify` label for a preflight landing. Runner-minutes are summed job durations, with an amortized fresh audit of 2.5.
+
+| Lifecycle | Diagnostic push | Preflight | Group (+anchor) | Postsubmit | Total + audit | Raw ready→merge |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| #506, no preflight, 1 push | 4.7 | — | 18.4 | 2.4 | 28.0 | 5.1 min |
+| #505, preflight, 1 push | 4.9 | 16.4 | 10.2 | 2.4 | 36.4 | 9.1 min |
+| #498 before, no preflight, 2 pushes | | | | | 46.6 | 5.8 min (enqueue→merge) |
+| #500 before, preflight | | | | | 42.2 | 11.0 min (label→merge) |
+
+The table counts only the landings' own runs. At the baseline's push mix of 4.5 pull-request runs per landing (69.2 runner-min per landing):
+- a no-preflight landing costs 4.5 × 4.7 + 18.4 + 2.4 + 2.5 = **44.5 runner-min, −36%**;
+- a preflight landing costs **53.6, −23%**;
+- before these changes, the no-preflight figure was about 59 (−15%).
+
+Discovery costs:
+
+| Discovery | Before | Now |
+| --- | --- | --- |
+| Cold, group (#506) | about 280 s per job | 96 s job, 70 s after setup |
+| Warm, group admitting the preflight's discovery (#505) | — | 32 s job, 6 s after setup |
+| Postsubmit (#505, #506) | — | no discover job: every test suite was credited or admitted |
+| Audit | — | 242 s; the isolation proof adds 34 s |
+
+In the no-preflight group, the whole fast lane on four shards takes 111–140 s per shard, which is at least the 96 s discover job, so discovery is no longer on the critical path.
+
+**The 50% target is not met.** No-preflight landings reach −36% at matched push frequency, and preflight landings −23%.
+- **Where the remainder goes.** Diagnostic pushes are 21 of the 44.5 runner-min. Fixed job setup is 26–40% of every run.
+- **What would close it.** The smallest remaining step is to narrow what an ordinary diagnostic push runs. It makes no claim, so this weakens no guarantee, but it changes developer feedback and is the owner's call.
+- **Latency.** The no-preflight path is 5.1 min, at the top of the 3–5 min target. About 1.2 min of it is the gap from the group's completion, through the anchor, to the merge. A preflight adds about 4 min of latency and 8 runner-min against a no-preflight landing, so it is worth requesting only for its diagnosis.
+
+**Not counted against the target**, but separate gains:
+- Local throughput: fast listing now takes 26 s instead of 85–107 s.
+- Verification correctness:
+  - the null-coerced anchor switch;
+  - the derive job's shallow-boundary loss;
+  - store retries;
+  - formatting now judges the candidate;
+  - verifier tests run their own code;
+  - the C4 recovery boundary;
+  - a standing proof of listing equivalence.
+
+**Discovery reuse across landings.** The existing identity keys a whole tree, or a docs-projected tree. Across landings it can therefore reuse only a docs-only change. Finer reuse needs a per-test-file key. If the planner's import closure supplies it, the inventory loses its independence from the planner. If dependencies observed during collection supply it, that is new architecture, and attribution is unclear under a shared, non-isolated module graph. Cold discovery is now off the critical path and costs about 1.6 runner-min per landing. Neither option is justified now. The bounded question below is prepared for the frontier advisor instead of an implementation.
+
+> **Question: is sound per-file discovery reuse across landings worth it?**
+>
+> Exact case membership compares execution evidence against a canonical inventory collected by `vitest list`. That inventory is deliberately independent of the selective planner. It is admitted only under an identical identity: tree, toolchain, platform, configuration and isolation class, environment, verifier and collection semantics. Across landings the tree changes, so every landing collects cold: one non-isolated fast listing of about 34 s and about 1.6 runner-min per landing, now off the merge group's critical path. Execution stays isolated, and each fresh audit re-proves that the non-isolated listing equals the isolated one.
+>
+> Consider a per-test-file reuse key built from the dependencies observed during collection: the modules Vite actually loaded, with their blob digests. Answer three questions:
+> 1. Which input classes would such a key miss (non-module reads, environment, glob imports that gain files, new files)? Is a periodic full fresh audit an acceptable backstop, or could a missed input certify a wrong inventory before the next audit?
+> 2. Can dependencies be attributed soundly to a file under a shared, non-isolated module graph? Or does the scheme force isolated collection, which costs more than it saves at about 600 files?
+> 3. At this saving, is any such scheme worth new architecture, compared with leaving discovery cold?
