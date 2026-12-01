@@ -30,6 +30,8 @@ claims were tested against the repository, not adopted on authority. **Companion
 - Level projection is the architectural direction. Multilevel is delivered concurrently with T2.
 - The Chopin Study/Salon is a single-level benchmark, independent of this programme. The later
   integrated multilevel museum (the Grand Hall, §11) is a separate checkpoint at the end of it.
+  Dock T1 support, surface correspondence and the working horizon with T2 before the focused
+  [T5 period](../t5-expressive-geometry/umbrella-plan.md#capability-sequence). The Study consumes the accepted single-level path.
 - One implicit Structure in the first delivery. Level elevations strictly increase.
 - SP3 keeps its intended expressive capabilities.
 - Moving architecture may carry content physically dependent on it: conservative,
