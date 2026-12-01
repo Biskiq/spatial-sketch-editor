@@ -69,10 +69,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      profile: ${{ steps.plan.outputs.profile }}
+      profile: ${{ steps.fullness.outputs.profile }}
       base: ${{ steps.plan.outputs.base }}
-      heavy: ${{ steps.plan.outputs.heavy }}
-      api: ${{ steps.plan.outputs.api }}
+      heavy: ${{ steps.fullness.outputs.heavy }}
+      api: ${{ steps.fullness.outputs.api }}
       source: ${{ steps.source.outputs.source }}
       matrix: ${{ steps.suites.outputs.matrix }}
       mode: ${{ steps.population.outputs.mode }}
@@ -177,9 +177,32 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: verify-plan
-          path: .harness/verify/plan.json
+          path: .harness/verify
           if-no-files-found: warn
           retention-days: 14
+      - name: Force Full for a verifier or fallback delta
+        id: fullness
+        env:
+          PLANNED: ${{ steps.plan.outputs.profile }}
+          PLANNED_HEAVY: ${{ steps.plan.outputs.heavy }}
+          PLANNED_API: ${{ steps.plan.outputs.api }}
+        run: |
+          profile="$PLANNED"
+          heavy="$PLANNED_HEAVY"
+          api="$PLANNED_API"
+          # The planner falls back to Full for verifier paths, configuration,
+          # deletions, unresolved imports and unavailable bytes. That fallback
+          # is a guarantee, not a forecast: the run must execute the population
+          # the plan demands, or its claim is incomplete by construction.
+          if [ -f .harness/verify/plan.json ] && [ "$(node -p "require('./.harness/verify/plan.json').full === true")" = "true" ]; then
+            echo "plan: the planner fell back to Full; the matrix follows"
+            profile=full
+            heavy=1
+            api=1
+          fi
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
       - name: Verify Minimal delta and documentation references
         if: steps.plan.outputs.profile == 'minimal'
         env:
@@ -285,9 +308,9 @@ jobs:
         if: steps.plan.outputs.profile != 'minimal'
         env:
           EVENT: ${{ github.event_name }}
-          PROFILE: ${{ steps.plan.outputs.profile }}
-          HEAVY: ${{ steps.plan.outputs.heavy }}
-          API: ${{ steps.plan.outputs.api }}
+          PROFILE: ${{ steps.fullness.outputs.profile }}
+          HEAVY: ${{ steps.fullness.outputs.heavy }}
+          API: ${{ steps.fullness.outputs.api }}
           MODE: ${{ steps.readiness.outputs.mode }}
           ONLY: ${{ steps.readiness.outputs.suites }}
         run: |
