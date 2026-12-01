@@ -27,7 +27,12 @@ import {
 	treeDigest,
 } from './snapshot.mjs';
 
-export const COLLECTION_SEMANTICS = 'vitest-list-v1';
+/**
+ * v2: the fast lane's cases are listed without per-file isolation (see
+ * tools/harness/discover.mjs); the fresh audit re-proves that listing equal to
+ * the isolated one. A v1 record is never admitted.
+ */
+export const COLLECTION_SEMANTICS = 'vitest-list-v2';
 
 /**
  * Every input that can change which cases a collection registers.
