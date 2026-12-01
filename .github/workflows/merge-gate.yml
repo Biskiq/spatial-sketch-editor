@@ -1107,6 +1107,18 @@ jobs:
             --group-dir .harness/group \
             --evidence .harness/evidence \
             --out .harness/verify/postsubmit-certification.json "${args[@]}"
+      # C2. Production promotion waits on this job's check: the Vercel
+      # Deployment Check and Render's checksPass both read it. With the switch
+      # on, the same job also requires the promotion decision under this
+      # commit's verifier and epoch, so an incomplete or foreign certification
+      # keeps the previous deployment assigned.
+      - name: Bind production promotion to the certification
+        if: vars.VERIFY_PROMOTION_BINDING == '1'
+        run: |
+          node tools/verify/cli.mjs promotion \
+            --certification .harness/verify/postsubmit-certification.json \
+            --sha "$GITHUB_SHA" --verifier-ref HEAD \
+            --out .harness/verify/promotion.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1399,10 +1411,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      # The revert branch push runs only under C4; the issue write is live.
+      # The revert branch push and its gate dispatch run only under C4; the
+      # issue write is live.
       contents: write
       issues: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1485,6 +1499,11 @@ jobs:
           gh pr create --head "$branch" --base main \
             --title "$(node -p 'require("./.harness/verify/red-main.json").revert.title')" \
             --body-file .harness/verify/issue-body.md
+          # A pull request opened with this token starts no workflow, so the
+          # revert would never receive its required `merge gate` check. A
+          # dispatch is the one event this token may start: it certifies the
+          # revert head before anyone queues it.
+          gh workflow run merge-gate.yml --ref "$branch" -f purpose=auto
       - uses: actions/upload-artifact@v4
         if: always()
         with:
