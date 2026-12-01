@@ -567,7 +567,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/camera-session.ts",
-			"lines": 627,
+			"lines": 626,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
