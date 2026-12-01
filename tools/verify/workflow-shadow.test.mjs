@@ -105,8 +105,9 @@ function buildRepository() {
 
 test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	timeout: 60_000,
-}, async () => {
+}, async (t) => {
 	const repo = buildRepository();
+	t.after(() => rmSync(repo.root, { recursive: true, force: true }));
 	const evidence = join(repo.root, '.harness/evidence');
 	const { verifier } = verifierAt(repo.root, { revision: repo.prExecution });
 	const groupEntries = committedEntries(repo.root, repo.group).entries;
@@ -164,7 +165,11 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 		'evidence-test-fast/fast.receipt-part.json': JSON.stringify(wrongPart),
 	});
 	const wrongZipDigest = createHash('sha256').update(wrongZip).digest('hex');
-	let activeRunHead = repo.prExecution;
+	// GitHub reports a pull_request run's head_sha as the PR source head, and
+	// frequently returns no pull-request metadata at all. The execution head is
+	// a separate fact that only the receipt names.
+	let runHeadSha = repo.candidate;
+	let pullRequestHead = repo.candidate;
 	let activeZip = zip;
 	let activeZipDigest = zipDigest;
 	const server = createServer((request, response) => {
@@ -177,14 +182,16 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 						{
 							id: 9001,
 							event: 'pull_request',
-							head_sha: activeRunHead,
+							head_sha: runHeadSha,
 							conclusion: 'success',
 							path: '.github/workflows/merge-gate.yml',
 							name: 'Merge gate',
 							head_repository: { full_name: REPOSITORY },
 							head_branch: 'candidate',
 							run_attempt: 1,
-							pull_requests: [{ head: { sha: repo.candidate }, base: { sha: repo.base } }],
+							pull_requests: pullRequestHead
+								? [{ head: { sha: pullRequestHead }, base: { sha: repo.base } }]
+								: [],
 						},
 					],
 				}),
@@ -215,6 +222,8 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 		response.end('{}');
 	});
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	// A failed assertion must not leave the listener holding the event loop.
+	t.after(() => server.close());
 	const port = server.address().port;
 	const eventPath = join(repo.root, 'event.json');
 	writeFileSync(
@@ -222,9 +231,8 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 		JSON.stringify({ merge_group: { base_sha: repo.base, head_sha: repo.group } }),
 	);
 	const output = join(repo.root, 'shadow.json');
-	let result;
 	try {
-		result = await execFileAsync(
+		await execFileAsync(
 			process.execPath,
 			['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
 			{
@@ -248,6 +256,8 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	}
 	const record = JSON.parse(readFileSync(output));
 	assert.equal(record.decision.hit, true, JSON.stringify(record));
+	assert.equal(record.comparisonStatus, 'mismatch');
+	assert.equal(record.comparison.equal, false);
 	assert.equal(record.identities.sourceHead, repo.candidate);
 	assert.equal(record.identities.executionHead, repo.group);
 	assert.equal(record.identities.producerExecutionHead, repo.prExecution);
@@ -334,7 +344,6 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 
 	// An artifact whose claimed execution commit has the wrong tree is refused
 	// independently, even when its receipt digest is otherwise valid.
-	activeRunHead = repo.wrongExecution;
 	activeZip = wrongZip;
 	activeZipDigest = wrongZipDigest;
 	writeFileSync(
@@ -361,6 +370,116 @@ test('merge-group candidate -> GitHub artifact lookup -> shadow admission', {
 	const treeRefusal = JSON.parse(readFileSync(output));
 	assert.equal(treeRefusal.decision.code, 'A3');
 	assert.match(treeRefusal.decision.reason, /execution tree does not match/);
-	server.close();
-	rmSync(repo.root, { recursive: true, force: true });
+
+	// A producer execution commit that cannot be fetched is a named A3 refusal,
+	// not an unhandled shadow error. The synthetic repository has no remote, so
+	// the fetch cannot succeed; the verifier must never be read first.
+	const absentPart = makePart({
+		computation,
+		verifier,
+		producer: { ...producer, executionHead: 'f'.repeat(40) },
+		files: [TEST],
+		ids: [`${TEST}::case`],
+	});
+	const absentZip = storedZip({
+		'evidence-test-fast/fast.receipt-part.json': JSON.stringify(absentPart),
+	});
+	activeZip = absentZip;
+	activeZipDigest = createHash('sha256').update(absentZip).digest('hex');
+	await execFileAsync(
+		process.execPath,
+		['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
+		{
+			cwd: repo.root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_REPOSITORY: REPOSITORY,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${port}`,
+				GITHUB_EVENT_NAME: 'merge_group',
+				GITHUB_EVENT_PATH: eventPath,
+				GITHUB_SHA: repo.group,
+			},
+		},
+	);
+	const absent = JSON.parse(readFileSync(output));
+	assert.equal(absent.error, null, JSON.stringify(absent));
+	assert.equal(absent.decision.code, 'A3');
+	assert.match(absent.decision.reason, /unavailable/);
+
+	// Pull-request metadata that names another head is a contradiction and is
+	// refused, even when head_sha matches the candidate.
+	activeZip = zip;
+	activeZipDigest = zipDigest;
+	pullRequestHead = 'e'.repeat(40);
+	await execFileAsync(
+		process.execPath,
+		['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
+		{
+			cwd: repo.root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_REPOSITORY: REPOSITORY,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${port}`,
+				GITHUB_EVENT_NAME: 'merge_group',
+				GITHUB_EVENT_PATH: eventPath,
+				GITHUB_SHA: repo.group,
+			},
+		},
+	);
+	const sourceRefusal = JSON.parse(readFileSync(output));
+	assert.equal(sourceRefusal.decision.code, 'A1');
+	assert.match(sourceRefusal.decision.reason, /source head/);
+
+	// A run whose head_sha is another commit is not this candidate's producer.
+	pullRequestHead = repo.candidate;
+	runHeadSha = 'e'.repeat(40);
+	await execFileAsync(
+		process.execPath,
+		['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
+		{
+			cwd: repo.root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_REPOSITORY: REPOSITORY,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${port}`,
+				GITHUB_EVENT_NAME: 'merge_group',
+				GITHUB_EVENT_PATH: eventPath,
+				GITHUB_SHA: repo.group,
+			},
+		},
+	);
+	const mismatched = JSON.parse(readFileSync(output));
+	assert.equal(mismatched.decision.code, 'A1');
+	assert.match(mismatched.decision.reason, /does not name the candidate/);
+
+	// With no pull-request metadata at all, a run whose head_sha is another
+	// commit is not even a candidate producer.
+	runHeadSha = 'e'.repeat(40);
+	pullRequestHead = null;
+	await execFileAsync(
+		process.execPath,
+		['tools/verify/cli.mjs', 'shadow-reuse', '--evidence', evidence, '--out', output],
+		{
+			cwd: repo.root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_REPOSITORY: REPOSITORY,
+				GITHUB_TOKEN: 'test-token',
+				GITHUB_API_URL: `http://127.0.0.1:${port}`,
+				GITHUB_EVENT_NAME: 'merge_group',
+				GITHUB_EVENT_PATH: eventPath,
+				GITHUB_SHA: repo.group,
+			},
+		},
+	);
+	const absentRun = JSON.parse(readFileSync(output));
+	assert.equal(absentRun.decision.code, 'A1');
+	assert.match(absentRun.decision.reason, /no successful producer run/);
 });

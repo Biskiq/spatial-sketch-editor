@@ -24,8 +24,9 @@ concurrency:
 env:
   CI: '1'
   # The PR branch head whose bytes were executed. GITHUB_SHA may be a synthetic
-  # merge commit, so never use it as the source identity. The merge-group source
-  # is the non-base parent, derived by run-suite from the trusted event metadata.
+  # merge commit, so never use it as the source identity. A merge group derives
+  # its source from the non-base parent in prepare (the only depth-2 checkout)
+  # and passes it down; a depth-1 graft has no parents to read.
   SOURCE_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
 jobs:
   prepare:
@@ -37,6 +38,7 @@ jobs:
       base: ${{ steps.plan.outputs.base }}
       heavy: ${{ steps.plan.outputs.heavy }}
       api: ${{ steps.plan.outputs.api }}
+      source: ${{ steps.source.outputs.source }}
       matrix: ${{ steps.suites.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +64,25 @@ jobs:
             git fetch --no-tags origin "+refs/heads/$ref:refs/remotes/origin/$ref"
           fi
           git merge-base --is-ancestor "$BASE_SHA" HEAD
+      - name: Derive the source identity
+        id: source
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          source="$PR_HEAD"
+          if [ "$EVENT" = "merge_group" ]; then
+            # The group commit's non-base parent is the PR source head. This is
+            # the only checkout that carries both parents, so the derivation
+            # lives here and is passed to the shallow jobs as SOURCE_HEAD.
+            source=$(git rev-list --parents -n1 HEAD | cut -d' ' -f3- | tr ' ' '\n' | grep -v "^$BASE_SHA$" | head -n1)
+            if [ -z "$source" ]; then
+              echo "prepare: the merge-group candidate parent is unavailable" >&2
+              exit 1
+            fi
+          fi
+          echo "source=$source" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -96,6 +117,44 @@ jobs:
           if [ -n "$(git diff --name-only "$BASE" "$GITHUB_SHA" -- ':(icase,glob)**/*.md' ':(icase,glob)*.md')" ]; then
             node tools/harness/check-docs.mjs
           fi
+      - name: Admit reusable evidence upstream (shadow, non-blocking)
+        id: admit
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Activation switches. Both default to the current behaviour: a hit
+          # schedules nothing fewer and the comparison stays shadow. B1 is
+          # approved by the owner only after the independent frontier review.
+          VERIFY_DISCOVERY_ADMISSION: ${{ vars.VERIFY_DISCOVERY_ADMISSION || '0' }}
+          VERIFY_FAST_REUSE: ${{ vars.VERIFY_FAST_REUSE || '0' }}
+          # Trusted policy is the group's declared base, not a moving origin/main.
+          VERIFY_POLICY_REF: ${{ github.event.merge_group.base_sha }}
+          SOURCE_HEAD: ${{ steps.source.outputs.source }}
+        run: |
+          # Load the admitting code from the declared base. Keep the working
+          # directory at the group checkout so the verifier inspects that tree.
+          if ! git cat-file -e "$VERIFY_POLICY_REF:tools/verify/upstream.mjs" 2>/dev/null; then
+            echo "admit: the base does not support upstream admission; every job runs fresh"
+            exit 0
+          fi
+          verifier="$RUNNER_TEMP/base-verifier"
+          git worktree add --quiet --detach "$verifier" "$VERIFY_POLICY_REF"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          node "$verifier/tools/verify/cli.mjs" admit \
+            --evidence .harness/evidence \
+            --out .harness/verify/admission.json \
+            --admitted-out .harness/verify/admitted
+      - name: Upload the upstream admission
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-admission
+          path: .harness/verify
+          if-no-files-found: warn
+          retention-days: 14
       - id: suites
         if: steps.plan.outputs.profile != 'minimal'
         env:
@@ -103,7 +162,9 @@ jobs:
           HEAVY: ${{ steps.plan.outputs.heavy }}
           API: ${{ steps.plan.outputs.api }}
         run: |
-          matrix=$(node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --plan .harness/plan.json)
+          # An applied admission removes the suite it admitted from the matrix;
+          # a shadow decision never does, because `applied` stays false.
+          matrix=$(node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --admission .harness/verify/admission.json --plan .harness/plan.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   discover:
@@ -112,6 +173,13 @@ jobs:
     if: needs.prepare.outputs.profile != 'minimal'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      SOURCE_HEAD: ${{ needs.prepare.outputs.source }}
+      # Activation switches. Both default to the current behaviour: every lane
+      # is collected fresh and the reuse comparison stays shadow. B1 is approved
+      # by the owner only after the independent frontier review.
+      VERIFY_DISCOVERY_ADMISSION: ${{ vars.VERIFY_DISCOVERY_ADMISSION || '0' }}
+      VERIFY_FAST_REUSE: ${{ vars.VERIFY_FAST_REUSE || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,6 +194,20 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Generate SvelteKit types
         run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Download the upstream admission
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: verify-admission
+          path: .harness/verify
+      # A discovery hit removes collection, never the canonical inventory: the
+      # files and cases written here come from the independently admitted
+      # record, so the partition check still validates an inventory that no
+      # execution report produced.
+      - name: Materialize admitted discovery
+        if: env.VERIFY_DISCOVERY_ADMISSION == '1'
+        continue-on-error: true
+        run: node tools/verify/cli.mjs discovery-materialize --admitted .harness/verify/admitted --evidence .harness/evidence
       # One install for every lane. Exact cases are collected only for lanes
       # that can produce a receipt in this profile; the complete suite is a
       # file-partition check, never a second full case listing. The complete
@@ -137,11 +219,17 @@ jobs:
           HEAVY: ${{ needs.prepare.outputs.heavy }}
         run: |
           for lane in fast arch cohort; do
+            if [ -f ".harness/evidence/discover.$lane.cases.json" ]; then
+              echo "discover: $lane admitted upstream; collection skipped"
+              continue
+            fi
             node tools/harness/discover.mjs --lane "$lane" --cases \
               --out ".harness/evidence/discover.$lane.cases.json" \
               --files-out ".harness/evidence/discover.$lane.json"
           done
-          if [ "$HEAVY" = "1" ]; then
+          if [ -f ".harness/evidence/discover.heavy.json" ]; then
+            echo "discover: heavy admitted upstream; collection skipped"
+          elif [ "$HEAVY" = "1" ]; then
             node tools/harness/discover.mjs --lane heavy --cases \
               --out ".harness/evidence/discover.heavy.cases.json" \
               --files-out ".harness/evidence/discover.heavy.json"
@@ -153,7 +241,7 @@ jobs:
             --out ".harness/evidence/discover.complete.json"
       - name: Seal canonical discovery identities (shadow, non-blocking)
         continue-on-error: true
-        run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence
+        run: node tools/verify/cli.mjs discovery-seal --evidence .harness/evidence --admitted .harness/verify/admitted
       - uses: actions/upload-artifact@v4
         with:
           name: evidence-discover
@@ -198,6 +286,11 @@ jobs:
     if: needs.prepare.outputs.profile == 'full' || needs.prepare.outputs.profile == 'lean'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The producing execution is named by the run, but its source is the PR
+      # head. A merge group receives it from prepare because a depth-1 graft
+      # cannot read the synthetic commit's parents.
+      SOURCE_HEAD: ${{ needs.prepare.outputs.source }}
     strategy:
       # A merge group cancels its matrix siblings on the first hard failure;
       # pull requests run to completion and keep every diagnostic.
@@ -280,6 +373,7 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql://biskiq:biskiq@localhost:5432/biskiq
+      SOURCE_HEAD: ${{ needs.prepare.outputs.source }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -337,6 +431,13 @@ jobs:
           pattern: evidence-*
           path: .harness/evidence
           merge-multiple: true
+      - name: Download the shadow plan and the upstream admission
+        if: needs.prepare.outputs.profile != 'minimal'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: verify-admission
+          path: .harness/verify
       - name: Download the shadow plan
         if: needs.prepare.outputs.profile != 'minimal'
         continue-on-error: true
@@ -351,14 +452,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Trusted policy is the group's declared base, not a moving origin/main.
           VERIFY_POLICY_REF: ${{ github.event.merge_group.base_sha }}
-        run: node tools/verify/cli.mjs shadow-reuse --evidence .harness/evidence --out .harness/verify/reuse-shadow.json
+        run: |
+          verifier="$RUNNER_TEMP/base-verifier"
+          git worktree add --quiet --detach "$verifier" "$VERIFY_POLICY_REF"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          node "$verifier/tools/verify/cli.mjs" shadow-reuse \
+            --evidence .harness/evidence \
+            --admission .harness/verify/admission.json \
+            --out .harness/verify/reuse-shadow.json
       - name: Account for every obligation (shadow, non-blocking)
         if: needs.prepare.outputs.profile != 'minimal'
         continue-on-error: true
         env:
           # The policy commit is the event's declared base, not a moving ref.
           VERIFY_POLICY_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
-        run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --admitted .harness/verify/admitted-receipts.json --out .harness/verify/accounting.json
+        run: node tools/verify/cli.mjs account --plan .harness/verify/plan.json --evidence .harness/evidence --admitted .harness/verify/admitted-receipts.json --admission .harness/verify/admission.json --out .harness/verify/accounting.json
       - name: Compare the shadow plan with the executed population
         if: needs.prepare.outputs.profile != 'minimal'
         continue-on-error: true
@@ -379,8 +487,14 @@ jobs:
           HEAVY: ${{ needs.prepare.outputs.heavy }}
           API: ${{ needs.prepare.outputs.api }}
         run: |
-          node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" --plan .harness/plan.json > /dev/null
-          node tools/harness/check-manifest.mjs --plan .harness/plan.json
+          # Rebuild the plan from the same admission the scheduler used, so a
+          # replaced lane is checked against its admitted receipt and every
+          # other lane is checked exactly as before.
+          node tools/harness/matrix.mjs --profile "$PROFILE" --heavy "$HEAVY" --api "$API" \
+            --admission .harness/verify/admission.json --plan .harness/plan.json > /dev/null
+          args=()
+          if [ -f .harness/verify/admission.json ]; then args+=(--admission .harness/verify/admission.json); fi
+          node tools/harness/check-manifest.mjs --plan .harness/plan.json "${args[@]}"
       - name: Require every expected job
         env:
           EVENT_NAME: ${{ github.event_name }}

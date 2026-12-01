@@ -236,6 +236,58 @@ export function verifierAt(
 	return { revision: resolved, entries, manifest, verifier: verifierDigest({ entries, manifest }) };
 }
 
+/**
+ * The configuration inputs of a lane: the Vitest/TypeScript config blobs and the
+ * isolation class the lane runs under. Discovery and execution must bind the
+ * same configuration, or a config change would silently reuse a stale answer.
+ */
+export const CONFIG_PATHS = [
+	'vitest.config.ts',
+	'apps/editor/vitest.config.ts',
+	'apps/editor/vitest.fast.config.ts',
+	'apps/editor/vitest.arch.config.ts',
+	'apps/editor/vitest.heavy.config.ts',
+	'apps/editor/vitest.cohort.config.ts',
+	'apps/editor/vitest.tooling.config.ts',
+	'apps/editor/vitest.shared.ts',
+	'packages/camera-core/vitest.config.ts',
+	'packages/geometry-core/vitest.config.ts',
+	'packages/layout-core/vitest.config.ts',
+	'packages/project-model/vitest.config.ts',
+];
+
+export function configurationDigest(entries) {
+	return digest(
+		entries
+			.filter((entry) => CONFIG_PATHS.includes(entry.path))
+			.map((entry) => [entry.path, entry.blob]),
+	);
+}
+
+/**
+ * The isolation class of a lane, without the configuration blobs.
+ *
+ * Discovery binds this separately from the tree because it decides how cases
+ * are registered: the shared cohort is a single shuffled fork, the DB lane is a
+ * service, and the rest are isolated forks in the editor's working directory.
+ */
+export function isolationClass(lane, env = process.env) {
+	if (lane === 'cohort') {
+		return {
+			pool: 'forks',
+			isolate: false,
+			singleFork: true,
+			shuffleSeed: Number(env.VITEST_SEED) || 1,
+		};
+	}
+	if (lane === 'tap') return { postgres: '16', freshService: true };
+	if (lane === 'tooling') return { pool: 'forks', isolate: true };
+	if (lane === 'fast' || lane === 'arch' || lane === 'heavy') {
+		return { pool: 'forks', isolate: true, setup: 'editor-cwd' };
+	}
+	return {};
+}
+
 export function toolchain(entries, root) {
 	const lockfile = fileBlob(entries, 'package-lock.json');
 	let vitest = null;

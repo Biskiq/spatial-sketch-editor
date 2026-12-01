@@ -7,9 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { inventoryFromDiscovery } from './computations.mjs';
 import { discoveryRecord } from './discovery.mjs';
 import { compareReuse, decideFastReuse, evidenceParts } from './reuse.mjs';
 import {
@@ -27,6 +28,7 @@ import {
 const _SUITE = 'npm run test:fast';
 const FILE = 'apps/editor/tests/fixture.test.ts';
 const CASE = `${FILE}::case`;
+const RUNNER = { os: 'linux', arch: 'x64', image: 'ubuntu24' };
 
 function fixture() {
 	const root = tempRoot();
@@ -40,6 +42,8 @@ function fixture() {
 		producer: producerMeta,
 		verifier,
 	});
+	// The discovery identity binds the collection platform and environment, so
+	// the fixture seals it with the same runner the decision admits against.
 	const record = discoveryRecord({
 		lane: 'fast',
 		kind: 'cases',
@@ -48,6 +52,8 @@ function fixture() {
 		verifier,
 		entries,
 		projection: 'docs-v1',
+		env: process.env,
+		runner: RUNNER,
 	});
 	writeFileSync(join(root.root, 'discovery.fast.receipt.json'), JSON.stringify(record));
 	return { root, entries, manifest, producerMeta, verifier, computation, part, receipt };
@@ -66,7 +72,7 @@ function decide(value, overrides = {}) {
 		},
 		parts: [value.part],
 		evidenceDirectory: value.root.root,
-		runner: { os: 'linux', arch: 'x64', image: 'ubuntu24' },
+		runner: RUNNER,
 		...overrides,
 	});
 }
@@ -75,6 +81,23 @@ test('an exact producer receipt is a shadow hit', () => {
 	const value = fixture();
 	const decision = decide(value);
 	assert.equal(decision.hit, true, decision.reason);
+	// Accounting credits one receipt per obligation the removed suite owns;
+	// a hit that names none would leave the lane unaccounted.
+	assert.deepEqual(decision.obligations, ['fixture.obligation']);
+	value.root.remove();
+});
+
+test('an admitted inventory replaces the evidence directory', () => {
+	const value = fixture();
+	// A fresh prepare job has no evidence directory. The expected population is
+	// the record the admission just verified, read explicitly.
+	const inventory = inventoryFromDiscovery(
+		JSON.parse(readFileSync(join(value.root.root, 'discovery.fast.receipt.json'), 'utf8')),
+		'fast',
+	);
+	const decision = decide(value, { evidenceDirectory: null, admittedInventory: inventory });
+	assert.equal(decision.hit, true, decision.reason);
+	assert.deepEqual(decision.obligations, ['fixture.obligation']);
 	value.root.remove();
 });
 

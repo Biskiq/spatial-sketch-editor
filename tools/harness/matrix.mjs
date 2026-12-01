@@ -10,7 +10,7 @@
  * shards are replaced by the duration-balanced planner, so their count is an
  * input to the plan rather than a positional `--shard`.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -27,7 +27,12 @@ export function buildPlan(profile, options = {}) {
 	const api = options.api ?? profile === 'full';
 	if (profile === 'full' && (!heavy || !api))
 		throw new Error('the Full profile requires heavy and API evidence');
-	const fastShards = profile === 'full' ? 4 : 2;
+	// A suite whose evidence was admitted upstream is not scheduled. The
+	// expected population still names it, so the evidence checker can require
+	// the admitted receipt instead of a fresh manifest.
+	const admitted = [...(options.admitted ?? [])];
+	const fastAdmitted = admitted.includes('npm run test:fast');
+	const fastShards = fastAdmitted ? 0 : profile === 'full' ? 4 : 2;
 
 	const include = [];
 	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast').map((suite) => suite.name);
@@ -72,7 +77,10 @@ export function buildPlan(profile, options = {}) {
 		heavy,
 		api,
 		fastShards,
-		requiredSuites: requiredSuites(profile, { heavy, api }),
+		requiredSuites: requiredSuites(profile, { heavy, api }).filter(
+			(name) => !admitted.includes(name),
+		),
+		admitted,
 		lanes: {
 			fast: fastShards,
 			arch: 1,
@@ -83,6 +91,20 @@ export function buildPlan(profile, options = {}) {
 	};
 }
 
+/**
+ * The admitted suites a scheduling decision may remove.
+ *
+ * Only an admission that was admitted *and* applied is read, so a shadow
+ * decision can never drop a job.
+ */
+export function admittedSuites(record) {
+	if (!record || record.kind !== 'admission') return [];
+	const admitted = [];
+	if (record.applied?.fast === true && record.fast?.hit === true)
+		admitted.push('npm run test:fast');
+	return admitted;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const profile = argument('--profile');
 	if (profile !== 'lean' && profile !== 'full') {
@@ -91,12 +113,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 	}
 	const heavy = (argument('--heavy') ?? (profile === 'full' ? '1' : '0')) === '1';
 	const api = (argument('--api') ?? (profile === 'full' ? '1' : '0')) === '1';
+	let admission = null;
+	const admissionPath = argument('--admission');
+	if (admissionPath) {
+		try {
+			admission = JSON.parse(readFileSync(admissionPath, 'utf8'));
+		} catch {
+			// A missing or malformed admission is not a hit; every job still runs.
+			admission = null;
+		}
+	}
 	let plan;
 	try {
-		plan = buildPlan(profile, { heavy, api });
+		plan = buildPlan(profile, { heavy, api, admitted: admittedSuites(admission) });
 	} catch (error) {
 		console.error(`matrix: ${error.message}`);
 		process.exit(2);
+	}
+	if (admission?.identities?.verifierDigest) {
+		plan.admittedVerifier = admission.identities.verifierDigest;
 	}
 	const planPath = argument('--plan');
 	if (planPath) {

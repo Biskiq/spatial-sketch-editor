@@ -15,6 +15,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { discoveryFilesDigest, discoveryPayloadDigest } from '../verify/discovery.mjs';
+import { obligationsForSuite } from '../verify/manifest.mjs';
 import { API_SHARDS, inventory, inventoryIssues, shardFiles } from './api-shards.mjs';
 
 function argument(name) {
@@ -83,7 +85,27 @@ for (const lane of LANES) nonNegativeInteger(lanes[lane], `the plan has no ${lan
 for (const lane of Object.keys(lanes)) {
 	if (!LANES.includes(lane)) fail(`the plan names an unknown lane ${JSON.stringify(lane)}`);
 }
-if (lanes.fast < 1 || lanes.arch !== 1 || lanes.cohort !== 1) {
+// A lane may only be replaced by admitted evidence that the admission record
+// actually applied. The expected population still names it, so the receipt is
+// checked against the same canonical discovery a fresh run is checked against.
+const admittedSuites = Array.isArray(plan.admitted) ? plan.admitted : [];
+const fastAdmitted = admittedSuites.includes('npm run test:fast');
+const admissionPath = argument('--admission');
+let admission = null;
+if (admissionPath) {
+	if (!existsSync(admissionPath)) fail(`the admitted evidence ${admissionPath} is missing`);
+	admission = record(readJson(admissionPath), 'the admission record is not an object');
+}
+if (lanes.fast < 1 && !fastAdmitted) {
+	fail(`lane counts are not certifiable: ${JSON.stringify(lanes)}`);
+}
+if (lanes.fast > 0 && fastAdmitted) {
+	fail('the plan both schedules and admits the fast lane');
+}
+if (fastAdmitted && admission === null) {
+	fail('the fast lane was replaced by admitted evidence that is missing');
+}
+if (lanes.arch !== 1 || lanes.cohort !== 1) {
 	fail(`lane counts are not certifiable: ${JSON.stringify(lanes)}`);
 }
 const heavyActive = lanes.heavy === 1;
@@ -221,6 +243,13 @@ function readDiscovery(lane, cases) {
 		fail(`${name} has kind ${JSON.stringify(value.kind)}`);
 	sameHead(value.head, name);
 	if (!Array.isArray(value.files) || value.files.length === 0) fail(`${name} lists no files`);
+	// A discovery admitted across commits carries no single execution head. It
+	// carries the admitted identity, which the admission record must name.
+	const admitted = value.admitted ?? null;
+	if (admitted !== null) {
+		record(admitted, `${name} has an invalid admitted marker`);
+		string(admitted.identity, `${name} has an admitted marker without an identity`);
+	}
 	const files = [];
 	const seen = new Set();
 	for (const entry of value.files) {
@@ -230,9 +259,10 @@ function readDiscovery(lane, cases) {
 		seen.add(file);
 		files.push(file);
 	}
-	if (!cases) return { files, cases: null };
+	if (!cases) return { files, cases: null, caseList: null, admitted };
 	if (!Array.isArray(value.cases) || value.cases.length === 0) fail(`${name} lists no cases`);
 	const counts = new Map();
+	const caseList = [];
 	for (const entry of value.cases) {
 		record(entry, `${name} has an invalid case entry`);
 		const file = string(entry.path, `${name} has a case without a path`);
@@ -240,9 +270,13 @@ function readDiscovery(lane, cases) {
 		const caseName = string(entry.name, `${name} has a case without a name`);
 		const id = string(entry.id, `${name} has a case without an id`);
 		if (id !== `${file}::${caseName}`) fail(`${name} has a malformed case id ${id}`);
-		counts.set(id, (counts.get(id) ?? 0) + 1);
+		// `path::name` cannot name two cases apart. An inventory that repeats an
+		// id is ambiguous, so it is not certifiable.
+		if (counts.has(id)) fail(`${name} repeats the case id ${id}`);
+		counts.set(id, 1);
+		caseList.push({ id, path: file });
 	}
-	return { files, cases: counts };
+	return { files, cases: counts, caseList, admitted };
 }
 
 const laneSuites = {
@@ -253,9 +287,55 @@ const laneSuites = {
 };
 const discoveries = new Map();
 for (const lane of LANES) {
-	discoveries.set(lane, readDiscovery(lane, plan.profile === 'full'));
+	// An admitted fast lane is always certified against its exact case
+	// inventory, even on the Lean profile, because the receipt that replaced the
+	// shards can only be proven by an exact case multiset.
+	discoveries.set(
+		lane,
+		readDiscovery(lane, plan.profile === 'full' || (lane === 'fast' && fastAdmitted)),
+	);
 }
 const complete = readDiscovery('complete', false);
+
+// An admitted discovery is only evidence when the admission record names the
+// same identity and applied it. The canonical files and case multiset are still
+// checked exactly as for a fresh collection.
+for (const lane of LANES) {
+	const { admitted, files, caseList } = discoveries.get(lane);
+	if (!admitted) continue;
+	if (admission === null) {
+		fail(`${lane} discovery was admitted upstream but no admission record was supplied`);
+	}
+	if (!(admission.applied?.discovery ?? []).includes(lane)) {
+		fail(`${lane} discovery was not applied by the admission`);
+	}
+	if (admission.discovery?.[lane]?.identity !== admitted.identity) {
+		fail(`${lane} discovery identity does not match the admission`);
+	}
+	// The identity binds the tree and the inputs, not the payload. Recompute the
+	// payload digest from the files and cases on disk and require the admitted
+	// value, so a materialized inventory cannot be trimmed or extended while
+	// keeping a valid identity.
+	// A Lean run reads only the file list for lanes it does not certify by case;
+	// each shape is bound by the digest the admission recorded for it.
+	const cases = caseList !== null;
+	const expected = cases
+		? admission.discovery?.[lane]?.payloadDigest
+		: admission.discovery?.[lane]?.filesDigest;
+	if (typeof expected !== 'string' || expected.length === 0) {
+		fail(`${lane} admission names no ${cases ? 'payload' : 'file'} digest`);
+	}
+	const actual = cases
+		? discoveryPayloadDigest({ files, cases: caseList })
+		: discoveryFilesDigest({ files });
+	if (actual !== expected) {
+		fail(
+			`${lane} materialized discovery does not match the admitted ${cases ? 'payload' : 'files'}`,
+		);
+	}
+	const marker = cases ? admitted.payloadDigest : admitted.filesDigest;
+	if (marker && marker !== expected) fail(`${lane} admitted marker names another payload`);
+}
 
 // The lane discoveries must partition the complete suite. Every complete file
 // belongs to exactly one lane, including a lane that this plan leaves inactive:
@@ -339,6 +419,77 @@ for (const lane of LANES) {
 			fail(`${lane} did not execute ${missing[0][0]} (and ${missing.length - 1} more)`);
 		}
 		if (extra.length > 0) fail(`${lane} executed an undiscovered case ${extra[0][0]}`);
+	}
+}
+
+/**
+ * The admitted fast receipt must prove the same population a fresh run would.
+ *
+ * This is the substitution rule: exact files and exact case multiset against
+ * the canonical discovery, under the plan's admitted verifier. A receipt that
+ * is missing a case, carries an extra one, or was admitted under another
+ * verifier is a failure, never a silent pass.
+ */
+if (fastAdmitted) {
+	if (admission.applied?.fast !== true || admission.fast?.hit !== true) {
+		fail('the fast lane was admitted but not applied');
+	}
+	const receipt = record(admission.fast.receipt, 'the admitted fast receipt is missing');
+	if (receipt.suite !== laneSuites.fast) {
+		fail(`the admitted receipt is for ${JSON.stringify(receipt.suite)}`);
+	}
+	// Accounting credits one receipt per named obligation. An admission that
+	// removes the suite must carry *every* obligation the suite owns — not merely
+	// a non-empty list — or the removed job's guarantees go unaccounted.
+	const obligationManifest = record(
+		readJson(resolve(argument('--manifest') ?? 'tools/verify/obligations.json')),
+		'the obligation manifest is not an object',
+	);
+	const owned = obligationsForSuite(obligationManifest, laneSuites.fast)
+		.map((obligation) => obligation.id)
+		.sort();
+	const claimed = Array.isArray(admission.fast.obligations)
+		? admission.fast.obligations.slice().sort()
+		: null;
+	if (!claimed || claimed.length === 0) fail('the admitted fast lane names no obligations');
+	if (new Set(claimed).size !== claimed.length) {
+		fail('the admitted fast lane repeats an obligation');
+	}
+	if (JSON.stringify(claimed) !== JSON.stringify(owned)) {
+		fail(
+			`the admitted fast lane names ${claimed.length} obligations, ${laneSuites.fast} owns ${owned.length}`,
+		);
+	}
+	if (!plan.admittedVerifier || receipt.verifier?.digest !== plan.admittedVerifier) {
+		fail('the admitted fast receipt was admitted under another verifier');
+	}
+	const discovery = discoveries.get('fast');
+	if (!discovery.cases) fail('the fast lane has no canonical case inventory to compare');
+	const receiptFiles = new Set(receipt.inventory?.files ?? []);
+	const expectedFiles = new Set(discovery.files);
+	for (const file of expectedFiles) {
+		if (!receiptFiles.has(file)) fail(`the admitted fast receipt is missing ${file}`);
+	}
+	for (const file of receiptFiles) {
+		if (!expectedFiles.has(file)) fail(`the admitted fast receipt ran undiscovered ${file}`);
+	}
+	const receiptCases = receipt.inventory?.cases ?? {};
+	for (const [id, count] of discovery.cases) {
+		if ((receiptCases[id] ?? 0) !== count) {
+			fail(
+				`the admitted fast receipt executed ${id} ${receiptCases[id] ?? 0} times, expected ${count}`,
+			);
+		}
+	}
+	for (const [id, count] of Object.entries(receiptCases)) {
+		if ((discovery.cases.get(id) ?? 0) !== count) {
+			fail(`the admitted fast receipt executed an undiscovered case ${id}`);
+		}
+	}
+	for (const key of ['failed', 'skipped', 'todo']) {
+		if ((receipt.inventory?.counts?.[key] ?? 0) > 0) {
+			fail(`the admitted fast receipt reported ${receipt.inventory.counts[key]} ${key} cases`);
+		}
 	}
 }
 

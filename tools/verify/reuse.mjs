@@ -14,6 +14,7 @@ import {
 	suiteComputation,
 	suiteInventory,
 } from './computations.mjs';
+import { obligationsForSuite } from './manifest.mjs';
 import { verifyPart } from './records.mjs';
 
 export const FAST_SUITE = 'npm run test:fast';
@@ -86,7 +87,8 @@ export function decideFastReuse({
 	currentVerifier,
 	producer,
 	parts,
-	evidenceDirectory,
+	evidenceDirectory = null,
+	admittedInventory = null,
 	env = process.env,
 	mainBlobs = {},
 	runner = null,
@@ -124,22 +126,29 @@ export function decideFastReuse({
 		mainBlobs,
 		runner,
 	});
-	let inventory;
-	try {
-		inventory = suiteInventory({
-			manifest,
-			suite: FAST_SUITE,
-			evidenceDirectory,
-			entries,
-			verifier: currentVerifier,
-		});
-	} catch (error) {
-		return {
-			hit: false,
-			code: 'A7',
-			reason: `canonical inventory failed closed: ${error.message}`,
-			expected,
-		};
+	// The canonical inventory comes from an admitted record when the caller holds
+	// one (upstream admission has no evidence directory), and from the sealed
+	// artifact on disk otherwise. Both are identity-bound; neither is a report.
+	let inventory = admittedInventory;
+	if (!inventory) {
+		try {
+			inventory = suiteInventory({
+				manifest,
+				suite: FAST_SUITE,
+				evidenceDirectory,
+				entries,
+				verifier: currentVerifier,
+				env,
+				runner,
+			});
+		} catch (error) {
+			return {
+				hit: false,
+				code: 'A7',
+				reason: `canonical inventory failed closed: ${error.message}`,
+				expected,
+			};
+		}
 	}
 	if (inventory.kind !== 'cases') {
 		return {
@@ -176,7 +185,15 @@ export function decideFastReuse({
 		runner,
 		store,
 	});
-	return { ...result, hit: result.admitted === true, expected };
+	return {
+		...result,
+		hit: result.admitted === true,
+		// The obligations the removed suite owns. Accounting credits one admitted
+		// receipt per obligation it names, so a hit that names none would leave the
+		// lane unaccounted and fail closed.
+		obligations: obligationsForSuite(manifest, FAST_SUITE).map((obligation) => obligation.id),
+		expected,
+	};
 }
 
 /**
@@ -204,21 +221,30 @@ export function compareReuse({ parts, freshManifests }) {
 	};
 }
 
-export function shadowRecord({ decision, comparison = null, identities = null, error = null }) {
+export function shadowRecord({
+	decision,
+	comparison = null,
+	comparisonStatus = comparison ? (comparison.equal ? 'equal' : 'mismatch') : 'not-run',
+	identities = null,
+	retrieval = null,
+	error = null,
+}) {
 	return {
 		schemaVersion: 1,
 		kind: 'reuse-shadow',
 		enabled: false,
 		at: new Date().toISOString(),
 		identities,
+		retrieval,
 		decision: {
 			hit: Boolean(decision?.hit),
 			code: decision?.code ?? null,
 			reason: decision?.reason ?? null,
-			computationId: decision?.expected?.id ?? null,
+			computationId: decision?.expected?.id ?? decision?.computationId ?? null,
 			expected: decision?.expected ?? null,
 		},
 		comparison,
+		comparisonStatus,
 		error,
 	};
 }

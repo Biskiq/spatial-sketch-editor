@@ -51,7 +51,7 @@ export function sameProducerOrigin(left, right) {
 	);
 }
 
-function producerMatchesRun(receipt, run, policy) {
+export function producerMatchesRun(receipt, run, policy) {
 	const producer = receipt.producer ?? {};
 	if (run === null || typeof run !== 'object') return 'producer run metadata is missing';
 	if (run.repository !== policy.repository) return 'producer run belongs to another repository';

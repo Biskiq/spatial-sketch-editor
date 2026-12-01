@@ -11,12 +11,17 @@ import { DOCS_PROJECTION, digest, isDocsPath } from './canonical.mjs';
 import { admittedDiscovery } from './discovery.mjs';
 import { obligationsForSuite } from './manifest.mjs';
 import {
+	CONFIG_PATHS,
 	computationIdentity,
+	configurationDigest,
 	environmentGroup,
 	inputRoot,
+	isolationClass,
 	runnerInfo,
 	toolchain,
 } from './snapshot.mjs';
+
+export { CONFIG_PATHS };
 
 export function suiteEntry(manifest, suite) {
 	const entry = manifest.suites.find((candidate) => candidate.name === suite);
@@ -38,44 +43,12 @@ export function executorDigest(entries) {
 	return digest({ kind: 'executor', harness, adapters });
 }
 
-const CONFIG_PATHS = [
-	'vitest.config.ts',
-	'apps/editor/vitest.config.ts',
-	'apps/editor/vitest.fast.config.ts',
-	'apps/editor/vitest.arch.config.ts',
-	'apps/editor/vitest.heavy.config.ts',
-	'apps/editor/vitest.cohort.config.ts',
-	'apps/editor/vitest.tooling.config.ts',
-	'apps/editor/vitest.shared.ts',
-	'packages/camera-core/vitest.config.ts',
-	'packages/geometry-core/vitest.config.ts',
-	'packages/layout-core/vitest.config.ts',
-	'packages/project-model/vitest.config.ts',
-];
-
 function isolationFor(manifest, suite, entries, env) {
 	const lane = laneOfSuite(manifest, suite);
-	const configBlobs = entries
-		.filter((entry) => CONFIG_PATHS.includes(entry.path))
-		.map((entry) => [entry.path, entry.blob]);
-	const config = digest(configBlobs);
-	if (lane === 'fast') return { pool: 'forks', isolate: true, setup: 'editor-cwd', config };
-	if (lane === 'arch') return { pool: 'forks', isolate: true, setup: 'editor-cwd', config };
-	if (lane === 'heavy') return { pool: 'forks', isolate: true, setup: 'editor-cwd', config };
-	if (lane === 'cohort') {
-		return {
-			pool: 'forks',
-			isolate: false,
-			singleFork: true,
-			shuffleSeed: Number(env.VITEST_SEED) || 1,
-			config,
-		};
-	}
-	if (lane === 'tap') {
-		return { postgres: '16', shards: Object.keys(API_SHARDS).length, freshService: true, config };
-	}
-	if (lane === 'tooling') return { pool: 'forks', isolate: true, config };
-	return { config };
+	const config = configurationDigest(entries);
+	const base = isolationClass(lane, env);
+	if (lane === 'tap') return { ...base, shards: Object.keys(API_SHARDS).length, config };
+	return { ...base, config };
 }
 
 function commandOf(suite) {
@@ -179,6 +152,35 @@ export function suiteLane(manifest, suite) {
 }
 
 /**
+ * The inventory shape `suiteInventory` returns, from an already-admitted record.
+ *
+ * Upstream admission holds the sealed record it just verified, and there is no
+ * evidence directory in a fresh `prepare` job to read it back from. Passing the
+ * admitted payload explicitly keeps the expected population independent of the
+ * filesystem and of any execution report.
+ */
+export function inventoryFromDiscovery(record, lane) {
+	const files = record.files
+		.map((entry) => (typeof entry === 'string' ? entry : entry.path))
+		.slice()
+		.sort();
+	const cases = new Map();
+	for (const entry of record.cases ?? []) cases.set(entry.id, (cases.get(entry.id) ?? 0) + 1);
+	return {
+		kind: record.inventoryKind === 'cases' ? 'cases' : 'files',
+		lane,
+		files,
+		cases: record.inventoryKind === 'cases' ? cases : null,
+		digest: digest({
+			kind: 'cases',
+			lane,
+			files,
+			cases: [...cases].sort(),
+		}),
+	};
+}
+
+/**
  * The expected inventory, from canonical discovery or the API inventory.
  *
  * A files-only discovery is reported as such. It can never satisfy exact-case
@@ -190,6 +192,8 @@ export function suiteInventory({
 	evidenceDirectory,
 	entries = null,
 	verifier = null,
+	env = process.env,
+	runner = null,
 }) {
 	const lane = laneOfSuite(manifest, suite);
 	const entry = suiteEntry(manifest, suite);
@@ -215,6 +219,9 @@ export function suiteInventory({
 			verifier,
 			projection: suiteProjection(manifest, suite),
 			requireCases: true,
+			manifest,
+			env,
+			runner,
 		});
 		if (!sealed.ok) return { kind: 'missing', lane, reason: sealed.reason };
 		return {

@@ -216,18 +216,25 @@ export class GitHubArtifactStore {
 		return this.json(`/repos/${this.repository}/actions/runs/${runId}`);
 	}
 
-	async findRuns({ headSha, event = 'pull_request', perPage = 100 }) {
-		// A pull_request run's head_sha is the synthetic execution commit, not
-		// the PR source head. Ask for the event's runs and match the trusted
-		// pull_requests head identity as well as the execution head.
-		const query = new URLSearchParams({ event, per_page: String(perPage) });
-		const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
-		return (value.workflow_runs ?? []).filter(
-			(run) =>
-				!headSha ||
-				run.head_sha === headSha ||
-				(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha),
-		);
+	async findRuns({ headSha, event = 'pull_request', perPage = 100, pages = 3 }) {
+		// Search by PR source head. GitHub can omit pull_requests metadata,
+		// so also match the run's head_sha as reported by the runs endpoint.
+		const matches = (run) =>
+			!headSha ||
+			run.head_sha === headSha ||
+			(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha);
+		const runs = [];
+		for (let page = 1; page <= pages; page += 1) {
+			const query = new URLSearchParams({ event, per_page: String(perPage), page: String(page) });
+			const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
+			const batch = value.workflow_runs ?? [];
+			runs.push(...batch);
+			// The producer is recent by construction; stop as soon as it is found
+			// rather than paying for pages that cannot change the answer.
+			if (runs.some(matches)) break;
+			if (batch.length < perPage) break;
+		}
+		return runs.filter(matches);
 	}
 
 	async listArtifacts(runId) {
@@ -247,19 +254,108 @@ export class GitHubArtifactStore {
 		return { buffer, digest: sha256(buffer), files: readZip(buffer) };
 	}
 
-	/** Every artifact of a run whose name starts with `prefix`, extracted. */
-	async runEvidence(runId, prefix = 'evidence-') {
+	/**
+	 * Every artifact of a run whose name starts with `prefix`, extracted.
+	 *
+	 * `stats` accumulates the retrieval cost so the caller can report artifact
+	 * overhead rather than claim it.
+	 */
+	async runEvidence(runId, prefix = 'evidence-', { stats = null } = {}) {
+		const listStart = Date.now();
 		const artifacts = await this.listArtifacts(runId);
+		const listMs = Date.now() - listStart;
 		const selected = artifacts
 			.filter((artifact) => artifact.name.startsWith(prefix) && !artifact.expired)
 			.sort((a, b) => a.name.localeCompare(b.name));
 		const result = [];
+		let downloadMs = 0;
+		let bytes = 0;
 		for (const artifact of selected) {
+			const start = Date.now();
 			const download = await this.downloadArtifact(artifact.id);
+			downloadMs += Date.now() - start;
+			bytes += download.buffer.byteLength;
 			if (artifact.digest && artifact.digest !== `sha256:${download.digest}`) {
 				throw new Error(`artifact ${artifact.name} digest does not verify`);
 			}
 			result.push({ ...artifact, ...download });
+		}
+		if (stats) {
+			stats.listMs = (stats.listMs ?? 0) + listMs;
+			stats.downloadMs = (stats.downloadMs ?? 0) + downloadMs;
+			stats.bytes = (stats.bytes ?? 0) + bytes;
+			stats.artifacts = (stats.artifacts ?? 0) + selected.length;
+		}
+		return result;
+	}
+}
+
+/**
+ * A directory of producer artifacts, for the end-to-end control.
+ *
+ * The layout is the one the GitHub store produces after extraction:
+ * `<root>/<runId>/<artifactName>/<files...>`, plus `<root>/runs.json` for run
+ * metadata. It exists so a test can drive the real CLI from a clean checkout
+ * with no network and no replay state; the workflow never selects it.
+ */
+export class DirectoryArtifactStore {
+	constructor({ root, runs = null } = {}) {
+		if (!root) throw new Error('an artifact directory is required');
+		this.root = root;
+		this.runsPath = runs ?? join(root, 'runs.json');
+	}
+
+	async findRuns({ headSha, event = 'pull_request' } = {}) {
+		const value = existsSync(this.runsPath) ? readJson(this.runsPath) : [];
+		const runs = Array.isArray(value) ? value : (value.workflow_runs ?? []);
+		return runs.filter(
+			(run) =>
+				(run.event ?? event) === event &&
+				(!headSha ||
+					run.head_sha === headSha ||
+					(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha)),
+		);
+	}
+
+	async listArtifacts(runId) {
+		const directory = join(this.root, String(runId));
+		if (!existsSync(directory)) return [];
+		return readdirSync(directory, { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => ({ name: entry.name, id: entry.name, expired: false }));
+	}
+
+	async downloadArtifact(artifactId) {
+		throw new Error(`artifact ${artifactId} must be read by runEvidence`);
+	}
+
+	async runEvidence(runId, prefix = 'evidence-', { stats = null } = {}) {
+		const artifacts = await this.listArtifacts(runId);
+		const selected = artifacts
+			.filter((artifact) => artifact.name.startsWith(prefix))
+			.sort((a, b) => a.name.localeCompare(b.name));
+		const result = [];
+		let bytes = 0;
+		for (const artifact of selected) {
+			const directory = join(this.root, String(runId), artifact.name);
+			const files = new Map();
+			const walk = (current, relative) => {
+				for (const entry of readdirSync(current, { withFileTypes: true })) {
+					const path = join(current, entry.name);
+					const name = relative ? `${relative}/${entry.name}` : entry.name;
+					if (entry.isDirectory()) walk(path, name);
+					else files.set(name, readFileSync(path));
+				}
+			};
+			walk(directory, '');
+			for (const content of files.values()) bytes += content.byteLength;
+			result.push({ ...artifact, files });
+		}
+		if (stats) {
+			stats.listMs = (stats.listMs ?? 0) + 1;
+			stats.downloadMs = (stats.downloadMs ?? 0) + 1;
+			stats.bytes = (stats.bytes ?? 0) + bytes;
+			stats.artifacts = (stats.artifacts ?? 0) + selected.length;
 		}
 		return result;
 	}

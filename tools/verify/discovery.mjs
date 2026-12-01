@@ -2,34 +2,89 @@
  * Canonical discovery as identity-bound evidence.
  *
  * PR1 measured the listing alone at about 200 s on the Full path. The answer is
- * reusable only when its identity matches: the lane, the exact tree or projected
- * tree, the verifier digest and the collection semantics. A file-only discovery
- * answers a file question and can never stand in for an exact-case receipt.
+ * reusable only when its identity matches every collection input: the lane, the
+ * exact tree or projected tree, the toolchain, the platform, the configuration
+ * and isolation class, the registration-affecting environment, the verifier and
+ * the collection semantics. A file-only discovery answers a file question and
+ * can never stand in for an exact-case receipt.
+ *
+ * The record also names the execution that produced it, so a certification
+ * boundary can apply the same trusted-producer rule (A1) and verifier rule (A2)
+ * it applies to receipts. The identity never contains the producer: one answer
+ * may legitimately be produced by several runs.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SCHEMA_VERSION, canonicalJson, digest, sha256 } from './canonical.mjs';
-import { projectedTreeDigest, treeDigest } from './snapshot.mjs';
+import {
+	configurationDigest,
+	environmentGroup,
+	isolationClass,
+	projectedTreeDigest,
+	runnerInfo,
+	toolchain,
+	treeDigest,
+} from './snapshot.mjs';
 
 export const COLLECTION_SEMANTICS = 'vitest-list-v1';
 
+/**
+ * Every input that can change which cases a collection registers.
+ *
+ * `platform` is the runner OS/arch/image, `toolchain` is the Node version and
+ * the lockfile, `configuration` is the Vitest/TypeScript config plus the lane's
+ * isolation class, and `environment` is the allowlisted registration-affecting
+ * environment. Any change is a new identity, so a stale answer can never be
+ * admitted.
+ */
 export function discoveryIdentity({
 	lane,
 	entries,
 	verifier,
 	projection = null,
 	collection = COLLECTION_SEMANTICS,
+	env = process.env,
+	runner = null,
+	root = process.cwd(),
 }) {
 	return digest({
 		schemaVersion: SCHEMA_VERSION,
 		kind: 'discovery-identity',
 		lane,
-		tree: projection ? projectedTreeDigest(entries, projection) : treeDigest(entries),
+		tree: projection ? projectedTreeDigest(entries) : treeDigest(entries),
 		projection,
+		toolchain: toolchain(entries, root),
+		platform: runner ?? runnerInfo(env),
+		configuration: {
+			config: configurationDigest(entries),
+			isolation: isolationClass(lane, env),
+		},
+		environment: environmentGroup(env),
 		verifierDigest: verifier.digest,
 		collection,
 	});
+}
+
+/**
+ * A canonical inventory must name every case once.
+ *
+ * `path::name` is not injective — two tests in one file may share a name — and a
+ * listing that repeats an id cannot be told apart from one that does not. The
+ * duplicate is refused at the point the inventory is sealed, so the ambiguity
+ * cannot enter the evidence chain in the first place.
+ */
+function assertUniqueCases(lane, cases) {
+	if (!Array.isArray(cases)) return;
+	const seen = new Set();
+	for (const entry of cases) {
+		if (seen.has(entry.id)) {
+			throw new Error(
+				`discovery for ${lane} lists ${entry.id} twice; a canonical inventory must name each case once`,
+			);
+		}
+		seen.add(entry.id);
+	}
 }
 
 export function discoveryRecord({
@@ -41,8 +96,14 @@ export function discoveryRecord({
 	entries,
 	projection = null,
 	head = null,
+	producer = null,
+	admitted = null,
+	env = process.env,
+	runner = null,
+	root = process.cwd(),
 }) {
-	const identity = discoveryIdentity({ lane, entries, verifier, projection });
+	assertUniqueCases(lane, cases);
+	const identity = discoveryIdentity({ lane, entries, verifier, projection, env, runner, root });
 	const payload = {
 		schemaVersion: SCHEMA_VERSION,
 		kind: 'discovery',
@@ -55,6 +116,8 @@ export function discoveryRecord({
 		projection,
 		verifier: { digest: verifier.digest, policyEpoch: verifier.policyEpoch },
 		collection: COLLECTION_SEMANTICS,
+		producer,
+		admitted,
 	};
 	return { ...payload, digest: digest(payload) };
 }
@@ -73,6 +136,10 @@ export function readDiscoveryFile(path) {
 		cases:
 			kind === 'cases' ? value.cases.map((entry) => ({ id: entry.id, path: entry.path })) : null,
 		head: value.head ?? null,
+		// Provenance travels with the payload. A materialized discovery was listed
+		// by another run, so sealing it again must not relabel it as this run's.
+		producer: value.producer ?? null,
+		admitted: value.admitted ?? null,
 	};
 }
 
@@ -85,6 +152,11 @@ export function sealDiscovery({
 	files = null,
 	cases = null,
 	requireCases = false,
+	producer = null,
+	admittedDirectory = null,
+	env = process.env,
+	runner = null,
+	root = process.cwd(),
 }) {
 	let value;
 	if (files && cases) {
@@ -102,7 +174,33 @@ export function sealDiscovery({
 	if (requireCases && value.kind !== 'cases') {
 		throw new Error(`discovery for ${lane} is files-only; canonical cases are required`);
 	}
-	const record = discoveryRecord({
+	if (value.admitted || value.producer) {
+		if (!admittedDirectory)
+			throw new Error(`admitted discovery for ${lane} has no original receipt`);
+		const original = JSON.parse(
+			readFileSync(join(admittedDirectory, `discovery.${lane}.receipt.json`), 'utf8'),
+		);
+		const verified = verifyDiscoveryRecord(original, {
+			lane,
+			entries,
+			verifier,
+			projection,
+			env,
+			runner,
+			root,
+		});
+		if (
+			!verified.ok ||
+			original.inventoryKind !== value.kind ||
+			original.identity !== value.admitted?.identity ||
+			discoveryPayloadDigest(original) !== discoveryPayloadDigest(value) ||
+			digest(original.producer) !== digest(value.producer)
+		) {
+			throw new Error(`materialized discovery for ${lane} does not match its original receipt`);
+		}
+		return original;
+	}
+	return discoveryRecord({
 		lane,
 		kind: value.kind,
 		files: value.files,
@@ -111,24 +209,41 @@ export function sealDiscovery({
 		entries,
 		projection,
 		head: value.head,
+		producer,
+		env,
+		runner,
+		root,
 	});
-	return record;
 }
 
-export function verifyDiscoveryRecord(record, { lane, entries, verifier, projection = null }) {
+export function verifyDiscoveryRecord(
+	record,
+	{
+		lane,
+		entries,
+		verifier,
+		projection = null,
+		env = process.env,
+		runner = null,
+		root = process.cwd(),
+	},
+) {
 	if (record === null || typeof record !== 'object')
 		return { ok: false, reason: 'discovery is not an object' };
 	if (record.schemaVersion !== SCHEMA_VERSION)
 		return { ok: false, reason: 'unknown discovery schema' };
 	if (record.kind !== 'discovery') return { ok: false, reason: 'record is not a discovery' };
 	if (record.lane !== lane) return { ok: false, reason: 'discovery is for another lane' };
-	const identity = discoveryIdentity({ lane, entries, verifier, projection });
+	const identity = discoveryIdentity({ lane, entries, verifier, projection, env, runner, root });
 	if (record.identity !== identity)
 		return { ok: false, reason: 'discovery identity does not match the candidate' };
 	if (record.projection !== projection)
 		return { ok: false, reason: 'discovery projection does not match the candidate' };
 	if (record.verifier?.digest !== verifier.digest) {
 		return { ok: false, reason: 'discovery verifier is not admitted' };
+	}
+	if (record.collection !== COLLECTION_SEMANTICS) {
+		return { ok: false, reason: 'discovery used unknown collection semantics' };
 	}
 	const { digest: recorded, ...payload } = record;
 	if (digest(payload) !== recorded)
@@ -140,6 +255,16 @@ export function discoveryPayloadDigest(record) {
 	return sha256(canonicalJson({ files: record.files, cases: record.cases }));
 }
 
+/**
+ * The file list alone.
+ *
+ * A Lean run reads only the file inventory for lanes it does not certify by
+ * case, so that inventory is bound separately rather than left unverifiable.
+ */
+export function discoveryFilesDigest(record) {
+	return sha256(canonicalJson({ files: record.files }));
+}
+
 /** Load and verify canonical discovery for a suite lane. */
 export function admittedDiscovery({
 	evidenceDirectory,
@@ -148,6 +273,9 @@ export function admittedDiscovery({
 	verifier,
 	projection = null,
 	requireCases = true,
+	env = process.env,
+	runner = null,
+	root = process.cwd(),
 }) {
 	const path = join(evidenceDirectory, `discovery.${lane}.receipt.json`);
 	let record;
@@ -159,7 +287,15 @@ export function admittedDiscovery({
 			reason: `no sealed discovery at ${path}; a raw discovery cannot be admitted`,
 		};
 	}
-	const verified = verifyDiscoveryRecord(record, { lane, entries, verifier, projection });
+	const verified = verifyDiscoveryRecord(record, {
+		lane,
+		entries,
+		verifier,
+		projection,
+		env,
+		runner,
+		root,
+	});
 	if (!verified.ok) return verified;
 	const kind = record.inventoryKind === 'cases' ? 'cases' : 'files';
 	if (requireCases && kind !== 'cases') {
@@ -172,6 +308,7 @@ export function admittedDiscovery({
 			cases: null,
 			kind: 'files',
 			identity: verified.identity,
+			record,
 		};
 	}
 	const counts = new Map();
@@ -182,6 +319,7 @@ export function admittedDiscovery({
 		cases: counts,
 		kind: 'cases',
 		identity: verified.identity,
+		record,
 	};
 }
 
