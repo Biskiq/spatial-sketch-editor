@@ -203,6 +203,7 @@ function planFor({
 	worktree = false,
 	purpose = 'integration',
 	manifestRevision = null,
+	execution = null,
 } = {}) {
 	const ctx = context({ worktree, revision: head ?? 'HEAD', manifestRevision });
 	const delta = (base ?? head) ? { base, head: head ?? ctx.head } : eventDelta();
@@ -226,6 +227,7 @@ function planFor({
 			purpose,
 			mainBlobs: mainBlobs(ROOT, ctx.manifest),
 			treeEntries: ctx.entries,
+			execution,
 		}),
 		delta,
 	};
@@ -255,6 +257,9 @@ async function commandPlan() {
 		head,
 		manifestRevision: has('--base-policy') ? base : null,
 		purpose: has('--shadow') ? 'shadow' : 'integration',
+		execution: process.env.GITHUB_EVENT_NAME
+			? { eventName: process.env.GITHUB_EVENT_NAME, verifierChange: has('--base-policy') }
+			: null,
 	});
 	const output = argument('--out');
 	if (output) writeJson(output, plan);

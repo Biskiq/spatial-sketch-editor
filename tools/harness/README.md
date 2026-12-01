@@ -126,6 +126,33 @@ gh api --method PUT repos/Biskiq/spatial-sketch-editor/rulesets/22803329 \
   --input .github/rulesets/main-branch.json
 ```
 
+### Verifier anchor
+
+The ruleset requires two GitHub Actions checks: `merge gate` and
+`verifier anchor`. The anchor re-derives the gate's certification with the
+declared base's verifier, plus the successor qualification when the candidate
+changes the verifier, and fails on any disagreement.
+
+- **Landing authority.** The merge-group anchor runs for every group, is never
+  cancelled, and fails when the group made no certification claim.
+- **Pull requests.** The anchor runs on open, push, reopen and ready-for-review,
+  and is the queue entry condition. A newer push cancels the older anchor. A
+  push that makes no claim (a Minimal delta, or a diagnostic push under
+  readiness) passes with a notice. The `verify` label runs the preflight in the
+  gate but not the anchor. Its claim is re-derived when the merge group admits
+  the preflight evidence. An unrelated label runs no job in either workflow.
+- **Residual risk.** This is a repository ruleset on GitHub Free. GitHub runs
+  the candidate's own `verifier-anchor.yml` and `merge-gate.yml`, on the pull
+  request and in the merge group. A candidate that edits that YAML can make
+  either required check report success. The anchor runs the base's verifier
+  code, but it is not equivalent to an organization ruleset's required workflow
+  sourced from the default branch, and this repository does not use one.
+- **Owner review.** Every path in `verifierPaths`
+  ([`tools/verify/obligations.json`](../verify/obligations.json)) makes a
+  verifier change, both workflow files included. A verifier change runs
+  base-overlay Full and successor qualification. The owner reviews it before it
+  is enqueued, and an agent enqueues it only on the owner's explicit approval.
+
 The native golden job is folded into the regular jobs: the fast lane asserts
 Linux x64 and runs the geometry corpus, the grouped checks run
 `check:geometry-core`, and the arch lane runs the geometry boundary. Add a
