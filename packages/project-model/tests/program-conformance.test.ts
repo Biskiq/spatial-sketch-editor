@@ -1,8 +1,8 @@
 /**
  * `ExecutionProgram@4` conformance (AM-6).
  *
- * The codec freezes before the interpreter and the first authoring surface
- * exist, so the fixtures here are hand-authored and non-empty: they cover
+ * These hand-authored fixtures exercise the codec independently of the
+ * interpreter and authoring surface. They cover
  * repeated Stops sharing one Presentation, both invocations (Cut and directed
  * Travel), a finite hold with Continue, an explicit non-adjacent continuation,
  * typed state with initialization/reset, a bounded guard, channel policy and the
