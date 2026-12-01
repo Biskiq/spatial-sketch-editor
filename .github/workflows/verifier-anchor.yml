@@ -108,7 +108,23 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
-          gh run download "$RUN" --name verify-certification --dir .harness/verify || true
+          # A transient artifact-store error is not a missing claim. Existence
+          # comes from the API; a download is retried into a fresh directory.
+          fetch() {
+            local dest=$1; shift
+            for attempt in 1 2 3 4 5; do
+              tmp=$(mktemp -d)
+              if gh run download "$RUN" --dir "$tmp" "$@"; then
+                mkdir -p "$dest" && cp -R "$tmp"/. "$dest"/ && return 0
+              fi
+              echo "anchor: artifact download attempt $attempt failed" >&2
+              sleep $((attempt * 20))
+            done
+            echo "anchor: the artifact store did not serve $*" >&2
+            return 1
+          }
+          claims=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=verify-certification" --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$claims" != "0" ]; then fetch .harness/verify --name verify-certification; fi
           if [ ! -f .harness/verify/certification.json ]; then
             # A pull request may make no claim: a Minimal delta or, once
             # readiness is active, a diagnostic push. There is nothing to
@@ -121,7 +137,7 @@ jobs:
             echo "anchor: the merge group made no certification claim" >&2
             exit 1
           fi
-          gh run download "$RUN" --pattern 'evidence-*' --dir .harness/evidence
+          fetch .harness/evidence --pattern 'evidence-*'
           for artifact in .harness/evidence/evidence-*; do
             cp -R "$artifact"/. .harness/evidence/
           done
@@ -134,7 +150,7 @@ jobs:
           if [ "$changed" = "1" ]; then
             policy+=(--base-policy)
             qualification+=(--require-qualification --qualification .harness/qualification/qualification.json)
-            gh run download "$RUN" --name verify-qualification --dir .harness/qualification
+            fetch .harness/qualification --name verify-qualification
             VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
           fi
           node "$cli" plan --base "$BASE_SHA" --head "$GITHUB_SHA" "${policy[@]}" \
@@ -219,12 +235,28 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
-          gh run download "$RUN" --name verify-certification --dir .harness/verify || true
+          # A transient artifact-store error is not a missing claim. Existence
+          # comes from the API; a download is retried into a fresh directory.
+          fetch() {
+            local dest=$1; shift
+            for attempt in 1 2 3 4 5; do
+              tmp=$(mktemp -d)
+              if gh run download "$RUN" --dir "$tmp" "$@"; then
+                mkdir -p "$dest" && cp -R "$tmp"/. "$dest"/ && return 0
+              fi
+              echo "anchor: artifact download attempt $attempt failed" >&2
+              sleep $((attempt * 20))
+            done
+            echo "anchor: the artifact store did not serve $*" >&2
+            return 1
+          }
+          claims=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=verify-certification" --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$claims" != "0" ]; then fetch .harness/verify --name verify-certification; fi
           if [ ! -f .harness/verify/certification.json ]; then
             echo "anchor: the merge group made no certification claim" >&2
             exit 1
           fi
-          gh run download "$RUN" --pattern 'evidence-*' --dir .harness/evidence
+          fetch .harness/evidence --pattern 'evidence-*'
           for artifact in .harness/evidence/evidence-*; do
             cp -R "$artifact"/. .harness/evidence/
           done
@@ -237,7 +269,7 @@ jobs:
           if [ "$changed" = "1" ]; then
             policy+=(--base-policy)
             qualification+=(--require-qualification --qualification .harness/qualification/qualification.json)
-            gh run download "$RUN" --name verify-qualification --dir .harness/qualification
+            fetch .harness/qualification --name verify-qualification
             VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
           fi
           node "$cli" plan --base "$BASE_SHA" --head "$HEAD_SHA" "${policy[@]}" \
