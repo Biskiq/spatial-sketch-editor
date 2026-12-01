@@ -157,13 +157,46 @@ function fastPartsFromArtifacts(artifacts) {
 	return parts;
 }
 
+/** Successful runs examined, newest first, before admission reports a miss. */
+export const PRODUCER_LOOKBACK = 10;
+
 /**
- * Run the whole upstream admission for one merge group.
+ * The newest successful merge-gate run for the candidate that produced
+ * discovery evidence.
+ *
+ * Once readiness is active, ordinary diagnostic runs succeed without
+ * collecting anything, and one can be newer than the preflight at the same
+ * head (a reopen, for example). Taking the newest success would then miss
+ * evidence that exists. Selecting a run only by what it carries changes no
+ * trust: every check below still binds the record to this run, its source
+ * head, its execution tree and the admitting verifier.
+ */
+export async function producerCandidate(store, runs) {
+	const successful = runs
+		.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
+		.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+		.slice(0, PRODUCER_LOOKBACK);
+	for (const run of successful) {
+		const artifacts = await store.listArtifacts(run.id);
+		if (artifacts.some((artifact) => artifact.name === 'evidence-discover' && !artifact.expired)) {
+			return run;
+		}
+	}
+	return null;
+}
+
+/**
+ * Run the whole upstream admission for one merge group or readiness preflight.
+ *
+ * A preflight admits discovery only. Fast reuse stays the merge-group decision
+ * the owner approved as B1, so a preflight computes it for the record and
+ * never applies it.
  *
  * Returns a decision document; it never throws for a miss, because the fresh
  * job is always a valid answer.
  */
 export async function admitUpstream({
+	purpose = 'integration',
 	root,
 	entries,
 	manifest,
@@ -183,6 +216,7 @@ export async function admitUpstream({
 	const record = {
 		schemaVersion: 1,
 		kind: 'admission',
+		purpose,
 		at: new Date().toISOString(),
 		enabled: { discovery: discoveryEnabled(env), fast: fastReuseEnabled(env) },
 		applied: { discovery: [], fast: false },
@@ -227,16 +261,14 @@ export async function admitUpstream({
 					reason: 'the merge group changes the base verifier; fresh execution is required',
 				};
 
-	let runs;
+	let run;
 	try {
-		runs = await store.findRuns({ headSha: candidate, event: 'pull_request' });
+		const runs = await store.findRuns({ headSha: candidate, event: 'pull_request' });
+		run = await producerCandidate(store, runs);
 	} catch (error) {
 		record.errors.push(`run lookup failed: ${error.message}`);
 		return finish();
 	}
-	const run = runs
-		.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
-		.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
 	if (!run) {
 		record.fast = {
 			hit: false,
@@ -428,7 +460,12 @@ export async function admitUpstream({
 	// `applied` is the scheduling decision. It is only true when the evidence
 	// was admitted and the corresponding switch is on; B1 stays off until the
 	// independent review and the owner's approval.
-	if (record.fast.hit && record.enabled.fast && record.activation.allowed) {
+	if (
+		purpose === 'integration' &&
+		record.fast.hit &&
+		record.enabled.fast &&
+		record.activation.allowed
+	) {
 		record.applied.fast = true;
 	}
 	if (record.enabled.discovery && record.activation.allowed) {

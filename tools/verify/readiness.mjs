@@ -7,7 +7,8 @@
  * canonical case discovery. Certification starts from an explicit per-SHA
  * request: the `verify` label, `ready_for_review`, or `workflow_dispatch`. That
  * request runs the plan as a preflight that produces receipts other boundaries
- * can admit.
+ * can admit. The preflight first asks the base verifier to admit discovery for
+ * its lanes and collects once on a miss.
  *
  * With the switch off, the workflow keeps today's Lean set on every push; this
  * module only reports what *would* run and never changes the default path.
@@ -65,8 +66,20 @@ export function diagnosticSelection({ manifest, changed = [] } = {}) {
 	};
 }
 
-/** The preflight plan an explicit request runs: the plan, with receipts. */
-export function readinessPreflight({ plan, trigger, headSha, executionHead, base }) {
+/**
+ * The preflight plan an explicit request runs: the plan, with receipts.
+ *
+ * The discovery identities the base verifier admitted for this request are
+ * recorded with the plan. A lane absent here was collected fresh, once.
+ */
+export function readinessPreflight({
+	plan,
+	trigger,
+	headSha,
+	executionHead,
+	base,
+	admission = null,
+}) {
 	return {
 		...plan,
 		purpose: 'preflight',
@@ -77,6 +90,37 @@ export function readinessPreflight({ plan, trigger, headSha, executionHead, base
 		base,
 		collect: 'admitted-or-fresh',
 		receipts: 'produce',
+		discovery: preflightDiscovery(admission),
+	};
+}
+
+function preflightDiscovery(admission) {
+	if (admission?.kind !== 'admission' || admission.purpose !== 'preflight') {
+		return {
+			attempted: false,
+			admitted: {},
+			reason: admission?.reason ?? 'no preflight admission',
+		};
+	}
+	const admitted = {};
+	for (const lane of admission.applied?.discovery ?? []) {
+		const decision = admission.discovery?.[lane];
+		if (decision?.hit !== true) continue;
+		admitted[lane] = {
+			identity: decision.identity,
+			payloadDigest: decision.payloadDigest,
+			filesDigest: decision.filesDigest,
+		};
+	}
+	return {
+		attempted: true,
+		producerRunId: admission.identities?.producerRunId ?? null,
+		admitted,
+		misses: Object.fromEntries(
+			Object.entries(admission.discovery ?? {})
+				.filter(([lane]) => !(lane in admitted))
+				.map(([lane, decision]) => [lane, decision?.code ?? null]),
+		),
 	};
 }
 

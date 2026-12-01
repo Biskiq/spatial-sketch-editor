@@ -94,11 +94,10 @@ export function promotionDecision({ certification, manifest, verifier, sha }) {
 export function activationSteps({ manifest }) {
 	return [
 		'C2 (live hosting) is an owner action. Do not run these steps before approval.',
-		'1. Vercel → Project → Settings → Git → Deployment Checks: add a check named `postsubmit certification`.',
-		'2. Configure the check to run `node tools/verify/cli.mjs promotion --certification .harness/verify/postsubmit-certification.json --sha "$VERCEL_GIT_COMMIT_SHA"` with main\'s artefacts.',
-		`3. Set \`VERIFY_PROMOTION_BINDING=1\` as a repository variable for policy epoch ${manifest.policyEpoch}.`,
-		'4. Render: add `autoDeployTrigger: checksPass` under the service in render.yaml (the comment there marks the spot) and sync the blueprint.',
-		'5. Record the C2 approval in the activation log and re-run the red-postsubmit drill: the previous deployment must stay assigned.',
+		`1. Set \`VERIFY_PROMOTION_BINDING=1\` as a repository variable (policy epoch ${manifest.policyEpoch}). The \`postsubmit certification\` job then also runs this promotion decision, so its GitHub check is the binding.`,
+		'2. Vercel → Project → Settings → Deployment Checks: require the GitHub check `postsubmit certification`. Vercel builds the production deployment but assigns the domains only after that check passes on the deployed commit. Force-promote stays owner-only.',
+		'3. Render, only if the service is live: add `autoDeployTrigger: checksPass` under the service in render.yaml (the comment there marks the spot) and sync the blueprint.',
+		'4. Verify on the next main push: the deployment waits for the check, then promotes. A red postsubmit must leave the previous production deployment assigned.',
 	];
 }
 
