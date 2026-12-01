@@ -161,7 +161,7 @@ function fastPartsFromArtifacts(artifacts) {
 export const PRODUCER_LOOKBACK = 10;
 
 /**
- * The newest successful merge-gate run for the candidate that produced
+ * The newest successful merge-gate run for the candidate that collected its
  * discovery evidence.
  *
  * Once readiness is active, ordinary diagnostic runs succeed without
@@ -171,18 +171,50 @@ export const PRODUCER_LOOKBACK = 10;
  * trust: every check below still binds the record to this run, its source
  * head, its execution tree and the admitting verifier.
  */
-export async function producerCandidate(store, runs) {
+export async function producerCandidate(store, runs, { stats = null } = {}) {
 	const successful = runs
 		.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
 		.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
 		.slice(0, PRODUCER_LOOKBACK);
+	let carrier = null;
 	for (const run of successful) {
 		const artifacts = await store.listArtifacts(run.id);
-		if (artifacts.some((artifact) => artifact.name === 'evidence-discover' && !artifact.expired)) {
-			return run;
+		if (!artifacts.some((artifact) => artifact.name === 'evidence-discover' && !artifact.expired)) {
+			continue;
+		}
+		const discover = await store.runEvidence(run.id, 'evidence-discover', { stats });
+		if (collectedBy(run, discover)) return { run, discover };
+		carrier ??= { run, discover };
+	}
+	// No run collected its own discovery. The newest carrier may still hold
+	// lanes it collected; the others miss with A1 and run fresh.
+	return carrier;
+}
+
+/**
+ * Whether every discovery receipt a run carries names that run.
+ *
+ * A run that admitted discovery republishes the admitted receipts, which
+ * still name the run that collected them, so admitting against the carrier
+ * misses every such lane with A1. The collecting run is the producer. This only
+ * chooses which run to try; admission still binds each receipt to its run.
+ */
+function collectedBy(run, artifacts) {
+	const receipts = [];
+	for (const artifact of artifacts) {
+		for (const [name, bytes] of artifact.files) {
+			if (!/(?:^|\/)discovery\.[^/]+\.receipt\.json$/.test(name)) continue;
+			try {
+				receipts.push(JSON.parse(bytes.toString('utf8')));
+			} catch {
+				return false;
+			}
 		}
 	}
-	return null;
+	return (
+		receipts.length > 0 &&
+		receipts.every((receipt) => String(receipt.producer?.runId) === String(run.id))
+	);
 }
 
 /**
@@ -262,11 +294,16 @@ export async function admitUpstream({
 				};
 
 	let run;
+	let discoverArtifacts;
 	try {
 		const runs = await store.findRuns({ headSha: candidate, event: 'pull_request' });
-		run = await producerCandidate(store, runs);
+		({ run, discover: discoverArtifacts } =
+			(await producerCandidate(store, runs, { stats })) ?? {});
 	} catch (error) {
+		// Selection retrieves discovery artifacts, so a retrieval failure lands
+		// here and keeps its A7 code.
 		record.errors.push(`run lookup failed: ${error.message}`);
+		record.fast = { hit: false, code: 'A7', reason: `run lookup failed: ${error.message}` };
 		return finish();
 	}
 	if (!run) {
@@ -289,11 +326,10 @@ export async function admitUpstream({
 	record.identities.producerRunId = producerRun.runId;
 	record.identities.producerExecutionHead = producerRun.executionHead;
 
+	// The selected run's discovery artifacts were already retrieved to choose it.
 	let fastArtifacts;
-	let discoverArtifacts;
 	try {
 		fastArtifacts = await store.runEvidence(producerRun.runId, 'evidence-test-fast', { stats });
-		discoverArtifacts = await store.runEvidence(producerRun.runId, 'evidence-discover', { stats });
 	} catch (error) {
 		record.errors.push(`artifact retrieval failed: ${error.message}`);
 		record.fast = { hit: false, code: 'A7', reason: `artifact retrieval failed: ${error.message}` };
