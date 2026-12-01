@@ -2136,14 +2136,20 @@ function commandReadiness() {
 			`${selection.suites.length} diagnostic suites, collect ${selection.collect}`,
 	);
 	if (mode === 'preflight') {
+		// A preflight is a real bound plan, never a placeholder. The plan is
+		// produced after the readiness decision, so the record is written by a
+		// second invocation that names it.
+		const planPath = argument('--plan');
+		if (!planPath) return;
+		if (!existsSync(planPath)) fail(`readiness preflight needs a plan, ${planPath} is missing`);
 		const preflight = readinessPreflight({
-			plan: null,
+			plan: readJson(planPath),
 			trigger: request.trigger,
 			headSha: process.env.SOURCE_HEAD || head,
 			executionHead: head,
 			base: argument('--base') || null,
 		});
-		writeJson('.harness/verify/readiness-preflight.json', { kind: 'preflight', ...preflight });
+		writeJson('.harness/verify/readiness-preflight.json', { ...preflight, kind: 'preflight' });
 	}
 }
 

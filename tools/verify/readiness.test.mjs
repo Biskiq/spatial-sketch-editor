@@ -120,7 +120,28 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 		const { mode } = readJsonFile(join(repo.root, '.harness/verify/readiness.json'));
 		assert.equal(mode, action === 'ready_for_review' ? 'preflight' : 'diagnostic', action);
 	}
+	const planned = await cli(
+		repo.root,
+		['plan', '--base', base, '--head', execution, '--shadow', '--out', '.harness/verify/plan.json'],
+		env,
+	);
+	assert.equal(planned.status, 0, planned.stderr);
+	const bound = await cli(
+		repo.root,
+		[
+			'readiness',
+			'--base',
+			base,
+			'--action',
+			'ready_for_review',
+			'--plan',
+			'.harness/verify/plan.json',
+		],
+		env,
+	);
+	assert.equal(bound.status, 0, bound.stderr);
 	const record = readJsonFile(join(repo.root, '.harness/verify/readiness-preflight.json'));
+	assert.ok(record.digest, 'the preflight carries the real plan, not a placeholder');
 	assert.deepEqual([record.headSha, record.executionHead, record.base], [source, execution, base]);
 	const success = { result: 'success' };
 	const jobs = {
@@ -137,7 +158,10 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 			CI_GATE_JOBS: JSON.stringify(jobs),
 			...extra,
 		});
-	assert.equal((await gate()).status, 0);
+	{
+		const g = await gate();
+		assert.equal(g.status, 0, `${g.stderr}${g.stdout}`);
+	}
 	for (const mismatch of [
 		{ VERIFY_READINESS: '0' },
 		{ SOURCE_HEAD: base },

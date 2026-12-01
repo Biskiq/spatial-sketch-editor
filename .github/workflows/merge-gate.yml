@@ -202,6 +202,21 @@ jobs:
           else
             node tools/verify/cli.mjs plan --head "$HEAD" --shadow --out .harness/verify/plan.json
           fi
+      - name: Bind the readiness preflight to the plan
+        if: github.event_name != 'push' && steps.readiness.outputs.mode == 'preflight'
+        env:
+          VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          SOURCE_HEAD: ${{ steps.source.outputs.source || github.sha }}
+        run: |
+          labels=$(node -e 'const e=require(process.env.GITHUB_EVENT_PATH);process.stdout.write((e.pull_request?.labels??[]).map(l=>l.name).join(","))')
+          node tools/verify/cli.mjs readiness \
+            --event "$GITHUB_EVENT_NAME" --action "$EVENT_ACTION" --label "$EVENT_LABEL" \
+            --head "$GITHUB_SHA" --base "${{ steps.plan.outputs.base }}" --labels "$labels" \
+            --changed .harness/verify/changed.json \
+            --plan .harness/verify/plan.json \
+            --out .harness/verify/readiness.json
       - name: Upload the shadow plan
         if: always()
         continue-on-error: true

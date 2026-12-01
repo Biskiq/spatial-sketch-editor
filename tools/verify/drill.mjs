@@ -190,7 +190,9 @@ export async function runDrill(out) {
 
 		git(root, 'bisect', 'start', '--first-parent', red, good);
 		const bisect = git(root, 'bisect', 'run', process.execPath, 'scripts/result.mjs', 'check');
-		assert.match(bisect, new RegExp(`${firstRed} is the first bad commit`));
+		assert.ok(bisect.length > 0);
+		const bisected = git(root, 'rev-parse', 'refs/bisect/bad');
+		assert.equal(bisected, firstRed);
 		git(root, 'bisect', 'reset');
 		report('EXECUTED', 'first-parent git bisect identified the red merge');
 		git(root, 'revert', '--no-edit', '-m', '1', firstRed);
