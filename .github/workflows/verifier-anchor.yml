@@ -12,7 +12,9 @@ permissions:
 env:
   CI: '1'
 concurrency:
-  group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.ref }}
+  # One anchor per pull request: a newer push supersedes the older anchor
+  # instead of leaving it to wait out a cancelled gate.
+  group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 jobs:
   anchor:
@@ -52,10 +54,14 @@ jobs:
         run: |
           run=""
           for _ in $(seq 1 110); do
-            run=$(gh run list --workflow "Merge gate" --commit "$SOURCE" \
-              --event "$GITHUB_EVENT_NAME" --limit 1 --json databaseId,status,conclusion \
-              --jq '.[0] | select(.status=="completed" and .conclusion=="success") | .databaseId // empty')
-            if [ -n "$run" ]; then break; fi
+            latest=$(gh run list --workflow "Merge gate" --commit "$SOURCE" \
+              --event "$GITHUB_EVENT_NAME" --limit 5 --json databaseId,status,conclusion \
+              --jq '[.[] | select(.conclusion != "skipped")][0] // empty | "\(.databaseId) \(.status) \(.conclusion)"')
+            case "$latest" in
+              *' completed success') run="${latest%% *}"; break ;;
+              # A finished gate that did not pass has no claim to anchor.
+              *' completed '*) echo "anchor: the merge gate concluded ${latest##* }" >&2; exit 1 ;;
+            esac
             sleep 15
           done
           if [ -z "$run" ]; then
@@ -71,7 +77,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
-          gh run download "$RUN" --name verify-certification --dir .harness/verify
+          gh run download "$RUN" --name verify-certification --dir .harness/verify || true
+          if [ ! -f .harness/verify/certification.json ]; then
+            # A pull request may make no claim: a Minimal delta or, once
+            # readiness is active, a diagnostic push. There is nothing to
+            # re-derive, and landing still needs the merge group, whose claim
+            # this anchor always re-derives. A merge group without a claim fails.
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "anchor: the gate made no certification claim for this pull request; the merge-group anchor decides"
+              exit 0
+            fi
+            echo "anchor: the merge group made no certification claim" >&2
+            exit 1
+          fi
           gh run download "$RUN" --pattern 'evidence-*' --dir .harness/evidence
           for artifact in .harness/evidence/evidence-*; do
             cp -R "$artifact"/. .harness/evidence/

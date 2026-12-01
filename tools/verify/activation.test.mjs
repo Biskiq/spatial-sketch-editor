@@ -822,3 +822,144 @@ test('a candidate verifier is never allowed to activate itself', async (t) => {
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
 });
+
+/**
+ * A readiness preflight: the pull request's synthetic merge commit, admitted by
+ * the base verifier from the event itself.
+ */
+function preflight(repo, { event = {}, env = {}, runs = null } = {}) {
+	const artifacts = join(repo.root, 'artifacts');
+	if (runs) writeJson(artifacts, 'runs.json', runs(readJsonFile(join(artifacts, 'runs.json'))));
+	writeJson(repo.root, 'pr-event.json', {
+		action: 'labeled',
+		label: { name: 'verify' },
+		pull_request: { base: { sha: repo.base }, head: { sha: repo.candidate } },
+		...event,
+	});
+	if (!existsSync(repo.baseDirectory)) {
+		git(repo.root, 'worktree', 'add', '-q', '--detach', repo.baseDirectory, repo.base);
+	}
+	const output = join(repo.root, '.harness', 'verify', 'admission.json');
+	const admitted = join(repo.root, '.harness', 'verify', 'admitted');
+	const values = ENV(repo, {
+		GITHUB_EVENT_NAME: 'pull_request',
+		GITHUB_EVENT_PATH: join(repo.root, 'pr-event.json'),
+		SOURCE_HEAD: repo.candidate,
+		VERIFY_READINESS: '1',
+		VERIFY_DISCOVERY_ADMISSION: '1',
+		VERIFY_FAST_REUSE: '1',
+		...env,
+	});
+	const result = run(
+		repo.root,
+		join(repo.baseDirectory, 'tools/verify/cli.mjs'),
+		['admit', '--out', output, '--admitted-out', admitted, '--artifacts', artifacts],
+		values,
+	);
+	assert.equal(result.status, 0, result.output);
+	return { admission: readJsonFile(output), output, admitted, env: values };
+}
+
+function readJsonFile(path) {
+	return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+test('a readiness preflight admits discovery before collection and never applies B1', (t) => {
+	const repo = checkout(t);
+	producer(repo, join(repo.root, 'artifacts'));
+	const result = preflight(repo);
+	assert.equal(result.admission.purpose, 'preflight');
+	assert.equal(result.admission.identities.sourceHead, repo.candidate);
+	assert.deepEqual(result.admission.applied.discovery, ['fast', 'arch', 'heavy', 'cohort']);
+	// The fast receipt qualifies, but reuse is the approved merge-group
+	// decision only: the preflight executes and produces its own receipts.
+	assert.equal(result.admission.fast.hit, true, result.admission.fast.reason);
+	assert.equal(result.admission.applied.fast, false);
+
+	const evidence = join(repo.root, '.harness', 'evidence');
+	const materialize = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		['discovery-materialize', '--admitted', result.admitted, '--evidence', evidence],
+		result.env,
+	);
+	assert.equal(materialize.status, 0, materialize.output);
+	assert.equal(
+		readJsonFile(join(evidence, 'discover.fast.cases.json')).admitted.identity,
+		result.admission.discovery.fast.identity,
+	);
+
+	// The identities are recorded with the bound preflight plan.
+	writeJson(repo.root, '.harness/verify/plan.json', { schemaVersion: 1, full: false });
+	const bind = run(
+		repo.root,
+		'tools/verify/cli.mjs',
+		[
+			'readiness',
+			'--event',
+			'pull_request',
+			'--action',
+			'labeled',
+			'--label',
+			'verify',
+			'--head',
+			repo.group,
+			'--base',
+			repo.base,
+			'--plan',
+			join(repo.root, '.harness/verify/plan.json'),
+			'--admission',
+			result.output,
+			'--out',
+			join(repo.root, '.harness/verify/readiness.json'),
+		],
+		result.env,
+	);
+	assert.equal(bind.status, 0, bind.output);
+	const record = readJsonFile(join(repo.root, '.harness/verify/readiness-preflight.json'));
+	assert.equal(record.discovery.attempted, true);
+	assert.equal(record.discovery.producerRunId, RUN_ID);
+	assert.equal(record.discovery.admitted.fast.identity, result.admission.discovery.fast.identity);
+	assert.deepEqual(record.discovery.misses, {});
+});
+
+test('a newer diagnostic success cannot mask the preflight producer', (t) => {
+	const repo = checkout(t);
+	producer(repo, join(repo.root, 'artifacts'));
+	const result = preflight(repo, {
+		runs: (value) => ({
+			workflow_runs: [
+				{ ...value.workflow_runs[0], id: 7999, created_at: '2026-12-01T01:00:00Z' },
+				...value.workflow_runs,
+			],
+		}),
+	});
+	assert.equal(result.admission.identities.producerRunId, RUN_ID);
+	assert.deepEqual(result.admission.applied.discovery, ['fast', 'arch', 'heavy', 'cohort']);
+});
+
+test('only an explicit readiness request on a bound pull request is a preflight', (t) => {
+	const repo = checkout(t);
+	producer(repo, join(repo.root, 'artifacts'));
+	const cases = [
+		[{ event: { action: 'synchronize', label: undefined } }, null, /neither a merge group/],
+		[{ env: { VERIFY_READINESS: '0' } }, null, /neither a merge group/],
+		[{ event: { action: 'labeled', label: { name: 'bug' } } }, null, /neither a merge group/],
+		[{ env: { GITHUB_EVENT_NAME: 'workflow_dispatch' } }, 'A8', /declares no base/],
+		[{ env: { SOURCE_HEAD: repo.base } }, 'A3', /do not bind/],
+		[
+			{ event: { pull_request: { base: { sha: repo.base }, head: { sha: repo.group } } } },
+			'A3',
+			/do not bind/,
+		],
+	];
+	for (const [options, code, reason] of cases) {
+		const { admission } = preflight(repo, options);
+		assert.equal(admission.code, code, JSON.stringify(options));
+		assert.match(admission.reason, reason);
+		assert.deepEqual(admission.applied, { discovery: [], fast: false });
+	}
+	const ready = preflight(repo, { event: { action: 'ready_for_review', label: undefined } });
+	assert.equal(ready.admission.purpose, 'preflight');
+	assert.equal(ready.admission.discovery.fast.hit, true);
+});
