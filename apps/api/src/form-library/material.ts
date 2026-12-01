@@ -5,7 +5,6 @@ import {
 	insertReceipt,
 	recordStaging,
 	consumeStagingRows,
-	deleteObjectQuietly,
 	discardStaged,
 	reclaimLosingStaged,
 } from './shared.js';
@@ -41,11 +40,10 @@ import {
 	libraryImageKey,
 } from './shared';
 import { type ObjectStore } from '../object-store.js';
-import { type PreparedImage, copyVerifiedImage, sniffImageMime } from './image-copy.js';
+import { type PreparedImage, copyVerifiedImage } from './image-copy.js';
 import { saveMaterialLibraryItemFromLibrary } from './library-save.js';
 import { queryRows, withTransaction } from '../project-persistence.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { PassThrough } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 
 export type MaterialLibrarySaveBody = {
 	readonly contentId: string;

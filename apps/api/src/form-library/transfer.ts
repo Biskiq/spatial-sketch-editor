@@ -10,7 +10,6 @@ import {
 	reclaimLosingStaged,
 } from './shared.js';
 import {
-	type MaterialLibraryEdit,
 	type MaterialLibraryTransfer,
 	type MaterialLibraryTransferImage,
 	MATERIAL_LIBRARY_MAX_IMAGES,
@@ -21,15 +20,9 @@ import {
 import { recipeHash, shippedImage } from '@portfolio/project-model/materials';
 import { UNIT_ENVELOPE_SOURCE_FORMAT } from '@portfolio/project-model/units';
 import { type DatabasePool } from '../database.js';
-import {
-	type MaterialLibraryTransferBody,
-	parseMaterialLibraryTransferBody,
-} from './transfer-body.js';
+import { parseMaterialLibraryTransferBody } from './transfer-body.js';
 import { isReadyMime } from './material';
 import {
-	SHA256_IDENTITY,
-	PROJECT_ID_PATTERN,
-	OPERATION_ID_PATTERN,
 	type ReadyImageMime,
 	FormLibraryInputError,
 	FormLibraryNotFoundError,

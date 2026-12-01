@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1308,
+			"lines": 1301,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
@@ -607,7 +607,7 @@
 		},
 		{
 			"path": "apps/api/src/form-library/transfer.ts",
-			"lines": 608,
+			"lines": 601,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
