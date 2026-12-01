@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
   actions: read
+# Identities bind the CI environment value; it must equal the gate's, not the runner default.
+env:
+  CI: '1'
 concurrency:
   group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
