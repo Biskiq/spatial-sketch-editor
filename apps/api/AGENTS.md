@@ -15,5 +15,6 @@ shapes belong to their codecs; persistence is
   versions and mixed roots without conversion.
 - Model and image bytes stay in private object storage with metadata and
   ownership in Postgres. Public releases expose visitor delivery only.
-- Verify with `npm run check:api` and zero-skip DB-backed `npm run test:api`
-  (setup: `npm run test:api:stack`).
+- CI certifies `npm run check:api` and zero-skip DB-backed `npm run test:api`;
+  the `verify` label runs them before the queue. Locally, run the focused file
+  you change against a test database (setup: `npm run test:api:stack`).

@@ -99,30 +99,36 @@ npm run test:cohort
 npm test
 ```
 
-Run the whole architecture lane before a PR. The tooling lane owns documentation and workflow checks.
+A diagnostic push runs the architecture lane when its envelope is touched; locally, run the arch
+files you change. The tooling lane owns documentation and workflow checks.
 Keep a cheap representative when moving dense cases to heavy. Split around the expensive cases
 and keep their exhaustive inputs. Tooling tests have a separate `npm run test:tooling` entry point.
 
 ## What a change requires
 
-| Change | Evidence |
-| --- | --- |
-| Fast suite, fixture or ordinary production behavior | Whole affected contract. Inspect callers and escalate to affected type checks, architecture, build and heavy coverage. |
-| Heavy suite, fixture or production invariant it exercises | Complete affected heavy contract including its exhaustive cases, or the entire lane when it is the contract. |
-| Architecture, boundaries or documentation | Whole arch lane before a PR. Use the documentation gate alone while iterating on links. |
-| Shared setup or Vitest configuration | Every affected lane and complete coverage at acceptance. |
-| Package code | Its contract and workspace type check. Include editor/API consumers where the change reaches them. |
-| API code, suites or fixtures | `npm run check:api` and DB-backed `npm run test:api` with zero skips. Use a reachable test `DATABASE_URL` or `npm run test:api:stack` with local Compose. Record the DB target. |
+Iterate locally on focused files. Delegate broad and heavy verification to CI: add the `verify`
+label for the preflight, read the failure with `gh run view <run> --log-failed`, and re-run locally
+only the files it names. The merge group and postsubmit certify every obligation below whatever ran
+locally.
 
-Full merge-gate evidence includes `npm run check`, all three filename lanes plus the audited
-cohort, `npm run build`, `npm run check:api`, the DB-backed API tests, and all affected package
-checks. CI runs the DB lane as three isolated shards (auth/session/origin, project lifecycle,
-everything else) from one migrated template; every suite writes a manifest and the evidence job
-requires the exact population. The root editor check/build commands do not run the API. Local runs
-and CI evidence are reported separately. Before intensive local runs, check load, memory and other
-worktrees, limit worker counts as appropriate and use a free heavy-testing slot. Prefer
-`npm run test:admitted -- run --mode fast`, which takes a machine slot instead of assuming the
-machine is free. Broad local runs require owner authorization.
+| Change | Local, while iterating | CI evidence (preflight, merge group) |
+| --- | --- | --- |
+| Fast suite, fixture or ordinary production behavior | The touched contract's files. Inspect callers. | Planned fast files, affected type checks, architecture, build and heavy coverage. |
+| Heavy suite, fixture or production invariant it exercises | The touched heavy files, with a cheap representative when iterating. | The complete affected heavy contract, including exhaustive cases. |
+| Architecture, boundaries or documentation | The arch files you change; the documentation gate alone for links. | The whole arch lane and the documentation obligation. |
+| Shared setup or Vitest configuration | One affected file per lane. | A verifier change: base-overlay Full with every lane. |
+| Package code | Its contract files and its workspace type check. | Editor and API consumers the change reaches. |
+| API code, suites or fixtures | The focused API file against a test database. Record the DB target. | `npm run check:api` and DB-backed `npm run test:api` with zero skips. |
+
+A Full certification (a verifier change, a planner fallback, the daily audit) includes `npm run
+check`, all three filename lanes plus the audited cohort, `npm run build`, `npm run check:api`, the
+DB-backed API tests, and all affected package checks. CI runs the DB lane as three isolated shards
+(auth/session/origin, project lifecycle, everything else) from one migrated template; every suite
+writes a manifest and the evidence job requires the exact population. The root editor check/build
+commands do not run the API. Local runs and CI evidence are reported separately. Before intensive
+local runs, check load, memory and other worktrees, limit worker counts as appropriate and use a
+free heavy-testing slot. Prefer `npm run test:admitted -- run --mode fast`, which takes a machine
+slot instead of assuming the machine is free. Broad local runs require owner authorization.
 
 ### Focused verification
 
