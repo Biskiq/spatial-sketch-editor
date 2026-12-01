@@ -31,11 +31,17 @@ export function buildPlan(profile, options = {}) {
 	// expected population still names it, so the evidence checker can require
 	// the admitted receipt instead of a fresh manifest.
 	const admitted = [...(options.admitted ?? [])];
+	// A postsubmit or diagnostic run names exactly the suites it must execute.
+	// The filter never adds a suite and never changes lane semantics.
+	const only = options.only ? new Set(options.only) : null;
+	const allowed = (suite) => !only || only.has(suite.name);
 	const fastAdmitted = admitted.includes('npm run test:fast');
-	const fastShards = fastAdmitted ? 0 : profile === 'full' ? 4 : 2;
+	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast')
+		.filter(allowed)
+		.map((suite) => suite.name);
+	const fastShards = fastAdmitted || fastSuites.length === 0 ? 0 : profile === 'full' ? 4 : 2;
 
 	const include = [];
-	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast').map((suite) => suite.name);
 	for (let index = 1; index <= fastShards; index += 1) {
 		include.push({
 			job: `fast ${index}/${fastShards}`,
@@ -47,6 +53,7 @@ export function buildPlan(profile, options = {}) {
 		});
 	}
 	for (const suite of SUITES) {
+		if (!allowed(suite)) continue;
 		if (suite.kind === 'tap') continue;
 		if (suite.lane === 'fast') continue;
 		if (suite.lane === 'heavy' && !heavy) continue;
@@ -69,7 +76,8 @@ export function buildPlan(profile, options = {}) {
 	}
 
 	const archJob = include.find((entry) => entry.lane === 'arch');
-	if (archJob) archJob.suites.push('npm run test:cohort');
+	const cohortSuite = SUITES.find((suite) => suite.lane === 'cohort');
+	if (archJob && cohortSuite && allowed(cohortSuite)) archJob.suites.push('npm run test:cohort');
 
 	return {
 		schemaVersion: 1,
@@ -78,7 +86,7 @@ export function buildPlan(profile, options = {}) {
 		api,
 		fastShards,
 		requiredSuites: requiredSuites(profile, { heavy, api }).filter(
-			(name) => !admitted.includes(name),
+			(name) => !admitted.includes(name) && (!only || only.has(name)),
 		),
 		admitted,
 		lanes: {
@@ -123,9 +131,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 			admission = null;
 		}
 	}
+	let only = null;
+	const inlineOnly = argument('--only');
+	if (inlineOnly) only = inlineOnly.split('|').filter(Boolean);
+	const onlyFile = argument('--only-file');
+	if (onlyFile) {
+		try {
+			const value = JSON.parse(readFileSync(onlyFile, 'utf8'));
+			if (!Array.isArray(value.requiredSuites)) throw new Error('requiredSuites is not an array');
+			only = value.requiredSuites;
+		} catch (error) {
+			console.error(`matrix: unreadable --only-file ${onlyFile}: ${error.message}`);
+			process.exit(2);
+		}
+	}
 	let plan;
 	try {
-		plan = buildPlan(profile, { heavy, api, admitted: admittedSuites(admission) });
+		plan = buildPlan(profile, { heavy, api, admitted: admittedSuites(admission), only });
 	} catch (error) {
 		console.error(`matrix: ${error.message}`);
 		process.exit(2);

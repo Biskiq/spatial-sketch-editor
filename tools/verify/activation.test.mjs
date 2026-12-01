@@ -86,6 +86,7 @@ function manifest() {
 	const obligation = (id, lane, tests) => ({
 		id,
 		owner: `owner-${lane}`,
+		domain: 'fixture',
 		harmClass: 'consequential',
 		freshness: 'tree',
 		readsDocs: false,
@@ -99,6 +100,7 @@ function manifest() {
 		manifestVersion: 1,
 		policyEpoch: 1,
 		path: 'tools/verify/obligations.json',
+		domains: { fixture: { label: 'Fixture domain' } },
 		verifierPaths: ['tools/harness/**', 'tools/verify/**'],
 		docsProjection: { id: 'docs-v1', paths: ['^docs/.*\\.md$'] },
 		// The real suite registry, so the manifest validates exactly as the

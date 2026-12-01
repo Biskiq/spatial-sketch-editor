@@ -9,6 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+	appendFileSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -1501,14 +1502,24 @@ async function commandPostsubmit() {
 		fastForward = true;
 	}
 	const evidence = readEvidence(evidenceDirectory);
+	// The fast receipt was admitted for a tree; bind it to this commit's tree.
+	const fastProjection = suiteProjection(ctx.manifest, 'npm run test:fast');
+	const certifiedTree = fastProjection
+		? projectedTreeDigest(ctx.entries)
+		: treeDigest(ctx.entries);
 	const receipts = postsubmitReceipts({
 		admission: evidence.admission,
 		verifier: policyValue,
-		head,
+		tree: certifiedTree,
 		manifest: ctx.manifest,
 	});
+	const executed = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
 	const plan = postsubmitPlan({ manifest: ctx.manifest, head, base });
-	const misses = postsubmitMisses({ manifest: ctx.manifest, admittedReceipts: receipts });
+	const misses = postsubmitMisses({
+		manifest: ctx.manifest,
+		admittedReceipts: receipts,
+		executions: executed,
+	});
 	const requiredSuites = suitesForMisses({ manifest: ctx.manifest, misses });
 	const state = {
 		schemaVersion: 1,
@@ -1785,15 +1796,37 @@ function commandReadiness() {
 		action: argument('--action') ?? null,
 		labels,
 	});
+	// The switch is the activation boundary. While it is off, an event is a
+	// certification run exactly as today, whatever label it carries.
+	const active = process.env.VERIFY_READINESS === '1';
+	const eventName = argument('--event') ?? process.env.GITHUB_EVENT_NAME ?? null;
+	const diagnostic = active && eventName === 'pull_request' && !request.requested;
+	const mode = !active
+		? 'certification'
+		: request.requested
+			? 'preflight'
+			: diagnostic
+				? 'diagnostic'
+				: 'certification';
 	const output = {
 		schemaVersion: 1,
 		kind: 'readiness',
+		active,
 		request,
 		selection,
 		label,
-		preflight: request.requested ? 'ready' : 'diagnostic',
+		mode,
+		collect: diagnostic ? 'none' : 'full',
+		preflight: mode,
 	};
 	writeJson(argument('--out') ?? '.harness/verify/readiness.json', output);
+	const githubOutput = argument('--github-output');
+	if (githubOutput) {
+		appendFileSync(
+			githubOutput,
+			`requested=${request.requested ? 1 : 0}\ntrigger=${request.trigger ?? ''}\nmode=${mode}\ncollect=${diagnostic ? 'none' : 'full'}\nsuites=${selection.suites.join('|')}\n`,
+		);
+	}
 	console.log(
 		`readiness: ${output.preflight}${request.trigger ? ` (${request.trigger})` : ''}, ` +
 			`${selection.suites.length} diagnostic suites, collect ${selection.collect}`,

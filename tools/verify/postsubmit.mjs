@@ -21,12 +21,15 @@ import { certificationRecord } from './records.mjs';
  * admission was actually applied. Any doubt yields no receipts, so the push run
  * executes the lane fresh instead of inheriting an unproven claim.
  */
-export function postsubmitReceipts({ admission, verifier, head, manifest }) {
+export function postsubmitReceipts({ admission, verifier, tree = null, manifest }) {
 	if (!admission || admission.kind !== 'admission') return [];
 	if (admission.activation?.allowed !== true) return [];
-	if (admission.identities?.sourceHead !== head) return [];
 	if (admission.identities?.verifierDigest !== verifier.digest) return [];
 	if (admission.identities?.policyEpoch !== verifier.policyEpoch) return [];
+	// The group admitted the receipt for a tree, not for a commit label. The
+	// certified tree must be the tree the receipt proves; a moved base that
+	// changes the tree is a miss, never an inherited result.
+	if (tree !== null && admission.identities?.producerExecutionTree !== tree) return [];
 	const suites = new Set(manifest.suites.map((suite) => suite.name));
 	return admittedReceiptsFrom(admission).filter(
 		(receipt) =>
@@ -77,12 +80,21 @@ export function postsubmitPlan({ manifest, head, base = null }) {
  * admitted row for that obligation and suite. Everything else is a miss and
  * must run: a miss never becomes complete accounting by being ignored.
  */
-export function postsubmitMisses({ manifest, admittedReceipts = [] }) {
+export function postsubmitMisses({ manifest, admittedReceipts = [], executions = [] }) {
 	const satisfied = new Set(
 		admittedReceipts
 			.filter((receipt) => receipt?.admitted === true)
 			.map((receipt) => `${receipt.obligation}\0${receipt.suite}`),
 	);
+	// A verified execution of the certified tree satisfies every obligation its
+	// suite produces. Certification still checks the exact membership; treating
+	// the suite as satisfied here only avoids executing it a second time.
+	const executed = new Set(executions.map((execution) => execution.suite));
+	for (const obligation of manifest.obligations) {
+		for (const suite of Object.values(obligation.producers ?? {})) {
+			if (executed.has(suite)) satisfied.add(`${obligation.id}\0${suite}`);
+		}
+	}
 	const misses = [];
 	for (const obligation of manifest.obligations) {
 		const lanes = Object.keys(obligation.producers ?? {});

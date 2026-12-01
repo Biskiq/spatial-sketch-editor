@@ -162,12 +162,13 @@ test('admitted receipts replace only the lanes they name', () => {
 	);
 });
 
-test('an admission that is not bound to the pushed head credits nothing', () => {
+test('an admission that is not bound to the certified tree credits nothing', () => {
 	const admission = {
 		kind: 'admission',
 		activation: { allowed: true },
 		identities: {
-			sourceHead: BASE,
+			sourceHead: HEAD,
+			producerExecutionTree: 't'.repeat(64),
 			verifierDigest: VERIFIER.digest,
 			policyEpoch: VERIFIER.policyEpoch,
 		},
@@ -184,14 +185,14 @@ test('an admission that is not bound to the pushed head credits nothing', () => 
 		},
 	};
 	assert.deepEqual(
-		postsubmitReceipts({ admission, verifier: VERIFIER, head: HEAD, manifest: fixtureManifest() }),
+		postsubmitReceipts({ admission, verifier: VERIFIER, tree: 'other', manifest: fixtureManifest() }),
 		[],
 	);
-	assert.deepEqual(
+	assert.equal(
 		postsubmitReceipts({
-			admission: { ...admission, identities: { ...admission.identities, sourceHead: HEAD } },
+			admission,
 			verifier: VERIFIER,
-			head: HEAD,
+			tree: admission.identities.producerExecutionTree,
 			manifest: fixtureManifest(),
 		}).length,
 		1,
@@ -200,13 +201,26 @@ test('an admission that is not bound to the pushed head credits nothing', () => 
 		postsubmitReceipts({
 			admission: {
 				...admission,
-				identities: { ...admission.identities, sourceHead: HEAD, verifierDigest: 'd'.repeat(64) },
+				identities: { ...admission.identities, verifierDigest: 'd'.repeat(64) },
 			},
 			verifier: VERIFIER,
-			head: HEAD,
+			tree: admission.identities.producerExecutionTree,
 			manifest: fixtureManifest(),
 		}),
 		[],
+	);
+});
+
+test('an execution of the certified tree satisfies its obligation without a rerun', () => {
+	const manifest = fixtureManifest();
+	const misses = postsubmitMisses({
+		manifest,
+		admittedReceipts: [],
+		executions: [fixtureExecution({ lane: 'heavy' })],
+	});
+	assert.deepEqual(
+		misses.map((miss) => miss.obligation).sort(),
+		['core.arch', 'core.cohort', 'core.fast'],
 	);
 });
 
