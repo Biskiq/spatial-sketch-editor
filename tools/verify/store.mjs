@@ -216,18 +216,28 @@ export class GitHubArtifactStore {
 		return this.json(`/repos/${this.repository}/actions/runs/${runId}`);
 	}
 
-	async findRuns({ headSha, event = 'pull_request', perPage = 100 }) {
+	async findRuns({ headSha, event = 'pull_request', perPage = 100, pages = 3 }) {
 		// A pull_request run's head_sha is the synthetic execution commit, not
 		// the PR source head. Ask for the event's runs and match the trusted
-		// pull_requests head identity as well as the execution head.
-		const query = new URLSearchParams({ event, per_page: String(perPage) });
-		const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
-		return (value.workflow_runs ?? []).filter(
-			(run) =>
-				!headSha ||
-				run.head_sha === headSha ||
-				(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha),
-		);
+		// pull_requests head identity as well as the execution head. The source
+		// head is the only identity a merge group can look up by, so a page that
+		// misses it is not an answer.
+		const matches = (run) =>
+			!headSha ||
+			run.head_sha === headSha ||
+			(run.pull_requests ?? []).some((entry) => entry.head?.sha === headSha);
+		const runs = [];
+		for (let page = 1; page <= pages; page += 1) {
+			const query = new URLSearchParams({ event, per_page: String(perPage), page: String(page) });
+			const value = await this.json(`/repos/${this.repository}/actions/runs?${query}`);
+			const batch = value.workflow_runs ?? [];
+			runs.push(...batch);
+			// The producer is recent by construction; stop as soon as it is found
+			// rather than paying for pages that cannot change the answer.
+			if (runs.some(matches)) break;
+			if (batch.length < perPage) break;
+		}
+		return runs.filter(matches);
 	}
 
 	async listArtifacts(runId) {
@@ -247,19 +257,37 @@ export class GitHubArtifactStore {
 		return { buffer, digest: sha256(buffer), files: readZip(buffer) };
 	}
 
-	/** Every artifact of a run whose name starts with `prefix`, extracted. */
-	async runEvidence(runId, prefix = 'evidence-') {
+	/**
+	 * Every artifact of a run whose name starts with `prefix`, extracted.
+	 *
+	 * `stats` accumulates the retrieval cost so the caller can report artifact
+	 * overhead rather than claim it.
+	 */
+	async runEvidence(runId, prefix = 'evidence-', { stats = null } = {}) {
+		const listStart = Date.now();
 		const artifacts = await this.listArtifacts(runId);
+		const listMs = Date.now() - listStart;
 		const selected = artifacts
 			.filter((artifact) => artifact.name.startsWith(prefix) && !artifact.expired)
 			.sort((a, b) => a.name.localeCompare(b.name));
 		const result = [];
+		let downloadMs = 0;
+		let bytes = 0;
 		for (const artifact of selected) {
+			const start = Date.now();
 			const download = await this.downloadArtifact(artifact.id);
+			downloadMs += Date.now() - start;
+			bytes += download.buffer.byteLength;
 			if (artifact.digest && artifact.digest !== `sha256:${download.digest}`) {
 				throw new Error(`artifact ${artifact.name} digest does not verify`);
 			}
 			result.push({ ...artifact, ...download });
+		}
+		if (stats) {
+			stats.listMs = (stats.listMs ?? 0) + listMs;
+			stats.downloadMs = (stats.downloadMs ?? 0) + downloadMs;
+			stats.bytes = (stats.bytes ?? 0) + bytes;
+			stats.artifacts = (stats.artifacts ?? 0) + selected.length;
 		}
 		return result;
 	}

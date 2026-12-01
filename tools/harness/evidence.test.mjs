@@ -165,12 +165,12 @@ function complete(evidence, options = {}) {
 	}
 }
 
-function run(p, evidence, env = {}) {
+function run(p, evidence, env = {}, extra = []) {
 	const planPath = join(evidence, '..', 'plan.json');
 	write(join(evidence, '..'), 'plan.json', p);
 	const result = spawnSync(
 		process.execPath,
-		[CHECKER, '--plan', planPath, '--evidence', evidence],
+		[CHECKER, '--plan', planPath, '--evidence', evidence, ...extra],
 		{
 			encoding: 'utf8',
 			env: { ...process.env, GITHUB_SHA: '', ...env },
@@ -179,10 +179,62 @@ function run(p, evidence, env = {}) {
 	return { status: result.status, stderr: `${result.stderr}${result.stdout}` };
 }
 
-function fails(p, evidence, pattern, env) {
-	const result = run(p, evidence, env);
+function fails(p, evidence, pattern, env, extra = []) {
+	const result = run(p, evidence, env, extra);
 	assert.notEqual(result.status, 0, result.stderr);
 	if (pattern) assert.match(result.stderr, pattern);
+}
+
+/** The plan a scheduler emits when the fast lane was admitted upstream. */
+function admittedPlan({ verifier = 'v1' } = {}) {
+	const base = plan();
+	return {
+		...base,
+		fastShards: 0,
+		requiredSuites: base.requiredSuites.filter((name) => name !== 'npm run test:fast'),
+		lanes: { ...base.lanes, fast: 0 },
+		admitted: ['npm run test:fast'],
+		admittedVerifier: verifier,
+	};
+}
+
+/** An applied fast admission whose receipt proves the same population. */
+function fastAdmission({
+	files = FAST,
+	cases = null,
+	verifier = 'v1',
+	obligations = ['fixture.obligation'],
+} = {}) {
+	const counts = cases ?? Object.fromEntries(files.map((path) => [`${path}::case`, 1]));
+	return {
+		schemaVersion: 1,
+		kind: 'admission',
+		enabled: { discovery: false, fast: true },
+		applied: { discovery: [], fast: true },
+		identities: { verifierDigest: verifier },
+		fast: {
+			hit: true,
+			code: null,
+			reason: null,
+			obligations,
+			receipt: {
+				suite: 'npm run test:fast',
+				verifier: { digest: verifier, policyEpoch: 1 },
+				computation: { id: 'computation' },
+				inventory: {
+					files,
+					cases: counts,
+					counts: {
+						files: files.length,
+						cases: Object.values(counts).reduce((sum, value) => sum + value, 0),
+						failed: 0,
+						skipped: 0,
+						todo: 0,
+					},
+				},
+			},
+		},
+	};
 }
 
 test('the complete Full population passes', () => {
@@ -191,6 +243,154 @@ test('the complete Full population passes', () => {
 	complete(evidence);
 	const result = run(p, evidence);
 	assert.equal(result.status, 0, result.stderr);
+	rmSync(root, { recursive: true, force: true });
+});
+
+/** A discovery materialized from an admitted record, not from a listing. */
+function admittedDiscoveryFiles(evidence, lane, files, { identity = 'identity-1' } = {}) {
+	const listed = files.map((path) => ({ path }));
+	const admitted = { identity, producerExecutionHead: null, verifierDigest: 'v1' };
+	write(evidence, `discover.${lane}.cases.json`, {
+		schemaVersion: 1,
+		kind: 'cases',
+		lane,
+		head: null,
+		admitted,
+		files: listed,
+		cases: files.map((path) => ({ path, name: 'case', id: `${path}::case` })),
+	});
+	write(evidence, `discover.${lane}.json`, {
+		schemaVersion: 1,
+		kind: 'files',
+		lane,
+		head: null,
+		admitted,
+		files: listed,
+	});
+}
+
+function discoveryAdmission({ lanes = ['fast'], identity = 'identity-1' } = {}) {
+	return {
+		...fastAdmission(),
+		applied: { discovery: lanes, fast: false },
+		discovery: Object.fromEntries(
+			lanes.map((lane) => [lane, { hit: true, code: null, reason: null, identity }]),
+		),
+	};
+}
+
+test('an admitted discovery is evidence when the admission names its identity', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	admittedDiscoveryFiles(evidence, 'fast', FAST);
+	write(evidence, 'admission.json', discoveryAdmission());
+	const result = run(plan(), evidence, {}, ['--admission', join(evidence, 'admission.json')]);
+	assert.equal(result.status, 0, result.stderr);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted discovery without its admission record fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	admittedDiscoveryFiles(evidence, 'fast', FAST);
+	fails(plan(), evidence, /no admission record was supplied/);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted discovery under another identity fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	admittedDiscoveryFiles(evidence, 'fast', FAST, { identity: 'other' });
+	write(evidence, 'admission.json', discoveryAdmission());
+	fails(plan(), evidence, /does not match the admission/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('a discovery the admission did not apply fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	admittedDiscoveryFiles(evidence, 'fast', FAST);
+	write(evidence, 'admission.json', discoveryAdmission({ lanes: [] }));
+	fails(plan(), evidence, /was not applied/, {}, ['--admission', join(evidence, 'admission.json')]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted fast lane that names no obligations fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	write(evidence, 'admission.json', fastAdmission({ obligations: [] }));
+	fails(admittedPlan(), evidence, /names no obligations/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an applied fast admission replaces the fresh fast shards', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	write(evidence, 'admission.json', fastAdmission());
+	const result = run(admittedPlan(), evidence, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	assert.equal(result.status, 0, result.stderr);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted fast receipt that is missing a case fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	write(evidence, 'admission.json', fastAdmission({ cases: { [`${FAST[0]}::case`]: 1 } }));
+	fails(admittedPlan(), evidence, /executed .*0 times, expected 1/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted receipt under another verifier fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	write(evidence, 'admission.json', fastAdmission({ verifier: 'other' }));
+	fails(admittedPlan(), evidence, /admitted under another verifier/, {}, [
+		'--admission',
+		join(evidence, 'admission.json'),
+	]);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('a plan that both schedules and admits the fast lane fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	write(evidence, 'admission.json', fastAdmission());
+	fails(
+		{ ...plan(), admitted: ['npm run test:fast'], admittedVerifier: 'v1' },
+		evidence,
+		/both schedules and admits/,
+		{},
+		['--admission', join(evidence, 'admission.json')],
+	);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test('an admitted fast lane without its record fails', () => {
+	const { root, evidence } = fixture();
+	complete(evidence);
+	rmSync(join(evidence, 'a.manifest.json'));
+	rmSync(join(evidence, 'b.manifest.json'));
+	fails(admittedPlan(), evidence, /admitted evidence that is missing/);
 	rmSync(root, { recursive: true, force: true });
 });
 

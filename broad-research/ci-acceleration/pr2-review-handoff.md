@@ -249,7 +249,12 @@ independent and exact. No new slice or research PR is introduced.
   verifier resolves with `VERIFY_POLICY_REF`; every suite job materializes main
   before sealing; the PR fast artifact is discoverable for the candidate source
   head; and the hit comparison equals the fresh fast job. No live hit is claimed
-  until that run exists.
+  until that run exists. [B1 qualification](b1-qualification.md) records what is
+  proven instead: the host-group shadow step's own `A2` refusal and its cause,
+  the producer source/execution identity corrected against the real API payload,
+  a hit with exact equality on the group's real hosted artifacts after PR2
+  merged, discovery admission per lane, the upstream admission and scheduling
+  path, and the timings and consumption those measurements give.
 - **First Actions runs:** PR #472 runs `46523948901` and `46524927361` passed all
   required jobs; shadow compare found 0 selection misses among scheduled suites,
   with 4 suites unscheduled. `account` reported 9 unaccounted obligations because

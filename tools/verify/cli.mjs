@@ -17,7 +17,7 @@ import { SUITES } from '../harness/suites.mjs';
 import { account } from './accounting.mjs';
 import { aggregateParts } from './admission.mjs';
 import { digest, isTestPath } from './canonical.mjs';
-import { commitIsPresent, fetchCommit, mainBlobs, verifierForRef } from './context.mjs';
+import { ensureCommit, mainBlobs, verifierForRef } from './context.mjs';
 import {
 	laneOfSuite,
 	missingExecutionInputs,
@@ -28,8 +28,10 @@ import {
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
 import { changedPaths, explainPlan, planDelta } from './planner.mjs';
 import { sealDiscovery } from './discovery.mjs';
+import { producerForExecution } from '../harness/producer.mjs';
 import { partRecord } from './records.mjs';
 import { decideFastReuse, compareReuse, shadowRecord } from './reuse.mjs';
+import { admitUpstream, discoveryEnabled, fastReuseEnabled } from './upstream.mjs';
 import {
 	committedEntries,
 	resolveRevision,
@@ -396,6 +398,10 @@ function commandDiscoverySeal() {
 	const evidence = argument('--evidence') ?? '.harness/evidence';
 	const ctx = context({ revision: process.env.GITHUB_SHA ?? 'HEAD' });
 	const verifier = currentVerifier(ctx.entries, ctx.manifest);
+	// The producing execution is part of the record, so a certification
+	// boundary can apply the trusted-producer and verifier rules to a discovery
+	// produced by another run.
+	const producer = producerForExecution({ job: process.env.GITHUB_JOB ?? null });
 	writeJson(join(evidence, 'snapshot.json'), {
 		schemaVersion: 1,
 		kind: 'snapshot',
@@ -426,6 +432,9 @@ function commandDiscoverySeal() {
 				verifier,
 				projection,
 				requireCases: true,
+				producer,
+				env: process.env,
+				runner: runnerInfo(),
 			});
 		} catch (error) {
 			errors.push(`${lane}: ${error.message}`);
@@ -437,6 +446,7 @@ function commandDiscoverySeal() {
 			kind: record.inventoryKind,
 			identity: record.identity,
 			digest: record.digest,
+			producer: record.producer?.runId ?? null,
 		});
 	}
 	console.log(`discovery-seal: ${records.length} canonical identities`);
@@ -516,7 +526,9 @@ async function commandShadowReuse() {
 			return;
 		}
 		try {
-			if (!commitIsPresent(ROOT, candidate)) fetchCommit(ROOT, candidate);
+			if (!ensureCommit(ROOT, candidate, { token: process.env.GITHUB_TOKEN })) {
+				throw new Error(`the candidate commit ${candidate} is unavailable`);
+			}
 			const candidateEntries = committedEntries(ROOT, candidate).entries;
 			if (projectedTreeDigest(candidateEntries) !== groupProjected) {
 				writeJson(
@@ -559,8 +571,22 @@ async function commandShadowReuse() {
 		const run = runs
 			.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
 			.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-		if (!run) throw new Error(`no successful pull_request run for source head ${candidate}`);
-		const artifacts = await store.runEvidence(run.id, 'evidence-test-fast');
+		if (!run) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A1',
+						reason: `no successful producer run for source head ${candidate}`,
+					},
+				}),
+			);
+			console.log('shadow-reuse: no producer run for the candidate; a fresh fast job is required');
+			return;
+		}
+		const retrieval = {};
+		const artifacts = await store.runEvidence(run.id, 'evidence-test-fast', { stats: retrieval });
 		const partValues = [];
 		for (const artifact of artifacts) {
 			for (const [name, content] of artifact.files) {
@@ -575,8 +601,33 @@ async function commandShadowReuse() {
 				}
 			}
 		}
-		const sourceFromRun =
-			run.pull_requests?.find((entry) => entry.head?.sha)?.head.sha ?? run.head_sha;
+		// For a pull_request run GitHub reports the PR head as the run's head_sha,
+		// and the pull-request metadata is often empty in the REST payload. The
+		// source identity is head_sha, corroborated when metadata is present. The
+		// execution identity is never taken from the run: the receipt names it and
+		// the admitting verifier recomputes its tree and verifier.
+		const named = (run.pull_requests ?? []).filter((entry) => entry.head?.sha);
+		const sourceFromRun = run.head_sha ?? null;
+		if (
+			sourceFromRun !== candidate ||
+			(named.length > 0 && !named.some((entry) => entry.head.sha === candidate))
+		) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A1',
+						reason: 'the producer run does not name the candidate as its source head',
+					},
+					retrieval,
+				}),
+			);
+			console.log(
+				'shadow-reuse: producer source identity does not match; a fresh fast job is required',
+			);
+			return;
+		}
 		const producerExecutionHead = partValues[0]?.producer?.executionHead ?? null;
 		if (!producerExecutionHead) {
 			writeJson(
@@ -592,11 +643,34 @@ async function commandShadowReuse() {
 			console.log('shadow-reuse: producer execution head is missing; a fresh fast job is required');
 			return;
 		}
-		const producerVerifier = verifierAt(ROOT, { revision: producerExecutionHead }).verifier;
+		// Fetch before resolving. Reading the producer's verifier or tree while its
+		// commit is absent turns an ordinary miss into an unhandled shadow error.
+		const fetchStart = Date.now();
+		const producerPresent = ensureCommit(ROOT, producerExecutionHead, { token });
+		retrieval.fetchMs = Date.now() - fetchStart;
+		if (!producerPresent) {
+			writeJson(
+				output,
+				shadowRecord({
+					decision: {
+						hit: false,
+						code: 'A3',
+						reason: `the producer execution commit ${producerExecutionHead} is unavailable`,
+					},
+					retrieval,
+				}),
+			);
+			console.log(
+				'shadow-reuse: producer execution commit is unavailable; a fresh fast job is required',
+			);
+			return;
+		}
+		let producerVerifier;
 		let producerExecutionTree = null;
 		try {
-			if (!commitIsPresent(ROOT, producerExecutionHead)) fetchCommit(ROOT, producerExecutionHead);
-			const producerEntries = committedEntries(ROOT, producerExecutionHead).entries;
+			const producer = verifierAt(ROOT, { revision: producerExecutionHead });
+			producerVerifier = producer.verifier;
+			const producerEntries = producer.entries;
 			const projection = suiteProjection(ctx.manifest, 'npm run test:fast');
 			producerExecutionTree = projection
 				? projectedTreeDigest(producerEntries, projection)
@@ -645,8 +719,9 @@ async function commandShadowReuse() {
 			runId: run.id,
 			attempt: run.run_attempt,
 			sourceHead: sourceFromRun,
-			executionHead: run.head_sha,
-			headSha: run.head_sha,
+			// Unknown from the API; verified from the receipt's named commit.
+			executionHead: null,
+			headSha: sourceFromRun,
 			actorAuthorized: run.event === 'workflow_dispatch' ? false : null,
 		};
 		// The candidate's history inputs are resolved at the trusted policy base,
@@ -693,9 +768,12 @@ async function commandShadowReuse() {
 					sourceHead: candidate,
 					executionHead: ctx.head,
 					candidateProjection: groupProjected,
+					producerRunId: run.id,
 					producerExecutionHead,
 					producerExecutionTree,
+					producerSourceHead: sourceFromRun,
 				},
+				retrieval,
 			}),
 		);
 		const admittedPath = join(dirname(output), 'admitted-receipts.json');
@@ -724,6 +802,187 @@ async function commandShadowReuse() {
 		writeJson(output, shadowRecord({ decision: null, error: error.message }));
 		console.log(`shadow-reuse: shadow error (non-blocking): ${error.message}`);
 	}
+}
+
+/**
+ * Upstream admission, run before the matrix exists.
+ *
+ * A hit is only *applied* when its switch is on. With both switches off this
+ * records the same decisions the gate's shadow step records, and every job
+ * still runs exactly as before.
+ */
+async function commandAdmit() {
+	const output = argument('--out') ?? '.harness/verify/admission.json';
+	const admittedOut = argument('--admitted-out') ?? '.harness/verify/admitted';
+	const evidence = argument('--evidence') ?? '.harness/evidence';
+	const base = {
+		schemaVersion: 1,
+		kind: 'admission',
+		enabled: { discovery: discoveryEnabled(), fast: fastReuseEnabled() },
+		applied: { discovery: [], fast: false },
+	};
+	const noop = (reason, code = null) => {
+		writeJson(output, {
+			...base,
+			at: new Date().toISOString(),
+			reason,
+			code,
+			discovery: {},
+			fast: { hit: false, code, reason },
+		});
+		console.log(`admit: ${reason}; every job runs fresh`);
+	};
+	if (process.env.GITHUB_EVENT_NAME !== 'merge_group') return noop('not a merge group');
+	const ctx = context({ revision: 'HEAD' });
+	let current;
+	try {
+		current = policy().verifier;
+	} catch (error) {
+		return noop(`main verifier is unavailable: ${error.message}`, 'A2');
+	}
+	const parents = git('rev-list', '--parents', '-n1', 'HEAD').trim().split(/\s+/).slice(1);
+	let declaredBase = null;
+	try {
+		declaredBase =
+			JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).merge_group?.base_sha ?? null;
+	} catch {
+		// A missing event means the candidate cannot be identified.
+	}
+	const candidate = declaredBase
+		? (parents.find((parent) => parent !== declaredBase) ?? null)
+		: null;
+	if (!candidate || !declaredBase || !parents.includes(declaredBase)) {
+		return noop('the merge-group base and candidate parents are not both present', 'A3');
+	}
+	const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+	const repository = process.env.GITHUB_REPOSITORY;
+	if (!token || !repository) return noop('GITHUB_TOKEN and GITHUB_REPOSITORY are required', 'A7');
+	if (!ensureCommit(ROOT, candidate, { token })) {
+		return noop('the candidate commit is unavailable', 'A3');
+	}
+	let candidateEntries;
+	try {
+		candidateEntries = committedEntries(ROOT, candidate).entries;
+	} catch (error) {
+		return noop(`the candidate tree is unavailable: ${error.message}`, 'A3');
+	}
+	if (projectedTreeDigest(candidateEntries) !== projectedTreeDigest(ctx.entries)) {
+		return noop('the PR source tree does not match the merge-group candidate projection', 'A3');
+	}
+	const { GitHubArtifactStore } = await import('./store.mjs');
+	const store = new GitHubArtifactStore({
+		repository,
+		token,
+		api: process.env.GITHUB_API_URL,
+	});
+	const candidateInputs = mainBlobs(
+		ROOT,
+		ctx.manifest,
+		process.env.VERIFY_POLICY_REF ?? 'origin/main',
+	);
+	const fresh = existsSync(evidence)
+		? readdirSync(evidence)
+				.filter((name) => /^test-fast.*\.manifest\.json$/.test(name))
+				.map((name) => readJson(join(evidence, name)))
+		: [];
+	const record = await admitUpstream({
+		root: ROOT,
+		entries: ctx.entries,
+		manifest: ctx.manifest,
+		policy: { repository, verifierDigest: current.digest, epoch: current.policyEpoch },
+		currentVerifier: current,
+		candidate,
+		base: declaredBase,
+		store,
+		evidenceDirectory: evidence,
+		env: process.env,
+		runner: runnerInfo(),
+		candidateInputs,
+		freshManifests: fresh,
+	});
+	writeJson(output, record);
+	// Materialize admitted evidence so the jobs that consume it read the exact
+	// bytes that were verified, not a second copy fetched later.
+	for (const lane of record.applied.discovery) {
+		writeJson(join(admittedOut, `discovery.${lane}.receipt.json`), record.discovery[lane].record);
+	}
+	if (record.applied.fast) {
+		writeJson(join(admittedOut, 'fast.receipt.json'), record.fast.receipt);
+	}
+	const discoverySummary = Object.entries(record.discovery)
+		.map(([lane, value]) => `${lane}:${value.hit ? 'hit' : `miss(${value.code})`}`)
+		.join(' ');
+	console.log(
+		`admit: discovery ${discoverySummary || 'none'}; fast ${record.fast.hit ? 'HIT' : `MISS(${record.fast.code})`}; ` +
+			`applied discovery [${record.applied.discovery.join(',')}] fast ${record.applied.fast}`,
+	);
+}
+
+/**
+ * Materialize the canonical discovery files from admitted records.
+ *
+ * A discovery hit removes the collection job, never the canonical inventory:
+ * the files and cases written here come from the independently admitted
+ * record, so the partition check still validates an inventory that no
+ * execution report produced.
+ */
+function commandDiscoveryMaterialize() {
+	const admitted = argument('--admitted') ?? '.harness/verify/admitted';
+	const evidence = argument('--evidence') ?? '.harness/evidence';
+	const lanes = (argument('--lanes') ?? 'fast,arch,heavy,cohort').split(',').filter(Boolean);
+	let written = 0;
+	for (const lane of lanes) {
+		const path = join(admitted, `discovery.${lane}.receipt.json`);
+		if (!existsSync(path)) continue;
+		let record;
+		try {
+			record = readJson(path);
+		} catch (error) {
+			console.error(`discovery-materialize: unreadable ${path}: ${error.message}`);
+			process.exitCode = 1;
+			continue;
+		}
+		if (record.inventoryKind !== 'cases') {
+			console.error(`discovery-materialize: ${lane} is not an exact-case discovery`);
+			process.exitCode = 1;
+			continue;
+		}
+		const files = record.files.map((entry) => (typeof entry === 'string' ? entry : entry.path));
+		const cases = record.cases.map((entry) => {
+			const prefix = `${entry.path}::`;
+			if (!entry.id.startsWith(prefix)) {
+				throw new Error(`${entry.id} does not belong to ${entry.path}`);
+			}
+			return { id: entry.id, name: entry.id.slice(prefix.length), path: entry.path };
+		});
+		// No single execution head produced this artifact: it was admitted across
+		// commits. It carries the admitted identity instead, and the evidence
+		// checker requires the admission record to name the same identity.
+		const admittedMarker = {
+			identity: record.identity,
+			producerExecutionHead: record.producer?.executionHead ?? null,
+			verifierDigest: record.verifier?.digest ?? null,
+		};
+		writeJson(join(evidence, `discover.${lane}.cases.json`), {
+			schemaVersion: 1,
+			kind: 'cases',
+			lane,
+			head: null,
+			admitted: admittedMarker,
+			files: files.map((path) => ({ path })),
+			cases,
+		});
+		writeJson(join(evidence, `discover.${lane}.json`), {
+			schemaVersion: 1,
+			kind: 'files',
+			lane,
+			head: null,
+			admitted: admittedMarker,
+			files: files.map((path) => ({ path })),
+		});
+		written += 1;
+	}
+	console.log(`discovery-materialize: ${written} admitted lane(s)`);
 }
 
 function commandShadowCompare() {
@@ -923,6 +1182,8 @@ function commandAccount() {
 					evidenceDirectory: evidence,
 					entries: ctx.entries,
 					verifier: candidateVerifier,
+					env: process.env,
+					runner: runnerInfo(),
 				}).files,
 			};
 			continue;
@@ -934,6 +1195,8 @@ function commandAccount() {
 				evidenceDirectory: evidence,
 				entries: ctx.entries,
 				verifier: candidateVerifier,
+				env: process.env,
+				runner: runnerInfo(),
 			});
 			if (inventory.kind !== 'cases') {
 				membership[suite] = {
@@ -975,6 +1238,30 @@ function commandAccount() {
 		notApplicablePath && existsSync(notApplicablePath) ? readJson(notApplicablePath) : {};
 	const admittedPath = argument('--admitted');
 	const admittedReceipts = admittedPath && existsSync(admittedPath) ? readJson(admittedPath) : [];
+	// An upstream admission that was applied is evidence for its suite. It is
+	// added in the same shape the shadow path writes, so accounting needs no
+	// special case and a non-applied admission adds nothing.
+	const admissionPath = argument('--admission');
+	if (admissionPath && existsSync(admissionPath)) {
+		try {
+			const admission = readJson(admissionPath);
+			if (admission.applied?.fast === true && admission.fast?.receipt) {
+				for (const obligation of admission.fast.obligations ?? []) {
+					admittedReceipts.push({
+						admitted: true,
+						obligation,
+						suite: 'npm run test:fast',
+						computationId: admission.fast.receipt.computation.id,
+						receiptDigest: admission.fast.receipt.receiptDigest,
+						verifierDigest: admission.fast.receipt.verifier.digest,
+						policyEpoch: admission.fast.receipt.verifier.policyEpoch,
+					});
+				}
+			}
+		} catch {
+			// A malformed admission adds nothing; accounting then fails closed.
+		}
+	}
 	const result = account({
 		manifest: ctx.manifest,
 		plan,
@@ -1008,6 +1295,8 @@ async function main() {
 	else if (command === 'explain') commandExplain();
 	else if (command === 'seal') commandSeal();
 	else if (command === 'discovery-seal') commandDiscoverySeal();
+	else if (command === 'discovery-materialize') commandDiscoveryMaterialize();
+	else if (command === 'admit') await commandAdmit();
 	else if (command === 'shadow-reuse') await commandShadowReuse();
 	else if (command === 'shadow-compare') commandShadowCompare();
 	else if (command === 'account') commandAccount();
@@ -1017,7 +1306,7 @@ async function main() {
 		fail('audit is the PR3 fresh Full fallback and is not implemented in PR2');
 	else
 		fail(
-			'usage: verify manifest-check|plan|explain|run|seal|discovery-seal|shadow-reuse|shadow-compare|account|policy',
+			'usage: verify manifest-check|plan|explain|run|seal|discovery-seal|discovery-materialize|admit|shadow-reuse|shadow-compare|account|policy',
 		);
 }
 

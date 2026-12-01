@@ -224,5 +224,29 @@ as a PR2 prediction.
 - No claim that the 175.3 s discovery measurement is stable across runner
   contention; it is the measured hosted Full run against the 582.0 s hosted
   baseline.
-- No downloaded-artifact latency measurement; the store's digest verification is
-  covered by tests, not by a production network sample.
+- No downloaded-artifact latency measurement in the PR2 sample; the store's
+  digest verification is covered by tests, not by a production network sample.
+  [B1 qualification](b1-qualification.md#timings) supplies that measurement
+  separately, on the hosted artifacts of run `46541674283`.
+
+## B1 qualification sample
+
+Measured after PR2 merged, on the real artifacts of producer run `46541674283`
+and the fresh fast jobs of merge group `46544054088`. Both reuse paths were run
+under the producer's exact toolchain (Node `v22.23.5`) and runner identity, so
+the comparison below is an admission result and not a fixture.
+
+| Path | Wall | Artifact list | Artifact download | Bytes | Git fetch | Admission |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `shadow-reuse` hit, cold | 10.0 s | 217 ms | 1 439 ms | 1 059 482 (2) | 1 082 ms | — |
+| `shadow-reuse` hit, warm ×3 | 4.5 / 5.0 / 5.2 s | 273–343 ms | 1 251–1 448 ms | 1 059 482 (2) | 22–29 ms | — |
+| `admit` hit ×3 | 4.8 / 4.8 / 5.5 s | 446–576 ms | 1 575–1 877 ms | 1 586 903 (3) | 22–32 ms | 151–195 ms |
+| `shadow-reuse` miss, no policy | 0.23 s | — | — | — | — | — |
+
+The hit admitted computation `8b8287bd…`, the producer's own recorded id, and
+compared **6 848 case entries on each side — 6 847 distinct ids, identical
+multiset — equal**. The 6 848/6 847 difference is one duplicated test name in
+`program-conformance.test.ts`, present twice on both sides. The group's job
+seconds were 1 205; the fast shards are 452 of them and the canonical case
+listing about 175 of the discover job's 239. Artifact retrieval runs at
+0.7–1.0 MB/s (1.0–1.4 s per MB) and is 35–45 % of a hit's total cost.

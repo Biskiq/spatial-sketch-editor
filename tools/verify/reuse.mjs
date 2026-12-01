@@ -14,6 +14,7 @@ import {
 	suiteComputation,
 	suiteInventory,
 } from './computations.mjs';
+import { obligationsForSuite } from './manifest.mjs';
 import { verifyPart } from './records.mjs';
 
 export const FAST_SUITE = 'npm run test:fast';
@@ -132,6 +133,8 @@ export function decideFastReuse({
 			evidenceDirectory,
 			entries,
 			verifier: currentVerifier,
+			env,
+			runner,
 		});
 	} catch (error) {
 		return {
@@ -176,7 +179,15 @@ export function decideFastReuse({
 		runner,
 		store,
 	});
-	return { ...result, hit: result.admitted === true, expected };
+	return {
+		...result,
+		hit: result.admitted === true,
+		// The obligations the removed suite owns. Accounting credits one admitted
+		// receipt per obligation it names, so a hit that names none would leave the
+		// lane unaccounted and fail closed.
+		obligations: obligationsForSuite(manifest, FAST_SUITE).map((obligation) => obligation.id),
+		expected,
+	};
 }
 
 /**
@@ -204,13 +215,20 @@ export function compareReuse({ parts, freshManifests }) {
 	};
 }
 
-export function shadowRecord({ decision, comparison = null, identities = null, error = null }) {
+export function shadowRecord({
+	decision,
+	comparison = null,
+	identities = null,
+	retrieval = null,
+	error = null,
+}) {
 	return {
 		schemaVersion: 1,
 		kind: 'reuse-shadow',
 		enabled: false,
 		at: new Date().toISOString(),
 		identities,
+		retrieval,
 		decision: {
 			hit: Boolean(decision?.hit),
 			code: decision?.code ?? null,
