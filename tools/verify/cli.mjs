@@ -1664,8 +1664,6 @@ function commandIntegration() {
 		purpose,
 		plan,
 		head,
-		testPaths: ctx.testPaths,
-		cohort: ctx.cohort,
 		safetyNet,
 		base,
 		verifier,

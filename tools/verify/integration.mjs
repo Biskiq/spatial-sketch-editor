@@ -11,48 +11,45 @@
  * `applied` is false by default: with no domain enabled this module reports
  * `mode: 'full'` and the gate schedules exactly what it schedules today.
  */
-import { digest, laneOfTest, matchesAny } from './canonical.mjs';
+import { digest } from './canonical.mjs';
 import { enabledDomains } from './activation.mjs';
 import { laneOfSuite } from './computations.mjs';
 import { certificationRecord } from './records.mjs';
 import { safetyNetOperational } from './safetynet.mjs';
 
-/** Lanes whose execution is sharded by file and can therefore run a subset. */
-const FILE_SCOPED_LANES = new Set(['fast']);
 /** The merge group runs the Full lane shape; a narrowed fast lane never exceeds it. */
 export const INTEGRATION_FAST_SHARDS = 4;
-/**
- * A readiness preflight runs its fast work on two shards.
- *
- * Fast reuse (B1) admits only a whole-lane receipt, so a preflight widens its
- * fast subset to the whole lane when the group's own fast run would cost more
- * than the widening. Measured on live runs (2026-12-01): the whole lane costs
- * about 330 test-seconds on two shards, a group subset of fraction p about
- * 124 + 360p runner-seconds on four, and the widening 330(1 - p). The break
- * even is p = 0.33. Below it, or with no fast work selected, the preflight
- * runs only its plan and the group executes its own planned fast work.
- */
+/** A readiness preflight runs its fast work on two shards. */
 export const PREFLIGHT_FAST_SHARDS = 2;
-export const PREFLIGHT_WHOLE_FAST_FRACTION = 1 / 3;
+/*
+ * Every required suite runs its whole lane; the fast lane is no longer run as a
+ * file subset.
+ *
+ * Partial fast evidence is never credited downstream: fast reuse (B1) admits
+ * only a whole-lane receipt, and postsubmit credits a group suite only when it
+ * covers complete membership, so after a partial group run the push re-ran the
+ * whole lane anyway (about 470 runner-seconds on four shards). Measured on live
+ * runs (2026-12-01), a group subset of fraction p costs about 124 + 360p
+ * runner-seconds and the whole lane about 485, so widening saves runner time
+ * at every p > 0; a preflight's whole lane is admitted by the group in turn.
+ * This replaced file-scoped fast execution and a preflight-only one-third
+ * widening threshold, neither of which counted the postsubmit re-run. With no
+ * fast work selected no fast lane is scheduled at all. A consequential
+ * obligation's envelope is a subset of its whole lane, so it still runs.
+ */
 export const PURPOSES = new Set(['integration', 'preflight']);
-
-function testFilesFor(obligation, testPaths) {
-	return testPaths.filter((path) => matchesAny(path, obligation.tests ?? [])).sort();
-}
 
 /**
  * Decide the integration population.
  *
  * Inputs are the planner's plan for the candidate, the manifest's domain table,
  * the safety-net state for the exact base, and the domains main has flagged
- * red. The selected plan is a schedule, not only an accounting claim: each
- * required suite says whether it runs a file subset or its whole lane, and
- * the lane counts are what the matrix and membership both use.
+ * red. The selected plan is a schedule, not only an accounting claim: it names
+ * each required suite, which runs its whole lane, and the lane counts are what
+ * the matrix and membership both use.
  *
- * - A selected consequential obligation runs its sound envelope (every test
- *   it owns); only a recoverable obligation runs the planner's refined files.
- * - Every obligation outside an enabled, unpaused domain runs its complete
- *   test set as the forced-Full complement.
+ * - A selected obligation, and every obligation outside an enabled, unpaused
+ *   domain (the forced-Full complement), requires each suite it produces.
  * - A suite admitted upstream (B1) is not scheduled; its receipt is
  *   accounted instead.
  * - Any error, an unknown domain, a planner fallback, a quarantined key
@@ -61,18 +58,15 @@ function testFilesFor(obligation, testPaths) {
  * A readiness preflight (`purpose: 'preflight'`) runs the same plan before the
  * queue, over every manifest domain. It lands nothing, so the domain switch,
  * the safety net, red-domain pauses and quarantine do not narrow or widen it,
- * and it never consumes an admitted suite. It widens its fast work to the
- * whole lane (the fast-reuse producer) only when that pays for itself; see
- * PREFLIGHT_WHOLE_FAST_FRACTION. Unselected obligations are deferred to the
- * merge group, which replans the whole manifest on its own tree.
+ * and it never consumes an admitted suite. Its whole fast lane is the fast-reuse
+ * producer. Unselected obligations are deferred to the merge group, which
+ * replans the whole manifest on its own tree.
  */
 export function integrationPlan({
 	manifest,
 	purpose = 'integration',
 	plan,
 	head = null,
-	testPaths,
-	cohort = new Set(),
 	env = process.env,
 	safetyNet = null,
 	base = null,
@@ -144,13 +138,8 @@ export function integrationPlan({
 	for (const domain of activation.domains) if (paused.has(domain)) domains.set(domain, 'paused');
 
 	const selectedIds = new Set((plan.obligations ?? []).map((obligation) => obligation.id));
-	const addSuite = (suite, files, { whole = false } = {}) => {
-		const lane = laneOfSuite(manifest, suite);
-		const entry = suites[suite] ?? { files: new Set(), whole: false, lane };
-		const laneFiles = files.filter((file) => laneOfTest(file, cohort) === lane);
-		for (const file of laneFiles) entry.files.add(file);
-		if (whole || laneFiles.length === 0 || !FILE_SCOPED_LANES.has(lane)) entry.whole = true;
-		suites[suite] = entry;
+	const addSuite = (suite) => {
+		suites[suite] ??= { lane: laneOfSuite(manifest, suite) };
 	};
 
 	for (const obligation of manifest.obligations) {
@@ -159,12 +148,7 @@ export function integrationPlan({
 		const narrowed = activation.domains.includes(domain) && !paused.has(domain);
 		if (!narrowed) {
 			forcedFull.push(obligation.id);
-			// The complement is the obligation's whole test set. One that owns
-			// no file pattern has no provable subset and runs its whole lane.
-			const complement = testFilesFor(obligation, testPaths);
-			for (const suite of Object.values(obligation.producers ?? {})) {
-				addSuite(suite, complement, { whole: complement.length === 0 });
-			}
+			for (const suite of Object.values(obligation.producers ?? {})) addSuite(suite);
 			continue;
 		}
 		if (!selectedIds.has(obligation.id)) {
@@ -174,52 +158,23 @@ export function integrationPlan({
 			continue;
 		}
 		selected.push(obligation.id);
-		const planned = plan.obligations.find((entry) => entry.id === obligation.id);
-		const envelope = testFilesFor(obligation, testPaths);
-		const refined =
-			obligation.harmClass === 'consequential' || !planned?.files?.length
-				? envelope
-				: planned.files.filter((file) => envelope.includes(file) || testPaths.includes(file));
-		for (const suite of Object.values(obligation.producers ?? {})) {
-			addSuite(suite, refined, { whole: planned?.mode === 'full' || refined.length === 0 });
-		}
+		for (const suite of Object.values(obligation.producers ?? {})) addSuite(suite);
 	}
 
-	if (preflight) {
-		const fastSuite = manifest.suites.find((entry) => entry.lane === 'fast')?.name;
-		const planned = fastSuite ? suites[fastSuite] : null;
-		const laneSize = testPaths.filter((file) => laneOfTest(file, cohort) === 'fast').length;
-		if (
-			planned &&
-			!planned.whole &&
-			laneSize > 0 &&
-			planned.files.size >= laneSize * PREFLIGHT_WHOLE_FAST_FRACTION
-		) {
-			planned.whole = true;
-		}
-	}
 	const admitted = new Set(preflight ? [] : admittedSuites);
 	const suiteRows = {};
 	for (const [suite, value] of Object.entries(suites).sort(([a], [b]) => a.localeCompare(b))) {
-		// A file-scoped suite with nothing selected still owes its obligations
-		// evidence; it runs its whole lane rather than an empty subset.
-		const whole = value.whole || value.files.size === 0;
 		suiteRows[suite] = {
 			lane: value.lane,
-			scope: admitted.has(suite) ? 'admitted' : whole ? 'lane' : 'files',
-			files: whole ? [] : [...value.files].sort(),
+			scope: admitted.has(suite) ? 'admitted' : 'lane',
+			files: [],
 		};
 	}
 	const required = Object.keys(suiteRows).sort();
 	const fast = Object.entries(suiteRows).find(([, row]) => row.lane === 'fast')?.[1] ?? null;
 	const fastShards = preflight ? PREFLIGHT_FAST_SHARDS : INTEGRATION_FAST_SHARDS;
 	const lanes = {
-		fast:
-			!fast || fast.scope === 'admitted'
-				? 0
-				: fast.scope === 'files'
-					? Math.min(fastShards, fast.files.length)
-					: fastShards,
+		fast: !fast || fast.scope === 'admitted' ? 0 : fastShards,
 		arch: required.some((suite) => suiteRows[suite].lane === 'arch') ? 1 : 0,
 		heavy: required.some((suite) => suiteRows[suite].lane === 'heavy') ? 1 : 0,
 		cohort: required.some((suite) => suiteRows[suite].lane === 'cohort') ? 1 : 0,
