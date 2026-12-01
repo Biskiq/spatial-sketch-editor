@@ -226,8 +226,16 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 2
           persist-credentials: false
+      # The queue may already have fast-forwarded main to this group commit. A
+      # depth-1 fetch of that commit would make it a shallow boundary and drop
+      # the parent that names the group's base, so only a missing tip is fetched.
       - name: Materialize main for the shipped-model ledger
-        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+        run: |
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if ! git cat-file -e "$main^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$main"
+          fi
+          git update-ref refs/remotes/origin/main "$main"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
