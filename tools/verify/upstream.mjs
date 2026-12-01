@@ -161,7 +161,7 @@ function fastPartsFromArtifacts(artifacts) {
 export const PRODUCER_LOOKBACK = 10;
 
 /**
- * The newest successful merge-gate run for the candidate that produced
+ * The newest successful merge-gate run for the candidate that collected its
  * discovery evidence.
  *
  * Once readiness is active, ordinary diagnostic runs succeed without
@@ -176,13 +176,45 @@ export async function producerCandidate(store, runs) {
 		.filter((entry) => entry.conclusion === 'success' && /merge-gate/.test(entry.path ?? ''))
 		.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
 		.slice(0, PRODUCER_LOOKBACK);
+	let carrier = null;
 	for (const run of successful) {
 		const artifacts = await store.listArtifacts(run.id);
-		if (artifacts.some((artifact) => artifact.name === 'evidence-discover' && !artifact.expired)) {
-			return run;
+		if (!artifacts.some((artifact) => artifact.name === 'evidence-discover' && !artifact.expired)) {
+			continue;
+		}
+		if (await collectedBy(store, run)) return run;
+		carrier ??= run;
+	}
+	// No run collected its own discovery. The newest carrier may still hold
+	// lanes it collected; the others miss with A1 and run fresh.
+	return carrier;
+}
+
+/**
+ * Whether every discovery receipt a run carries names that run.
+ *
+ * A run that admitted discovery republishes the admitted receipts, which
+ * still name the run that collected them, so admitting against the carrier
+ * misses every such lane with A1. The collecting run is the producer. This only
+ * chooses which run to try; admission still binds each receipt to its run.
+ */
+async function collectedBy(store, run) {
+	const artifacts = await store.runEvidence(run.id, 'evidence-discover');
+	const receipts = [];
+	for (const artifact of artifacts) {
+		for (const [name, bytes] of artifact.files) {
+			if (!/(?:^|\/)discovery\.[^/]+\.receipt\.json$/.test(name)) continue;
+			try {
+				receipts.push(JSON.parse(bytes.toString('utf8')));
+			} catch {
+				return false;
+			}
 		}
 	}
-	return null;
+	return (
+		receipts.length > 0 &&
+		receipts.every((receipt) => String(receipt.producer?.runId) === String(run.id))
+	);
 }
 
 /**

@@ -938,6 +938,25 @@ test('a newer diagnostic success cannot mask the preflight producer', (t) => {
 	assert.deepEqual(result.admission.applied.discovery, ['fast', 'arch', 'heavy', 'cohort']);
 });
 
+test('a run that republished admitted discovery is not taken as its producer', (t) => {
+	const repo = checkout(t);
+	const artifacts = join(repo.root, 'artifacts');
+	producer(repo, artifacts);
+	// A second preflight at the same head admitted the first run's discovery
+	// and republished it. Its receipts still name the collecting run.
+	cpSync(join(artifacts, String(RUN_ID)), join(artifacts, '8001'), { recursive: true });
+	const runs = (value) => ({
+		workflow_runs: [
+			{ ...value.workflow_runs[0], id: 8001, created_at: '2026-12-01T02:00:00Z' },
+			...value.workflow_runs,
+		],
+	});
+	const result = preflight(repo, { runs });
+	assert.equal(result.admission.identities.producerRunId, RUN_ID);
+	assert.deepEqual(result.admission.applied.discovery, ['fast', 'arch', 'heavy', 'cohort']);
+	assert.equal(result.admission.fast.hit, true, result.admission.fast.reason);
+});
+
 test('only an explicit readiness request on a bound pull request is a preflight', (t) => {
 	const repo = checkout(t);
 	producer(repo, join(repo.root, 'artifacts'));
