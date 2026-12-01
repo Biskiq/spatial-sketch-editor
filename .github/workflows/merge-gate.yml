@@ -580,6 +580,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
+      # Formatting and lint judge the candidate's own bytes, including its
+      # verifier files, so they run before the base verifier is overlaid.
+      - run: npx biome ci .
+        if: github.event_name != 'push'
       - name: Overlay the base verifier
         if: needs.prepare.outputs.verifier_changed == '1'
         env:
@@ -599,8 +603,6 @@ jobs:
         # generated one. Without this the suite fails to load in a fresh
         # checkout while passing locally against stale types.
         run: npm exec -w @portfolio/editor -- svelte-kit sync
-      - run: npx biome ci .
-        if: github.event_name != 'push'
       - name: Run the base static producers during bootstrap
         if: needs.prepare.outputs.verifier_changed == '1' && needs.prepare.outputs.verifier_bootstrap == '1'
         run: |
