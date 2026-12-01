@@ -2,10 +2,9 @@
  * The Stage's Camera **inspection session**: one output, one controller, one
  * evaluator — the host half of `T1.viewport-projection@1`.
  *
- * This module owns no pose mathematics. Every realized matrix comes back out of
- * `evaluateViewport`; the session only holds the session state, the current
- * evaluation, the evaluation generation and the landed F.3 Camera-output ticket
- * claim. That split is the invariant the seam names: the renderer realizes
+ * This module owns no pose mathematics. `evaluateViewport` produces every
+ * realized matrix. The session holds only the session state, the current
+ * evaluation, its generation and the landed F.3 Camera-output ticket claim. That split is the invariant the seam names: the renderer realizes
  * evaluated output and never computes its own, and no shell tween or second affine
  * transform exists anywhere.
  *
