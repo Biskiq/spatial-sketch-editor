@@ -188,6 +188,12 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 		if (!obligation.producers || typeof obligation.producers !== 'object') {
 			fail(`${obligation.id} has no producer map`);
 		}
+		// An obligation with no producer can never be satisfied. Refusing it at
+		// manifest validation keeps the failure where it is cheap to see instead
+		// of discovering it in a postsubmit that can never complete.
+		if (Object.keys(obligation.producers).length === 0) {
+			fail(`${obligation.id} has no producer`);
+		}
 		for (const [lane, suite] of Object.entries(obligation.producers)) {
 			if (!LANES.has(lane)) fail(`${obligation.id} names unknown producer lane ${lane}`);
 			const entry = suiteEntry(manifest, suite);

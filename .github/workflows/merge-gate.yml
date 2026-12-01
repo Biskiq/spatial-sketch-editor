@@ -395,6 +395,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        # The tooling suite imports the workspace tsconfig, which extends the
+        # generated one. Without this the suite fails to load in a fresh
+        # checkout while passing locally against stale types.
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
       - run: npx biome ci .
       - name: Tooling and documentation obligations
         # These two producers run here rather than in the matrix, but postsubmit
