@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
   actions: read
+# Identities bind the CI environment value; it must equal the gate's, not the runner default.
+env:
+  CI: '1'
 concurrency:
   group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
@@ -21,6 +24,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Materialize main for the shipped-model ledger
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
