@@ -181,18 +181,47 @@ export class LocalStore {
  * names. Run metadata is the authority for A1; a receipt cannot claim its own
  * producer.
  */
+const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000];
+
 export class GitHubArtifactStore {
 	constructor({
 		repository,
 		token,
 		api = 'https://api.github.com',
 		fetchImpl = globalThis.fetch,
+		retryDelaysMs = RETRY_DELAYS_MS,
+		sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 	} = {}) {
 		if (!repository) throw new Error('repository is required');
 		this.repository = repository;
 		this.token = token;
 		this.api = api.replace(/\/$/, '');
-		this.fetch = fetchImpl;
+		this.fetchImpl = fetchImpl;
+		this.retryDelaysMs = retryDelaysMs;
+		this.sleep = sleep;
+	}
+
+	/**
+	 * A throttled or failing artifact store is not an answer. A 429 or 5xx, or
+	 * a network error, is retried with backoff; any other status is returned.
+	 * The bytes are still digested and checked, so a retry admits nothing new.
+	 */
+	async fetch(url, options) {
+		for (let attempt = 0; ; attempt += 1) {
+			let response = null;
+			let error = null;
+			try {
+				response = await this.fetchImpl(url, options);
+			} catch (caught) {
+				error = caught;
+			}
+			const transient = error || response.status === 429 || response.status >= 500;
+			if (!transient || attempt >= this.retryDelaysMs.length) {
+				if (error) throw error;
+				return response;
+			}
+			await this.sleep(this.retryDelaysMs[attempt]);
+		}
 	}
 
 	headers(extra = {}) {

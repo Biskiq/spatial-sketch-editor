@@ -187,11 +187,13 @@ export function renderIssue({
 	}
 	lines.push('', '## Route', '');
 	lines.push(
-		revert.required
-			? `- A revert PR is required because a consequential obligation failed: \`${revert.branch}\`.`
-			: failures.length > 0
-				? `- Fix forward within ${FIX_FORWARD_HOURS}h; no consequential obligation failed.`
-				: '- Rerun the certification. Nothing proved the commit wrong, so no revert is authorized; the owner triages the infrastructure failure.',
+		revert.required && revert.authorized
+			? `- A consequential obligation failed. The revert is prepared on \`${revert.branch}\` and verified by a dispatched merge gate; a comment links the ready-to-open PR. Opening it is the human-authorized recovery step.`
+			: revert.required
+				? `- A consequential obligation failed. A revert is required on \`${revert.branch}\`; automatic preparation is off, so the owner prepares it.`
+				: failures.length > 0
+					? `- Fix forward within ${FIX_FORWARD_HOURS}h; no consequential obligation failed.`
+					: '- Rerun the certification. Nothing proved the commit wrong, so no revert is authorized; the owner triages the infrastructure failure.',
 	);
 	lines.push(
 		'- The paused domains run their full population until this issue is closed and a fresh certification is complete.',
@@ -231,9 +233,12 @@ export function renderRevertPr({ head, failures, bisect }) {
 /**
  * The whole route for one red main.
  *
- * `automation` records whether the owner has authorized the automatic revert
- * (C4). The record is still produced when it is off: the issue, pause and
- * bisect are informational and the owner performs the revert.
+ * `automation` records whether the owner has authorized C4: CI prepares the
+ * revert branch, verifies it with a dispatched merge gate and links a
+ * ready-to-open PR. Opening the PR stays a person's decision by design; the
+ * workflow token creates no pull request. The record is still produced when
+ * C4 is off: the issue, pause and bisect are informational and the owner
+ * performs the revert.
  */
 export function redMainRoute({
 	head,
@@ -244,6 +249,7 @@ export function redMainRoute({
 	contradiction = null,
 	automation = false,
 	runUrl = null,
+	repository = null,
 }) {
 	const classified = classifyFailure({ certification, manifest });
 	if (classified.failed.length === 0 && classified.unproven.length === 0) {
@@ -261,13 +267,19 @@ export function redMainRoute({
 	const bisect = bisectRange(history ?? {});
 	const revertRequired = classified.consequential.length > 0;
 	const branch = `revert/${shorten(head).replace(/[^0-9a-z]/gi, '')}`;
+	const title = `Revert ${shorten(head)} (red main)`;
 	const revert = revertRequired
 		? {
 				required: true,
 				authorized: automation === true,
 				branch,
-				title: `Revert ${shorten(head)} (red main)`,
+				title,
 				body: renderRevertPr({ head, failures: classified.failed, bisect }),
+				// The human-authorized recovery step: GitHub's compare view with the
+				// prepared branch and title filled in.
+				pullUrl: repository
+					? `https://github.com/${repository}/compare/main...${branch}?quick_pull=1&title=${encodeURIComponent(title)}`
+					: null,
 			}
 		: null;
 	const quarantine = contradiction

@@ -1851,6 +1851,7 @@ function commandRedMain() {
 		contradiction,
 		automation: process.env.VERIFY_RED_MAIN_AUTOMATION === '1',
 		runUrl: argument('--run-url') ?? null,
+		repository: process.env.GITHUB_REPOSITORY ?? null,
 	});
 	writeJson(argument('--out') ?? '.harness/verify/red-main.json', record);
 	console.log(

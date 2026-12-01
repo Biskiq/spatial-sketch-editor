@@ -1393,10 +1393,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       # The revert branch push and its gate dispatch run only under C4; the
-      # issue write is live.
+      # issue write is live. No pull-request write: a person opens the revert.
       contents: write
       issues: write
-      pull-requests: write
       actions: write
     steps:
       - uses: actions/checkout@v4
@@ -1439,6 +1438,7 @@ jobs:
             --history .harness/verify/history.json \
             --out .harness/verify/red-main.json
       - name: Open or update the red-main issue
+        id: issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1452,17 +1452,24 @@ jobs:
               --json number --jq '.[0].number // empty')
             if [ -n "$existing" ]; then
               gh issue comment "$existing" --body-file .harness/verify/issue-body.md
+              echo "number=$existing" >> "$GITHUB_OUTPUT"
             else
-              gh issue create \
+              url=$(gh issue create \
                 --title "$(cat .harness/verify/issue-title.txt)" \
                 --body-file .harness/verify/issue-body.md \
-                --label red-main --label verification
+                --label red-main --label verification)
+              echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
             fi
           fi
-      - name: Open the revert PR (owner-authorized automation only)
-        if: vars.VERIFY_RED_MAIN_AUTOMATION == '1'
+      # C4 prepares and verifies the revert; a person opens the PR. The
+      # workflow token creates no pull request, by design: opening the revert
+      # is the human-authorized recovery boundary, and the repository keeps
+      # Actions unable to create or approve pull requests.
+      - name: Prepare and verify the revert branch (owner-authorized automation only)
+        if: vars.VERIFY_RED_MAIN_AUTOMATION == '1' && steps.issue.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.issue.outputs.number }}
         run: |
           branch=$(node -p 'const r=require("./.harness/verify/red-main.json"); r.revert && r.revert.required && r.revert.authorized ? r.revert.branch : ""')
           if [ -z "$branch" ]; then
@@ -1477,14 +1484,24 @@ jobs:
           # The checkout keeps no credentials; the push names the token for
           # this one write. The ruleset still protects main itself.
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-          gh pr create --head "$branch" --base main \
-            --title "$(node -p 'require("./.harness/verify/red-main.json").revert.title')" \
-            --body-file .harness/verify/issue-body.md
-          # A pull request opened with this token starts no workflow, so the
-          # revert would never receive its required `merge gate` check. A
-          # dispatch is the one event this token may start: it certifies the
-          # revert head before anyone queues it.
+          # A dispatch is the one workflow event this token may start: it
+          # certifies the revert head before anyone opens or queues it.
           gh workflow run merge-gate.yml --ref "$branch" -f purpose=auto
+          node -e '
+            const r = require("./.harness/verify/red-main.json");
+            const runs = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/workflows/merge-gate.yml?query=branch%3A${encodeURIComponent(r.revert.branch)}`;
+            const lines = [
+              "## Revert prepared",
+              "",
+              `Branch \`${r.revert.branch}\` reverts \`${r.head}\`. Its merge gate was dispatched: [runs](${runs}).`,
+              "",
+              `**[Open the revert PR](${r.revert.pullUrl})** once that gate passes. Opening it is the human-authorized recovery step; paste the description below.`,
+              "",
+              r.revert.body,
+            ];
+            require("node:fs").writeFileSync(".harness/verify/revert-comment.md", lines.join("\n"));
+          '
+          gh issue comment "$ISSUE" --body-file .harness/verify/revert-comment.md
       - uses: actions/upload-artifact@v4
         if: always()
         with:
