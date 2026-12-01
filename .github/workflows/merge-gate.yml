@@ -912,10 +912,20 @@ jobs:
         if: env.DIAGNOSE == 'true'
         env:
           SUITES: ${{ needs.prepare.outputs.diagnostic_suites }}
+        # The tooling suite runs only when touched, like every other diagnostic
+        # suite, and alone: its spawn tests are timing-sensitive and timed out
+        # under the concurrent load on the first measured run. Every suite
+        # still runs after another one fails.
         run: |
           npm exec -w @portfolio/editor -- svelte-kit sync
-          suites=$(printf 'npm run test:tooling|docs-check|%s' "$SUITES" | tr '|' '\n' | sed '/^$/d' | sort -u | paste -sd'|' -)
-          node tools/harness/run-group.mjs --suites "$suites" --parallel 1
+          suites=$(printf 'docs-check|%s' "$SUITES" | tr '|' '\n' | sed '/^$/d' | sort -u)
+          status=0
+          if printf '%s\n' "$suites" | grep -qx 'npm run test:tooling'; then
+            node tools/harness/run-group.mjs --suites 'npm run test:tooling' || status=1
+            suites=$(printf '%s\n' "$suites" | grep -vx 'npm run test:tooling')
+          fi
+          node tools/harness/run-group.mjs --suites "$(printf '%s\n' "$suites" | paste -sd'|' -)" --parallel 1 || status=1
+          exit "$status"
       - name: Harness and admission controls
         if: env.DIAGNOSE == 'true' && needs.prepare.outputs.harness_touched == '1'
         run: npm run test:harness
