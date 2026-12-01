@@ -1,10 +1,9 @@
 /**
- * Exact-tree fast reuse, in shadow.
+ * Exact-tree fast reuse (B1).
  *
  * A merge group may reuse a PR's complete fast lane only when the computation
  * identity matches and every admission invariant holds. Any refusal, miss or
- * error returns `hit: false`; the caller runs the fast job as today. While PR2
- * is open the fresh job still runs and the two results are compared exactly.
+ * error returns `hit: false`, and the fast shards run fresh.
  */
 import { canonicalJson, digest } from './canonical.mjs';
 import { admitReceipt, aggregateParts } from './admission.mjs';
@@ -218,33 +217,5 @@ export function compareReuse({ parts, freshManifests }) {
 			reused: [...reused].sort(([a], [b]) => a.localeCompare(b)),
 			fresh: [...fresh].sort(([a], [b]) => a.localeCompare(b)),
 		}),
-	};
-}
-
-export function shadowRecord({
-	decision,
-	comparison = null,
-	comparisonStatus = comparison ? (comparison.equal ? 'equal' : 'mismatch') : 'not-run',
-	identities = null,
-	retrieval = null,
-	error = null,
-}) {
-	return {
-		schemaVersion: 1,
-		kind: 'reuse-shadow',
-		enabled: false,
-		at: new Date().toISOString(),
-		identities,
-		retrieval,
-		decision: {
-			hit: Boolean(decision?.hit),
-			code: decision?.code ?? null,
-			reason: decision?.reason ?? null,
-			computationId: decision?.expected?.id ?? decision?.computationId ?? null,
-			expected: decision?.expected ?? null,
-		},
-		comparison,
-		comparisonStatus,
-		error,
 	};
 }

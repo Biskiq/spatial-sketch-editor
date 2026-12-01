@@ -126,6 +126,24 @@ gh api --method PUT repos/Biskiq/spatial-sketch-editor/rulesets/22803329 \
   --input .github/rulesets/main-branch.json
 ```
 
+### Activation switches
+
+Repository variables switch each capability on; [`activation.mjs`](../verify/activation.mjs)
+is the registry. Unsetting one restores the stronger behaviour it replaced, so
+each is also the rollback.
+
+| Variable | Live value | Off restores |
+| --- | --- | --- |
+| `VERIFY_READINESS` | `1` (C5) | Every push runs a full Lean certification |
+| `VERIFY_DISCOVERY_ADMISSION` | `1` | Every boundary collects canonical discovery fresh |
+| `VERIFY_FAST_REUSE` | `1` (B1) | Every merge group runs its fast shards fresh |
+| `VERIFY_INTEGRATION_DOMAINS` | `editor,packages,checks,tooling,api` (C1) | Every merge group runs Full |
+| `VERIFY_PROMOTION_BINDING` | `1` (C2a) | Postsubmit does not bind the promotion decision |
+| `VERIFY_RED_MAIN_AUTOMATION` | unset (C4) | A red main is routed but opens no revert PR |
+
+C2b, the hosting gate, is deferred until a production host is chosen. That
+host must deploy only a main commit whose `postsubmit certification` passed.
+
 ### Verifier anchor
 
 The ruleset requires two GitHub Actions checks: `merge gate` and

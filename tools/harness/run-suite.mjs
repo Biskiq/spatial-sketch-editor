@@ -20,6 +20,7 @@ import {
 	manifestFromReport,
 	writeJson,
 } from './evidence.mjs';
+import { outputTail, reportFailure, tapFailures, vitestFailures } from './failure-summary.mjs';
 import { executionInputsFor, producerForExecution } from './producer.mjs';
 import { suiteFor } from './suites.mjs';
 
@@ -119,8 +120,9 @@ if (suite.kind === 'vitest') {
 	}
 
 	let manifest;
+	let report = null;
 	try {
-		const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+		report = JSON.parse(readFileSync(reportPath, 'utf8'));
 		let diagnostics = {};
 		try {
 			diagnostics = JSON.parse(readFileSync(diagnosticsPath, 'utf8'));
@@ -130,6 +132,12 @@ if (suite.kind === 'vitest') {
 		manifest = manifestFromReport(report, meta, undefined, diagnostics);
 	} catch (error) {
 		console.error(`run-suite: ${name} wrote no readable JSON report (${error.message})`);
+		reportFailure(suite, {
+			failures: report ? vitestFailures(report) : [],
+			tail: `no readable JSON report: ${error.message}`,
+			exitCode: result.status,
+			shard,
+		});
 		process.exit(result.status && result.status !== 0 ? result.status : 1);
 	}
 	writeJson(manifestPath, manifest);
@@ -143,7 +151,10 @@ if (suite.kind === 'vitest') {
 		);
 		process.exit(result.status && result.status !== 0 ? result.status : 1);
 	}
-	if (result.status !== 0) process.exit(result.status ?? 1);
+	if (result.status !== 0) {
+		reportFailure(suite, { failures: vitestFailures(report), exitCode: result.status, shard });
+		process.exit(result.status ?? 1);
+	}
 	if (manifest.counts.skipped > 0 || manifest.counts.todo > 0) {
 		console.error(
 			`run-suite: ${name} reported ${manifest.counts.skipped} skipped and ${manifest.counts.todo} todo cases`,
@@ -183,6 +194,13 @@ if (suite.kind === 'vitest') {
 		`run-suite: ${name} TAP ${manifest.counts.cases} tests, ${manifest.counts.passed} passed, ` +
 			`${manifest.counts.failed} failed, ${manifest.counts.skipped} skipped, ${manifest.counts.todo} todo`,
 	);
+	if (result.status !== 0 || manifest.counts.failed > 0) {
+		reportFailure(suite, {
+			failures: tapFailures(result.stdout),
+			tail: outputTail(text),
+			exitCode: result.status,
+		});
+	}
 	if (result.status !== 0) process.exit(result.status ?? 1);
 	if (
 		manifest.counts.failed > 0 ||
@@ -202,15 +220,26 @@ if (suite.kind === 'vitest') {
 } else {
 	const command = ['npm', 'run', suite.script];
 	console.log(`run-suite: ${command.join(' ')}`);
+	// Captured so a failure can quote its tail; echoed whole for the log.
 	result = spawnSync(command[0], command.slice(1), {
 		cwd: suite.cwd ? join(process.cwd(), suite.cwd) : process.cwd(),
-		stdio: 'inherit',
+		stdio: ['inherit', 'pipe', 'pipe'],
+		encoding: 'utf8',
+		maxBuffer: 256 * 1024 * 1024,
 	});
+	process.stdout.write(result.stdout ?? '');
+	process.stderr.write(result.stderr ?? '');
 	meta.durationMs = Date.now() - started;
 	if (result.error) {
 		console.error(`run-suite: ${result.error.message}`);
 		process.exit(1);
 	}
 	writeJson(manifestPath, manifestForCommand({ ...meta, exitCode: result.status ?? 1 }));
-	if (result.status !== 0) process.exit(result.status ?? 1);
+	if (result.status !== 0) {
+		reportFailure(suite, {
+			tail: outputTail(`${result.stdout ?? ''}${result.stderr ?? ''}`),
+			exitCode: result.status,
+		});
+		process.exit(result.status ?? 1);
+	}
 }

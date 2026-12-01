@@ -31,9 +31,9 @@ establish landed behavior; approved designs set scoped UX targets; contracts sta
    material UX departure, destructive data/schema action, a new dependency or licence, or gate
    weakening. Verify locally with focused runs of the touched contract; for broad lanes (heavy,
    whole fast, build, `check:api`, zero-skip DB-backed `test:api`) add the `verify` label for the CI
-   preflight and fix from its failed log. Visual work meets the approved target on the live Stage.
-   Commit only when asked, with no agent attribution or co-author trailers; never commit single-PR
-   plans or closeout reports to `docs/`.
+   preflight and fix from its failure summary. Visual work meets the approved target on the live
+   Stage. Commit only when asked, with no agent attribution or co-author trailers; never commit
+   single-PR plans or closeout reports to `docs/`.
 
 ## Routes
 

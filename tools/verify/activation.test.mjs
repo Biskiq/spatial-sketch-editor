@@ -681,26 +681,6 @@ test('fast only: the shards are removed and the receipt proves their population'
 	freshEvidence(result.evidence, { fast: false, head: repo.group });
 	const gate = check(repo, result.plan, result.evidence, result.admission, result.env);
 	assert.equal(gate.status, 0, gate.output);
-	const shadowPath = join(repo.root, 'shadow.json');
-	const shadow = run(
-		repo.root,
-		'tools/verify/cli.mjs',
-		[
-			'shadow-reuse',
-			'--evidence',
-			result.evidence,
-			'--admission',
-			result.admission,
-			'--out',
-			shadowPath,
-		],
-		result.env,
-	);
-	assert.equal(shadow.status, 0, shadow.output);
-	const report = JSON.parse(readFileSync(shadowPath, 'utf8'));
-	assert.equal(report.decision.hit, true);
-	assert.equal(report.comparison, null);
-	assert.equal(report.comparisonStatus, 'skipped-applied');
 });
 
 test('both enabled: the admitted inventory and the admitted receipt agree exactly', async (t) => {
