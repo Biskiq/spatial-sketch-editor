@@ -8,8 +8,8 @@ go live on merge; they weaken nothing.
 - Base: `origin/main` at `c758f91e2` (PR #477, B1 active under policy epoch 2).
 - Branch: `codex/pr3-ci-transition`.
 - PR: [#478](https://github.com/Biskiq/spatial-sketch-editor/pull/478).
-- Functional head: `290ae0bb5` (the workflow and documentation follow in
-  separate commits; this document is the review package).
+- Functional head: `8d6ffaf4c` (the anchor's run-identity fix). Later commits,
+  including this document, are documentation only.
 - Policy epoch: **3**. Verifier paths changed, so every epoch-2 receipt is a
   miss by design rather than by accident.
 
