@@ -10,7 +10,8 @@
  */
 import { SUITES } from '../harness/suites.mjs';
 import { account, coverage } from './accounting.mjs';
-import { admittedReceiptsFrom } from './collect.mjs';
+import { admittedReceiptsFrom, membershipFor } from './collect.mjs';
+import { suiteInventory } from './computations.mjs';
 import { certificationRecord, failedCertificationRecord } from './records.mjs';
 
 /** The Full lane shape every postsubmit accounts against (matrix `buildPlan('full')`). */
@@ -164,8 +165,8 @@ export function suitesForMisses({ manifest, misses }) {
 /**
  * What the push run must execute for a miss set.
  *
- * A missed Vitest suite needs a fresh canonical discovery of its lane, because
- * the group's discovery proves the group's membership, not the push run's. A
+ * A missed Vitest suite needs a canonical discovery of its lane: the group's,
+ * when `admitGroupDiscovery` admits it for this tree, or a fresh collection. A
  * missed TAP suite needs the API job; a missed standalone producer needs the
  * static job. Nothing that was credited runs again.
  */
@@ -192,6 +193,112 @@ export function missSchedule({ manifest, misses }) {
 			(name) => registry.get(name)?.kind !== 'tap' && !registry.get(name)?.standalone,
 		),
 	};
+}
+
+/**
+ * Missed lanes whose canonical inventory the push takes from the group.
+ *
+ * A fast-forward push certifies the group commit itself, so the group's sealed
+ * discovery already describes this tree. It is admitted exactly as credited
+ * group membership is: the identity is recomputed here for this tree,
+ * projection, toolchain, runner, configuration, environment and verifier.
+ * The inventory is still a discovery, never an execution report, and any doubt
+ * leaves the lane to a fresh collection. `inventoryDigest` binds the plan's
+ * decision to the record certify reads back.
+ */
+export function admitGroupDiscovery({
+	lanes,
+	fastForward,
+	groupEvidenceDirectory,
+	manifest,
+	entries,
+	verifier,
+	env = process.env,
+	runner = null,
+	enabled = env.VERIFY_DISCOVERY_ADMISSION === '1',
+}) {
+	const admitted = [];
+	const collect = [];
+	const refusals = [];
+	for (const lane of lanes) {
+		const suite = manifest.suites.find((entry) => entry.lane === lane)?.name ?? null;
+		let reason = null;
+		if (!enabled) reason = 'discovery admission is off';
+		else if (fastForward !== true) reason = 'the push does not certify the group commit';
+		else if (!suite) reason = 'the manifest has no suite for this lane';
+		let inventory = null;
+		if (!reason) {
+			try {
+				inventory = suiteInventory({
+					manifest,
+					suite,
+					evidenceDirectory: groupEvidenceDirectory,
+					entries,
+					verifier,
+					env,
+					runner,
+				});
+			} catch (error) {
+				reason = error.message;
+			}
+			if (!reason && inventory?.kind !== 'cases') {
+				reason = inventory?.reason ?? 'the group has no exact-case discovery for this lane';
+			}
+		}
+		if (reason) {
+			collect.push(lane);
+			refusals.push({ lane, reason });
+			continue;
+		}
+		admitted.push({ lane, suite, inventoryDigest: inventory.digest });
+	}
+	return { admitted, collect, refusals };
+}
+
+/**
+ * Membership for missed suites whose inventory the plan admitted from the
+ * group. The record is re-admitted for this job, and it must still be the
+ * inventory the plan admitted; a different or unverifiable record becomes an
+ * error row, so the certification fails closed instead of counting against it.
+ */
+export function admittedGroupMembership({
+	manifest,
+	entries,
+	verifier,
+	runner = null,
+	env = process.env,
+	plan,
+	groupInventory,
+	evidenceDirectory,
+}) {
+	if (groupInventory.size === 0) return {};
+	const suites = [...groupInventory.keys()];
+	const read = membershipFor({
+		manifest,
+		entries,
+		verifier,
+		env,
+		runner,
+		plan: { ...plan, requiredSuites: suites },
+		evidenceDirectory,
+	});
+	const membership = {};
+	for (const [suite, entry] of groupInventory) {
+		const inventory = suiteInventory({
+			manifest,
+			suite,
+			evidenceDirectory,
+			entries,
+			verifier,
+			env,
+			runner,
+		});
+		membership[suite] =
+			inventory.kind === 'cases' && inventory.digest === entry.inventoryDigest && read[suite]
+				? read[suite]
+				: { error: 'the group discovery admitted at planning is not the inventory read back' };
+	}
+	return membership;
 }
 
 /**

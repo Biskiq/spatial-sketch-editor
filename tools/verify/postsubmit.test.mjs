@@ -6,9 +6,17 @@
  * must all fail the certification rather than narrow it.
  */
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
+import { suiteProjection } from './computations.mjs';
+import { discoveryRecord } from './discovery.mjs';
+import { verifierDigest } from './snapshot.mjs';
+import { baseEntries, fixtureManifest as verifyManifest, tempRoot } from './testkit.mjs';
 import {
+	admitGroupDiscovery,
+	admittedGroupMembership,
 	certifyPostsubmit,
 	creditGroupEvidence,
 	postsubmitMisses,
@@ -289,4 +297,81 @@ test('the postsubmit plan names every obligation, not a delta', () => {
 	assert.equal(plan.obligations.length, manifest.obligations.length);
 	assert.equal(plan.reuse, 'admitted-or-fresh');
 	assert.equal(plan.accounting, 'complete');
+});
+
+test('a fast-forward push admits the group discovery only when it verifies for this tree', () => {
+	const entries = baseEntries();
+	const manifest = verifyManifest();
+	const verifier = verifierDigest({ entries, manifest });
+	const root = tempRoot();
+	const group = join(root.root, 'group');
+	mkdirSync(group, { recursive: true });
+	const sealed = (lane, sealEntries = entries) =>
+		discoveryRecord({
+			lane,
+			kind: 'cases',
+			files: ['apps/editor/tests/fixture.test.ts'],
+			cases: [
+				{
+					id: 'apps/editor/tests/fixture.test.ts::case',
+					path: 'apps/editor/tests/fixture.test.ts',
+				},
+			],
+			verifier,
+			entries: sealEntries,
+			projection: suiteProjection(manifest, 'npm run test:fast'),
+			env: {},
+		});
+	writeFileSync(join(group, 'discovery.fast.receipt.json'), JSON.stringify(sealed('fast')));
+	const decide = (overrides = {}) =>
+		admitGroupDiscovery({
+			lanes: ['fast'],
+			fastForward: true,
+			groupEvidenceDirectory: group,
+			manifest,
+			entries,
+			verifier,
+			env: {},
+			enabled: true,
+			...overrides,
+		});
+
+	const hit = decide();
+	assert.deepEqual(hit.collect, []);
+	assert.equal(hit.admitted[0].lane, 'fast');
+	assert.equal(hit.admitted[0].suite, 'npm run test:fast');
+	assert.match(hit.admitted[0].inventoryDigest, /^[0-9a-f]{64}$/);
+
+	// Certify reads the admitted inventory back, bound to the plan's digest.
+	const readBack = (entry) =>
+		admittedGroupMembership({
+			manifest,
+			entries,
+			verifier,
+			env: {},
+			plan: postsubmitPlan({ manifest, head: HEAD, base: BASE }),
+			groupInventory: new Map([[entry.suite, entry]]),
+			evidenceDirectory: group,
+		})[entry.suite];
+	const membership = readBack(hit.admitted[0]);
+	assert.deepEqual(membership.files, ['apps/editor/tests/fixture.test.ts']);
+	assert.equal(membership.cases.get('apps/editor/tests/fixture.test.ts::case'), 1);
+	assert.match(
+		readBack({ ...hit.admitted[0], inventoryDigest: '0'.repeat(64) }).error,
+		/not the inventory read back/,
+	);
+
+	// Off, not a fast-forward, a lane the manifest does not run, or a record for
+	// another tree: each collects fresh and says why.
+	assert.match(decide({ enabled: false }).refusals[0].reason, /off/);
+	assert.match(decide({ fastForward: false }).refusals[0].reason, /group commit/);
+	assert.deepEqual(decide({ lanes: ['cohort'] }).collect, ['cohort']);
+	const moved = entries.map((row) =>
+		row.path === 'apps/editor/src/value.ts' ? { ...row, blob: 'changed' } : row,
+	);
+	writeFileSync(join(group, 'discovery.fast.receipt.json'), JSON.stringify(sealed('fast', moved)));
+	const stale = decide();
+	assert.deepEqual(stale.collect, ['fast']);
+	assert.match(stale.refusals[0].reason, /identity/);
+	root.remove();
 });

@@ -50,6 +50,8 @@ import {
 	certifyPostsubmit,
 	creditGroupEvidence,
 	infrastructureCertification,
+	admitGroupDiscovery,
+	admittedGroupMembership,
 	missSchedule,
 	postsubmitMisses,
 	postsubmitPlan,
@@ -1178,7 +1180,18 @@ async function commandPostsubmit() {
 		const groupEvidenceDirectory = join(groupDirectory, 'evidence');
 		const credited = new Set((state.credited ?? []).map((entry) => entry.suite));
 		const missed = new Set(state.schedule?.requiredSuites ?? state.requiredSuites ?? []);
-		if (credited.size > 0 && !existsSync(groupEvidenceDirectory) && state.groupRun) {
+		// Missed suites whose canonical inventory the plan admitted from the
+		// group; their executions are still this run's fresh evidence.
+		const groupInventory = new Map(
+			(state.discoveryAdmitted ?? [])
+				.filter((entry) => missed.has(entry.suite))
+				.map((entry) => [entry.suite, entry]),
+		);
+		if (
+			(credited.size > 0 || groupInventory.size > 0) &&
+			!existsSync(groupEvidenceDirectory) &&
+			state.groupRun
+		) {
 			try {
 				assertGroupRun(await fetchGroupEvidence({ runId: state.groupRun, groupDirectory }), {
 					head,
@@ -1212,6 +1225,7 @@ async function commandPostsubmit() {
 			verifier: policyValue,
 			runner: runnerInfo(),
 		};
+		const freshInventory = new Set([...missed].filter((suite) => !groupInventory.has(suite)));
 		const membership = {
 			...pick(
 				membershipFor({
@@ -1224,11 +1238,17 @@ async function commandPostsubmit() {
 			...pick(
 				membershipFor({
 					...membershipArgs,
-					plan: { ...state.plan, requiredSuites: [...missed] },
+					plan: { ...state.plan, requiredSuites: [...freshInventory] },
 					evidenceDirectory,
 				}),
-				missed,
+				freshInventory,
 			),
+			...admittedGroupMembership({
+				...membershipArgs,
+				plan: state.plan,
+				groupInventory,
+				evidenceDirectory: groupEvidenceDirectory,
+			}),
 		};
 		const notApplicablePath = argument('--not-applicable');
 		const notApplicable =
@@ -1319,6 +1339,16 @@ async function commandPostsubmit() {
 		credited: credit.credited,
 	});
 	const schedule = missSchedule({ manifest: ctx.manifest, misses });
+	const groupDiscovery = admitGroupDiscovery({
+		lanes: schedule.discoverLanes,
+		fastForward,
+		groupEvidenceDirectory,
+		manifest: ctx.manifest,
+		entries: ctx.entries,
+		verifier: policyValue,
+		runner: runnerInfo(),
+	});
+	schedule.discoverLanes = groupDiscovery.collect;
 	const state = {
 		schemaVersion: 1,
 		kind: 'postsubmit-state',
@@ -1334,6 +1364,8 @@ async function commandPostsubmit() {
 		refusals: credit.refusals,
 		misses,
 		schedule,
+		discoveryAdmitted: groupDiscovery.admitted,
+		discoveryRefusals: groupDiscovery.refusals,
 		requiredSuites: schedule.requiredSuites,
 		plan,
 	};
@@ -1363,6 +1395,10 @@ async function commandPostsubmit() {
 	);
 	for (const refusal of credit.refusals)
 		console.log(`  refused ${refusal.suite}: ${refusal.reason}`);
+	for (const entry of groupDiscovery.admitted)
+		console.log(`  ${entry.lane} discovery admitted from the group; collection skipped`);
+	for (const refusal of groupDiscovery.refusals)
+		console.log(`  ${refusal.lane} discovery collected fresh: ${refusal.reason}`);
 }
 
 /** The daily audit: plan every obligation, then certify this run's fresh full execution. */

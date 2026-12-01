@@ -349,6 +349,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          # On, a missed lane takes the group's sealed discovery when its
+          # identity verifies for this tree; off, every missed lane collects.
+          VERIFY_DISCOVERY_ADMISSION: ${{ vars.VERIFY_DISCOVERY_ADMISSION || '0' }}
         run: |
           mkdir -p .harness/verify
           run=$(gh run list --workflow "Merge gate" --commit "$GITHUB_SHA" --event merge_group \
@@ -430,9 +433,8 @@ jobs:
   discover:
     name: discover
     needs: prepare
-    # A push collects fresh canonical discovery only for the lanes its misses
-    # execute; the group's discovery proves the group's membership, not this
-    # run's.
+    # A push collects canonical discovery only for missed lanes whose group
+    # discovery the plan could not admit for this tree.
     if: >-
       needs.prepare.outputs.profile != 'minimal' &&
       (needs.prepare.outputs.mode != 'diagnostic' || needs.prepare.outputs.verifier_changed == '1') &&
