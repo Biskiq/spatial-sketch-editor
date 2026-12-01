@@ -908,6 +908,18 @@ async function commandShadowReuse() {
  * records the same decisions the gate's shadow step records, and every job
  * still runs exactly as before.
  */
+function isAncestor(ancestor, revision) {
+	try {
+		execFileSync('git', ['merge-base', '--is-ancestor', ancestor, revision], {
+			cwd: ROOT,
+			stdio: 'ignore',
+		});
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 async function commandAdmit() {
 	const output = argument('--out') ?? '.harness/verify/admission.json';
 	const admittedOut = argument('--admitted-out') ?? '.harness/verify/admitted';
@@ -929,20 +941,54 @@ async function commandAdmit() {
 		});
 		console.log(`admit: ${reason}; every job runs fresh`);
 	};
-	if (process.env.GITHUB_EVENT_NAME !== 'merge_group') return noop('not a merge group');
-	const parents = git('rev-list', '--parents', '-n1', 'HEAD').trim().split(/\s+/).slice(1);
-	let declaredBase = null;
+	const eventName = process.env.GITHUB_EVENT_NAME;
+	let event = null;
 	try {
-		declaredBase =
-			JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).merge_group?.base_sha ?? null;
+		event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
 	} catch {
 		// A missing event means the candidate cannot be identified.
 	}
-	const candidate = declaredBase
-		? (parents.find((parent) => parent !== declaredBase) ?? null)
-		: null;
-	if (!candidate || !declaredBase || !parents.includes(declaredBase)) {
-		return noop('the merge-group base and candidate parents are not both present', 'A3');
+	// The preflight decision is re-derived here, in the base code, from the
+	// event itself. A record the candidate's own tooling wrote is never read.
+	const preflight =
+		eventName === 'pull_request' &&
+		process.env.VERIFY_READINESS === '1' &&
+		readinessRequest({
+			eventName,
+			action: event?.action ?? null,
+			label: event?.label?.name ?? null,
+		}).requested;
+	if (eventName === 'workflow_dispatch' && process.env.VERIFY_READINESS === '1') {
+		return noop('a dispatched preflight declares no base verifier; discovery is collected', 'A8');
+	}
+	if (eventName !== 'merge_group' && !preflight) {
+		return noop('neither a merge group nor a readiness preflight');
+	}
+	const purpose = preflight ? 'preflight' : 'integration';
+	const parents = git('rev-list', '--parents', '-n1', 'HEAD').trim().split(/\s+/).slice(1);
+	let declaredBase = null;
+	let candidate = null;
+	if (preflight) {
+		// The pull request's synthetic merge commit has the PR head as a parent.
+		// Its other parent may be a newer main than the event's declared base,
+		// so the base is bound by ancestry, exactly as `prepare` binds it.
+		declaredBase = event?.pull_request?.base?.sha ?? null;
+		candidate = event?.pull_request?.head?.sha ?? null;
+		if (
+			!candidate ||
+			!declaredBase ||
+			candidate !== process.env.SOURCE_HEAD ||
+			!parents.includes(candidate) ||
+			!isAncestor(declaredBase, 'HEAD')
+		) {
+			return noop('the preflight base and source head do not bind this execution', 'A3');
+		}
+	} else {
+		declaredBase = event?.merge_group?.base_sha ?? null;
+		candidate = declaredBase ? (parents.find((parent) => parent !== declaredBase) ?? null) : null;
+		if (!candidate || !declaredBase || !parents.includes(declaredBase)) {
+			return noop('the merge-group base and candidate parents are not both present', 'A3');
+		}
 	}
 	// The workflow checks out the exact base in a separate worktree. The
 	// directory containing this entry point is independent of the group cwd.
@@ -978,7 +1024,7 @@ async function commandAdmit() {
 		return noop(`the candidate tree is unavailable: ${error.message}`, 'A3');
 	}
 	if (projectedTreeDigest(candidateEntries) !== projectedTreeDigest(ctx.entries)) {
-		return noop('the PR source tree does not match the merge-group candidate projection', 'A3');
+		return noop(`the PR source tree does not match the ${purpose} candidate projection`, 'A3');
 	}
 	const { DirectoryArtifactStore, GitHubArtifactStore } = await import('./store.mjs');
 	const store = artifacts
@@ -995,6 +1041,7 @@ async function commandAdmit() {
 				.map((name) => readJson(join(evidence, name)))
 		: [];
 	const record = await admitUpstream({
+		purpose,
 		root: ROOT,
 		entries: ctx.entries,
 		manifest: ctx.manifest,
@@ -2142,12 +2189,14 @@ function commandReadiness() {
 		const planPath = argument('--plan');
 		if (!planPath) return;
 		if (!existsSync(planPath)) fail(`readiness preflight needs a plan, ${planPath} is missing`);
+		const admissionPath = argument('--admission');
 		const preflight = readinessPreflight({
 			plan: readJson(planPath),
 			trigger: request.trigger,
 			headSha: process.env.SOURCE_HEAD || head,
 			executionHead: head,
 			base: argument('--base') || null,
+			admission: admissionPath && existsSync(admissionPath) ? readJson(admissionPath) : null,
 		});
 		writeJson('.harness/verify/readiness-preflight.json', { ...preflight, kind: 'preflight' });
 	}
