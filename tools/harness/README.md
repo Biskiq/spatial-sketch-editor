@@ -134,13 +134,22 @@ declared base's verifier, plus the successor qualification when the candidate
 changes the verifier, and fails on any disagreement.
 
 - **Landing authority.** The merge-group anchor runs for every group, is never
-  cancelled, and fails when the group made no certification claim.
+  cancelled, and fails when the group made no certification claim. Main's YAML
+  also runs it on `workflow_run` once the group's gate completes: a derive job
+  without write permission re-derives the claim, and a report job that runs no
+  candidate code posts `verifier anchor` as a commit status on the group
+  commit. It takes the base from the group commit's first parent and requires
+  the queue branch to name the same base. While the polling merge-group job
+  remains, `VERIFY_ANCHOR_EVENT=0` withdraws this report and leaves that job
+  authoritative.
 - **Pull requests.** The anchor runs on open, push, reopen and ready-for-review,
   and is the queue entry condition. A newer push cancels the older anchor. A
-  push that makes no claim (a Minimal delta, or a diagnostic push under
-  readiness) passes with a notice. The `verify` label runs the preflight in the
-  gate but not the anchor. Its claim is re-derived when the merge group admits
-  the preflight evidence. An unrelated label runs no job in either workflow.
+  push that makes no claim passes with a notice: a Minimal delta after the gate
+  says so, and a diagnostic push under readiness at once, when the base
+  verifier's readiness decision says diagnostic and the verifier is unchanged.
+  The `verify` label runs the preflight in the gate but not the anchor. Its
+  claim is re-derived when the merge group admits the preflight evidence. An
+  unrelated label runs no job in either workflow.
 - **Residual risk.** This is a repository ruleset on GitHub Free. GitHub runs
   the candidate's own `verifier-anchor.yml` and `merge-gate.yml`, on the pull
   request and in the merge group. A candidate that edits that YAML can make

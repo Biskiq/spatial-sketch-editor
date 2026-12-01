@@ -1,10 +1,10 @@
 import type { CameraGraphConnection, CameraGraphNode } from './scene-types';
 
 /**
- * Structural graph input for camera-core.
- * Durable scene/runtime model types live in @portfolio/project-model; this
- * package intentionally keeps its own minimal structural shape so the
- * dependency stays one-way (camera-core never imports project-model).
+ * The structural navigation graph camera-core reads.
+ * Durable Scene and runtime model types live in @portfolio/project-model. This
+ * package keeps its own minimal structural shape so the dependency stays
+ * one-way: camera-core never imports project-model.
  */
 export type CameraGraph = {
 	navigationNodes: readonly CameraGraphNode[];
