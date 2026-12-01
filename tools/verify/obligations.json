@@ -5,10 +5,7 @@
 	"collectionSemantics": "vitest-json-v1",
 	"docsProjection": {
 		"id": "docs-v1",
-		"paths": [
-			"^(docs|broad-research)/.*\\.md$",
-			"^README\\.md$"
-		]
+		"paths": ["^(docs|broad-research)/.*\\.md$", "^README\\.md$"]
 	},
 	"verifierPaths": [
 		".github/workflows/merge-gate.yml",
@@ -111,14 +108,14 @@
 		{
 			"name": "npm run test:tooling",
 			"lane": "tooling",
-			"inventory": "command",
-			"required": false
+			"inventory": "cases",
+			"required": true
 		},
 		{
 			"name": "docs-check",
 			"lane": "docs",
 			"inventory": "command",
-			"required": false
+			"required": true
 		}
 	],
 	"obligations": [
@@ -131,10 +128,7 @@
 			"producers": {
 				"arch": "npm run test:arch"
 			},
-			"tests": [
-				"**/*.arch.test.ts",
-				"apps/editor/tests/arch/**"
-			],
+			"tests": ["**/*.arch.test.ts", "apps/editor/tests/arch/**"],
 			"envelope": [
 				"apps/editor/src/**",
 				"apps/editor/tests/helpers/**",
@@ -145,16 +139,12 @@
 			"edges": [
 				{
 					"from": "apps/editor/src/lib/visitor/VisitorPreviewSurface.svelte",
-					"to": [
-						"apps/editor/tests/arch/visitor.arch.test.ts"
-					],
+					"to": ["apps/editor/tests/arch/visitor.arch.test.ts"],
 					"why": "catalog 39: the visitor guard reads source instead of importing it"
 				},
 				{
 					"from": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-					"to": [
-						"apps/editor/tests/arch/authoring-f4.arch.test.ts"
-					],
+					"to": ["apps/editor/tests/arch/authoring-f4.arch.test.ts"],
 					"why": "catalog 40: the Camera authority guard reads source instead of importing it"
 				}
 			],
@@ -169,12 +159,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"packages/project-model/tests/shipped-model-pins.test.ts"
-			],
-			"envelope": [
-				"packages/project-model/shipped-model-pins.json"
-			],
+			"tests": ["packages/project-model/tests/shipped-model-pins.test.ts"],
+			"envelope": ["packages/project-model/shipped-model-pins.json"],
 			"declaredInputs": [
 				{
 					"name": "main-ledger",
@@ -193,9 +179,7 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"packages/project-model/tests/**"
-			],
+			"tests": ["packages/project-model/tests/**"],
 			"envelope": [
 				"packages/project-model/src/**",
 				"packages/project-model/shipped-model-pins.json"
@@ -212,12 +196,8 @@
 				"fast": "npm run test:fast",
 				"heavy": "npm run test:heavy"
 			},
-			"tests": [
-				"packages/layout-core/tests/**"
-			],
-			"envelope": [
-				"packages/layout-core/src/**"
-			],
+			"tests": ["packages/layout-core/tests/**"],
+			"envelope": ["packages/layout-core/src/**"],
 			"domain": "packages"
 		},
 		{
@@ -230,18 +210,12 @@
 				"fast": "npm run test:fast",
 				"heavy": "npm run test:heavy"
 			},
-			"tests": [
-				"packages/camera-core/tests/**"
-			],
-			"envelope": [
-				"packages/camera-core/src/**"
-			],
+			"tests": ["packages/camera-core/tests/**"],
+			"envelope": ["packages/camera-core/src/**"],
 			"edges": [
 				{
 					"from": "packages/camera-core/src/camera/motion.ts",
-					"to": [
-						"packages/camera-core/tests/navigation/**"
-					],
+					"to": ["packages/camera-core/tests/navigation/**"],
 					"why": "catalog 32/33: the navigation directory is a partial target outside the literal import closure"
 				}
 			],
@@ -256,12 +230,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"packages/geometry-core/tests/**"
-			],
-			"envelope": [
-				"packages/geometry-core/src/**"
-			],
+			"tests": ["packages/geometry-core/tests/**"],
+			"envelope": ["packages/geometry-core/src/**"],
 			"domain": "packages"
 		},
 		{
@@ -275,10 +245,7 @@
 				"heavy": "npm run test:heavy",
 				"cohort": "npm run test:cohort"
 			},
-			"tests": [
-				"apps/editor/tests/lib/authoring/**",
-				"apps/editor/tests/kit/**"
-			],
+			"tests": ["apps/editor/tests/lib/authoring/**", "apps/editor/tests/kit/**"],
 			"envelope": [
 				"apps/editor/src/lib/authoring/**",
 				"apps/editor/src/lib/platform/**",
@@ -298,9 +265,7 @@
 				"fast": "npm run test:fast",
 				"heavy": "npm run test:heavy"
 			},
-			"tests": [
-				"apps/editor/tests/lib/layout/**"
-			],
+			"tests": ["apps/editor/tests/lib/layout/**"],
 			"envelope": [
 				"apps/editor/src/lib/layout/**",
 				"apps/editor/src/lib/types/**",
@@ -319,9 +284,7 @@
 				"fast": "npm run test:fast",
 				"heavy": "npm run test:heavy"
 			},
-			"tests": [
-				"apps/editor/tests/lib/render/**"
-			],
+			"tests": ["apps/editor/tests/lib/render/**"],
 			"envelope": [
 				"apps/editor/src/lib/render/**",
 				"apps/editor/src/lib/types/**",
@@ -341,13 +304,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/experience/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/authoring/experience/**",
-				"packages/project-model/src/**"
-			],
+			"tests": ["apps/editor/tests/lib/experience/**"],
+			"envelope": ["apps/editor/src/lib/authoring/experience/**", "packages/project-model/src/**"],
 			"domain": "editor"
 		},
 		{
@@ -360,12 +318,8 @@
 				"fast": "npm run test:fast",
 				"heavy": "npm run test:heavy"
 			},
-			"tests": [
-				"apps/editor/tests/lib/content/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/content/**"
-			],
+			"tests": ["apps/editor/tests/lib/content/**"],
+			"envelope": ["apps/editor/src/lib/content/**"],
 			"domain": "editor"
 		},
 		{
@@ -377,12 +331,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/platform/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/platform/**"
-			],
+			"tests": ["apps/editor/tests/lib/platform/**"],
+			"envelope": ["apps/editor/src/lib/platform/**"],
 			"domain": "editor"
 		},
 		{
@@ -394,19 +344,12 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/visitor/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/visitor/**",
-				"apps/editor/src/routes/**"
-			],
+			"tests": ["apps/editor/tests/lib/visitor/**"],
+			"envelope": ["apps/editor/src/lib/visitor/**", "apps/editor/src/routes/**"],
 			"edges": [
 				{
 					"from": "apps/editor/src/lib/visitor/**",
-					"to": [
-						"apps/editor/tests/arch/visitor.arch.test.ts"
-					],
+					"to": ["apps/editor/tests/arch/visitor.arch.test.ts"],
 					"why": "catalog 39: source-reading visitor guard"
 				}
 			],
@@ -421,12 +364,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/design/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/design/**"
-			],
+			"tests": ["apps/editor/tests/lib/design/**"],
+			"envelope": ["apps/editor/src/lib/design/**"],
 			"domain": "editor"
 		},
 		{
@@ -438,13 +377,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/camera-core/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/render/**",
-				"packages/camera-core/src/**"
-			],
+			"tests": ["apps/editor/tests/lib/camera-core/**"],
+			"envelope": ["apps/editor/src/lib/render/**", "packages/camera-core/src/**"],
 			"domain": "editor"
 		},
 		{
@@ -456,13 +390,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/lib/project-model/**"
-			],
-			"envelope": [
-				"apps/editor/src/lib/authoring/save/**",
-				"packages/project-model/src/**"
-			],
+			"tests": ["apps/editor/tests/lib/project-model/**"],
+			"envelope": ["apps/editor/src/lib/authoring/save/**", "packages/project-model/src/**"],
 			"domain": "editor"
 		},
 		{
@@ -474,14 +403,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/vite/**"
-			],
-			"envelope": [
-				"apps/editor/vite/**",
-				"apps/editor/vite.config.ts",
-				"apps/editor/scripts/**"
-			],
+			"tests": ["apps/editor/tests/vite/**"],
+			"envelope": ["apps/editor/vite/**", "apps/editor/vite.config.ts", "apps/editor/scripts/**"],
 			"domain": "editor"
 		},
 		{
@@ -493,13 +416,8 @@
 			"producers": {
 				"fast": "npm run test:fast"
 			},
-			"tests": [
-				"apps/editor/tests/e2e/**"
-			],
-			"envelope": [
-				"apps/editor/tests/e2e/**",
-				"apps/editor/scripts/**"
-			],
+			"tests": ["apps/editor/tests/e2e/**"],
+			"envelope": ["apps/editor/tests/e2e/**", "apps/editor/scripts/**"],
 			"domain": "editor"
 		},
 		{
@@ -511,9 +429,7 @@
 			"producers": {
 				"tap": "npm run test:api"
 			},
-			"tests": [
-				"apps/api/tests/**"
-			],
+			"tests": ["apps/api/tests/**"],
 			"envelope": [
 				"apps/api/src/**",
 				"apps/api/migrations/**",
@@ -525,16 +441,12 @@
 			"edges": [
 				{
 					"from": "apps/api/src/app.ts",
-					"to": [
-						"apps/api/tests/auth-session-origin.test.mjs"
-					],
+					"to": ["apps/api/tests/auth-session-origin.test.mjs"],
 					"why": "catalog 27/28: request wiring is outside the literal API test import closure"
 				},
 				{
 					"from": "apps/api/src/form-library/items.ts",
-					"to": [
-						"apps/api/tests/material-library.test.mjs"
-					],
+					"to": ["apps/api/tests/material-library.test.mjs"],
 					"why": "catalog 29: the material handler is outside the literal API test import closure"
 				}
 			],
@@ -549,9 +461,7 @@
 			"producers": {
 				"tooling": "npm run test:tooling"
 			},
-			"tests": [
-				"apps/editor/tooling-tests/**"
-			],
+			"tests": ["apps/editor/tooling-tests/**"],
 			"envelope": [
 				"apps/editor/tooling-tests/**",
 				"apps/editor/scripts/**",
@@ -574,13 +484,7 @@
 				"docs": "docs-check"
 			},
 			"tests": [],
-			"envelope": [
-				"docs/**",
-				"broad-research/**",
-				"README.md",
-				"AGENTS.md",
-				"apps/api/AGENTS.md"
-			],
+			"envelope": ["docs/**", "broad-research/**", "README.md", "AGENTS.md", "apps/api/AGENTS.md"],
 			"domain": "tooling"
 		},
 		{
@@ -613,10 +517,7 @@
 				"checks": "npm run check:api"
 			},
 			"tests": [],
-			"envelope": [
-				"apps/api/**",
-				"packages/**"
-			],
+			"envelope": ["apps/api/**", "packages/**"],
 			"domain": "checks"
 		},
 		{
@@ -629,9 +530,7 @@
 				"checks": "npm run check:camera-core"
 			},
 			"tests": [],
-			"envelope": [
-				"packages/camera-core/**"
-			],
+			"envelope": ["packages/camera-core/**"],
 			"domain": "checks"
 		},
 		{
@@ -644,9 +543,7 @@
 				"checks": "npm run check:layout-core"
 			},
 			"tests": [],
-			"envelope": [
-				"packages/layout-core/**"
-			],
+			"envelope": ["packages/layout-core/**"],
 			"domain": "checks"
 		},
 		{
@@ -659,9 +556,7 @@
 				"checks": "npm run check:geometry-core"
 			},
 			"tests": [],
-			"envelope": [
-				"packages/geometry-core/**"
-			],
+			"envelope": ["packages/geometry-core/**"],
 			"domain": "checks"
 		},
 		{
@@ -674,9 +569,7 @@
 				"checks": "npm run check:project-model"
 			},
 			"tests": [],
-			"envelope": [
-				"packages/project-model/**"
-			],
+			"envelope": ["packages/project-model/**"],
 			"domain": "checks"
 		},
 		{

@@ -59,7 +59,9 @@ test('a complete fresh run certifies every obligation', () => {
 
 test('a missing obligation fails postsubmit instead of being omitted', () => {
 	const input = completeInput();
-	input.executions = input.executions.filter((execution) => execution.suite !== SUITE_BY_LANE.heavy);
+	input.executions = input.executions.filter(
+		(execution) => execution.suite !== SUITE_BY_LANE.heavy,
+	);
 	const result = certifyPostsubmit(input);
 	assert.equal(result.ok, false);
 	assert.match(result.failures.join(' '), /core\.heavy/);
@@ -137,22 +139,26 @@ test('admitted receipts replace only the lanes they name', () => {
 		},
 	];
 	const misses = postsubmitMisses({ manifest, admittedReceipts: receipts });
-	assert.deepEqual(
-		misses.map((miss) => miss.obligation).sort(),
-		['core.arch', 'core.cohort', 'core.heavy'],
-	);
+	assert.deepEqual(misses.map((miss) => miss.obligation).sort(), [
+		'core.arch',
+		'core.cohort',
+		'core.heavy',
+	]);
 	const suites = suitesForMisses({ manifest, misses });
-	assert.deepEqual(suites.sort(), [
-		SUITE_BY_LANE.arch,
-		SUITE_BY_LANE.cohort,
-		SUITE_BY_LANE.heavy,
-	].sort());
+	assert.deepEqual(
+		suites.sort(),
+		[SUITE_BY_LANE.arch, SUITE_BY_LANE.cohort, SUITE_BY_LANE.heavy].sort(),
+	);
 
 	const result = certifyPostsubmit(
 		completeInput({
 			manifest,
 			admittedReceipts: receipts,
-			executions: [fixtureExecution({ lane: 'arch' }), fixtureExecution({ lane: 'heavy' }), fixtureExecution({ lane: 'cohort' })],
+			executions: [
+				fixtureExecution({ lane: 'arch' }),
+				fixtureExecution({ lane: 'heavy' }),
+				fixtureExecution({ lane: 'cohort' }),
+			],
 		}),
 	);
 	assert.equal(result.ok, true, 'a receipt plus the fresh misses completes accounting');
@@ -185,7 +191,12 @@ test('an admission that is not bound to the certified tree credits nothing', () 
 		},
 	};
 	assert.deepEqual(
-		postsubmitReceipts({ admission, verifier: VERIFIER, tree: 'other', manifest: fixtureManifest() }),
+		postsubmitReceipts({
+			admission,
+			verifier: VERIFIER,
+			tree: 'other',
+			manifest: fixtureManifest(),
+		}),
 		[],
 	);
 	assert.equal(
@@ -218,10 +229,11 @@ test('an execution of the certified tree satisfies its obligation without a reru
 		admittedReceipts: [],
 		executions: [fixtureExecution({ lane: 'heavy' })],
 	});
-	assert.deepEqual(
-		misses.map((miss) => miss.obligation).sort(),
-		['core.arch', 'core.cohort', 'core.fast'],
-	);
+	assert.deepEqual(misses.map((miss) => miss.obligation).sort(), [
+		'core.arch',
+		'core.cohort',
+		'core.fast',
+	]);
 });
 
 test('the postsubmit plan names every obligation, not a delta', () => {

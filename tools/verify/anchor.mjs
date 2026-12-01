@@ -58,7 +58,9 @@ export function anchorCheck({ claimed, expected }) {
 	];
 	for (const [field, label] of fields) {
 		if (claimed[field] !== expected[field]) {
-			mismatches.push(`${label}: claimed ${claimed[field] ?? '(none)'}, expected ${expected[field] ?? '(none)'}`);
+			mismatches.push(
+				`${label}: claimed ${claimed[field] ?? '(none)'}, expected ${expected[field] ?? '(none)'}`,
+			);
 		}
 	}
 	return { ok: mismatches.length === 0, mismatches };

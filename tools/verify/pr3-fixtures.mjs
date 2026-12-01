@@ -93,7 +93,11 @@ export function fixtureDiscoveries({ runId = '100', event = 'schedule', admitted
 		lane,
 		inventoryKind: 'cases',
 		files: LANES.filter((entry) => entry.lane === lane).map((entry) => entry.file),
-		cases: [{ id: `${LANES.find((entry) => entry.lane === lane).file}::${LANES.find((entry) => entry.lane === lane).name}` }],
+		cases: [
+			{
+				id: `${LANES.find((entry) => entry.lane === lane).file}::${LANES.find((entry) => entry.lane === lane).name}`,
+			},
+		],
 		head: HEAD,
 		projection: null,
 		collection: 'vitest-list-v1',
@@ -102,7 +106,11 @@ export function fixtureDiscoveries({ runId = '100', event = 'schedule', admitted
 	}));
 }
 
-export function fixtureCertification({ purpose = 'postsubmit', status = 'complete', rows = null } = {}) {
+export function fixtureCertification({
+	purpose = 'postsubmit',
+	status = 'complete',
+	rows = null,
+} = {}) {
 	return {
 		schemaVersion: 1,
 		kind: 'certification',
@@ -118,7 +126,13 @@ export function fixtureCertification({ purpose = 'postsubmit', status = 'complet
 			LANES.map(({ lane }) => ({
 				id: `core.${lane}`,
 				status: 'satisfied',
-				sources: [{ lane, suite: LANES.find((entry) => entry.lane === lane).suite, source: 'verified-execution' }],
+				sources: [
+					{
+						lane,
+						suite: LANES.find((entry) => entry.lane === lane).suite,
+						source: 'verified-execution',
+					},
+				],
 			})),
 	};
 }

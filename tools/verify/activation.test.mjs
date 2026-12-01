@@ -54,6 +54,8 @@ const COMMANDS = [
 	'npm run check:layout-core',
 	'npm run check:geometry-core',
 	'npm run check:project-model',
+	// The static job's documentation reference check is a command suite too.
+	'docs-check',
 ];
 
 function write(root, path, content) {
@@ -494,6 +496,13 @@ function freshEvidence(evidence, { fast, head }) {
 	writeJson(evidence, 'arch.manifest.json', lane('npm run test:arch', ARCH));
 	writeJson(evidence, 'cohort.manifest.json', lane('npm run test:cohort', COHORT));
 	writeJson(evidence, 'heavy.manifest.json', lane('npm run test:heavy', HEAVY));
+	// The tooling suite runs in the static job, outside the lane partition, but
+	// its manifest is required evidence like every other suite.
+	writeJson(
+		evidence,
+		'test-tooling.manifest.json',
+		lane('npm run test:tooling', ['apps/editor/tooling-tests/fixture.test.ts']),
+	);
 	for (const shard of Object.keys(API_SHARDS)) {
 		writeJson(evidence, `test-api-${shard}.manifest.json`, {
 			schemaVersion: 1,

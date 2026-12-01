@@ -21,15 +21,18 @@ test('only an explicit per-SHA request starts certification', () => {
 		requested: true,
 		trigger: 'workflow_dispatch',
 	});
-	assert.deepEqual(
-		readinessRequest({ eventName: 'pull_request', labels: [READINESS_LABEL] }),
-		{ requested: true, trigger: 'label' },
+	assert.deepEqual(readinessRequest({ eventName: 'pull_request', labels: [READINESS_LABEL] }), {
+		requested: true,
+		trigger: 'label',
+	});
+	assert.deepEqual(readinessRequest({ eventName: 'pull_request', action: 'ready_for_review' }), {
+		requested: true,
+		trigger: 'ready_for_review',
+	});
+	assert.equal(
+		readinessRequest({ eventName: 'pull_request', action: 'synchronize' }).requested,
+		false,
 	);
-	assert.deepEqual(
-		readinessRequest({ eventName: 'pull_request', action: 'ready_for_review' }),
-		{ requested: true, trigger: 'ready_for_review' },
-	);
-	assert.equal(readinessRequest({ eventName: 'pull_request', action: 'synchronize' }).requested, false);
 	assert.equal(readinessRequest({ eventName: 'merge_group' }).requested, false);
 	assert.equal(readinessRequest({ eventName: 'pull_request', draft: true }).requested, false);
 });
@@ -53,10 +56,7 @@ test('a diagnostic push selects only the cheap lanes and collects nothing', () =
 	const manifest = fixtureManifest();
 	const selection = diagnosticSelection({
 		manifest,
-		changed: [
-			{ path: 'apps/x/tests/b.arch.test.ts' },
-			{ path: 'apps/x/src/a.ts' },
-		],
+		changed: [{ path: 'apps/x/tests/b.arch.test.ts' }, { path: 'apps/x/src/a.ts' }],
 	});
 	assert.equal(selection.collect, 'none');
 	assert.equal(selection.discovery, 'deferred');

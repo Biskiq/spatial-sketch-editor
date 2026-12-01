@@ -36,12 +36,7 @@ import {
 import { activationState } from './activation.mjs';
 import { anchorCheck, anchorExpectation, anchorReport } from './anchor.mjs';
 import { auditPlan, certifyAudit } from './audit.mjs';
-import {
-	executionSummary,
-	executionsFrom,
-	membershipFor,
-	readEvidence,
-} from './collect.mjs';
+import { executionSummary, executionsFrom, membershipFor, readEvidence } from './collect.mjs';
 import { certifyIntegration, integrationPlan } from './integration.mjs';
 import { committedManifest, loadManifest, validateManifest } from './manifest.mjs';
 import {
@@ -1504,9 +1499,7 @@ async function commandPostsubmit() {
 	const evidence = readEvidence(evidenceDirectory);
 	// The fast receipt was admitted for a tree; bind it to this commit's tree.
 	const fastProjection = suiteProjection(ctx.manifest, 'npm run test:fast');
-	const certifiedTree = fastProjection
-		? projectedTreeDigest(ctx.entries)
-		: treeDigest(ctx.entries);
+	const certifiedTree = fastProjection ? projectedTreeDigest(ctx.entries) : treeDigest(ctx.entries);
 	const receipts = postsubmitReceipts({
 		admission: evidence.admission,
 		verifier: policyValue,
@@ -1566,7 +1559,9 @@ function commandAudit() {
 		return;
 	}
 
-	const plan = existsSync(planPath) ? readJson(planPath) : auditPlan({ manifest: ctx.manifest, head, base });
+	const plan = existsSync(planPath)
+		? readJson(planPath)
+		: auditPlan({ manifest: ctx.manifest, head, base });
 	const policyValue = verifierAt(ROOT, { revision: head }).verifier;
 	const evidence = readEvidence(evidenceDirectory);
 	const executions = executionsFrom(evidence, { executionHead: head, manifest: ctx.manifest });
@@ -1688,15 +1683,20 @@ function commandIntegration() {
 			baseSha: base,
 			account,
 		});
-		writeJson(argument('--certification-out') ?? '.harness/verify/certification.json', result.certification ?? {
-			schemaVersion: 1,
-			kind: 'certification',
-			purpose: 'integration',
-			headSha: head,
-			status: 'incomplete',
-			reason: result.reason,
-		});
-		console.log(`integration: ${result.ok ? 'certified' : 'INCOMPLETE'} — ${result.reason ?? 'complete'}`);
+		writeJson(
+			argument('--certification-out') ?? '.harness/verify/certification.json',
+			result.certification ?? {
+				schemaVersion: 1,
+				kind: 'certification',
+				purpose: 'integration',
+				headSha: head,
+				status: 'incomplete',
+				reason: result.reason,
+			},
+		);
+		console.log(
+			`integration: ${result.ok ? 'certified' : 'INCOMPLETE'} — ${result.reason ?? 'complete'}`,
+		);
 		if (!result.ok) process.exitCode = 1;
 		return;
 	}
@@ -1869,7 +1869,7 @@ function commandRedMain() {
 	console.log(
 		record.red
 			? `red-main: ${record.failed.length} failed obligations, domains ${record.domains.map((entry) => entry.id).join(', ') || '(none)'}, revert ${record.revert?.required ? 'required' : 'not required'}`
-		: 'red-main: green, nothing to route',
+			: 'red-main: green, nothing to route',
 	);
 }
 
@@ -1879,7 +1879,8 @@ function commandPromotion() {
 		for (const line of activationSteps({ manifest: ctx.manifest })) console.log(line);
 		return;
 	}
-	const sha = argument('--sha') ?? process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
+	const sha =
+		argument('--sha') ?? process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
 	if (!sha) fail('promotion needs --sha or a deployment commit');
 	const certificationPath = argument('--certification');
 	const ctx = context({ revision: argument('--head') ?? 'HEAD' });
@@ -1904,7 +1905,8 @@ function commandAnchor() {
 	const claimedPath = argument('--claimed') ?? '.harness/verify/certification.json';
 	const claimed = existsSync(claimedPath) ? readJson(claimedPath) : null;
 	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
-	const planDigest = argument('--plan-digest') ?? (existsSync(planPath) ? readJson(planPath).digest : null);
+	const planDigest =
+		argument('--plan-digest') ?? (existsSync(planPath) ? readJson(planPath).digest : null);
 	const baseVerifier = verifierAt(ROOT, { revision: base }).verifier;
 	const expected = anchorExpectation({
 		verifier: baseVerifier,
@@ -1934,7 +1936,9 @@ function commandActivation() {
 		return;
 	}
 	for (const entry of state.switches) {
-		console.log(`  ${entry.id.padEnd(18)} ${entry.enabled ? 'ON ' : 'off'} ${entry.variable} (C${entry.approval.slice(1)})`);
+		console.log(
+			`  ${entry.id.padEnd(18)} ${entry.enabled ? 'ON ' : 'off'} ${entry.variable} (C${entry.approval.slice(1)})`,
+		);
 	}
 	console.log(`  live on merge      ${state.live.join(', ')}`);
 	console.log(`  domains enabled    ${state.domains.enabled.join(', ') || '(none)'}`);

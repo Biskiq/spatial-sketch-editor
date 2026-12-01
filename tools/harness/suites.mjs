@@ -115,6 +115,26 @@ export const SUITES = [
 		group: 'editor and package checks',
 		groupSlug: 'checks',
 	},
+	// Standalone producers run with the static job rather than in the matrix.
+	// Postsubmit certifies every obligation, so a suite that no job executed
+	// could never complete its accounting. They keep their own manifest and
+	// exact case list; the static job uploads them beside the lint result.
+	{
+		name: 'npm run test:tooling',
+		kind: 'vitest',
+		args: ['npx', 'vitest', 'run', '--config', 'apps/editor/vitest.tooling.config.ts'],
+		slug: 'test-tooling',
+		lane: 'tooling',
+		standalone: true,
+	},
+	{
+		name: 'docs-check',
+		kind: 'command',
+		script: 'check:docs',
+		slug: 'docs-check',
+		lane: 'docs',
+		standalone: true,
+	},
 ];
 
 /** Every suite the gate and the report can require. */

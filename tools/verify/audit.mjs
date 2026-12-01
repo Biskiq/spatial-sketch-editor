@@ -76,7 +76,8 @@ export function certifyAudit({
 	if (plan?.purpose !== 'audit') failures.push('the plan is not an audit plan');
 	if (plan?.reuse !== 'never') failures.push('the audit plan permits reuse');
 	if (plan?.collect !== 'fresh') failures.push('the audit plan permits admitted discovery');
-	if (!verifier || typeof verifier.digest !== 'string') failures.push('the policy verifier is missing');
+	if (!verifier || typeof verifier.digest !== 'string')
+		failures.push('the policy verifier is missing');
 	if (runId === null || runId === undefined) failures.push('the audit has no run id');
 	if (admittedReceipts.length > 0) failures.push('the audit consumed admitted receipts');
 

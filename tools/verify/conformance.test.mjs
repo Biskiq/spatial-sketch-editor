@@ -42,7 +42,10 @@ test('main verifier still refuses an unknown suite and a duplicate obligation', 
 	unknown.suites = unknown.suites.map((suite) =>
 		suite.name === 'npm run check' ? { ...suite, name: 'npm run invented' } : suite,
 	);
-	assert.throws(() => validateManifest(unknown, { testPaths: [] }), /no manifest entry|unknown suite/);
+	assert.throws(
+		() => validateManifest(unknown, { testPaths: [] }),
+		/no manifest entry|unknown suite/,
+	);
 	const duplicate = candidateManifest();
 	duplicate.obligations = [...duplicate.obligations, { ...duplicate.obligations[0] }];
 	assert.throws(() => validateManifest(duplicate, { testPaths: [] }), /duplicate obligation/);

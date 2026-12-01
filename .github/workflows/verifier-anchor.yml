@@ -1,0 +1,116 @@
+# Independent verifier anchor.
+#
+# Engine rule 3: a candidate must never be certified by a verifier it changes.
+# The merge gate already loads its policy verifier from the declared base, but
+# the workflow file itself is candidate-controlled. This workflow re-derives the
+# expected certification with main's code and re-runs the successor conformance
+# suite under main's verifier, so a changed verifier cannot certify itself.
+#
+# It is a separate workflow because a ruleset can require a *workflow*, not a
+# job. It runs on every pull request and merge group, but it decides nothing
+# until the owner adds it to the ruleset at C3: a status that is not required
+# cannot block a merge. Running it from the start gives the owner continuous
+# evidence that it passes before the ruleset exists.
+#
+# Until this file is on main, main's verifier has no `anchor` command. The
+# workflow detects that and reports a skip rather than a false failure, so the
+# PR that introduces it is not blocked by its own absence on main.
+name: Verifier anchor
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.ref }}
+  cancel-in-progress: true
+jobs:
+  anchor:
+    name: verifier anchor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The synthetic merge-group head has two parents; keep both.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wait for the merge gate's certification
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The gate runs concurrently. Its certification artifact is the claim
+          # this workflow checks, so wait for that exact run rather than guess.
+          run=""
+          for _ in $(seq 1 110); do
+            run=$(gh run list --workflow "Merge gate" --commit "$GITHUB_SHA" \
+              --event "$GITHUB_EVENT_NAME" --limit 1 \
+              --json databaseId,status --jq '.[0] | select(.status=="completed") | .databaseId // empty')
+            if [ -n "$run" ]; then break; fi
+            sleep 15
+          done
+          if [ -z "$run" ]; then
+            echo "anchor: the merge gate produced no completed run; fail closed" >&2
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Download the certification claim
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ steps.claim.outputs.run }}" --name verify-certification --dir .harness/verify
+      - name: Re-derive the claim with main's code
+        env:
+          # The verifier that decides is the declared base, never the candidate.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          if [ ! -f .harness/verify/certification.json ]; then
+            echo "anchor: the gate produced no certification claim; nothing to anchor" >&2
+            exit 1
+          fi
+          verifier="$RUNNER_TEMP/anchor-base"
+          git worktree add --quiet --detach "$verifier" "$BASE"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          if [ ! -f "$verifier/tools/verify/cli.mjs" ] || ! grep -q "anchorExpectation" "$verifier/tools/verify/anchor.mjs" 2>/dev/null; then
+            echo "anchor: the base has no anchor command yet (pre-activation); skipped"
+            exit 0
+          fi
+          # Recompute the plan with main's planner so the claimed plan digest is
+          # compared against an independent derivation, not against itself.
+          node "$verifier/tools/verify/cli.mjs" plan \
+            --base "$BASE" --head "$GITHUB_SHA" \
+            --out .harness/verify/anchor-plan.json
+          node "$verifier/tools/verify/cli.mjs" anchor \
+            --claimed .harness/verify/certification.json \
+            --plan .harness/verify/anchor-plan.json \
+            --base "$BASE" \
+            --head "$GITHUB_SHA" \
+            --out .harness/verify/anchor.json
+      - name: Run the successor conformance suite under main's verifier
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          verifier="$RUNNER_TEMP/conformance-base"
+          git worktree add --quiet --detach "$verifier" "$BASE"
+          trap 'git worktree remove --force "$verifier"' EXIT
+          if [ ! -f "$verifier/tools/verify/conformance.test.mjs" ]; then
+            echo "anchor: the base has no conformance suite; the re-derivation above is the whole check"
+            exit 0
+          fi
+          VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: verify-anchor
+          path: .harness/verify/anchor.json
+          if-no-files-found: warn
+          retention-days: 30

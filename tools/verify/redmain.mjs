@@ -145,7 +145,8 @@ export function renderRevertPr({ head, failures, bisect }) {
 		'## Evidence',
 		'',
 	];
-	for (const failure of failures) lines.push(`- \`${failure.id}\`: ${failure.reason ?? failure.status}`);
+	for (const failure of failures)
+		lines.push(`- \`${failure.id}\`: ${failure.reason ?? failure.status}`);
 	lines.push(
 		'',
 		'## Bisect window',
@@ -243,5 +244,7 @@ export function redMainRoute({
 
 /** Every obligation id a routing record pauses, for the planner. */
 export function pausedDomains(record) {
-	return (record?.domains ?? []).filter((entry) => entry.state === 'paused').map((entry) => entry.id);
+	return (record?.domains ?? [])
+		.filter((entry) => entry.state === 'paused')
+		.map((entry) => entry.id);
 }

@@ -79,9 +79,7 @@ test('the audit never consumes an admitted receipt', () => {
 test('an execution from another run is stale', () => {
 	const input = completeInput();
 	input.executions = input.executions.map((execution, index) =>
-		index === 0
-			? { ...execution, producer: { ...execution.producer, runId: '999' } }
-			: execution,
+		index === 0 ? { ...execution, producer: { ...execution.producer, runId: '999' } } : execution,
 	);
 	const result = certifyAudit(input);
 	assert.equal(result.ok, false);
@@ -129,7 +127,9 @@ test('admitted discovery is not fresh discovery', () => {
 
 test('a missing obligation fails the audit', () => {
 	const input = completeInput();
-	input.executions = input.executions.filter((execution) => execution.suite !== 'npm run test:cohort');
+	input.executions = input.executions.filter(
+		(execution) => execution.suite !== 'npm run test:cohort',
+	);
 	const result = certifyAudit(input);
 	assert.equal(result.ok, false);
 	assert.match(result.failures.join(' '), /core\.cohort/);

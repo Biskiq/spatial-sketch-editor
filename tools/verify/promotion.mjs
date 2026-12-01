@@ -40,10 +40,7 @@ export function promotionDecision({ certification, manifest, verifier, sha }) {
 			accept('status');
 		}
 		if (certification.headSha !== sha) {
-			reject(
-				'commit',
-				`the certification is for ${certification.headSha ?? '(none)'}, not ${sha}`,
-			);
+			reject('commit', `the certification is for ${certification.headSha ?? '(none)'}, not ${sha}`);
 		} else {
 			accept('commit');
 		}
@@ -86,7 +83,8 @@ export function promotionDecision({ certification, manifest, verifier, sha }) {
 		checks,
 		reasons: checks.filter((check) => !check.ok).map((check) => `${check.id}: ${check.reason}`),
 		binding: {
-			vercel: 'a Deployment Check that runs this decision; the previous deployment stays assigned when it fails',
+			vercel:
+				'a Deployment Check that runs this decision; the previous deployment stays assigned when it fails',
 			render: 'autoDeployTrigger: checksPass',
 		},
 	};

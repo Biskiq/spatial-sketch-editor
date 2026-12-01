@@ -48,8 +48,14 @@ test('every activation switch is off by default', () => {
 	assert.equal(switchOn({}, 'promotion'), false);
 	assert.deepEqual(
 		state.live,
-		['postsubmit', 'audit', 'redMainRouting'],
-		'only the additive behaviour merges live',
+		['postsubmit', 'audit', 'redMainRouting', 'verifierAnchor'],
+		'only additive behaviour merges live; the anchor becomes required at C3',
+	);
+	// C3 is a ruleset entry, not an environment switch, so nothing in the
+	// activation record can claim the anchor is required before the owner acts.
+	assert.equal(
+		state.switches.some((entry) => entry.id === 'anchor'),
+		false,
 	);
 });
 
@@ -132,7 +138,12 @@ test('a certification for another commit, verifier or epoch cannot promote', () 
 		policyEpoch: verifier.policyEpoch,
 		obligations: [{ id: 'core.fast', status: 'satisfied' }],
 	};
-	const otherCommit = promotionDecision({ certification: base, manifest, verifier, sha: 'c'.repeat(40) });
+	const otherCommit = promotionDecision({
+		certification: base,
+		manifest,
+		verifier,
+		sha: 'c'.repeat(40),
+	});
 	assert.equal(otherCommit.promote, false);
 	const otherVerifier = promotionDecision({
 		certification: { ...base, verifierDigest: 'd'.repeat(64) },
@@ -154,7 +165,11 @@ test('a certification for another commit, verifier or epoch cannot promote', () 
 		verifier,
 		sha,
 	});
-	assert.equal(integration.promote, false, 'an integration certification is not a production certification');
+	assert.equal(
+		integration.promote,
+		false,
+		'an integration certification is not a production certification',
+	);
 });
 
 test('promotion activation is documented and never applied by the module', () => {

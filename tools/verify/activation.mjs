@@ -6,7 +6,8 @@
  * job and no live hosting setting. Each switch belongs to one owner approval
  * point in `broad-research/ci-acceleration/slices.md`; naming that point here
  * keeps the mapping reviewable and makes an accidental activation visible in
- * one file.
+ * one file. C3 has no switch: it is a ruleset entry, and the workflow it
+ * requires runs (unrequired) from merge.
  *
  * Postsubmit certification and the daily audit are deliberately absent: they
  * add verification and weaken nothing, so they go live on merge.
@@ -34,13 +35,6 @@ export const SWITCHES = [
 		effect: 'production promotion requires a complete postsubmit certification',
 	},
 	{
-		id: 'anchor',
-		variable: 'VERIFY_VERIFIER_ANCHOR',
-		approval: 'C3',
-		default: '0',
-		effect: 'a ruleset-required job re-derives the expected certification with main code',
-	},
-	{
 		id: 'redMainAutomation',
 		variable: 'VERIFY_RED_MAIN_AUTOMATION',
 		approval: 'C4',
@@ -62,6 +56,15 @@ export const LIVE_ON_MERGE = [
 	{
 		id: 'redMainRouting',
 		effect: 'a red main produces a routing record (issue, domain pause, bisect, revert plan)',
+	},
+	{
+		id: 'verifierAnchor',
+		// C3 is a repository setting, not an environment variable: the owner
+		// adds the "Verifier anchor" workflow to the ruleset. The workflow runs
+		// from merge and decides nothing until then, so there is no variable to
+		// flip and no code path that could report a required pass while skipped.
+		effect:
+			'the Verifier anchor workflow re-derives every claim with main code, unrequired until C3',
 	},
 ];
 

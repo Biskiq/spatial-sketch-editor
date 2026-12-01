@@ -396,7 +396,22 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npx biome ci .
-      - run: npm run test:tooling
+      - name: Tooling and documentation obligations
+        # These two producers run here rather than in the matrix, but postsubmit
+        # certifies them like every other obligation, so they write the same
+        # manifest every other suite writes.
+        run: node tools/harness/run-group.mjs --suites "npm run test:tooling|docs-check" --fail-fast 1
+      - name: Seal static execution receipts
+        if: always()
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-lint
+          path: .harness/evidence
+          if-no-files-found: warn
+          retention-days: 14
       - name: Harness and admission controls
         run: npm run test:harness
       - name: Cancel merge-group siblings on failure
@@ -699,69 +714,6 @@ jobs:
           READINESS: ${{ vars.VERIFY_READINESS || '0' }}
           CI_GATE_JOBS: ${{ toJSON(needs) }}
         run: node tools/harness/gate.mjs
-
-  anchor:
-    name: verifier anchor
-    # Dormant until C3, when the owner adds this check to the ruleset.
-    if: >-
-      always() && vars.VERIFY_VERIFIER_ANCHOR == '1' &&
-      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    needs: [prepare, gate]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Download the certification claim
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: verify-certification
-          path: .harness/verify
-      - name: Re-derive the expected certification with main code
-        env:
-          # The verifier that decides is the declared base, never the candidate.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          verifier="$RUNNER_TEMP/anchor-base"
-          git worktree add --quiet --detach "$verifier" "$BASE"
-          trap 'git worktree remove --force "$verifier"' EXIT
-          # The plan is recomputed by main's planner, so the claimed plan digest
-          # is compared with an independent derivation rather than with itself.
-          node "$verifier/tools/verify/cli.mjs" plan \
-            --base "$BASE" --head "$GITHUB_SHA" \
-            --out .harness/verify/anchor-plan.json
-          node "$verifier/tools/verify/cli.mjs" anchor \
-            --claimed .harness/verify/certification.json \
-            --plan .harness/verify/anchor-plan.json \
-            --base "$BASE" \
-            --head "$GITHUB_SHA" \
-            --out .harness/verify/anchor.json
-      - name: Run the successor conformance suite under main verifier
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          verifier="$RUNNER_TEMP/conformance-base"
-          git worktree add --quiet --detach "$verifier" "$BASE"
-          trap 'git worktree remove --force "$verifier"' EXIT
-          if [ ! -f "$verifier/tools/verify/conformance.test.mjs" ]; then
-            echo "anchor: the base has no conformance suite; the claim above is the whole check"
-            exit 0
-          fi
-          VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        continue-on-error: true
-        with:
-          name: verify-anchor
-          path: .harness/verify/anchor.json
-          if-no-files-found: warn
-          retention-days: 14
 
   postsubmit:
     name: postsubmit certification

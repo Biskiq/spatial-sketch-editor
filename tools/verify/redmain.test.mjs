@@ -16,15 +16,24 @@ function redCertification(failedIds, { harmClass = 'consequential' } = {}) {
 	const rows = manifest.obligations.map((obligation) => ({
 		id: obligation.id,
 		status: failedIds.includes(obligation.id) ? 'missing' : 'satisfied',
-		reason: failedIds.includes(obligation.id) ? 'no admitted receipt and no verified execution' : null,
+		reason: failedIds.includes(obligation.id)
+			? 'no admitted receipt and no verified execution'
+			: null,
 	}));
-	return { manifest, certification: fixtureCertification({ status: 'incomplete', rows }), harmClass };
+	return {
+		manifest,
+		certification: fixtureCertification({ status: 'incomplete', rows }),
+		harmClass,
+	};
 }
 
 test('a red certification classifies every failed obligation', () => {
 	const { manifest, certification } = redCertification(['core.arch']);
 	const classified = classifyFailure({ certification, manifest });
-	assert.deepEqual(classified.failed.map((entry) => entry.id), ['core.arch']);
+	assert.deepEqual(
+		classified.failed.map((entry) => entry.id),
+		['core.arch'],
+	);
 	assert.deepEqual(classified.domains, ['core']);
 	assert.equal(classified.consequential.length, 1);
 });

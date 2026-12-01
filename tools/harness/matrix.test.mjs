@@ -52,9 +52,20 @@ test('Full runs four fast shards and requires every suite', () => {
 	const plan = buildPlan('full', { heavy: true, api: true });
 	assert.equal(plan.fastShards, 4);
 	assert.equal(plan.include.filter((entry) => entry.lane === 'fast').length, 4);
-	assert.equal(required(plan).length, 12);
+	assert.equal(required(plan).length, 14);
 	assert.ok(required(plan).includes('npm run test:api'));
 	assert.ok(required(plan).includes('npm run test:heavy'));
+	// The static producers are required evidence without being matrix jobs.
+	assert.ok(required(plan).includes('npm run test:tooling'));
+	assert.ok(required(plan).includes('docs-check'));
+	assert.equal(
+		plan.include.some((entry) => entry.suites.includes('npm run test:tooling')),
+		false,
+	);
+	assert.equal(
+		plan.include.some((entry) => entry.suites.includes('docs-check')),
+		false,
+	);
 });
 
 test('Full refuses to describe itself without heavy or API evidence', () => {

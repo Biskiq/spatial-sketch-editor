@@ -54,6 +54,9 @@ export function buildPlan(profile, options = {}) {
 	}
 	for (const suite of SUITES) {
 		if (!allowed(suite)) continue;
+		// A standalone producer runs inside the static job; it is never a matrix
+		// entry, but its manifest is still required evidence.
+		if (suite.standalone) continue;
 		if (suite.kind === 'tap') continue;
 		if (suite.lane === 'fast') continue;
 		if (suite.lane === 'heavy' && !heavy) continue;

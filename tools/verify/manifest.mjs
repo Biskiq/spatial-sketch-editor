@@ -150,7 +150,10 @@ export function validateManifest(manifest, { testPaths = null, cohort = new Set(
 		if (typeof obligation.owner !== 'string' || obligation.owner.length === 0) {
 			fail(`${obligation.id} has no owner`);
 		}
-		if (typeof obligation.domain !== 'string' || !Object.hasOwn(manifest.domains, obligation.domain)) {
+		if (
+			typeof obligation.domain !== 'string' ||
+			!Object.hasOwn(manifest.domains, obligation.domain)
+		) {
 			fail(`${obligation.id} has no declared domain`);
 		}
 		usedDomains.add(obligation.domain);

@@ -63,9 +63,7 @@ export function verifiedExecution(
 		verified: true,
 		shard: manifest.shard ?? null,
 		files: (manifest.files ?? []).map((file) => file.path),
-		cases: (manifest.files ?? []).flatMap((file) =>
-			(file.cases ?? []).map((test) => test.id),
-		),
+		cases: (manifest.files ?? []).flatMap((file) => (file.cases ?? []).map((test) => test.id)),
 		manifestDigest: digest(manifest),
 		producer: manifest.producer,
 		isolation: manifest.isolation ?? null,
@@ -107,7 +105,10 @@ export function readEvidence(directory) {
 }
 
 /** Verified fresh executions from one evidence directory. */
-export function executionsFrom(evidence, { executionHead = null, manifest = null, suites = null } = {}) {
+export function executionsFrom(
+	evidence,
+	{ executionHead = null, manifest = null, suites = null } = {},
+) {
 	const allowed = suites ?? new Set(manifest?.suites?.map((suite) => suite.name) ?? []);
 	const executions = [];
 	for (const entry of evidence.manifests ?? []) {
@@ -193,9 +194,7 @@ export function membershipFor({
 				continue;
 			}
 			const lane = laneOfSuite(manifest, suite);
-			const count = Number(
-				plan.lanes?.[lane] ?? (lane === 'fast' ? (plan.full ? 4 : 2) : 1),
-			);
+			const count = Number(plan.lanes?.[lane] ?? (lane === 'fast' ? (plan.full ? 4 : 2) : 1));
 			membership[suite] = {
 				shards:
 					lane === 'fast'

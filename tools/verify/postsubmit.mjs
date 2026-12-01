@@ -47,7 +47,9 @@ export function postsubmitReceipts({ admission, verifier, tree = null, manifest 
  * reported beside the run.
  */
 export function postsubmitPlan({ manifest, head, base = null }) {
-	const suites = manifest.suites.filter((suite) => suite.required !== false).map((suite) => suite.name);
+	const suites = manifest.suites
+		.filter((suite) => suite.required !== false)
+		.map((suite) => suite.name);
 	return {
 		schemaVersion: 1,
 		kind: 'postsubmit-plan',
@@ -99,7 +101,11 @@ export function postsubmitMisses({ manifest, admittedReceipts = [], executions =
 	for (const obligation of manifest.obligations) {
 		const lanes = Object.keys(obligation.producers ?? {});
 		if (lanes.length === 0) {
-			misses.push({ obligation: obligation.id, suite: null, reason: 'the obligation has no producer' });
+			misses.push({
+				obligation: obligation.id,
+				suite: null,
+				reason: 'the obligation has no producer',
+			});
 			continue;
 		}
 		for (const [lane, suite] of Object.entries(obligation.producers)) {
@@ -142,7 +148,8 @@ export function certifyPostsubmit({
 }) {
 	const failures = [];
 	if (plan?.purpose !== 'postsubmit') failures.push('the plan is not a postsubmit plan');
-	if (!verifier || typeof verifier.digest !== 'string') failures.push('the policy verifier is missing');
+	if (!verifier || typeof verifier.digest !== 'string')
+		failures.push('the policy verifier is missing');
 	if (fastForward !== true) {
 		failures.push('the push does not fast-forward main to the certified group commit');
 	}
