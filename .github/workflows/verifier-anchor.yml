@@ -1,10 +1,18 @@
-# Independent base-verifier derivation. The ruleset requirement stays dormant until C3.
+# Independent base-verifier derivation, required by the repository ruleset (C3).
+#
+# A pull request anchor runs from the candidate's YAML. A merge-group anchor
+# also runs from main's YAML once the merge gate completes (`workflow_run`), so
+# it starts with evidence in hand instead of polling for it, and it reports the
+# required `verifier anchor` context as a commit status on the group commit.
 name: Verifier anchor
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
+  workflow_run:
+    workflows: [Merge gate]
+    types: [completed]
 permissions:
   contents: read
   actions: read
@@ -14,11 +22,13 @@ env:
 concurrency:
   # One anchor per pull request: a newer push supersedes the older anchor
   # instead of leaving it to wait out a cancelled gate.
-  group: verifier-anchor-${{ github.event.merge_group.head_sha || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  # A completed gate run is its own group: every one gets its verdict.
+  group: verifier-anchor-${{ github.event.workflow_run.id || github.event.merge_group.head_sha || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   anchor:
     name: verifier anchor
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -45,8 +55,29 @@ jobs:
           fi
           git worktree add --quiet --detach "$RUNNER_TEMP/anchor-base" "$BASE_SHA"
           echo "supported=1" >> "$GITHUB_OUTPUT"
+      # Under readiness an ordinary push is diagnostic: the gate makes no
+      # claim unless the verifier changed, and the anchor would only wait for
+      # it to say so. The base verifier decides the mode the gate will use.
+      - name: Pass a diagnostic push without waiting for the gate
+        if: steps.base.outputs.supported == '1' && github.event_name == 'pull_request'
+        id: diagnostic
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
+          VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
+        run: |
+          verifier="$RUNNER_TEMP/anchor-base"
+          if [ ! -f "$verifier/tools/verify/readiness.mjs" ]; then exit 0; fi
+          changed=$(node "$verifier/tools/verify/overlay.mjs" detect "$BASE_SHA" "$GITHUB_SHA")
+          node "$verifier/tools/verify/cli.mjs" readiness --event pull_request --action "$EVENT_ACTION" \
+            --head "$GITHUB_SHA" --out "$RUNNER_TEMP/readiness.json" > /dev/null
+          mode=$(node -p "require(process.argv[1]).mode" "$RUNNER_TEMP/readiness.json")
+          if [ "$changed" != "1" ] && [ "$mode" = "diagnostic" ]; then
+            echo "anchor: a diagnostic push makes no certification claim; the merge-group anchor decides"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: Find the completed gate for this source
-        if: steps.base.outputs.supported == '1'
+        if: steps.base.outputs.supported == '1' && steps.diagnostic.outputs.skip != '1'
         id: claim
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,14 +101,30 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Re-derive certification and qualification with the base verifier
-        if: steps.base.outputs.supported == '1'
+        if: steps.base.outputs.supported == '1' && steps.diagnostic.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ steps.claim.outputs.run }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
-          gh run download "$RUN" --name verify-certification --dir .harness/verify || true
+          # A transient artifact-store error is not a missing claim. Existence
+          # comes from the API; a download is retried into a fresh directory.
+          fetch() {
+            local dest=$1; shift
+            for attempt in 1 2 3 4 5; do
+              tmp=$(mktemp -d)
+              if gh run download "$RUN" --dir "$tmp" "$@"; then
+                mkdir -p "$dest" && cp -R "$tmp"/. "$dest"/ && return 0
+              fi
+              echo "anchor: artifact download attempt $attempt failed" >&2
+              sleep $((attempt * 20))
+            done
+            echo "anchor: the artifact store did not serve $*" >&2
+            return 1
+          }
+          claims=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=verify-certification" --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$claims" != "0" ]; then fetch .harness/verify --name verify-certification; fi
           if [ ! -f .harness/verify/certification.json ]; then
             # A pull request may make no claim: a Minimal delta or, once
             # readiness is active, a diagnostic push. There is nothing to
@@ -90,7 +137,7 @@ jobs:
             echo "anchor: the merge group made no certification claim" >&2
             exit 1
           fi
-          gh run download "$RUN" --pattern 'evidence-*' --dir .harness/evidence
+          fetch .harness/evidence --pattern 'evidence-*'
           for artifact in .harness/evidence/evidence-*; do
             cp -R "$artifact"/. .harness/evidence/
           done
@@ -103,7 +150,7 @@ jobs:
           if [ "$changed" = "1" ]; then
             policy+=(--base-policy)
             qualification+=(--require-qualification --qualification .harness/qualification/qualification.json)
-            gh run download "$RUN" --name verify-qualification --dir .harness/qualification
+            fetch .harness/qualification --name verify-qualification
             VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
           fi
           node "$cli" plan --base "$BASE_SHA" --head "$GITHUB_SHA" "${policy[@]}" \
@@ -130,3 +177,158 @@ jobs:
           path: .harness/verify/anchor*.json
           if-no-files-found: warn
           retention-days: 30
+
+  # The merge-group anchor from main's YAML. It runs once the group's gate has
+  # completed, so it never waits on a runner for evidence. This job reads the
+  # candidate's tree and may run the base conformance test against it, so it
+  # holds no write permission; the report job below posts its verdict.
+  group-derive:
+    name: derive the merge-group anchor
+    # VERIFY_ANCHOR_EVENT=0 is the rollback switch while the polling job still
+    # exists: it withdraws this report and leaves that job authoritative.
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      vars.VERIFY_ANCHOR_EVENT != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+    steps:
+      - name: Require a successful gate
+        env:
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "anchor: the merge gate concluded $CONCLUSION" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Materialize main for the shipped-model ledger
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # GitHub writes the group commit with the queue's base as its first
+      # parent and names that base in the queue branch. Both must agree; the
+      # candidate's evidence never chooses its own judge.
+      - name: Materialize the group's base
+        id: base
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          case "$HEAD_BRANCH" in
+            gh-readonly-queue/*-"$base") ;;
+            *) echo "anchor: queue branch $HEAD_BRANCH does not name base $base" >&2; exit 1 ;;
+          esac
+          if ! git cat-file -e "$base:tools/verify/anchor.mjs" 2>/dev/null; then
+            echo "anchor: the group's base has no anchor support" >&2
+            exit 1
+          fi
+          git worktree add --quiet --detach "$RUNNER_TEMP/anchor-base" "$base"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: Re-derive certification and qualification with the base verifier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
+        run: |
+          # A transient artifact-store error is not a missing claim. Existence
+          # comes from the API; a download is retried into a fresh directory.
+          fetch() {
+            local dest=$1; shift
+            for attempt in 1 2 3 4 5; do
+              tmp=$(mktemp -d)
+              if gh run download "$RUN" --dir "$tmp" "$@"; then
+                mkdir -p "$dest" && cp -R "$tmp"/. "$dest"/ && return 0
+              fi
+              echo "anchor: artifact download attempt $attempt failed" >&2
+              sleep $((attempt * 20))
+            done
+            echo "anchor: the artifact store did not serve $*" >&2
+            return 1
+          }
+          claims=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=verify-certification" --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$claims" != "0" ]; then fetch .harness/verify --name verify-certification; fi
+          if [ ! -f .harness/verify/certification.json ]; then
+            echo "anchor: the merge group made no certification claim" >&2
+            exit 1
+          fi
+          fetch .harness/evidence --pattern 'evidence-*'
+          for artifact in .harness/evidence/evidence-*; do
+            cp -R "$artifact"/. .harness/evidence/
+          done
+
+          verifier="$RUNNER_TEMP/anchor-base"
+          cli="$verifier/tools/verify/cli.mjs"
+          changed=$(node "$verifier/tools/verify/overlay.mjs" detect "$BASE_SHA" "$HEAD_SHA")
+          policy=()
+          qualification=()
+          if [ "$changed" = "1" ]; then
+            policy+=(--base-policy)
+            qualification+=(--require-qualification --qualification .harness/qualification/qualification.json)
+            fetch .harness/qualification --name verify-qualification
+            VERIFY_CANDIDATE_ROOT="$PWD" node --test "$verifier/tools/verify/conformance.test.mjs"
+          fi
+          node "$cli" plan --base "$BASE_SHA" --head "$HEAD_SHA" "${policy[@]}" \
+            --out .harness/verify/anchor-plan.json
+          if [ -f .harness/verify/integration-plan.json ] &&
+            [ "$(node -p "require('./.harness/verify/integration-plan.json').mode")" = "selected" ]; then
+            node "$cli" integration --base "$BASE_SHA" --head "$HEAD_SHA" \
+              --plan .harness/verify/anchor-plan.json --safety-net .harness/verify/safety-net.json \
+              --admission .harness/verify/admission.json --out .harness/verify/anchor-integration.json
+            node "$cli" integration --certify --require-selected --base "$BASE_SHA" --head "$HEAD_SHA" \
+              --integration-plan .harness/verify/anchor-integration.json --admission .harness/verify/admission.json \
+              --certification-out .harness/verify/anchor-certification.json
+          else
+            node "$cli" certify --base "$BASE_SHA" --head "$HEAD_SHA" "${policy[@]}" \
+              --plan .harness/verify/anchor-plan.json --admission .harness/verify/admission.json \
+              --out .harness/verify/anchor-certification.json
+          fi
+          node "$cli" anchor --base "$BASE_SHA" --head "$HEAD_SHA" "${qualification[@]}" \
+            --claimed .harness/verify/certification.json --derived .harness/verify/anchor-certification.json
+      - name: Record the verdict
+        id: verdict
+        run: echo "verdict=success" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-anchor
+          path: .harness/verify/anchor*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Only this job can write, and it runs no candidate code: it reports the
+  # derive job's verdict as the required context on the group commit.
+  group-report:
+    name: report the merge-group anchor
+    if: >-
+      always() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      vars.VERIFY_ANCHOR_EVENT != '0'
+    needs: group-derive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Post the verifier anchor status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          VERDICT: ${{ needs.group-derive.outputs.verdict }}
+          TARGET: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          description='the base verifier did not re-derive the group claim'
+          if [ "$VERDICT" = "success" ]; then
+            state=success
+            description='the base verifier re-derived the group claim'
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state="$state" -f context='verifier anchor' -f target_url="$TARGET" -f description="$description"
