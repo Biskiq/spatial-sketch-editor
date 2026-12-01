@@ -395,7 +395,7 @@ jobs:
           PROFILE: ${{ needs.prepare.outputs.profile }}
           HEAVY: ${{ needs.prepare.outputs.heavy }}
         run: |
-          for lane in fast arch cohort; do
+          for lane in fast arch cohort tooling; do
             if [ -f ".harness/evidence/discover.$lane.cases.json" ]; then
               echo "discover: $lane admitted upstream; collection skipped"
               continue
@@ -553,9 +553,12 @@ jobs:
   api:
     name: npm run test:api
     needs: prepare
+    # The API suite is a TAP shard set, not a matrix entry: it runs whenever the
+    # plan requires it and this population actually executes suites.
     if: >-
       needs.prepare.outputs.run_suites == '1' &&
-      contains(needs.prepare.outputs.matrix, 'npm run test:api')
+      needs.prepare.outputs.mode == 'certification' &&
+      needs.prepare.outputs.api == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -850,7 +853,7 @@ jobs:
         # The audit collects its own inventory. It never materializes an
         # admitted record, because a reused answer cannot prove freshness.
         run: |
-          for lane in fast arch heavy cohort; do
+          for lane in fast arch heavy cohort tooling; do
             node tools/harness/discover.mjs --lane "$lane" --cases \
               --out ".harness/evidence/discover.$lane.cases.json" \
               --files-out ".harness/evidence/discover.$lane.json"
@@ -865,6 +868,44 @@ jobs:
           path: .harness/evidence
           if-no-files-found: error
           retention-days: 14
+
+  audit-static:
+    name: audit static
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EVIDENCE_ISOLATION: isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate SvelteKit types
+        run: npm exec -w @portfolio/editor -- svelte-kit sync
+      - name: Run the static producers under isolation
+        # The audit certifies every obligation, and two of them run in the
+        # static job rather than the matrix. They must execute here too, under
+        # the same isolation and the same run identity.
+        run: node tools/harness/run-group.mjs --suites "npm run test:tooling|docs-check" --fail-fast 1
+      - name: Seal static receipts
+        if: always()
+        continue-on-error: true
+        run: node tools/verify/cli.mjs seal --evidence .harness/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-audit-static
+          path: .harness/evidence
+          if-no-files-found: warn
+          retention-days: 30
 
   audit-suite:
     name: audit ${{ matrix.job }}
@@ -931,7 +972,7 @@ jobs:
       always() &&
       (github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.purpose == 'audit'))
-    needs: [audit-plan, audit-discover, audit-suite]
+    needs: [audit-plan, audit-discover, audit-static, audit-suite]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

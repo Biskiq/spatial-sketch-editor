@@ -23,8 +23,8 @@ function argument(name) {
 }
 
 const lane = argument('--lane');
-if (!['fast', 'arch', 'heavy', 'cohort', 'complete'].includes(lane ?? '')) {
-	console.error('discover: --lane fast|arch|heavy|cohort|complete is required');
+if (!['fast', 'arch', 'heavy', 'cohort', 'tooling', 'complete'].includes(lane ?? '')) {
+	console.error('discover: --lane fast|arch|heavy|cohort|tooling|complete is required');
 	process.exit(2);
 }
 const cases = process.argv.includes('--cases');
@@ -43,7 +43,9 @@ const command = [
 		? []
 		: lane === 'cohort'
 			? ['--config', 'apps/editor/vitest.cohort.config.ts']
-			: ['--mode', lane]),
+			: lane === 'tooling'
+				? ['--config', 'apps/editor/vitest.tooling.config.ts']
+				: ['--mode', lane]),
 	...(cases ? [] : ['--filesOnly']),
 	'--json',
 	report,
@@ -80,19 +82,24 @@ for (const entry of entries) {
 		typeof entry !== 'object' ||
 		typeof entry.file !== 'string' ||
 		entry.file.length === 0 ||
-		typeof entry.projectName !== 'string' ||
 		(cases && (typeof entry.name !== 'string' || entry.name.length === 0))
 	) {
 		rmSync(directory, { recursive: true, force: true });
-		console.error('discover: a list entry has no file, project or case name');
+		console.error('discover: a list entry has no file or case name');
 		process.exit(1);
 	}
 	const path = repoPath(entry.file);
-	files.set(`${entry.projectName}\0${path}`, { path, project: entry.projectName });
+	// A flat config has no Vitest projects. Its lane is the project, so the
+	// identity still names the runner that produced the inventory.
+	const project =
+		typeof entry.projectName === 'string' && entry.projectName.length > 0
+			? entry.projectName
+			: lane;
+	files.set(`${project}\0${path}`, { path, project });
 	if (cases)
 		caseEntries.push({
 			path,
-			project: entry.projectName,
+			project,
 			name: entry.name,
 			id: `${path}::${entry.name}`,
 		});

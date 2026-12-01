@@ -442,10 +442,14 @@ function commandDiscoverySeal() {
 	const errors = [];
 	// A lane that is inactive in this profile has no receipt to seal. Its
 	// files-only discovery remains available to the partition checker.
-	for (const lane of ['fast', 'arch', 'heavy', 'cohort']) {
+	for (const lane of ['fast', 'arch', 'heavy', 'cohort', 'tooling']) {
 		const path = join(evidence, `discover.${lane}.cases.json`);
 		if (!existsSync(path)) {
-			if (lane === 'heavy') continue;
+			// A lane this profile does not run has no receipt to seal. Heavy is
+			// absent on Lean; the static producer lane is absent when the profile
+			// does not run the static job. Any obligation that needs either lane
+			// still fails membership later, so absence is never a pass.
+			if (lane === 'heavy' || lane === 'tooling') continue;
 			errors.push(`${lane}: no canonical case discovery`);
 			continue;
 		}
