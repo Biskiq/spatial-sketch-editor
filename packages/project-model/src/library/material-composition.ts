@@ -22,7 +22,6 @@ import type {
 	Finish,
 	FinishOverrides,
 	Hash,
-	LocalImage,
 	MapRole,
 	Mapping,
 	PaletteSlot,

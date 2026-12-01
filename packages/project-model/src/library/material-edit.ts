@@ -18,7 +18,6 @@ import {
 	isRecord,
 	issue,
 	materialLibraryContentId,
-	materialLibraryImageBindings,
 	materialLibraryRecipeHash,
 	readMaterialLibraryPayload,
 } from './material-library';
