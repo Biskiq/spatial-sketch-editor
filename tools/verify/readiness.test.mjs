@@ -178,3 +178,34 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 	assert.equal(labelResult.status, 0, labelResult.stderr);
 	assert.equal((await gate()).status, 0);
 });
+
+test('the plan records the fast shard layout the event schedules', async (t) => {
+	const { ciEnv, cli, commit, readJsonFile, scratchRepository } = await import('./scratch.mjs');
+	const { join } = await import('node:path');
+	const repo = scratchRepository();
+	t.after(repo.remove);
+	const base = repo.head();
+	const head = commit(repo.root, { 'src/value.txt': '2\n' }, 'ordinary change');
+	const layout = async (event, extra = []) => {
+		const env = event
+			? ciEnv({ event, sha: head, runId: 1 })
+			: { ...process.env, GITHUB_EVENT_NAME: '' };
+		const out = '.harness/verify/layout-plan.json';
+		const result = await cli(
+			repo.root,
+			['plan', '--base', base, '--head', head, ...extra, '--out', out],
+			env,
+		);
+		assert.equal(result.status, 0, result.stderr);
+		return readJsonFile(join(repo.root, out));
+	};
+	// An ordinary merge group runs the Full profile, so its claim and the
+	// anchor both expect four fast shards whatever the delta selects. A pull
+	// request runs Lean, even when the planner falls back to Full.
+	assert.equal((await layout('merge_group')).lanes.fast, 4);
+	assert.equal((await layout('push')).lanes.fast, 4);
+	assert.equal((await layout('workflow_dispatch')).lanes.fast, 4);
+	assert.equal((await layout('pull_request')).lanes.fast, 2);
+	assert.equal((await layout('pull_request', ['--base-policy'])).lanes.fast, 4);
+	assert.equal((await layout(null)).lanes, undefined, 'outside CI the plan keeps its own rule');
+});

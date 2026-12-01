@@ -247,6 +247,22 @@ function printPlan(plan) {
 	}
 }
 
+/**
+ * The fast-lane shard layout the harness schedules for this event.
+ *
+ * The layout is a fact of the event, not of the delta. A merge group, a main
+ * push, a dispatch, the schedule and a verifier-changing pull request run the
+ * Full profile with four fast shards. Any other pull request runs Lean with
+ * two. Certification checks the shards the event actually scheduled, and
+ * membership stays the canonical inventory. Outside CI the plan keeps its own
+ * rule.
+ */
+function executionLayout(eventName, { verifierChange = false } = {}) {
+	if (!eventName) return null;
+	if (eventName === 'pull_request') return { fast: verifierChange ? 4 : 2 };
+	return { fast: 4 };
+}
+
 async function commandPlan() {
 	const base = argument('--base') ?? null;
 	const head = argument('--head') ?? null;
@@ -256,6 +272,10 @@ async function commandPlan() {
 		manifestRevision: has('--base-policy') ? base : null,
 		purpose: has('--shadow') ? 'shadow' : 'integration',
 	});
+	const layout = executionLayout(process.env.GITHUB_EVENT_NAME, {
+		verifierChange: has('--base-policy'),
+	});
+	if (layout) plan.lanes = { ...plan.lanes, ...layout };
 	const output = argument('--out');
 	if (output) writeJson(output, plan);
 	if (has('--json')) console.log(JSON.stringify(plan, null, 2));
