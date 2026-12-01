@@ -21,24 +21,10 @@
  * serializer only, imports no editor, renderer, DOM or API module, and the editor
  * and the API share it.
  */
-import { dedupeMaterialIssues } from '../materials/issues';
-import { recipeImageDigests, type MaterialResourceImage } from '../materials/definition';
+import { recipeImageDigests } from '../materials/definition';
 import { recipeHash } from '../materials/recipe';
 import { readRecipe } from '../materials/read';
-import { resolveFinish, type ImageIndex, type ResolveBase } from '../materials/resolve';
-import { materialImageIndex, mergeImageIndexes, shippedImageIndex } from '../materials/resolve';
-import type {
-	Finish,
-	FinishOverrides,
-	Hash,
-	LocalImage,
-	MapRole,
-	Mapping,
-	PaletteSlot,
-	Recipe,
-	ResolvedMaps,
-} from '../materials/types';
-import { MATERIAL_MAP_ROLES } from '../materials/types';
+import type { Hash, LocalImage, MapRole, Recipe } from '../materials/types';
 import { canonicalUnitJson } from '../units/canonical';
 import { sha256Bytes } from '../package-sha';
 
