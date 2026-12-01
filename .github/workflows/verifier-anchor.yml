@@ -1,15 +1,13 @@
 # Independent base-verifier derivation, required by the repository ruleset (C3).
 #
-# A pull request anchor runs from the candidate's YAML. A merge-group anchor
-# also runs from main's YAML once the merge gate completes (`workflow_run`), so
-# it starts with evidence in hand instead of polling for it, and it reports the
+# A pull request anchor runs from the candidate's YAML. The merge-group anchor
+# runs from main's YAML once the merge gate completes (`workflow_run`), so it
+# starts with evidence in hand instead of polling for it, and it reports the
 # required `verifier anchor` context as a commit status on the group commit.
 name: Verifier anchor
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
-    types: [checks_requested]
   workflow_run:
     workflows: [Merge gate]
     types: [completed]
@@ -23,12 +21,12 @@ concurrency:
   # One anchor per pull request: a newer push supersedes the older anchor
   # instead of leaving it to wait out a cancelled gate.
   # A completed gate run is its own group: every one gets its verdict.
-  group: verifier-anchor-${{ github.event.workflow_run.id || github.event.merge_group.head_sha || github.event.pull_request.number || github.ref }}
+  group: verifier-anchor-${{ github.event.workflow_run.id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   anchor:
     name: verifier anchor
-    if: github.event_name != 'workflow_run'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -44,7 +42,7 @@ jobs:
       - name: Materialize the declared base
         id: base
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
@@ -59,7 +57,7 @@ jobs:
       # claim unless the verifier changed, and the anchor would only wait for
       # it to say so. The base verifier decides the mode the gate will use.
       - name: Pass a diagnostic push without waiting for the gate
-        if: steps.base.outputs.supported == '1' && github.event_name == 'pull_request'
+        if: steps.base.outputs.supported == '1'
         id: diagnostic
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -85,7 +83,7 @@ jobs:
         id: claim
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          SOURCE: ${{ github.event.pull_request.head.sha }}
         run: |
           run=""
           for _ in $(seq 1 110); do
@@ -109,7 +107,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ steps.claim.outputs.run }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           READINESS_MODE: ${{ steps.diagnostic.outputs.mode }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
@@ -131,16 +129,11 @@ jobs:
           claims=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=verify-certification" --jq '[.artifacts[] | select(.expired | not)] | length')
           if [ "$claims" != "0" ]; then fetch .harness/verify --name verify-certification; fi
           if [ ! -f .harness/verify/certification.json ]; then
-            # A pull request may make no claim: a Minimal delta or, once
-            # readiness is active, a diagnostic push. There is nothing to
-            # re-derive, and landing still needs the merge group, whose claim
-            # this anchor always re-derives. A merge group without a claim fails.
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-              echo "anchor: the gate made no certification claim for this pull request; the merge-group anchor decides"
-              exit 0
-            fi
-            echo "anchor: the merge group made no certification claim" >&2
-            exit 1
+            # A pull request may make no claim: a Minimal delta or a
+            # diagnostic push. There is nothing to re-derive, and landing still
+            # needs the merge group, whose anchor fails without a claim.
+            echo "anchor: the gate made no certification claim for this pull request; the merge-group anchor decides"
+            exit 0
           fi
           fetch .harness/evidence --pattern 'evidence-*'
           for artifact in .harness/evidence/evidence-*; do
@@ -162,11 +155,11 @@ jobs:
             --out .harness/verify/anchor-plan.json
           if [ -f .harness/verify/integration-plan.json ] &&
             [ "$(node -p "require('./.harness/verify/integration-plan.json').mode")" = "selected" ]; then
-            # The purpose follows the event and the base's readiness decision,
-            # never the claim. A pull request that is not a readiness preflight
-            # derives an integration plan, which its claim cannot match.
+            # The purpose follows the base's readiness decision, never the
+            # claim. A push that is not a readiness preflight derives an
+            # integration plan, which its claim cannot match.
             purpose=integration
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ "$READINESS_MODE" = "preflight" ]; then
+            if [ "$READINESS_MODE" = "preflight" ]; then
               purpose=preflight
             fi
             node "$cli" integration --purpose "$purpose" --base "$BASE_SHA" --head "$GITHUB_SHA" \
@@ -196,16 +189,11 @@ jobs:
   # holds no write permission; the report job below posts its verdict.
   group-derive:
     name: derive the merge-group anchor
-    # VERIFY_ANCHOR_EVENT=0 is the rollback switch while the polling job still
-    # exists: it withdraws this report and leaves that job authoritative. An
-    # unset variable is null, and `null != '0'` compares as numbers (0 != 0),
-    # so the default must be spelled out.
     # A queue run is named by its branch; the derive job proves that branch
     # names the group's base.
     if: >-
       github.event_name == 'workflow_run' &&
-      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') &&
-      (vars.VERIFY_ANCHOR_EVENT || 'on') != '0'
+      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -337,8 +325,7 @@ jobs:
     name: report the merge-group anchor
     if: >-
       always() && github.event_name == 'workflow_run' &&
-      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') &&
-      (vars.VERIFY_ANCHOR_EVENT || 'on') != '0'
+      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/')
     needs: group-derive
     runs-on: ubuntu-24.04
     timeout-minutes: 5

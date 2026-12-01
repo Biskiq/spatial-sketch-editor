@@ -166,15 +166,14 @@ The ruleset requires two GitHub Actions checks: `merge gate` and
 declared base's verifier, plus the successor qualification when the candidate
 changes the verifier, and fails on any disagreement.
 
-- **Landing authority.** The merge-group anchor runs for every group, is never
-  cancelled, and fails when the group made no certification claim. Main's YAML
-  also runs it on `workflow_run` once the group's gate completes: a derive job
-  without write permission re-derives the claim, and a report job that runs no
-  candidate code posts `verifier anchor` as a commit status on the group
-  commit. It takes the base from the group commit's first parent and requires
-  the queue branch to name the same base. While the polling merge-group job
-  remains, `VERIFY_ANCHOR_EVENT=0` withdraws this report and leaves that job
-  authoritative.
+- **Landing authority.** The merge-group anchor runs from main's YAML on
+  `workflow_run` once every group's gate completes, is never cancelled, and
+  fails when the group made no certification claim. A derive job without write
+  permission re-derives the claim, and a report job that runs no candidate code
+  posts `verifier anchor` as a commit status on the group commit. It takes the
+  base from the group commit's first parent and requires the queue branch to
+  name the same base. Because `workflow_run` always uses the default branch's
+  YAML, a change to this anchor takes effect for the groups after it lands.
 - **Pull requests.** The anchor runs on open, push, reopen and ready-for-review,
   and is the queue entry condition. A newer push cancels the older anchor. A
   push that makes no claim passes with a notice: a Minimal delta after the gate
