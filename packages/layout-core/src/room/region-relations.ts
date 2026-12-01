@@ -570,25 +570,3 @@ function segmentIntersectionPoint(
 	if (t < 0 || t > 1 || u < 0 || u > 1) return null;
 	return [a[0] + r[0] * t, a[1] + r[1] * t];
 }
-
-function _segmentsIntersect(a: LayoutVec2, b: LayoutVec2, c: LayoutVec2, d: LayoutVec2): boolean {
-	const r: LayoutVec2 = [b[0] - a[0], b[1] - a[1]];
-	const s: LayoutVec2 = [d[0] - c[0], d[1] - c[1]];
-	const denominator = cross(r, s);
-	const difference: LayoutVec2 = [c[0] - a[0], c[1] - a[1]];
-	if (Math.abs(denominator) <= 1e-12) {
-		if (Math.abs(cross(difference, r)) > 1e-12) return false;
-		return collinearOverlap(a, b, c, d);
-	}
-	const t = cross(difference, s) / denominator;
-	const u = cross(difference, r) / denominator;
-	return t >= 0 && t <= 1 && u >= 0 && u <= 1;
-}
-
-function collinearOverlap(a: LayoutVec2, b: LayoutVec2, c: LayoutVec2, d: LayoutVec2): boolean {
-	const useX = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
-	const coordinate = (point: LayoutVec2) => (useX ? point[0] : point[1]);
-	const [a0, a1] = [coordinate(a), coordinate(b)].sort((left, right) => left - right);
-	const [c0, c1] = [coordinate(c), coordinate(d)].sort((left, right) => left - right);
-	return Math.min(a1, c1) - Math.max(a0, c0) >= -1e-12;
-}
