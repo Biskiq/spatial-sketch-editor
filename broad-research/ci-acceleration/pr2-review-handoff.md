@@ -12,6 +12,15 @@ the functional head above is the review target. Hosted Full run `46539813943`
 was executed at `028ba6911`; the follow-up only tightens the A5 comparison and
 the synthetic tree-refusal test.
 
+## Closeout
+
+All five follow-up findings are resolved at `9e7640ec7`. The focused PR2
+closeout is complete: exact-tree reuse remains shadow, B1 is not activated, and
+no planner or gate semantics changed. Hosted Full `46539813943` exercised the
+actual API, producer, sealing and accounting path; local harness and Biome checks
+pass. Discovery reuse and the advisor refinements below are activation work for
+PR3, not additional PR2 implementation.
+
 ## What is new
 
 `tools/verify/` is the control plane:
@@ -193,6 +202,16 @@ identities** (fast, arch, cohort, heavy); the complete inventory was files-only.
 because those suites still produce no verifier manifest. That is reported, not
 hidden. The earlier A2-only PR run `46534904654` remains the fail-closed policy
 control.
+
+## PR3 activation handoff
+
+The remaining activation requirements are carried in
+[handoff.md](handoff.md#pr3-activation-requirements-carried-from-pr2): discovery
+is an independently admitted computation whose identity binds toolchain,
+platform, configuration and registration-affecting environment; certification
+boundaries admit it before collecting; ordinary diagnostic pushes stop canonical
+case collection once S3 activates; and canonical file/case membership remains
+independent and exact. No new slice or research PR is introduced.
 
 ## Known limits and review questions
 

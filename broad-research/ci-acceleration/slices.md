@@ -5,7 +5,7 @@
 | PR | Scope | Checkpoints | Review | Goes live |
 | --- | --- | --- | --- | --- |
 | **PR1. Verification performance** | Cut legacy CI cost and collection overhead without weakening a guarantee; retain evidence; land demonstrated suite changes; local admission foundation | S0, S1, S8, S9a | Executor's adversarial checks | On merge. Every change preserves the current guarantees. |
-| **PR2. Incremental verification engine** | Identities, receipt store and admission; exact-tree fast reuse; obligation manifest and planner in shadow; `verify` CLI on local admission | S2, S4, S9b | **Independent frontier review** | On merge: S2 reuse and the CLI. The planner stays shadow-only. |
+| **PR2. Incremental verification engine** | Identities, receipt store and admission; exact-tree fast reuse; obligation manifest and planner in shadow; `verify` CLI on local admission | S2, S4, S9b | **Independent frontier review** | On merge: S2 reuse and the CLI. The planner and discovery reuse stay shadow-only until S3/S5/S6 activation. |
 | **PR3. CI transition and production certification** | Readiness trigger, postsubmit and daily audit, red-main routing, selected integration gate, promotion binding, verifier anchor, legacy removal | S3, S5, S6, S7 | **Independent frontier review** | Implementation merges dormant. Postsubmit and audit go live on merge. Everything else activates at approval point C. |
 
 **Corrected dependencies.**
@@ -125,7 +125,8 @@ Goal: build the control plane's identity and evidence core and prove it adversar
   - The admitting verifier, which enforces every [admission invariant](engine.md#receipt-admission-invariants).
   - The documentation projection, with its soundness check.
   - Merge groups reuse the PR's complete fast result when the computation identity matches. On any refusal, miss or error, they run the fast job as today.
-- **Evidence.** T1. Plus the projection's adversarial check: on the candidate, run each projected obligation with every docs-classified file deleted; the outcome must be identical.
+  - **Discovery evidence.** Discovery is an independently reusable computation. Its identity binds the lane, tree or projection, toolchain, platform, configuration and registration-affecting environment, verifier and collection semantics. A certification boundary attempts admission before scheduling fresh collection; a miss or identity doubt causes exactly one fresh collection. The canonical file/case inventory and exact multiset stay independent: an execution report never establishes its own expected population. This contract is implemented with S2 but consumed only when S3, S5 or S6 activates.
+- **Evidence.** T1. Plus the projection's adversarial check: on the candidate, run each projected obligation with every docs-classified file deleted; the outcome must be identical. Discovery refusal controls cover a changed toolchain/platform/config/registration environment and a non-matching inventory.
 
 ### S4. Obligation manifest and planner in shadow
 
@@ -146,7 +147,8 @@ Goal: build the control plane's identity and evidence core and prove it adversar
 - T1 passes;
 - T2 items 1–4 pass with zero unexplained selection misses;
 - the independent reviewer signs off on identity separation, admission and the projection;
-- every merge group while PR2 was open shows reuse equal to the fresh fast job.
+- every merge group while PR2 was open shows reuse equal to the fresh fast job;
+- discovery identity and exact-multiset refusal controls pass; discovery reuse remains shadow until PR3.
 
 ## PR3. CI transition and production certification
 
@@ -158,6 +160,7 @@ Goal: make the control plane the single authoritative verification system, keep 
   - The merge-gate workflow gains `push: main` and `schedule` triggers rather than new workflows.
   - Postsubmit certifies every obligation for the merge commit by complete accounting. The group's receipts apply directly, because the queue fast-forwards main to the tested group commit.
   - The daily audit is the fresh, fully isolated Full fallback, run as `verify audit`. It also runs on toolchain, lockfile or verifier changes.
+  - Postsubmit and the daily audit attempt admitted discovery for their expected lanes before scheduling collection; a miss collects once. The audit still executes every obligation fresh and isolated, and never trusts a receipt. An execution report never defines expected membership.
   - Red-main routing: issue, domain red flag consumed by the planner, bisect, automatic revert PR for consequential failures, and key-family quarantine on contradiction.
 - **Goes live on merge.** It adds verification and weakens nothing.
 - **Evidence.** A scratch-branch drill that injects a failing obligation must produce the issue, domain pause, bisect and revert PR. A deliberately undeclared input must surface in postsubmit or the audit.
@@ -165,8 +168,8 @@ Goal: make the control plane the single authoritative verification system, keep 
 ### S3. Readiness trigger
 
 - **Changes.**
-  - Pushes run classify, static, arch, and tooling when touched.
-  - An explicit per-SHA request (`verify` label, `ready_for_review`, `workflow_dispatch`) runs the plan as a preflight that produces receipts.
+  - Pushes run classify, static, arch, and tooling when touched. Once active, ordinary diagnostic pushes do not run canonical case discovery.
+  - An explicit per-SHA request (`verify` label, `ready_for_review`, `workflow_dispatch`) runs the plan as a preflight that produces receipts. It first attempts admitted discovery for the planned lanes and collects once on a miss; the identity is recorded with the plan.
   - The workflow clears the label on `synchronize`.
 - **Dormant default.** The current Lean set runs on every push.
 - **Activation.** C5; readiness counts are then measured live.
@@ -174,7 +177,8 @@ Goal: make the control plane the single authoritative verification system, keep 
 ### S6. Selected integration gate
 
 - **Changes.**
-  - Merge groups certify a plan: consume admitted receipts, join in-flight work, run misses, and fall back to Full on any planner, store or trust error.
+  - Merge groups certify a plan: attempt admitted discovery before scheduling collection, consume admitted receipts, join in-flight work, run misses, and fall back to Full on any planner, store or trust error.
+  - The expected file/case membership is the independently admitted canonical inventory, exactly once each. An execution manifest cannot establish it; a discovery miss schedules one collection.
   - Domains are enabled one at a time by the manifest.
   - The single required status stays `merge gate`, so no ruleset change is needed for this.
 - **Dormant default.** Every domain runs Full.
@@ -223,3 +227,13 @@ Implementation is separate from activation. Ordinary implementation needs no app
 | **C** | After PR3 merges and its evidence passes; one activation session | C1: remove the unconditional Full requirement per domain (**consequential gate weakening**). C2: Vercel Deployment Checks and Render `checksPass` (**live hosting**). C3: ruleset-required verifier anchor workflow (**live repository rule**). C4: automatic revert PR or notification for consequential red main, and the fix-forward window for recoverable failures. C5: switch push feedback to the readiness trigger. |
 
 New npm dependencies need their own approval and are not expected in any PR. S10's backend dependencies are outside scope.
+
+## Advisor refinements (30 November 2026)
+
+These refine the existing S2/S3/S5/S6 requirements; they add no slice and no research PR.
+
+**Accepted.** Discovery is an independently reusable computation whose identity binds every collection input: lane, tree/projection, toolchain, platform, configuration, registration-affecting environment, verifier and collection semantics. At a certification boundary, admit existing discovery evidence before scheduling fresh collection. Canonical inventory and exact multiset membership stay independent; execution reports cannot define their own expected population. Once S3 activates, ordinary diagnostic pushes do not pay for canonical case discovery.
+
+**Conditional.** Parallelizing discovery over deterministic file partitions is allowed only after cold-miss measurements justify it and partition equivalence is established first: the union must reproduce the canonical files and case multiset exactly, with no duplicate or missing case.
+
+**Not adopted.** OIDC attestations, blanket receipt TTLs, a new execution backend and a replacement identity architecture. The accepted trust model and obligation/computation/certification separation remain unchanged.
