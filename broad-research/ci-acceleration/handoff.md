@@ -80,3 +80,19 @@ These are not PR2 scope and are not activated by this branch:
 ## Reproduction and workspace
 
 The [probe notebook](probe-notebook.md) holds every script. On the original Mac, raw Actions data is under `/tmp/biskiq-radical-ci`. Cohort, mutation and Bazel material is under `/tmp/biskiq-v2`, with the disposable lab checkout at `/tmp/biskiq-v2/lab`. Temporary locations may expire; the PR is the durable record. No measurement process is running.
+
+## Closeout decisions, 1 December 2026
+
+The activations C1–C5 are live and the legacy profile system is gone. These decisions were made under the owner's standing closeout authority; none weakens an accepted guarantee.
+
+- **Consequential obligations.** The accepted [integration policy](proposal.md) stands: a consequential obligation runs whole when any file in its sound envelope changes, and the postsubmit safety net runs the unselected complement. The merge group is the blocking boundary. A stronger promise, that every consequential obligation is proven before merge, was proposed in review and is not the contract.
+- **Readiness preflight is optional.** An ordinary push is diagnostic. The `verify` label runs a preflight over every domain; the merge group certifies whether or not one ran. Turning readiness off now means Full, not Lean, because Lean no longer exists.
+- **Whole-fast B1 production.** A preflight runs the whole fast lane, so a later group can reuse it (B1), once its plan selects at least a third of the lane. The one-third threshold is a provisional economic heuristic from one measured break-even, not an established optimum; the measurements below test it.
+- **C3 anchor.** The anchor is repository-level. The event-driven merge-group anchor runs from main's YAML on `workflow_run` once a group's gate completes. Its rollback switch read `vars.VERIFY_ANCHOR_EVENT != '0'`; an unset variable is `null`, which Actions compares as the number 0, so the report never ran and the polling job stayed authoritative throughout. A push-triggered probe confirmed the coercion. The condition now spells out its default, and the polling job is removed only after the event-driven status is observed on a real group. Residual risk: a candidate's pull-request anchor runs the candidate's YAML, so only the merge-group anchor is independent of the candidate.
+- **Transient store errors.** One artifact 503 made a postsubmit INCOMPLETE, which correctly failed closed but paused every domain. The artifact store now retries 429, 5xx and network errors with bounded backoff; bytes are still digested, so a retry admits nothing new.
+- **C2.** C2a (promotion binding) is active. C2b is deferred: a future host may deploy only SHAs whose postsubmit certification passed. Existing hosting is untouched.
+- **C4 recovery boundary.** A consequential red main opens or updates its issue, prepares a `git revert -m 1` branch, dispatches the merge gate on it, and comments a ready-to-open PR link. A person opens the PR. This is an intentional human-authorized boundary: Actions cannot create or approve pull requests in this repository, and C4 does not change that.
+- **Formatting judges the candidate.** Biome now runs before the base-verifier overlay. Before, a verifier-changing PR's formatting was judged on the base's copy of the overlaid files.
+- **Verifier tests live under the verifier.** A candidate test outside the verifier paths that exercises verifier code runs against the base's code after the overlay; the profile classifier test moved to `tools/harness/`.
+- **Rejected or deferred.** Job packing (the repository is public, so minutes are unbilled and the gain is small); receipt caching beyond B1; S10; general-purpose caches; any permission change.
+- **Known costs.** A lagging safety net forces Full. Artifact egress is throttled under bursts, so downloads retry. The shrunken size budget costs occasional rebaselines.

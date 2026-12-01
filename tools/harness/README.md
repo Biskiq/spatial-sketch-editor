@@ -141,17 +141,23 @@ Repository variables switch each capability on; [`activation.mjs`](../verify/act
 is the registry. Unsetting one restores the stronger behaviour it replaced, so
 each is also the rollback.
 
-| Variable                     | Live value                                | Off restores                                      |
-| ---------------------------- | ----------------------------------------- | ------------------------------------------------- |
-| `VERIFY_READINESS`           | `1` (C5)                                  | Every non-Minimal push runs a Full certification  |
-| `VERIFY_DISCOVERY_ADMISSION` | `1`                                       | Every boundary collects canonical discovery fresh |
-| `VERIFY_FAST_REUSE`          | `1` (B1)                                  | Every merge group runs its fast shards fresh      |
-| `VERIFY_INTEGRATION_DOMAINS` | `editor,packages,checks,tooling,api` (C1) | Every merge group runs Full                       |
-| `VERIFY_PROMOTION_BINDING`   | `1` (C2a)                                 | Postsubmit does not bind the promotion decision   |
-| `VERIFY_RED_MAIN_AUTOMATION` | unset (C4)                                | A red main is routed but opens no revert PR       |
+| Variable                     | Live value                                | Off restores                                        |
+| ---------------------------- | ----------------------------------------- | --------------------------------------------------- |
+| `VERIFY_READINESS`           | `1` (C5)                                  | Every non-Minimal push runs a Full certification    |
+| `VERIFY_DISCOVERY_ADMISSION` | `1`                                       | Every boundary collects canonical discovery fresh   |
+| `VERIFY_FAST_REUSE`          | `1` (B1)                                  | Every merge group runs its fast shards fresh        |
+| `VERIFY_INTEGRATION_DOMAINS` | `editor,packages,checks,tooling,api` (C1) | Every merge group runs Full                         |
+| `VERIFY_PROMOTION_BINDING`   | `1` (C2a)                                 | Postsubmit does not bind the promotion decision     |
+| `VERIFY_RED_MAIN_AUTOMATION` | `1` (C4)                                  | A red main is routed; the owner prepares the revert |
 
 C2b, the hosting gate, is deferred until a production host is chosen. That
 host must deploy only a main commit whose `postsubmit certification` passed.
+
+C4 stops at an intentional, human-authorized recovery boundary. A consequential
+red main opens its issue, pauses its domains, pushes a `revert/<sha>` branch,
+dispatches the merge gate on it and comments a ready-to-open PR link. A person
+opens the PR and queues it. Actions cannot create or approve pull requests in
+this repository, and C4 does not change that.
 
 ### Verifier anchor
 

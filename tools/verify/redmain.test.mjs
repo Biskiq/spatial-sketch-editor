@@ -55,6 +55,8 @@ test('a consequential failure routes an issue, a paused domain, a bisect and a r
 	assert.equal(route.revert.required, true);
 	assert.equal(route.revert.authorized, false, 'C4 is not authorized in this drill');
 	assert.match(route.revert.body, /Bisect window/);
+	assert.match(route.issue.body, /automatic preparation is off/);
+	assert.equal(route.revert.pullUrl, null, 'no repository, no link');
 	assert.deepEqual(route.bisect.suspects, [commits[1], commits[2], commits[3]]);
 	assert.equal(route.bisect.next, commits[2]);
 	assert.equal(route.fixForwardUntil, null);
@@ -195,4 +197,24 @@ test('a paused domain forces the full population in the planner', () => {
 	assert.deepEqual(flagged.obligations[0].files, ['apps/x/tests/a.test.ts']);
 	assert.match(flagged.obligations[0].reasons.join(' '), /domain core is red/);
 	assert.notEqual(flagged.digest, plan.digest);
+});
+
+test('under C4 the revert branch is prepared and a person opens the linked PR', () => {
+	const { manifest, certification } = redCertification(['core.arch']);
+	const route = redMainRoute({
+		head: HEAD,
+		certification,
+		manifest,
+		history: { commits: [HEAD], good: null },
+		automation: true,
+		repository: 'owner/repo',
+	});
+	assert.equal(route.revert.authorized, true);
+	const branch = route.revert.branch;
+	assert.equal(
+		route.revert.pullUrl,
+		`https://github.com/owner/repo/compare/main...${branch}?quick_pull=1&title=${encodeURIComponent(route.revert.title)}`,
+	);
+	assert.match(route.issue.body, /prepared on `revert\/[0-9a-f]{12}`/);
+	assert.match(route.issue.body, /human-authorized recovery step/);
 });

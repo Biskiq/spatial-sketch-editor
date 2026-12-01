@@ -168,6 +168,37 @@ test('the GitHub store verifies artifact digests and extracts evidence', async (
 	await assert.rejects(broken.runEvidence(42), /digest does not verify/);
 });
 
+test('a throttled or failing store is retried; a refusal and exhaustion are not', async () => {
+	const waits = [];
+	const flaky = (statuses) => {
+		const seen = [];
+		const store = new GitHubArtifactStore({
+			repository: 'Biskiq/spatial-sketch-editor',
+			retryDelaysMs: [1, 2, 3],
+			sleep: async (ms) => waits.push(ms),
+			fetchImpl: async (url) => {
+				const status = statuses[Math.min(seen.length, statuses.length - 1)];
+				seen.push(url);
+				if (status === 'reset') throw new Error('socket hang up');
+				return jsonResponse({ id: 1 }, status);
+			},
+		});
+		return { store, seen };
+	};
+	const recovered = flaky([503, 'reset', 429, 200]);
+	assert.deepEqual(await recovered.store.getRun(1), { id: 1 });
+	assert.equal(recovered.seen.length, 4);
+	assert.deepEqual(waits, [1, 2, 3]);
+
+	const refused = flaky([404]);
+	await assert.rejects(refused.store.getRun(1), /answered 404/);
+	assert.equal(refused.seen.length, 1);
+
+	const exhausted = flaky([503]);
+	await assert.rejects(exhausted.store.getRun(1), /answered 503/);
+	assert.equal(exhausted.seen.length, 4);
+});
+
 function jsonResponse(body, status = 200) {
 	return new Response(JSON.stringify(body), {
 		status,

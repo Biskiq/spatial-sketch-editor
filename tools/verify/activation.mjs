@@ -39,7 +39,8 @@ export const SWITCHES = [
 		variable: 'VERIFY_RED_MAIN_AUTOMATION',
 		approval: 'C4',
 		default: '0',
-		effect: 'a consequential red main opens an issue and an automatic revert PR',
+		effect:
+			'a consequential red main prepares and verifies a revert branch and links a ready-to-open PR in its issue',
 	},
 ];
 
