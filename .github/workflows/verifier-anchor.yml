@@ -186,8 +186,11 @@ jobs:
     name: derive the merge-group anchor
     # VERIFY_ANCHOR_EVENT=0 is the rollback switch while the polling job still
     # exists: it withdraws this report and leaves that job authoritative.
+    # A queue run is named by its branch; the derive job proves that branch
+    # names the group's base.
     if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      github.event_name == 'workflow_run' &&
+      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') &&
       vars.VERIFY_ANCHOR_EVENT != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -197,7 +200,9 @@ jobs:
       - name: Require a successful gate
         env:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER: ${{ github.event.workflow_run.event }}
         run: |
+          echo "anchor: gate run ${{ github.event.workflow_run.id }} ($TRIGGER) concluded $CONCLUSION"
           if [ "$CONCLUSION" != "success" ]; then
             echo "anchor: the merge gate concluded $CONCLUSION" >&2
             exit 1
@@ -309,7 +314,8 @@ jobs:
   group-report:
     name: report the merge-group anchor
     if: >-
-      always() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      always() && github.event_name == 'workflow_run' &&
+      startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') &&
       vars.VERIFY_ANCHOR_EVENT != '0'
     needs: group-derive
     runs-on: ubuntu-24.04

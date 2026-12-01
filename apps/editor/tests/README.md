@@ -107,9 +107,9 @@ and keep their exhaustive inputs. Tooling tests have a separate `npm run test:to
 ## What a change requires
 
 Iterate locally on focused files. Delegate broad and heavy verification to CI: add the `verify`
-label for the preflight, read the failure with `gh run view <run> --log-failed`, and re-run locally
-only the files it names. The merge group and postsubmit certify every obligation below whatever ran
-locally.
+label for the preflight, read the failed job's summary, which names each failed case and its
+one-file reproduction, and re-run locally only the files it names. The merge group and postsubmit
+certify every obligation below whatever ran locally.
 
 | Change | Local, while iterating | CI evidence (preflight, merge group) |
 | --- | --- | --- |

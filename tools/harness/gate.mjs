@@ -15,7 +15,7 @@
  * readiness trigger is active, only on a pull request, and it never reports a
  * merge group.
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 
 const EVENTS = new Set(['pull_request', 'merge_group', 'workflow_dispatch']);
 const EXPECTED = {
@@ -27,6 +27,21 @@ const EXPECTED = {
 
 function fail(message) {
 	console.error(`merge gate: ${message}`);
+	console.log(`::error title=merge gate::${message.replace(/%/g, '%25').replace(/\n/g, '%0A')}`);
+	if (process.env.GITHUB_STEP_SUMMARY) {
+		let failed = [];
+		try {
+			failed = Object.entries(JSON.parse(process.env.CI_GATE_JOBS ?? '{}'))
+				.filter(([, job]) => job?.result && !['success', 'skipped'].includes(job.result))
+				.map(([id, job]) => `- \`${id}\` ${job.result}: its own summary names the failing cases`);
+		} catch {
+			// The message above is the report.
+		}
+		appendFileSync(
+			process.env.GITHUB_STEP_SUMMARY,
+			[`### merge gate failed`, '', message, '', ...failed, ''].join('\n'),
+		);
+	}
 	process.exit(1);
 }
 
