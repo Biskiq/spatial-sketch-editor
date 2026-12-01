@@ -64,14 +64,18 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
           VERIFY_READINESS: ${{ vars.VERIFY_READINESS || '0' }}
         run: |
           verifier="$RUNNER_TEMP/anchor-base"
           if [ ! -f "$verifier/tools/verify/readiness.mjs" ]; then exit 0; fi
           changed=$(node "$verifier/tools/verify/overlay.mjs" detect "$BASE_SHA" "$GITHUB_SHA")
           node "$verifier/tools/verify/cli.mjs" readiness --event pull_request --action "$EVENT_ACTION" \
-            --head "$GITHUB_SHA" --out "$RUNNER_TEMP/readiness.json" > /dev/null
+            --label "$EVENT_LABEL" --head "$GITHUB_SHA" --out "$RUNNER_TEMP/readiness.json" > /dev/null
           mode=$(node -p "require(process.argv[1]).mode" "$RUNNER_TEMP/readiness.json")
+          # The base decides whether this event is a readiness preflight; the
+          # claim never does.
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
           if [ "$changed" != "1" ] && [ "$mode" = "diagnostic" ]; then
             echo "anchor: a diagnostic push makes no certification claim; the merge-group anchor decides"
             echo "skip=1" >> "$GITHUB_OUTPUT"
@@ -106,6 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ steps.claim.outputs.run }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          READINESS_MODE: ${{ steps.diagnostic.outputs.mode }}
           VERIFY_INTEGRATION_DOMAINS: ${{ vars.VERIFY_INTEGRATION_DOMAINS }}
         run: |
           # A transient artifact-store error is not a missing claim. Existence
@@ -157,10 +162,17 @@ jobs:
             --out .harness/verify/anchor-plan.json
           if [ -f .harness/verify/integration-plan.json ] &&
             [ "$(node -p "require('./.harness/verify/integration-plan.json').mode")" = "selected" ]; then
-            node "$cli" integration --base "$BASE_SHA" --head "$GITHUB_SHA" \
+            # The purpose follows the event and the base's readiness decision,
+            # never the claim. A pull request that is not a readiness preflight
+            # derives an integration plan, which its claim cannot match.
+            purpose=integration
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ "$READINESS_MODE" = "preflight" ]; then
+              purpose=preflight
+            fi
+            node "$cli" integration --purpose "$purpose" --base "$BASE_SHA" --head "$GITHUB_SHA" \
               --plan .harness/verify/anchor-plan.json --safety-net .harness/verify/safety-net.json \
               --admission .harness/verify/admission.json --out .harness/verify/anchor-integration.json
-            node "$cli" integration --certify --require-selected --base "$BASE_SHA" --head "$GITHUB_SHA" \
+            node "$cli" integration --certify --require-selected --purpose "$purpose" --base "$BASE_SHA" --head "$GITHUB_SHA" \
               --integration-plan .harness/verify/anchor-integration.json --admission .harness/verify/admission.json \
               --certification-out .harness/verify/anchor-certification.json
           else

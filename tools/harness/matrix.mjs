@@ -22,11 +22,10 @@ function argument(name) {
 }
 
 export function buildPlan(profile, options = {}) {
-	if (profile !== 'lean' && profile !== 'full') throw new Error('profile must be lean or full');
-	const heavy = options.heavy ?? profile === 'full';
-	const api = options.api ?? profile === 'full';
-	if (profile === 'full' && (!heavy || !api))
-		throw new Error('the Full profile requires heavy and API evidence');
+	if (profile !== 'full') throw new Error('profile must be full');
+	const heavy = options.heavy ?? true;
+	const api = options.api ?? true;
+	if (!heavy || !api) throw new Error('the Full profile requires heavy and API evidence');
 	// A suite whose evidence was admitted upstream is not scheduled. The
 	// expected population still names it, so the evidence checker can require
 	// the admitted receipt instead of a fresh manifest.
@@ -39,7 +38,7 @@ export function buildPlan(profile, options = {}) {
 	const fastSuites = SUITES.filter((suite) => suite.lane === 'fast')
 		.filter(allowed)
 		.map((suite) => suite.name);
-	const fastShards = fastAdmitted || fastSuites.length === 0 ? 0 : profile === 'full' ? 4 : 2;
+	const fastShards = fastAdmitted || fastSuites.length === 0 ? 0 : 4;
 
 	const include = [];
 	for (let index = 1; index <= fastShards; index += 1) {
@@ -97,7 +96,7 @@ export function buildPlan(profile, options = {}) {
 		heavy,
 		api,
 		fastShards,
-		requiredSuites: requiredSuites(profile, { heavy, api }).filter(
+		requiredSuites: requiredSuites(profile).filter(
 			(name) => !admitted.includes(name) && (!only || only.has(name)),
 		),
 		admitted,
@@ -210,12 +209,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		process.exit(0);
 	}
 	const profile = argument('--profile');
-	if (profile !== 'lean' && profile !== 'full') {
-		console.error('matrix: --profile lean|full is required');
+	if (profile !== 'full') {
+		console.error('matrix: --profile full is required');
 		process.exit(2);
 	}
-	const heavy = (argument('--heavy') ?? (profile === 'full' ? '1' : '0')) === '1';
-	const api = (argument('--api') ?? (profile === 'full' ? '1' : '0')) === '1';
+	const heavy = (argument('--heavy') ?? '1') === '1';
+	const api = (argument('--api') ?? '1') === '1';
 	let admission = null;
 	const admissionPath = argument('--admission');
 	if (admissionPath) {

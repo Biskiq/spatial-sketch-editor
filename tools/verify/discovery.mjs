@@ -258,8 +258,8 @@ export function discoveryPayloadDigest(record) {
 /**
  * The file list alone.
  *
- * A Lean run reads only the file inventory for lanes it does not certify by
- * case, so that inventory is bound separately rather than left unverifiable.
+ * A run that does not certify a lane by case reads only its file inventory,
+ * so that inventory is bound separately rather than left unverifiable.
  */
 export function discoveryFilesDigest(record) {
 	return sha256(canonicalJson({ files: record.files }));

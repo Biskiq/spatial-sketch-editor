@@ -415,27 +415,23 @@ export function planDelta({
 	};
 	// The scheduled layout is part of what a certification claims, so it is
 	// inside the plan identity. Local planning has no event and no layout.
-	const lanes = execution ? executionLayout({ ...execution, plannerFull: full }) : null;
+	const lanes = execution ? executionLayout(execution) : null;
 	if (lanes) value.lanes = lanes;
 	value.digest = digest(value);
 	return value;
 }
 
 /**
- * The fast-lane shard layout the merge gate schedules for an event.
+ * The fast-lane shard layout a Full population schedules for an event.
  *
- * This mirrors the workflow's scheduling policy: `tools/harness/plan.mjs`
- * gives a merge group, main push, dispatch and schedule the Full profile and
- * any other pull request Lean. The `fullness` step in `merge-gate.yml` then
- * forces Full for a verifier change and for a non-diagnostic run whose plan
- * fell back to Full. Full schedules four fast shards and Lean two
- * (`tools/harness/matrix.mjs`). A diagnostic push emits no claim, so the
- * fallback rule needs no diagnostic exception here.
+ * Every certifying Full run schedules four fast shards
+ * (`tools/harness/matrix.mjs`). A selected plan (a merge group or a readiness
+ * preflight) carries its own layout in the integration plan, so this layout
+ * only binds a Full claim.
  */
-export function executionLayout({ eventName, verifierChange = false, plannerFull = false } = {}) {
+export function executionLayout({ eventName } = {}) {
 	if (!eventName) return null;
-	if (eventName !== 'pull_request') return { fast: 4 };
-	return { fast: verifierChange || plannerFull ? 4 : 2 };
+	return { fast: 4 };
 }
 
 /** First changed input or policy reason for `verify explain`. */

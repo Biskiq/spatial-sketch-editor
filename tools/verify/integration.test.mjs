@@ -481,3 +481,118 @@ test('a quarantined key family returns Full', () => {
 	assert.equal(result.mode, 'full');
 	assert.equal(result.code, 'quarantine');
 });
+
+test('a readiness preflight runs the plan over every domain and keeps the whole fast lane', () => {
+	const manifest = manifestWithApi();
+	// No domain switch, no safety net, a red domain and an applied admission:
+	// none of them narrows or widens a preflight.
+	const result = integrationPlan({
+		manifest,
+		purpose: 'preflight',
+		plan: PLAN,
+		testPaths: TEST_PATHS,
+		env: {},
+		safetyNet: null,
+		base: BASE,
+		verifier: VERIFIER,
+		redDomains: ['core'],
+		admittedSuites: [SUITE_BY_LANE.fast],
+	});
+	assert.equal(result.mode, 'selected', result.reason);
+	assert.equal(result.purpose, 'preflight');
+	assert.deepEqual(result.enabled, ['api', 'core']);
+	assert.deepEqual(result.paused, []);
+	assert.deepEqual(result.selected, ['core.fast']);
+	assert.deepEqual(result.forcedFull, []);
+	assert.deepEqual(result.deferred, ['api.checks', 'core.arch', 'core.cohort', 'core.heavy']);
+	assert.deepEqual(result.admittedSuites, []);
+	assert.equal(result.safetyNetRun, null);
+	// The whole fast lane on two shards is the fast-reuse producer.
+	assert.deepEqual(result.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
+	assert.deepEqual(result.scheduledSuites, [SUITE_BY_LANE.fast]);
+	assert.deepEqual(result.lanes, { fast: 2, arch: 0, heavy: 0, cohort: 0 });
+});
+
+test('a preflight widens its fast work to the whole lane only when that pays', () => {
+	const manifest = fixtureManifest();
+	const many = Array.from({ length: 9 }, (_, index) => `apps/x/tests/z${index}.test.ts`);
+	const preflight = (planValue) =>
+		integrationPlan({
+			manifest,
+			purpose: 'preflight',
+			plan: planValue,
+			testPaths: [...TEST_PATHS, ...many],
+			base: BASE,
+			verifier: VERIFIER,
+		});
+	// One of eleven fast files is below the break-even: the plan runs as is.
+	const small = preflight(PLAN);
+	assert.deepEqual(small.suites[SUITE_BY_LANE.fast], {
+		lane: 'fast',
+		scope: 'files',
+		files: ['apps/x/tests/a.test.ts'],
+	});
+	assert.equal(small.lanes.fast, 1);
+	// Four of eleven is above it: the whole lane runs and feeds fast reuse.
+	const files = ['apps/x/tests/a.test.ts', ...many.slice(0, 3)];
+	manifest.obligations.find((entry) => entry.id === 'core.fast').tests = files;
+	const large = preflight({
+		...PLAN,
+		obligations: [{ ...PLAN.obligations[0], mode: 'closure', files }],
+		suites: { [SUITE_BY_LANE.fast]: { files } },
+	});
+	assert.deepEqual(large.suites[SUITE_BY_LANE.fast], { lane: 'fast', scope: 'lane', files: [] });
+	assert.equal(large.lanes.fast, 2);
+	// No selected fast work schedules no fast lane at all.
+	const none = preflight({ ...PLAN, obligations: [], suites: {} });
+	assert.equal(none.mode, 'selected', none.reason);
+	assert.equal(none.suites[SUITE_BY_LANE.fast], undefined);
+	assert.equal(none.lanes.fast, 0);
+});
+
+test('a preflight plan is its own identity and certifies as a preflight', () => {
+	const manifest = fixtureManifest();
+	const preflight = integrationPlan({
+		manifest,
+		purpose: 'preflight',
+		plan: PLAN,
+		testPaths: TEST_PATHS,
+		base: BASE,
+		verifier: VERIFIER,
+		head: HEAD,
+	});
+	const group = plan(manifest, { head: HEAD });
+	assert.notEqual(preflight.digest, group.digest);
+	const { digest: recorded, ...body } = preflight;
+	assert.equal(recorded, digest(body));
+	const result = certifyIntegration({
+		manifest,
+		plan: preflight,
+		executions: [fixtureExecution({ lane: 'fast' })],
+		membership: fixtureMembership(),
+		policyEpoch: VERIFIER.policyEpoch,
+		verifier: VERIFIER,
+		headSha: HEAD,
+		baseSha: BASE,
+		account,
+	});
+	assert.equal(result.ok, true, result.reason);
+	assert.equal(result.certification.purpose, 'preflight');
+});
+
+test('a preflight still falls back to Full on a planner fallback or an unknown purpose', () => {
+	const manifest = fixtureManifest();
+	const fallback = integrationPlan({
+		manifest,
+		purpose: 'preflight',
+		plan: { ...PLAN, full: true },
+		testPaths: TEST_PATHS,
+		base: BASE,
+		verifier: VERIFIER,
+	});
+	assert.equal(fallback.mode, 'full');
+	assert.equal(fallback.purpose, 'preflight');
+	const unknown = plan(manifest, { purpose: 'shadow' });
+	assert.equal(unknown.mode, 'full');
+	assert.match(unknown.reason, /unknown purpose/);
+});

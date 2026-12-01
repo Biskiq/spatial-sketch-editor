@@ -494,7 +494,7 @@ function commandDiscoverySeal() {
 				continue;
 			}
 			// A lane this profile does not run has no receipt to seal. Heavy is
-			// absent on Lean; the static producer lane is absent when the profile
+			// absent when no plan selects it; the static producer lane is absent when the profile
 			// does not run the static job. Any obligation that needs either lane
 			// still fails membership later, so absence is never a pass.
 			if (lane === 'heavy' || lane === 'tooling') continue;
@@ -1510,6 +1510,9 @@ function commandIntegration() {
 	const ctx = context({ revision: head });
 	const planPath = argument('--plan') ?? '.harness/verify/plan.json';
 	const output = argument('--out') ?? '.harness/verify/integration-plan.json';
+	// A preflight plan certifies only a preflight; the merge group certifies
+	// only an integration plan.
+	const purpose = argument('--purpose') ?? 'integration';
 	const safetyNet = readOptional(argument('--safety-net'));
 	const admission = readOptional(argument('--admission'));
 	const plan = readOptional(planPath);
@@ -1536,7 +1539,7 @@ function commandIntegration() {
 			writeJson(certificationOut, {
 				schemaVersion: 1,
 				kind: 'certification',
-				purpose: 'integration',
+				purpose,
 				headSha: head,
 				baseSha: base,
 				status: 'full',
@@ -1546,6 +1549,7 @@ function commandIntegration() {
 		}
 		if (
 			!verifier ||
+			(integration.purpose ?? 'integration') !== purpose ||
 			integration.base !== base ||
 			integration.verifierDigest !== verifier.digest ||
 			integration.policyEpoch !== verifier.policyEpoch ||
@@ -1557,11 +1561,11 @@ function commandIntegration() {
 			writeJson(certificationOut, {
 				schemaVersion: 1,
 				kind: 'certification',
-				purpose: 'integration',
+				purpose,
 				headSha: head,
 				baseSha: base,
 				status: 'incomplete',
-				reason: 'the integration plan is not bound to this base and its verifier',
+				reason: 'the integration plan is not bound to this purpose, base and verifier',
 			});
 			console.log('integration: INCOMPLETE — the plan is not bound to this base and verifier');
 			process.exitCode = 1;
@@ -1605,7 +1609,7 @@ function commandIntegration() {
 			result.certification ?? {
 				schemaVersion: 1,
 				kind: 'certification',
-				purpose: 'integration',
+				purpose,
 				headSha: head,
 				baseSha: base,
 				status: 'incomplete',
@@ -1621,6 +1625,7 @@ function commandIntegration() {
 
 	const value = integrationPlan({
 		manifest: ctx.manifest,
+		purpose,
 		plan,
 		head,
 		testPaths: ctx.testPaths,

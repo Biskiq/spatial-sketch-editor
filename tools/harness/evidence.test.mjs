@@ -527,32 +527,24 @@ test('a canonical case that did not execute fails', () => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-test('a Lean run with heavy and API intentionally inactive passes', () => {
+test('a Lean plan is refused', () => {
 	const { root, evidence } = fixture();
-	const p = plan({ profile: 'lean', heavy: false, api: false });
 	complete(evidence, { heavy: false, api: false });
-	const result = run(p, evidence);
-	assert.equal(result.status, 0, result.stderr);
+	fails(
+		plan({ profile: 'lean', heavy: false, api: false }),
+		evidence,
+		/unknown certification profile/,
+	);
 	rmSync(root, { recursive: true, force: true });
 });
 
-test('an inactive lane that still produced evidence fails', () => {
+test('Full requires all three API shards', () => {
 	const { root, evidence } = fixture();
-	const p = plan({ profile: 'lean', heavy: false, api: false });
-	complete(evidence, { heavy: false, api: false });
-	write(evidence, 'e.manifest.json', vitest({ suite: 'npm run test:heavy', files: HEAVY }));
-	fails(p, evidence, /unexpected suite evidence/);
-	rmSync(root, { recursive: true, force: true });
-});
-
-test('Lean with API active and heavy inactive passes, and requires all three API shards', () => {
-	const { root, evidence } = fixture();
-	const p = plan({ profile: 'lean', heavy: false, api: true });
-	complete(evidence, { heavy: false, api: true });
-	const result = run(p, evidence);
+	complete(evidence);
+	const result = run(plan(), evidence);
 	assert.equal(result.status, 0, result.stderr);
 	rmSync(join(evidence, 'api-lifecycle.manifest.json'));
-	fails(p, evidence, /produced 2 shard manifests/);
+	fails(plan(), evidence, /produced 2 shard manifests/);
 	rmSync(root, { recursive: true, force: true });
 });
 

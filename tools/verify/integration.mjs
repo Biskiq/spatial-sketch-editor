@@ -21,6 +21,20 @@ import { safetyNetOperational } from './safetynet.mjs';
 const FILE_SCOPED_LANES = new Set(['fast']);
 /** The merge group runs the Full lane shape; a narrowed fast lane never exceeds it. */
 export const INTEGRATION_FAST_SHARDS = 4;
+/**
+ * A readiness preflight runs its fast work on two shards.
+ *
+ * Fast reuse (B1) admits only a whole-lane receipt, so a preflight widens its
+ * fast subset to the whole lane when the group's own fast run would cost more
+ * than the widening. Measured on live runs (2026-12-01): the whole lane costs
+ * about 330 test-seconds on two shards, a group subset of fraction p about
+ * 124 + 360p runner-seconds on four, and the widening 330(1 - p). The break
+ * even is p = 0.33. Below it, or with no fast work selected, the preflight
+ * runs only its plan and the group executes its own planned fast work.
+ */
+export const PREFLIGHT_FAST_SHARDS = 2;
+export const PREFLIGHT_WHOLE_FAST_FRACTION = 1 / 3;
+export const PURPOSES = new Set(['integration', 'preflight']);
 
 function testFilesFor(obligation, testPaths) {
 	return testPaths.filter((path) => matchesAny(path, obligation.tests ?? [])).sort();
@@ -43,9 +57,18 @@ function testFilesFor(obligation, testPaths) {
  *   accounted instead.
  * - Any error, an unknown domain, a planner fallback, a quarantined key
  *   family or a safety net that is not operational for this base returns Full.
+ *
+ * A readiness preflight (`purpose: 'preflight'`) runs the same plan before the
+ * queue, over every manifest domain. It lands nothing, so the domain switch,
+ * the safety net, red-domain pauses and quarantine do not narrow or widen it,
+ * and it never consumes an admitted suite. It widens its fast work to the
+ * whole lane (the fast-reuse producer) only when that pays for itself; see
+ * PREFLIGHT_WHOLE_FAST_FRACTION. Unselected obligations are deferred to the
+ * merge group, which replans the whole manifest on its own tree.
  */
 export function integrationPlan({
 	manifest,
+	purpose = 'integration',
 	plan,
 	head = null,
 	testPaths,
@@ -58,7 +81,10 @@ export function integrationPlan({
 	admittedSuites = [],
 	error = null,
 }) {
-	const activation = enabledDomains({ manifest, env });
+	const preflight = purpose === 'preflight';
+	const activation = preflight
+		? { domains: Object.keys(manifest.domains ?? {}).sort(), unknown: [] }
+		: enabledDomains({ manifest, env });
 	const domains = new Map();
 	const selected = [];
 	const forcedFull = [];
@@ -68,6 +94,7 @@ export function integrationPlan({
 	const full = (reason, code = null) => ({
 		schemaVersion: 1,
 		kind: 'integration-plan',
+		purpose,
 		mode: 'full',
 		reason,
 		code,
@@ -82,6 +109,7 @@ export function integrationPlan({
 		planDigest: plan?.digest ?? null,
 		digest: digest({
 			kind: 'integration-plan',
+			purpose,
 			mode: 'full',
 			reason,
 			planDigest: plan?.digest ?? null,
@@ -89,6 +117,7 @@ export function integrationPlan({
 		}),
 	});
 
+	if (!PURPOSES.has(purpose)) return full(`unknown purpose ${JSON.stringify(purpose)}`, 'A7');
 	if (error) return full(`planner, store or trust error: ${error}`, 'A7');
 	if (activation.unknown.length > 0) {
 		return full(`unknown domain ${activation.unknown.join(', ')}`, 'unknown-domain');
@@ -100,16 +129,18 @@ export function integrationPlan({
 		return full('the policy verifier is unavailable', 'A7');
 	}
 
-	const operational = safetyNetOperational(safetyNet, { base, verifier, manifest });
-	if (!operational.ok) return full(operational.reason, 'S5-not-operational');
-	if ((safetyNet.quarantined ?? []).length > 0) {
-		return full(
-			`key families ${safetyNet.quarantined.join(', ')} are quarantined after contradictory evidence`,
-			'quarantine',
-		);
+	if (!preflight) {
+		const operational = safetyNetOperational(safetyNet, { base, verifier, manifest });
+		if (!operational.ok) return full(operational.reason, 'S5-not-operational');
+		if ((safetyNet.quarantined ?? []).length > 0) {
+			return full(
+				`key families ${safetyNet.quarantined.join(', ')} are quarantined after contradictory evidence`,
+				'quarantine',
+			);
+		}
 	}
 
-	const paused = new Set([...redDomains, ...(safetyNet.redDomains ?? [])]);
+	const paused = preflight ? new Set() : new Set([...redDomains, ...(safetyNet.redDomains ?? [])]);
 	for (const domain of activation.domains) if (paused.has(domain)) domains.set(domain, 'paused');
 
 	const selectedIds = new Set((plan.obligations ?? []).map((obligation) => obligation.id));
@@ -154,7 +185,20 @@ export function integrationPlan({
 		}
 	}
 
-	const admitted = new Set(admittedSuites);
+	if (preflight) {
+		const fastSuite = manifest.suites.find((entry) => entry.lane === 'fast')?.name;
+		const planned = fastSuite ? suites[fastSuite] : null;
+		const laneSize = testPaths.filter((file) => laneOfTest(file, cohort) === 'fast').length;
+		if (
+			planned &&
+			!planned.whole &&
+			laneSize > 0 &&
+			planned.files.size >= laneSize * PREFLIGHT_WHOLE_FAST_FRACTION
+		) {
+			planned.whole = true;
+		}
+	}
+	const admitted = new Set(preflight ? [] : admittedSuites);
 	const suiteRows = {};
 	for (const [suite, value] of Object.entries(suites).sort(([a], [b]) => a.localeCompare(b))) {
 		// A file-scoped suite with nothing selected still owes its obligations
@@ -168,13 +212,14 @@ export function integrationPlan({
 	}
 	const required = Object.keys(suiteRows).sort();
 	const fast = Object.entries(suiteRows).find(([, row]) => row.lane === 'fast')?.[1] ?? null;
+	const fastShards = preflight ? PREFLIGHT_FAST_SHARDS : INTEGRATION_FAST_SHARDS;
 	const lanes = {
 		fast:
 			!fast || fast.scope === 'admitted'
 				? 0
 				: fast.scope === 'files'
-					? Math.min(INTEGRATION_FAST_SHARDS, fast.files.length)
-					: INTEGRATION_FAST_SHARDS,
+					? Math.min(fastShards, fast.files.length)
+					: fastShards,
 		arch: required.some((suite) => suiteRows[suite].lane === 'arch') ? 1 : 0,
 		heavy: required.some((suite) => suiteRows[suite].lane === 'heavy') ? 1 : 0,
 		cohort: required.some((suite) => suiteRows[suite].lane === 'cohort') ? 1 : 0,
@@ -182,14 +227,17 @@ export function integrationPlan({
 	const value = {
 		schemaVersion: 1,
 		kind: 'integration-plan',
+		purpose,
 		mode: 'selected',
-		reason: `domains ${activation.domains.join(', ')} run the plan`,
+		reason: preflight
+			? 'the readiness preflight runs the plan'
+			: `domains ${activation.domains.join(', ')} run the plan`,
 		code: null,
 		base,
 		head,
 		verifierDigest: verifier.digest,
 		policyEpoch: verifier.policyEpoch,
-		safetyNetRun: safetyNet.runId ?? null,
+		safetyNetRun: preflight ? null : (safetyNet.runId ?? null),
 		enabled: activation.domains,
 		refused: [],
 		paused: [...paused].sort(),
@@ -271,7 +319,7 @@ export function certifyIntegration({
 		return { ok: false, mode: plan.mode, reason: 'the policy verifier is missing' };
 	}
 	const certification = certificationRecord({
-		purpose: 'integration',
+		purpose: plan.purpose ?? 'integration',
 		headSha,
 		baseSha,
 		planDigest: plan.digest,

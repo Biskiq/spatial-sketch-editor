@@ -2,15 +2,19 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+/**
+ * The CI profile: Minimal or Full.
+ *
+ * A pull request whose every change is documentation or a style-only editor
+ * change is Minimal: no suite runs and no claim is made. Anything else is
+ * Full. Which obligations a Full pull request actually runs is the planner's
+ * decision (a readiness preflight runs the plan; a diagnostic push runs its
+ * cheap lanes), so this classifier never narrows a population by path.
+ */
 const SHA = /^[0-9a-f]{40}$/;
 const EDITOR = 'apps/editor/';
-// Heavy and API suites follow their own paths on a pull request.
-const HEAVY_PATHS = /^(?:packages\/|apps\/editor\/src\/lib\/(?:layout|render|authoring)\/)/;
-const API_PATHS = /^(?:apps\/api\/(?!AGENTS\.md$)|packages\/)/;
 const PROTECTED_TEST = /\.(?:test\.(?:ts|mjs|js)|spec\.(?:ts|js))$/;
 const CONFIG = /(?:^|\/)(?:\.[^/]+|[^/]*config[^/]*|package(?:-lock)?\.json|Dockerfile[^/]*)$/i;
-const CRITICAL =
-	/(?:^|[\/.-])(?:auth|security|login|session|persist\w*|serializ\w*|schema|contract|kernel|geometry|topology|native-form|boundary|release|publication|save)(?=[\/.-]|$)/i;
 const DOCS = /^(?:(?:docs|broad-research)\/.*\.md|README\.md)$/i;
 
 function git(...args) {
@@ -75,16 +79,7 @@ function fileProfile({ path, status, oldMode, newMode }, read) {
 	) {
 		return 'minimal';
 	}
-	if (
-		/^apps\/editor\/src\/(?:lib\/(?:layout|platform|visitor|types|render\/layout|authoring\/(?:f4|layout|adapters|project-session))\/|routes\/p\/|hooks\.)/.test(
-			path,
-		) ||
-		CRITICAL.test(path) ||
-		/\.(?:json|wasm|sql|ya?ml|toml)$/.test(path)
-	)
-		return 'full';
-	// Ordinary editor source runs Lean. There is no separate focused profile.
-	return 'lean';
+	return 'full';
 }
 
 export function createPlan(eventName, event, head) {
@@ -131,16 +126,11 @@ export function createPlan(eventName, event, head) {
 		);
 		changes.push({ path, profile });
 	}
-	const profile = group
-		? 'full'
-		: changes.some((change) => change.profile !== 'minimal')
-			? 'lean'
-			: 'minimal';
-	// Full certification always carries both obligations, whatever the batch
-	// delta happens to touch; Lean follows the changed paths.
-	const heavy = group || changes.some((change) => HEAVY_PATHS.test(change.path));
-	const api = group || changes.some((change) => API_PATHS.test(change.path));
-	return { profile, head, base, heavy, api, changes };
+	const profile =
+		group || changes.some((change) => change.profile !== 'minimal') ? 'full' : 'minimal';
+	// Full carries both heavy and API; the plan decides what actually runs.
+	const full = profile === 'full';
+	return { profile, head, base, heavy: full, api: full, changes };
 }
 
 export function eventPlan() {

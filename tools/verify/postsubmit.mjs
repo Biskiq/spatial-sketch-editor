@@ -74,7 +74,7 @@ export function postsubmitPlan({ manifest, head, base = null }) {
 		})),
 		requiredSuites: suites.sort(),
 		// Membership is derived per lane shard count. The group ran the Full
-		// matrix, so the plan must say so; a Lean default would refuse every
+		// matrix, so the plan must say so; a two-shard default would refuse every
 		// four-shard group execution as a membership conflict.
 		full: true,
 		lanes: { ...POSTSUBMIT_LANES },
