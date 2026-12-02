@@ -4,7 +4,7 @@ import { finalize } from './finalization';
 import { unsupportedTransform, invalidFrame, nonFinitePoint, invalid, refusal } from './refusals';
 import {
 	resolveDestinationSupport,
-	resolveSupport,
+	resolvePlacementSupport,
 	readContactMinY,
 	upright,
 	entityScale,
@@ -128,11 +128,15 @@ export function planPlaceOnFloor(input: {
 
 	const point = worldPoint(input.frame, input.worldXZ);
 	if (point === null) return nonFinitePoint();
-	const support = resolveSupport(input.context, point, null, input.choice);
-	if (support.kind !== 'resolved') return support;
-
 	// A lifted object keeps its lift above the new support; a resting one rests.
 	const rest = restSupport(input.context, target.entity, contact.value, input.choice);
+	const support = resolvePlacementSupport(
+		input.context,
+		point,
+		rest.kind === 'resolved' ? rest.resting : null,
+		input.choice,
+	);
+	if (support.kind !== 'resolved') return support;
 	const lift = rest.kind === 'resolved' ? rest.lift : 0;
 	const scale = entityScale(target.entity);
 	const y = support.support.elevation + lift - scale * contact.value;

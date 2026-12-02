@@ -161,6 +161,8 @@ export type {
 	MetricSurfaceBasisResult,
 } from './metric-basis';
 
+export { surfaceLevelId } from './surface-level';
+
 export type {
 	LayoutGeometrySurfaceRef,
 	LayoutRegionSurfaceRef,

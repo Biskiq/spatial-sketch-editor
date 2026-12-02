@@ -776,10 +776,10 @@ export function createStageInputArbiter(input: StageInputArbiterInput) {
 		if (hit.kind === 'none') {
 			// The Plan places no fragment for an excluded source, so a miss cannot say
 			// which subject the creator meant. Exclusion reasons and Reveal live on the
-			// Index, and this notice points there without pretending to localize. An
-			// ordinary empty click says nothing.
+			// Index; an ordinary empty click says nothing.
 			const planView = input.planView();
-			if (planView !== null && planView.membership.some((row) => !row.eligible)) {
+			const membership = planView === null ? [] : planView.membership;
+			if (membership.some((row) => !row.eligible && row.reason !== 'included')) {
 				input.onNotice(
 					'Nothing selectable there — some subjects are excluded from this Plan; Reveal one from the Index.',
 				);

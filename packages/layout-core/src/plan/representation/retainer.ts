@@ -15,7 +15,6 @@ import type {
 	CompiledRoom,
 	LayoutBounds2,
 } from '../../geometry/types';
-import type { LayoutVec2 } from '../../geometry/coordinates';
 import { subjectBaseReader } from '../../geometry/subject-base';
 import {
 	accumulateBounds,
@@ -23,11 +22,19 @@ import {
 	finishedBounds,
 	objectCandidate,
 	openingCandidate,
+	planTiers,
 	roomFloorCandidate,
 	wallCandidatesOf,
-	wallPeakHeight,
 } from './geometry';
 import { regionCandidatesOf } from './region-section';
+import {
+	type PlanEntry,
+	objectUnchanged,
+	openingUnchanged,
+	roomFloorUnchanged,
+	wallUnchanged,
+} from './retainer-match';
+import { compareCodeUnits, compareEntries, insertionPoint } from './retainer-order';
 import type { MeasurementContext } from './membership';
 import {
 	PLAN_VIEWS,
@@ -37,56 +44,33 @@ import {
 	measureCandidates,
 	measurementContext,
 	membershipIndexes,
-	parameterIssues,
 	planDependsOnTarget,
 	sourceMembership,
 } from './membership';
+import { parameterIssues } from './parameters';
 import type {
 	Candidate,
 	PlanEvaluation,
 	PlanEvaluationResult,
 	PlanFragment,
-	PlanMembershipReason,
+	PlanLevelBelow,
 	PlanParameters,
 	PlanSourceContext,
 	PlanSourceKind,
 	PlanSourceMembership,
-	PlanStream,
 	PlanStreams,
-	PlanSubRef,
-	SourceExtent,
-	SourcePlan,
 } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
+import { levelBelowOfRecords } from './level-below-records';
 
 /* ------------------------------------------------------------------------- *
  * Incremental evaluation
  * ------------------------------------------------------------------------- */
 
-/**
- * One candidate's measured placement, retained **independently of any generation**.
- *
- * This is the unit of reuse. Nothing here depends on the compile generation (only the
- * fragment's `ref` does), so a new generation — every accepted edit — reuses it and
- * recreates only the fragments. Nothing here depends on the parameters either, which is
- * why a parameter change re-derives and a geometry change does not.
- *
- * `extent` is kept although the fragment does not expose it: it is how the next
- * evaluation recognises that this placement is still the one the compiled record
- * describes, without re-deriving it (see `wallUnchanged` and friends).
- */
-type PlanEntry = {
-	readonly regionKey?: string;
-	readonly reason: PlanMembershipReason;
-	readonly subRef: PlanSubRef | null;
-	readonly plan: SourcePlan;
-	readonly extent: SourceExtent;
-	readonly placement: { readonly stream: PlanStream; readonly elevationMeters: number } | null;
-};
-
 /** One source's retained derivation: its membership row and its placements. */
 type SourceRecord = {
 	readonly entries: readonly PlanEntry[];
+	readonly candidates: readonly Candidate[];
 	readonly membership: PlanSourceMembership;
 	/** The reconciliation pass that last confirmed this record; duplicate detection only. */
 	stamp: number;
@@ -110,181 +94,6 @@ type KindIndex = {
 	byId: PersistentMap<string, SourceRecord>;
 };
 
-/**
- * Two placements of one source, in the order the fragment comparator declares.
- *
- * Within a source every fragment shares its kind and id, so the interval is the whole
- * remaining order — which is why a source's placements can be sorted once, when they are
- * derived, instead of on every evaluation.
- */
-function compareEntries(left: PlanEntry, right: PlanEntry): number {
-	const leftStart = left.subRef?.kind === 'interval' ? left.subRef.start : 0;
-	const rightStart = right.subRef?.kind === 'interval' ? right.subRef.start : 0;
-	if (leftStart !== rightStart) return leftStart - rightStart;
-	const leftEnd = left.subRef?.kind === 'interval' ? left.subRef.end : 0;
-	const rightEnd = right.subRef?.kind === 'interval' ? right.subRef.end : 0;
-	return leftEnd - rightEnd;
-}
-
-function compareCodeUnits(left: string, right: string): number {
-	return left < right ? -1 : left > right ? 1 : 0;
-}
-
-/** The index `id` occupies in a sorted id list, by binary search (`ids` stays sorted). */
-function insertionPoint(ids: readonly string[], id: string): number {
-	let low = 0;
-	let high = ids.length;
-	while (low < high) {
-		const middle = (low + high) >>> 1;
-		if (compareCodeUnits(ids[middle]!, id) < 0) low = middle + 1;
-		else high = middle;
-	}
-	return low;
-}
-
-function samePoint(left: LayoutVec2, right: LayoutVec2): boolean {
-	return left[0] === right[0] && left[1] === right[1];
-}
-
-function samePoints(left: readonly LayoutVec2[], right: readonly LayoutVec2[]): boolean {
-	if (left === right) return true;
-	if (left.length !== right.length) return false;
-	for (let index = 0; index < left.length; index += 1) {
-		const a = left[index]!;
-		const b = right[index]!;
-		if (a[0] !== b[0] || a[1] !== b[1]) return false;
-	}
-	return true;
-}
-
-/**
- * Does a retained Wall still describe this compiled Wall?
- *
- * The comparison reads **exactly the fields the derivation reads** — the attributes a
- * source's placement is made of — so "unchanged" here means "re-deriving would produce
- * these same entries". It allocates nothing, which is the whole point: an untouched
- * source costs a handful of numeric comparisons instead of a candidate object, a measured
- * candidate, a membership row and a sort insertion.
- *
- * Spans are compared **by interval**, not by array position. The derivation sorts its
- * placements by interval (`compareEntries`), while `solidSpans` arrives in whatever order
- * the compiler emitted, so pairing index to index is only valid when the two orders agree.
- * When they do not, the positional pass fails and the interval-keyed pass decides — which
- * is why an untouched Wall is proved unchanged rather than re-derived. The positional pass
- * exists because it allocates nothing and is the common case.
- */
-function wallUnchanged(
-	entries: readonly PlanEntry[],
-	wall: CompiledPhysicalWall,
-	baseY: number,
-): boolean {
-	if (wall.solidSpans.length === 0) {
-		// A solid-less Wall still has a **declared height**, and the derivation reads it
-		// for the candidate's extent — which is what the depth window measures. Checking
-		// only the (empty) plan geometry here would let a height change keep a stale
-		// `reason` and `depthBelowCutMeters` on the membership row.
-		const entry = entries[0];
-		return (
-			entries.length === 1 &&
-			entry !== undefined &&
-			entry.plan.kind === 'polyline' &&
-			entry.extent.minY === baseY &&
-			entry.extent.maxY === baseY + wallPeakHeight(wall)
-		);
-	}
-	if (entries.length !== wall.solidSpans.length) return false;
-	let positional = true;
-	for (let index = 0; index < wall.solidSpans.length; index += 1) {
-		if (!spanMatchesEntry(entries[index]!, wall.solidSpans[index]!, baseY)) {
-			positional = false;
-			break;
-		}
-	}
-	if (positional) return true;
-	// Same set, different order — or two spans that share an interval at different
-	// elevations, which a Wall genuinely has where a lower and an upper solid start and end
-	// together. Pair by the **whole derived placement** instead: interval, elevation and
-	// plan points. Two spans agreeing on all three are interchangeable, so a bucket is not
-	// a guess.
-	const expected = new Map<string, number>();
-	for (const span of wall.solidSpans) {
-		const key = `${span.startDistance}|${span.endDistance}|${baseY + span.bottomY}|${baseY + span.topY}|${span.start[0]}|${span.start[1]}|${span.end[0]}|${span.end[1]}`;
-		expected.set(key, (expected.get(key) ?? 0) + 1);
-	}
-	for (const entry of entries) {
-		const plan = entry.plan;
-		if (entry.subRef?.kind !== 'interval' || plan.kind !== 'span') return false;
-		const key = `${entry.subRef.start}|${entry.subRef.end}|${entry.extent.minY}|${entry.extent.maxY}|${plan.start[0]}|${plan.start[1]}|${plan.end[0]}|${plan.end[1]}`;
-		const remaining = expected.get(key) ?? 0;
-		if (remaining === 0) return false;
-		expected.set(key, remaining - 1);
-	}
-	return true;
-}
-
-/** Does this retained placement still describe that compiled span, field for field? */
-function spanMatchesEntry(
-	entry: PlanEntry,
-	span: CompiledPhysicalWall['solidSpans'][number],
-	baseY: number,
-): boolean {
-	if (entry.extent.minY !== baseY + span.bottomY || entry.extent.maxY !== baseY + span.topY)
-		return false;
-	if (
-		entry.subRef?.kind !== 'interval' ||
-		entry.subRef.start !== span.startDistance ||
-		entry.subRef.end !== span.endDistance
-	)
-		return false;
-	const plan = entry.plan;
-	return plan.kind === 'span' && samePoint(plan.start, span.start) && samePoint(plan.end, span.end);
-}
-
-function openingUnchanged(
-	entries: readonly PlanEntry[],
-	opening: CompiledOpening,
-	baseY: number,
-): boolean {
-	if (entries.length !== 1) return false;
-	const entry = entries[0]!;
-	const plan = entry.plan;
-	return (
-		entry.extent.minY === baseY + opening.sillHeight &&
-		entry.extent.maxY === baseY + opening.sillHeight + opening.height &&
-		entry.subRef?.kind === 'interval' &&
-		entry.subRef.start === opening.offset &&
-		entry.subRef.end === opening.offset + opening.width &&
-		plan.kind === 'polyline' &&
-		samePoints(plan.polyline, opening.centerPolyline)
-	);
-}
-
-function objectUnchanged(entries: readonly PlanEntry[], object: CompiledLayoutObject): boolean {
-	if (entries.length !== 1) return false;
-	const entry = entries[0]!;
-	const plan = entry.plan;
-	return (
-		entry.extent.minY === object.worldAabb.min[1] &&
-		entry.extent.maxY === object.worldAabb.max[1] &&
-		entry.subRef === null &&
-		plan.kind === 'polygon' &&
-		samePoints(plan.polygon, object.planFootprint)
-	);
-}
-
-function roomFloorUnchanged(entries: readonly PlanEntry[], room: CompiledRoom): boolean {
-	if (entries.length !== 1) return false;
-	const entry = entries[0]!;
-	const plan = entry.plan;
-	return (
-		entry.extent.minY === room.floorElevation &&
-		entry.extent.maxY === room.floorElevation &&
-		entry.subRef === null &&
-		plan.kind === 'polygon' &&
-		samePoints(plan.polygon, room.floorPolygon)
-	);
-}
-
 /** A retainer's handle; see `createPlanRetainer`. */
 export type PlanRetainer = {
 	/** The Plan for this compiled Layout, parameters and context — exactly what
@@ -297,6 +106,221 @@ export type PlanRetainer = {
 	/** Drop every retained record; the next evaluation derives every source again. */
 	clear(): void;
 };
+
+/** The first fragment of a source, from this evaluation's captured records. */
+function fragmentOfSource(
+	sources: readonly {
+		readonly kind: PlanSourceKind;
+		readonly byId: PersistentMap<string, SourceRecord>;
+	}[],
+	firstFragment: Map<string, PlanFragment>,
+	generationId: string,
+	sourceId: string,
+): PlanFragment | undefined {
+	const cached = firstFragment.get(sourceId);
+	if (cached !== undefined) return cached;
+	for (const source of sources) {
+		const record = source.byId.get(sourceId);
+		if (record === undefined) continue;
+		for (const entry of record.entries) {
+			const placement = entry.placement;
+			if (placement === null) continue;
+			const fragment = fragmentFor(
+				generationId,
+				sourceId,
+				source.kind,
+				entry.subRef,
+				entry.plan,
+				placement.stream,
+				record.membership.reason,
+				placement.elevationMeters,
+				entry.eligible,
+			);
+			firstFragment.set(sourceId, fragment);
+			return fragment;
+		}
+		return undefined;
+	}
+	return undefined;
+}
+
+/**
+ * Build the evaluation an interactive host receives: exact values, produced only when
+ * they are asked for.
+ *
+ * **Why the output is demand-driven.** The ratified output is the complete fragment,
+ * membership and bounds set, and a consumer that asks for it must get exactly that —
+ * `Omega(F)` fragments, each carrying the generation it was compiled at. What the
+ * editor's live path actually asks for on an accepted edit is much smaller: one
+ * selected source's fragment, one source's membership row, and (on a click) the
+ * eligible set. Producing the complete output eagerly charged every edit for what only
+ * a click or a panel needed. The getters below keep the contract exactly as it is and
+ * move the cost to whoever reads it, which is the difference between "the output is
+ * `Omega(F)`" (true, and unavoidable) and "an edit must produce it" (false).
+ *
+ * **Why the sources are captured.** The getters run later than this function, possibly
+ * after the retainer has evaluated a newer generation. They therefore read a snapshot
+ * passed in explicitly — each kind's id array (already replaced, never mutated) and a
+ * fork of its persistent record map (`O(1)`, sharing the root) — and never the retainer's
+ * live index. Without
+ * that, holding one plan across a later evaluation would materialize the *newer*
+ * sources under the *older* generation, which is exactly the kind of quiet divergence
+ * this file exists to avoid.
+ */
+function assemble(
+	sources: readonly {
+		readonly kind: PlanSourceKind;
+		readonly ids: readonly string[];
+		readonly byId: PersistentMap<string, SourceRecord>;
+	}[],
+	parameters: PlanParameters,
+	context: PlanSourceContext,
+	measurement: MeasurementContext,
+): PlanEvaluation {
+	let membershipRows: PlanSourceMembership[] | null = null;
+	let fragmentRows: PlanFragment[] | null = null;
+	let streamRows: PlanStreams | null = null;
+	let unmatched: string[] | null = null;
+	let bounds: LayoutBounds2 | null = null;
+	let boundsReady = false;
+	let levelBelowRow: PlanLevelBelow | null | undefined;
+	const firstFragment = new Map<string, PlanFragment>();
+
+	// Kinds in declared order, ids in ascending order, placements in interval order:
+	// the maintained order *is* the order a whole-population sort would produce.
+	const eachSource = (
+		visit: (kind: PlanSourceKind, id: string, record: SourceRecord) => void,
+	): void => {
+		for (const source of sources) {
+			for (const id of source.ids) {
+				const record = source.byId.get(id);
+				if (record !== undefined) visit(source.kind, id, record);
+			}
+		}
+	};
+
+	const fragmentOf = (sourceId: string) =>
+		fragmentOfSource(sources, firstFragment, context.generationId, sourceId);
+	const plan: PlanEvaluation = {
+		generationId: context.generationId,
+		datumMeters: context.datumMeters,
+		cutHeightMeters: measurement.cutHeightMeters,
+		cutElevationMeters: measurement.cutElevation,
+		depthMeters: measurement.depthMeters,
+		lateralSpanHalfWidthMeters: parameters.lateralSpanHalfWidthMeters,
+		target: context.target,
+		sourceKindFilter:
+			parameters.sourceKindFilter === null ? null : [...parameters.sourceKindFilter],
+		reveal: [...parameters.reveal],
+		get streams(): PlanStreams {
+			if (streamRows === null) {
+				const all = plan.fragments;
+				streamRows = {
+					cut: all.filter((fragment) => fragment.ref.stream === 'cut'),
+					projected: all.filter((fragment) => fragment.ref.stream === 'projected'),
+					hidden: all.filter((fragment) => fragment.ref.stream === 'hidden'),
+					symbol: all.filter((fragment) => fragment.ref.stream === 'symbol'),
+				};
+			}
+			return streamRows;
+		},
+		get fragments(): readonly PlanFragment[] {
+			if (fragmentRows !== null) return fragmentRows;
+			const rows: PlanFragment[] = [];
+			// Which sources already contributed a row, so a source's **first** placement can
+			// adopt the object `planFragmentOf` may already have handed out, while its other
+			// placements still get their own fragment.
+			const emitted = new Set<string>();
+			eachSource((kind, id, record) => {
+				for (const entry of record.entries) {
+					const placement = entry.placement;
+					if (placement === null) continue;
+					const first = !emitted.has(id);
+					emitted.add(id);
+					const known = first ? firstFragment.get(id) : undefined;
+					const fragment =
+						known ??
+						fragmentFor(
+							context.generationId,
+							id,
+							kind,
+							entry.subRef,
+							entry.plan,
+							placement.stream,
+							record.membership.reason,
+							placement.elevationMeters,
+							entry.eligible,
+						);
+					if (first) firstFragment.set(id, fragment);
+					rows.push(fragment);
+				}
+			});
+			fragmentRows = rows;
+			fragmentIndexes.set(rows, firstFragment);
+			countWork('plan:output-fragments', rows.length);
+			return rows;
+		},
+		get membership(): readonly PlanSourceMembership[] {
+			if (membershipRows !== null) return membershipRows;
+			const rows: PlanSourceMembership[] = [];
+			const bySource = new Map<string, PlanSourceMembership>();
+			eachSource((_kind, id, record) => {
+				rows.push(record.membership);
+				bySource.set(id, record.membership);
+			});
+			membershipRows = rows;
+			membershipIndexes.set(rows, bySource);
+			countWork('plan:output-membership', rows.length);
+			return rows;
+		},
+		get unmatchedRevealIds(): readonly string[] {
+			if (unmatched === null) {
+				unmatched = [];
+				for (const id of measurement.reveal) {
+					const hosted = sources.some((source) => source.byId.has(id));
+					if (!hosted) unmatched.push(id);
+				}
+				unmatched.sort();
+			}
+			return unmatched;
+		},
+		get bounds(): LayoutBounds2 | null {
+			if (!boundsReady) {
+				const state = emptyBounds();
+				eachSource((_kind, _id, record) => {
+					for (const entry of record.entries)
+						if (entry.placement !== null) accumulateBounds(state, entry.plan);
+				});
+				bounds = finishedBounds(state);
+				boundsReady = true;
+			}
+			return bounds;
+		},
+		get levelBelow(): PlanLevelBelow | null {
+			if (levelBelowRow === undefined) {
+				levelBelowRow = levelBelowOfRecords({
+					tiers: measurement.tiers,
+					generationId: context.generationId,
+					eachSource,
+					filter: measurement.filter,
+					target: context.target,
+				});
+			}
+			return levelBelowRow;
+		},
+	};
+	PLAN_VIEWS.set(plan, {
+		fragmentOf,
+		membershipOf(sourceId) {
+			for (const source of sources) {
+				const record = source.byId.get(sourceId);
+				if (record !== undefined) return record.membership;
+			}
+			return null;
+		},
+	});
+	return plan;
+}
 
 /**
  * Create an evaluator that retains what the previous evaluation derived.
@@ -365,7 +389,6 @@ export function createPlanRetainer(): PlanRetainer {
 	for (const kind of PLAN_SOURCE_KINDS) {
 		indexes.set(kind, { ids: [], byId: PersistentMap.from<string, SourceRecord>([]) });
 	}
-
 	function clear(): void {
 		derivation = null;
 		generation = null;
@@ -381,23 +404,13 @@ export function createPlanRetainer(): PlanRetainer {
 			index.byId = PersistentMap.from<string, SourceRecord>([]);
 		}
 	}
-
 	/** The same compiled object as last time, when the runtime can still see it. */
 	function sameSource(compiled: CompiledLayoutGeometry): boolean {
 		return retainedSource !== null && retainedSource.deref() === compiled;
 	}
-
 	function rememberSource(compiled: CompiledLayoutGeometry): void {
 		retainedSource = typeof WeakRef === 'function' ? new WeakRef(compiled) : null;
 	}
-
-	/**
-	 * Reconcile one kind against its compiled records, in one walk.
-	 *
-	 * Returns the ids this pass added, or `null` when this kind cannot be reproduced
-	 * incrementally — a source id appears twice in the kind, which the reference evaluator
-	 * merges into one membership row and this retainer does not model.
-	 */
 	/** Derive one source's entries and membership row from its candidates, and retain it. */
 	function derive(
 		kind: PlanSourceKind,
@@ -408,7 +421,9 @@ export function createPlanRetainer(): PlanRetainer {
 		const measured = measureCandidates(candidates, measurement);
 		const entries: PlanEntry[] = measured.map((entry) => ({
 			reason: entry.reason,
+			eligible: entry.eligible,
 			regionKey: entry.candidate.regionKey,
+			levelId: entry.candidate.levelId,
 			subRef: entry.candidate.subRef,
 			plan: entry.candidate.plan,
 			extent: entry.candidate.extent,
@@ -417,13 +432,15 @@ export function createPlanRetainer(): PlanRetainer {
 		// Within one source every placement sorts by the same interval the fragment
 		// comparator uses, so the maintained order is the declared order.
 		entries.sort(compareEntries);
-		indexes
-			.get(kind)!
-			.byId.set(id, { entries, membership: sourceMembership(id, measured), stamp: pass });
+		indexes.get(kind)!.byId.set(id, {
+			entries,
+			candidates,
+			membership: sourceMembership(id, measured),
+			stamp: pass,
+		});
 		countWork('plan:source-derived');
 		countWork(`plan:source-derived:${kind}`);
 	}
-
 	function walkWalls(
 		geometry: CompiledLayoutGeometry,
 		visit: (wall: CompiledPhysicalWall) => void,
@@ -434,12 +451,17 @@ export function createPlanRetainer(): PlanRetainer {
 		if (!forEachRetainedCompiledWall(geometry, visit))
 			for (const wall of geometry.walls) visit(wall);
 	}
-
 	function walkRooms(geometry: CompiledLayoutGeometry, visit: (room: CompiledRoom) => void): void {
 		if (!forEachRetainedCompiledRoom(geometry, visit))
 			for (const room of geometry.rooms) visit(room);
 	}
-
+	/**
+	 * Reconcile one kind against its compiled records, in one walk.
+	 *
+	 * Returns the ids this pass added, or `null` when this kind cannot be reproduced
+	 * incrementally — a source id appears twice in the kind, which the reference evaluator
+	 * merges into one membership row and this retainer does not model.
+	 */
 	function reconcileKind<T>(
 		kind: PlanSourceKind,
 		walk: (visit: (record: T) => void) => void,
@@ -504,202 +526,12 @@ export function createPlanRetainer(): PlanRetainer {
 		return fresh;
 	}
 
-	/**
-	 * Build the evaluation an interactive host receives: exact values, produced only when
-	 * they are asked for.
-	 *
-	 * **Why the output is demand-driven.** The ratified output is the complete fragment,
-	 * membership and bounds set, and a consumer that asks for it must get exactly that —
-	 * `Omega(F)` fragments, each carrying the generation it was compiled at. What the
-	 * editor's live path actually asks for on an accepted edit is much smaller: one
-	 * selected source's fragment, one source's membership row, and (on a click) the
-	 * eligible set. Producing the complete output eagerly charged every edit for what only
-	 * a click or a panel needed. The getters below keep the contract exactly as it is and
-	 * move the cost to whoever reads it, which is the difference between "the output is
-	 * `Omega(F)`" (true, and unavoidable) and "an edit must produce it" (false).
-	 *
-	 * **Why the sources are captured.** The getters run later than this function, possibly
-	 * after the retainer has evaluated a newer generation. They therefore read a snapshot —
-	 * each kind's id array (already replaced, never mutated) and a fork of its persistent
-	 * record map (`O(1)`, sharing the root) — and never the retainer's live index. Without
-	 * that, holding one plan across a later evaluation would materialize the *newer*
-	 * sources under the *older* generation, which is exactly the kind of quiet divergence
-	 * this file exists to avoid.
-	 */
-	function assemble(
-		parameters: PlanParameters,
-		context: PlanSourceContext,
-		measurement: MeasurementContext,
-	): PlanEvaluation {
-		let membershipRows: PlanSourceMembership[] | null = null;
-		let fragmentRows: PlanFragment[] | null = null;
-		let streamRows: PlanStreams | null = null;
-		let unmatched: string[] | null = null;
-		let bounds: LayoutBounds2 | null = null;
-		let boundsReady = false;
-		const firstFragment = new Map<string, PlanFragment>();
-
-		// This evaluation's sources, captured now: see the doc block above.
-		const sources = PLAN_SOURCE_KINDS.map((kind) => {
-			const index = indexes.get(kind)!;
-			return { kind, ids: index.ids, byId: index.byId.fork() };
-		});
-
-		// Kinds in declared order, ids in ascending order, placements in interval order:
-		// the maintained order *is* the order a whole-population sort would produce.
-		const eachSource = (
-			visit: (kind: PlanSourceKind, id: string, record: SourceRecord) => void,
-		): void => {
-			for (const source of sources) {
-				for (const id of source.ids) {
-					const record = source.byId.get(id);
-					if (record !== undefined) visit(source.kind, id, record);
-				}
-			}
-		};
-
-		const fragmentOf = (sourceId: string): PlanFragment | undefined => {
-			const cached = firstFragment.get(sourceId);
-			if (cached !== undefined) return cached;
-			for (const source of sources) {
-				const record = source.byId.get(sourceId);
-				if (record === undefined) continue;
-				for (const entry of record.entries) {
-					const placement = entry.placement;
-					if (placement === null) continue;
-					const fragment = fragmentFor(
-						context.generationId,
-						sourceId,
-						source.kind,
-						entry.subRef,
-						entry.plan,
-						placement.stream,
-						record.membership.reason,
-						placement.elevationMeters,
-					);
-					firstFragment.set(sourceId, fragment);
-					return fragment;
-				}
-				return undefined;
-			}
-			return undefined;
-		};
-
-		const plan: PlanEvaluation = {
-			generationId: context.generationId,
-			datumMeters: context.datumMeters,
-			cutHeightMeters: parameters.cutHeightMeters,
-			cutElevationMeters: measurement.cutElevation,
-			depthMeters: parameters.depthMeters,
-			lateralSpanHalfWidthMeters: parameters.lateralSpanHalfWidthMeters,
-			target: context.target,
-			sourceKindFilter:
-				parameters.sourceKindFilter === null ? null : [...parameters.sourceKindFilter],
-			reveal: [...parameters.reveal],
-			get streams(): PlanStreams {
-				if (streamRows === null) {
-					const all = plan.fragments;
-					streamRows = {
-						cut: all.filter((fragment) => fragment.ref.stream === 'cut'),
-						projected: all.filter((fragment) => fragment.ref.stream === 'projected'),
-						hidden: all.filter((fragment) => fragment.ref.stream === 'hidden'),
-						symbol: all.filter((fragment) => fragment.ref.stream === 'symbol'),
-					};
-				}
-				return streamRows;
-			},
-			get fragments(): readonly PlanFragment[] {
-				if (fragmentRows !== null) return fragmentRows;
-				const rows: PlanFragment[] = [];
-				// Which sources already contributed a row, so a source's **first** placement can
-				// adopt the object `planFragmentOf` may already have handed out, while its other
-				// placements still get their own fragment.
-				const emitted = new Set<string>();
-				eachSource((kind, id, record) => {
-					for (const entry of record.entries) {
-						const placement = entry.placement;
-						if (placement === null) continue;
-						const first = !emitted.has(id);
-						emitted.add(id);
-						const known = first ? firstFragment.get(id) : undefined;
-						const fragment =
-							known ??
-							fragmentFor(
-								context.generationId,
-								id,
-								kind,
-								entry.subRef,
-								entry.plan,
-								placement.stream,
-								record.membership.reason,
-								placement.elevationMeters,
-							);
-						if (first) firstFragment.set(id, fragment);
-						rows.push(fragment);
-					}
-				});
-				fragmentRows = rows;
-				fragmentIndexes.set(rows, firstFragment);
-				countWork('plan:output-fragments', rows.length);
-				return rows;
-			},
-			get membership(): readonly PlanSourceMembership[] {
-				if (membershipRows !== null) return membershipRows;
-				const rows: PlanSourceMembership[] = [];
-				const bySource = new Map<string, PlanSourceMembership>();
-				eachSource((_kind, id, record) => {
-					rows.push(record.membership);
-					bySource.set(id, record.membership);
-				});
-				membershipRows = rows;
-				membershipIndexes.set(rows, bySource);
-				countWork('plan:output-membership', rows.length);
-				return rows;
-			},
-			get unmatchedRevealIds(): readonly string[] {
-				if (unmatched === null) {
-					unmatched = [];
-					for (const id of measurement.reveal) {
-						const hosted = sources.some((source) => source.byId.has(id));
-						if (!hosted) unmatched.push(id);
-					}
-					unmatched.sort();
-				}
-				return unmatched;
-			},
-			get bounds(): LayoutBounds2 | null {
-				if (!boundsReady) {
-					const state = emptyBounds();
-					eachSource((_kind, _id, record) => {
-						for (const entry of record.entries)
-							if (entry.placement !== null) accumulateBounds(state, entry.plan);
-					});
-					bounds = finishedBounds(state);
-					boundsReady = true;
-				}
-				return bounds;
-			},
-		};
-		PLAN_VIEWS.set(plan, {
-			fragmentOf,
-			membershipOf(sourceId) {
-				for (const source of sources) {
-					const record = source.byId.get(sourceId);
-					if (record !== undefined) return record.membership;
-				}
-				return null;
-			},
-		});
-		return plan;
-	}
-
 	/** The compiler's own delta, when it can prove one; `null` means "walk everything". */
 	function deltaOf(compiled: CompiledLayoutGeometry): CompiledSourceDelta | null {
 		const previous = retainedSource === null ? undefined : retainedSource.deref();
 		if (previous === undefined || previous === compiled) return null;
 		return diffCompiledSources(previous, compiled) ?? null;
 	}
-
 	/**
 	 * Apply a proven delta: re-derive exactly the records it names, and nothing else.
 	 *
@@ -725,6 +557,14 @@ export function createPlanRetainer(): PlanRetainer {
 		// same subject base the complete walk uses, so ML11b's `baseOffset` reaches
 		// both paths without a second datum read.
 		const baseOf = subjectBaseReader(compiled);
+		// A Level is only derived when there is a trace to filter; a Plan with no
+		// below Level must not pay for one. An object's Level is its Room's, read
+		// from the retained room-floor record: O(1) and never the complete Rooms array.
+		const tracing = (measurement.tiers?.below ?? null) !== null;
+		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
+			object.roomId !== undefined && tracing
+				? rooms.get(object.roomId)?.entries[0]?.levelId
+				: undefined;
 
 		// 1. Validate. Nothing is derived until every source the delta names is proved to be
 		// one this retainer hosts — a refusal must leave the retained state as it was.
@@ -746,8 +586,14 @@ export function createPlanRetainer(): PlanRetainer {
 			// windows for no reason, so the same per-source predicate the fallback uses decides.
 			for (const opening of wall.openings) {
 				const retained = openings.get(opening.openingId)!;
-				if (!openingUnchanged(retained.entries, opening, baseY)) {
-					derive('opening', opening.openingId, [openingCandidate(opening, baseY)], measurement);
+				const levelId = tracing ? wall.floorId : undefined;
+				if (!openingUnchanged(retained.entries, opening, baseY, levelId)) {
+					derive(
+						'opening',
+						opening.openingId,
+						[openingCandidate(opening, baseY, levelId)],
+						measurement,
+					);
 				}
 			}
 		}
@@ -763,7 +609,12 @@ export function createPlanRetainer(): PlanRetainer {
 			// replaced, and the compiler proved the unit's ids are unchanged in order, so
 			// every other object's retained derivation still describes that same record.
 			for (const object of delta.objects) {
-				derive('object', object.objectId, [objectCandidate(object)], measurement);
+				derive(
+					'object',
+					object.objectId,
+					[objectCandidate(object, levelOfObject(object))],
+					measurement,
+				);
 			}
 		}
 		countWork('plan:source-delta-applied');
@@ -782,9 +633,13 @@ export function createPlanRetainer(): PlanRetainer {
 		// shift its own Walls and Openings and leave every other Level untouched.
 		const baseOf = subjectBaseReader(compiled);
 		const baseByWallId = new Map<string, number>();
+		// Level identity is trace input only: a Plan with no below Level derives none.
+		const tracing = (measurement.tiers?.below ?? null) !== null;
+		const levelByWallId = tracing ? new Map<string, string>() : null;
 		openingsAreUnique = true;
 		walkWalls(compiled, (wall) => {
 			baseByWallId.set(wall.wallId, baseOf(wall));
+			levelByWallId?.set(wall.wallId, wall.floorId);
 			for (const opening of wall.openings) {
 				if (openingIds.has(opening.openingId)) {
 					openingsAreUnique = false;
@@ -807,6 +662,14 @@ export function createPlanRetainer(): PlanRetainer {
 		// malformed record; the origin is the documented compiled-subject fallback.
 		const openingBase = (opening: CompiledOpening): number =>
 			baseByWallId.get(opening.segmentId) ?? 0;
+		const openingLevel = (opening: CompiledOpening): string | undefined =>
+			levelByWallId?.get(opening.segmentId);
+		// Walk the retained Room root once (only when tracing), like every other
+		// complete-walk reader; `compiled.rooms` is a lazy array this must not force.
+		const levelByRoomId = new Map<string, string>();
+		if (tracing) walkRooms(compiled, (room) => levelByRoomId.set(room.roomId, room.floorId));
+		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
+			object.roomId === undefined ? undefined : levelByRoomId.get(object.roomId);
 		const openingsAdded =
 			walls === null
 				? null
@@ -816,8 +679,9 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const opening of openingList) visit(opening);
 						},
 						(opening) => opening.openingId,
-						(opening) => [openingCandidate(opening, openingBase(opening))],
-						(previous, opening) => openingUnchanged(previous, opening, openingBase(opening)),
+						(opening) => [openingCandidate(opening, openingBase(opening), openingLevel(opening))],
+						(previous, opening) =>
+							openingUnchanged(previous, opening, openingBase(opening), openingLevel(opening)),
 						measurement,
 						rederive,
 					);
@@ -830,8 +694,8 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const object of compiled.objects) visit(object);
 						},
 						(object) => object.objectId,
-						(object) => [objectCandidate(object)],
-						objectUnchanged,
+						(object) => [objectCandidate(object, levelOfObject(object))],
+						(previous, object) => objectUnchanged(previous, object, levelOfObject(object)),
 						measurement,
 						rederive,
 					);
@@ -877,7 +741,6 @@ export function createPlanRetainer(): PlanRetainer {
 			})
 		);
 	}
-
 	return {
 		evaluate(compiled, parameters, context) {
 			const issues = parameterIssues(parameters, context);
@@ -890,6 +753,9 @@ export function createPlanRetainer(): PlanRetainer {
 				};
 			}
 
+			// Tiers are a derivation input: a neighbouring datum moves the cut, depth
+			// bottom, presence and trace without touching the working datum.
+			const tiers = planTiers(compiled, context.datumMeters);
 			// Everything the derivation reads, in one unambiguous string. The generation is
 			// deliberately absent: a new generation changes the fragments, never a derivation.
 			const nextDerivation = JSON.stringify([
@@ -900,6 +766,7 @@ export function createPlanRetainer(): PlanRetainer {
 				parameters.sourceKindFilter,
 				parameters.reveal,
 				planDependsOnTarget(parameters) ? context.target : null,
+				tiers,
 			]);
 			if (
 				result !== null &&
@@ -911,7 +778,7 @@ export function createPlanRetainer(): PlanRetainer {
 			}
 
 			pass += 1;
-			const measurement = measurementContext(parameters, context);
+			const measurement = measurementContext(parameters, context, tiers);
 			const rederive = derivation !== nextDerivation;
 			// Ask the compiler's persistent roots first. Their answer is a difference between
 			// two proven roots — not a caller's claim about which entities are dirty — and
@@ -923,9 +790,15 @@ export function createPlanRetainer(): PlanRetainer {
 				return evaluateLayoutPlan(compiled, parameters, context);
 			}
 
+			// Captured explicitly: the hoisted assembly reads only this snapshot, never
+			// the retainer's live index, so a later evaluation cannot change its output.
+			const sources = PLAN_SOURCE_KINDS.map((kind) => {
+				const index = indexes.get(kind)!;
+				return { kind, ids: index.ids, byId: index.byId.fork() };
+			});
 			const evaluated: PlanEvaluationResult = {
 				kind: 'evaluated',
-				plan: assemble(parameters, context, measurement),
+				plan: assemble(sources, parameters, context, measurement),
 			};
 			derivation = nextDerivation;
 			generation = context.generationId;

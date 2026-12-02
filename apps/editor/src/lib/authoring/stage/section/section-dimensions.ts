@@ -19,7 +19,13 @@
  * Priority is the B.4 table's order. The CSS component drops a label whose box
  * overlaps a higher-priority one; this module only orders and caps.
  */
-import type { SectionEvaluation, SectionFragment, SectionVec2 } from '@portfolio/layout-core/world';
+import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type {
+	PlanSourceKind,
+	SectionEvaluation,
+	SectionFragment,
+	SectionVec2,
+} from '@portfolio/layout-core/world';
 import { formatMeters } from '../stage-drafting';
 
 export type SectionDimensionAxis = 'horizontal' | 'vertical' | 'level';
@@ -68,10 +74,23 @@ function level(v: number, priority: number): SectionDimensionMark {
 	return { a: [0, v], b: [0, v], label: '±0.00 m', axis: 'level', priority };
 }
 
-/** A vertical chain from the datum to one elevation; the label is that elevation. */
-function elevationMark(u: number, v: number, priority: number): SectionDimensionMark | null {
-	if (Math.abs(v) <= ELEVATION_EPSILON) return null;
-	return span([u, 0], [u, v], 'vertical', priority);
+/**
+ * A vertical chain from the subject's base to one elevation; the label is that
+ * elevation above the base.
+ *
+ * `originV` is the selected subject's own Level datum in the Section frame (or a
+ * Space's floor). A Wall on the Gallery measures its height from the Gallery
+ * datum even when the Section was drawn through Ground, so the mark is that
+ * storey's height, never its world elevation.
+ */
+function elevationMark(
+	u: number,
+	v: number,
+	originV: number,
+	priority: number,
+): SectionDimensionMark | null {
+	if (Math.abs(v - originV) <= ELEVATION_EPSILON) return null;
+	return span([u, originV], [u, v], 'vertical', priority);
 }
 
 function unique(marks: readonly SectionDimensionMark[]): SectionDimensionMark[] {
@@ -231,6 +250,7 @@ function topAtGeometry(fragment: SectionFragment, u: number): number | null {
 function wallMarks(
 	fragments: readonly SectionFragment[],
 	hostedVoids: readonly SectionFragment[],
+	originV: number,
 	start: number,
 ): SectionDimensionMark[] {
 	const polygons = polygonsOf(fragments, 'cut');
@@ -248,10 +268,10 @@ function wallMarks(
 			);
 			const startTop = startExtent.high;
 			const endTop = endExtent.high;
-			const top = elevationMark(run.uMin, startTop, priority++);
+			const top = elevationMark(run.uMin, startTop, originV, priority++);
 			if (top !== null) marks.push(top);
 			if (Math.abs(startTop - endTop) > SAME_LEVEL_METERS) {
-				const far = elevationMark(run.uMax, endTop, priority++);
+				const far = elevationMark(run.uMax, endTop, originV, priority++);
 				if (far !== null) marks.push(far);
 			}
 		}
@@ -263,9 +283,9 @@ function wallMarks(
 			if (fragment.ref.stream !== 'symbol' || fragment.geometry.kind !== 'polygon') continue;
 			const bounds = polygonBounds(fragment.geometry.polygon);
 			const center = (bounds.uMin + bounds.uMax) / 2;
-			const sill = elevationMark(center, bounds.vMin, priority++);
+			const sill = elevationMark(center, bounds.vMin, originV, priority++);
 			if (sill !== null) marks.push(sill);
-			const head = elevationMark(center, bounds.vMax, priority++);
+			const head = elevationMark(center, bounds.vMax, originV, priority++);
 			if (head !== null) marks.push(head);
 		}
 		return marks;
@@ -290,7 +310,7 @@ function wallMarks(
 			const at = topAtGeometry(fragment, u);
 			if (at !== null) top = Math.max(top ?? -Infinity, at);
 		}
-		const mark = top === null ? null : elevationMark(u, top, priority++);
+		const mark = top === null ? null : elevationMark(u, top, originV, priority++);
 		if (mark !== null) out.push(mark);
 	}
 	return out;
@@ -299,6 +319,7 @@ function wallMarks(
 /** An Opening: per void run, its sill, crown and width along `u` at the sill. */
 function openingMarks(
 	fragments: readonly SectionFragment[],
+	originV: number,
 	start: number,
 ): SectionDimensionMark[] {
 	const voids = fragments
@@ -322,9 +343,9 @@ function openingMarks(
 		}
 		if (!Number.isFinite(sill) || !Number.isFinite(head)) continue;
 		const center = (run.uMin + run.uMax) / 2;
-		const sillMark = elevationMark(center, sill, priority++);
+		const sillMark = elevationMark(center, sill, originV, priority++);
 		if (sillMark !== null) marks.push(sillMark);
-		const headMark = elevationMark(center, head, priority++);
+		const headMark = elevationMark(center, head, originV, priority++);
 		if (headMark !== null) marks.push(headMark);
 		marks.push(span([run.uMin, sill], [run.uMax, sill], 'horizontal', priority++));
 	}
@@ -332,7 +353,11 @@ function openingMarks(
 }
 
 /** A Region crossed: underside and top at each interval end, then its thickness. */
-function regionMarks(fragments: readonly SectionFragment[], start: number): SectionDimensionMark[] {
+function regionMarks(
+	fragments: readonly SectionFragment[],
+	originV: number,
+	start: number,
+): SectionDimensionMark[] {
 	const polygons = polygonsOf(fragments, 'cut');
 	const marks: SectionDimensionMark[] = [];
 	let priority = start;
@@ -343,17 +368,17 @@ function regionMarks(fragments: readonly SectionFragment[], start: number): Sect
 		const center = (uMin + uMax) / 2;
 		const middleExtent = verticalExtentAt(polygon, center);
 		if (startExtent === null || endExtent === null || middleExtent === null) continue;
-		const underside = elevationMark(uMin, startExtent.low, priority++);
+		const underside = elevationMark(uMin, startExtent.low, originV, priority++);
 		if (underside !== null) marks.push(underside);
-		const top = elevationMark(uMin, startExtent.high, priority++);
+		const top = elevationMark(uMin, startExtent.high, originV, priority++);
 		if (top !== null) marks.push(top);
 		const flat =
 			Math.abs(startExtent.low - endExtent.low) <= SAME_LEVEL_METERS &&
 			Math.abs(startExtent.high - endExtent.high) <= SAME_LEVEL_METERS;
 		if (!flat) {
-			const farUnderside = elevationMark(uMax, endExtent.low, priority++);
+			const farUnderside = elevationMark(uMax, endExtent.low, originV, priority++);
 			if (farUnderside !== null) marks.push(farUnderside);
-			const farTop = elevationMark(uMax, endExtent.high, priority++);
+			const farTop = elevationMark(uMax, endExtent.high, originV, priority++);
 			if (farTop !== null) marks.push(farTop);
 		}
 		// Vertical thickness: the corresponding underside and top at the same `u`.
@@ -365,7 +390,11 @@ function regionMarks(fragments: readonly SectionFragment[], start: number): Sect
 }
 
 /** A Space crossed: clear height floor→lid, or the floor level when open. */
-function spaceMarks(fragments: readonly SectionFragment[], start: number): SectionDimensionMark[] {
+function spaceMarks(
+	fragments: readonly SectionFragment[],
+	originV: number,
+	start: number,
+): SectionDimensionMark[] {
 	let floorV: number | null = null;
 	let lidV: number | null = null;
 	let uMin = Infinity;
@@ -391,24 +420,72 @@ function spaceMarks(fragments: readonly SectionFragment[], start: number): Secti
 		return [span([center, floorV], [center, lidV], 'vertical', start)];
 	}
 	if (floorV !== null) {
-		const mark = elevationMark(center, floorV, start);
-		return mark === null ? [level(0, start)] : [mark];
+		const mark = elevationMark(center, floorV, originV, start);
+		return mark === null ? [level(originV, start)] : [mark];
 	}
-	return [level(0, start)];
+	return [level(originV, start)];
 }
 
 /**
  * The marks for the current selection, or the sheet's overall extent when
  * nothing is selected. An excluded or revealed selection gets none (B.4, B.10).
  */
+export function sectionSourceBaseMeters(
+	geometry: CompiledLayoutGeometry,
+	sourceKind: PlanSourceKind,
+	sourceId: string,
+): number | null {
+	const baseOf = subjectBaseReader(geometry);
+	switch (sourceKind) {
+		case 'wall': {
+			const wall = geometry.walls.find((candidate) => candidate.wallId === sourceId);
+			return wall === undefined ? null : baseOf(wall);
+		}
+		case 'opening': {
+			const host = geometry.walls.find((wall) =>
+				wall.openings.some((opening) => opening.openingId === sourceId),
+			);
+			return host === undefined ? null : baseOf(host);
+		}
+		case 'region': {
+			const region = geometry.regions.find((candidate) => candidate.regionId === sourceId);
+			return region === undefined ? null : baseOf(region);
+		}
+		case 'room-floor': {
+			const room = geometry.rooms.find((candidate) => candidate.roomId === sourceId);
+			return room === undefined ? null : room.floorElevation;
+		}
+		case 'object':
+			// Objects are positioned in world coordinates and have no dimension marks.
+			return null;
+	}
+}
+
+/**
+ * The marks for the current selection, or the sheet's overall extent when
+ * nothing is selected. An excluded or revealed selection gets none (B.4, B.10).
+ *
+ * `baseMeters` is the selected subject's own base in world metres; a vertical
+ * dimension is measured from it rather than from the Section's working datum, so
+ * a subject on another Level reads that Level's height. Omitting it keeps the
+ * single-Level reading: the Section datum.
+ */
 export function sectionDimensionMarks(
 	evaluation: SectionEvaluation,
 	selectedSourceId: string | null,
+	baseMeters: number | null = null,
 ): readonly SectionDimensionMark[] {
+	const originV =
+		baseMeters === null || !Number.isFinite(baseMeters)
+			? 0
+			: baseMeters - evaluation.parameters.datumMeters;
 	if (selectedSourceId === null) {
 		const halfLength = evaluation.parameters.halfLength;
 		const bottom = evaluation.bounds?.vMin ?? 0;
-		return [span([-halfLength, bottom], [halfLength, bottom], 'horizontal', 10), level(0, 11)];
+		return [
+			span([-halfLength, bottom], [halfLength, bottom], 'horizontal', 10),
+			level(originV, 11),
+		];
 	}
 	const membership = evaluation.membership.find((entry) => entry.sourceId === selectedSourceId);
 	if (membership === undefined || membership.reason !== 'included' || membership.revealed)
@@ -425,17 +502,18 @@ export function sectionDimensionMarks(
 				evaluation.fragments.filter(
 					(fragment) => fragment.hostWallId === selectedSourceId && fragment.role === 'void',
 				),
+				originV,
 				20,
 			);
 			break;
 		case 'opening':
-			marks = openingMarks(fragments, 20);
+			marks = openingMarks(fragments, originV, 20);
 			break;
 		case 'region':
-			marks = regionMarks(fragments, 20);
+			marks = regionMarks(fragments, originV, 20);
 			break;
 		case 'room-floor':
-			marks = spaceMarks(fragments, 20);
+			marks = spaceMarks(fragments, originV, 20);
 			break;
 		default:
 			marks = [];

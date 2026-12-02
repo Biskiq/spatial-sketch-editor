@@ -12,6 +12,7 @@ export {
 	evaluateLayoutPlan,
 	openingAttemptSymbolSource,
 	openingPlanSymbol,
+	PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS,
 	PLAN_MEMBERSHIP_REASONS,
 	PLAN_SOURCE_KINDS,
 	PLAN_STREAMS,
@@ -31,6 +32,7 @@ export type {
 	PlanFragment,
 	PlanFragmentGeometry,
 	PlanIssue,
+	PlanLevelBelow,
 	PlanMembershipReason,
 	PlanParameters,
 	PlanRetainer,
@@ -41,6 +43,7 @@ export type {
 	PlanStream,
 	PlanStreams,
 	PlanSubRef,
+	PlanTiers,
 } from '../plan/plan-representation';
 
 export {

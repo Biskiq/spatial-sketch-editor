@@ -89,10 +89,10 @@ export function createPlanPickProvider(
 		// candidate index is also its rank: the caller never re-sorts to decide.
 		//
 		// That order is already `plan.fragments`': the evaluator emits Wall before
-		// Opening before object before floor, then source identity, then interval, and
-		// eligibility is a **per-source** fact, so a source's fragments are contiguous
-		// and filtering out ineligible sources is order-preserving. Sorting here again
-		// was an `O(F log F)` pass that could not change the array it sorted.
+		// Opening before object before floor, then source identity, then interval.
+		// Eligibility is per fragment (one source can place both a pickable cut and an
+		// overhead outline), and filtering by that predicate is order-preserving.
+		// Sorting here again was an `O(F log F)` pass that could not change the array.
 		const fragments = eligiblePlanFragments(plan);
 		// One indexed subject base: ML11b's `baseOffset` reaches this index unchanged.
 		const baseOf = subjectBaseReader(geometry);

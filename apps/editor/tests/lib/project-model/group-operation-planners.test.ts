@@ -19,6 +19,7 @@ import {
 	rigidTurnPosition,
 	rigidYawAdd,
 	rotationForwardVector,
+	sceneEntityLift,
 	sceneSupportGenerationId,
 	type SceneGroupMemberContact,
 } from '@portfolio/project-model/scene-planning';
@@ -29,6 +30,7 @@ import type { SemanticReference } from '@portfolio/project-model/references';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { admitUnitProject, createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
 import { groupedSceneFixture, showcaseRigFixture } from '../../../../../packages/project-model/tests/__fixtures__/grouped-scene';
+import { g1DocumentWithRooms, g1RoomPolygon } from '../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 const PROJECT_ID = 'project-groups';
@@ -1044,6 +1046,166 @@ describe('group planners', () => {
 		expect(
 			moved.scene.entities.find((entity) => entity.id === 'reseat-box')!.position[1],
 		).toBe(1.2);
+	});
+
+	it('keeps a lifted single-Level object readable above its one support (ML3)', async () => {
+		const fixture = groupedSceneFixture();
+		const { snapshot } = await snapshotOf(fixture);
+		const context = {
+			layout: fixture.layout,
+			sourceContentId: snapshot.sourceContentId,
+			scene: snapshot.domain.source.units.scene.data,
+		};
+		const lifted = context.scene.entities.find((entity) => entity.id === 'still-life-lifted')!;
+		// (3.8, 3.2) is over the 0.4 m platform and nothing else, so the landed
+		// unconstrained single-Level fallback is the lift from that one support.
+		expect(sceneEntityLift(context, lifted, -0.5)).toEqual({
+			lift: expect.closeTo(0.3),
+			supportY: expect.closeTo(0.4),
+		});
+		// `set-lift` reseats on the same support instead of refusing a lifted pose.
+		const reseated = planSetLift({
+			context,
+			entityId: 'still-life-lifted',
+			lift: 0,
+			contactMinY: -0.5,
+		});
+		expect(reseated.kind).toBe('candidate');
+		if (reseated.kind !== 'candidate') return;
+		expect(
+			reseated.scene.entities.find((entity) => entity.id === 'still-life-lifted')!.position[1],
+		).toBeCloseTo(0.9, 9);
+	});
+
+	it('places under a storey on the highest support at or below the base (ML3)', () => {
+		const fixture = groupedSceneFixture();
+		// Below admission (§7): the capability gate refuses this document at envelope
+		// construction, and the planner itself reads the Layout the same way.
+		const layout = g1DocumentWithRooms([g1RoomPolygon('storey-room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
+		layout.levels.push({ id: 'level-gallery', name: 'Gallery', elevation: 3 });
+		layout.regions.push({
+			id: 'gallery-slab',
+			levelId: 'level-gallery',
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[1, 1], [5, 1], [5, 3], [1, 3]] },
+			elevation: 0,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Gallery slab'
+		});
+		const underStorey = {
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: 'under-storey-box',
+			name: 'Under storey',
+			dimensions: { width: 1, height: 1, depth: 1 },
+			materialId: 'plaster-warm' as const,
+			castShadow: true,
+			receiveShadow: true,
+			position: [3, 0.8, 2] as [number, number, number],
+			rotation: [0, 0, 0] as [number, number, number],
+			scale: 1
+		};
+		const scene = { ...fixture.scene, entities: [...fixture.scene.entities, underStorey] };
+		const placed = planPlaceOnFloor({
+			context: { layout, sourceContentId: 'two-level-source', scene },
+			entityId: 'under-storey-box',
+			worldXZ: [4, 2],
+			frame: { origin: [0, 0, 0], yaw: 0 },
+			contactMinY: -0.5
+		});
+		expect(placed.kind, JSON.stringify(placed)).toBe('candidate');
+		if (placed.kind !== 'candidate') return;
+		// The Gallery slab at 3 m is above the resting base; the Ground Room wins and
+		// the 0.3 m lift from its 0 m floor is carried.
+		expect(placed.scene.entities.find((entity) => entity.id === 'under-storey-box')!.position[1]).toBeCloseTo(0.8, 9);
+		// The evidence committed with the pose is the normalized planner shape, never
+		// the raw floor-query candidate (queryPoint/upNormal/label must not leak).
+		expect(placed.support).toBeDefined();
+		expect(Object.keys(placed.support!).sort()).toEqual([
+			'elevation',
+			'generationId',
+			'orderKey',
+			'witnesses',
+		]);
+		for (const witness of placed.support!.witnesses) {
+			expect(Object.keys(witness).sort()).toEqual(['floorId', 'recordId', 'source']);
+		}
+
+		// `set-lift` commits `restSupport`'s evidence directly, so a lifted object on a
+		// storey stack exercises that path rather than the destination resolver.
+		const lifted = planSetLift({
+			context: { layout, sourceContentId: 'two-level-source', scene: placed.scene },
+			entityId: 'under-storey-box',
+			lift: 0.2,
+			contactMinY: -0.5,
+		});
+		expect(lifted.kind, JSON.stringify(lifted)).toBe('candidate');
+		if (lifted.kind !== 'candidate') return;
+		expect(Object.keys(lifted.support!).sort()).toEqual([
+			'elevation',
+			'generationId',
+			'orderKey',
+			'witnesses',
+		]);
+		for (const witness of lifted.support!.witnesses) {
+			expect(Object.keys(witness).sort()).toEqual(['floorId', 'recordId', 'source']);
+		}
+	});
+
+	it('refuses a destination whose only support is above the resting base (ML3)', () => {
+		const fixture = groupedSceneFixture();
+		const layout = g1DocumentWithRooms([g1RoomPolygon('storey-room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
+		layout.levels.push({ id: 'level-gallery', name: 'Gallery', elevation: 3 });
+		layout.regions.push({
+			id: 'gallery-slab',
+			levelId: 'level-gallery',
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[8, 0], [12, 0], [12, 4], [8, 4]] },
+			elevation: 0,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Gallery slab'
+		});
+		layout.regions.push({
+			id: 'origin-platform',
+			levelId: layout.levels[0]!.id,
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[14, 1], [16, 1], [16, 3], [14, 3]] },
+			elevation: 0.4,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Origin platform'
+		});
+		const box = {
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: 'above-only-box',
+			name: 'Above only',
+			dimensions: { width: 1, height: 1, depth: 1 },
+			materialId: 'plaster-warm' as const,
+			castShadow: true,
+			receiveShadow: true,
+			position: [15, 0.9, 2] as [number, number, number],
+			rotation: [0, 0, 0] as [number, number, number],
+			scale: 1
+		};
+		const scene = { ...fixture.scene, entities: [...fixture.scene.entities, box] };
+		// The old unconstrained query accepted the 3 m Gallery slab and lifted the
+		// platform-resting box onto it. Its base is the ceiling: this destination has
+		// no support at or below 0.4 m, so Place on floor refuses rather than hop storeys.
+		const placed = planPlaceOnFloor({
+			context: { layout, sourceContentId: 'two-level-source', scene },
+			entityId: 'above-only-box',
+			worldXZ: [10, 2],
+			frame: { origin: [0, 0, 0], yaw: 0 },
+			contactMinY: -0.5
+		});
+		expect(placed.kind).toBe('rejected');
+		if (placed.kind === 'rejected') expect(placed.code).toBe('no-support');
 	});
 
 	it('keeps a near-gimbal spot aimed within 1e-6 through a group Turn', async () => {
