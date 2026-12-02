@@ -126,8 +126,11 @@ function wallSideTarget(project: ProjectEnvelope, wallId: string, side: 'left' |
 	return surfaceTarget(project, { kind: 'wall-side', wallId, side });
 }
 
-function surfaceTarget(project: ProjectEnvelope, surface: LayoutSurfaceRef): SemanticReference {
-	const layout = project.units.layout.data;
+function surfaceTarget(
+	project: ProjectEnvelope,
+	surface: LayoutSurfaceRef,
+	levelId: string = project.units.layout.data.levels[0]!.id,
+): SemanticReference {
 	const subject = surface.kind === 'wall-side'
 		? { kind: 'wall' as const, id: surface.wallId }
 		: surface.kind === 'region-face'
@@ -144,10 +147,44 @@ function surfaceTarget(project: ProjectEnvelope, surface: LayoutSurfaceRef): Sem
 		revision: { kind: 'exact', contentRevision: project.units.layout.header.contentRevision },
 		subject,
 		instancePath: [],
-		location: { kind: 'layout-location', levelId: layout.levels[0]!.id, structureInstancePath: [] },
+		location: { kind: 'layout-location', levelId, structureInstancePath: [] },
 		componentId,
 		capabilityId: null
 	};
+}
+
+function twoLevelWallLayout(): LayoutDocumentWallFirst {
+	const layout = createEmptyWallFirstLayoutDocument();
+	layout.levels.push({ id: 'gallery', name: 'Gallery', elevation: 3 });
+	layout.junctions = [
+		{ id: 'ground:start', point: [0, 0] },
+		{ id: 'ground:end', point: [4, 0] },
+		{ id: 'gallery:start', point: [10, 0] },
+		{ id: 'gallery:end', point: [14, 0] }
+	];
+	layout.walls = [
+		{
+			id: 'ground-wall',
+			levelId: 'floor',
+			startJunctionId: 'ground:start',
+			endJunctionId: 'ground:end',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' }
+		},
+		{
+			id: 'gallery-wall',
+			levelId: 'gallery',
+			startJunctionId: 'gallery:start',
+			endJunctionId: 'gallery:end',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' }
+		}
+	];
+	return layout;
 }
 
 function regionLayout(): LayoutDocumentWallFirst {
@@ -193,9 +230,10 @@ async function directPlan(
 	entityIds: readonly string[] = [],
 	allocatedIds: readonly { kind: string; id: string }[] = [],
 	targetsFor?: (project: ProjectEnvelope) => readonly SemanticReference[],
-	materialProof?: (request: never) => import('@portfolio/project-model/materials').MaterialDigestProof
+	materialProof?: (request: never) => import('@portfolio/project-model/materials').MaterialDigestProof,
+	projectOverride?: ProjectEnvelope,
 ) {
-	const project = await createUnitProject({
+	const project = projectOverride ?? await createUnitProject({
 		id: 'project-finish', name: 'Finish',
 		...(input.layout === undefined ? {} : { layout: input.layout }),
 		scene: sceneDocument(input),
@@ -377,6 +415,50 @@ describe('scene-surface-finish-assign', () => {
 		expect(assignments.map((entry) => surfaceKey(entry.surface))).toEqual(
 			[...assignments.map((entry) => surfaceKey(entry.surface))].sort()
 		);
+	});
+
+	it('paints an upper Wall side qualified on its own Level (ML3)', async () => {
+		const layout = twoLevelWallLayout();
+		const surface = { kind: 'wall-side' as const, wallId: 'gallery-wall', side: 'left' as const };
+		// Below admission (§7): the capability gate refuses this document at envelope
+		// construction. The planners read the Layout unit's data unchanged.
+		const base = await createUnitProject({
+			id: 'project-finish',
+			name: 'Finish',
+			layout: wallLayout(),
+			scene: sceneDocument({ entities: [] }),
+		});
+		const project: ProjectEnvelope = {
+			...base,
+			units: { ...base.units, layout: { ...base.units.layout, data: layout } },
+		};
+		const outcome = await directPlan(
+			{ entities: [], layout },
+			SCENE_SURFACE_FINISH_ASSIGN,
+			{ finish: { curated: 'marble-light' }, surfaces: [surface] },
+			[],
+			[],
+			(project) => [surfaceTarget(project, surface, 'gallery')],
+			undefined,
+			project,
+		);
+		expect(outcome.kind).toBe('prepared');
+		expect(plannedScene(outcome).surfaceFinishes).toEqual([
+			{ surface, finish: { materialId: 'marble-light' } }
+		]);
+
+		// The same Wall qualified on the Ground Level is not this surface's target.
+		const wrongLevel = await directPlan(
+			{ entities: [], layout },
+			SCENE_SURFACE_FINISH_ASSIGN,
+			{ finish: { curated: 'marble-light' }, surfaces: [surface] },
+			[],
+			[],
+			(project) => [surfaceTarget(project, surface, 'floor')],
+			undefined,
+			project,
+		);
+		expect(wrongLevel.kind).not.toBe('prepared');
 	});
 
 	it('assigns a Space-expanded Wall, floor, lid and Region set in one byte-exact Undo/Redo entry', async () => {

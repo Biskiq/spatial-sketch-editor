@@ -5,6 +5,14 @@ import type { LayoutVec2 } from '../../geometry/coordinates';
 /** The four plan streams. Every emitted fragment belongs to exactly one. */
 export const PLAN_STREAMS = ['cut', 'projected', 'hidden', 'symbol'] as const;
 
+/**
+ * Height of the Level-below trace's cut plane above that Level's datum.
+ *
+ * The trace is a ghost Plan of the storey beneath the working one, cut at the
+ * same kind of height a normal Plan uses, and never pickable.
+ */
+export const PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS = 1.2;
+
 export type PlanStream = (typeof PLAN_STREAMS)[number];
 
 /** The source kinds this representation can place in a stream. */
@@ -121,6 +129,36 @@ export type PlanStreams = {
 	readonly symbol: readonly PlanFragment[];
 };
 
+/**
+ * The storey beneath the Plan's working Level, or `null` when there is none.
+ *
+ * `fragments` are a ghost trace: they replay the below Level's plan geometry as
+ * `hidden` primitives and are **not** part of `PlanEvaluation.fragments`, its
+ * membership rows or its bounds. No pick provider can reach them; Paper draws
+ * them with the hidden treatment.
+ */
+export type PlanLevelBelow = {
+	readonly levelId: string;
+	readonly datumMeters: number;
+	readonly cutElevationMeters: number;
+	readonly fragments: readonly PlanFragment[];
+};
+
+/**
+ * Vertical tiers of a multi-Level Plan, or `null` for a single-Level compile.
+ *
+ * A candidate wholly below `datumMeters` belongs to the Level below and a
+ * candidate whose base is at or above `ceilingMeters` (the next Level's datum)
+ * belongs to a Level above; neither is part of this evaluation. A tall Wall that
+ * spans the working datum stays in it. Single-Level Plans have no tiers, so their
+ * evaluation is unchanged.
+ */
+export type PlanTiers = {
+	readonly datumMeters: number;
+	readonly below: { readonly levelId: string; readonly datumMeters: number } | null;
+	readonly ceilingMeters: number | null;
+};
+
 export type PlanEvaluation = {
 	readonly generationId: string;
 	readonly datumMeters: number;
@@ -143,6 +181,8 @@ export type PlanEvaluation = {
 	/** Reveal ids that name no compiled source. Union semantics ignore them; they are reported. */
 	readonly unmatchedRevealIds: readonly string[];
 	readonly bounds: LayoutBounds2 | null;
+	/** The Level-below ghost trace; `null` on a single-Level Plan or the lowest Level. */
+	readonly levelBelow: PlanLevelBelow | null;
 };
 
 export type PlanIssue = { path: string; code: string; message: string };

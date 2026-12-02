@@ -1,6 +1,6 @@
 /** Finish registration and image-derived Finishes. */
 
-import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
+import { resolveLayoutSurface, surfaceKey, surfaceLevelId } from '@portfolio/layout-core/plan';
 import { qualifyAcrossTargets } from '../../../materials/bind';
 import { readMaterialDefinition } from '../../../materials/definition';
 import { EMPTY_MATERIAL_PROOF, verifyMaterialDigest } from '../../../materials/proof';
@@ -280,7 +280,7 @@ export function planSceneFinishRegister(context: FinishPlanContext): Result {
 			target.revision.kind !== 'exact' ||
 			target.revision.contentRevision !== layout.header.contentRevision ||
 			target.location.kind !== 'layout-location' ||
-			target.location.levelId !== layout.data.levels[0]!.id ||
+			target.location.levelId !== surfaceLevelId(layout.data, surface) ||
 			target.location.structureInstancePath.length !== 0
 		) {
 			return refuse(

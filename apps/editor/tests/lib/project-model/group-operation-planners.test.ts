@@ -29,6 +29,7 @@ import type { SemanticReference } from '@portfolio/project-model/references';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { admitUnitProject, createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
 import { groupedSceneFixture, showcaseRigFixture } from '../../../../../packages/project-model/tests/__fixtures__/grouped-scene';
+import { g1DocumentWithRooms, g1RoomPolygon } from '../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 const PROJECT_ID = 'project-groups';
@@ -1044,6 +1045,51 @@ describe('group planners', () => {
 		expect(
 			moved.scene.entities.find((entity) => entity.id === 'reseat-box')!.position[1],
 		).toBe(1.2);
+	});
+
+	it('places under a storey on the highest support at or below the base (ML3)', () => {
+		const fixture = groupedSceneFixture();
+		// Below admission (§7): the capability gate refuses this document at envelope
+		// construction, and the planner itself reads the Layout the same way.
+		const layout = g1DocumentWithRooms([g1RoomPolygon('storey-room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
+		layout.levels.push({ id: 'level-gallery', name: 'Gallery', elevation: 3 });
+		layout.regions.push({
+			id: 'gallery-slab',
+			levelId: 'level-gallery',
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[1, 1], [5, 1], [5, 3], [1, 3]] },
+			elevation: 0,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Gallery slab'
+		});
+		const underStorey = {
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: 'under-storey-box',
+			name: 'Under storey',
+			dimensions: { width: 1, height: 1, depth: 1 },
+			materialId: 'plaster-warm' as const,
+			castShadow: true,
+			receiveShadow: true,
+			position: [3, 0.8, 2] as [number, number, number],
+			rotation: [0, 0, 0] as [number, number, number],
+			scale: 1
+		};
+		const scene = { ...fixture.scene, entities: [...fixture.scene.entities, underStorey] };
+		const placed = planPlaceOnFloor({
+			context: { layout, sourceContentId: 'two-level-source', scene },
+			entityId: 'under-storey-box',
+			worldXZ: [4, 2],
+			frame: { origin: [0, 0, 0], yaw: 0 },
+			contactMinY: -0.5
+		});
+		expect(placed.kind, JSON.stringify(placed)).toBe('candidate');
+		if (placed.kind !== 'candidate') return;
+		// The Gallery slab at 3 m is above the resting base; the Ground Room wins and
+		// the 0.3 m lift from its 0 m floor is carried.
+		expect(placed.scene.entities.find((entity) => entity.id === 'under-storey-box')!.position[1]).toBeCloseTo(0.8, 9);
 	});
 
 	it('keeps a near-gimbal spot aimed within 1e-6 through a group Turn', async () => {

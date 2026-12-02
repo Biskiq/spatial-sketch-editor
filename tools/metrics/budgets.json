@@ -102,7 +102,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 938,
+			"lines": 937,
 			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
 		},
 		{
@@ -591,11 +591,6 @@
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
-			"path": "packages/project-model/src/references/unit-resolution.ts",
-			"lines": 615,
-			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
 			"path": "apps/api/src/image-repair/repair.ts",
 			"lines": 613,
 			"reason": "Baseline exception: the owning split removes this entry."
@@ -742,8 +737,8 @@
 		{
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
-			"line": 356,
-			"lines": 583,
+			"line": 364,
+			"lines": 574,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{

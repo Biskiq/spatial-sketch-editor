@@ -30,6 +30,7 @@ import {
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
 import { countWork } from '@portfolio/layout-core/kernel';
+import { levelBelowLines } from './paper-level-below';
 import type { PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import { SPATIAL_PAINT_ROLES } from '$lib/design/spatial-paint';
 
@@ -744,7 +745,6 @@ export function buildPaperPlan(
 	const lines: PaperLineDraw[] = [];
 	const fills: PaperFillDraw[] = [];
 	const cutBands = new Map<string, Omit<PaperLineDraw, 'segments'> & { spans: CutWallSpan[] }>();
-
 	eligiblePlanFragments(plan).forEach((fragment, index) => {
 		const layer = fragmentLayer(fragment);
 		const treatment = fragmentTreatment(fragment);
@@ -855,7 +855,7 @@ export function buildPaperPlan(
 			});
 		}
 	});
-
+	lines.push(...levelBelowLines(plan.levelBelow?.fragments ?? [], fragmentSegments, PAPER_LAYER.hidden));
 	for (const { spans, ...line } of cutBands.values()) {
 		const wall = indexedCompiledWall(compiled, line.sourceId);
 		const bands = wall === undefined ? [] : cutWallBandsOf(wall, spans);

@@ -9,6 +9,7 @@ import {
 	objectCandidates,
 	openingCandidates,
 	planDistance,
+	planTiers,
 	roomFloorCandidates,
 	streamFor,
 	wallCandidates,
@@ -29,9 +30,11 @@ import type {
 	PlanStream,
 	PlanStreams,
 	PlanSubRef,
+	PlanTiers,
 	SourcePlan,
 } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
+import { levelBelowTrace, tierExcludes } from './level-below';
 
 export function isFiniteNumber(value: number): boolean {
 	return typeof value === 'number' && Number.isFinite(value);
@@ -206,11 +209,14 @@ export type MeasurementContext = {
 	readonly filter: ReadonlySet<PlanSourceKind> | null;
 	readonly reveal: ReadonlySet<string>;
 	readonly target: LayoutVec2;
+	/** Multi-Level tiers; `null` keeps the single-Level reading unchanged. */
+	readonly tiers: PlanTiers | null;
 };
 
 export function measurementContext(
 	parameters: PlanParameters,
 	context: PlanSourceContext,
+	tiers: PlanTiers | null = null,
 ): MeasurementContext {
 	return {
 		datumMeters: context.datumMeters,
@@ -220,6 +226,7 @@ export function measurementContext(
 		filter: parameters.sourceKindFilter === null ? null : new Set(parameters.sourceKindFilter),
 		reveal: new Set(parameters.reveal),
 		target: context.target,
+		tiers,
 	};
 }
 
@@ -250,6 +257,12 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	let reason: PlanMembershipReason = 'included';
 	if (context.filter !== null && !context.filter.has(candidate.sourceKind)) {
 		reason = 'filtered-type';
+	} else if (context.tiers !== null && tierExcludes(candidate, context.tiers)) {
+		// The candidate belongs wholly to another storey of a multi-Level compile:
+		// above this Level's ceiling, or below its datum. It is outside this Plan's
+		// depth tier, so it is neither placed nor pickable here. A tall Wall that
+		// spans the working datum is not wholly below it and stays a `cut`.
+		reason = 'outside-depth';
 	} else if (
 		depthBelowCut !== null &&
 		depthBelowCut > context.depthMeters + (candidate.regionRole ? LAYOUT_SLICE_CONTACT_METERS : 0)
@@ -378,7 +391,11 @@ export function evaluateLayoutPlan(
 		};
 	}
 
-	const measurement = measurementContext(parameters, context);
+	const measurement = measurementContext(
+		parameters,
+		context,
+		planTiers(compiled, context.datumMeters),
+	);
 	const candidates: readonly Candidate[] = [
 		...wallCandidates(compiled),
 		...openingCandidates(compiled),
@@ -462,6 +479,7 @@ export function evaluateLayoutPlan(
 			// produces at least one candidate, so the candidate grouping is the same set.
 			unmatchedRevealIds: [...measurement.reveal].filter((id) => !bySource.has(id)).sort(),
 			bounds: boundsOf(fragments),
+			levelBelow: levelBelowTrace(evaluated, measurement.tiers, context.generationId),
 		},
 	};
 }

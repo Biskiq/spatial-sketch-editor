@@ -10,7 +10,11 @@ import {
 	setPresentedSection,
 	type PresentedSection,
 } from '../section/section-resolved';
-import { sectionDimensionMarks, type SectionDimensionCssMark } from '../section/section-dimensions';
+import {
+	sectionDimensionMarks,
+	sectionSourceBaseMeters,
+	type SectionDimensionCssMark,
+} from '../section/section-dimensions';
 import type { WallFaceReadingPort } from '../../layout/wall-face-store';
 import { contribution } from '../../workspace/region-ownership';
 import type { StageReadSnapshot } from '../accepted-read';
@@ -370,8 +374,19 @@ export function createSliceHost(input: {
 		const rect = input.evaluation()?.rect ?? null;
 		if (stage === null || stage === undefined || id === null || rect === null) return [];
 		const selected = presented.xrayIds.size === 1 ? [...presented.xrayIds][0]! : null;
+		// A vertical dimension measures from the selected subject's own base, not
+		// the Section's working datum: an upper Wall keeps its storey height.
+		const membership =
+			selected === null
+				? undefined
+				: presented.evaluation.membership.find((row) => row.sourceId === selected);
+		const snapshot = input.snapshot();
+		const baseMeters =
+			snapshot === null || membership === undefined
+				? null
+				: sectionSourceBaseMeters(snapshot.domain.geometry, membership.sourceKind, selected!);
 		const out: SectionDimensionCssMark[] = [];
-		for (const mark of sectionDimensionMarks(presented.evaluation, selected)) {
+		for (const mark of sectionDimensionMarks(presented.evaluation, selected, baseMeters)) {
 			const project = (point: readonly [number, number]): readonly [number, number] | null => {
 				const projected = stage.projectWorld(
 					sectionWorldPoint(presented.frame, point[0], point[1]),

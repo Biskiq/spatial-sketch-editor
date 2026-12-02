@@ -396,7 +396,13 @@ moves the camera.
 The Plan cut is **derived**, never authored: 1.2 m above the horizon, clamped 5 cm below the next
 datum above it or that Level's hanging storey slab, and never below the horizon. The slice depth
 reaches the highest Level datum at or below the horizon; below the lowest datum it reaches 1.2 m
-under the horizon, so a negative horizon reads a pit on its own Level. There is no cut slider. Creation is one
+under the horizon, so a negative horizon reads a pit on its own Level. There is no cut slider.
+
+On a multi-Level compile a Plan keeps only its own physical tier. A source wholly below the working
+datum, or based at the next datum above it, is `outside-depth`; a tall Wall that spans the datum
+stays a pickable `cut`. The storey directly below is replayed as `levelBelow`: hidden, unpickable
+trace fragments outside the evaluation's `fragments`, membership and bounds. A single-Level Plan has
+no tiers and no trace. Creation is one
 captured, accepted Layout operation with the id derived from that capture; Undo removes it and Redo
 reuses the id.
 

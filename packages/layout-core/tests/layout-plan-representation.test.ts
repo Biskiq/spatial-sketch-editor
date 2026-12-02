@@ -22,7 +22,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { eligiblePlanFragments, evaluateLayoutPlan, planDependsOnTarget, planFragmentOf, planMembershipOf, planTargetsLiveView, type PlanEvaluation, type PlanParameters, type PlanSourceContext } from '@portfolio/layout-core/world';
+import { createPlanRetainer, eligiblePlanFragments, evaluateLayoutPlan, planDependsOnTarget, planFragmentOf, planMembershipOf, planTargetsLiveView, type PlanEvaluation, type PlanParameters, type PlanSourceContext } from '@portfolio/layout-core/world';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
 /**
@@ -462,5 +462,121 @@ describe('Plan fragment lookup', () => {
 		expect(planFragmentOf(plan, sourceId)).toBe(first);
 		const other = evaluation(compiled, { reveal: [sourceId] });
 		expect(planFragmentOf(other, sourceId)?.ref.sourceId).toBe(sourceId);
+	});
+});
+
+/** Ground and Gallery, offset in plan so both compile; `w1` is a double-height Wall. */
+function twoLevelDocument(): LayoutDocumentWallFirst {
+	const ground = rectangleDocument();
+	const galleryCorners: Array<[string, number, number]> = [
+		['gj1', 10, 0],
+		['gj2', 14, 0],
+		['gj3', 14, 3],
+		['gj4', 10, 3],
+	];
+	const galleryWalls = (
+		[
+			['g1', 'gj1', 'gj2'],
+			['g2', 'gj2', 'gj3'],
+			['g3', 'gj3', 'gj4'],
+			['g4', 'gj4', 'gj1'],
+		] as const
+	).map(([id, startJunctionId, endJunctionId]) => ({
+		id,
+		levelId: 'gallery',
+		startJunctionId,
+		endJunctionId,
+		thickness: 0.2,
+		height: 2.7,
+		top: { kind: 'level' as const },
+		centerline: { kind: 'line' as const },
+	}));
+	return {
+		...ground,
+		levels: [
+			{ id: 'ground', name: 'Ground', elevation: 0 },
+			{ id: 'gallery', name: 'Gallery', elevation: 3 },
+		],
+		junctions: [
+			...ground.junctions,
+			...galleryCorners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
+		],
+		walls: [
+			...ground.walls.map((wall) => ({
+				...wall,
+				levelId: 'ground',
+				height: wall.id === 'w1' ? 6 : 2.7,
+			})),
+			...galleryWalls,
+		],
+		rooms: [
+			{ ...ground.rooms[0]!, id: 'room-ground' },
+			{
+				id: 'room-gallery',
+				name: 'Gallery',
+				boundary: galleryWalls.map((wall) => ({ wallId: wall.id, direction: 'forward' as const })),
+				virtualEdges: [],
+				overhead: 'closed' as const,
+			},
+		],
+	};
+}
+
+describe('multi-Level Plan tiers (ML3)', () => {
+	const document = twoLevelDocument();
+	const compiled = compileWallFirstLayoutGeometry(document).geometry;
+	const gallery = evaluation(compiled, {}, { datumMeters: 3 });
+
+	it('keeps a double-height Ground Wall as a pickable cut from the Gallery', () => {
+		const cut = gallery.streams.cut.find((fragment) => fragment.ref.sourceId === 'w1');
+		expect(cut).toBeDefined();
+		expect(gallery.membership.find((row) => row.sourceId === 'w1')?.reason).toBe('included');
+		expect(eligiblePlanFragments(gallery).some((fragment) => fragment.ref.sourceId === 'w1')).toBe(
+			true,
+		);
+	});
+
+	it('moves geometry wholly below the working datum to the unpickable trace', () => {
+		const groundFloor = compiled.floors.find((floor) => floor.elevation === 0)!;
+		expect(gallery.levelBelow?.levelId).toBe(groundFloor.floorId);
+		expect(gallery.levelBelow?.datumMeters).toBe(0);
+		// A short Ground Wall and the Ground floor are out of this Plan's depth tier.
+		expect(gallery.membership.find((row) => row.sourceId === 'w2')?.reason).toBe('outside-depth');
+		expect(gallery.membership.find((row) => row.sourceId === 'room-ground')?.reason).toBe(
+			'outside-depth',
+		);
+		expect(gallery.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
+			false,
+		);
+		expect(eligiblePlanFragments(gallery).some((fragment) => fragment.ref.sourceId === 'w2')).toBe(
+			false,
+		);
+		const trace = gallery.levelBelow?.fragments ?? [];
+		for (const sourceId of ['room-ground', 'w2']) {
+			const fragment = trace.find((candidate) => candidate.ref.sourceId === sourceId);
+			expect(fragment).toBeDefined();
+			expect(fragment?.ref.stream).toBe('hidden');
+		}
+		// The Gallery floor is the working surface and stays projected.
+		expect(gallery.streams.projected.some((fragment) => fragment.ref.sourceId === 'room-gallery')).toBe(
+			true,
+		);
+	});
+
+	it('retains the same Level-below trace as the reference evaluator', () => {
+		const result = createPlanRetainer().evaluate(
+			compiled,
+			parameters(),
+			context({ datumMeters: 3 }),
+		);
+		expect(result.kind).toBe('evaluated');
+		if (result.kind !== 'evaluated') return;
+		expect(result.plan.levelBelow).toEqual(gallery.levelBelow);
+	});
+
+	it('leaves a single-Level Plan without tiers or a trace', () => {
+		const single = evaluation(compileWallFirstLayoutGeometry(rectangleDocument()).geometry);
+		expect(single.levelBelow).toBeNull();
+		expect(single.fragments.length).toBeGreaterThan(0);
 	});
 });

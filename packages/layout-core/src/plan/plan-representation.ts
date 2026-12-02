@@ -54,6 +54,7 @@ export {
 	PLAN_SOURCE_KINDS,
 	PLAN_MEMBERSHIP_REASONS,
 	PLAN_SUB_REF_KINDS,
+	PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS,
 } from './representation/types';
 export type {
 	PlanStream,
@@ -67,6 +68,8 @@ export type {
 	PlanFragment,
 	PlanSourceMembership,
 	PlanStreams,
+	PlanLevelBelow,
+	PlanTiers,
 	PlanEvaluation,
 	PlanIssue,
 	PlanEvaluationResult,

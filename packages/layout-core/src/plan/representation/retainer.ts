@@ -23,11 +23,13 @@ import {
 	finishedBounds,
 	objectCandidate,
 	openingCandidate,
+	planTiers,
 	roomFloorCandidate,
 	wallCandidatesOf,
 	wallPeakHeight,
 } from './geometry';
 import { regionCandidatesOf } from './region-section';
+import { compareCodeUnits, compareEntries, insertionPoint } from './retainer-order';
 import type { MeasurementContext } from './membership';
 import {
 	PLAN_VIEWS,
@@ -46,6 +48,7 @@ import type {
 	PlanEvaluation,
 	PlanEvaluationResult,
 	PlanFragment,
+	PlanLevelBelow,
 	PlanMembershipReason,
 	PlanParameters,
 	PlanSourceContext,
@@ -58,6 +61,7 @@ import type {
 	SourcePlan,
 } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
+import { levelBelowOfRecords } from './level-below-records';
 
 /* ------------------------------------------------------------------------- *
  * Incremental evaluation
@@ -109,38 +113,6 @@ type KindIndex = {
 	 */
 	byId: PersistentMap<string, SourceRecord>;
 };
-
-/**
- * Two placements of one source, in the order the fragment comparator declares.
- *
- * Within a source every fragment shares its kind and id, so the interval is the whole
- * remaining order — which is why a source's placements can be sorted once, when they are
- * derived, instead of on every evaluation.
- */
-function compareEntries(left: PlanEntry, right: PlanEntry): number {
-	const leftStart = left.subRef?.kind === 'interval' ? left.subRef.start : 0;
-	const rightStart = right.subRef?.kind === 'interval' ? right.subRef.start : 0;
-	if (leftStart !== rightStart) return leftStart - rightStart;
-	const leftEnd = left.subRef?.kind === 'interval' ? left.subRef.end : 0;
-	const rightEnd = right.subRef?.kind === 'interval' ? right.subRef.end : 0;
-	return leftEnd - rightEnd;
-}
-
-function compareCodeUnits(left: string, right: string): number {
-	return left < right ? -1 : left > right ? 1 : 0;
-}
-
-/** The index `id` occupies in a sorted id list, by binary search (`ids` stays sorted). */
-function insertionPoint(ids: readonly string[], id: string): number {
-	let low = 0;
-	let high = ids.length;
-	while (low < high) {
-		const middle = (low + high) >>> 1;
-		if (compareCodeUnits(ids[middle]!, id) < 0) low = middle + 1;
-		else high = middle;
-	}
-	return low;
-}
 
 function samePoint(left: LayoutVec2, right: LayoutVec2): boolean {
 	return left[0] === right[0] && left[1] === right[1];
@@ -353,6 +325,42 @@ export type PlanRetainer = {
  * the generation is assumed to describe the content it was compiled from (the host
  * already relies on both: it keys its own retention on the generation).
  */
+/** The first fragment of a source, from this evaluation's captured records. */
+function fragmentOfSource(
+	sources: readonly {
+		readonly kind: PlanSourceKind;
+		readonly byId: PersistentMap<string, SourceRecord>;
+	}[],
+	firstFragment: Map<string, PlanFragment>,
+	generationId: string,
+	sourceId: string,
+): PlanFragment | undefined {
+	const cached = firstFragment.get(sourceId);
+	if (cached !== undefined) return cached;
+	for (const source of sources) {
+		const record = source.byId.get(sourceId);
+		if (record === undefined) continue;
+		for (const entry of record.entries) {
+			const placement = entry.placement;
+			if (placement === null) continue;
+			const fragment = fragmentFor(
+				generationId,
+				sourceId,
+				source.kind,
+				entry.subRef,
+				entry.plan,
+				placement.stream,
+				record.membership.reason,
+				placement.elevationMeters,
+			);
+			firstFragment.set(sourceId, fragment);
+			return fragment;
+		}
+		return undefined;
+	}
+	return undefined;
+}
+
 export function createPlanRetainer(): PlanRetainer {
 	let derivation: string | null = null;
 	let generation: string | null = null;
@@ -537,6 +545,7 @@ export function createPlanRetainer(): PlanRetainer {
 		let unmatched: string[] | null = null;
 		let bounds: LayoutBounds2 | null = null;
 		let boundsReady = false;
+		let levelBelowRow: PlanLevelBelow | null | undefined;
 		const firstFragment = new Map<string, PlanFragment>();
 
 		// This evaluation's sources, captured now: see the doc block above.
@@ -558,32 +567,8 @@ export function createPlanRetainer(): PlanRetainer {
 			}
 		};
 
-		const fragmentOf = (sourceId: string): PlanFragment | undefined => {
-			const cached = firstFragment.get(sourceId);
-			if (cached !== undefined) return cached;
-			for (const source of sources) {
-				const record = source.byId.get(sourceId);
-				if (record === undefined) continue;
-				for (const entry of record.entries) {
-					const placement = entry.placement;
-					if (placement === null) continue;
-					const fragment = fragmentFor(
-						context.generationId,
-						sourceId,
-						source.kind,
-						entry.subRef,
-						entry.plan,
-						placement.stream,
-						record.membership.reason,
-						placement.elevationMeters,
-					);
-					firstFragment.set(sourceId, fragment);
-					return fragment;
-				}
-				return undefined;
-			}
-			return undefined;
-		};
+		const fragmentOf = (sourceId: string) =>
+			fragmentOfSource(sources, firstFragment, context.generationId, sourceId);
 
 		const plan: PlanEvaluation = {
 			generationId: context.generationId,
@@ -678,6 +663,16 @@ export function createPlanRetainer(): PlanRetainer {
 					boundsReady = true;
 				}
 				return bounds;
+			},
+			get levelBelow(): PlanLevelBelow | null {
+				if (levelBelowRow === undefined) {
+					levelBelowRow = levelBelowOfRecords(
+						measurement.tiers,
+						context.generationId,
+						eachSource,
+					);
+				}
+				return levelBelowRow;
 			},
 		};
 		PLAN_VIEWS.set(plan, {
@@ -911,7 +906,11 @@ export function createPlanRetainer(): PlanRetainer {
 			}
 
 			pass += 1;
-			const measurement = measurementContext(parameters, context);
+			const measurement = measurementContext(
+				parameters,
+				context,
+				planTiers(compiled, context.datumMeters),
+			);
 			const rederive = derivation !== nextDerivation;
 			// Ask the compiler's persistent roots first. Their answer is a difference between
 			// two proven roots — not a caller's claim about which entities are dirty — and

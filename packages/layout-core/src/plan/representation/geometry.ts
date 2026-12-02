@@ -7,12 +7,12 @@ import type {
 	CompiledRoom,
 	LayoutBounds2,
 } from '../../geometry/types';
-import { subjectBaseReader } from '../../geometry/subject-base';
+import { floorDatumMap, subjectBaseReader } from '../../geometry/subject-base';
 import { compiledWallTopPeak } from '../../wall/wall-top';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { finiteVec2, isFiniteNumber } from './membership';
-import type { Candidate, PlanFragment, PlanSourceKind, PlanStream, SourcePlan } from './types';
+import type { Candidate, PlanFragment, PlanSourceKind, PlanStream, PlanTiers, SourcePlan } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
 
 function distanceToSegment(point: LayoutVec2, start: LayoutVec2, end: LayoutVec2): number {
@@ -118,6 +118,48 @@ export function accumulateBounds(state: BoundsAccumulator, plan: SourcePlan): vo
 export function finishedBounds(state: BoundsAccumulator): LayoutBounds2 | null {
 	if (!state.seen) return null;
 	return { min: [state.minX, state.minZ], max: [state.maxX, state.maxZ] };
+}
+
+/** Contact tolerance for a Level datum: a base resting exactly on it is on it. */
+const TIER_EPSILON_METERS = 1e-6;
+
+/**
+ * Resolve the vertical tiers of a multi-Level Plan: the working datum, the Level
+ * directly below it and the next Level's datum above it.
+ *
+ * A single-Level compile returns `null`, which is what keeps its evaluation byte-
+ * identical: no candidate is reclassified by elevation. Floors at the working
+ * datum are not neighbours (a split Level can compile several), and a document
+ * whose only other Levels share the datum has no tiers either.
+ */
+export function planTiers(
+	compiled: CompiledLayoutGeometry,
+	datumMeters: number,
+): PlanTiers | null {
+	if (compiled.floors.length <= 1) return null;
+	// The Floor table's datum is read through its one owner (the ML0 ratchet), then
+	// sorted locally; no campaign may lift a compiled Floor by hand.
+	const datumOf = floorDatumMap(compiled);
+	const floors = compiled.floors
+		.map((floor) => ({ floorId: floor.floorId, datum: datumOf.get(floor.floorId) }))
+		.filter((floor): floor is { floorId: string; datum: number } => floor.datum !== undefined)
+		.sort((left, right) => left.datum - right.datum || (left.floorId < right.floorId ? -1 : 1));
+	let below: PlanTiers['below'] = null;
+	let ceilingMeters: number | null = null;
+	for (const floor of floors) {
+		if (floor.datum < datumMeters - TIER_EPSILON_METERS) {
+			if (below === null || floor.datum > below.datumMeters) {
+				below = { levelId: floor.floorId, datumMeters: floor.datum };
+			}
+		} else if (
+			floor.datum > datumMeters + TIER_EPSILON_METERS &&
+			(ceilingMeters === null || floor.datum < ceilingMeters)
+		) {
+			ceilingMeters = floor.datum;
+		}
+	}
+	if (below === null && ceilingMeters === null) return null;
+	return { datumMeters, below, ceilingMeters };
 }
 
 export function boundsOf(fragments: readonly PlanFragment[]): LayoutBounds2 | null {
