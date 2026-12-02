@@ -11,7 +11,7 @@ import { floorDatumMap, subjectBaseReader } from '../../geometry/subject-base';
 import { compiledWallTopPeak } from '../../wall/wall-top';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import type { LayoutVec2 } from '../../geometry/coordinates';
-import { finiteVec2, isFiniteNumber } from './membership';
+import { finiteVec2, isFiniteNumber } from './parameters';
 import type {
 	Candidate,
 	PlanFragment,
@@ -150,7 +150,11 @@ export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number)
 		.sort((left, right) => left.datum - right.datum || (left.floorId < right.floorId ? -1 : 1));
 	let below: PlanTiers['below'] = null;
 	let ceilingMeters: number | null = null;
+	let atOrBelow: number | null = null;
 	for (const floor of floors) {
+		if (floor.datum <= datumMeters + TIER_EPSILON_METERS) {
+			if (atOrBelow === null || floor.datum > atOrBelow) atOrBelow = floor.datum;
+		}
 		if (floor.datum < datumMeters - TIER_EPSILON_METERS) {
 			if (below === null || floor.datum > below.datumMeters) {
 				below = { levelId: floor.floorId, datumMeters: floor.datum };
@@ -163,9 +167,9 @@ export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number)
 		}
 	}
 	if (below === null && ceilingMeters === null) return null;
-	// The depth window reaches the highest datum at or below this one, not through
-	// every storey. On the lowest Level it reads 1.2 m below the horizon instead.
-	const depthBottomMeters = below?.datumMeters ?? datumMeters - 1.2;
+	// §6.4: the window reaches the highest datum at or below the horizon, which is
+	// this Level's own datum — the storey below is the trace, not Plan content.
+	const depthBottomMeters = atOrBelow ?? datumMeters - 1.2;
 	return { datumMeters, below, ceilingMeters, depthBottomMeters };
 }
 

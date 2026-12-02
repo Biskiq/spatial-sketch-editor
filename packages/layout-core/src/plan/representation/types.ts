@@ -113,7 +113,9 @@ export type PlanSourceMembership = {
 	readonly sourceKind: PlanSourceKind;
 	/** The declared reason. `reveal` never rewrites it. */
 	readonly reason: PlanMembershipReason;
-	/** Display/hit eligibility: `included`, or a revealed source. */
+	/** Whether a placement exists: the source contributes drawn ink. */
+	readonly drawn: boolean;
+	/** Hit eligibility: `included`, or a revealed source, and never an overhead carrier. */
 	readonly eligible: boolean;
 	readonly revealed: boolean;
 	/** How far the source's highest point sits below the cut plane, or `null` when it reaches it. */
@@ -132,9 +134,9 @@ export type PlanStreams = {
 /**
  * The storey beneath the Plan's working Level, or `null` when there is none.
  *
- * `fragments` are a ghost trace: they replay the below Level's plan geometry as
- * `hidden` primitives and are **not** part of `PlanEvaluation.fragments`, its
- * membership rows or its bounds. No pick provider can reach them; Paper draws
+ * `fragments` are a ghost trace: the below Level's own Plan at its datum + 1.2
+ * (clamped below the working datum), reduced to `hidden` primitives. They are **not** part of `PlanEvaluation.fragments`,
+ * its membership rows or its bounds. No pick provider can reach them; Paper draws
  * them with the hidden treatment.
  */
 export type PlanLevelBelow = {
@@ -148,10 +150,12 @@ export type PlanLevelBelow = {
  * Vertical tiers of a multi-Level Plan, or `null` for a single-Level compile.
  *
  * A candidate based at or above `ceilingMeters` (the next Level's datum) belongs
- * to a Level above and is not part of this evaluation. A candidate on the Level
- * below stays present down to `depthBottomMeters` (the below datum), hidden
- * beneath the cut and pickable. A tall Wall that spans the working datum stays in
- * it. Single-Level Plans have no tiers, so their evaluation is unchanged.
+ * to a Level above and is not part of this evaluation. The depth window bottoms at
+ * `depthBottomMeters`, the highest Level datum at or below the horizon, so the
+ * storey beneath is represented by `levelBelow` rather than pickable Plan content.
+ * A tall Wall that spans the working datum still stays a pickable cut, and a flat
+ * carrier or lid above that cut is drawn as an overhead outline but never picked.
+ * Single-Level Plans have no tiers, so their evaluation is unchanged.
  */
 export type PlanTiers = {
 	readonly datumMeters: number;

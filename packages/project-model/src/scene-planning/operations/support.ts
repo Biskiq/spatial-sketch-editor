@@ -394,9 +394,9 @@ export function restSupport(
 	const onIt = resolveSupport(context, point, resting, choice);
 	if (onIt.kind === 'resolved')
 		return { kind: 'resolved', support: onIt.support, resting, lift: 0 };
-	// Only a multi-Level compile has the cross-Level ambiguity this fallback exists
-	// to settle. A single-Level document keeps its landed explicit semantics exactly,
-	// including an ambiguous origin that is not a lift.
+	// A multi-Level point can carry a storey stack, so the same X/Z must not lift the
+	// object onto a datum above its base. A single-Level document keeps its landed
+	// unconstrained fallback, and an ambiguous origin is still not a lift.
 	const beneath =
 		context.layout.levels.length > 1
 			? resolveSceneSupportAtOrBelow({
@@ -406,25 +406,16 @@ export function restSupport(
 					ceiling: resting,
 					...(choice === undefined ? {} : { choice }),
 				})
-			: null;
-	if (beneath?.kind === 'resolved') {
+			: resolveSupport(context, point, null, choice);
+	if (
+		beneath.kind === 'resolved' &&
+		resting > beneath.support.elevation + CONTACT_TOLERANCE_METERS
+	) {
 		return {
 			kind: 'resolved',
-			support: {
-				elevation: beneath.support.elevation,
-				generationId: beneath.generationId,
-				orderKey: beneath.support.orderKey,
-				witnesses: beneath.support.witnesses.map((witness) => ({
-					source:
-						witness.source.kind === 'room'
-							? { kind: 'room', roomId: witness.source.roomId }
-							: { kind: 'region', regionId: witness.source.regionId },
-					floorId: witness.floorId,
-					recordId: witness.recordId,
-				})),
-			},
+			support: beneath.support,
 			resting,
-			lift: Math.max(0, resting - beneath.support.elevation),
+			lift: resting - beneath.support.elevation,
 		};
 	}
 	return onIt;

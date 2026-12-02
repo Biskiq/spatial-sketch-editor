@@ -39,10 +39,11 @@ import {
 	measureCandidates,
 	measurementContext,
 	membershipIndexes,
-	parameterIssues,
 	planDependsOnTarget,
 	sourceMembership,
 } from './membership';
+import { parameterIssues } from './parameters';
+import { sourceLevelsOf } from './level-below';
 import type {
 	Candidate,
 	PlanEvaluation,
@@ -61,7 +62,7 @@ import type {
 	SourcePlan,
 } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
-import { levelBelowOfRecords, sourceLevelsOf } from './level-below-records';
+import { levelBelowOfRecords } from './level-below-records';
 
 /* ------------------------------------------------------------------------- *
  * Incremental evaluation
@@ -91,6 +92,7 @@ type PlanEntry = {
 /** One source's retained derivation: its membership row and its placements. */
 type SourceRecord = {
 	readonly entries: readonly PlanEntry[];
+	readonly candidates: readonly Candidate[];
 	readonly membership: PlanSourceMembership;
 	/** The reconciliation pass that last confirmed this record; duplicate detection only. */
 	stamp: number;
@@ -360,7 +362,6 @@ function fragmentOfSource(
 	}
 	return undefined;
 }
-
 export function createPlanRetainer(): PlanRetainer {
 	let derivation: string | null = null;
 	let generation: string | null = null;
@@ -373,7 +374,6 @@ export function createPlanRetainer(): PlanRetainer {
 	for (const kind of PLAN_SOURCE_KINDS) {
 		indexes.set(kind, { ids: [], byId: PersistentMap.from<string, SourceRecord>([]) });
 	}
-
 	function clear(): void {
 		derivation = null;
 		generation = null;
@@ -389,16 +389,13 @@ export function createPlanRetainer(): PlanRetainer {
 			index.byId = PersistentMap.from<string, SourceRecord>([]);
 		}
 	}
-
 	/** The same compiled object as last time, when the runtime can still see it. */
 	function sameSource(compiled: CompiledLayoutGeometry): boolean {
 		return retainedSource !== null && retainedSource.deref() === compiled;
 	}
-
 	function rememberSource(compiled: CompiledLayoutGeometry): void {
 		retainedSource = typeof WeakRef === 'function' ? new WeakRef(compiled) : null;
 	}
-
 	/**
 	 * Reconcile one kind against its compiled records, in one walk.
 	 *
@@ -425,13 +422,15 @@ export function createPlanRetainer(): PlanRetainer {
 		// Within one source every placement sorts by the same interval the fragment
 		// comparator uses, so the maintained order is the declared order.
 		entries.sort(compareEntries);
-		indexes
-			.get(kind)!
-			.byId.set(id, { entries, membership: sourceMembership(id, measured), stamp: pass });
+		indexes.get(kind)!.byId.set(id, {
+			entries,
+			candidates,
+			membership: sourceMembership(id, measured),
+			stamp: pass,
+		});
 		countWork('plan:source-derived');
 		countWork(`plan:source-derived:${kind}`);
 	}
-
 	function walkWalls(
 		geometry: CompiledLayoutGeometry,
 		visit: (wall: CompiledPhysicalWall) => void,
@@ -442,12 +441,10 @@ export function createPlanRetainer(): PlanRetainer {
 		if (!forEachRetainedCompiledWall(geometry, visit))
 			for (const wall of geometry.walls) visit(wall);
 	}
-
 	function walkRooms(geometry: CompiledLayoutGeometry, visit: (room: CompiledRoom) => void): void {
 		if (!forEachRetainedCompiledRoom(geometry, visit))
 			for (const room of geometry.rooms) visit(room);
 	}
-
 	function reconcileKind<T>(
 		kind: PlanSourceKind,
 		walk: (visit: (record: T) => void) => void,
@@ -666,13 +663,14 @@ export function createPlanRetainer(): PlanRetainer {
 			},
 			get levelBelow(): PlanLevelBelow | null {
 				if (levelBelowRow === undefined) {
-					levelBelowRow = levelBelowOfRecords(
-						measurement.tiers,
-						context.generationId,
+					levelBelowRow = levelBelowOfRecords({
+						tiers: measurement.tiers,
+						generationId: context.generationId,
 						eachSource,
 						levelOf,
-						measurement.filter,
-					);
+						filter: measurement.filter,
+						target: context.target,
+					});
 				}
 				return levelBelowRow;
 			},
@@ -885,6 +883,9 @@ export function createPlanRetainer(): PlanRetainer {
 				};
 			}
 
+			// Tiers are a derivation input: a neighbouring datum moves the cut, depth
+			// bottom, presence and trace without touching the working datum.
+			const tiers = planTiers(compiled, context.datumMeters);
 			// Everything the derivation reads, in one unambiguous string. The generation is
 			// deliberately absent: a new generation changes the fragments, never a derivation.
 			const nextDerivation = JSON.stringify([
@@ -895,6 +896,7 @@ export function createPlanRetainer(): PlanRetainer {
 				parameters.sourceKindFilter,
 				parameters.reveal,
 				planDependsOnTarget(parameters) ? context.target : null,
+				tiers,
 			]);
 			if (
 				result !== null &&
@@ -906,11 +908,7 @@ export function createPlanRetainer(): PlanRetainer {
 			}
 
 			pass += 1;
-			const measurement = measurementContext(
-				parameters,
-				context,
-				planTiers(compiled, context.datumMeters),
-			);
+			const measurement = measurementContext(parameters, context, tiers);
 			const rederive = derivation !== nextDerivation;
 			// Ask the compiler's persistent roots first. Their answer is a difference between
 			// two proven roots — not a caller's claim about which entities are dirty — and

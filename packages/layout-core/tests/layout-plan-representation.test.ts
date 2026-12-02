@@ -304,6 +304,7 @@ describe('Plan reveal', () => {
 		const row = planMembershipOf(revealed, 'w1')!;
 		expect(row.reason).toBe('filtered-type');
 		expect(row.revealed).toBe(true);
+		expect(row.drawn).toBe(true);
 		expect(row.eligible).toBe(true);
 		expect(revealed.fragments.some((fragment) => fragment.ref.sourceId === 'w1')).toBe(true);
 		// Reveal is a union of declared source identities: an unknown id is ignored and reported.
@@ -522,6 +523,30 @@ function twoLevelDocument(): LayoutDocumentWallFirst {
 	};
 }
 
+/** Ground, Gallery and a Basement, with a shed whose underside crosses the Ground cut. */
+function threeLevelDocument(): LayoutDocumentWallFirst {
+	const document = withStorey(twoLevelDocument(), { id: 'basement', elevation: -3, x: 30 });
+	return {
+		...document,
+		regions: [
+			{
+				id: 'ground-canopy',
+				levelId: 'ground',
+				role: 'overhead' as const,
+				footprint: {
+					kind: 'polygon' as const,
+					points: [[20, 0], [24, 0], [24, 4], [20, 4]] as LayoutVec2[],
+				},
+				elevation: 0.5,
+				thickness: 0.2,
+				form: { kind: 'shed' as const, rise: 1.5, azimuth: Math.PI / 2 },
+				intendedGaps: [],
+				name: 'Ground canopy',
+			},
+		],
+	};
+}
+
 /** Add an isolated storey to the two-Level fixture, for tier and depth witnesses. */
 function withStorey(
 	document: LayoutDocumentWallFirst,
@@ -588,29 +613,29 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		);
 	});
 
-	it('keeps the Level below physically present and pickable, with an unpickable trace', () => {
+	it('bottoms the depth window at the working datum and traces the storey below', () => {
 		const groundFloor = compiled.floors.find((floor) => floor.elevation === 0)!;
 		expect(gallery.levelBelow?.levelId).toBe(groundFloor.floorId);
 		expect(gallery.levelBelow?.datumMeters).toBe(0);
-		// The depth window reaches the Ground datum, so its geometry remains in the
-		// working Plan (beneath the cut) and is pickable. The trace is additional ink.
-		expect(gallery.membership.find((row) => row.sourceId === 'w2')?.reason).toBe('included');
-		expect(gallery.membership.find((row) => row.sourceId === 'room-ground')?.reason).toBe(
-			'included',
-		);
-		expect(gallery.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
-			true,
-		);
-		expect(eligiblePlanFragments(gallery).some((fragment) => fragment.ref.sourceId === 'w2')).toBe(
-			true,
-		);
-		expect(gallery.depthMeters).toBeCloseTo(4.2, 6);
+		// §6.4: depth reaches the highest datum at or below the horizon, which is
+		// the Gallery's own datum. The Ground storey is the trace, not Plan content.
+		expect(gallery.depthMeters).toBeCloseTo(1.2, 6);
 		expect(gallery.cutElevationMeters).toBeCloseTo(4.2, 6);
+		for (const sourceId of ['w2', 'room-ground']) {
+			const row = gallery.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.reason).toBe('outside-depth');
+			expect(row.drawn).toBe(false);
+			expect(row.eligible).toBe(false);
+		}
+		expect(gallery.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
+			false,
+		);
 		const trace = gallery.levelBelow?.fragments ?? [];
 		for (const sourceId of ['room-ground', 'w2']) {
 			const fragment = trace.find((candidate) => candidate.ref.sourceId === sourceId);
 			expect(fragment).toBeDefined();
 			expect(fragment?.ref.stream).toBe('hidden');
+			expect(fragment?.elevationMeters).toBeCloseTo(1.2, 6);
 		}
 		// The Gallery floor is the working surface and stays projected.
 		expect(gallery.streams.projected.some((fragment) => fragment.ref.sourceId === 'room-gallery')).toBe(
@@ -618,42 +643,126 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		);
 	});
 
-	it('does not read a second storey below the Level directly below', () => {
-		const document = withStorey(twoLevelDocument(), {
-			id: 'basement',
-			elevation: -3,
-			x: 30,
-		});
-		const compiled = compileWallFirstLayoutGeometry(document).geometry;
-		const fromGallery = evaluation(compiled, {}, { datumMeters: 3 });
-		expect(fromGallery.membership.find((row) => row.sourceId === 'basement-1')?.reason).toBe(
-			'outside-depth',
+	it('draws the next storey flat carrier as overhead ink and never picks it', () => {
+		const fromGround = evaluation(compiled, {}, { datumMeters: 0 });
+		const carrier = fromGround.membership.find((row) => row.sourceId === 'room-gallery')!;
+		expect(carrier.reason).toBe('included');
+		expect(carrier.drawn).toBe(true);
+		expect(carrier.eligible).toBe(false);
+		const fragment = fromGround.fragments.find(
+			(candidate) => candidate.ref.sourceId === 'room-gallery',
 		);
+		expect(fragment?.ref.stream).toBe('hidden');
 		expect(
-			fromGallery.levelBelow?.fragments.some(
-				(fragment) => fragment.ref.sourceId === 'basement-1',
+			eligiblePlanFragments(fromGround).some(
+				(candidate) => candidate.ref.sourceId === 'room-gallery',
 			),
 		).toBe(false);
-		const fromGround = evaluation(compiled, {}, { datumMeters: 0 });
-		expect(fromGround.membership.find((row) => row.sourceId === 'basement-1')?.reason).toBe(
-			'included',
+		// The Gallery Walls are based at the next datum: physically absent, not overhead.
+		const wall = fromGround.membership.find((row) => row.sourceId === 'g1')!;
+		expect(wall.drawn).toBe(false);
+		expect(wall.eligible).toBe(false);
+	});
+
+	it('replays the directly preceding Level at its own cut in a three-Level stack', () => {
+		const document = threeLevelDocument();
+		const compiled = compileWallFirstLayoutGeometry(document).geometry;
+		const fromGallery = evaluation(compiled, {}, { datumMeters: 3 });
+		const groundPlan = evaluation(compiled, {}, { datumMeters: 0 });
+
+		// The Ground storey is not pickable from the Gallery, and the Basement is not
+		// part of either the Gallery's Plan or its trace.
+		for (const sourceId of ['w2', 'room-ground', 'ground-canopy', 'basement-1']) {
+			const row = fromGallery.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.reason).toBe('outside-depth');
+			expect(row.drawn).toBe(false);
+		}
+		const trace = fromGallery.levelBelow!;
+		expect(trace.levelId).toBe(compiled.floors.find((floor) => floor.elevation === 0)!.floorId);
+		expect(trace.cutElevationMeters).toBeCloseTo(1.2, 6);
+		expect(trace.fragments.every((fragment) => fragment.elevationMeters === trace.cutElevationMeters)).toBe(
+			true,
 		);
-		expect(
-			fromGround.levelBelow?.fragments.some(
-				(fragment) => fragment.ref.sourceId === 'basement-1',
-			),
-		).toBe(true);
+		expect(trace.fragments.some((fragment) => fragment.ref.sourceId === 'w2')).toBe(true);
+		expect(trace.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(true);
+		expect(trace.fragments.some((fragment) => fragment.ref.sourceId === 'basement-1')).toBe(false);
+
+		// A shed crosses the Ground cut in parts: the trace must carry that cut's
+		// partition, which is the Ground Plan's own drawn Region geometry.
+		const groundRegion = groundPlan.fragments.filter(
+			(fragment) => fragment.ref.sourceId === 'ground-canopy',
+		);
+		const traceRegion = trace.fragments.filter(
+			(fragment) => fragment.ref.sourceId === 'ground-canopy',
+		);
+		expect(groundRegion.length).toBeGreaterThan(1);
+		expect(traceRegion.map((fragment) => fragment.geometry)).toEqual(
+			groundRegion.map((fragment) => fragment.geometry),
+		);
+
+		// From the Ground, the Basement is the directly preceding Level: it is outside
+		// the Ground depth window and only the trace draws it, at the Basement's cut.
+		expect(fromGallery.fragments.some((fragment) => fragment.ref.sourceId === 'basement-1')).toBe(
+			false,
+		);
+		const basement = groundPlan.levelBelow!;
+		expect(basement.levelId).toBe(compiled.floors.find((floor) => floor.elevation === -3)!.floorId);
+		expect(basement.cutElevationMeters).toBeCloseTo(-1.8, 6);
+		expect(basement.fragments.some((fragment) => fragment.ref.sourceId === 'basement-1')).toBe(
+			true,
+		);
+		for (const sourceId of ['basement-1', 'room-basement']) {
+			const row = groundPlan.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.reason).toBe('outside-depth');
+			expect(row.drawn).toBe(false);
+		}
 	});
 
 	it('keeps an above-tier source physically absent even when revealed', () => {
 		const document = withStorey(twoLevelDocument(), { id: 'roof', elevation: 6, x: 20 });
 		const compiled = compileWallFirstLayoutGeometry(document).geometry;
 		const plan = evaluation(compiled, { reveal: ['roof-1'] }, { datumMeters: 3 });
-		expect(plan.membership.find((row) => row.sourceId === 'roof-1')?.reason).toBe(
-			'outside-depth',
-		);
-		expect(plan.membership.find((row) => row.sourceId === 'roof-1')?.eligible).toBe(false);
+		const row = plan.membership.find((candidate) => candidate.sourceId === 'roof-1')!;
+		expect(row.reason).toBe('outside-depth');
+		expect(row.drawn).toBe(false);
+		expect(row.eligible).toBe(false);
 		expect(plan.fragments.some((fragment) => fragment.ref.sourceId === 'roof-1')).toBe(false);
+	});
+
+	it('re-derives when a neighbouring Level datum moves and the working datum stays fixed', () => {
+		const retainer = createPlanRetainer();
+		const first = retainer.evaluate(compiled, parameters(), context({ datumMeters: 0 }));
+		expect(first.kind).toBe('evaluated');
+		if (first.kind !== 'evaluated') return;
+		expect(first.plan.cutElevationMeters).toBeCloseTo(1.2, 6);
+
+		// The Gallery moves down to 0.6 m; the Ground working datum does not move.
+		const moved = compileWallFirstLayoutGeometry({
+			...document,
+			levels: document.levels.map((level) =>
+				level.id === 'gallery' ? { ...level, elevation: 0.6 } : level,
+			),
+		}).geometry;
+		const retained = retainer.evaluate(
+			moved,
+			parameters(),
+			context({ datumMeters: 0, generationId: 'gen-tier' }),
+		);
+		const reference = evaluation(moved, {}, { datumMeters: 0, generationId: 'gen-tier' });
+		expect(retained.kind).toBe('evaluated');
+		if (retained.kind !== 'evaluated') return;
+		expect(retained.plan).toEqual(reference);
+		// The lower ceiling clamps the cut, and the Gallery floor becomes the overhead
+		// carrier instead of a projected working floor: the stale derivation would keep
+		// 1.2 m and the old tier.
+		expect(retained.plan.cutElevationMeters).toBeCloseTo(0.55, 6);
+		const carrier = retained.plan.membership.find((row) => row.sourceId === 'room-gallery')!;
+		expect(carrier.drawn).toBe(true);
+		expect(carrier.eligible).toBe(false);
+		// From the moved Gallery, the Ground trace is that Level's own Plan: its cut is
+		// clamped under the Gallery datum exactly as a Ground Plan's 1.2 m cut would be.
+		const fromMovedGallery = evaluation(moved, {}, { datumMeters: 0.6 });
+		expect(fromMovedGallery.levelBelow?.cutElevationMeters).toBeCloseTo(0.55, 6);
 	});
 
 	it('applies the source-kind filter to the trace drawing', () => {

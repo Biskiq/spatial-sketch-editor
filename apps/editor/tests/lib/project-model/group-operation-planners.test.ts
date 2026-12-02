@@ -19,6 +19,7 @@ import {
 	rigidTurnPosition,
 	rigidYawAdd,
 	rotationForwardVector,
+	sceneEntityLift,
 	sceneSupportGenerationId,
 	type SceneGroupMemberContact,
 } from '@portfolio/project-model/scene-planning';
@@ -1045,6 +1046,35 @@ describe('group planners', () => {
 		expect(
 			moved.scene.entities.find((entity) => entity.id === 'reseat-box')!.position[1],
 		).toBe(1.2);
+	});
+
+	it('keeps a lifted single-Level object readable above its one support (ML3)', async () => {
+		const fixture = groupedSceneFixture();
+		const { snapshot } = await snapshotOf(fixture);
+		const context = {
+			layout: fixture.layout,
+			sourceContentId: snapshot.sourceContentId,
+			scene: snapshot.domain.source.units.scene.data,
+		};
+		const lifted = context.scene.entities.find((entity) => entity.id === 'still-life-lifted')!;
+		// (3.8, 3.2) is over the 0.4 m platform and nothing else, so the landed
+		// unconstrained single-Level fallback is the lift from that one support.
+		expect(sceneEntityLift(context, lifted, -0.5)).toEqual({
+			lift: expect.closeTo(0.3),
+			supportY: expect.closeTo(0.4),
+		});
+		// `set-lift` reseats on the same support instead of refusing a lifted pose.
+		const reseated = planSetLift({
+			context,
+			entityId: 'still-life-lifted',
+			lift: 0,
+			contactMinY: -0.5,
+		});
+		expect(reseated.kind).toBe('candidate');
+		if (reseated.kind !== 'candidate') return;
+		expect(
+			reseated.scene.entities.find((entity) => entity.id === 'still-life-lifted')!.position[1],
+		).toBeCloseTo(0.9, 9);
 	});
 
 	it('places under a storey on the highest support at or below the base (ML3)', () => {

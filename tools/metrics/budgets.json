@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
+		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 96,
@@ -62,7 +62,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/paper-plan.ts",
-			"lines": 1006,
+			"lines": 1002,
 			"reason": "The Paper drawing set: tones, ticks and one Plan evaluation share the same drawing vocabulary."
 		},
 		{
@@ -102,7 +102,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 937,
+			"lines": 935,
 			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
 		},
 		{
@@ -738,7 +738,7 @@
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
 			"line": 364,
-			"lines": 574,
+			"lines": 571,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{

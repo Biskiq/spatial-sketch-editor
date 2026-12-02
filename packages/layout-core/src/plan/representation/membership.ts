@@ -21,7 +21,6 @@ import type {
 	PlanEvaluation,
 	PlanEvaluationResult,
 	PlanFragment,
-	PlanIssue,
 	PlanMembershipReason,
 	PlanParameters,
 	PlanSourceContext,
@@ -33,93 +32,14 @@ import type {
 	PlanTiers,
 	SourcePlan,
 } from './types';
-import { PLAN_SOURCE_KINDS } from './types';
-import { levelBelowTrace, tierExcludes } from './level-below';
-
-export function isFiniteNumber(value: number): boolean {
-	return typeof value === 'number' && Number.isFinite(value);
-}
-
-export function finiteVec2(value: LayoutVec2 | undefined): boolean {
-	return value !== undefined && isFiniteNumber(value[0]) && isFiniteNumber(value[1]);
-}
-
-/** Parameter validation is a defensive boundary, not a second schema for the family. */
-export function parameterIssues(
-	parameters: PlanParameters,
-	context: PlanSourceContext,
-): PlanIssue[] {
-	const issues: PlanIssue[] = [];
-	const push = (path: string, code: string, message: string): void => {
-		issues.push({ path, code, message });
-	};
-	if (!isFiniteNumber(parameters.cutHeightMeters)) {
-		push(
-			'$.cutHeightMeters',
-			'non-finite-number',
-			'the cut height must be a finite number of meters relative to the level datum',
-		);
-	}
-	if (!isFiniteNumber(parameters.depthMeters) || parameters.depthMeters <= 0) {
-		push(
-			'$.depthMeters',
-			'out-of-range',
-			'the depth is required and must be a finite number of meters greater than zero',
-		);
-	}
-	if (parameters.lateralSpanHalfWidthMeters !== null) {
-		if (
-			!isFiniteNumber(parameters.lateralSpanHalfWidthMeters) ||
-			parameters.lateralSpanHalfWidthMeters <= 0
-		) {
-			push(
-				'$.lateralSpanHalfWidthMeters',
-				'out-of-range',
-				'a declared lateral span must be a finite half-width greater than zero, or null for unbounded coverage',
-			);
-		}
-	}
-	if (parameters.sourceKindFilter !== null) {
-		if (parameters.sourceKindFilter.length === 0) {
-			push(
-				'$.sourceKindFilter',
-				'invalid-value',
-				'a declared source-kind filter must admit at least one kind, or be null for no filter',
-			);
-		}
-		for (const [index, kind] of parameters.sourceKindFilter.entries()) {
-			if (!(PLAN_SOURCE_KINDS as readonly string[]).includes(kind)) {
-				push(
-					`$.sourceKindFilter[${index}]`,
-					'unknown-tag',
-					`"${kind}" is not an admitted plan source kind`,
-				);
-			}
-		}
-	}
-	if (context.generationId.trim() === '') {
-		push(
-			'$.context.generationId',
-			'invalid-identity',
-			'the compile generation must be a nonempty identity',
-		);
-	}
-	if (!finiteVec2(context.target)) {
-		push(
-			'$.context.target',
-			'invalid-vector',
-			'the inspection target must be a finite project-world XZ pair',
-		);
-	}
-	if (!isFiniteNumber(context.datumMeters)) {
-		push(
-			'$.context.datumMeters',
-			'non-finite-number',
-			'the level datum must be a finite number of project-world meters',
-		);
-	}
-	return issues;
-}
+import {
+	levelBelowMeasurement,
+	levelBelowTrace,
+	overheadCarrier,
+	sourceLevelsOf,
+	tierExcludes,
+} from './level-below';
+import { isFiniteNumber, parameterIssues } from './parameters';
 
 /**
  * Source-indexed access to one evaluation, for the evaluator that produced it.
@@ -220,8 +140,8 @@ export function measurementContext(
 	tiers: PlanTiers | null = null,
 ): MeasurementContext {
 	// §6.4's world cut and depth bound: clamp below the next Level, then reach no
-	// deeper than the Level directly below's datum. Single-Level Plans have no
-	// tiers and keep the landed parameter values exactly.
+	// deeper than the highest datum at or below this one. Single-Level Plans have
+	// no tiers and keep the landed parameter values exactly.
 	const ceiling = tiers?.ceilingMeters;
 	const cutHeightMeters =
 		ceiling !== null && ceiling !== undefined
@@ -297,16 +217,22 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	}
 
 	const revealed = context.reveal.has(candidate.sourceId);
-	const eligible = !outsideTier && (reason === 'included' || revealed);
+	// Drawing and picking differ at the overhead tier: a carrier or lid above the cut
+	// is inked, but never picked. Physical absence stays absent even when revealed.
+	const drawn = !outsideTier && (reason === 'included' || revealed);
+	const overhead = context.tiers !== null && overheadCarrier(candidate, context.cutElevation);
+	const eligible = drawn && !overhead;
 	// No geometry means no stream: a revealed source with nothing to project stays a
 	// membership row and never becomes an empty primitive a consumer must defend against.
 	const stream: PlanStream | null = hasGeometry
 		? candidate.symbolOnly
 			? 'symbol'
-			: streamFor(candidate, context.cutElevation)
+			: overhead
+				? 'hidden'
+				: streamFor(candidate, context.cutElevation)
 		: null;
 	const placement =
-		!eligible || stream === null
+		!drawn || stream === null
 			? null
 			: {
 					stream,
@@ -373,8 +299,9 @@ export function sourceMembership(
 		sourceId,
 		sourceKind: first.candidate.sourceKind,
 		reason,
-		// A source is eligible only when at least one placement is: a revealed
-		// source beyond the next datum stays physically absent (no placement).
+		// Drawn means a placement exists; eligible is the narrower pick predicate, so
+		// an overhead carrier is inked without ever becoming a pick target.
+		drawn: entries.some((entry) => entry.placement !== null),
 		eligible: entries.some((entry) => entry.eligible),
 		revealed,
 		// The source-level measurements are the ones a consumer needs to act on: the
@@ -411,11 +338,8 @@ export function evaluateLayoutPlan(
 		};
 	}
 
-	const measurement = measurementContext(
-		parameters,
-		context,
-		planTiers(compiled, context.datumMeters),
-	);
+	const tiers = planTiers(compiled, context.datumMeters);
+	const measurement = measurementContext(parameters, context, tiers);
 	const candidates: readonly Candidate[] = [
 		...wallCandidates(compiled),
 		...openingCandidates(compiled),
@@ -455,7 +379,7 @@ export function evaluateLayoutPlan(
 		const row = sourceMembership(sourceId, entries);
 		membership.push(row);
 		for (const entry of entries) {
-			if (!entry.eligible || entry.placement === null) continue;
+			if (!entry.placement) continue;
 			fragments.push(
 				fragmentFor(
 					context.generationId,
@@ -499,12 +423,26 @@ export function evaluateLayoutPlan(
 			// produces at least one candidate, so the candidate grouping is the same set.
 			unmatchedRevealIds: [...measurement.reveal].filter((id) => !bySource.has(id)).sort(),
 			bounds: boundsOf(fragments),
-			levelBelow: levelBelowTrace(
-				evaluated,
-				measurement.tiers,
-				context.generationId,
-				measurement.filter,
-			),
+			// The trace is the below Level's own Plan at its cut, never the working
+			// evaluation relabelled: its Regions partition where that cut crosses them.
+			levelBelow:
+				tiers === null || tiers.below === null
+					? null
+					: levelBelowTrace(
+							measureCandidates(
+								candidates,
+								levelBelowMeasurement(
+									tiers.below,
+									tiers.datumMeters,
+									context.target,
+									measurement.filter,
+								),
+							),
+							tiers.below,
+							tiers.datumMeters,
+							context.generationId,
+							sourceLevelsOf(compiled),
+						),
 		},
 	};
 }

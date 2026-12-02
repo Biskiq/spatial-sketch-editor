@@ -15,7 +15,6 @@
  * drawing's own order.
  */
 import {
-	eligiblePlanFragments,
 	createPlanBoxIndex,
 	openingPlanSymbol,
 	type PlanBox,
@@ -210,6 +209,7 @@ export type PaperPlanDrawing = {
  * under `projected`.
  */
 export function fragmentLayer(fragment: PlanFragment): PaperLayer {
+	if (fragment.ref.stream === 'hidden') return PAPER_LAYER.hidden;
 	if (fragment.ref.sourceKind === 'room-floor') return PAPER_LAYER.roomFloor;
 	switch (fragment.ref.stream) {
 		case 'symbol':
@@ -218,13 +218,12 @@ export function fragmentLayer(fragment: PlanFragment): PaperLayer {
 			return PAPER_LAYER.cut;
 		case 'projected':
 			return PAPER_LAYER.projected;
-		case 'hidden':
-			return PAPER_LAYER.hidden;
 	}
 }
 
 /** The inked treatment of one fragment, from the stream the evaluator placed it in. */
 export function fragmentTreatment(fragment: PlanFragment): Exclude<PaperTreatment, 'footprint'> {
+	if (fragment.ref.stream === 'hidden') return 'hidden';
 	if (fragment.ref.sourceKind === 'room-floor') return 'room-floor';
 	switch (fragment.ref.stream) {
 		case 'symbol':
@@ -233,8 +232,6 @@ export function fragmentTreatment(fragment: PlanFragment): Exclude<PaperTreatmen
 			return 'cut';
 		case 'projected':
 			return 'projected';
-		case 'hidden':
-			return 'hidden';
 	}
 }
 
@@ -728,9 +725,8 @@ export function unionOutline(polygons: readonly UnionPolygon[]): PaperSegment[] 
  * Build the complete Paper drawing from one Plan evaluation, the compiled Layout
  * it was evaluated from, and Scene's existing footprint projection.
  *
- * `eligiblePlanFragments` is the same projection the Layout pick provider indexes,
- * so an excluded or unrevealed source contributes nothing to either. A revealed
- * source draws with its own stream treatment, exactly as it picks.
+ * `plan.fragments` is every drawn placement; `eligiblePlanFragments` is the narrower
+ * projection the pick provider indexes. They differ only at the overhead tier.
  */
 export function buildPaperPlan(
 	plan: PlanEvaluation,
@@ -745,7 +741,7 @@ export function buildPaperPlan(
 	const lines: PaperLineDraw[] = [];
 	const fills: PaperFillDraw[] = [];
 	const cutBands = new Map<string, Omit<PaperLineDraw, 'segments'> & { spans: CutWallSpan[] }>();
-	eligiblePlanFragments(plan).forEach((fragment, index) => {
+	plan.fragments.forEach((fragment, index) => {
 		const layer = fragmentLayer(fragment);
 		const treatment = fragmentTreatment(fragment);
 		const key = `paper:${fragment.ref.sourceId}:${index}`;
