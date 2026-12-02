@@ -1,10 +1,10 @@
 # P6 acceptance evidence — 2026-12-02
 
-P6 base commit: `f7f6691fa` (branch `t2-p6-local-shadows`, PR #519), head
-`da99f8688` at capture time. Stage acceptance ran on the composed tree
-`da99f8688` + `3b65c9531` (`fix/stage-reflection-scope`, the separate startup
-fix based on `origin/main` `e079b580b`). #519 alone still hits that pre-existing
-failure; see §3.1.
+P6 base commit: `f7f6691fa` (branch `t2-p6-local-shadows`, PR #519).
+`origin/main` `bcb1249e5` (which contains #523,
+`fix/stage-reflection-scope`) is merged into the P6 branch; the integrated tree
+for the browser acceptance below is `c27db3965`. The P6 branch did not fix the
+Stage startup itself and no local fix branch is part of this PR.
 Renderer: the shipped `CanvasHost` path, WebGPU and WebGL2.
 No projection equation, shadow-map resolution, material contract or rendering
 architecture changed for this evidence.
@@ -124,50 +124,17 @@ arrived primitives is `unavailable` and the model keeps whole-model casting; it
 never applies a partial inventory. Existing `model-parts.test.ts` covers this.
 The near-plane association remains active for an unavailable inventory.
 
-## 3. Production browser journey — completed
+## 3. Production browser journey — completed on the integrated tree
 
-### 3.1 Isolated startup cause (pre-existing on main)
+### 3.1 Stage startup
 
-The earlier attempt stopped at:
+`origin/main` #523 mounts the World reflections provider inside the Stage Canvas
+scope, so the Stage opens on the integrated tree. The earlier
+`useScheduler can only be used in a child component to <Canvas>` failure was
+fixed upstream by #523 and is not carried by this PR. There is no blocker in
+this record.
 
-```text
-useScheduler can only be used in a child component to <Canvas>.
-```
-
-The browser stack at the failure:
-
-```text
-useScheduler
-  ← useThrelte (@threlte/core)
-  ← provideWorldReflections (src/lib/render/world-reflection-context.svelte.ts:13)
-  ← StageCanvas.svelte:400 (compiled :376)
-  ← StageViewportRegion.svelte / WorkspaceHost.svelte / +page.svelte
-```
-
-`StageCanvas` is the parent of `CanvasHost`: it renders `<CanvasHost>` and its
-children, so its own script runs outside the Threlte context.
-`provideWorldReflections()` reads `useThrelte()`/`useScheduler()`, so it must run
-in a child of `<Canvas>` — the pattern `VisitorPreviewSurface.svelte` already
-uses.
-
-Provenance: `origin/main` at `e079b580b` contains the identical call at
-`StageCanvas.svelte:400`; `git log -S provideWorldReflections` attributes it to
-`705e4bab5` (P5, #518), not to a P6 commit. The failure therefore reproduces on
-clean main and is not environmental:
-
-- one resolved `@threlte/core` `8.5.16` (no duplicate Threlte install), Svelte
-  `5.57.0`, Vite `6.4.3`;
-- clearing Vite's dependency cache does not change it;
-- `useScheduler` is a context-placement error, not a cache or resolution error.
-
-Separate fix: `fix/stage-reflection-scope` at `3b65c9531`, based on
-`origin/main`. It removes the provider call from `StageCanvas`, wraps the Canvas
-children in the existing `WorldReflectionScope`, and includes
-`reflections?.revision ?? 0` in the snapshot cache key (the environment prop no
-longer carries that revision). `npm run check -w @portfolio/editor` on that
-branch: 0 errors, 6 pre-existing warnings. The fix is not part of #519.
-
-### 3.2 Journey on the composed tree
+### 3.2 Journey on the integrated tree
 
 Driver: `apps/editor/tests/e2e/p6-stage/run.mjs`; seed:
 `seed-extreme.ts`. The seed admits one project whose Point light carries a
@@ -208,9 +175,10 @@ isolated by an identical Reach change with the Point's Shadow off and on.
 | save, reload, reopen | settled 3/8 | settled 3/8 | Reach 4.0 m and Shadow persist |
 
 The refusal text is: "Shadow unavailable: Reach is outside
-0.0001–1,000,000 m. The light and Reach are unchanged." The Shadow switch keeps
-its authored on state; the reason is displayed beside it. Re-entering 6 m clears
-the reason and restores the six-face Point map on the next settled change.
+0.0001–1,000,000 m. The light and Reach are unchanged." The Shadow switch
+keeps its authored on state; the reason is displayed beside it. Re-entering 6 m
+clears the reason and restores the six-face Point map on the next settled
+change.
 
 ### 3.3 Renderer recovery
 
@@ -221,42 +189,97 @@ WebGL2 host; the driver re-enables the Point's Shadow, and the next Reach change
 costs `+3 / +8` (Sun 1/1 + Point 1/6 + Spot 1/1). Capture:
 `webgl2-context-recovered.png`. WebGPU device loss was not simulated.
 
-## 4. #353-A reproduction — conditions and limits
+## 4. #353-A and Visitor browser matrix — completed
 
-No bias correction was introduced; no artefact was reproduced. The historical
-report remains the reference.
+Driver: `apps/editor/tests/e2e/p6-stage/run-353a.mjs`; seed: `seed-353a.ts`.
+For each shipped fixture and backend it loads the production GLB, selects its
+exact Point emitter, isolates the fixture's own cast with Shadow Off/On, places
+the authored Warm 4× / 33.9° Spot near the far wall and captures three 3D angles
+plus Shadow On/Off on angle B, toggles Plan Paper Grid, captures Plan Living
+and Plan Paper with Shadow off, then enters the real Experience-lens Preview and
+captures the Visitor surface and one orbit.
 
-The comparable Stage matrix was run on both backends in the seeded projects:
+```sh
+cd apps/editor
+npx vite-node tests/e2e/p6-stage/seed-353a.ts
+node tests/e2e/p6-stage/run-353a.mjs tests/e2e/p6-stage/evidence/353a
+```
 
-- 3D orbit: a settled orbit adds 0 shadow passes / 0 maps.
-- Grid: `data-drafting-grid` toggles its label between "Grid on" and "Grid off";
-  captured in Plan Paper with the grid toggled.
-- Paper / Living: Plan defaults to Paper; `Living` switches to shaded surfaces.
-  Captures exist for both with Shadow On, and for Paper with Shadow Off.
-- Shadow On/Off: the Point's switch changes the card and the next settled
-  submission; the Plan captures show the view with and without it.
+Raw records: `apps/editor/tests/e2e/p6-stage/evidence/353a/results.json`.
+Captures: `apps/editor/tests/e2e/p6-stage/evidence/353a/png/` (48 frames).
 
-Limits, recorded rather than worked around:
+Conditions, both backends, both fixtures, `failures: []`:
 
-- The product has no "catcher" toggle. Grid is a drafting aid, not a catcher;
-  no catcher setting was available to compare.
-- Visitor requires a Preview Experience ("Create an Experience in the Experience
-  lens to Preview it"), so a Visitor comparison was not reachable in these
-  projects.
-- The historical #353-A view-angle patches were not reproduced under these
-  conditions. No renderer or bias change was made to force them.
+- One room (`7 × 4 m`) with a full-height partition and a `1.2 m` doorway; the
+  Spot sits beyond the far corner at `[6.2, 2.1, 3.3]` and aims through the
+  doorway at `[2.0, 0, 1.2]`, so the wall occludes part of the floor at some
+  angles.
+- Spot: Warm `#ffd6a5`, `4×` (`4π cd`), authored half-angle `33.9°` (the Beam
+  row displays the `68° full width` with `0% soft`), Reach `6 m`, Penumbra `0`,
+  Shadow On.
+- Fixture: the shipped production GLB with its exact Point emitter at the
+  recorded anchor, Reach `6 m`, `1×`; the fixture body casts only through that
+  association.
+- Daylight Sky; Plan Paper is a drawing, Living is the shaded comparison; the
+  Visitor is the real Preview surface entered from the Experience lens.
+- The seed owns one Presentation-backed Experience per project; the driver
+  neither creates a second Experience nor opens the Presentation.
 
-Captures (both backends):
-`<backend>-plan-living-shadow-on.png`, `-plan-paper-shadow-on.png`,
-`-plan-paper-grid-toggled.png`, `-plan-paper-shadow-off.png`.
+| Measure | WebGPU Hanging | WebGPU Lantern | WebGL2 Hanging | WebGL2 Lantern |
+| --- | ---: | ---: | ---: | ---: |
+| requested / observed backend | webgpu / webgpu | webgpu / webgpu | webgl2 / webgl2 | webgl2 / webgl2 |
+| fixture Shadow On | 6 passes / 16 maps | 6 / 16 | 6 / 16 | 6 / 16 |
+| fixture Shadow Off | 8 / 18 | 8 / 18 | 8 / 18 | 8 / 18 |
+| On−Off delta | +2 / +2 | +2 / +2 | +2 / +2 | +2 / +2 |
+| orbit after settle | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Spot card | `68° wide · 0% soft`, `4×`, `33.9°` | same | same | same |
+| Grid `aria-label` toggle | `Grid on` → `Grid off` | same | same | same |
+| Visitor backend in Preview | webgpu | webgpu | webgl2 | webgl2 |
+| returned from Preview | yes | yes | yes | yes |
+| captured frames | 12 | 12 | 12 | 12 |
+| page errors | none | none | none | none |
+
+Visibility: the Shadow On/Off pairs and the three 3D angles were reviewed on
+both backends for both fixtures. No staircase patches, acne, cracks or
+view-angle patches were visible, and the Spot's grazing doorway edge and
+partition shadow appear as expected. The Lantern's dappled floor under Shadow On
+is the chandelier body's own multi-arm occlusion of its Point emitter; the
+Hanging fixture's simple body casts no such dapple. The captures record what
+the shipped renderer produced; they do not assert the owner's original
+conditions.
+
+Limitations, recorded rather than worked around:
+
+- The owner original was a three-room gallery. This bounded recreation supplies
+  occluding Walls and a grazing doorway edge, not the original scene or camera
+  path, so it does not claim the owner's exact surfaces are unreproducible.
+- The product has no "catcher" toggle. Grid is the drafting aid toggled in Plan
+  Paper; no catcher setting was available to compare.
+- The Visitor comparison uses the shipped Production Experience-lens Preview and
+  one seeded Experience per project; the seeded Presentation itself is not
+  entered.
+- WebGPU device loss was not simulated. Only the WebGL2 context-loss recovery is
+  exercised.
+- The Visitor orbit is one captured drag at angle B plus exit, not an exhaustive
+  visitor matrix; angle C is captured in 3D for both fixtures and backends.
+- The driver raises its default action timeout while first-use WebGL/WebGPU
+  pipeline compilation runs in the isolated Experience lens; the seeded actions
+  and product behaviour are unchanged.
 
 ## 5. Checks run for this change
 
-- P6 tree, `npm run check -w @portfolio/editor` — 0 errors, 6 pre-existing
-  warnings.
-- Fix branch `3b65c9531`, same check — 0 errors, 6 warnings.
+- P6 integrated tree, `npm run check -w @portfolio/editor` — 0 errors, 6
+  pre-existing warnings.
+- P6 editor suites (8 files) — 67 pass, including local-shadow projection 14/14,
+  shadow invalidation 13/13, fixture model parts 3/3, fixture catalogue 12/12 and
+  the shadow eligibility/count suites.
 - `packages/project-model` model-resource admission — 19/19 pass.
-- `apps/editor` local-shadow projection — 14/14 pass.
-- `p6-shadows/run.mjs` — 8 scenarios, 0 failures (four scenarios × two backends).
-- `p6-stage/run.mjs` — both backends, 0 failures.
+- `p6-shadows/run.mjs` — 8 scenarios, 0 failures (four scenarios × two
+  backends); recorded earlier on the P6 head, and the P6 shadow unit suites
+  above are unchanged by the merge.
+- `p6-stage/run.mjs` — both backends, 0 failures (integrated run, §3).
+- `p6-stage/run-353a.mjs` — 4 passes (2 fixtures × 2 backends), 0 failures
+  (§4), all 48 captures written.
 - `git diff --check` — clean.
+- Merge-gate preflight on the pushed head — recorded on PR #519; the PR is left
+  unmerged.
