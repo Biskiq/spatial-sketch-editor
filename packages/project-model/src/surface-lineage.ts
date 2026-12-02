@@ -351,11 +351,21 @@ export function applySurfaceLineage(input: {
 				// different origins are applied, and unequal offsets can coincide.
 				const winnerChart = sourceChart(entry, entry.to, winnerRef!);
 				const losingChart = sourceChart(entry, entry.to, source);
-				if (winnerChart.kind === 'reversed' || losingChart.kind === 'reversed') {
+				if (winnerChart.kind === 'reversed') {
+					// Only the winner's own reversed chart invalidates the surviving
+					// Align. A reversed loser is incompatible with that Align, so the
+					// loser's local adjustment is replaced while the winner survives.
 					clearWinnerAlignment = true;
 					clearedAlignments.push({
 						target: entry.to,
-						reason: `${surfaceLabel(source)} runs the opposite chart orientation from ${surfaceLabel(winnerRef!)}; Align has no reflection support.`,
+						reason: `${surfaceLabel(winnerRef!)} runs the opposite chart orientation from ${surfaceLabel(entry.to)}; Align has no reflection support.`,
+					});
+				} else if (losingChart.kind === 'reversed') {
+					replaced.push({
+						target: entry.to,
+						winner: winnerRef!,
+						losing: source,
+						localAlignment: true,
 					});
 				} else if (winnerChart.kind === 'missing' || losingChart.kind === 'missing') {
 					return unwitnessed(

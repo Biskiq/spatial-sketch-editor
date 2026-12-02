@@ -564,6 +564,30 @@ describe('Layout surface identity and lineage', () => {
 			kind: 'ready',
 			lineage: [{ to: target, from: [source], reversedSources: [source] }]
 		});
+
+		const forwardSource = { kind: 'wall-side', wallId: 'forward-source', side: 'left' } as const;
+		const independent = normalizeLayoutSurfaceLineage({
+			beforeLayout: wallLayout(['forward-source', 'reversed-source', 'target']),
+			afterLayout,
+			lineage: [
+				{ to: intermediate, from: [{ kind: 'wall-side', wallId: 'reversed-source', side: 'left' }] },
+				{
+					to: target,
+					from: [forwardSource, intermediate],
+					reversedSources: [intermediate]
+				}
+			]
+		});
+		expect(independent).toEqual({
+			kind: 'ready',
+			lineage: [
+				{
+					to: target,
+					from: [forwardSource, { kind: 'wall-side', wallId: 'reversed-source', side: 'left' }],
+					reversedSources: [{ kind: 'wall-side', wallId: 'reversed-source', side: 'left' }]
+				}
+			]
+		});
 	});
 
 	it('clears a known reversed source instead of deferring or reusing its phase', () => {
@@ -590,6 +614,44 @@ describe('Layout surface identity and lineage', () => {
 		]);
 		expect(result.report.clearedAlignments).toEqual([
 			{ target, reason: expect.stringContaining('reversed') }
+		]);
+	});
+
+	it('replaces a reversed losing predecessor without clearing the survivor Align', () => {
+		const beforeLayout = wallLayout(['survivor', 'absorbed']);
+		const afterLayout = wallLayout(['survivor']);
+		const survivor = { kind: 'wall-side', wallId: 'survivor', side: 'left' } as const;
+		const absorbed = { kind: 'wall-side', wallId: 'absorbed', side: 'right' } as const;
+		const target = { kind: 'wall-side', wallId: 'survivor', side: 'left' } as const;
+		const finish = { materialId: 'stone-travertine' } as const;
+		const entry = joinWallSurfaceLineage({
+			survivorWallId: 'survivor',
+			absorbedWallId: 'absorbed',
+			survivorForward: true,
+			absorbedForward: false
+		}).find((candidate) => candidate.to.kind === 'wall-side' && candidate.to.side === 'left')!;
+		expect(entry.reversedSources).toEqual([absorbed]);
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{ surface: survivor, finish, alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] } },
+				{ surface: absorbed, finish, alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] } }
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [entry]
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		expect(result.scene.surfaceFinishes).toEqual([
+			{
+				surface: target,
+				finish,
+				alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+			}
+		]);
+		expect(result.report.clearedAlignments).toEqual([]);
+		expect(result.report.replaced).toEqual([
+			{ target, winner: survivor, losing: absorbed, localAlignment: true }
 		]);
 	});
 

@@ -93,6 +93,7 @@ export function normalizeLayoutSurfaceLineage(input: {
 		type ResolvedSource = {
 			readonly source: LayoutSurfaceRef;
 			readonly shift: readonly [number, number] | null;
+			readonly reversed: boolean;
 		};
 		type Resolution = {
 			readonly error: string | null;
@@ -119,13 +120,18 @@ export function normalizeLayoutSurfaceLineage(input: {
 			owner: LayoutSurfaceLineageEntry,
 			source: LayoutSurfaceRef,
 			downstream: readonly [number, number] | null,
+			downstreamReversed: boolean,
 			path: ReadonlySet<string>,
 		): Resolution => {
 			const key = surfaceKey(source);
 			const edge = edgeShift(owner, source);
 			const shift = edge === null || downstream === null ? null : addShift(edge, downstream);
+			const reversed =
+				downstreamReversed ||
+				(owner.reversedSources?.some((candidate) => surfaceKey(candidate) === surfaceKey(source)) ??
+					false);
 			if (resolveLayoutSurface(input.beforeLayout, source) !== 'retired') {
-				return { error: null, sources: [{ source, shift }] };
+				return { error: null, sources: [{ source, shift, reversed }] };
 			}
 			const predecessor = byTarget.get(key);
 			// An operation-born source with no predecessor contributes no persisted
@@ -140,7 +146,7 @@ export function normalizeLayoutSurfaceLineage(input: {
 			nextPath.add(key);
 			const sources: ResolvedSource[] = [];
 			for (const prior of predecessor.from) {
-				const expanded = resolve(predecessor, prior, shift, nextPath);
+				const expanded = resolve(predecessor, prior, shift, reversed, nextPath);
 				if (expanded.error !== null) return expanded;
 				sources.push(...expanded.sources);
 			}
@@ -149,7 +155,7 @@ export function normalizeLayoutSurfaceLineage(input: {
 		const folded: ResolvedSource[] = [];
 		const foldedIndex = new Map<string, number>();
 		for (const source of entry.from) {
-			const resolved = resolve(entry, source, [0, 0], new Set([targetKey]));
+			const resolved = resolve(entry, source, [0, 0], false, new Set([targetKey]));
 			if (resolved.error !== null) return { kind: 'rejected', message: resolved.error };
 			for (const candidate of resolved.sources) {
 				const key = surfaceKey(candidate.source);
@@ -164,27 +170,24 @@ export function normalizeLayoutSurfaceLineage(input: {
 							? existing.shift === candidate.shift
 							: existing.shift[0] === candidate.shift[0] &&
 								existing.shift[1] === candidate.shift[1];
-					// Two paths that disagree cannot choose one silently.
-					if (!same) folded[index] = { source: existing.source, shift: null };
+					// Two paths that disagree cannot choose one silently; a
+					// reversed path keeps the source reversed.
+					folded[index] = {
+						source: existing.source,
+						shift: same ? existing.shift : null,
+						reversed: existing.reversed || candidate.reversed,
+					};
 				}
 			}
 		}
 		const sources = folded.map((resolved) => resolved.source);
-		// A chart shift is stated relative to the declared sources. Expansion
-		// through intermediate lineage can change that set, so a reversal (which
-		// has no composable reflection) is carried only when the sources are
-		// exactly the ones Layout stated it against. If a reversed relation
-		// expands, every final source must still clear rather than inherit a
-		// guessed translation. Forward sources in the same relation keep theirs.
-		const sameSources =
-			sources.length === entry.from.length &&
-			sources.every((source, index) => surfaceKey(source) === surfaceKey(entry.from[index]!));
-		const reversedSources =
-			entry.reversedSources === undefined || entry.reversedSources.length === 0
-				? undefined
-				: sameSources
-					? entry.reversedSources
-					: sources;
+		// Reversal follows the source's own lineage path. An expanded or folded
+		// relation must not mark a sibling source reversed merely because they
+		// share an output target.
+		const reversed = folded
+			.filter((resolved) => resolved.reversed)
+			.map((resolved) => resolved.source);
+		const reversedSources = reversed.length === 0 ? undefined : reversed;
 		const reversedKeys = new Set((reversedSources ?? []).map(surfaceKey));
 		const witnessed = folded.filter(
 			(resolved): resolved is ResolvedSource & { shift: readonly [number, number] } =>
