@@ -75,7 +75,7 @@ jobs:
           # claim never does.
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           if [ "$changed" != "1" ] && [ "$mode" = "diagnostic" ]; then
-            echo "anchor: a diagnostic push makes no certification claim; the merge-group anchor decides"
+            echo "anchor: the merge gate enforces readiness for this diagnostic push"
             echo "skip=1" >> "$GITHUB_OUTPUT"
           fi
       - name: Find the completed gate for this source
@@ -84,12 +84,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          READINESS_MODE: ${{ steps.diagnostic.outputs.mode }}
         run: |
           run=""
           for _ in $(seq 1 110); do
             latest=$(gh run list --workflow "Merge gate" --commit "$SOURCE" \
-              --event "$GITHUB_EVENT_NAME" --limit 5 --json databaseId,status,conclusion \
-              --jq '[.[] | select(.conclusion != "skipped")][0] // empty | "\(.databaseId) \(.status) \(.conclusion)"')
+              --event "$GITHUB_EVENT_NAME" --limit 10 --json databaseId,status,conclusion,displayTitle |
+              jq -r --arg mode "$READINESS_MODE" --arg prefix "PR #$PR readiness:" '
+                [.[] | select(.conclusion != "skipped") |
+                  select($mode != "preflight" or (.displayTitle | startswith($prefix)))][0] //
+                  empty | "\(.databaseId) \(.status) \(.conclusion)"')
             case "$latest" in
               *' completed success') run="${latest%% *}"; break ;;
               # A finished gate that did not pass has no claim to anchor.
@@ -209,6 +214,27 @@ jobs:
             echo "anchor: the merge gate concluded $CONCLUSION" >&2
             exit 1
           fi
+      # Read the triggering attempt's job and step conclusions after cancellation.
+      # Only main's diagnostic code runs on this path.
+      - uses: actions/checkout@v4
+        id: failure-reporter
+        if: failure() && github.event.workflow_run.conclusion != 'success'
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Summarize primary failures and cancelled jobs
+        if: failure() && steps.failure-reporter.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" |
+            node tools/harness/group-failure.mjs "$RUN_URL" "$CONCLUSION" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
@@ -312,7 +338,7 @@ jobs:
         id: verdict
         run: echo "verdict=success" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event.workflow_run.conclusion == 'success'
         with:
           name: verify-anchor
           path: .harness/verify/anchor*.json
@@ -337,6 +363,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           VERDICT: ${{ needs.group-derive.outputs.verdict }}
+          GATE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           TARGET: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           state=failure
@@ -344,6 +371,8 @@ jobs:
           if [ "$VERDICT" = "success" ]; then
             state=success
             description='the base verifier re-derived the group claim'
+          elif [ "$GATE_CONCLUSION" != "success" ]; then
+            description='merge-group verification did not pass. See failure evidence'
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
             -f state="$state" -f context='verifier anchor' -f target_url="$TARGET" -f description="$description"

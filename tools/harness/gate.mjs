@@ -18,7 +18,8 @@
  * A diagnostic push is the one non-certifying mode. It exists only once the
  * readiness trigger is active, only on a pull request, and it never reports a
  * merge group. Outside a verifier change its population runs in the gate job
- * itself, before this check, so a failed diagnostic fails the gate directly.
+ * itself, before this check. Even when those checks pass, the required
+ * status blocks queue entry until a preflight passes for the current SHA.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -36,7 +37,7 @@ function fail(message) {
 		try {
 			failed = Object.entries(JSON.parse(process.env.CI_GATE_JOBS ?? '{}'))
 				.filter(([, job]) => job?.result && !['success', 'skipped'].includes(job.result))
-				.map(([id, job]) => `- \`${id}\` ${job.result}: its own summary names the failing cases`);
+				.map(([id, job]) => `- \`${id}\` ${job.result}`);
 		} catch {
 			// The message above is the report.
 		}
@@ -128,6 +129,10 @@ for (const id of expected) {
 	if (job.result !== 'success') fail(`expected job ${id} is ${job.result}`);
 }
 
-console.log(
-	`merge gate: ${event} ${profile}${mode === 'diagnostic' ? ' (diagnostic)' : ''} passed (${expected.join(', ')})`,
-);
+if (mode === 'diagnostic' && profile === 'full' && outputs.verifier_changed !== '1') {
+	fail(
+		'Diagnostic checks passed. Apply the verify label or mark the draft ready for review to run the required preflight for this commit.',
+	);
+}
+
+console.log(`merge gate: ${event} ${profile} passed (${expected.join(', ')})`);
