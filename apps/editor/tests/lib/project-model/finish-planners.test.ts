@@ -225,6 +225,15 @@ async function directPlan(
 	};
 	const planner = createFinishPlanners({
 		labelForMaterial: (id) => LABELS[id] ?? id,
+		// Align proves the host's metric geometry before it moves a surface; the
+		// direct planner path needs the same analysis the coordinator provides.
+		targetAnalysis: (requests) =>
+			requests.map((request) => ({
+				subject: request.subject,
+				geometryRevision: request.expectedGeometryRevision,
+				metricBasis: { uvMeters: [1, 1], surfaceMeters: [1, 1] },
+				draws: [{ drawKey: request.subject, uvSets: [0], normalFrameSets: [0] }]
+			})) as never,
 		...(materialProof === undefined ? {} : { materialProof: materialProof as never })
 	}).find(
 		(candidate) => candidate.kind === kind
@@ -487,9 +496,12 @@ describe('scene-surface-finish-assign', () => {
 describe('scene-surface-align', () => {
 	const wall = { kind: 'wall-side' as const, wallId: 'wall-a', side: 'left' as const };
 	const other = { kind: 'wall-side' as const, wallId: 'wall-a', side: 'right' as const };
+	// Align moves a Finish’s enabled mapped roles, so the shared Finish must be a
+	// curated set with pinned maps. A legacy colour-only Finish is refused with
+	// `no-mapped-role` before any Scene write.
 	const painted = [
-		{ surface: wall, finish: { materialId: 'marble-light' as const } },
-		{ surface: other, finish: { materialId: 'marble-light' as const } }
+		{ surface: wall, finish: { materialId: 'wood-oak-veneer' as const } },
+		{ surface: other, finish: { materialId: 'wood-oak-veneer' as const } }
 	];
 
 	it('sets one surface’s local Align without touching the shared Finish or its neighbour', async () => {
@@ -499,7 +511,7 @@ describe('scene-surface-align', () => {
 			SCENE_SURFACE_ALIGN,
 			{
 				surface: wall,
-				finish: { curated: 'marble-light' },
+				finish: { curated: 'wood-oak-veneer' },
 				alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] }
 			},
 			[], [],
@@ -508,21 +520,21 @@ describe('scene-surface-align', () => {
 		expect(outcome.kind).toBe('prepared');
 		const assignments = plannedScene(outcome).surfaceFinishes ?? [];
 		expect(assignments).toEqual([
-			{ surface: wall, finish: { materialId: 'marble-light' }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] } },
-			{ surface: other, finish: { materialId: 'marble-light' } }
+			{ surface: wall, finish: { materialId: 'wood-oak-veneer' }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] } },
+			{ surface: other, finish: { materialId: 'wood-oak-veneer' } }
 		]);
 	});
 
 	it('resets one surface by omitting the field, and refuses a no-change reset', async () => {
 		const layout = wallLayout();
 		const aligned = [
-			{ surface: wall, finish: { materialId: 'marble-light' as const }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] as [number, number] } },
-			{ surface: other, finish: { materialId: 'marble-light' as const } }
+			{ surface: wall, finish: { materialId: 'wood-oak-veneer' as const }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] as [number, number] } },
+			{ surface: other, finish: { materialId: 'wood-oak-veneer' as const } }
 		];
 		const reset = await directPlan(
 			{ entities: [], layout, surfaceFinishes: aligned },
 			SCENE_SURFACE_ALIGN,
-			{ surface: wall, finish: { curated: 'marble-light' }, alignment: null },
+			{ surface: wall, finish: { curated: 'wood-oak-veneer' }, alignment: null },
 			[], [],
 			(project) => [surfaceTarget(project, wall)]
 		);
@@ -532,7 +544,7 @@ describe('scene-surface-align', () => {
 		const unchanged = await directPlan(
 			{ entities: [], layout, surfaceFinishes: painted },
 			SCENE_SURFACE_ALIGN,
-			{ surface: wall, finish: { curated: 'marble-light' }, alignment: null },
+			{ surface: wall, finish: { curated: 'wood-oak-veneer' }, alignment: null },
 			[], [],
 			(project) => [surfaceTarget(project, wall)]
 		);

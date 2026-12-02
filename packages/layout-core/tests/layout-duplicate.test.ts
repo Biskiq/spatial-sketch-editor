@@ -424,7 +424,9 @@ describe('P23.4 isolated Room duplicate', () => {
 		expect(clone.name).toBe('Alone copy');
 		expect(plan.surfaceLineage).toContainEqual({
 			to: { kind: 'wall-side', wallId: capturedId(capture, 'wall-a1-copy'), side: 'left' },
-			from: [{ kind: 'wall-side', wallId: 'wall-a1', side: 'left' }]
+			from: [{ kind: 'wall-side', wallId: 'wall-a1', side: 'left' }],
+			// A rigid copy keeps its own datum: the witness is explicit zero.
+			chartShift: [0, 0]
 		});
 		expect(plan.surfaceLineage).toContainEqual({
 			to: { kind: 'room-floor', roomId: capturedId(capture, 'room-1-copy') },

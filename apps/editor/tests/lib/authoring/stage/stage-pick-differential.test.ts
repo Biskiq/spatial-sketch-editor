@@ -162,6 +162,11 @@ describe('S03 recorded pre-change selection differential', () => {
 			// plus 132 references derived from them (100 subRef, 16 componentId, 16
 			// capabilityId). Every winner, point and pick field is unchanged (0
 			// non-identifier diffs across 2,400 samples).
+			// P4 assignment-local Align moves the Scene unit format from 13 to 14,
+			// so generation IDs and the 16 shared Scene content revisions change.
+			// Every winner, point and pick field is unchanged (266 generationId
+			// values; 16 contentRevision values; 0 other diffs across 2,400
+			// samples).
 			expect(actual).toEqual(expected);
 		}
 	});
