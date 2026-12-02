@@ -10,7 +10,7 @@ import {
 } from './delta';
 import { layoutItem, layoutLength } from '../kernel/source-collections';
 import type { Vec3 } from '../kernel/types';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocument, LayoutDocumentWallFirst } from '../wall/types';
 import type {
 	CompiledFloor,
 	CompiledLayoutGeometry,
@@ -49,6 +49,12 @@ import {
 } from './rooms';
 import { compileObjects } from './room-objects';
 import type { LayoutGeometryCompileOptions } from './session';
+import {
+	activeLayoutDocumentCompileSession,
+	compileLayoutDocument,
+	compileLayoutDocumentFreshly,
+	layoutDocumentResultOf,
+} from './level-compile';
 
 function compileSessionlessOnce(
 	document: LayoutDocumentWallFirst,
@@ -71,6 +77,11 @@ export function compileWallFirstLayoutGeometryFresh(
 	sampling?: WallSamplingDerivation,
 ): CompiledLayoutGeometryResult {
 	countWork('compile');
+	// A projection carries one Level; more than one is a stored document.
+	if (document.levels.length > 1)
+		return layoutDocumentResultOf(
+			compileLayoutDocumentFreshly(document as unknown as LayoutDocument, sampling),
+		);
 	return compileSessionlessOnce(document, sampling);
 }
 
@@ -92,6 +103,18 @@ export function compileWallFirstLayoutGeometry(
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult {
+	// More than one Level is a stored document: the document compile owns it.
+	if (document.levels.length > 1)
+		return layoutDocumentResultOf(
+			compileLayoutDocument(document as unknown as LayoutDocument, sampling),
+		);
+	// A bound document compile holds this Level's retained units.
+	if (!reuse) {
+		const levelSession = activeLayoutDocumentCompileSession()?.sessionForLevel(
+			firstLevel(document).id,
+		);
+		if (levelSession) return levelSession.compile(document, sampling);
+	}
 	// Only the canonical derivation factory proves process-constant sampling.
 	// An injected wrapper stays on the cold authority and cannot seed caches
 	// which a later default derivation might accidentally inherit.

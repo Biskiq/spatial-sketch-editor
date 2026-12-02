@@ -28,6 +28,21 @@ export {
 } from './compiler';
 
 export type { LayoutCompileSession, LayoutGeometryCompileOptions } from './session';
+export {
+	activeLayoutDocumentCompileSession,
+	compileLayoutDocument,
+	compileLayoutDocumentFreshly,
+	createLayoutDocumentCompileSession,
+	layoutDocumentResultOf,
+	withLayoutDocumentCompileSession,
+} from './level-compile';
+export type {
+	CompiledLayoutDocument,
+	CompiledLayoutLevel,
+	LayoutDocumentCompileOptions,
+	LayoutDocumentCompileSession,
+	LayoutDocumentCompileStats,
+} from './level-compile';
 
 export {
 	autoBezierAnchorPoints,

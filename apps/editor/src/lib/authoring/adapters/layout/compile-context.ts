@@ -26,13 +26,16 @@
  * project cannot hold that project's units.
  */
 import {
+	activeLayoutDocumentCompileSession,
 	compileWallFirstLayoutGeometry,
 	compileWallFirstLayoutGeometryFresh,
-	createLayoutCompileSession,
+	createLayoutDocumentCompileSession,
 	withLayoutCompileSession,
+	withLayoutDocumentCompileSession,
 	type CompiledLayoutGeometry,
 	type CompiledLayoutGeometryResult,
 	type LayoutCompileSession,
+	type LayoutDocumentCompileSession,
 } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import type { DomainPlanner } from '@portfolio/project-model/f4';
@@ -56,7 +59,10 @@ export type LayoutCompileContext = {
 };
 
 export function createLayoutCompileContext(): LayoutCompileContext {
-	const session = createLayoutCompileSession();
+	// One store per Level for this project epoch (ML2): a planner step projects
+	// the candidate per Level, and only the Levels that moved compile. A
+	// one-Level document keeps today's single store — its only Level's.
+	const session: LayoutDocumentCompileSession = createLayoutDocumentCompileSession();
 	let live = true;
 	/**
 	 * The last document a planner step compiled in this session, and that
@@ -85,22 +91,40 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 		document: LayoutDocumentWallFirst;
 		result: CompiledLayoutGeometryResult;
 	} | null = null;
-	const bound: LayoutCompileSession = {
+	const bound: LayoutDocumentCompileSession = {
 		...session,
-		compile(document, sampling) {
-			const result = session.compile(document, sampling);
+		compile(document, sampling, options) {
+			const merged = session.compile(document, sampling, options);
+			const result = { geometry: merged.geometry, issues: [...merged.issues] };
 			handover = sampling === undefined ? { document, result } : null;
-			return result;
+			return merged;
 		},
+	};
+	// A planner step that compiles one Level through the compiler entry reads
+	// that Level's store; its compile is the handover too.
+	const boundLevel = (levelId: string) => {
+		const level = session.sessionForLevel(levelId);
+		if (!level) return undefined;
+		const observed: LayoutCompileSession = {
+			...level,
+			compile(document, sampling) {
+				const result = level.compile(document, sampling);
+				handover = sampling === undefined ? { document, result } : null;
+				return result;
+			},
+		};
+		return observed;
 	};
 	return {
 		plan(accepted, body) {
 			handover = null;
 			lastCompiled = null;
 			if (!live) return body();
-			return withLayoutCompileSession(bound, () => {
+			return withLayoutDocumentCompileSession(bound, () => {
 				session.seedFromCompiled(accepted);
-				return body();
+				// A one-Level candidate keeps today's Level binding as well.
+				const level = accepted.levels.length === 1 ? boundLevel(accepted.levels[0]!.id) : undefined;
+				return withLayoutCompileSession(level, body);
 			});
 		},
 		compiled(document) {
@@ -113,7 +137,13 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 			if (live && lastCompiled !== null && lastCompiled.document === document) {
 				return { geometry: lastCompiled.result.geometry, issues: [...lastCompiled.result.issues] };
 			}
-			const result = compileWallFirstLayoutGeometry(document);
+			// The document compile reuses each Level whose projection is unchanged,
+			// so presenting a candidate after its own planner step costs no compile.
+			const compile = () => compileWallFirstLayoutGeometry(document);
+			const result =
+				activeLayoutDocumentCompileSession() === bound
+					? compile()
+					: withLayoutDocumentCompileSession(bound, compile);
 			if (live) lastCompiled = { document, result };
 			return result;
 		},
@@ -122,13 +152,21 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 			lastCompiled = null;
 		},
 		candidateHeld: () => handover !== null || lastCompiled !== null,
-		retained: () => session.retained(),
+		retained: () => {
+			const units = session.retained();
+			return {
+				walls: units.walls,
+				junctions: units.junctions,
+				rooms: units.rooms,
+				objects: units.objects,
+			};
+		},
 		disposed: () => !live,
 		dispose() {
 			live = false;
 			handover = null;
 			lastCompiled = null;
-			session.reset();
+			session.dispose();
 		},
 	};
 }

@@ -85,6 +85,15 @@ export type AdmissionContext = {
 	readonly acceptedRevision: AcceptedRevision;
 	/** The session-owned proof registry; source admission fills it. */
 	readonly materialProofs?: MaterialProofRegistry;
+	/**
+	 * The working horizon's Level (ML6a), when the caller has a working context.
+	 *
+	 * The Stage names it, so the domain's datum, active Level and level bounds
+	 * are that Level's with its own outline; boot, Preview and the visitor
+	 * runtime have no horizon and leave it undefined, which keeps the documented
+	 * project datum (the first Level).
+	 */
+	readonly workingLevelId?: string;
 };
 
 const UNIT_DOMAINS: readonly UnitDomain[] = [
@@ -99,9 +108,12 @@ const UNIT_DOMAINS: readonly UnitDomain[] = [
  * The level datum of one compiled Layout, in project-world meters.
  *
  * The Layout-owned rule, so the Stage and the Scene planners name one datum.
+ * A compiled document now carries one datum per Level (ML2), so a caller acting
+ * on a working context names that context's Level; a caller without one reads
+ * the documented project datum.
  */
-export function layoutDatumMeters(geometry: CompiledLayoutGeometry): number {
-	return layoutDatumElevation(geometry);
+export function layoutDatumMeters(geometry: CompiledLayoutGeometry, levelId?: string): number {
+	return layoutDatumElevation(geometry, levelId);
 }
 
 function compileGenerationOf(sourceContentId: string): string {
@@ -186,10 +198,10 @@ function domainOf(
 			generationId: compileGenerationOf(sourceContentId),
 		}),
 		geometry: runtime.geometry,
-		layoutLevelId: levels[0]!.id,
+		layoutLevelId: context.workingLevelId ?? levels[0]!.id,
 		levels,
 		levelBounds: levelBoundsOf(envelope.units.layout.data, runtime.geometry),
-		datumMeters: layoutDatumMeters(runtime.geometry),
+		datumMeters: layoutDatumMeters(runtime.geometry, context.workingLevelId),
 		scene: runtime.runtimeScene,
 		graph: runtime.graph,
 		unitRevisions,
