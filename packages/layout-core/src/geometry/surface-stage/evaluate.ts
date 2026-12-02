@@ -16,7 +16,7 @@ import {
 	type VoidInput,
 } from './inputs';
 import { evaluateCarrierMaterial } from './material';
-import { coincident, ownsRoomPlane } from './precedence';
+import { coincident, ownsRoomPlane, planeRanker } from './precedence';
 import type {
 	CarrierEdge,
 	CarrierMaterial,
@@ -86,6 +86,7 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 		return computed;
 	}
 
+	const rank = planeRanker(planes);
 	const planeResults = new Map<RoomPlane, ReturnType<typeof exposedPlane>>();
 	function roomPlane(plane: RoomPlane) {
 		const retained = planeResults.get(plane);
@@ -96,6 +97,7 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 			carriers.filter((carrier) => meets(carrier, plane)),
 			openings.filter((opening) => meets(plane, opening)),
 			material,
+			rank,
 		);
 		planeResults.set(plane, result);
 		return result;
@@ -200,7 +202,7 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 						planMeets(plane, other) &&
 						claimsPlane(other),
 				);
-				const partition = ownsRoomPlane(plane, owners);
+				const partition = ownsRoomPlane(plane, owners, rank);
 				const rings = intersectRings(exposed, partition);
 				publish({ kind: up ? 'room-floor' : 'room-lid', roomId: plane.room.roomId }, rings);
 			}

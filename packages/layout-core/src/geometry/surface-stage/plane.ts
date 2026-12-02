@@ -2,7 +2,7 @@ import type { CompiledRegion, CompiledRoom } from '../types';
 import { LAYOUT_GEOMETRY_EPSILON as EPSILON } from '../openings';
 import { convexRings, intersectRings, subtractRings } from './clip';
 import type { Carrier, RoomPlane, VoidInput } from './inputs';
-import { ownsRoomPlane, voidCutsPlane } from './precedence';
+import { ownsRoomPlane, voidCutsPlane, type PlaneRank } from './precedence';
 import type { CarrierMaterial, HorizontalSurfaceRef, RoomCover, SurfaceOwner } from './types';
 
 export function ownerFor(room: CompiledRoom): SurfaceOwner {
@@ -19,8 +19,9 @@ export function exposedPlane(
 	carriers: readonly Carrier[],
 	openings: readonly VoidInput[],
 	material: (carrier: Carrier, uncut?: boolean) => CarrierMaterial,
+	rank: PlaneRank,
 ) {
-	const owned = ownsRoomPlane(plane, planes);
+	const owned = ownsRoomPlane(plane, planes, rank);
 	const straddlers = carriers.filter(
 		(carrier) =>
 			carrier.flat && carrier.bottom <= plane.y + EPSILON && carrier.top >= plane.y - EPSILON,

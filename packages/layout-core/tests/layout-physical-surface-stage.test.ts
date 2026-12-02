@@ -14,7 +14,7 @@ import {
 	queryFloorSupports,
 	queryOverheadSupports,
 } from '@portfolio/layout-core/room';
-import { planDeleteWall } from '@portfolio/layout-core/wall';
+import { planDeleteWall, planWallChain, type LayoutDocument } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 import { evaluateLayoutSection } from '@portfolio/layout-core/world';
 import { localGeometryOf } from '../src/geometry/surface-stage/compiled';
@@ -197,6 +197,63 @@ it('admits overlapping same-Level Rooms and gives the shared area to the lower R
 		rooms: [...plan.document.rooms].reverse(),
 	});
 	expect(reversed.geometry.surfaceRevision).toBe(compiled.geometry.surfaceRevision);
+});
+
+it('orders nested and overlapping Rooms totally so no shared area is lost', () => {
+	// Hall A contains booth B; copy C overlaps both, with ids A < C < B. Pairwise
+	// rules cycle here (B beats A by nesting, A beats C and C beats B by id) and
+	// the area all three share would be subtracted by everyone.
+	const hall = storey('floor', 0, 3, 8);
+	const booth = planWallChain({
+		baseline: hall,
+		levelId: 'floor',
+		points: box(2, 2, 5, 5),
+		height: 3,
+		close: true,
+		capture: captureFor('booth-walls'),
+	});
+	if (booth.kind !== 'success') throw new Error(booth.rejection.message);
+	const hallId = hall.rooms[0]!.id;
+	const boothId = booth.document.rooms.find(({ id }) => id !== hallId)!.id;
+	const copy = planDuplicateIsolatedRoom(
+		booth.document,
+		{ roomId: hallId, delta: [4, 4] },
+		captureFor('cross-copy'),
+		'floor',
+	);
+	if (copy.kind !== 'success') throw new Error(JSON.stringify(copy));
+	const renamed = new Map([
+		[hallId, 'room-a-hall'],
+		[copy.createdRoomId, 'room-b-cross'],
+		[boothId, 'room-c-booth'],
+	]);
+	const rename = (document: LayoutDocument): LayoutDocument => ({
+		...document,
+		rooms: document.rooms.map((room) => ({ ...room, id: renamed.get(room.id) ?? room.id })),
+	});
+	const nested = rename(booth.document);
+	const crossed = rename(copy.document);
+	const owned = (geometry: CompiledLayoutGeometry, kind: 'room-floor' | 'room-lid') =>
+		['room-a-hall', 'room-c-booth', 'room-b-cross'].map((id) =>
+			area(geometry.surfaces!.filter(({ ref }) => ref.kind === kind && ref.roomId === id)),
+		);
+
+	const fresh = compileLayoutDocumentFreshly(crossed);
+	expect(fresh.issues).toEqual([]);
+	for (const kind of ['room-floor', 'room-lid'] as const) {
+		const [a, b, c] = owned(fresh.geometry, kind);
+		expect(b).toBeCloseTo(9, 11); // the booth keeps its nested outline
+		expect(a).toBeCloseTo(87, 11); // the hall keeps the remainder and beats C by id
+		expect(c).toBeCloseTo(64, 11); // 96 − 32 shared with the hall, booth corner included
+	}
+	expect(floor(fresh.geometry, 4.5, 4.5).map(({ elevation }) => elevation)).toEqual([0]);
+
+	const session = createLayoutDocumentCompileSession();
+	session.compile(nested);
+	const retained = session.compile(crossed);
+	expect(retained.geometry.surfaces).toEqual(fresh.geometry.surfaces);
+	expect(retained.geometry.surfaceRevision).toBe(fresh.geometry.surfaceRevision);
+	expect(retained.generationId).toBe(fresh.generationId);
 });
 
 it('keeps the higher-floor lid at a coincident cross-Level elevation and derives a raised floor soffit', () => {

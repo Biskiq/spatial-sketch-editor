@@ -495,9 +495,11 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
      piece. This deterministic fallback keeps physical coverage whole, keeps each Room's identity and
      Finish on its remaining surface, and never refuses the compile. It adds no shared-surface record,
      topology reconciliation or Finish merge.
-   - Across Levels, the Room with the highest floor owns a coincident downward lid and the
-     Room with the lowest lid owns a coincident upward floor. Fully coincident volumes use the
-     ambiguous-overlap fallback.
+   - Across Levels, the Room with the highest floor owns a coincident downward lid. Coincident
+     upward floors share one datum, so Levels at the same elevation and fully coincident volumes
+     use the ambiguous-overlap fallback.
+   - These rules form one total order (higher Level, then deeper same-Level nesting, then lower
+     Room id), so pairwise decisions cannot cycle and drop shared area.
 3. **Carrier contact.**
    - Where one carrier's face coincides within ε with the opposite face of another carrier's
      **material** (an underside resting on a top), both faces are internal there and publish
