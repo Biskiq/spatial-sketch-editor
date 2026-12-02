@@ -162,10 +162,20 @@ describe('S03 recorded pre-change selection differential', () => {
 			// plus 132 references derived from them (100 subRef, 16 componentId, 16
 			// capabilityId). Every winner, point and pick field is unchanged (0
 			// non-identifier diffs across 2,400 samples).
+			// ML2 review 3 updates only generation IDs: the compile generation is now
+			// a fixed-size `lg1-` digest instead of a concatenated cache key, so this
+			// baseline returns from 2.18 MB to ~114 KB. Every winner, point and pick
+			// field is unchanged (266 generationId values; 0 other diffs across 2,400
+			// samples).
+			// ML2 review 4 updates only generation IDs: per-record digest memoization
+			// changes how each Level digest is composed. Every winner, point and pick
+			// field is unchanged (266 generationId values; 0 other diffs across 2,400
+			// samples).
 			// P4 assignment-local Align moves the Scene unit format from 13 to 14,
-			// so generation IDs and the 16 shared Scene content revisions change.
-			// Every winner, point and pick field is unchanged (266 generationId
-			// values; 16 contentRevision values; 0 other diffs across 2,400
+			// so the 16 shared Scene content revisions change. Generation IDs are
+			// derived from the compiled Layout, not the Scene unit, so they are
+			// unchanged. Every winner, point and pick field is unchanged (16
+			// contentRevision values; 0 other diffs across 2,400
 			// samples).
 			expect(actual).toEqual(expected);
 		}

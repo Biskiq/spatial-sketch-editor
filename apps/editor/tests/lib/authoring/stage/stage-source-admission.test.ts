@@ -1,4 +1,4 @@
-import { createLayoutCompileSession } from '@portfolio/layout-core/geometry';
+import { createLayoutDocumentCompileSession } from '@portfolio/layout-core/geometry';
 /**
  * T1.P01.S02 — source admission: **admission equals runtime preparation**.
  *
@@ -36,7 +36,10 @@ import {
 	type ExperienceUnitPayload,
 	type ProjectEnvelope
 } from '@portfolio/project-model/units';
-import { compileWallFirstLayoutGeometryFresh } from '@portfolio/layout-core/geometry';
+import {
+	compileLayoutDocument,
+	compileWallFirstLayoutGeometryFresh,
+} from '@portfolio/layout-core/geometry';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
 import { stageEnvelope, stageLayout } from '$lib/authoring/stage/unit-stage-source';
 import { DEFAULT_STARTER_TEMPLATE } from '$lib/authoring/stage/starter-gallery';
@@ -67,11 +70,70 @@ function contextFor(projectId: string = PROJECT_ID): AdmissionContext {
 
 const CONTEXT: AdmissionContext = contextFor();
 
+it('reuses the Level a previous acceptance compiled when the host owns the session', async () => {
+	const source = await starterSource();
+	const compileSession = createLayoutDocumentCompileSession();
+	const first = await admitSource(source, CONTEXT, { compileSession });
+	expect(first.kind).toBe('admitted');
+	if (first.kind !== 'admitted') return;
+	const cold = compileSession.stats();
+	expect(cold.wallsEvaluated).toBeGreaterThan(0);
+
+	// The same source again: validation normalizes the envelope, yet the host's
+	// document session recognises each Level's projection by content and reuses
+	// the whole Level without entering its session. Admission names the very
+	// same generation.
+	const again = await admitSource(source, CONTEXT, { compileSession });
+	expect(again.kind).toBe('admitted');
+	if (again.kind !== 'admitted') return;
+	expect(compileSession.stats().wallsEvaluated).toBe(0);
+	expect(compileSession.stats().wallsReused).toBe(cold.wallsEvaluated);
+	expect(compileSession.stats().levelsReused).toBe(cold.levels);
+	expect(compileSession.stats().cold).toBe(false);
+	expect(again.snapshot.compileGeneration).toBe(first.snapshot.compileGeneration);
+
+	// An equal clone is a different document object: the session recompiles it,
+	// and the generation is equal because the compiled output is.
+	const clone = JSON.parse(JSON.stringify(source)) as ProjectEnvelope;
+	const copied = await admitSource(clone, CONTEXT, { compileSession });
+	expect(copied.kind).toBe('admitted');
+	if (copied.kind !== 'admitted') return;
+	expect(copied.snapshot.compileGeneration).toBe(first.snapshot.compileGeneration);
+});
+
+it('moves the acceptance generation when a surface changes', async () => {
+	const source = await starterSource();
+	const before = await admitSource(source, CONTEXT);
+	expect(before.kind).toBe('admitted');
+	if (before.kind !== 'admitted') return;
+	const data = source.units.layout.data;
+	const wall = data.walls[0]!;
+	const thicker = {
+		...source,
+		units: {
+			...source.units,
+			layout: {
+				...source.units.layout,
+				data: {
+					...data,
+					walls: [{ ...wall, thickness: wall.thickness + 0.1 }, ...data.walls.slice(1)]
+				}
+			}
+		}
+	} as ProjectEnvelope;
+	const after = await admitSource(thicker, CONTEXT);
+	expect(after.kind).toBe('admitted');
+	if (after.kind !== 'admitted') return;
+	// A retained consumer keyed on the generation invalidates exactly when a
+	// surface changes, and the changed thickness is a surface change.
+	expect(after.snapshot.compileGeneration).not.toBe(before.snapshot.compileGeneration);
+});
+
 it('compiles canonically when the prepared Layout belongs to different data', async () => {
 	const source = await starterSource();
 	const baseline = await admitSource(source, CONTEXT);
 	if (baseline.kind !== 'admitted') throw new Error('Starter did not admit');
-	const compileSession = createLayoutCompileSession();
+	const compileSession = createLayoutDocumentCompileSession();
 	const outcome = await admitSource(source, CONTEXT, {
 		compileSession,
 		preparedLayout: {
@@ -144,11 +206,14 @@ describe('source admission', () => {
 		// that could drift from a format cutover.
 		expect(snapshot.sourceKind).toBe('unit-envelope');
 		expect(snapshot.sourceVersion).toBe(1);
-		// One content identity, digesting the canonical authored content, and the
-		// compile/representation generation derived from it: every fragment this
-		// host emits carries that generation.
+		// One content identity, digesting the canonical authored content. The
+		// compile/representation generation is the document compile's own — built
+		// from the merged output — and is propagated here, not fabricated from the
+		// content identity that the acceptance already carries.
 		expect(snapshot.sourceContentId).toMatch(/^sha256-[0-9a-f]{64}$/);
-		expect(snapshot.compileGeneration).toBe(`compile:${snapshot.sourceContentId}`);
+		expect(snapshot.compileGeneration).toBe(
+			compileLayoutDocument(project.units.layout.data).generationId
+		);
 
 		// Admission is a read: the payload the caller handed in is untouched.
 		expect(JSON.stringify(project)).toBe(before);

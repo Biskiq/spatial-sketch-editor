@@ -180,6 +180,8 @@ export type LayoutCompileStats = {
 	readonly wallsEvaluated: number;
 	readonly wallsReused: number;
 	readonly openingsEvaluated: number;
+	/** Openings served by their Wall's retained unit, so never evaluated. */
+	readonly openingsReused: number;
 	readonly junctionsEvaluated: number;
 	readonly junctionsReused: number;
 	readonly roomsEvaluated: number;
@@ -203,6 +205,7 @@ const EMPTY_STATS: LayoutCompileStats = {
 	wallsEvaluated: 0,
 	wallsReused: 0,
 	openingsEvaluated: 0,
+	openingsReused: 0,
 	junctionsEvaluated: 0,
 	junctionsReused: 0,
 	roomsEvaluated: 0,
@@ -254,6 +257,7 @@ export type MutableStats = {
 	wallsEvaluated: number;
 	wallsReused: number;
 	openingsEvaluated: number;
+	openingsReused: number;
 	junctionsEvaluated: number;
 	junctionsReused: number;
 	roomsEvaluated: number;
@@ -271,6 +275,7 @@ function freshCounters(): MutableStats {
 		wallsEvaluated: 0,
 		wallsReused: 0,
 		openingsEvaluated: 0,
+		openingsReused: 0,
 		junctionsEvaluated: 0,
 		junctionsReused: 0,
 		roomsEvaluated: 0,
@@ -312,6 +317,7 @@ export function beginLayoutCompile(reuse: LayoutCompileReuse): void {
 	counters.wallsEvaluated = 0;
 	counters.wallsReused = 0;
 	counters.openingsEvaluated = 0;
+	counters.openingsReused = 0;
 	counters.junctionsEvaluated = 0;
 	counters.junctionsReused = 0;
 	counters.roomsEvaluated = 0;
@@ -331,6 +337,7 @@ export function finishLayoutCompile(reuse: LayoutCompileReuse, cold: boolean): L
 		wallsEvaluated: counters.wallsEvaluated,
 		wallsReused: counters.wallsReused,
 		openingsEvaluated: counters.openingsEvaluated,
+		openingsReused: counters.openingsReused,
 		junctionsEvaluated: counters.junctionsEvaluated,
 		junctionsReused: counters.junctionsReused,
 		roomsEvaluated: counters.roomsEvaluated,

@@ -18,18 +18,25 @@ import type {
 	FloorSupportWitness,
 } from './contracts';
 import { DATUM_SUPPORT_ORDER_KEY, FLOOR_SUPPORT_TOLERANCES } from './contracts';
+import { floorDatumOf, type SubjectBaseFloors } from '../../geometry/subject-base';
 
 /**
  * The horizontal datum of one compiled Layout, in project-world meters.
  *
- * Current wall-first Layout carries exactly one Floor, so the datum is its
- * elevation. A compile with no Floor at all has nothing to measure against, which
- * is why the fallback is the origin rather than a guess.
+ * A compiled Level keeps its own datum, and a merged multi-Level compile
+ * carries one Floor per Level, so a caller that acts on a **working context**
+ * names that context's Level (the working horizon's `levelId`) and reads its
+ * datum through the one subject base. Without a named Level, a caller with no
+ * working context (the Scene planners, the visitor runtime) reads the
+ * documented project datum: the first Floor. A datum that is not finite is not
+ * a height, so the total reader answers the origin rather than a guess.
  */
-export function layoutDatumElevation(geometry: {
-	readonly floors: readonly { readonly elevation: number }[];
-}): number {
-	return geometry.floors[0]?.elevation ?? 0;
+export function layoutDatumElevation(geometry: SubjectBaseFloors, levelId?: string): number {
+	const projectDatum = geometry.floors[0]?.elevation ?? 0;
+	if (levelId === undefined) return projectDatum;
+	// A working context that names a Level this geometry does not carry is a
+	// contradiction; answer the documented project datum rather than the origin.
+	return floorDatumOf(geometry, levelId) ?? projectDatum;
 }
 
 /**

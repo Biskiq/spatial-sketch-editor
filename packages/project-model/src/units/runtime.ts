@@ -12,11 +12,13 @@
  */
 
 import {
+	compileLayoutDocumentFreshly,
 	compileWallFirstLayoutGeometry,
+	layoutDocumentGenerationOf,
 	type CompiledLayoutGeometry,
-	type LayoutCompileSession,
 	type LayoutGeometryIssue,
 } from '@portfolio/layout-core/geometry';
+import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { countWork, p2311Measure } from '@portfolio/layout-core/kernel';
 import {
 	createNavigationGraph,
@@ -45,11 +47,36 @@ import {
 } from './validate';
 import { materialRuntimeIndexOf } from './material-index';
 
+/**
+ * A compile store the caller's surface owns, read as the runtime needs it.
+ *
+ * The editor host's per-document session satisfies it (one store per Level and
+ * the document generation), and so does a re-admission that re-serves a result
+ * it already compiled. Naming only `compile` keeps the runtime independent of
+ * how a session keeps its stores.
+ */
+export type UnitRuntimeCompileStore = {
+	compile(document: LayoutDocumentWallFirst): {
+		readonly geometry: CompiledLayoutGeometry;
+		readonly issues: readonly LayoutGeometryIssue[];
+		readonly generationId?: string;
+	};
+};
+
 export type UnitRuntimeReady = {
 	readonly kind: 'ready';
 	readonly envelope: ProjectEnvelope;
 	readonly geometry: CompiledLayoutGeometry;
 	readonly issues: readonly LayoutGeometryIssue[];
+	/**
+	 * The compile generation every Stage reference and selection carries, so an
+	 * accepted surface change invalidates exactly the consumers keyed by it.
+	 *
+	 * It is the document compile's own digest when the host supplied a store,
+	 * and the one-Level session-less digest otherwise — never a fabricated
+	 * token from the content id.
+	 */
+	readonly generationId: string;
 	/**
 	 * Repairable authored bindings the envelope does not resolve yet. They are
 	 * disclosed, never rewritten into a fabricated resolution, and do not block
@@ -227,13 +254,14 @@ export function prepareValidatedUnitRuntime(
 	validated: ValidatedProjectEnvelope,
 	sceneOptions: SceneValidationOptions = {},
 	/**
-	 * An optional incremental compile store owned by the caller's surface. A long-
-	 * lived host passes the same store for every preparation, so a compile after
-	 * one accepted edit reuses every Layout entity the edit did not touch.
-	 * Absent, preparation is the cold canonical compile — the
-	 * visitor runtime's own path, which must not carry editor state between sources.
+	 * An optional per-document compile store owned by the caller's surface. A
+	 * long-lived editor host passes the same store for every preparation, so a
+	 * compile after one accepted edit reuses every untouched Level as well as its
+	 * retained units. Absent, preparation is the cold canonical compile — the
+	 * boot, Preview and visitor runtime's own path, which must not carry editor
+	 * state between sources.
 	 */
-	compileSession?: LayoutCompileSession,
+	compileSession?: UnitRuntimeCompileStore,
 	/**
 	 * The runtime the caller is already showing, if it has one.
 	 *
@@ -251,11 +279,24 @@ export function prepareValidatedUnitRuntime(
 ): UnitRuntimeReady | UnitRuntimeRejection {
 	countWork('unit-runtime:prepare-validated');
 	const envelope = validated.envelope;
-	// The session's `compile` IS `compileWallFirstLayoutGeometry` over a retained
-	// store: same builders, same assembly, same output shape.
-	const compiled = compileSession
-		? compileSession.compile(envelope.units.layout.data)
-		: compileWallFirstLayoutGeometry(envelope.units.layout.data);
+	// A host's per-document store IS the document compile: it owns one store
+	// per Level and names the document generation. Without one, a one-Level
+	// source keeps the session-less read (the same result shape, G0) and a stored
+	// document compiles through the cold document oracle.
+	const hostCompiled = compileSession?.compile(envelope.units.layout.data);
+	const sessionless = hostCompiled
+		? null
+		: envelope.units.layout.data.levels.length > 1
+			? compileLayoutDocumentFreshly(envelope.units.layout.data)
+			: null;
+	const result =
+		hostCompiled ?? sessionless ?? compileWallFirstLayoutGeometry(envelope.units.layout.data);
+	const geometry = result.geometry;
+	const issues = result.issues;
+	const generationId =
+		hostCompiled?.generationId ??
+		sessionless?.generationId ??
+		layoutDocumentGenerationOf(envelope.units.layout.data, geometry);
 
 	let runtimeScene = retainedSceneOf(previous, envelope);
 	if (runtimeScene === null) {
@@ -338,8 +379,9 @@ export function prepareValidatedUnitRuntime(
 	return {
 		kind: 'ready',
 		envelope,
-		geometry: compiled.geometry,
-		issues: compiled.issues,
+		geometry,
+		issues,
+		generationId,
 		diagnostics: validated.diagnostics,
 		closure: validated.closure,
 		runtimeScene,

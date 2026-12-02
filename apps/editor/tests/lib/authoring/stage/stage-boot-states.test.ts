@@ -190,7 +190,9 @@ describe('the editor host boots into exactly one named state', () => {
 		expect(snapshot.sourceKind).toBe(UNIT_SOURCE_KIND);
 		expect(snapshot.sourceVersion).toBe(UNIT_SOURCE_VERSION);
 		expect(snapshot.sourceContentId).toMatch(/^sha256-[0-9a-f]{64}$/);
-		expect(snapshot.compileGeneration).toBe(`compile:${snapshot.sourceContentId}`);
+		// The Stage snapshot carries the generation the domain read propagated from
+		// the document compile, not a token fabricated from the content id.
+		expect(snapshot.compileGeneration).toBe(snapshot.domain.references.generationId);
 
 		// Domain read access: the admitted source itself, the F.1 read-context
 		// identity, canonical compiled Layout, the resolved runtime Scene and the

@@ -42,7 +42,7 @@ import {
 	linkClonedCowCandidate,
 } from '@portfolio/layout-core/world';
 import {
-	createLayoutCompileSession,
+	createLayoutDocumentCompileSession,
 	readPassiveCompiledGeometry,
 	recordPassiveCompiledGeometry,
 } from '@portfolio/layout-core/geometry';
@@ -201,13 +201,10 @@ export function createStageAcceptanceHost(options: {
 }): StageAcceptanceHost {
 	const { facade, baseline } = options;
 	const sessionEpoch = options.sessionEpoch;
-	// One incremental compile store for this host lifetime.
-	// Every admission after the first reuses the Layout entities the accepted
-	// edit did not move, so an accepted Wall edit no longer pays a whole-document
-	// compile to prove the other thousand Rooms are unchanged. It is bounded by
-	// the document (units for removed entities are released each compile) and it
-	// never outlives the host it belongs to.
-	const compileSession = createLayoutCompileSession();
+	// One per-document compile store for this host lifetime: every admission
+	// after the first reuses each Level whose normalized projection is unchanged,
+	// so an accepted edit never recompiles a multi-Level document whole and cold.
+	const compileSession = createLayoutDocumentCompileSession();
 	// The bounded host contribution: the coordinator that serves this
 	// Stage grants resource staging, so the one placement planner that declares it
 	// can install a creator model's resource, exact lock and entity together.
@@ -231,21 +228,19 @@ export function createStageAcceptanceHost(options: {
 
 	const admittedByContentId = new Map<
 		string,
-		{ readonly domain: StageDomainRead; readonly canonicalJson: string }
+		{
+			readonly domain: StageDomainRead;
+			readonly canonicalJson: string;
+			readonly compileGeneration: string;
+		}
 	>();
 	/**
-	 * What this cache retains, precisely: one `StageDomainRead` per remembered
-	 * content id — the compiled Layout graph, the resolved runtime Scene, the Room
-	 * registry and the reference context — which is what lets Undo/Redo reinstall a
-	 * historical state without a compile or a digest. `canonicalJson` is the same
-	 * immutable string the F4 history state for that revision already holds, so the
-	 * marginal cost is the domain, not the bytes.
+	 * What this cache retains: one `StageDomainRead` per content id, which lets
+	 * Undo/Redo reinstall a historical state without a compile or a digest.
+	 * `canonicalJson` is the immutable string the F4 history state already holds.
 	 *
-	 * The bound is a *count*, not a byte budget: 52 is a history-cache window, and
-	 * a history deeper than that recomputes the older restores (correct, slower).
-	 * A domain's geometry shares its entities with its neighbours through the
-	 * compile session, so entries are not 52 independent documents — but this is
-	 * unmeasured, and it is the reason the count is not raised casually.
+	 * The bound is a *count*, not a byte budget: 52 is a history-cache window,
+	 * and a history deeper than that recomputes the older restores.
 	 */
 	const MAX_ADMITTED_HISTORY_CACHE = 52;
 	const rememberAdmittedSnapshot = (snap: StageReadSnapshot): void => {
@@ -257,6 +252,8 @@ export function createStageAcceptanceHost(options: {
 		admittedByContentId.set(key, {
 			domain: snap.domain,
 			canonicalJson: snap.canonicalJson,
+			// The generation this exact source was admitted under.
+			compileGeneration: snap.compileGeneration,
 		});
 	};
 
@@ -383,7 +380,7 @@ export function createStageAcceptanceHost(options: {
 				)
 			: undefined;
 		if (cachedHistory) {
-			const generationId = `compile:${snapshot.sourceContentId}`;
+			const generationId = cachedHistory.compileGeneration;
 			const reboundDomain: StageDomainRead = {
 				...cachedHistory.domain,
 				references: createUnitReadContext({
@@ -876,6 +873,7 @@ export function createStageAcceptanceHost(options: {
 			disposed = true;
 			admittedByContentId.clear();
 			listeners.clear();
+			compileSession.dispose();
 			facade.dispose();
 			return { kind: 'replaced', snapshot: prepared };
 		},
@@ -884,6 +882,7 @@ export function createStageAcceptanceHost(options: {
 			disposed = true;
 			admittedByContentId.clear();
 			listeners.clear();
+			compileSession.dispose();
 		},
 	};
 }

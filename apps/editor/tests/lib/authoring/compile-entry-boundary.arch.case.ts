@@ -32,9 +32,14 @@ const COMPILE_FUNCTIONS = [
 	'compileWallFirstLayoutGeometry',
 	'compileWallFirstLayoutGeometryFresh',
 	'compileLayoutGeometrySource',
+	'compileLayoutDocument',
+	'compileLayoutDocumentFreshly',
 	'createLayoutCompileSession',
+	'createLayoutDocumentCompileSession',
 	'withLayoutCompileSession',
-	'activeLayoutCompileSession'
+	'withLayoutDocumentCompileSession',
+	'activeLayoutCompileSession',
+	'activeLayoutDocumentCompileSession'
 ] as const;
 const RECORD_FUNCTIONS = ['recordPassiveCompiledGeometry', 'readPassiveCompiledGeometry'] as const;
 
