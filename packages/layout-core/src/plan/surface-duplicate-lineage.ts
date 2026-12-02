@@ -1,8 +1,10 @@
 /**
  * Duplicate lineage: copies inherit only the paintable faces' identities.
  *
- * A duplicate is a copy, not a topology change, so it carries no chart shift;
- * the copied local adjustment keeps its own datum and phase.
+ * A duplicate is a rigid copy, not a topology change. Its Wall sides therefore
+ * carry an **explicit zero** chart witness: the copied local adjustment keeps
+ * its own datum and phase, and the stricter missing-witness policy must not
+ * mistake a supported copy for unsupported evidence.
  */
 import type { LayoutSurfaceLineage, LayoutSurfaceLineageEntry } from './surface-reference';
 import { splitWallSurfaceLineage } from './surface-chart-lineage';
@@ -29,7 +31,11 @@ export function duplicateRoomSurfaceLineage(
 ): LayoutSurfaceLineage {
 	const result: LayoutSurfaceLineageEntry[] = [];
 	for (const [sourceWallId, createdWallId] of wallIdMap) {
-		result.push(...splitWallSurfaceLineage(sourceWallId, createdWallId));
+		for (const entry of splitWallSurfaceLineage(sourceWallId, createdWallId)) {
+			// A rigid copy has no split distance; state its zero shift explicitly
+			// instead of leaving an ambiguous absent witness.
+			result.push(entry.chartShift === undefined ? { ...entry, chartShift: [0, 0] } : entry);
+		}
 	}
 	result.push(
 		{

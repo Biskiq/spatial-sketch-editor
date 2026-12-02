@@ -16,6 +16,7 @@ import {
 } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import {
+	isIdentityMetricAlignment,
 	sameAlignmentSampling,
 	sameMetricAlignment,
 	shiftMetricAlignment,
@@ -31,6 +32,8 @@ export type SurfaceLineageReport = {
 		readonly target: LayoutSurfaceRef;
 		readonly winner: LayoutSurfaceRef;
 		readonly losing: LayoutSurfaceRef;
+		/** The losing local Align was replaced while the Finish stayed shared. */
+		readonly localAlignment?: true;
 	}[];
 	readonly dropped: readonly SceneSurfaceRef[];
 	readonly pruned: readonly SceneSurfaceRef[];
@@ -215,9 +218,11 @@ function surfaceLabel(surface: LayoutSurfaceRef): string {
 /** One deterministic preview line derived from the report the commit uses. */
 export function surfaceLineageConsequence(report: SurfaceLineageReport): string {
 	const lines: string[] = [];
-	for (const { target, winner, losing } of report.replaced) {
+	for (const { target, winner, losing, localAlignment } of report.replaced) {
 		lines.push(
-			`On ${surfaceLabel(target)}, keep the Finish from ${surfaceLabel(winner)}; replace the Finish from ${surfaceLabel(losing)}.`,
+			localAlignment
+				? `On ${surfaceLabel(target)}, keep the Finish and local Align from ${surfaceLabel(winner)}; replace the local Align from ${surfaceLabel(losing)}.`
+				: `On ${surfaceLabel(target)}, keep the Finish from ${surfaceLabel(winner)}; replace the Finish from ${surfaceLabel(losing)}.`,
 		);
 	}
 	for (const { target, reason } of report.clearedAlignments) {
@@ -376,10 +381,13 @@ export function applySurfaceLineage(input: {
 							finishSamplingBases(winner.finish, input.beforeScene, recipes),
 						)
 					) {
-						clearWinnerAlignment = true;
-						clearedAlignments.push({
+						// The survivor is the approved deterministic winner. Its transported
+						// Align stays valid; only the incompatible losing Align is replaced.
+						replaced.push({
 							target: entry.to,
-							reason: `The local Align from ${surfaceLabel(source)} differs from ${surfaceLabel(winnerRef!)} in the common output chart.`,
+							winner: winnerRef!,
+							losing: source,
+							localAlignment: true,
 						});
 					}
 				}
@@ -397,7 +405,7 @@ export function applySurfaceLineage(input: {
 			}
 			assignments.set(
 				targetKey,
-				carried.kind === 'kept'
+				carried.kind === 'kept' && !isIdentityMetricAlignment(carried.alignment)
 					? { surface: entry.to, finish: winner.finish, alignment: carried.alignment }
 					: { surface: entry.to, finish: winner.finish },
 			);

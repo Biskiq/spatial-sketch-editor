@@ -235,14 +235,89 @@ describe('Layout surface identity and lineage', () => {
 		]);
 		expect(carried.report.clearedAlignments).toEqual([]);
 
-		// Equal raw offsets are not equal output phases: the absorbed 1 m phase
-		// lands at −4 m after transport and must clear the target adjustment.
+		// Equal raw offsets are not equal output phases. The deterministic survivor
+		// keeps its valid transported Align; only the incompatible losing Align is
+		// reported as replaced.
 		const different = run(1);
 		expect(different.kind).toBe('ready');
 		if (different.kind !== 'ready') return;
-		expect(different.scene.surfaceFinishes).toEqual([{ surface: target, finish }]);
-		expect(different.report.clearedAlignments).toEqual([
-			{ target, reason: expect.stringContaining('common output chart') }
+		expect(different.scene.surfaceFinishes).toEqual([
+			{
+				surface: target,
+				finish,
+				alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+			}
+		]);
+		expect(different.report.clearedAlignments).toEqual([]);
+		expect(different.report.replaced).toEqual([
+			{ target, winner: survivor, losing: absorbed, localAlignment: true }
+		]);
+	});
+
+	it('keeps a rigid Room duplicate behind an explicit zero-shift witness', () => {
+		const sourceDocument = g1DocumentWithRooms([g1RoomPolygon('source-room', [[0, 0], [4, 0], [4, 3], [0, 3]])]);
+		const copyDocument = g1DocumentWithRooms([g1RoomPolygon('copy-room', [[0, 0], [4, 0], [4, 3], [0, 3]])]);
+		const sourceRoom = sourceDocument.rooms[0]!;
+		const copyRoom = copyDocument.rooms[0]!;
+		const wallIdMap = new Map(
+			sourceRoom.boundary.map((wall, index) => [wall.wallId, copyRoom.boundary[index]!.wallId])
+		);
+		const source = { kind: 'wall-side', wallId: sourceRoom.boundary[0]!.wallId, side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: copyRoom.boundary[0]!.wallId, side: 'left' } as const;
+		const duplicate = duplicateRoomSurfaceLineage(wallIdMap, 'source-room', 'copy-room');
+		expect(
+			duplicate.find((entry) => entry.to.kind === 'wall-side' && entry.to.wallId === target.wallId)
+		).toMatchObject({ chartShift: [0, 0] });
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: source,
+					finish: { materialId: 'paper-aged' },
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout: sourceDocument,
+			afterLayout: copyDocument,
+			lineage: duplicate
+		});
+		expect(result.kind, result.kind === 'rejected' ? result.message : '').toBe('ready');
+		if (result.kind !== 'ready') return;
+		expect(result.scene.surfaceFinishes).toEqual([
+			{
+				surface: target,
+				finish: { materialId: 'paper-aged' },
+				alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+			}
+		]);
+		expect(result.report.clearedAlignments).toEqual([]);
+	});
+
+	it('canonicalizes a transported identity alignment to field absence', () => {
+		const sourceDocument = g1DocumentWithRooms([g1RoomPolygon('source-room', [[0, 0], [4, 0], [4, 3], [0, 3]])]);
+		const copyDocument = g1DocumentWithRooms([g1RoomPolygon('copy-room', [[0, 0], [4, 0], [4, 3], [0, 3]])]);
+		const sourceRoom = sourceDocument.rooms[0]!;
+		const copyRoom = copyDocument.rooms[0]!;
+		const wallIdMap = new Map(
+			sourceRoom.boundary.map((wall, index) => [wall.wallId, copyRoom.boundary[index]!.wallId])
+		);
+		const source = { kind: 'wall-side', wallId: sourceRoom.boundary[0]!.wallId, side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: copyRoom.boundary[0]!.wallId, side: 'left' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: source,
+					finish: { materialId: 'stone-travertine' },
+					alignment: { scale: 1, angle: 0, offsetMeters: [0, 0] }
+				}
+			]),
+			beforeLayout: sourceDocument,
+			afterLayout: copyDocument,
+			lineage: duplicateRoomSurfaceLineage(wallIdMap, 'source-room', 'copy-room')
+		});
+		expect(result.kind, result.kind === 'rejected' ? result.message : '').toBe('ready');
+		if (result.kind !== 'ready') return;
+		expect(result.scene.surfaceFinishes).toEqual([
+			{ surface: target, finish: { materialId: 'stone-travertine' } }
 		]);
 	});
 
@@ -465,6 +540,30 @@ describe('Layout surface identity and lineage', () => {
 			kind: 'ready',
 			lineage: [{ to: target, from: [source], reversedSources: [source] }]
 		});
+
+		// Reversal expands through an operation-born intermediate, so every final
+		// source clears its chart relation, including a source-specific witness.
+		const sourceChartedReversal = normalizeLayoutSurfaceLineage({
+			beforeLayout,
+			afterLayout,
+			lineage: [
+				{
+					to: intermediate,
+					from: [source],
+					sourceChartShifts: [{ source, chartShift: [1.25, 0] }]
+				},
+				{
+					to: target,
+					from: [intermediate],
+					sourceChartShifts: [{ source: intermediate, chartShift: [2.75, 0] }],
+					reversedSources: [intermediate]
+				}
+			]
+		});
+		expect(sourceChartedReversal).toEqual({
+			kind: 'ready',
+			lineage: [{ to: target, from: [source], reversedSources: [source] }]
+		});
 	});
 
 	it('clears a known reversed source instead of deferring or reusing its phase', () => {
@@ -543,8 +642,9 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(different.kind).toBe('ready');
 		if (different.kind === 'ready') {
-			expect(different.report.clearedAlignments).toEqual([
-				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			expect(different.report.clearedAlignments).toEqual([]);
+			expect(different.report.replaced).toEqual([
+				{ target, winner: sourceA, losing: sourceB, localAlignment: true }
 			]);
 		}
 
@@ -568,8 +668,9 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(partialTile.kind).toBe('ready');
 		if (partialTile.kind === 'ready') {
-			expect(partialTile.report.clearedAlignments).toEqual([
-				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			expect(partialTile.report.clearedAlignments).toEqual([]);
+			expect(partialTile.report.replaced).toEqual([
+				{ target, winner: sourceA, losing: sourceB, localAlignment: true }
 			]);
 		}
 	});
@@ -637,8 +738,9 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(result.kind).toBe('ready');
 		if (result.kind === 'ready') {
-				expect(result.report.clearedAlignments).toEqual([
-				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			expect(result.report.clearedAlignments).toEqual([]);
+			expect(result.report.replaced).toEqual([
+				{ target, winner: sourceA, losing: sourceB, localAlignment: true }
 			]);
 		}
 	});
