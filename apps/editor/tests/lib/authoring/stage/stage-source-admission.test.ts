@@ -79,15 +79,17 @@ it('reuses the Level a previous acceptance compiled when the host owns the sessi
 	const cold = compileSession.stats();
 	expect(cold.wallsEvaluated).toBeGreaterThan(0);
 
-	// The same object again: the host's document session reuses the units its
-	// Level compiled (validation normalizes the envelope, so the per-entity
-	// delta serves rather than the whole-Level shortcut), and admission names
-	// the very same generation.
+	// The same source again: validation normalizes the envelope, yet the host's
+	// document session recognises each Level's projection by content and reuses
+	// the whole Level without entering its session. Admission names the very
+	// same generation.
 	const again = await admitSource(source, CONTEXT, { compileSession });
 	expect(again.kind).toBe('admitted');
 	if (again.kind !== 'admitted') return;
 	expect(compileSession.stats().wallsEvaluated).toBe(0);
 	expect(compileSession.stats().wallsReused).toBe(cold.wallsEvaluated);
+	expect(compileSession.stats().levelsReused).toBe(cold.levels);
+	expect(compileSession.stats().cold).toBe(false);
 	expect(again.snapshot.compileGeneration).toBe(first.snapshot.compileGeneration);
 
 	// An equal clone is a different document object: the session recompiles it,

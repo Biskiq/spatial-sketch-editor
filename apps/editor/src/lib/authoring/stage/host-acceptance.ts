@@ -202,8 +202,8 @@ export function createStageAcceptanceHost(options: {
 	const { facade, baseline } = options;
 	const sessionEpoch = options.sessionEpoch;
 	// One per-document compile store for this host lifetime: every admission
-	// after the first reuses the Levels the accepted edit did not move, so a
-	// multi-Level document is never compiled whole, cold, on each acceptance.
+	// after the first reuses each Level whose normalized projection is unchanged,
+	// so an accepted edit never recompiles a multi-Level document whole and cold.
 	const compileSession = createLayoutDocumentCompileSession();
 	// The bounded host contribution: the coordinator that serves this
 	// Stage grants resource staging, so the one placement planner that declares it

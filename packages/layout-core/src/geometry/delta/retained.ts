@@ -16,6 +16,20 @@ import { compileSourceViews } from './world';
  * edit changes topology, global Floor datums, fallback thickness, or lacks
  * COW lineage, allowing the caller to fall back cleanly.
  */
+/**
+ * The Openings reused Walls actually carry, so an invalid Opening the compiler
+ * dropped is never reported as reused.
+ */
+function reusedOpeningsOf(world: RetainedCompileWorld, dirtyWallIds: ReadonlySet<string>): number {
+	let count = 0;
+	for (let index = 0; index < world.wallSlots.length; index += 1) {
+		const slot = world.wallSlots.get(index);
+		if (slot === undefined || dirtyWallIds.has(slot.wallId)) continue;
+		count += slot.compiled?.openings.length ?? 0;
+	}
+	return count;
+}
+
 export function tryCompileWallFirstLayoutGeometryDelta(
 	document: LayoutDocumentWallFirst,
 	sampling: WallSamplingDerivation | undefined,
@@ -155,8 +169,7 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		}
 	}
 	reuse.counters.wallsReused += validWallCount - reuse.counters.wallsEvaluated;
-	reuse.counters.openingsReused +=
-		layoutLength(document, 'openings') - reuse.counters.openingsEvaluated;
+	reuse.counters.openingsReused += reusedOpeningsOf(world, dirtyWallIds);
 
 	// 2. Evaluate dirty Rooms (rooms referencing any dirty Wall).
 	const dirtyRoomIndexSet = new Set<number>();

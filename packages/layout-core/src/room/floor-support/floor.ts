@@ -18,7 +18,7 @@ import type {
 	FloorSupportWitness,
 } from './contracts';
 import { DATUM_SUPPORT_ORDER_KEY, FLOOR_SUPPORT_TOLERANCES } from './contracts';
-import { subjectBaseReader, type SubjectBaseFloors } from '../../geometry/subject-base';
+import { floorDatumOf, type SubjectBaseFloors } from '../../geometry/subject-base';
 
 /**
  * The horizontal datum of one compiled Layout, in project-world meters.
@@ -32,9 +32,11 @@ import { subjectBaseReader, type SubjectBaseFloors } from '../../geometry/subjec
  * a height, so the total reader answers the origin rather than a guess.
  */
 export function layoutDatumElevation(geometry: SubjectBaseFloors, levelId?: string): number {
-	return levelId === undefined
-		? (geometry.floors[0]?.elevation ?? 0)
-		: subjectBaseReader(geometry)({ floorId: levelId });
+	const projectDatum = geometry.floors[0]?.elevation ?? 0;
+	if (levelId === undefined) return projectDatum;
+	// A working context that names a Level this geometry does not carry is a
+	// contradiction; answer the documented project datum rather than the origin.
+	return floorDatumOf(geometry, levelId) ?? projectDatum;
 }
 
 /**

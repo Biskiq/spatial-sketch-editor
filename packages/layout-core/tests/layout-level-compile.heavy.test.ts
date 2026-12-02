@@ -27,13 +27,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	compileLayoutDocument,
+	compileLayoutDocumentFreshly,
 	compileWallFirstLayoutGeometry,
 	compileWallFirstLayoutGeometryFresh,
 	createLayoutDocumentCompileSession,
 	floorDatumOf,
+	withLayoutDocumentCompileSession,
 	type CompiledLayoutLevel,
 } from '@portfolio/layout-core/geometry';
-import { validateLayoutDocument } from '@portfolio/layout-core/level';
+import { projectLevel, validateLayoutDocument } from '@portfolio/layout-core/level';
+import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { evaluateLayoutSection, type SectionParameters } from '@portfolio/layout-core/world';
 import {
 	floorSupportSnapshotOf,
@@ -177,6 +180,32 @@ function levelOf(compiled: { readonly levels: readonly CompiledLayoutLevel[] }, 
 	return level;
 }
 
+function cloneDocument(document: LayoutDocument): LayoutDocument {
+	return JSON.parse(JSON.stringify(document)) as LayoutDocument;
+}
+
+function deepFreeze<T>(value: T): T {
+	if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const nested of Object.values(value as Record<string, unknown>)) deepFreeze(nested);
+	}
+	return value;
+}
+
+/** Run work under the production observer and return the named counts it saw. */
+function observe<T>(work: () => T): { readonly result: T; readonly counts: Map<string, number> } {
+	const counts = new Map<string, number>();
+	const previous = setWorkObserver({
+		span: () => {},
+		count: (name, amount = 1) => counts.set(name, (counts.get(name) ?? 0) + amount),
+	});
+	try {
+		return { result: work(), counts };
+	} finally {
+		setWorkObserver(previous);
+	}
+}
+
 describe('ML2 · E8 one-Wall edit on a per-Level session (heavy)', () => {
 	it('evaluates 1 Wall, reuses 399 and leaves the other Level sessions untouched', () => {
 		const document = fourStoreyDocument();
@@ -187,6 +216,9 @@ describe('ML2 · E8 one-Wall edit on a per-Level session (heavy)', () => {
 		expect(cold.stats.levelsReused).toBe(0);
 		expect(cold.stats.wallsEvaluated).toBe(400);
 		expect(cold.stats.wallsReused).toBe(0);
+		// 400 Walls and still one fixed-size identity for every Level and the document.
+		expect(cold.generationId).toMatch(/^lg1-[0-9a-f]{32}$/);
+		for (const level of cold.levels) expect(level.generation).toMatch(/^lg1-[0-9a-f]{32}$/);
 
 		const untouched = cold.levels.map((level) => {
 			const levelSession = session.sessionForLevel(level.levelId);
@@ -203,6 +235,8 @@ describe('ML2 · E8 one-Wall edit on a per-Level session (heavy)', () => {
 		expect(warm.stats.wallsEvaluated).toBe(1);
 		expect(warm.stats.wallsReused).toBe(399);
 		expect(warm.stats.levelsReused).toBe(3);
+		expect(warm.generationId).toMatch(/^lg1-[0-9a-f]{32}$/);
+		for (const level of warm.levels) expect(level.generation).toMatch(/^lg1-[0-9a-f]{32}$/);
 		expect(warm.levels.map((level) => level.wholeReused)).toEqual([true, false, true, true]);
 
 		// The edited Level's own session evaluated its one Wall and reused 99.
@@ -325,7 +359,20 @@ describe('ML2 · E5 support per storey', () => {
 		expect(layoutDatumElevation(compiled.geometry)).toBe(0);
 		expect(layoutDatumElevation(compiled.geometry, 'level-2')).toBe(6);
 		expect(floorDatumOf(compiled.geometry, 'level-3')).toBe(9);
+		// An unknown working Level is a contradiction: answer the documented
+		// project datum (the first Floor), not the origin.
 		expect(layoutDatumElevation(compiled.geometry, 'level-missing')).toBe(0);
+		const raised = compileLayoutDocument(
+			storeys(
+				[
+					{ id: 'raised-ground', name: 'Raised ground', elevation: 2 },
+					{ id: 'raised-upper', name: 'Raised upper', elevation: 5 },
+				],
+				1,
+			),
+		);
+		expect(layoutDatumElevation(raised.geometry, 'missing')).toBe(2);
+		expect(layoutDatumElevation(raised.geometry)).toBe(2);
 	});
 });
 
@@ -413,7 +460,11 @@ describe('ML2 · the merge contract', () => {
 			rooms: [...two.rooms, openRoom('upper', 'upper-s0-w0')],
 		});
 		expect(merged.issues.map((issue) => issue.code)).toContain('disconnected_boundary');
-		for (const issue of merged.issues) expect(issue.path.startsWith('levels[1].')).toBe(true);
+		for (const issue of merged.issues) {
+			expect(issue.path.startsWith('levels[1].')).toBe(true);
+			// The Level-local `$.` root is not a segment of a merged path.
+			expect(issue.path).not.toContain('.$');
+		}
 
 		const one = storeys([{ id: 'floor', name: 'Floor', elevation: 0 }], 1);
 		const single = compileLayoutDocument({

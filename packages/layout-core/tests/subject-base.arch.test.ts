@@ -50,11 +50,12 @@ const FLOOR_INDEX_OWNERS = new Set(['packages/layout-core/src/room/floor-support
  * - `physical-walls.ts` *writes* the compiled table when a delta moves a Floor;
  *   it is the compiler, not a consumer.
  * - `floor-support/floor.ts` defines the documented document datum.
- * - `level-compile.ts` (ML2) digests each compiled Floor's datum into its
- *   Level's generation; it never lifts a subject, so it is not a subject base.
+ *
+ * The ML2 generation digest walks compiled Floors in `generation.ts`; it reads a
+ * record's own `elevation` rather than pairing the table with a height, so it is
+ * not a table lookup and is not allowlisted here.
  */
 const FLOOR_DATUM_OWNERS = new Set([
-	'packages/layout-core/src/geometry/level-compile.ts',
 	'packages/layout-core/src/geometry/physical-walls.ts',
 	'packages/layout-core/src/geometry/subject-base.ts',
 	'packages/layout-core/src/room/floor-support/floor.ts',

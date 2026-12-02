@@ -162,6 +162,11 @@ describe('S03 recorded pre-change selection differential', () => {
 			// plus 132 references derived from them (100 subRef, 16 componentId, 16
 			// capabilityId). Every winner, point and pick field is unchanged (0
 			// non-identifier diffs across 2,400 samples).
+			// ML2 review 3 updates only generation IDs: the compile generation is now
+			// a fixed-size `lg1-` digest instead of a concatenated cache key, so this
+			// baseline returns from 2.18 MB to ~114 KB. Every winner, point and pick
+			// field is unchanged (266 generationId values; 0 other diffs across 2,400
+			// samples).
 			expect(actual).toEqual(expected);
 		}
 	});

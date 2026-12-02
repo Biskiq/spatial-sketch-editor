@@ -923,7 +923,7 @@
 			"file": "packages/layout-core/src/geometry/delta/retained.ts",
 			"name": "tryCompileWallFirstLayoutGeometryDelta",
 			"line": 18,
-			"lines": 400,
+			"lines": 399,
 			"reason": "One retained compile pass: delta validation, reuse and rebuild share one candidate world."
 		},
 		{
