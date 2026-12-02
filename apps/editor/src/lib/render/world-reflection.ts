@@ -53,6 +53,7 @@ const EPSILON = LAYOUT_GEOMETRY_EPSILON;
 function closed(room: CompiledRoom): boolean {
 	return (
 		room.overhead === 'closed' &&
+		(room.cover === undefined || room.cover === 'closed') &&
 		!room.openSides?.length &&
 		room.floorPolygon.length >= 3 &&
 		room.ceilingPolygon.length >= 3 &&

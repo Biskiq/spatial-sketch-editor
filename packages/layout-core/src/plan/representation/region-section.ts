@@ -22,6 +22,7 @@
  * Nothing falls back to the footprint: an empty part has no candidate, and a
  * partition that cannot be built leaves the Region with no Plan geometry.
  */
+import { carrierPlanRings } from '../../geometry/surface-stage/material';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { CompiledRegion } from '../../geometry/types';
 import { regionUndersideAtStation } from '../../room/region/form';
@@ -83,9 +84,13 @@ export function regionCandidatesOf(region: CompiledRegion): Candidate[] {
 		subRef: null,
 		symbolOnly: false,
 		regionRole: region.role,
-		regionKey: region.cacheKey,
+		regionKey: region.surfaceKey ?? region.cacheKey,
 	};
-	if (region.form === undefined || region.form.kind === 'flat') return [base];
+	if (region.form === undefined || region.form.kind === 'flat')
+		return carrierPlanRings(region).map((polygon) => ({
+			...base,
+			plan: { kind: 'polygon', polygon },
+		}));
 	const slab = slabPartitionOf(region);
 	return [
 		slab === null

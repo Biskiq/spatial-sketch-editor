@@ -1,0 +1,299 @@
+import { expect, it } from 'vitest';
+import {
+	compileLayoutDocumentFreshly,
+	createLayoutDocumentCompileSession,
+	type CompiledLayoutGeometry,
+	type PhysicalSurface,
+} from '@portfolio/layout-core/geometry';
+import { setWorkObserver } from '@portfolio/layout-core/kernel';
+import { validateLayoutDocument } from '@portfolio/layout-core/level';
+import {
+	floorSupportSnapshotOf,
+	overheadHostFacets,
+	overheadSupportSnapshotOf,
+	queryFloorSupports,
+	queryOverheadSupports,
+} from '@portfolio/layout-core/room';
+import { planDeleteWall } from '@portfolio/layout-core/wall';
+import { evaluateLayoutSection } from '@portfolio/layout-core/world';
+import { localGeometryOf } from '../src/geometry/surface-stage/compiled';
+import { signedArea } from '../src/geometry/surface-stage/clip';
+import { evaluateSurfaceStage } from '../src/geometry/surface-stage/stage';
+import type { SurfaceVoid } from '../src/geometry/surface-stage/types';
+import { captureFor } from './__fixtures__/layout-id-capture';
+import { box, slab, stackStoreys, storey } from './__fixtures__/physical-surface-layout';
+
+function area(surfaces: readonly PhysicalSurface[]) {
+	return surfaces
+		.flatMap(({ pieces }) => pieces)
+		.reduce((total, { ring }) => total + signedArea(ring), 0);
+}
+
+const GENERATION = { generationId: 'stage-test' };
+function floor(geometry: CompiledLayoutGeometry, x: number, z: number) {
+	const result = queryFloorSupports(floorSupportSnapshotOf(geometry), { ...GENERATION, x, z });
+	if (result.kind !== 'candidates') throw new Error(JSON.stringify(result));
+	return result.candidates;
+}
+function overhead(geometry: CompiledLayoutGeometry, x: number, z: number, aboveElevation: number) {
+	const result = queryOverheadSupports(overheadSupportSnapshotOf(geometry), {
+		...GENERATION,
+		x,
+		z,
+		aboveElevation,
+	});
+	if (result.kind !== 'candidates') throw new Error(JSON.stringify(result));
+	return result.candidates[0]!;
+}
+
+it('E2 keeps one slab, three upper Room floors, and the lower lid through divider retirement', () => {
+	const ground = storey('ground', 0, 3.75);
+	const upper = storey('upper', 4, 3, 4, true);
+	const carrier = slab('slab', 'upper', 'floor', 0, box(-0.1, -0.1, 12.1, 4.1));
+	const document = stackStoreys(ground, { ...upper, regions: [carrier] });
+	const session = createLayoutDocumentCompileSession();
+	const before = session.compile(document);
+	expect(before.issues).toEqual([]);
+	const { geometry } = before;
+	const surfaces = geometry.surfaces!;
+	expect(geometry.regions.map(({ regionId }) => regionId)).toEqual(['slab']);
+	expect(geometry.rooms.filter(({ floorId }) => floorId === 'upper')).toHaveLength(3);
+	for (const room of geometry.rooms.filter(({ floorId }) => floorId === 'upper')) {
+		const claimed = surfaces.filter(
+			({ ref }) => ref.kind === 'room-floor' && ref.roomId === room.roomId,
+		);
+		expect(claimed.map(({ owner }) => owner.id)).toEqual(['slab']);
+		expect(area(claimed)).toBeCloseTo(16, 11);
+	}
+	const outside = surfaces.filter(({ ref }) => ref.kind === 'region-face' && ref.face === 'top');
+	expect(area(outside)).toBeCloseTo(3.24, 11);
+	const lid = overhead(geometry, 6, 2, 1);
+	expect(lid.elevation).toBe(3.75);
+	expect(lid.witnesses).toMatchObject([{ ref: { kind: 'room-lid' }, owner: { id: 'slab' } }]);
+	expect(floor(geometry, 6, 2).map(({ elevation }) => elevation)).toEqual([0, 4]);
+	expect(
+		geometry.walls
+			.filter(({ floorId }) => floorId === 'ground')
+			.every(({ bounds3 }) => bounds3.max[1] === 3.75),
+	).toBe(true);
+
+	const divider = upper.walls.find((wall) =>
+		[wall.startJunctionId, wall.endJunctionId].every(
+			(id) => upper.junctions.find((junction) => junction.id === id)?.point[0] === 8,
+		),
+	)!;
+	const removed = planDeleteWall(upper, divider.id, captureFor('ml4-remove'), 'upper');
+	if (removed.kind !== 'success') throw new Error(removed.rejection.message);
+	const after = session.compile(stackStoreys(ground, { ...removed.document, regions: [carrier] }));
+	expect(after.issues).toEqual([]);
+	expect(after.geometry.regions[0]?.material?.pieces).toEqual(
+		geometry.regions[0]?.material?.pieces,
+	);
+	const claimedAreas = after.geometry
+		.surfaces!.filter(({ ref, owner }) => ref.kind === 'room-floor' && owner.id === 'slab')
+		.map((surface) => area([surface]))
+		.sort((a, b) => a - b);
+	expect(claimedAreas).toHaveLength(2);
+	expect(claimedAreas[0]).toBeCloseTo(16, 11);
+	expect(claimedAreas[1]).toBeCloseTo(32, 11);
+	expect(
+		area(
+			after.geometry.surfaces!.filter(
+				({ ref }) => ref.kind === 'region-face' && ref.face === 'top',
+			),
+		),
+	).toBeCloseTo(3.24, 11);
+});
+
+it('E2b preserves hall membranes and exposes the mezzanine underside as a physical host', () => {
+	const hall = storey('floor', 0, 8, 8);
+	const region = slab('mezzanine', 'floor', 'floor', 2.4, box(0.1, 0.1, 5, 7.9), 0.3);
+	const { geometry } = compileLayoutDocumentFreshly({ ...hall, regions: [region] });
+	expect(area(geometry.surfaces!.filter(({ ref }) => ref.kind === 'room-floor'))).toBe(96);
+	expect(area(geometry.surfaces!.filter(({ ref }) => ref.kind === 'room-lid'))).toBe(96);
+	expect(floor(geometry, 3, 2).map(({ elevation }) => elevation)).toEqual([2.4, 0]);
+	const mount = overhead(geometry, 3, 2, 1);
+	expect(mount.elevation).toBe(2.1);
+	expect(mount.witnesses[0]?.source).toEqual({ kind: 'region', regionId: region.id });
+	expect(overheadHostFacets(geometry, mount.witnesses[0]!)).toMatchObject([{ normal: [0, -1, 0] }]);
+	expect(overhead(geometry, 9, 2, 1).elevation).toBe(8);
+	expect(overhead(geometry, 3, 2, 3).elevation).toBe(8);
+});
+
+it('claims across a two-carrier seam, keeps inlays distinct, and hides only contacted material', () => {
+	const hall = storey('floor', 0, 3);
+	const west = slab('west', 'floor', 'floor', 0, box(0, 0, 6, 4), 0.25);
+	const east = slab('east', 'floor', 'floor', 0, box(6, 0, 12, 4), 0.5);
+	const platform = slab('platform', 'floor', 'floor', 0.5, box(1, 1, 2, 2), 0.5);
+	const session = createLayoutDocumentCompileSession();
+	const partial = session.compile({ ...hall, regions: [west] });
+	expect(partial.geometry.surfaces?.find(({ ref }) => ref.kind === 'room-floor')?.owner.id).toBe(
+		hall.rooms[0]!.id,
+	);
+	expect(floor(partial.geometry, 2, 2)[0]?.witnesses[0]?.source).toEqual({
+		kind: 'region',
+		regionId: 'west',
+	});
+	const both = session.compile({ ...hall, regions: [west, east] });
+	expect(
+		both.geometry.surfaces
+			?.filter(({ ref }) => ref.kind === 'room-floor')
+			.map(({ owner }) => owner.id)
+			.sort(),
+	).toEqual(['east', 'west']);
+	const all = session.compile({ ...hall, regions: [west, east, platform] });
+	expect(all.issues).toEqual([]);
+	expect(floor(all.geometry, 1.5, 1.5).map(({ elevation }) => elevation)).toEqual([0.5]);
+	expect(
+		all.geometry.surfaces?.some(
+			({ owner, facing }) => owner.id === 'platform' && facing === 'down',
+		),
+	).toBe(false);
+	for (const [id, expected] of [
+		['west', []],
+		['east', [[-0.5, -0.25]]],
+	] as const) {
+		const edges = all.geometry.regions.find(({ regionId }) => regionId === id)!.material!.edges;
+		expect(
+			edges
+				.filter(({ from, to }) => from[0] === 6 && to[0] === 6)
+				.map(({ bottom, top }) => [bottom, top]),
+		).toEqual(expected);
+	}
+	const restored = session.compile({ ...hall, regions: [] });
+	expect(floor(restored.geometry, 1.5, 1.5)[0]?.witnesses[0]?.source.kind).toBe('room');
+});
+
+it('keeps the higher-floor lid at a coincident cross-Level elevation and derives a raised floor soffit', () => {
+	const ground = storey('ground', 0, 6);
+	const upper = storey('upper', 3, 3);
+	const { geometry } = compileLayoutDocumentFreshly(stackStoreys(ground, upper));
+	expect(overhead(geometry, 5, 2, 3).witnesses[0]?.source).toEqual({
+		kind: 'room',
+		roomId: upper.rooms[0]!.id,
+	});
+	expect(overhead(geometry, 5, 2, 1).witnesses[0]?.ref).toEqual({
+		kind: 'room-soffit',
+		roomId: upper.rooms[0]!.id,
+	});
+	expect(
+		geometry.surfaces?.some(
+			({ ref }) => ref.kind === 'room-lid' && ref.roomId === ground.rooms[0]!.id,
+		),
+	).toBe(false);
+});
+
+it('keeps the incremental stage equivalent across carrier add, move, re-level, datum and removal', () => {
+	const ground = storey('ground', 0, 3.75);
+	const upper = storey('upper', 4, 3);
+	const document = stackStoreys(ground, upper);
+	const carrier = slab('slab', 'upper', 'floor', 0, box(0, 0, 12, 4));
+	const moved = { ...carrier, footprint: { kind: 'polygon' as const, points: box(1, 1, 5, 3) } };
+	const session = createLayoutDocumentCompileSession();
+	const count = new Map<string, number>();
+	const observer = setWorkObserver({
+		span() {},
+		count(name, amount) {
+			count.set(name, (count.get(name) ?? 0) + amount);
+		},
+	});
+	try {
+		for (const candidate of [
+			document,
+			{ ...document, regions: [carrier] },
+			{ ...document, regions: [moved] },
+			{ ...document, regions: [{ ...moved, levelId: 'ground', elevation: 4 }] },
+			{
+				...document,
+				regions: [moved],
+				levels: [document.levels[0]!, { ...document.levels[1]!, elevation: 4.25 }],
+			},
+			document,
+		]) {
+			const incremental = session.compile(candidate);
+			const fresh = compileLayoutDocumentFreshly(candidate);
+			expect(incremental.geometry.surfaces).toEqual(fresh.geometry.surfaces);
+			expect(incremental.geometry.regions.map(({ material }) => material)).toEqual(
+				fresh.geometry.regions.map(({ material }) => material),
+			);
+			expect(incremental.geometry.rooms.map(({ cover }) => cover)).toEqual(
+				fresh.geometry.rooms.map(({ cover }) => cover),
+			);
+			expect(incremental.geometry.surfaceRevision).toBe(fresh.geometry.surfaceRevision);
+			expect(incremental.generationId).toBe(fresh.generationId);
+		}
+		count.clear();
+		const edited = {
+			...document,
+			walls: document.walls.map((wall, index) => (index === 0 ? { ...wall, height: 3.8 } : wall)),
+		};
+		session.compile(edited);
+		expect(count.get('surface-stage:evaluated:upper') ?? 0).toBe(0);
+	} finally {
+		setWorkObserver(observer);
+	}
+});
+
+it('E3b reads targeted void material within one source and retains remote lids', () => {
+	const ground = storey('ground', 0, 3);
+	const upper = storey('upper', 4, 3);
+	const document = stackStoreys(ground, {
+		...upper,
+		regions: [slab('slab', 'upper', 'floor', 0, box(0, 0, 12, 4))],
+	});
+	const baseline = compileLayoutDocumentFreshly(document).geometry;
+	const raw = localGeometryOf(baseline);
+	const opening: SurfaceVoid = {
+		id: 'well',
+		ring: box(5, 1, 7, 3),
+		span: [2.9, 4.1],
+		cuts: ['slab'],
+		edgeIds: ['s', 'e', 'n', 'w'],
+	};
+	const base = evaluateSurfaceStage(raw);
+	let previous = base;
+	for (const voids of [
+		[opening],
+		[{ ...opening, ring: box(6, 1, 8, 3) }],
+		[{ ...opening, cuts: [] }],
+		[],
+	]) {
+		const incremental = evaluateSurfaceStage(raw, previous, voids);
+		const fresh = evaluateSurfaceStage(raw, undefined, voids);
+		expect(incremental.surfaces).toEqual(fresh.surfaces);
+		expect(incremental.regions).toEqual(fresh.regions);
+		expect(incremental.covers).toEqual(fresh.covers);
+		expect(incremental.revision).toBe(fresh.revision);
+		const upperLid = (surfaces: readonly PhysicalSurface[]) =>
+			surfaces.find(({ ref }) => ref.kind === 'room-lid' && ref.roomId === upper.rooms[0]!.id);
+		expect(upperLid(incremental.surfaces)).toBe(upperLid(base.surfaces));
+		previous = incremental;
+	}
+	const cut = evaluateSurfaceStage(raw, base, [opening]);
+	const physical = { ...baseline, surfaces: cut.surfaces, regions: [...cut.regions.values()] };
+	expect(cut.covers.get(ground.rooms[0]!.id)).toBe('perforated');
+	expect(cut.covers.get(upper.rooms[0]!.id)).toBe('closed');
+	expect(floor(physical, 6, 2).map(({ elevation }) => elevation)).toEqual([0]);
+	expect(overhead(physical, 6, 2, 1).elevation).toBe(7);
+	expect(
+		physical.regions[0]?.material?.edges.filter(({ provenance }) => provenance.kind === 'void'),
+	).toHaveLength(4);
+	const result = evaluateLayoutSection(
+		physical,
+		{
+			origin: [6, 2],
+			along: [1, 0],
+			normal: [0, 1],
+			halfLength: 7,
+			depthMeters: 4,
+			datumMeters: 0,
+			sourceKindFilter: ['region'],
+			reveal: [],
+		},
+		GENERATION,
+	);
+	if (result.kind !== 'evaluated') throw new Error(JSON.stringify(result));
+	const cuts = result.section.streams.cut.filter(({ ref }) => ref.sourceId === 'slab');
+	expect(cuts).toHaveLength(2);
+	expect(validateLayoutDocument(document).success).toBe(true);
+});

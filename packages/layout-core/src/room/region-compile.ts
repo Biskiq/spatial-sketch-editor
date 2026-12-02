@@ -12,6 +12,7 @@ import {
 } from '../geometry/types';
 import { regionGeometryIssues, regionVerticalBand } from './region-validation';
 import { compileRegionFormFaces } from './region/form-geometry';
+import { evaluateCarrierMaterial } from '../geometry/surface-stage/material';
 import type { LayoutDocumentWallFirst, LayoutLevel, LayoutRegion } from '../wall/types';
 
 export type RetainedRegion = {
@@ -42,38 +43,6 @@ export function regionUnitBounds(regions: readonly CompiledRegion[]): LayoutBoun
 	return { min, max };
 }
 
-/**
- * The flat faces are deliberately built here, in the format-11 order and
- * winding, rather than through the form compiler. T-R1 requires every flat
- * fixture to compile to the same faces before and after V3a: a flat Region is
- * never a zero-rise shed.
- */
-function flatRegionFaces(
-	region: LayoutRegion,
-	datum: number,
-): { faces: CompiledRegion['faces']; bottomY: number; topY: number } {
-	const footprint = region.footprint.points;
-	const [bottomY, topY] = regionVerticalBand(region, datum);
-	const top = footprint.map(([x, z]): Vec3 => [x, topY, z]);
-	const bottom = footprint.map(([x, z]): Vec3 => [x, bottomY, z]);
-	const faces: CompiledRegion['faces'] = [
-		{ surface: 'top', polygon: [...top].reverse(), normal: [0, 1, 0] },
-		{ surface: 'underside', polygon: bottom, normal: [0, -1, 0] },
-	];
-	for (let i = 0; i < footprint.length; i++) {
-		const j = (i + 1) % footprint.length;
-		const dx = footprint[j]![0] - footprint[i]![0];
-		const dz = footprint[j]![1] - footprint[i]![1];
-		const length = Math.hypot(dx, dz);
-		faces.push({
-			surface: 'edge',
-			polygon: [bottom[i]!, top[i]!, top[j]!, bottom[j]!],
-			normal: [dz / length, 0, -dx / length],
-		});
-	}
-	return { faces, bottomY, topY };
-}
-
 function compileRegion(
 	region: LayoutRegion,
 	level: LayoutLevel,
@@ -83,9 +52,10 @@ function compileRegion(
 	const { id: regionId, role } = region;
 	const footprint = region.footprint.points.map(([x, z]): [number, number] => [x, z]);
 	const datumY = level.elevation + region.elevation;
+	const [bandBottom, bandTop] = regionVerticalBand(region, level.elevation);
 	const compiledForm =
 		region.form.kind === 'flat'
-			? { kind: 'flat' as const, ...flatRegionFaces(region, level.elevation) }
+			? { kind: 'flat' as const, faces: [], bottomY: bandBottom, topY: bandTop }
 			: compileRegionFormFaces(
 					{
 						role,
@@ -127,6 +97,7 @@ function compileRegion(
 		bottomY,
 		topY,
 		faces,
+		material: evaluateCarrierMaterial({ footprint: region.footprint.points, bottomY, topY }),
 		bounds2,
 		bounds3,
 	};

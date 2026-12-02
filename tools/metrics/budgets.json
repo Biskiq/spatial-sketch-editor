@@ -4,7 +4,7 @@
 		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 96,
+		"functionsOver200": 95,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -442,7 +442,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/support-occlusion.ts",
-			"lines": 687,
+			"lines": 649,
 			"reason": "Floor support resolution: ray, floor plane and occluders share the same drawn geometry."
 		},
 		{
@@ -522,7 +522,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/types.ts",
-			"lines": 685,
+			"lines": 673,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
 		},
 		{
@@ -532,7 +532,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 650,
+			"lines": 641,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -731,7 +731,7 @@
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 606,
+			"lines": 596,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{
@@ -920,7 +920,7 @@
 			"file": "apps/editor/src/lib/authoring/scene/scene-pick-source.ts",
 			"name": "createScenePickSource",
 			"line": 71,
-			"lines": 399,
+			"lines": 388,
 			"reason": "The Scene pick source over one snapshot and one eligibility rule."
 		},
 		{
@@ -1188,13 +1188,6 @@
 			"line": 51,
 			"lines": 258,
 			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"file": "packages/layout-core/src/room/floor-support/floor.ts",
-			"name": "queryFloorSupports",
-			"line": 87,
-			"lines": 231,
-			"reason": "One floor support query: witness collection, ordering and refusal share one candidate set."
 		},
 		{
 			"file": "apps/editor/src/lib/render/resources/finish-views.ts",

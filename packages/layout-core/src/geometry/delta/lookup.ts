@@ -53,6 +53,10 @@ export function forEachRetainedCompiledRoom(
 	geometry: CompiledLayoutGeometry,
 	visit: (room: CompiledRoom) => void,
 ): boolean {
+	if (geometry.surfaces !== undefined) {
+		for (const room of geometry.rooms) visit(room);
+		return true;
+	}
 	const world = COMPILE_WORLD_BY_GEOMETRY.get(geometry);
 	if (!world) return false;
 	// `compiled.rooms` is exactly the stripped slots, in slot order.

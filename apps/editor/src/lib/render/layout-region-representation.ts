@@ -1,8 +1,11 @@
 import type { SurfaceReflection } from './reflection-bindings';
-import { floorDatumOf } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry, CompiledRegion } from '@portfolio/layout-core/geometry';
 import { Group, Mesh, type Material } from 'three';
-import { buildRegionMeshGeometry } from '$lib/render/layout/region-mesh-builder';
+import { roomSurfaceDescriptors } from '$lib/render/layout/horizontal-defaults';
+import {
+	buildRegionMeshGeometry,
+	regionMaterialReferences,
+} from '$lib/render/layout/region-mesh-builder';
 import { createSceneSurfaceMaterials } from '$lib/render/layout/scene-surface-materials';
 import type { FinishViewGeneration } from '$lib/render/resources/finish-views';
 import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
@@ -28,14 +31,6 @@ export function createRegionRepresentation(
 ) {
 	const object3d = new Group();
 	object3d.name = 'LayoutRegions';
-	/**
-	 * The unpainted defaults, in the one order every reader uses:
-	 * `[floor top, dark underside/edge, datum-biased top]`. A floor Region whose
-	 * top sits on the datum takes the biased top so its plane cannot z-fight the
-	 * compiled floor; an overhead Region's top is the dark slab material, never
-	 * the floor's. A Treatment is resolve-time, so it re-leases these descriptors
-	 * exactly as a Room re-leases its floor and ceiling.
-	 */
 	function defaultDescriptors(active: MaterialTreatment | undefined) {
 		const floor = applyTreatment(active, {
 			color: DEFAULT_FLOOR_COLOR,
@@ -65,15 +60,12 @@ export function createRegionRepresentation(
 				roughness: slab.roughness,
 				metalness: slab.metalness,
 			} as const,
-			datumTop: { ...top, polygonOffset: [-2, -2] as const },
 		};
 	}
 	type RetainedRegion = {
 		readonly cacheKey: string;
 		readonly mesh: Mesh;
 		readonly role: CompiledRegion['role'];
-		/** A floor Region whose top sits exactly on the datum. */
-		readonly atDatum: boolean;
 	};
 	const entries = new Map<string, RetainedRegion>();
 	let leases: ReturnType<MaterialStore['acquire']>[] = [];
@@ -85,26 +77,29 @@ export function createRegionRepresentation(
 	function materials() {
 		if (leases.length === 0) {
 			const descriptors = defaultDescriptors(activeTreatment);
+			const room = roomSurfaceDescriptors(activeTreatment);
 			leases = [
 				store.acquire(descriptors.top),
 				store.acquire(descriptors.slab),
-				store.acquire(descriptors.datumTop),
+				store.acquire(room.floor),
+				store.acquire(room.ceiling),
 			];
 		}
 		return leases;
 	}
-	/** One slab's three face materials: a painted face wins, else its role default. */
-	function faceMaterials(id: string, role: CompiledRegion['role'], atDatum: boolean): Material[] {
-		const [top, slab, datumTop] = materials();
-		const defaultTop =
-			role === 'floor' ? (atDatum ? datumTop!.material : top!.material) : slab!.material;
-		return [
-			surfaceMaterials.materialFor({ kind: 'region-face', regionId: id, face: 'top' }) ??
-				defaultTop,
-			surfaceMaterials.materialFor({ kind: 'region-face', regionId: id, face: 'underside' }) ??
-				slab!.material,
-			slab!.material,
-		];
+	function faceMaterials(buffer: Mesh['geometry'], role: CompiledRegion['role']): Material[] {
+		const [top, slab, roomFloor, roomLid] = materials();
+		return regionMaterialReferences(buffer).map((reference) => {
+			const fallback =
+				reference.kind === 'room-floor'
+					? roomFloor
+					: reference.kind === 'room-lid'
+						? roomLid
+						: reference.face === 'top' && role === 'floor'
+							? top
+							: slab;
+			return surfaceMaterials.materialFor(reference) ?? fallback!.material;
+		});
 	}
 	let surfaceMaterials = createSceneSurfaceMaterials({
 		store,
@@ -117,8 +112,8 @@ export function createRegionRepresentation(
 	});
 	function refreshSurfaceMaterials(): void {
 		if (entries.size === 0) return;
-		for (const [id, entry] of entries) {
-			entry.mesh.material = faceMaterials(id, entry.role, entry.atDatum);
+		for (const entry of entries.values()) {
+			entry.mesh.material = faceMaterials(entry.mesh.geometry, entry.role);
 		}
 		onMaterialChange();
 	}
@@ -165,27 +160,20 @@ export function createRegionRepresentation(
 			for (const region of compiled) {
 				const id = region.regionId;
 				live.add(id);
-				if (entries.get(id)?.cacheKey === region.cacheKey) continue;
+				const cacheKey = region.surfaceKey ?? region.cacheKey;
+				if (entries.get(id)?.cacheKey === cacheKey) continue;
 				remove(id);
-				// The depth bias is about the Region's own Level floor, never the first
-				// compiled floor: on a raised datum the old read made every floor Region
-				// an ordinary one and changed the draw order behind its coplanar lid.
-				const datum = floorDatumOf(geometry, region.floorId);
-				const biased = region.role === 'floor' && datum !== null && region.topY === datum;
 				const [x, z] = region.footprint[0]!;
 				const origin: [number, number, number] = [x, region.bottomY, z];
-				const mesh = new Mesh(
-					buildRegionMeshGeometry(region, origin),
-					faceMaterials(id, region.role, biased) as Material[],
-				);
+				const buffer = buildRegionMeshGeometry(region, origin);
+				const mesh = new Mesh(buffer, faceMaterials(buffer, region.role));
 				mesh.position.set(...origin);
 				mesh.name = `LayoutRegion:${id}`;
-				mesh.renderOrder = biased ? 1 : 0;
 				mesh.castShadow = mesh.receiveShadow = true;
 				mesh.layers.set(lifted.has(id) ? LIFTED_RENDER_LAYER : 0);
 				tagRenderIdentity(mesh, 'region', id);
 				object3d.add(mesh);
-				entries.set(id, { cacheKey: region.cacheKey, mesh, role: region.role, atDatum: biased });
+				entries.set(id, { cacheKey, mesh, role: region.role });
 				changed = true;
 			}
 			for (const id of entries.keys()) {

@@ -201,10 +201,11 @@ function buildCandidate(
 		// while the face above it resolves, and only the visible floor choice is
 		// carried so the planner reads the same datum.
 		const snapped = snapDraftingPlacement([pointer.point[0], pointer.point[2]], step);
+		const choice = pointer.overheadFloor ?? pointer.support?.choice;
 		origin = {
 			kind: 'overhead',
 			worldXZ: [snapped.x, snapped.z],
-			...(pointer.support === null ? {} : { choice: pointer.support.choice }),
+			...(choice === undefined ? {} : { choice }),
 		};
 	}
 	const identities = capturedIdentities(state, arm.template.members.length);

@@ -58,7 +58,6 @@ export type StageDomainPick = {
 	readonly cssDistance: number;
 };
 
-/** The Stage hit vocabulary: Plan sources plus the 3D-only Room lid. */
 export type StageHitSourceKind = PlanSourceKind | 'room-lid';
 
 export type StageSourceHit =
@@ -72,13 +71,14 @@ export type StageSourceHit =
 			readonly reference?: undefined;
 			readonly sourceId: string;
 			readonly sourceKind: StageHitSourceKind;
+			readonly carrierId?: string;
+			readonly surfaceRef?: LayoutSurfaceRef;
 			readonly generationId: string;
 			readonly stream: PlanStream;
 			readonly subRef: PlanSubRef | null;
 			readonly worldPoint: Vec3;
 	  };
 
-/** The evaluated Stage reading for a Paint query; it is not part of selection identity. */
 export type StagePaintReading = 'plan' | '3d';
 
 /**

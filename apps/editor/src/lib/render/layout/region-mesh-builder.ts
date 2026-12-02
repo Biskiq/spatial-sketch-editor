@@ -1,5 +1,9 @@
 import type { CompiledRegion } from '@portfolio/layout-core/geometry';
-import type { LayoutRegionSurfaceRef } from '@portfolio/layout-core/plan';
+import {
+	surfaceKey,
+	type LayoutGeometrySurfaceRef,
+	type LayoutRegionSurfaceRef,
+} from '@portfolio/layout-core/plan';
 import { BufferGeometry, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three';
 
 type RegionSurface = LayoutRegionSurfaceRef['face'];
@@ -14,7 +18,27 @@ export function buildRegionMeshGeometry(
 	const normals: number[] = [];
 	const uvs: number[] = [];
 	const surfaceByTriangle: RegionSurface[] = [];
-	for (const { polygon, normal, surface } of region.faces) {
+	const refsByTriangle: LayoutGeometrySurfaceRef[] = [];
+	const defaultFaces = ['top', 'underside', 'edge'] as const;
+	const refsByMaterial: LayoutGeometrySurfaceRef[] = defaultFaces.map((face) => ({
+		kind: 'region-face',
+		regionId: region.regionId,
+		face,
+	}));
+	const slotByKey = new Map(refsByMaterial.map((ref, index) => [surfaceKey(ref), index]));
+	for (const { polygon, normal, surface, ref } of region.faces) {
+		const reference =
+			ref?.kind === 'room-soffit'
+				? refsByMaterial[1]!
+				: (ref ?? refsByMaterial[defaultFaces.indexOf(surface)]!);
+		const key = surfaceKey(reference);
+		let slot = slotByKey.get(key);
+		if (slot === undefined) {
+			slot = refsByMaterial.length;
+			slotByKey.set(key, slot);
+			refsByMaterial.push(reference);
+		}
+
 		const start = positions.length / 3;
 		const triangles =
 			surface === 'edge'
@@ -43,17 +67,17 @@ export function buildRegionMeshGeometry(
 			}
 			normals.push(...normal, ...normal, ...normal);
 			surfaceByTriangle.push(surface);
+			refsByTriangle.push(reference);
 		}
-		geometry.addGroup(
-			start,
-			positions.length / 3 - start,
-			surface === 'top' ? 0 : surface === 'underside' ? 1 : 2,
-		);
+		geometry.addGroup(start, positions.length / 3 - start, slot);
 	}
 	geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
 	geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
 	geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+	geometry.userData.hasCarrierContact = region.hasCarrierContact === true;
 	geometry.userData.regionSurfaces = surfaceByTriangle;
+	geometry.userData.surfaceRefs = refsByTriangle;
+	geometry.userData.materialRefs = refsByMaterial;
 	return geometry;
 }
 
@@ -62,4 +86,19 @@ export function regionSurfaceOf(
 	faceIndex: number,
 ): RegionSurface | undefined {
 	return (geometry.userData.regionSurfaces as readonly RegionSurface[] | undefined)?.[faceIndex];
+}
+
+export function regionSurfaceReferenceOf(
+	geometry: BufferGeometry,
+	faceIndex: number,
+): LayoutGeometrySurfaceRef | undefined {
+	return (geometry.userData.surfaceRefs as readonly LayoutGeometrySurfaceRef[] | undefined)?.[
+		faceIndex
+	];
+}
+
+export function regionMaterialReferences(
+	geometry: BufferGeometry,
+): readonly LayoutGeometrySurfaceRef[] {
+	return geometry.userData.materialRefs as readonly LayoutGeometrySurfaceRef[];
 }

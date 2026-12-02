@@ -690,7 +690,7 @@ describe('V1d Layout surface references', () => {
 });
 
 describe('V1d overhead queries and derived contact', () => {
-	it('offers an overhead region underside to a downward query and no upward face to a floor region', () => {
+	it('offers the undersides of both Region roles to a downward query', () => {
 		const overhead = regionOnly('overhead', 2.5);
 		const down = queryOverheadSupports(overheadSupportSnapshotOf(overhead.geometry), {
 			generationId: GENERATION,
@@ -713,8 +713,8 @@ describe('V1d overhead queries and derived contact', () => {
 				generationId: GENERATION,
 				x: 3,
 				z: 2
-			}).kind
-		).toBe('none');
+			})
+		).toMatchObject({ kind: 'candidates', candidates: [{ elevation: floor.geometry.regions[0]!.bottomY }] });
 	});
 
 	it('counts roots on a floor region, changes with Layout-only geometry, and leaves Scene bytes identical', () => {
@@ -750,7 +750,7 @@ describe('V1d overhead queries and derived contact', () => {
 		expect(JSON.stringify(scene)).toBe(beforeBytes);
 	});
 
-	it('merges a coplanar Room floor and region top into one counted support', () => {
+	it('counts an inlay once where it suppresses the Room floor', () => {
 		const withRegion = addRegion(enclosure(), {
 			footprint: [
 				[2, 1],
@@ -782,8 +782,7 @@ describe('V1d overhead queries and derived contact', () => {
 		if (queried.kind !== 'candidates') return;
 		expect(queried.candidates).toHaveLength(1);
 		expect(queried.candidates[0]!.witnesses.map((witness) => witness.source.kind).sort()).toEqual([
-			'region',
-			'room'
+			'region'
 		]);
 	});
 

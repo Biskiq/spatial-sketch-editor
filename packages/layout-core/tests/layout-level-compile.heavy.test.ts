@@ -423,7 +423,7 @@ describe('ML2 · the merge contract', () => {
 		expect(compiled.geometry.walls.slice(0, groundWalls.length)).toEqual(groundWalls);
 		expect(compiled.geometry.walls.slice(groundWalls.length)).toEqual(upperWalls);
 
-		for (const family of ['regions', 'floors', 'rooms', 'walls', 'objects'] as const) {
+		for (const family of ['floors', 'walls', 'objects'] as const) {
 			const merged = compiled.geometry[family] as readonly unknown[];
 			const levelRecords = compiled.levels.flatMap(
 				(level) => level.result.geometry[family] as readonly unknown[],
@@ -431,6 +431,22 @@ describe('ML2 · the merge contract', () => {
 			expect(merged).toHaveLength(levelRecords.length);
 			for (const [index, record] of merged.entries()) expect(record).toBe(levelRecords[index]!);
 		}
+
+		// ML4 projects the physical families after merge; their Level-local geometry stays shared.
+		const localRooms = compiled.levels.flatMap((level) => level.result.geometry.rooms);
+		const localRegions = compiled.levels.flatMap((level) => level.result.geometry.regions);
+		expect(compiled.geometry.rooms.map(({ roomId }) => roomId)).toEqual(
+			localRooms.map(({ roomId }) => roomId),
+		);
+		expect(compiled.geometry.regions.map(({ regionId }) => regionId)).toEqual(
+			localRegions.map(({ regionId }) => regionId),
+		);
+		compiled.geometry.rooms.forEach((room, index) =>
+			expect(room.floorPolygon).toBe(localRooms[index]!.floorPolygon),
+		);
+		compiled.geometry.regions.forEach((region, index) =>
+			expect(region.footprint).toBe(localRegions[index]!.footprint),
+		);
 
 		const bounds = compiled.geometry.bounds;
 		expect(bounds).not.toBeNull();
@@ -502,14 +518,8 @@ describe('ML2 · generation identity', () => {
 		);
 		expect(levelOf(afterEdit, 'ground').generation).toBe(levelOf(afterRename, 'ground').generation);
 
-		// The stage revision is part of the document generation (ML4 supplies it).
-		const staged = createLayoutDocumentCompileSession();
-		const plain = staged.compile(document);
-		const withStage = staged.compile(document, undefined, { stageRevision: 'stage-1' });
-		expect(withStage.generationId).not.toBe(plain.generationId);
-		expect(withStage.levels.map((level) => level.generation)).toEqual(
-			plain.levels.map((level) => level.generation),
-		);
+		expect(first.geometry.surfaceRevision).toBeDefined();
+		expect(afterRename.geometry.surfaceRevision).toBe(first.geometry.surfaceRevision);
 	});
 });
 

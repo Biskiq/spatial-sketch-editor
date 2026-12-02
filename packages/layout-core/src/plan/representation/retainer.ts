@@ -23,7 +23,7 @@ import {
 	objectCandidate,
 	openingCandidate,
 	planTiers,
-	roomFloorCandidate,
+	roomFloorCandidatesOf,
 	wallCandidatesOf,
 } from './geometry';
 import { regionCandidatesOf } from './region-section';
@@ -601,7 +601,7 @@ export function createPlanRetainer(): PlanRetainer {
 			// A Room's compiled record embeds the bounds of the Walls around it, so a Wall edit
 			// replaces it without necessarily changing what the Plan reads from it.
 			if (!roomFloorUnchanged(rooms.get(room.roomId)!.entries, room)) {
-				derive('room-floor', room.roomId, [roomFloorCandidate(room)], measurement);
+				derive('room-floor', room.roomId, roomFloorCandidatesOf(room), measurement);
 			}
 		}
 		if (delta.objects !== null) {
@@ -706,7 +706,7 @@ export function createPlanRetainer(): PlanRetainer {
 						'room-floor',
 						(visit) => walkRooms(compiled, visit),
 						(room) => room.roomId,
-						(room) => [roomFloorCandidate(room)],
+						(room) => roomFloorCandidatesOf(room),
 						roomFloorUnchanged,
 						measurement,
 						rederive,
@@ -719,7 +719,7 @@ export function createPlanRetainer(): PlanRetainer {
 						(visit) => compiled.regions.forEach(visit),
 						(region) => region.regionId,
 						regionCandidatesOf,
-						(entries, region) => entries[0]?.regionKey === region.cacheKey,
+						(entries, region) => entries[0]?.regionKey === (region.surfaceKey ?? region.cacheKey),
 						measurement,
 						rederive,
 					);

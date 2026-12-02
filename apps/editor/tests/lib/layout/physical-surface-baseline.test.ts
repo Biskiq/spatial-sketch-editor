@@ -135,7 +135,8 @@ describe('ML4 sloped golden recorded on e079b580b (ML3 merge)', () => {
 	});
 });
 
-describe('ML4 G0 flat golden recorded on e079b580b', () => {
+// The matching pre-stage values are frozen in __fixtures__/physical-surface-g0-before.json.
+describe('ML4 G0 intentional changes', () => {
 	it.each([
 		['datum inlay', [region('floor', box(1, 1, 4, 4), 0)]],
 		['whole floor', [region('floor', box(-1, -1, 9, 7), 0)]],
@@ -145,7 +146,7 @@ describe('ML4 G0 flat golden recorded on e079b580b', () => {
 			[region('floor', box(1, 1, 4, 4), 2), region('overhead', box(1, 1, 4, 4), 2)],
 		],
 		['mezzanine', [region('floor', box(1, 1, 4, 4), 2)]],
-	] as const)('records the ML3 %s witness', (_, regions) => {
+	] as const)('records the staged %s witness', (_, regions) => {
 		const compiled = fixture([...regions]);
 		const input = { ...GENERATION, x: 2, z: 2 };
 		const floor = queryFloorSupports(floorSupportSnapshotOf(compiled), input);

@@ -312,7 +312,7 @@ function regionTopBasis(
 			message: 'Align is admitted on a Region top only.',
 		};
 	}
-	const faces = region.faces.filter((face) => face.surface === 'top');
+	const faces = region.faces.filter((face) => face.surface === 'top' && face.ref === undefined);
 	if (faces.length === 0) {
 		return {
 			kind: 'refused',
@@ -361,7 +361,8 @@ export function metricSurfaceBasis(
 					message: `Space "${reference.roomId}" is not part of this compiled Layout.`,
 				};
 			}
-			return horizontalBasis(reference, room.floorPolygon, room.floorElevation);
+			const rings = room.floorRings ?? [room.floorPolygon];
+			return horizontalBasis(reference, rings.flat(), room.floorElevation);
 		}
 		case 'room-lid':
 			return {

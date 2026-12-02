@@ -485,13 +485,14 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
      `ε = LAYOUT_GEOMETRY_EPSILON`).
    - It is also cut inside every void whose span strictly contains `y`.
    - The uncut footprint keeps a membrane from reappearing in a void (E3).
-   - **Coincident membranes.** Same-facing membranes can coincide only across Levels: lids now,
-     and floors too from ML11b and SP3. Where they share interior area, the innermost Room's
-     membrane is kept:
-     - for downward lids, the Room with the highest floor;
-     - for upward floors, the Room with the lowest lid.
-
-     Fully coincident volumes are refused as `coincident_spaces` (§4.1).
+   - **Coincident membranes.** On the same Level, the innermost eligible contained Room owns
+     the semantic surface inside its outline. Enclosing Rooms keep the remainder. This covers
+     floors and closed lids, including the admitted booth inside a hall. Containment must be
+     strict in at least one direction. Overlaps without a containment winner have no area- or
+     id-based precedence.
+   - Across Levels, the Room with the highest floor owns a coincident downward lid and the
+     Room with the lowest lid owns a coincident upward floor. Fully coincident volumes are
+     refused as `coincident_spaces` (§4.1).
 3. **Carrier contact.**
    - Where one carrier's face coincides within ε with the opposite face of another carrier's
      **material** (an underside resting on a top), both faces are internal there and publish
@@ -515,8 +516,10 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
    - G5 forbids shared plan area with overlapping bands, so claiming carriers are interior-disjoint
      and no piece has two refs.
    - Claims use uncut footprints, so a void never flips a claim. Claimed area reads material.
-   - The ref belongs to the Room, while the material, and the `owner` that movement and carry read,
-     stays the carrier's.
+   - Apply the same-Level containment and cross-Level vertical precedence above to eligible
+     claims. The ref belongs to the Room, while material and the physical `owner` stay the
+     carrier's. A semantic boundary introduces no physical edge or duplicate face. Finishes,
+     picking and both support queries read the same partition.
 5. **Soffits.**
    - A remaining floor membrane above the lowest datum has a derived downward soffit.
    - It is suppressed where a coincident closed lid below claims the same piece.

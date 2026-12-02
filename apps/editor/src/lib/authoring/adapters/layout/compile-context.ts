@@ -93,8 +93,8 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 	} | null = null;
 	const bound: LayoutDocumentCompileSession = {
 		...session,
-		compile(document, sampling, options) {
-			const merged = session.compile(document, sampling, options);
+		compile(document, sampling) {
+			const merged = session.compile(document, sampling);
 			const result = { geometry: merged.geometry, issues: [...merged.issues] };
 			handover = sampling === undefined ? { document, result } : null;
 			return merged;

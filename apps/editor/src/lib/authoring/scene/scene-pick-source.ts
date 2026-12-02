@@ -1,8 +1,7 @@
 /** Mounted Scene geometry is data for the Stage hit provider, never a selection authority. */
 import { Box3, Matrix3, Mesh, Raycaster, type Intersection, type Object3D } from 'three';
-import { LAYOUT_SLICE_CONTACT_METERS } from '@portfolio/layout-core/room';
-import type { LayoutRegionSurfaceRef } from '@portfolio/layout-core/plan';
-import { regionSurfaceOf } from '$lib/render/layout/region-mesh-builder';
+import type { LayoutGeometrySurfaceRef, LayoutRegionSurfaceRef } from '@portfolio/layout-core/plan';
+import { regionSurfaceOf, regionSurfaceReferenceOf } from '$lib/render/layout/region-mesh-builder';
 import type { PointerRay } from '@portfolio/camera-core/viewport';
 import type { Layout3dPickRange } from '$lib/layout/wall-mesh-types';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
@@ -53,12 +52,38 @@ export type SceneRenderedHit = {
 	/** A qualified exterior Wall side, only on paintable front/back face strips. */
 	readonly wallSide?: 'left' | 'right';
 	readonly region?: LayoutRegionSurfaceRef;
+	readonly surfaceRef?: LayoutGeometrySurfaceRef;
 	readonly wallNormal?: [number, number, number];
 	readonly distanceMeters: number;
 	readonly worldPoint: [number, number, number];
 	/** World-space surface normal when the hit is a mesh face. */
 	readonly normal?: [number, number, number];
 };
+
+function horizontalRefOf(
+	mesh: Mesh,
+	triangle: number | null | undefined,
+): LayoutGeometrySurfaceRef | undefined {
+	const identity = renderIdentityOf(mesh);
+	if (identity?.kind === 'floor') return { kind: 'room-floor', roomId: identity.id };
+	if (identity?.kind === 'lid') return { kind: 'room-lid', roomId: identity.id };
+	if (identity?.kind === 'region' && triangle != null)
+		return regionSurfaceReferenceOf(mesh.geometry, triangle);
+	return undefined;
+}
+
+function sectionGroupOf(
+	mesh: Mesh,
+	identity: NonNullable<ReturnType<typeof renderIdentityOf>>,
+): string {
+	if (identity.kind === 'object') return `layout-object:${identity.id}`;
+	if (identity.kind !== 'region') return LAYOUT_STRUCTURE_GROUP;
+	// The stage omits faces internal to carrier contact. Close the cut of
+	// those solids together; the cap assembler retains disconnected loops.
+	return mesh.geometry.userData.hasCarrierContact === true
+		? 'layout-contacting-carriers'
+		: `layout-region:${identity.id}`;
+}
 
 /** True when this node and every ancestor are visible; the same rule the pick ray uses. */
 export function hasVisibleAncestor(node: Object3D): boolean {
@@ -174,7 +199,9 @@ export function createScenePickSource() {
 			identity?.kind === 'region' && hit.faceIndex != null
 				? regionSurfaceOf(object.geometry, hit.faceIndex)
 				: undefined;
+		const surfaceRef = horizontalRefOf(object, hit.faceIndex);
 		return {
+			...(surfaceRef ? { surfaceRef } : {}),
 			...(surface
 				? { region: { kind: 'region-face' as const, regionId: identity!.id, face: surface } }
 				: {}),
@@ -221,12 +248,6 @@ export function createScenePickSource() {
 		current: SceneRenderedHit | null,
 	): SceneRenderedHit {
 		if (current === null) return candidate;
-		if (
-			Math.abs(candidate.distanceMeters - current.distanceMeters) <= LAYOUT_SLICE_CONTACT_METERS
-		) {
-			if (candidate.region?.face === 'top' && current.kind === 'floor') return candidate;
-			if (current.region?.face === 'top' && candidate.kind === 'floor') return current;
-		}
 		if (candidate.distanceMeters < current.distanceMeters) return candidate;
 		if (
 			candidate.distanceMeters === current.distanceMeters &&
@@ -328,7 +349,6 @@ export function createScenePickSource() {
 				if (!raycaster.ray.intersectsBox(boundsOf(root))) continue;
 				let closest: SceneRenderedHit | null = null;
 				for (const hit of raycaster.intersectObject(root, true)) {
-					if (closest && hit.distance - closest.distanceMeters > LAYOUT_SLICE_CONTACT_METERS) break;
 					if (!(hit.object instanceof Mesh)) continue;
 					let visible = true;
 					for (let node: Object3D | null = hit.object; node !== null; node = node.parent) {
@@ -343,9 +363,8 @@ export function createScenePickSource() {
 					// so the ray continues to the next hit behind it (test 10).
 					if (options.hiddenAt?.(hit.point.toArray(), hit.object) === true) continue;
 					const candidate = describeHit(hit, target.id);
-					if (closest && candidate.region?.face !== 'top') continue;
-					closest = nearest(candidate, closest);
-					if (closest.kind !== 'floor' || target.id !== null) break;
+					closest = candidate;
+					break;
 				}
 				if (closest) result = nearest(closest, result);
 			}
@@ -396,12 +415,7 @@ export function createScenePickSource() {
 				if (identity.kind === 'wall-failure') return;
 				sources.push({
 					identity: `${identity.kind}:${identity.id}`,
-					group:
-						identity.kind === 'region'
-							? `layout-region:${identity.id}`
-							: identity.kind === 'object'
-								? `layout-object:${identity.id}`
-								: LAYOUT_STRUCTURE_GROUP,
+					group: sectionGroupOf(node, identity),
 					positions: position.array as ArrayLike<number>,
 					index: node.geometry.getIndex()?.array ?? null,
 					matrix: node.matrixWorld.elements,

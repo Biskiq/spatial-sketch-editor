@@ -273,9 +273,9 @@ type Harness = {
 	readonly releaseHeld: () => void;
 	readonly scene: () => CameraFreeSceneDocument;
 	readonly sourceContentId: () => string;
-			readonly revisionId: () => string;
-		readonly bumpRevision: (revisionId: string) => void;
-		readonly resetRevision: () => void;
+	readonly revisionId: () => string;
+	readonly bumpRevision: (revisionId: string) => void;
+	readonly resetRevision: () => void;
 };
 
 async function boot(input: {
@@ -626,16 +626,16 @@ describe('group-copy placement session — support origin', () => {
 			{
 				point: [6.4, 0.3, 4.9],
 				wallNormal: null,
-									support: {
-						x: 4.5,
-						z: 3.5,
+				support: {
+					x: 4.5,
+					z: 3.5,
+					elevation: 0,
+					choice: {
+						kind: 'elevation',
 						elevation: 0,
-						choice: {
-							kind: 'elevation',
-							elevation: 0,
-							generationId: sceneSupportGenerationId(harness.sourceContentId()),
-						},
+						generationId: sceneSupportGenerationId(harness.sourceContentId()),
 					},
+				},
 			},
 			'eval-1',
 		);
@@ -676,11 +676,7 @@ describe('group-copy placement session — support origin', () => {
 		// A fresh press binds the next candidate to the current revision.
 		harness.resetRevision();
 		expect(
-			harness.session.begin(
-				armed,
-				supportPointer(4, 3, harness.sourceContentId()),
-				'eval-2',
-			).kind,
+			harness.session.begin(armed, supportPointer(4, 3, harness.sourceContentId()), 'eval-2').kind,
 		).toBe('candidate');
 		const committed = await harness.session.commit();
 		expect(committed.kind).toBe('committed');
@@ -700,8 +696,7 @@ describe('group-copy placement session — support origin', () => {
 		expect(harness.intents).toHaveLength(0);
 		harness.releaseHeld();
 		expect(
-			harness.session.begin(armed, supportPointer(4, 3, harness.sourceContentId()), 'eval-2')
-				.kind,
+			harness.session.begin(armed, supportPointer(4, 3, harness.sourceContentId()), 'eval-2').kind,
 		).toBe('candidate');
 	});
 });
@@ -761,6 +756,25 @@ describe('group-copy placement session — overhead origin', () => {
 		expect(harness.intents).toHaveLength(1);
 		expect(harness.intents[0]!.payload).toMatchObject({
 			origin: { kind: 'overhead', worldXZ: [3, 3] },
+		});
+	});
+
+	it('refuses a qualified ceiling fixture on a gabled underside', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const flat = overheadLayout('Canopy');
+		const layout: LayoutDocumentWallFirst = {
+			...flat,
+			regions: flat.regions.map((region) =>
+				region.role === 'overhead'
+					? { ...region, form: { kind: 'gable', rise: 0.2, azimuth: 0, ridgeOffset: 0 } }
+					: region,
+			),
+		};
+		const harness = await boot({ layout, fixtureId: fixture.id });
+		const armed = harness.armTemplate(fixture.template, fixture.template.name, 'overhead');
+		expect(harness.session.begin(armed, pointerAt(3.1, 3.1), 'eval-1')).toMatchObject({
+			kind: 'refused',
+			code: 'unsupported-surface',
 		});
 	});
 
@@ -884,11 +898,7 @@ describe('group-copy placement session — wall origin', () => {
 	it('faces the pointer’s wall normal and keeps the stored height', async () => {
 		const harness = await boot({ layout: supportedLayout(), scene: sourceScene() });
 		const armed = harness.armFromCluster('cluster-pair', 'wall');
-		const begun = harness.session.begin(
-			armed,
-			wallPointer([1.2, 1.6, 5.9], [0, 0, 1]),
-			'eval-1',
-		);
+		const begun = harness.session.begin(armed, wallPointer([1.2, 1.6, 5.9], [0, 0, 1]), 'eval-1');
 		expect(begun.kind).toBe('candidate');
 		const candidate = harness.session.candidate()!;
 		expect(candidate.origin).toEqual({ kind: 'wall', position: [1.2, 1.6, 5.9] });

@@ -178,15 +178,19 @@ export function objectUnchanged(
 }
 
 export function roomFloorUnchanged(entries: readonly PlanEntry[], room: CompiledRoom): boolean {
-	if (entries.length !== 1) return false;
-	const entry = entries[0]!;
-	if (entry.levelId !== room.floorId) return false;
-	const plan = entry.plan;
+	const rings = room.floorRings ?? [room.floorPolygon];
 	return (
-		entry.extent.minY === room.floorElevation &&
-		entry.extent.maxY === room.floorElevation &&
-		entry.subRef === null &&
-		plan.kind === 'polygon' &&
-		samePoints(plan.polygon, room.floorPolygon)
+		entries.length === rings.length &&
+		entries.every((entry, index) => {
+			const plan = entry.plan;
+			return (
+				entry.levelId === room.floorId &&
+				entry.extent.minY === room.floorElevation &&
+				entry.extent.maxY === room.floorElevation &&
+				entry.subRef === null &&
+				plan.kind === 'polygon' &&
+				samePoints(plan.polygon, rings[index]!)
+			);
+		})
 	);
 }

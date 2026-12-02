@@ -15,7 +15,8 @@ import {
 	finishLayoutCompile,
 	pruneLayoutCompileReuse,
 } from './reuse';
-import { compileWallFirstLayoutGeometry } from './compiler';
+import { compileLocalWallFirst } from './compiler';
+import { createPhysicalCompileRetention } from './surface-stage/compiled';
 import { DELTA_BUILDERS } from './delta-builders';
 
 /**
@@ -63,7 +64,7 @@ export type LayoutCompileSession = {
 };
 
 /** Create one incremental session; it compiles once per call and never throws on reuse. */
-export function createLayoutCompileSession(): LayoutCompileSession {
+export function createLocalLayoutCompileSession(): LayoutCompileSession {
 	let store = createLayoutCompileReuse();
 	let releasedUnits = 0;
 	return {
@@ -93,7 +94,7 @@ export function createLayoutCompileSession(): LayoutCompileSession {
 			}
 			if (isCanonicalWallSampling(sampling)) restoreImmutableCompileBaseline(document, store);
 			releasedUnits = pruneLayoutCompileReuse(store, document);
-			return compileWallFirstLayoutGeometry(document, sampling, store);
+			return compileLocalWallFirst(document, sampling, store);
 		},
 		seedFromCompiled(document) {
 			return seedReuseFromPassiveCompile(document, store, DELTA_BUILDERS);
@@ -128,6 +129,24 @@ export function createLayoutCompileSession(): LayoutCompileSession {
 					};
 		},
 	};
+}
+
+export function publishLayoutCompileSession(local: LayoutCompileSession): LayoutCompileSession {
+	const physical = createPhysicalCompileRetention();
+	return {
+		...local,
+		compile(document, sampling) {
+			return physical.publish(local.compile(document, sampling));
+		},
+		reset() {
+			physical.reset();
+			local.reset();
+		},
+	};
+}
+
+export function createLayoutCompileSession(): LayoutCompileSession {
+	return publishLayoutCompileSession(createLocalLayoutCompileSession());
 }
 
 /**

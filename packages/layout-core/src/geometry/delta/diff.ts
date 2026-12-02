@@ -41,8 +41,10 @@ export function diffCompiledSources(
 	const current = COMPILE_WORLD_BY_GEOMETRY.get(after);
 	if (!previous || !current || previous === current) return undefined;
 	if (
-		previous.regionUnit.regions !== current.regionUnit.regions &&
-		(previous.regionUnit.regions.length || current.regionUnit.regions.length)
+		(previous.regionUnit.regions !== current.regionUnit.regions &&
+			(previous.regionUnit.regions.length || current.regionUnit.regions.length)) ||
+		(before.surfaceRevision !== after.surfaceRevision &&
+			before.regions.some((region, index) => region !== after.regions[index]))
 	)
 		return undefined;
 	// A different length is an insertion or a removal: every later slot shifts, so the
@@ -64,6 +66,20 @@ export function diffCompiledSources(
 		else if (after.stripped !== before.stripped) rooms.push(after.stripped);
 	});
 	if (!membership) return undefined;
+	if (after.surfaces !== undefined) {
+		// The Level delta names geometric Room records. The stage can also
+		// repartition an unchanged enclosing Room after a booth moves.
+		const changed = new Set(rooms.map((room) => room.roomId));
+		rooms.length = 0;
+		for (const [index, room] of after.rooms.entries()) {
+			const old = before.rooms[index];
+			if (
+				changed.has(room.roomId) ||
+				(before.surfaceRevision !== after.surfaceRevision && old?.floorRings !== room.floorRings)
+			)
+				rooms.push(room);
+		}
+	}
 
 	// The object unit is rebuilt whenever the compile is, but its records are reused by
 	// identity when nothing about them changed — so the **records**, not the unit, are the

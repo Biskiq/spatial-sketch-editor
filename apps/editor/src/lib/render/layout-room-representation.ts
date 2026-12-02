@@ -2,46 +2,23 @@ import type { SurfaceReflection } from './reflection-bindings';
 /**
  * The retained Room representation.
  *
- * Every compiled Room's floor and floor-shadow catcher, and each closed Room's
- * ceiling, are owned here imperatively, on the same terms as the Wall and object
- * representations, rather than mounted per Room through Svelte:
- *
- * - **Retained by the Room's own `cacheKey`.** A Room whose key did not move
- *  keeps its group, its geometries, its transforms and its meshes.
- * - **One or two geometries per Room.** One floor triangulation, shared by the
- *  floor and the floor-shadow mesh; a closed Room adds one ceiling
- *  triangulation, while `open-to-sky` has no lid mesh to build.
- * - **Three materials for every Room.** Acquired once from the Canvas's
- *  `MaterialStore`: the unlit ground-coloured floor, the shadow catcher and the
- *  dark plaster ceiling. Equal descriptors share one instance, so 196 Rooms draw
- *  three materials, not 588.
- * - **Released in the same update.** A Room that left the document, and every
- *  superseded buffer, is disposed there; the material leases go back at the end.
- *
- * Deliberately unchanged: the world placement of each surface (floor
- * `-π/2` at `floorElevation`, ceiling `+π/2` at `ceilingElevation`), the
- * shadow-catcher's `raycast` opt-out (it is never picked), and the framed door
- * portals, which stay with the shell. The lid carries its own `lid` identity so
- * Paint can name `room-lid`; selection still resolves a Room through its floor.
+ * Membranes and derived soffits are drawn by their Room owner. Slab claims
+ * stay in the Region representation and share the Room's Finish chart.
  */
 import { Group, Mesh, Shape, ShapeGeometry, type BufferGeometry, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type {
 	CompiledLayoutGeometry,
 	CompiledRoom,
+	PhysicalSurface,
 	LayoutVec2,
 } from '@portfolio/layout-core/geometry';
 
-import { getMaterial } from '$lib/content/materials';
 import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
 import { reconcileHidden, tagRenderIdentity } from '$lib/render/render-identity';
 import type { MaterialStore } from '$lib/render/resources/material-store';
-import type {
-	MaterialDescriptor,
-	MaterialTreatment,
-} from '$lib/render/resources/material-descriptor';
-import { applyTreatment } from '$lib/render/materials/treatment';
-import { DEFAULT_FLOOR_COLOR } from '$lib/visitor/room-presentation';
+import type { MaterialTreatment } from '$lib/render/resources/material-descriptor';
+import { roomSurfaceDescriptors } from '$lib/render/layout/horizontal-defaults';
 import type { TextureLoadScope } from '$lib/render/resources/texture-store';
 import { createSceneSurfaceMaterials } from '$lib/render/layout/scene-surface-materials';
 import type { FinishViewGeneration } from '$lib/render/resources/finish-views';
@@ -57,6 +34,7 @@ type RetainedRoom = {
 	readonly floor: Mesh;
 	/** The generated lid, or `null` for `open-to-sky`. */
 	readonly ceiling: Mesh | null;
+	readonly soffit: Mesh | null;
 	readonly geometry: readonly BufferGeometry[];
 };
 
@@ -128,49 +106,6 @@ function polygonShape(points: readonly LayoutVec2[], invertZ = true): Shape {
 	return shape;
 }
 
-/** The three Layout Room surfaces, as plain data. The ceiling reads the catalogue's plaster values. */
-function roomDescriptors(treatment: MaterialTreatment | undefined): {
-	readonly floor: MaterialDescriptor;
-	readonly floorShadow: MaterialDescriptor;
-	readonly ceiling: MaterialDescriptor;
-} {
-	const plaster = getMaterial('plaster-warm');
-	const floor = applyTreatment(treatment, {
-		color: DEFAULT_FLOOR_COLOR,
-		roughness: 1,
-		metalness: 0,
-		slotUris: {},
-		normalScale: null,
-	});
-	const ceiling = applyTreatment(treatment, {
-		color: '#111018',
-		roughness: plaster.roughness,
-		metalness: plaster.metalness,
-		slotUris: {},
-		normalScale: null,
-	});
-	return {
-		floor: { kind: 'basic', color: floor.color, toneMapped: false },
-		floorShadow: {
-			kind: 'shadow',
-			opacity: 0.3,
-			depthWrite: false,
-			polygonOffset: true,
-			polygonOffsetFactor: -1,
-			polygonOffsetUnits: -1,
-		},
-		ceiling: {
-			kind: 'standard',
-			color: ceiling.color,
-			roughness: ceiling.roughness,
-			metalness: ceiling.metalness,
-			// `CatalogueMaterial` defaults `receiveLighting`, and with `textures="off"`
-			// it draws a plain untoned-free standard surface: `toneMapped = true`.
-			toneMapped: true,
-		},
-	};
-}
-
 export function createRoomRepresentation(
 	store: MaterialStore,
 	treatment: MaterialTreatment | undefined = undefined,
@@ -185,7 +120,7 @@ export function createRoomRepresentation(
 	const object3d = new Group();
 	object3d.name = 'VisitorLayoutRooms';
 	const retained = new Map<string, RetainedRoom>();
-	const descriptors = roomDescriptors(treatment);
+	const descriptors = roomSurfaceDescriptors(treatment);
 	let floorLease = store.acquire(descriptors.floor);
 	const shadowLease = store.acquire(descriptors.floorShadow);
 	let ceilingLease = store.acquire(descriptors.ceiling);
@@ -227,6 +162,7 @@ export function createRoomRepresentation(
 			entry.floor.material =
 				surfaceMaterials.materialFor({ kind: 'room-floor', roomId: entry.roomId }) ??
 				floorLease.material;
+			if (entry.soffit !== null) entry.soffit.material = ceilingLease.material;
 			if (entry.ceiling !== null) {
 				entry.ceiling.material =
 					surfaceMaterials.materialFor({ kind: 'room-lid', roomId: entry.roomId }) ??
@@ -268,10 +204,14 @@ export function createRoomRepresentation(
 		parent.children.splice(index, 0, group);
 	}
 
-	function build(room: CompiledRoom): {
+	function build(
+		room: CompiledRoom,
+		surfaces: readonly PhysicalSurface[] | undefined,
+	): {
 		group: Group;
 		floor: Mesh;
 		ceiling: Mesh | null;
+		soffit: Mesh | null;
 		geometry: readonly BufferGeometry[];
 		triangulations: number;
 	} {
@@ -280,7 +220,14 @@ export function createRoomRepresentation(
 
 		// One floor triangulation, drawn twice: the unlit ground and the shadow
 		// catcher that keeps the floor eligible for an authored light's shadow.
-		const floorGeometry = new ShapeGeometry(polygonShape(room.floorPolygon));
+		const pieces = (kind: 'room-floor' | 'room-lid' | 'room-soffit') =>
+			surfaces
+				?.filter(({ ref }) => ref.kind === kind)
+				.flatMap(({ pieces }) => pieces.map(({ ring }) => ring));
+		const floorRings = pieces('room-floor') ?? [room.floorPolygon];
+		const lidRings =
+			pieces('room-lid') ?? (room.overhead === 'closed' ? [room.ceilingPolygon] : []);
+		const floorGeometry = new ShapeGeometry(floorRings.map((ring) => polygonShape(ring)));
 
 		const floorMaterial =
 			surfaceMaterials.materialFor({ kind: 'room-floor', roomId: room.roomId }) ??
@@ -303,8 +250,8 @@ export function createRoomRepresentation(
 		group.add(floor, floorShadow);
 		const geometry: BufferGeometry[] = [floorGeometry];
 		let ceiling: Mesh | null = null;
-		if (room.overhead !== 'open-to-sky') {
-			const ceilingGeometry = new ShapeGeometry(polygonShape(room.ceilingPolygon, false));
+		if (lidRings.length) {
+			const ceilingGeometry = new ShapeGeometry(lidRings.map((ring) => polygonShape(ring, false)));
 			const lidMaterial =
 				surfaceMaterials.materialFor({ kind: 'room-lid', roomId: room.roomId }) ??
 				ceilingLease.material;
@@ -320,7 +267,17 @@ export function createRoomRepresentation(
 			geometry.push(ceilingGeometry);
 		}
 
-		return { group, floor, ceiling, geometry, triangulations: ceiling ? 2 : 1 };
+		let soffit: Mesh | null = null;
+		const soffitRings = pieces('room-soffit');
+		if (soffitRings?.length) {
+			const buffer = new ShapeGeometry(soffitRings.map((ring) => polygonShape(ring, false)));
+			soffit = new Mesh(buffer, ceilingLease.material);
+			soffit.position.set(0, room.floorElevation, 0);
+			soffit.rotation.set(Math.PI / 2, 0, 0);
+			group.add(soffit);
+			geometry.push(buffer);
+		}
+		return { group, floor, ceiling, soffit, geometry, triangulations: geometry.length };
 	}
 
 	return {
@@ -333,15 +290,28 @@ export function createRoomRepresentation(
 			let triangulations = 0;
 			const present = new Set<string>();
 
+			const byOwner = new Map<string, PhysicalSurface[]>();
+			for (const piece of geometry.surfaces ?? []) {
+				if (piece.owner.kind !== 'room') continue;
+				const owned = byOwner.get(piece.owner.id) ?? [];
+				owned.push(piece);
+				byOwner.set(piece.owner.id, owned);
+			}
 			for (const room of geometry.rooms) {
 				countWork('representation:room-entry-test');
 				present.add(room.roomId);
 				const previous = retained.get(room.roomId);
-				if (previous && previous.key === room.cacheKey) {
+				const owned =
+					geometry.surfaces === undefined ? undefined : (byOwner.get(room.roomId) ?? []);
+				const key =
+					owned === undefined
+						? room.cacheKey
+						: [room.cacheKey, ...owned.map(({ digest }) => digest)].join(':');
+				if (previous && previous.key === key) {
 					kept += 1;
 					continue;
 				}
-				const next = build(room);
+				const next = build(room, owned);
 				next.group.visible = !hidden.has(room.roomId);
 				if (previous) {
 					// Swap in place so draw order follows compiled Room order.
@@ -354,7 +324,7 @@ export function createRoomRepresentation(
 				} else {
 					object3d.add(next.group);
 				}
-				retained.set(room.roomId, { key: room.cacheKey, roomId: room.roomId, ...next });
+				retained.set(room.roomId, { key, roomId: room.roomId, ...next });
 				updateMaterialKeys();
 				built += 1;
 				triangulations += next.triangulations;
@@ -397,7 +367,7 @@ export function createRoomRepresentation(
 			if (disposed) throw new Error('the layout room representation has been disposed');
 			if (next === treatment) return false;
 			treatment = next;
-			const nextDescriptors = roomDescriptors(treatment);
+			const nextDescriptors = roomSurfaceDescriptors(treatment);
 			const nextFloor = store.acquire(nextDescriptors.floor);
 			const nextCeiling = store.acquire(nextDescriptors.ceiling);
 			const previousFloor = floorLease;

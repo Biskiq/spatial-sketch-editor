@@ -313,3 +313,5 @@ export {
 } from './topology-components';
 
 export type { JunctionTopologyComponentKey, LayoutTopologyComponent } from './topology-components';
+
+export { overheadHostFacets } from './floor-support/stage-support';

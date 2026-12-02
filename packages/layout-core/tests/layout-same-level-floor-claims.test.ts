@@ -1,115 +1,111 @@
 import { expect, it } from 'vitest';
 import {
-	compileWallFirstLayoutGeometryFresh,
-	spaceAtPoint,
-	type LayoutVec2,
+	compileLayoutDocumentFreshly,
+	createLayoutDocumentCompileSession,
+	type CompiledLayoutGeometry,
 } from '@portfolio/layout-core/geometry';
 import { validateLayoutDocument } from '@portfolio/layout-core/level';
+import { resolveLayoutSurfaceReference } from '@portfolio/layout-core/plan';
 import {
-	findSpaceCreationOutline,
 	floorSupportSnapshotOf,
-	planCreateOpenSpace,
-	planCreateRegion,
-	polygonContainsWithTolerance,
+	overheadHostFacets,
+	overheadSupportSnapshotOf,
 	queryFloorSupports,
+	queryOverheadSupports,
 } from '@portfolio/layout-core/room';
-import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
-import { captureFor } from './__fixtures__/layout-id-capture';
+import { box, nestedHall, slab } from './__fixtures__/physical-surface-layout';
 
-it('admits a same-Level booth and hall whose floor outlines are both contained by one slab', () => {
-	const bare = createEmptyWallFirstLayoutDocument();
-	const levelId = bare.levels[0]!.id;
-	const hall = planWallChain({
-		baseline: bare,
-		levelId,
-		capture: captureFor('claim-hall'),
-		close: true,
-		height: 3,
-		points: [
-			[0, 0],
-			[12, 0],
-			[12, 8],
-			[0, 8],
-		],
+function floorAt(geometry: CompiledLayoutGeometry, x: number, z = 3) {
+	const query = queryFloorSupports(floorSupportSnapshotOf(geometry), {
+		generationId: 'nested',
+		x,
+		z,
 	});
-	if (hall.kind !== 'success') throw new Error(JSON.stringify(hall));
-	const boothWalls = planWallChain({
-		baseline: hall.document,
-		levelId,
-		capture: captureFor('claim-booth-walls'),
-		close: false,
-		height: 3,
-		points: [
-			[2, 5],
-			[2, 2],
-			[5, 2],
-			[5, 5],
-		],
+	if (query.kind !== 'candidates') throw new Error(JSON.stringify(query));
+	return query.candidates.flatMap(({ witnesses }) => witnesses);
+}
+
+function overheadAt(geometry: CompiledLayoutGeometry, x: number) {
+	const query = queryOverheadSupports(overheadSupportSnapshotOf(geometry), {
+		generationId: 'nested',
+		x,
+		z: 3,
+		aboveElevation: 1,
 	});
-	if (boothWalls.kind !== 'success') throw new Error(JSON.stringify(boothWalls));
-	const sample: LayoutVec2 = [3, 3];
-	const outline = findSpaceCreationOutline(boothWalls.document, levelId, sample);
-	if (outline.kind !== 'outline') throw new Error(JSON.stringify(outline));
-	const booth = planCreateOpenSpace({
-		baseline: boothWalls.document,
-		levelId,
-		capture: captureFor('claim-booth'),
-		cycle: outline.cycle,
-	});
-	if (booth.kind !== 'planned') throw new Error(JSON.stringify(booth));
-	const slab = planCreateRegion({
-		baseline: booth.document,
-		capture: captureFor('claim-slab'),
-		intent: {
-			role: 'floor',
-			elevation: 0,
-			thickness: 0.25,
-			footprint: [
-				[-0.1, -0.1],
-				[12.1, -0.1],
-				[12.1, 8.1],
-				[-0.1, 8.1],
-			],
-		},
-	});
-	if (slab.kind !== 'success') throw new Error(JSON.stringify(slab));
-	const admitted = validateLayoutDocument(slab.document);
-	expect(admitted.success).toBe(true);
-	const compiled = compileWallFirstLayoutGeometryFresh(slab.document);
-	expect(compiled.issues).toEqual([]);
-	const { rooms, regions } = compiled.geometry;
-	expect(rooms).toHaveLength(2);
-	expect(
-		rooms.map(({ floorElevation, ceilingElevation, floorId }) => [
-			floorElevation,
-			ceilingElevation,
-			floorId,
-		]),
-	).toEqual([
-		[0, 3, levelId],
-		[0, 3, levelId],
-	]);
-	expect(regions[0]?.topY).toBe(0);
-	for (const room of rooms) {
-		expect(polygonContainsWithTolerance(sample, room.floorPolygon)).toBe(true);
-		expect(
-			room.floorPolygon.every((point) =>
-				polygonContainsWithTolerance(point, regions[0]!.footprint),
-			),
-		).toBe(true);
+	if (query.kind !== 'candidates') throw new Error(JSON.stringify(query));
+	return query.candidates[0]!.witnesses;
+}
+
+it.each([false, true])(
+	'gives a booth its own floor and eligible lid (carrier: %s)',
+	(withCarrier) => {
+		const { doc, boothId, hallId, carrier } = nestedHall();
+		const closed = {
+			...doc,
+			rooms: doc.rooms.map((room) => ({ ...room, overhead: 'closed' as const })),
+		};
+		const roof = slab('roof', 'floor', 'overhead', 3, box(-0.1, -0.1, 12.1, 8.1));
+		const document = { ...closed, regions: withCarrier ? [carrier, roof] : [] };
+		expect(validateLayoutDocument(document).success).toBe(true);
+		const { geometry, issues } = compileLayoutDocumentFreshly(document);
+		expect(issues).toEqual([]);
+		for (const [x, roomId] of [
+			[3, boothId],
+			[8, hallId],
+		] as const) {
+			const floor = floorAt(geometry, x);
+			const lid = overheadAt(geometry, x);
+			expect(floor.map(({ source }) => source)).toEqual([{ kind: 'room', roomId }]);
+			expect(lid.map(({ source }) => source)).toEqual([{ kind: 'room', roomId }]);
+			expect(overheadHostFacets(geometry, lid[0]!)).not.toHaveLength(0);
+			expect(resolveLayoutSurfaceReference(geometry, { kind: 'room-floor', roomId }).kind).toBe(
+				'resolved',
+			);
+			expect(floor[0]?.owner?.id).toBe(withCarrier ? carrier.id : undefined);
+			expect(lid[0]?.owner?.id).toBe(withCarrier ? roof.id : undefined);
+		}
+		for (const region of geometry.regions) {
+			expect(region.faces.filter(({ surface }) => surface === 'edge')).toHaveLength(4);
+		}
+	},
+);
+
+it('retains stable faces and restores old ownership when the booth moves or disappears', () => {
+	const { doc, hall, boothId, hallId, carrier } = nestedHall();
+	const baseline = { ...doc, regions: [carrier] };
+	const hallJunctions = new Set(hall.junctions.map(({ id }) => id));
+	const moved = {
+		...baseline,
+		junctions: baseline.junctions.map((junction) =>
+			hallJunctions.has(junction.id)
+				? junction
+				: { ...junction, point: [junction.point[0] + 4, junction.point[1]] as [number, number] },
+		),
+	};
+	const removed = { ...hall, regions: [carrier] };
+	const session = createLayoutDocumentCompileSession();
+	const original = session.compile(baseline);
+	const afterMove = session.compile(moved);
+	const afterRemove = session.compile(removed);
+	expect(floorAt(original.geometry, 3)[0]?.source).toEqual({ kind: 'room', roomId: boothId });
+	expect(floorAt(afterMove.geometry, 3)[0]?.source).toEqual({ kind: 'room', roomId: hallId });
+	expect(floorAt(afterMove.geometry, 7)[0]?.source).toEqual({ kind: 'room', roomId: boothId });
+	expect(floorAt(afterRemove.geometry, 7)[0]?.source).toEqual({ kind: 'room', roomId: hallId });
+	const carrierUnderside = (geometry: CompiledLayoutGeometry) =>
+		geometry.surfaces?.find(
+			({ ref }) =>
+				ref.kind === 'region-face' && ref.regionId === carrier.id && ref.face === 'underside',
+		);
+	expect(carrierUnderside(afterMove.geometry)).toBe(carrierUnderside(original.geometry));
+	expect(carrierUnderside(afterRemove.geometry)).toBe(carrierUnderside(original.geometry));
+	expect(afterMove.generationId).not.toBe(original.generationId);
+	for (const [document, compiled] of [
+		[baseline, original],
+		[moved, afterMove],
+		[removed, afterRemove],
+	] as const) {
+		const fresh = compileLayoutDocumentFreshly(document);
+		expect(compiled.geometry.surfaces).toEqual(fresh.geometry.surfaces);
+		expect(compiled.generationId).toBe(fresh.generationId);
 	}
-	expect(spaceAtPoint(sample, rooms)?.roomId).toBe(booth.roomId);
-	const support = queryFloorSupports(floorSupportSnapshotOf(compiled.geometry), {
-		generationId: 'ml3-nested-rooms',
-		x: sample[0],
-		z: sample[1],
-	});
-	expect(support.kind).toBe('candidates');
-	if (support.kind !== 'candidates') throw new Error(JSON.stringify(support));
-	expect(
-		support.candidates.map(({ elevation, witnesses }) => [
-			elevation,
-			witnesses.map(({ source }) => source.kind).sort(),
-		]),
-	).toEqual([[0, ['region', 'room', 'room']]]);
 });

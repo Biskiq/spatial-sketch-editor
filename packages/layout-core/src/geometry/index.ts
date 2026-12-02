@@ -42,7 +42,6 @@ export {
 export type {
 	CompiledLayoutDocument,
 	CompiledLayoutLevel,
-	LayoutDocumentCompileOptions,
 	LayoutDocumentCompileSession,
 	LayoutDocumentCompileStats,
 } from './level-compile';
@@ -267,3 +266,14 @@ export type { CompilerRoomValidationSource, PreparedLayoutRoomGeometry } from '.
 export type { DraftPath, DraftSegment, LayoutInteriorAnchor } from './path';
 
 export { orientXZ } from './robust-orientation';
+
+export type {
+	CarrierMaterial,
+	CarrierEdge,
+	PhysicalSurface,
+	SurfacePiece,
+	SurfaceEvaluation,
+	SurfaceOwner,
+	HorizontalSurfaceRef,
+	RoomCover,
+} from './surface-stage/types';

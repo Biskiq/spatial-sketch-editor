@@ -1,3 +1,4 @@
+import { stageSupportHits } from './stage-support';
 import type { Vec3 } from '../../kernel/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type {
@@ -32,6 +33,7 @@ export type OverheadSupportQueryPolygon = Pick<
 >;
 
 export type OverheadSupportSnapshot = {
+	stage?: CompiledLayoutGeometry;
 	floors: readonly Pick<CompiledFloor, 'floorId' | 'elevation' | 'roomIds'>[];
 	rooms: readonly Pick<
 		CompiledRoom,
@@ -64,6 +66,7 @@ export function overheadSupportSnapshotOf(
 	compiled: CompiledLayoutGeometry,
 ): OverheadSupportSnapshot {
 	return {
+		stage: compiled.surfaces === undefined ? undefined : compiled,
 		floors: compiled.floors,
 		rooms: compiled.rooms,
 		regions: compiled.regions,
@@ -273,6 +276,21 @@ export function queryOverheadSupports(
 		};
 	}
 
+	if (
+		snapshot.stage &&
+		snapshot.queryPolygons === snapshot.stage.queries.polygons &&
+		snapshot.floors === snapshot.stage.floors &&
+		snapshot.rooms === snapshot.stage.rooms &&
+		snapshot.regions === snapshot.stage.regions
+	) {
+		const hits = stageSupportHits(snapshot.stage, 'down', input);
+		return overheadCandidates(
+			input,
+			new Map(hits.map(({ witness }) => [witness.orderKey, witness])),
+			new Map(hits.map(({ witness, normal }) => [witness, normal])),
+		);
+	}
+
 	const point: LayoutVec2 = [input.x, input.z];
 	const floorByFloorId = new Map(snapshot.floors.map((floor) => [floor.floorId, floor]));
 	const regionFactsBySource = new Map<string, OverheadSupportRegionFacts[]>();
@@ -405,6 +423,14 @@ export function queryOverheadSupports(
 		normalByWitness.set(support.witness, support.normal);
 	}
 
+	return overheadCandidates(input, witnessByKey, normalByWitness);
+}
+
+function overheadCandidates(
+	input: OverheadSupportQueryInput,
+	witnessByKey: ReadonlyMap<string, OverheadSupportWitness>,
+	normalByWitness: ReadonlyMap<OverheadSupportWitness, Vec3>,
+): OverheadSupportQueryResult {
 	const groups = groupWitnessesByElevation(witnessByKey);
 	const candidates: OverheadSupportCandidate[] = [];
 	for (const group of groups) {

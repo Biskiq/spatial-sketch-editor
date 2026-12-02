@@ -1,3 +1,4 @@
+import { publishPhysicalLayout, retainPhysicalLayout } from './surface-stage/compiled';
 import { firstLevel } from '../level/projection';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { isCanonicalWallSampling } from '../wall/centerline';
@@ -81,7 +82,7 @@ export function compileWallFirstLayoutGeometryFresh(
 		return layoutDocumentResultOf(
 			compileLayoutDocumentFreshly(document as unknown as LayoutDocument, sampling),
 		);
-	return compileSessionlessOnce(document, sampling);
+	return publishPhysicalLayout(compileSessionlessOnce(document, sampling));
 }
 
 /**
@@ -106,9 +107,15 @@ export function compileWallFirstLayoutGeometry(
 	// session holds this Level's retained units.
 	const routed = compileLevelThroughBoundSession(document, sampling, reuse);
 	if (routed) return routed;
-	// Only the canonical derivation factory proves process-constant sampling.
-	// An injected wrapper stays on the cold authority and cannot seed caches
-	// which a later default derivation might accidentally inherit.
+	return retainPhysicalLayout(compileLocalWallFirst(document, sampling, reuse), reuse);
+}
+
+export function compileLocalWallFirst(
+	document: LayoutDocumentWallFirst,
+	sampling?: WallSamplingDerivation,
+	reuse?: LayoutCompileReuse,
+): CompiledLayoutGeometryResult {
+	// Noncanonical sampling cannot seed canonical compiler caches.
 	if (reuse && !isCanonicalWallSampling(sampling)) {
 		countWork(
 			'compile:custom-sampling-global-reset',

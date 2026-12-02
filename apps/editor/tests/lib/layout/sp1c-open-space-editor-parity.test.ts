@@ -1,3 +1,4 @@
+import { nestedHall } from '../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 /**
  * SP1c — Open Space editor and visitor parity.
  *
@@ -376,13 +377,15 @@ describe('SP1c — innermost Space resolution', () => {
 		]
 	};
 
-	it('picks the booth inside the hall, not the first query-array row', () => {
-		expect(findPlanHitRoom(queries, [5, 5])).toEqual({ roomId: 'booth' });
-		expect(findPlanHitRoom(queries, [1, 1])).toEqual({ roomId: 'hall' });
-		expect(findPlanHitRoom(queries, [12, 12])).toBeNull();
-		expect(findPlanHitRoom(queries, [5, 5], { allowedRoomIds: new Set(['hall']) })).toEqual({
-			roomId: 'hall'
-		});
+	it('picks the canonical booth floor and leaves its area out of the hall', () => {
+		const { doc, boothId, hallId } = nestedHall();
+		const physical = compileWallFirstLayoutGeometry(doc).geometry.queries;
+		expect(findPlanHitRoom(physical, [3, 3])).toEqual({ roomId: boothId });
+		expect(findPlanHitRoom(physical, [1, 1])).toEqual({ roomId: hallId });
+		expect(findPlanHitRoom(physical, [13, 12])).toBeNull();
+		expect(findPlanHitRoom(physical, [3, 3], { allowedRoomIds: new Set([hallId]) })).toBeNull();
+		// Unpartitioned overlap has no physical winner.
+		expect(findPlanHitRoom(queries, [5, 5])).toBeNull();
 	});
 
 	it('picks the innermost witness for scene membership', () => {

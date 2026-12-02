@@ -1,12 +1,28 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 coincident lid witness 1`] = `
+exports[`ML4 G0 intentional changes > records the staged coincident lid witness 1`] = `
 {
   "carrierFaces": [
     [
       [
         "top",
         3.25,
+      ],
+      [
+        "underside",
+        3,
+      ],
+      [
+        "underside",
+        3,
+      ],
+      [
+        "underside",
+        3,
+      ],
+      [
+        "underside",
+        3,
       ],
       [
         "underside",
@@ -42,7 +58,6 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 coincident l
     [
       3,
       [
-        "region",
         "room",
       ],
     ],
@@ -86,7 +101,7 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 coincident l
 }
 `;
 
-exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 datum inlay witness 1`] = `
+exports[`ML4 G0 intentional changes > records the staged datum inlay witness 1`] = `
 {
   "carrierFaces": [
     [
@@ -121,7 +136,6 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 datum inlay 
       0,
       [
         "region",
-        "room",
       ],
     ],
   ],
@@ -172,7 +186,7 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 datum inlay 
 }
 `;
 
-exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 mezzanine witness 1`] = `
+exports[`ML4 G0 intentional changes > records the staged mezzanine witness 1`] = `
 {
   "carrierFaces": [
     [
@@ -218,6 +232,12 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 mezzanine wi
   ],
   "overhead": [
     [
+      1.75,
+      [
+        "region",
+      ],
+    ],
+    [
       3,
       [
         "room",
@@ -263,14 +283,10 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 mezzanine wi
 }
 `;
 
-exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching carriers witness 1`] = `
+exports[`ML4 G0 intentional changes > records the staged touching carriers witness 1`] = `
 {
   "carrierFaces": [
     [
-      [
-        "top",
-        2,
-      ],
       [
         "underside",
         1.75,
@@ -298,10 +314,6 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching car
         2.25,
       ],
       [
-        "underside",
-        2,
-      ],
-      [
         "edge",
         2,
       ],
@@ -321,12 +333,6 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching car
   ],
   "floor": [
     [
-      2,
-      [
-        "region",
-      ],
-    ],
-    [
       0,
       [
         "room",
@@ -335,7 +341,7 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching car
   ],
   "overhead": [
     [
-      2,
+      1.75,
       [
         "region",
       ],
@@ -386,10 +392,26 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching car
 }
 `;
 
-exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 whole floor witness 1`] = `
+exports[`ML4 G0 intentional changes > records the staged whole floor witness 1`] = `
 {
   "carrierFaces": [
     [
+      [
+        "top",
+        0,
+      ],
+      [
+        "top",
+        0,
+      ],
+      [
+        "top",
+        0,
+      ],
+      [
+        "top",
+        0,
+      ],
       [
         "top",
         0,
@@ -420,7 +442,6 @@ exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 whole floor 
     [
       0,
       [
-        "region",
         "room",
       ],
     ],

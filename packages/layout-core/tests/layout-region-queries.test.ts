@@ -79,7 +79,7 @@ describe('T-V8 — floor support includes authored region tops', () => {
 		expect(regionWitness.elevation).toBe(0.6);
 	});
 
-	it('groups a coplanar Room floor and region top into one choice with both witnesses', () => {
+	it('offers the inlay as the only support where it suppresses the Room membrane', () => {
 		const base = enclosure();
 		const mat = addRegion(base, { role: 'floor', footprint: CANOPY, elevation: 0 }, 'region-mat');
 		const result = queryFloorSupports(floorSupportSnapshotOf(compile(mat.document)), {
@@ -91,8 +91,7 @@ describe('T-V8 — floor support includes authored region tops', () => {
 		if (result.kind !== 'candidates') return;
 		expect(result.candidates).toHaveLength(1);
 		expect(result.candidates[0]!.witnesses.map((witness) => witness.source.kind).sort()).toEqual([
-			'region',
-			'room'
+			'region'
 		]);
 	});
 

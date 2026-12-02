@@ -6,6 +6,7 @@
  * and it contributes no faces. The fill, the floor line and the lid line are
  * `cut`; an open-side crossing is a `symbol` span.
  */
+import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { CompiledRoom } from '../../geometry/types';
 import {
 	lineIntervalsInRing,
@@ -76,22 +77,7 @@ export function spaceSectionGeometry(
 				}),
 			);
 		}
-		cut.push(
-			fragmentOf(room, generationId, 'cut', 'floor', {
-				kind: 'span',
-				start: [start, floorV],
-				end: [end, floorV],
-			}),
-		);
-		if (room.overhead === 'closed') {
-			cut.push(
-				fragmentOf(room, generationId, 'cut', 'lid', {
-					kind: 'span',
-					start: [start, ceilingV],
-					end: [end, ceilingV],
-				}),
-			);
-		}
+
 		for (const edge of room.openSides ?? []) {
 			const hit = segmentLineHit(edge.start, edge.end, frame.lineOrigin, frame.parameters.along);
 			if (hit === null) continue;
@@ -106,6 +92,36 @@ export function spaceSectionGeometry(
 			);
 		}
 	}
+	const line = (rings: readonly LayoutVec2[][], role: 'floor' | 'lid', v: number) => {
+		const intervals = rings
+			.flatMap((ring) => lineIntervalsInRing(ring, frame.lineOrigin, frame.parameters.along))
+			.sort((a, b) => a.start - b.start || a.end - b.end);
+		let pending: { start: number; end: number } | undefined;
+		const emit = () => {
+			if (pending && pending.end > pending.start + SECTION_STATION_EPSILON)
+				cut.push(
+					fragmentOf(room, generationId, 'cut', role, {
+						kind: 'span',
+						start: [pending.start, v],
+						end: [pending.end, v],
+					}),
+				);
+		};
+		for (const interval of intervals) {
+			const start = Math.max(interval.start, -frame.parameters.halfLength);
+			const end = Math.min(interval.end, frame.parameters.halfLength);
+			if (end <= start + SECTION_STATION_EPSILON) continue;
+			if (pending && start <= pending.end + SECTION_STATION_EPSILON)
+				pending.end = Math.max(end, pending.end);
+			else {
+				emit();
+				pending = { start, end };
+			}
+		}
+		emit();
+	};
+	line(room.floorRings ?? [room.floorPolygon], 'floor', floorV);
+	if (room.overhead === 'closed') line(room.lidRings ?? [room.ceilingPolygon], 'lid', ceilingV);
 	return {
 		sourceId: room.roomId,
 		sourceKind: 'room-floor',

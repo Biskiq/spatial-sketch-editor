@@ -41,6 +41,8 @@ import type { SceneWriteOutcome } from './placement';
  * choice, so the floor beneath the pointer stays the one the creator saw.
  */
 export type GroupCopyPointer = {
+	/** The floor beneath an explicitly picked downward face, qualified at the snapped X/Z. */
+	readonly overheadFloor?: SceneSupportChoice;
 	readonly point: Vec3;
 	readonly wallNormal: Vec3 | null;
 	readonly support: {

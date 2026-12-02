@@ -1,3 +1,4 @@
+import { resolveLayoutSurfaceReference, surfaceKey } from '@portfolio/layout-core/plan';
 /**
  * Host-owned target analysis for Finish registration.
  *
@@ -229,43 +230,34 @@ function wallSideFacts(
 
 /** The Room floors and lids the renderer triangulates, as metre UVs. */
 function roomPlaneFacts(
-	room: CompiledLayoutGeometry['rooms'][number],
+	geometry: CompiledLayoutGeometry,
 	surface: Extract<LayoutSurfaceRef, { kind: 'room-floor' | 'room-lid' }>,
 	subject: string,
 	revision: string,
 ): TargetFacts | null {
-	if (surface.kind === 'room-lid' && room.overhead === 'open-to-sky') return null;
-	const polygon = surface.kind === 'room-floor' ? room.floorPolygon : room.ceilingPolygon;
-	if (polygon.length < 3) return null;
-	const elevation = surface.kind === 'room-floor' ? room.floorElevation : room.ceilingElevation;
-	const triangles = ShapeUtils.triangulateShape(
-		polygon.map(([x, z]) => new Vector2(x, z)),
-		[],
-	);
-	if (triangles.length === 0) return null;
+	const resolved = resolveLayoutSurfaceReference(geometry, surface);
+	if (resolved.kind !== 'resolved') return null;
 	const positions: number[] = [];
 	const uvs: number[] = [];
-	const indices: number[] = [];
-	for (const triangle of triangles) {
-		for (const index of triangle) {
-			const [x, z] = polygon[index]!;
-			indices.push(positions.length / 3);
-			positions.push(x, elevation, z);
-			// The floor looks up with v along -z; the lid mirrors z so the image
-			// reads the same way from below. Both are metre charts.
-			uvs.push(x, surface.kind === 'room-floor' ? -z : z);
+	for (const { polygon } of resolved.faces) {
+		const triangles = ShapeUtils.triangulateShape(
+			polygon.map(([x, , z]) => new Vector2(x, z)),
+			[],
+		);
+		for (const triangle of triangles) {
+			for (const index of triangle) {
+				const [x, y, z] = polygon[index]!;
+				positions.push(x, y, z);
+				uvs.push(x, surface.kind === 'room-floor' ? -z : z);
+			}
 		}
 	}
-	const draw = summarizeDrawGeometry(subject, {
-		positions,
-		indices,
-		uvs: [uvs, null],
-	});
+	if (positions.length === 0) return null;
 	return {
 		subject,
 		geometryRevision: revision,
 		metricBasis: { uvMeters: [1, 1], surfaceMeters: [1, 1] },
-		draws: [draw],
+		draws: [summarizeDrawGeometry(subject, { positions, uvs: [uvs, null] })],
 	};
 }
 
@@ -279,7 +271,8 @@ function regionFaceFacts(
 	const built = buildRegionMeshGeometry(region);
 	try {
 		const surfaceByTriangle =
-			(built.userData.regionSurfaces as readonly string[] | undefined) ?? [];
+			(built.userData.surfaceRefs as readonly LayoutSurfaceRef[] | undefined) ?? [];
+		const requested = surfaceKey(surface);
 		const positions = built.getAttribute('position');
 		if (positions === undefined) return null;
 		const uvs = built.getAttribute('uv');
@@ -287,7 +280,7 @@ function regionFaceFacts(
 		const subsetUvs: number[] = [];
 		let matched = false;
 		for (let triangle = 0; triangle < surfaceByTriangle.length; triangle += 1) {
-			if (surfaceByTriangle[triangle] !== surface.face) continue;
+			if (surfaceKey(surfaceByTriangle[triangle]!) !== requested) continue;
 			matched = true;
 			for (let corner = 0; corner < 3; corner += 1) {
 				const vertex = triangle * 3 + corner;
@@ -325,10 +318,8 @@ function layoutSurfaceFacts(
 		case 'wall-side':
 			return wallSideFacts(geometry, surface, subject, revision);
 		case 'room-floor':
-		case 'room-lid': {
-			const room = geometry.rooms.find((candidate) => candidate.roomId === surface.roomId);
-			return room === undefined ? null : roomPlaneFacts(room, surface, subject, revision);
-		}
+		case 'room-lid':
+			return roomPlaneFacts(geometry, surface, subject, revision);
 		case 'region-face': {
 			const region = geometry.regions.find((candidate) => candidate.regionId === surface.regionId);
 			return region === undefined ? null : regionFaceFacts(region, surface, subject, revision);

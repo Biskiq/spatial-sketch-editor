@@ -9,6 +9,7 @@
  * A Wall's top is read over the stations the region actually covers
  * (`region-wall-coverage.ts`): each covered interval on its own, never their hull.
  */
+import { carrierPlanRings } from '../geometry/surface-stage/material';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon } from '../geometry/face-extraction';
 import { subjectBaseReader, subjectBaseY } from '../geometry/subject-base';
@@ -22,6 +23,7 @@ import { legJoinsByWall } from '../wall/junction/joins';
 import { compiledRegionWallExtrema } from './region/wall-extrema';
 import { slopedMeasureSegment, slopedRegionWallReading } from './region/sloped-reading';
 import {
+	commonIntervals,
 	cross,
 	distanceBetween,
 	distancePointSegment,
@@ -56,10 +58,7 @@ export type RegionWallPlanReading = {
 	distanceMeters: number;
 };
 
-/**
- * The Wall's top over the stations `footprint` actually covers for `planClass`:
- * each covered interval read on its own, never their continuous hull.
- */
+/** The Wall top over each covered footprint interval. */
 export function regionWallCoveredTopRangeY(
 	footprint: readonly LayoutVec2[],
 	wall: Pick<
@@ -82,12 +81,7 @@ export function regionWallCoveredTopRangeY(
 	);
 }
 
-/**
- * The covered station intervals and nearest contact of one region/Wall pair,
- * read once per relation. The contact is the Wall-face point a horizontal cue
- * uses; `through` relations still keep the nearest pair for that cue but do not
- * hand it to `regionWallCoveredStations` as a boundary contact.
- */
+/** Coverage and the nearest horizontal contact for one material ring. */
 function regionWallCoverage(
 	footprint: readonly LayoutVec2[],
 	wall: Pick<
@@ -112,6 +106,39 @@ function regionWallCoverage(
 		pair,
 		intervals: regionWallCoveredStations(footprint, wall, left, right, planClass, contact),
 	};
+}
+
+const planRanks = { none: 0, near: 1, edge: 2, through: 3 } as const;
+
+function regionWallMaterialReading(rings: LayoutVec2[][], wall: CompiledPhysicalWall) {
+	const readings = rings.map((ring) => {
+		const plan = regionWallPlanClass(ring, wall);
+		return { plan, ...regionWallCoverage(ring, wall, plan.planClass) };
+	});
+	let plan: RegionWallPlanReading = { planClass: 'none', distanceMeters: Infinity };
+	let pair: ReturnType<typeof regionWallCoverage>['pair'] = null;
+	for (const entry of readings) {
+		if (
+			planRanks[entry.plan.planClass] > planRanks[plan.planClass] ||
+			(entry.plan.planClass === plan.planClass && entry.plan.distanceMeters < plan.distanceMeters)
+		)
+			plan = entry.plan;
+		if (entry.pair && (!pair || entry.pair.distance < pair.distance)) pair = entry.pair;
+	}
+	// The two Wall faces can lie in different pieces of the same cut material.
+	const intervals = readings.flatMap((entry) =>
+		entry.plan.planClass === plan.planClass ? entry.intervals : [],
+	);
+	if (rings.length <= 1 || planRanks[plan.planClass] < planRanks.edge)
+		return { plan, pair, intervals };
+	const side = (offset: number) => {
+		const face = facePolyline(wall, offset);
+		return rings.flatMap((ring) => insideIntervals(ring, face, true));
+	};
+	const through = commonIntervals(side(wall.thickness / 2), side(-wall.thickness / 2));
+	return through.length
+		? { plan: { planClass: 'through' as const, distanceMeters: 0 }, pair, intervals: through }
+		: { plan, pair, intervals };
 }
 
 export type RegionWallMeasureSegment = {
@@ -225,10 +252,10 @@ export function regionWallRelations(
 	const relations: RegionWallRelation[] = [];
 	const sloped = compiledRegion.form !== undefined && compiledRegion.form.kind !== 'flat';
 	const joins = sloped ? legJoinsByWall(compiled.junctions) : null;
+	const rings = carrierPlanRings(compiledRegion);
 	for (const wall of compiled.walls) {
-		const plan = regionWallPlanClass(compiledRegion.footprint, wall);
+		const { plan, ...coverage } = regionWallMaterialReading(rings, wall);
 		if (plan.planClass === 'none') continue;
-		const coverage = regionWallCoverage(compiledRegion.footprint, wall, plan.planClass);
 		const topRange = regionWallTopOverStations(wall, baseOf(wall), coverage.intervals);
 		// A profiled top's vertical cue is drawn at the governing station of the
 		// covered intervals, where the clearance actually is; a level Wall keeps

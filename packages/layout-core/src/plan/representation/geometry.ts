@@ -296,17 +296,17 @@ export function objectCandidate(object: CompiledLayoutObject, levelId?: string):
 	};
 }
 
-export function roomFloorCandidate(room: CompiledRoom): Candidate {
-	return {
+export function roomFloorCandidatesOf(room: CompiledRoom): Candidate[] {
+	return (room.floorRings ?? [room.floorPolygon]).map((polygon) => ({
 		sourceKind: 'room-floor',
 		sourceId: room.roomId,
 		levelId: room.floorId,
 		// A floor polygon is planar at the Room's compiled datum; it is never cut.
 		extent: { minY: room.floorElevation, maxY: room.floorElevation },
-		plan: { kind: 'polygon', polygon: room.floorPolygon },
+		plan: { kind: 'polygon', polygon },
 		subRef: null,
 		symbolOnly: false,
-	};
+	}));
 }
 
 export function wallCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
@@ -367,7 +367,7 @@ export function roomFloorCandidates(geometry: CompiledLayoutGeometry): Candidate
 	const rooms: readonly CompiledRoom[] = [...geometry.rooms].sort(
 		compareSourceIds((room) => room.roomId),
 	);
-	return rooms.map((room) => roomFloorCandidate(room));
+	return rooms.flatMap(roomFloorCandidatesOf);
 }
 
 /** Ascending code-unit order on a source id — the only order a Plan may depend on. */
