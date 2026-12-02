@@ -15,42 +15,36 @@
 	import {
 		alignArrowDirection,
 		alignArrowTurn,
-		alignPlacementEdits,
-		alignResetEdits,
-		alignSetMapping,
 		type ActiveFinishAlign
 	} from '$lib/authoring/look/finish-align.svelte';
 	import {
 		chartToWorld,
-		dragOffset,
+		dragAlignment,
 		handleLattice,
 		handleMetersOf,
-		offsetPlacing,
-		samplingOf,
+		placingAlignment,
+		samplingOfAlignment,
 		screenToUvDelta,
 		tileGridLines,
 		tileToUv,
-		turnAbout,
-		turnBy,
+		turnAlignmentAbout,
+		turnAlignmentBy,
 		type AlignJacobian,
 		type AlignSampling,
 		type Vec2
 	} from '$lib/authoring/look/align-chart';
-	import type { FinishPatchEdit, FinishSource } from '@portfolio/project-model/scene-planning';
-	import type { Recipe } from '@portfolio/project-model/materials';
+	import type { MetricAlignment } from '@portfolio/project-model/materials';
+	import StageFinishAlignTile from './StageFinishAlignTile.svelte';
 
 	type Project = (point: readonly [number, number, number]) => readonly [number, number] | null;
-	type Placement = { readonly rotation: number; readonly offset: readonly [number, number] };
 
 	let {
 		align,
 		refusal = null,
 		project = null,
-		source,
-		recipes,
-		onMaterialPreview,
+		onAlignmentPreview,
 		onCancelPreview,
-		onCommit,
+		onAlignmentCommit,
 		onPutBack,
 		viewportWidth = 856,
 		viewportHeight = 608
@@ -59,20 +53,22 @@
 		refusal?: string | null;
 		/** World → Stage-local CSS px through the live Camera; null while unavailable. */
 		project?: Project | null;
-		source: FinishSource;
-		recipes: ReadonlyMap<string, Recipe>;
-		onMaterialPreview: (edits: readonly FinishPatchEdit[]) => void;
+		onAlignmentPreview: (alignment: MetricAlignment) => void;
 		onCancelPreview: () => void;
-		onCommit: (edits: readonly FinishPatchEdit[]) => Promise<boolean> | void;
+		onAlignmentCommit: (alignment: MetricAlignment | null) => Promise<boolean> | void;
 		onPutBack: () => void;
 		viewportWidth?: number;
 		viewportHeight?: number;
 	} = $props();
 
-	let live = $state.raw<Placement | null>(null);
+	let live = $state.raw<MetricAlignment | null>(null);
 	/** The lattice point held under the square handle for the current gesture. */
 	let heldK = $state.raw<readonly [number, number] | null>(null);
 	let keyDirty = $state<'offset' | 'angle' | null>(null);
+	/** The accepted local alignment, or its identity form while no field is stored. */
+	const acceptedAlignment = $derived<MetricAlignment>(
+		align.alignment ?? { scale: 1, angle: 0, offsetMeters: [0, 0] }
+	);
 	let cancelDrag: (() => void) | null = null;
 
 	function clearGesture(): void {
@@ -113,12 +109,9 @@
 	const boxH = $derived(Math.max(240, viewportHeight));
 
 	const chart = $derived(align.chart);
-	const setMap = $derived(alignSetMapping(source, recipes));
-	/** The colour image follows its own mapping: the grid could not describe what the creator sees. */
-	const separate = $derived(setMap.separateRoles.includes('color'));
-	const accepted = $derived<AlignSampling>(samplingOf(setMap.mapping, chart.uvMeters));
+	/** The renderer's effective sampling: the Finish's metric base with the local affine. */
 	const sampling = $derived<AlignSampling>(
-		live === null ? accepted : { ...accepted, rotation: live.rotation, offset: live.offset }
+		samplingOfAlignment(align.base, live ?? align.alignment)
 	);
 
 	function projectUv(uv: Vec2): readonly [number, number] | null {
@@ -141,7 +134,7 @@
 		}
 		return out;
 	});
-	const available = $derived(cornersPx !== null && !separate);
+	const available = $derived(cornersPx !== null);
 
 	/** The corner that reads as bottom-left on screen (largest y − x), and its two edges. */
 	const frame = $derived.by(() => {
@@ -259,20 +252,17 @@
 			: `${sampling.tileMeters[0].toFixed(2)} × ${sampling.tileMeters[1].toFixed(2)} m`
 	);
 
-	function previewNow(next: Placement): void {
+	function previewNow(next: MetricAlignment): void {
 		live = next;
-		const edits = alignPlacementEdits(source, recipes, next.rotation, next.offset);
-		if (edits.length === 0) onCancelPreview();
-		else onMaterialPreview(edits);
+		onAlignmentPreview(next);
 	}
 
-	function commitNow(next: Placement): void {
+	function commitNow(next: MetricAlignment): void {
 		live = null;
 		heldK = null;
 		keyDirty = null;
 		onCancelPreview();
-		const edits = alignPlacementEdits(source, recipes, next.rotation, next.offset);
-		if (edits.length > 0) void onCommit(edits);
+		void onAlignmentCommit(next);
 	}
 
 	function trackPointer(
@@ -315,20 +305,20 @@
 		event.preventDefault();
 		// preventDefault stops the browser focusing the handle; focus it so its arrow keys reach it.
 		(event.currentTarget as SVGElement | null)?.focus?.();
-		const start = { ...sampling };
+		const start = acceptedAlignment;
 		const k = handle.k;
 		const startUv = handle.uv;
 		const jac = jacobian;
 		const x0 = event.clientX;
 		const y0 = event.clientY;
 		heldK = k;
-		let latest: Placement = { rotation: start.rotation, offset: start.offset };
+		let latest: MetricAlignment = start;
 		trackPointer(
 			event,
 			(pe) => {
 				const delta = screenToUvDelta(jac, [pe.clientX - x0, pe.clientY - y0]);
 				if (delta === null) return;
-				latest = { rotation: start.rotation, offset: dragOffset(start, k, startUv, delta, pe.shiftKey) };
+				latest = dragAlignment({ base: align.base, alignment: start, lattice: k, startUv, deltaUv: delta, fine: pe.shiftKey });
 				previewNow(latest);
 			},
 			() => commitNow(latest)
@@ -340,7 +330,7 @@
 		if (!available || handle === null || jacobian === null || handlePx === null || arm === null) return;
 		event.preventDefault();
 		(event.currentTarget as SVGElement | null)?.focus?.();
-		const start = { ...sampling };
+		const start = acceptedAlignment;
 		const k = handle.k;
 		const pivotUv = handle.uv;
 		const pivotPx = handlePx;
@@ -348,7 +338,7 @@
 		// Stage-local pointer = the round handle's position + the client delta (no DOM read).
 		const origin: [number, number] = [arm.x - event.clientX, arm.y - event.clientY];
 		heldK = k;
-		let latest: Placement = { rotation: start.rotation, offset: start.offset };
+		let latest: MetricAlignment = start;
 		trackPointer(
 			event,
 			(pe) => {
@@ -356,7 +346,7 @@
 				const py = origin[1] + pe.clientY - pivotPx[1];
 				const dir = screenToUvDelta(jac, [px, py]);
 				if (dir === null || Math.hypot(dir[0], dir[1]) < 1e-9) return;
-				latest = turnAbout(start, k, pivotUv, dir, pe.altKey);
+				latest = turnAlignmentAbout({ base: align.base, alignment: start, lattice: k, handleUv: pivotUv, directionUv: dir, free: pe.altKey });
 				previewNow(latest);
 			},
 			() => commitNow(latest)
@@ -376,9 +366,8 @@
 		const k = handle.k;
 		heldK = k;
 		const target: Vec2 = [handle.uv[0] + (uvDir[0] / length) * step, handle.uv[1] + (uvDir[1] / length) * step];
-		const raw = offsetPlacing(k, target, sampling, sampling.rotation);
 		keyDirty = 'offset';
-		previewNow({ rotation: sampling.rotation, offset: [((raw[0] % 1) + 1) % 1, ((raw[1] % 1) + 1) % 1] });
+		previewNow(placingAlignment({ base: align.base, scale: acceptedAlignment.scale, angle: acceptedAlignment.angle, lattice: k, uv: target, fine: event.shiftKey }));
 	}
 
 	function onAngleKeydown(event: KeyboardEvent): void {
@@ -388,7 +377,7 @@
 		event.stopPropagation();
 		heldK = handle.k;
 		keyDirty = 'angle';
-		previewNow(turnBy(sampling, handle.k, handle.uv, (turn * ccwSign * Math.PI) / 12));
+		previewNow(turnAlignmentBy({ base: align.base, alignment: acceptedAlignment, lattice: handle.k, handleUv: handle.uv, deltaRad: (turn * ccwSign * Math.PI) / 12 }));
 	}
 
 	function onKeyup(kind: 'offset' | 'angle', event: KeyboardEvent): void {
@@ -399,8 +388,7 @@
 
 	function resetAlign(): void {
 		discardGesture();
-		const edits = alignResetEdits(source, recipes);
-		if (edits.length > 0) void onCommit(edits);
+		if (align.alignment !== null) void onAlignmentCommit(null);
 	}
 
 </script>
@@ -416,12 +404,19 @@
 		<span class="al-read mono" data-align-readout>
 			offset {readOff[0].toFixed(2)} → · {readOff[1].toFixed(2)} ↑ m · {readDeg}° · repeat {repeatLabel}
 		</span>
+		<StageFinishAlignTile
+			value={sampling.tileMeters[0].toFixed(2)}
+			base={align.base}
+			alignment={acceptedAlignment}
+			{handle}
+			onCommit={commitNow}
+		/>
 		<button
 			type="button"
 			class="al-btn ghost"
-			title="No offset, no turn — one undo"
+			title="Clear this surface’s local Align — one undo"
 			data-align-reset
-			disabled={separate}
+			disabled={align.alignment === null}
 			onclick={resetAlign}
 		>Reset</button>
 		<button
@@ -520,18 +515,14 @@
 				{/if}
 			</svg>
 		{:else}
-			<div class="al-waiting" role="status" data-align-unavailable>
-				{separate
-					? 'This Finish maps its colour image on its own · use the Material editor’s Pattern fields.'
-					: 'Waiting for the faced view…'}
-			</div>
+			<div class="al-waiting" role="status" data-align-unavailable>Waiting for the faced view…</div>
 		{/if}
 	</div>
 
 	<div class="al-frame" aria-hidden="true"></div>
 
 	<div class="al-note" data-align-note>
-		Drag the square to move the pattern (1 cm snap, Shift for 1 mm) · drag the round handle to turn it (15° steps, Alt for any angle) · arrows nudge. Ruler, grid and handles are never saved.
+		Drag the square to move this surface’s pattern (1 cm chart grid, Shift for 1 mm) · drag the round handle to turn it (15° steps, Alt for any angle) · arrows nudge · Tile sets its size. This surface only; the shared Finish is unchanged.
 	</div>
 </div>
 

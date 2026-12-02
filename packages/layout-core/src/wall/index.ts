@@ -75,6 +75,20 @@ export {
 export type { CompiledWallEnds, CornerSideResolution } from './junction-resolution';
 
 export {
+	squareWallFaceCorner,
+	wallFaceCornerFromJoin,
+	wallFaceCornerSidePoint,
+	wallFaceEndOpen,
+	wallFaceSampleAt,
+	wallFaceStationPoint,
+} from './face-station';
+export type {
+	WallFaceCorner,
+	WallFaceCornerSide,
+	WallFaceSample,
+} from './face-station';
+
+export {
 	OPENING_SET_EPSILON,
 	validateWallFirstOpeningSet,
 	validateWallFirstOpeningSubset,

@@ -24,6 +24,7 @@ import {
 	SCENE_PALETTE_SLOT_REMOVE,
 	SCENE_PALETTE_SLOT_RENAME,
 	SCENE_PALETTE_SLOT_SET,
+	SCENE_SURFACE_ALIGN,
 	SCENE_SURFACE_FINISH_ASSIGN,
 	kinds,
 	type Kind,
@@ -33,6 +34,7 @@ import {
 	planSceneFinishAssign,
 	planSceneSurfaceFinishAssign,
 } from './plans/assign';
+import { planSceneSurfaceAlign } from './plans/align';
 import { planSceneFinishEdit, planSceneFinishPatch } from './plans/edit';
 import { planSceneFinishRemove, planSceneFinishRename } from './plans/material';
 import {
@@ -49,6 +51,7 @@ import type { FinishPlannerOptions } from './shared';
 const PLANNERS: Record<Kind, (context: FinishPlanContext) => Result> = {
 	[SCENE_FINISH_ASSIGN]: planSceneFinishAssign,
 	[SCENE_SURFACE_FINISH_ASSIGN]: planSceneSurfaceFinishAssign,
+	[SCENE_SURFACE_ALIGN]: planSceneSurfaceAlign,
 	[SCENE_COLOUR_COAT]: planSceneColourCoat,
 	[SCENE_FINISH_EDIT]: planSceneFinishEdit,
 	[SCENE_FINISH_REGISTER]: planSceneFinishRegister,
@@ -86,6 +89,7 @@ export function createFinishPlanners(
 			// paints, exactly as the surface assignment planner does. Layout is a
 			// reference input: the candidate still writes only the Scene unit.
 			...(kind === SCENE_SURFACE_FINISH_ASSIGN ||
+			kind === SCENE_SURFACE_ALIGN ||
 			kind === SCENE_FINISH_REGISTER ||
 			kind === SCENE_COLOUR_COAT
 				? { referenceDomains: ['layout'] as const }
@@ -124,5 +128,6 @@ export {
 	SCENE_PALETTE_SLOT_REMOVE,
 	SCENE_PALETTE_SLOT_RENAME,
 	SCENE_PALETTE_SLOT_SET,
+	SCENE_SURFACE_ALIGN,
 	SCENE_SURFACE_FINISH_ASSIGN,
 };

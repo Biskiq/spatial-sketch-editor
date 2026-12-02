@@ -8,6 +8,7 @@
  * satisfied is refused with a code, a path, the role and the target key.
  */
 import { dedupeMaterialIssues, sortMaterialIssues, type MaterialIssue } from './issues';
+import { composeMetricAlignment, type MetricAlignment } from './alignment';
 import { materialMetricRepeat } from './recipe';
 import {
 	intersectTargetAvailability,
@@ -55,6 +56,7 @@ function samplingFor(
 	facts: TargetFacts,
 	subject: string,
 	issues: MaterialIssue[],
+	alignment?: MetricAlignment,
 ): SamplingEntry | null {
 	if (binding.image === null) return null;
 	const mapping = binding.mapping;
@@ -98,6 +100,17 @@ function samplingFor(
 		basis === undefined ? IDENTITY_REPEAT : materialMetricRepeat(basis.uvMeters, metric.tileMeters);
 	const rotation = basis === undefined ? 0 : metric.rotation;
 	const offset = basis === undefined ? ZERO_OFFSET : metric.offset;
+	// Assignment-local Align composes into the same affine the renderer already
+	// evaluates: the surface's canonical metre chart is moved before the role
+	// map's own repeat, pivot, rotation, offset and wrapping.
+	const composed =
+		alignment === undefined
+			? {
+					repeat: [repeat[0], repeat[1]] as [number, number],
+					rotation,
+					offset: [offset[0], offset[1]] as [number, number],
+				}
+			: composeMetricAlignment({ repeat, rotation, offset }, alignment);
 	return {
 		role,
 		image: binding.image as SamplingEntry['image'],
@@ -106,9 +119,9 @@ function samplingFor(
 		// TextureLoader convention, so the sample boundary reads row `1−v`.
 		origin: 'legacy',
 		basis: basis === undefined ? 'identity' : 'metric',
-		repeat: [repeat[0], repeat[1]],
-		rotation,
-		offset: [offset[0], offset[1]],
+		repeat: [composed.repeat[0], composed.repeat[1]],
+		rotation: composed.rotation,
+		offset: [composed.offset[0], composed.offset[1]],
 		...(binding.convention === undefined ? {} : { convention: binding.convention }),
 		...(binding.component === undefined ? {} : { component: binding.component }),
 		...(binding.invert === undefined ? {} : { invert: binding.invert }),
@@ -241,11 +254,23 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}
 
+	if (target.alignment !== undefined && facts.metricBasis === undefined) {
+		issues.push(
+			issue(
+				'mapping-requires-metric-basis',
+				'$.alignment',
+				'Assignment Align needs a certified metric chart; use the shared Finish unaligned here.',
+				undefined,
+				target.subject,
+			),
+		);
+		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
+	}
 	const samples: SamplingEntry[] = [];
 	for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
 		const binding = inputs.maps[role];
 		if (binding === undefined) continue;
-		const sample = samplingFor(role, binding, facts, target.subject, issues);
+		const sample = samplingFor(role, binding, facts, target.subject, issues, target.alignment);
 		if (sample !== null) samples.push(sample);
 	}
 	issues.push(...qualifySamples(samples, facts, target.subject));

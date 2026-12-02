@@ -4,10 +4,43 @@ import { mount, tick, unmount, type ComponentProps } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
 import AppearanceWorldRegions from '$lib/authoring/look/AppearanceWorldRegions.svelte';
 import StageFinishAlign from '$lib/authoring/stage/shell/StageFinishAlign.svelte';
-import { floorChart } from '$lib/authoring/look/align-chart';
+import { chartOfBasis, samplingOf } from '$lib/authoring/look/align-chart';
 
 /** Plan at azimuth 0, 100 px per metre: x → right, −z → up. */
 const planProject = (p: readonly [number, number, number]) => [100 + p[0] * 100, 500 + p[2] * 100] as const;
+
+const base = samplingOf(
+	{ kind: 'target', metric: { tileMeters: [1, 1], rotation: 0, offset: [0, 0] } },
+	[1, 1]
+);
+const chart = chartOfBasis({
+	kind: 'basis',
+	surface: { kind: 'room-floor', roomId: 'r' },
+	chart: 'horizontal',
+	origin: [0, 0, 0],
+	uAxis: [1, 0, 0],
+	vAxis: [0, 0, -1],
+	uvMeters: [1, 1],
+	uMeters: [0, 4],
+	vMeters: [-3, -0],
+	baseY: 0,
+	run: null
+});
+
+const active = {
+	target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r' } },
+	surface: 'floor',
+	place: 'Floor',
+	widthMeters: 4,
+	heightMeters: 3,
+	invoker: null,
+	chart,
+	corners: [[0, 0, 0], [4, 0, 0], [4, 0, -3], [0, 0, -3]],
+	toward: [0, 1, 0],
+	occluders: [],
+	alignment: null,
+	base
+} as const;
 
 let mounted: ReturnType<typeof mount> | null = null;
 afterEach(() => {
@@ -30,24 +63,11 @@ describe('Align gesture cancellation', () => {
 			const cancel = vi.fn();
 			const commit = vi.fn();
 			const props: ComponentProps<typeof StageFinishAlign> = {
-				align: {
-					target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r' } },
-					surface: 'floor',
-					place: 'Floor',
-					widthMeters: 4,
-					heightMeters: 3,
-					invoker: null,
-					chart: floorChart({ floorY: 0, minX: 0, maxX: 4, minZ: 0, maxZ: 3 }),
-					corners: [[0, 0, 0], [4, 0, 0], [4, 0, -3], [0, 0, -3]],
-					toward: [0, 1, 0],
-					occluders: []
-				},
+				align: active as never,
 				project: planProject,
-				source: { base: { catalogue: 'wood-oak-veneer' } },
-				recipes: new Map(),
-				onMaterialPreview: preview,
+				onAlignmentPreview: preview,
 				onCancelPreview: cancel,
-				onCommit: commit,
+				onAlignmentCommit: commit,
 				onPutBack: vi.fn()
 			};
 			let align: typeof props | null = props;
@@ -85,24 +105,11 @@ describe('Align gesture cancellation', () => {
 describe('Align overlay placement', () => {
 	it('draws the projected surface, a tile grid and a tile-corner handle; waits without a projection', async () => {
 		const props = {
-			align: {
-				target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r' } },
-				surface: 'floor',
-				place: 'Floor',
-				widthMeters: 4,
-				heightMeters: 3,
-				invoker: null,
-				chart: floorChart({ floorY: 0, minX: 0, maxX: 4, minZ: 0, maxZ: 3 }),
-				corners: [],
-				toward: [0, 1, 0],
-				occluders: []
-			},
+			align: active as never,
 			project: planProject,
-			source: { base: { catalogue: 'wood-oak-veneer' } },
-			recipes: new Map(),
-			onMaterialPreview: vi.fn(),
+			onAlignmentPreview: vi.fn(),
 			onCancelPreview: vi.fn(),
-			onCommit: vi.fn(),
+			onAlignmentCommit: vi.fn(),
 			onPutBack: vi.fn()
 		} as never;
 		mounted = mount(StageFinishAlign, { target: document.body, props });

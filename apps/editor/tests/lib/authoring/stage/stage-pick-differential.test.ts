@@ -158,7 +158,7 @@ describe('S03 recorded pre-change selection differential', () => {
 			// unchanged (266 generationId values; 16 contentRevision values; 0
 			// other diffs across 2,400 samples).
 			// ML1 Layout 13 updates only identifiers because the canonical Layout
-			// document now serializes `formatVersion: 13`: 266 generationId values
+			// document now serializes `formatVersion: 14`: 266 generationId values
 			// plus 132 references derived from them (100 subRef, 16 componentId, 16
 			// capabilityId). Every winner, point and pick field is unchanged (0
 			// non-identifier diffs across 2,400 samples).
@@ -170,6 +170,12 @@ describe('S03 recorded pre-change selection differential', () => {
 			// ML2 review 4 updates only generation IDs: per-record digest memoization
 			// changes how each Level digest is composed. Every winner, point and pick
 			// field is unchanged (266 generationId values; 0 other diffs across 2,400
+			// samples).
+			// P4 assignment-local Align moves the Scene unit format from 13 to 14,
+			// so the 16 shared Scene content revisions change. Generation IDs are
+			// derived from the compiled Layout, not the Scene unit, so they are
+			// unchanged. Every winner, point and pick field is unchanged (16
+			// contentRevision values; 0 other diffs across 2,400
 			// samples).
 			expect(actual).toEqual(expected);
 		}

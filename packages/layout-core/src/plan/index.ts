@@ -144,11 +144,27 @@ export {
 	wallSideSurfaceRef,
 } from './surface-reference';
 
+export {
+	basisToWorld,
+	metricSurfaceBasis,
+	wallSideSign,
+	worldToBasis,
+} from './metric-basis';
+
+export type {
+	MetricChartKind,
+	MetricSurfaceBasis,
+	MetricSurfaceBasisRefusal,
+	MetricSurfaceBasisRefusalCode,
+	MetricSurfaceBasisResult,
+} from './metric-basis';
+
 export type {
 	LayoutGeometrySurfaceRef,
 	LayoutRegionSurfaceRef,
 	LayoutRoomFloorSurfaceRef,
 	LayoutRoomLidSurfaceRef,
+	LayoutSourceChartShift,
 	LayoutSpaceSurfaceRef,
 	LayoutSurfaceFace,
 	LayoutSurfaceLifecycle,

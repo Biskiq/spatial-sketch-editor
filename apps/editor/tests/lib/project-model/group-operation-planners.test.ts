@@ -251,7 +251,7 @@ describe('group planners', () => {
 			scale: 1,
 		});
 		const base: CameraFreeSceneDocument = {
-			formatVersion: 13,
+			formatVersion: 14,
 			textures: [],
 			materials: [],
 			entities: [member('a'), member('b')],

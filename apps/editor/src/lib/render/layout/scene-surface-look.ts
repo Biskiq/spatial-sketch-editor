@@ -31,11 +31,16 @@ export function resolveSceneSurfaceLook(
 	// faces). One native UV unit is one metre; the canonical plan supplies the
 	// per-mapping repeat and rotation.
 	return {
-		...sceneFinishFor(sceneWithTreatment, target, {
-			kind: 'metric',
-			uvMeters: [1, 1],
-			surfaceMeters: [1, 1],
-		}),
+		...sceneFinishFor(
+			sceneWithTreatment,
+			target,
+			{
+				kind: 'metric',
+				uvMeters: [1, 1],
+				surfaceMeters: [1, 1],
+			},
+			assignment.alignment,
+		),
 		finishKey,
 	};
 }

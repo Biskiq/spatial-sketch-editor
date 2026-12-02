@@ -13,6 +13,8 @@ import {
 	compiledWallTopKnots,
 	compiledWallTopPeak,
 	resolveSharedCornerSide,
+	wallFaceCornerSidePoint,
+	wallFaceSampleAt,
 } from '@portfolio/layout-core/wall';
 import type { ClipSample, Corner, CornerSide, V3 } from './wall-mesh-types';
 import { WINDING_DEGENERATE_AREA } from './wall-mesh-types';
@@ -258,9 +260,9 @@ export function cornerPoint(
 	cornerEnd: Corner,
 ): LayoutVec2 {
 	if (sample.corner === 'start')
-		return sidePoint(cornerStart, half >= 0 ? 'front' : 'back', 'current');
+		return wallFaceCornerSidePoint(cornerStart, half >= 0 ? 'front' : 'back', 'current');
 	if (sample.corner === 'end')
-		return sidePoint(cornerEnd, half >= 0 ? 'front' : 'back', 'previous');
+		return wallFaceCornerSidePoint(cornerEnd, half >= 0 ? 'front' : 'back', 'previous');
 	return [sample.point[0] + half * sample.normal[0], sample.point[1] + half * sample.normal[1]];
 }
 
@@ -276,9 +278,7 @@ export function sidePoint(
 	side: 'front' | 'back',
 	wall: 'previous' | 'current',
 ): LayoutVec2 {
-	const s = corner[side];
-	if (s.kind === 'miter') return s.apex;
-	return wall === 'previous' ? s.a0 : s.b0;
+	return wallFaceCornerSidePoint(corner, side, wall);
 }
 
 /** Unconstrained back-side miter apex: the corner of the exterior void. */
@@ -427,62 +427,16 @@ export function lintelBandIntersectionDistances(
 export function makeClipSample(
 	samples: readonly CurveSample[],
 	distance: number,
-	length: number,
+	_length: number,
 ): ClipSample {
-	const sample = sampleAt(samples, distance);
-	return {
-		...sample,
-		corner:
-			distance <= LAYOUT_GEOMETRY_EPSILON
-				? 'start'
-				: distance >= length - LAYOUT_GEOMETRY_EPSILON
-					? 'end'
-					: null,
-	};
+	return wallFaceSampleAt(samples, distance);
 }
 
 export function sampleAt(
 	samples: readonly CurveSample[],
 	distance: number,
 ): { point: LayoutVec2; tangent: LayoutVec2; normal: LayoutVec2; distance: number } {
-	if (samples.length === 0) return { point: [0, 0], tangent: [1, 0], normal: [0, 1], distance: 0 };
-	if (samples.length === 1) {
-		const s = samples[0]!;
-		return {
-			point: [...s.point] as LayoutVec2,
-			tangent: s.tangent,
-			normal: s.normal,
-			distance: s.distance,
-		};
-	}
-	const last = samples.at(-1)!;
-	const target = Math.min(last.distance, Math.max(0, distance));
-	for (let index = 1; index < samples.length; index += 1) {
-		const start = samples[index - 1]!;
-		const end = samples[index]!;
-		if (target <= end.distance + 1e-9) {
-			const span = end.distance - start.distance;
-			const amount = span > 1e-9 ? (target - start.distance) / span : 0;
-			const tx = start.tangent[0] + (end.tangent[0] - start.tangent[0]) * amount;
-			const tz = start.tangent[1] + (end.tangent[1] - start.tangent[1]) * amount;
-			const magnitude = Math.hypot(tx, tz) || 1;
-			return {
-				point: [
-					start.point[0] + (end.point[0] - start.point[0]) * amount,
-					start.point[1] + (end.point[1] - start.point[1]) * amount,
-				],
-				tangent: [tx / magnitude, tz / magnitude],
-				normal: [-tz / magnitude, tx / magnitude],
-				distance: target,
-			};
-		}
-	}
-	return {
-		point: [...last.point] as LayoutVec2,
-		tangent: last.tangent,
-		normal: last.normal,
-		distance: last.distance,
-	};
+	return wallFaceSampleAt(samples, distance);
 }
 
 /** Unit geometric normal of a quad's first triangle (right-hand rule), matching its winding. */

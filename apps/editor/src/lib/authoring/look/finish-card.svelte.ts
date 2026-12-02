@@ -33,15 +33,8 @@ import {
 	editsToward,
 	finishColourMode,
 	finishHasColourImage,
-	finishKeyOfSurface,
-	finishOf,
-	finishRefOfKey,
 	finishSheenReading,
-	inspectFinish,
-	isFinishPaintable,
-	materialInstanceById,
 	sheenStepEdits,
-	surfaceFinishFor,
 	swapEdits,
 	type FinishColourMode,
 	type FinishInstancePreview,
@@ -50,24 +43,14 @@ import {
 	type FinishSource,
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
-import type {
-	MaterialId,
-	SceneColor,
-	SceneEntity,
-	SceneMaterialInstance,
-	SceneSurfaceRef,
-} from '@portfolio/project-model/scene';
-import type {
-	Hash,
-	LocalImage,
-	MapRole,
-	Mapping,
-	Recipe,
-} from '@portfolio/project-model/materials';
+import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
+import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
 import { layoutSurfaceTarget } from './colour-coat-port';
+import { createFinishCardAlign } from './finish-card-align';
+import { inspectFinishTarget } from './finish-card-inspect';
 import { materialFamilies, materialFamilyOf } from '$lib/content/material-presentation';
 import type {
 	FinishCardColour,
@@ -143,53 +126,7 @@ export function createFinishCard(host: FinishCardHost) {
 		const services = host.services();
 		const shot = services?.stage.snapshot();
 		if (services === null || services === undefined || shot === undefined) return null;
-		const scene = shot.domain.scene;
-		const targetKey = finishCardTargetKey(target);
-		let key: string | null;
-		let entity: SceneEntity | null = null;
-		if (target.kind === 'entity') {
-			entity = scene.entities.find((candidate) => candidate.id === target.entityId) ?? null;
-			if (entity === null || !isFinishPaintable(entity)) return null;
-			key = finishOf(entity, scene.materials);
-		} else {
-			const assignment = surfaceFinishFor(scene, target.surface);
-			key = assignment === null ? null : finishKeyOfSurface(scene, assignment);
-		}
-		if (key === null) return { kind: 'none', targetKey };
-		if (key === 'model-own') return { kind: 'model-own', targetKey };
-		const ref = finishRefOfKey(key);
-		if (ref === null || ref === 'model-own') return { kind: 'none', targetKey };
-		const envelope = stageEnvelope(shot);
-		const inspection = inspectFinish(envelope, ref, {
-			labelForMaterial: (id) => host.labelForMaterial(id as MaterialId),
-		});
-		if (inspection === null) return { kind: 'none', targetKey };
-		const instance: SceneMaterialInstance =
-			'curated' in ref
-				? {
-						id: `curated:${ref.curated}`,
-						name: host.labelForMaterial(ref.curated),
-						base: { catalogue: ref.curated },
-					}
-				: (materialInstanceById(scene.materials, ref.project) as SceneMaterialInstance);
-		const images: Partial<Record<MapRole, { readonly image: LocalImage; readonly hash: Hash }>> =
-			{};
-		for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-			const resolved = inspection.untreated?.maps[role]?.image ?? null;
-			if (resolved !== null) images[role] = { image: resolved.source, hash: resolved.hash };
-		}
-		return {
-			target,
-			targetKey,
-			ref,
-			finishKey: key,
-			instance,
-			users: inspection.users,
-			palette: scene.palette ?? [],
-			recipes: scene.materialIndex?.definitions ?? new Map(),
-			entityKind: entity === null ? null : (entity.kind as 'primitive' | 'form' | 'model'),
-			images,
-		};
+		return inspectFinishTarget({ shot, target, labelForMaterial: host.labelForMaterial });
 	}
 
 	function choiceFor(inspected: Inspected): FinishReachChoice {
@@ -1106,6 +1043,15 @@ export function createFinishCard(host: FinishCardHost) {
 		if (preview !== null) preview = null;
 	}
 
+	const align = createFinishCardAlign({
+		services: host.services,
+		inspect,
+		setPreview: (value) => (preview = value),
+		setBusy: (value) => (busy = value),
+		setRefusal: (value) => (refusal = value),
+		onAccepted: (key) => host.onAccepted?.(key),
+	});
+
 	function flushPreview(): void {
 		frame = null;
 		const pending = pendingPreview;
@@ -1231,6 +1177,8 @@ export function createFinishCard(host: FinishCardHost) {
 			return focusKey;
 		},
 		previewEdits,
+		previewAlignment: align.previewAlignment,
+		alignSurface: align.alignSurface,
 		previewColour,
 		previewRoughness,
 		cancel,

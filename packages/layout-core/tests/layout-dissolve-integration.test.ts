@@ -114,6 +114,13 @@ describe('planDissolveJunction — kernel output', () => {
 				from: [
 					{ kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
 					{ kind: 'wall-side', wallId: 'b-absorbed', side: 'left' }
+				],
+				reversedSources: [{ kind: 'wall-side', wallId: 'a-survivor', side: 'right' }],
+				sourceChartShifts: [
+					{
+						source: { kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
+						chartShift: [-3, 0]
+					}
 				]
 			},
 			{
@@ -121,6 +128,13 @@ describe('planDissolveJunction — kernel output', () => {
 				from: [
 					{ kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
 					{ kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
+				],
+				reversedSources: [{ kind: 'wall-side', wallId: 'a-survivor', side: 'left' }],
+				sourceChartShifts: [
+					{
+						source: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' },
+						chartShift: [-3, 0]
+					}
 				]
 			}
 		]);

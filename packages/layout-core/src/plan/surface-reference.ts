@@ -14,6 +14,17 @@ import { pointStrictlyInsidePolygon, polygonIntersectionArea } from '../geometry
 import { polygonContainsPolygon } from '../room/space-outline';
 import { compileWallFirstLayoutGeometry } from '../geometry/compiler';
 import type { Vec3 } from '../kernel/types';
+import {
+	normalizeLayoutSurfaceLineage,
+	resolveLayoutSurface,
+	surfaceKey,
+} from './surface-lineage-normalize';
+
+export { normalizeLayoutSurfaceLineage, resolveLayoutSurface, surfaceKey };
+export type {
+	LayoutSurfaceLifecycle,
+	LayoutSurfaceLineageNormalization,
+} from './surface-lineage-normalize';
 
 export type LayoutWallSide = 'left' | 'right';
 export type LayoutWallSideSurfaceRef = {
@@ -39,153 +50,54 @@ export type LayoutSurfaceRef =
 
 /** V1d's compiled geometry resolver covers the original Space and region faces. */
 export type LayoutGeometrySurfaceRef = Exclude<LayoutSurfaceRef, LayoutWallSideSurfaceRef>;
-export type LayoutSurfaceLifecycle = 'present' | 'dormant' | 'retired';
+
+/** One source's canonical chart relation to a shared target chart. */
+export type LayoutSourceChartShift = {
+	readonly source: LayoutSurfaceRef;
+	readonly chartShift: readonly [number, number];
+};
 
 export type LayoutSurfaceLineageEntry = {
 	readonly to: LayoutSurfaceRef;
 	readonly from: readonly LayoutSurfaceRef[];
+	/**
+	 * The canonical chart relation `p_old = p_new + d` in metres of the target's
+	 * own chart, when Layout can prove one. A Wall side is chainage U (V is
+	 * base-relative and never moves with a Level datum); a horizontal face is
+	 * world X/−Z. Absent on a Wall side means no witness and a local adjustment
+	 * cannot be carried; absent on a horizontal face is world phase and needs no
+	 * witness (C6).
+	 */
+	readonly chartShift?: readonly [number, number];
+	/**
+	 * Per-source chart relations where predecessors do not share one origin, as
+	 * in a Join (the absorbed Wall starts at the Junction, not the joined Wall's
+	 * start). When present this replaces `chartShift`; a source absent here has
+	 * no witness.
+	 */
+	readonly sourceChartShifts?: readonly LayoutSourceChartShift[];
+	/**
+	 * Sources whose oriented charts are known to run opposite the target's.
+	 * Reversal is a permanent correspondence limitation in P4: there is no
+	 * reflection support, so a local adjustment on such a source is cleared, not
+	 * guessed or deferred.
+	 */
+	readonly reversedSources?: readonly LayoutSurfaceRef[];
 };
 export type LayoutSurfaceLineage = readonly LayoutSurfaceLineageEntry[];
-export type LayoutSurfaceLineageNormalization =
-	| { readonly kind: 'ready'; readonly lineage: LayoutSurfaceLineage }
-	| { readonly kind: 'rejected'; readonly message: string };
-
+export { splitWallSurfaceLineage, splitWallSurfaceLineageAt } from './surface-chart-lineage';
+export {
+	duplicateRegionSurfaceLineage,
+	duplicateRoomSurfaceLineage,
+} from './surface-duplicate-lineage';
+export {
+	joinWallSurfaceLineage,
+	repackWallSurfaceLineage,
+	roomSurfaceLineage,
+} from './surface-lineage-producers';
 export function wallSideSurfaceRef(wallId: string, side: LayoutWallSide): LayoutWallSideSurfaceRef {
 	return { kind: 'wall-side', wallId, side };
 }
-
-function oppositeWallSide(side: LayoutWallSide): LayoutWallSide {
-	return side === 'left' ? 'right' : 'left';
-}
-
-/** Split copies each authored side identity to the new fragment. */
-export function splitWallSurfaceLineage(
-	wallId: string,
-	createdWallId: string,
-): LayoutSurfaceLineage {
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(createdWallId, side),
-		from: [wallSideSurfaceRef(wallId, side)],
-	}));
-}
-
-/**
- * Join lineage applies each source Wall's orientation mapping before ordering
- * the survivor's Finish ahead of the absorbed Wall's Finish.
- */
-export function joinWallSurfaceLineage(input: {
-	readonly survivorWallId: string;
-	readonly absorbedWallId: string;
-	readonly survivorForward: boolean;
-	readonly absorbedForward: boolean;
-}): LayoutSurfaceLineage {
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(input.survivorWallId, side),
-		from: [
-			wallSideSurfaceRef(
-				input.survivorWallId,
-				input.survivorForward ? side : oppositeWallSide(side),
-			),
-			wallSideSurfaceRef(
-				input.absorbedWallId,
-				input.absorbedForward ? side : oppositeWallSide(side),
-			),
-		],
-	}));
-}
-
-/**
- * Repack lineage maps every oriented arc of a Round ring onto the canonical
- * CCW closed Wall, keeping the seam-side survivor first (Q17) and flipping
- * `left`/`right` on any member traversed in `reverse`.
- */
-export function repackWallSurfaceLineage(input: {
-	readonly survivorWallId: string;
-	readonly members: readonly {
-		readonly wallId: string;
-		readonly direction: 'forward' | 'reverse';
-	}[];
-}): LayoutSurfaceLineage {
-	const ordered = [
-		...input.members.filter((member) => member.wallId === input.survivorWallId),
-		...input.members.filter((member) => member.wallId !== input.survivorWallId),
-	];
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(input.survivorWallId, side),
-		from: ordered.map((member) =>
-			wallSideSurfaceRef(
-				member.wallId,
-				member.direction === 'forward' ? side : oppositeWallSide(side),
-			),
-		),
-	}));
-}
-
-/** Convert Room reconciliation correspondence into deterministic plane lineage. */
-export function roomSurfaceLineage(
-	records: readonly {
-		readonly roomId: string;
-		readonly predecessorRoomIds: readonly string[];
-		readonly kind: 'preserved' | 'split-survivor' | 'merge-survivor' | 'created';
-	}[],
-): LayoutSurfaceLineage {
-	const result: LayoutSurfaceLineageEntry[] = [];
-	for (const record of records) {
-		const sources =
-			record.kind === 'merge-survivor'
-				? [record.roomId, ...record.predecessorRoomIds.filter((id) => id !== record.roomId)]
-				: (record.kind === 'created' || record.kind === 'split-survivor') &&
-						record.predecessorRoomIds.length === 1
-					? [...record.predecessorRoomIds]
-					: [];
-		if (sources.length === 0) continue;
-		for (const makeRef of [
-			(roomId: string): LayoutSurfaceRef => ({ kind: 'room-floor', roomId }),
-			(roomId: string): LayoutSurfaceRef => ({ kind: 'room-lid', roomId }),
-		]) {
-			result.push({ to: makeRef(record.roomId), from: sources.map(makeRef) });
-		}
-	}
-	return result;
-}
-
-/**
- * Duplicate a Region slab while preserving shared Finish identity. Only the
- * two paintable faces inherit; `edge` is a perimeter strip with no Finish.
- */
-export function duplicateRegionSurfaceLineage(
-	sourceRegionId: string,
-	createdRegionId: string,
-): LayoutSurfaceLineage {
-	return (['top', 'underside'] as const).map((face) => ({
-		to: { kind: 'region-face', regionId: createdRegionId, face },
-		from: [{ kind: 'region-face', regionId: sourceRegionId, face }],
-	}));
-}
-
-/** Duplicate a Room island while preserving shared Finish identity. */
-export function duplicateRoomSurfaceLineage(
-	wallIdMap: ReadonlyMap<string, string>,
-	sourceRoomId: string,
-	createdRoomId: string,
-): LayoutSurfaceLineage {
-	const result: LayoutSurfaceLineageEntry[] = [];
-	for (const [sourceWallId, createdWallId] of wallIdMap) {
-		result.push(...splitWallSurfaceLineage(sourceWallId, createdWallId));
-	}
-	result.push(
-		{
-			to: { kind: 'room-floor', roomId: createdRoomId },
-			from: [{ kind: 'room-floor', roomId: sourceRoomId }],
-		},
-		{
-			to: { kind: 'room-lid', roomId: createdRoomId },
-			from: [{ kind: 'room-lid', roomId: sourceRoomId }],
-		},
-	);
-	return result;
-}
-
 /** One resolved face; `edge` yields one face per perimeter side. */
 export type LayoutSurfaceFace = {
 	readonly surface: LayoutRegionSurfaceRef['face'] | 'floor' | 'lid';
@@ -350,111 +262,6 @@ function regionSurfaceElevation(
 	if (surface === 'top') return region.topY;
 	if (surface === 'underside') return region.bottomY;
 	return null;
-}
-
-/** Read the identity lifecycle from authored Layout data only. */
-export function resolveLayoutSurface(
-	document: LayoutDocumentWallFirst,
-	reference: LayoutSurfaceRef,
-): LayoutSurfaceLifecycle {
-	switch (reference.kind) {
-		case 'wall-side':
-			return document.walls.some((wall) => wall.id === reference.wallId) ? 'present' : 'retired';
-		case 'room-floor':
-			return document.rooms.some((room) => room.id === reference.roomId) ? 'present' : 'retired';
-		case 'room-lid': {
-			const room = document.rooms.find((candidate) => candidate.id === reference.roomId);
-			return room === undefined
-				? 'retired'
-				: room.overhead === 'open-to-sky'
-					? 'dormant'
-					: 'present';
-		}
-		case 'region-face':
-			return document.regions.some((region) => region.id === reference.regionId)
-				? 'present'
-				: 'retired';
-	}
-}
-
-/** Stable structural identity string, used only for equality and sorting. */
-export function surfaceKey(reference: LayoutSurfaceRef): string {
-	switch (reference.kind) {
-		case 'wall-side':
-			return JSON.stringify(['wall-side', reference.wallId, reference.side]);
-		case 'room-floor':
-			return JSON.stringify(['room-floor', reference.roomId]);
-		case 'room-lid':
-			return JSON.stringify(['room-lid', reference.roomId]);
-		case 'region-face':
-			return JSON.stringify(['region-face', reference.regionId, reference.face]);
-	}
-}
-
-/**
- * Collapse surfaces born and retired inside one topology operation so every
- * final lineage source names an identity from the accepted Layout. Operation
- * intermediates with no predecessor are new, unpainted geometry and contribute
- * no persisted source. This keeps the Scene applicator independent of
- * operation-local ids while preserving ordered precedence across composed edits.
- */
-export function normalizeLayoutSurfaceLineage(input: {
-	readonly beforeLayout: LayoutDocumentWallFirst;
-	readonly afterLayout: LayoutDocumentWallFirst;
-	readonly lineage: LayoutSurfaceLineage;
-}): LayoutSurfaceLineageNormalization {
-	const byTarget = new Map<string, LayoutSurfaceLineageEntry>();
-	const referencedTargets = new Set<string>();
-	for (const entry of input.lineage) {
-		const key = surfaceKey(entry.to);
-		if (byTarget.has(key)) {
-			return { kind: 'rejected', message: `Surface lineage has duplicate target "${key}".` };
-		}
-		byTarget.set(key, entry);
-		for (const source of entry.from) referencedTargets.add(surfaceKey(source));
-	}
-
-	const finalLineage: LayoutSurfaceLineageEntry[] = [];
-	for (const entry of input.lineage) {
-		const targetKey = surfaceKey(entry.to);
-		if (resolveLayoutSurface(input.afterLayout, entry.to) === 'retired') {
-			if (referencedTargets.has(targetKey)) continue;
-			return {
-				kind: 'rejected',
-				message: `Surface lineage target "${targetKey}" is retired in the candidate Layout.`,
-			};
-		}
-
-		const sources: LayoutSurfaceRef[] = [];
-		const seenSources = new Set<string>();
-		const expand = (source: LayoutSurfaceRef, path: ReadonlySet<string>): string | null => {
-			if (resolveLayoutSurface(input.beforeLayout, source) !== 'retired') {
-				const key = surfaceKey(source);
-				if (!seenSources.has(key)) {
-					seenSources.add(key);
-					sources.push(source);
-				}
-				return null;
-			}
-			const key = surfaceKey(source);
-			const predecessor = byTarget.get(key);
-			if (predecessor === undefined) return null;
-			if (path.has(key)) return `Surface lineage has a cycle through "${key}".`;
-			const nextPath = new Set(path);
-			nextPath.add(key);
-			for (const prior of predecessor.from) {
-				const error = expand(prior, nextPath);
-				if (error !== null) return error;
-			}
-			return null;
-		};
-		for (const source of entry.from) {
-			const error = expand(source, new Set([targetKey]));
-			if (error !== null) return { kind: 'rejected', message: error };
-		}
-		finalLineage.push({ to: entry.to, from: sources });
-	}
-	return { kind: 'ready', lineage: finalLineage };
 }
 
 /**

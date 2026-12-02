@@ -1,91 +1,83 @@
 /**
- * Align on wall and floor: pure snap/step math + reactive session.
+ * Align on wall and floor: one geometry-owned chart, one assignment-local affine.
  *
- * Uses the live Stage through Camera (`wallFace.face` on the Card target's own
- * side for walls; `wallFace.faceFloor` Plan + `fit` for floors) and commits
- * every release or keyup as one E4 `mapping` patch through the Card adapter.
+ * Align used to write a Finish's own set mapping, which moved every user of that
+ * Finish. It now writes `SceneSurfaceFinish.alignment` on the one surface the
+ * Card is open on. The Finish, its recipe and every other user keep their
+ * sampling.
+ *
+ * The chart is never reconstructed here. `metricSurfaceBasis` (layout-core) owns
+ * the wall's chainage/height chart and the horizontal world X/−Z chart, including
+ * the single-planar-run proof. This module reads that basis, derives the
+ * renderer's effective sampling and refuses a target whose geometry or enabled
+ * UV-only role cannot share the metric chart.
  */
-import {
-	baseRecipeOf,
-	type FinishPatchEdit,
-	type FinishSource,
-} from '@portfolio/project-model/scene-planning';
+import { baseRecipeOf, type FinishSource } from '@portfolio/project-model/scene-planning';
 import {
 	MATERIAL_MAP_ROLES,
 	NEUTRAL_RECIPE,
 	type MapRole,
 	type Mapping,
+	type MetricAlignment,
 	type Recipe,
 } from '@portfolio/project-model/materials';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import {
+	metricSurfaceBasis,
+	type MetricSurfaceBasisRefusal,
+	type LayoutSurfaceRef,
+} from '@portfolio/layout-core/plan';
 import { wallSideFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
 import type { FinishCardTarget } from './finish-card.svelte';
 import {
 	chartCorners,
 	chartToWorld,
-	floorChart,
-	wallSideChart,
-	withPlacement,
-	wrapRotation,
+	chartOfBasis,
+	samplingOf,
+	type AlignSampling,
 	type AlignSurfaceChart,
+	type Vec2,
 } from './align-chart';
 
 export function mod(value: number, period: number): number {
 	return ((value % period) + period) % period;
 }
 
+export type AlignEligibility =
+	| { readonly kind: 'ok'; readonly base: AlignSampling }
+	| { readonly kind: 'refused'; readonly reason: string };
+
 /**
- * The set mapping Align edits (E4 `mapping`), and the bound roles whose own
- * binding mapping would ignore it. Align refuses when the colour image is one
- * of those, because the grid would describe a mapping the creator cannot see.
+ * The Finish mapping Align moves. A UV-only mapping (the set mapping or any
+ * enabled role's own binding) cannot share a metric chart, so Align refuses
+ * rather than partially aligning a Finish without notice.
  */
-export function alignSetMapping(
+export function alignEligibility(
 	source: FinishSource,
 	recipes: ReadonlyMap<string, Recipe>,
-): {
-	readonly mapping: Mapping;
-	readonly base: Mapping;
-	readonly separateRoles: readonly MapRole[];
-} {
+): AlignEligibility {
 	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
 	const mapping = source.overrides?.mapping ?? base.mapping;
-	const separate: MapRole[] = [];
+	if (mapping.kind === 'uv') {
+		return {
+			kind: 'refused',
+			reason: 'This Finish uses a UV mapping · Align needs a metre mapping',
+		};
+	}
 	for (const role of MATERIAL_MAP_ROLES) {
 		const override = source.overrides?.maps?.[role];
 		if (override === null) continue;
 		const binding = (override ?? base.maps[role]) as { readonly mapping?: Mapping } | undefined;
-		if (binding?.mapping !== undefined) separate.push(role);
+		if (binding?.mapping?.kind === 'uv') {
+			return {
+				kind: 'refused',
+				reason: `${role[0]!.toUpperCase()}${role.slice(1)} uses a UV mapping · Align needs metre mappings`,
+			};
+		}
 	}
-	return { mapping, base: base.mapping, separateRoles: separate };
-}
-
-/** One E4 `mapping` patch placing the pattern (rotation radians, offset tile fractions); tile size unchanged. */
-export function alignPlacementEdits(
-	source: FinishSource,
-	recipes: ReadonlyMap<string, Recipe>,
-	rotation: number,
-	offset: readonly [number, number],
-): FinishPatchEdit[] {
-	const { mapping, base } = alignSetMapping(source, recipes);
-	const next = withPlacement(mapping, wrapRotation(rotation), [
-		mod(offset[0], 1) % 1,
-		mod(offset[1], 1) % 1,
-	]);
-	if (JSON.stringify(next) === JSON.stringify(mapping)) return [];
-	if (JSON.stringify(next) === JSON.stringify(base)) {
-		return source.overrides?.mapping === undefined ? [] : [{ field: 'mapping', op: 'reset' }];
-	}
-	return [{ field: 'mapping', op: 'set', value: next }];
-}
-
-/** One E4 `mapping` patch: no offset, no turn. */
-export function alignResetEdits(
-	source: FinishSource,
-	recipes: ReadonlyMap<string, Recipe>,
-): FinishPatchEdit[] {
-	return alignPlacementEdits(source, recipes, 0, [0, 0]);
+	return { kind: 'ok', base: samplingOf(mapping, [1, 1]) };
 }
 
 /** Arrow key → screen direction (px, y down). Null for other keys. */
@@ -125,7 +117,7 @@ export type ActiveFinishAlign = {
 	readonly place: string;
 	readonly widthMeters: number;
 	readonly heightMeters: number;
-	/** The surface's native UV chart in world space: the renderer's own parametrisation. */
+	/** The surface's geometry-owned native UV chart in world space. */
 	readonly chart: AlignSurfaceChart;
 	/** The chart's four world corners: (uMin,vMin) (uMax,vMin) (uMax,vMax) (uMin,vMax). */
 	readonly corners: readonly AlignCorner[];
@@ -133,6 +125,10 @@ export type ActiveFinishAlign = {
 	readonly toward: AlignCorner;
 	/** Walls in front of a faced wall side, cut to the floor while Align is open ([] for floors). */
 	readonly occluders: readonly string[];
+	/** The accepted assignment-local alignment, absent for identity. */
+	readonly alignment: MetricAlignment | null;
+	/** The Finish's own metric sampling on this chart, before the local affine. */
+	readonly base: AlignSampling;
 	readonly invoker: HTMLElement | null;
 };
 
@@ -180,6 +176,22 @@ function fitOf(chart: AlignSurfaceChart): AlignFit {
 	};
 }
 
+/** The typed refusal copy for a geometry basis this surface cannot supply. */
+function basisRefusal(refusal: MetricSurfaceBasisRefusal): string {
+	switch (refusal.code) {
+		case 'non-planar':
+			return 'Align needs one flat run · this face is curved or closed';
+		case 'unsupported-face':
+			return refusal.message;
+		case 'missing-surface':
+			return 'That surface is not in the current Layout.';
+		case 'not-compiled':
+		case 'degenerate':
+		default:
+			return refusal.message;
+	}
+}
+
 export function createFinishAlign() {
 	let active = $state.raw<ActiveFinishAlign | null>(null);
 	let refusal = $state<string | null>(null);
@@ -203,99 +215,82 @@ export function createFinishAlign() {
 		readonly place: string;
 		readonly layout: LayoutDocumentWallFirst;
 		readonly geometry: CompiledLayoutGeometry;
+		readonly alignment?: MetricAlignment | null;
+		readonly source: FinishSource;
+		readonly recipes: ReadonlyMap<string, Recipe>;
 		readonly invoker?: HTMLElement | null;
 	}): { readonly ok: true } | { readonly ok: false; readonly message: string } {
 		refusal = null;
-		const { target, place, layout, geometry, invoker } = input;
+		const { target, place, geometry, invoker } = input;
 		if (target.kind !== 'surface') {
 			return { ok: false, message: 'Align works on wall sides and room floors.' };
 		}
-		const surface = target.surface;
+		const surface: LayoutSurfaceRef = target.surface;
+		if (surface.kind === 'region-face') {
+			return refuse('Align on a Region top is not available yet · use the shared Finish.');
+		}
+		if (surface.kind !== 'wall-side' && surface.kind !== 'room-floor') {
+			return refuse('Align works on wall sides and room floors.');
+		}
+		const eligible = alignEligibility(input.source, input.recipes);
+		if (eligible.kind === 'refused') return refuse(eligible.reason);
+		const basis = metricSurfaceBasis(geometry, surface);
+		if (basis.kind === 'refused') return refuse(basisRefusal(basis));
+		const chart = chartOfBasis(basis);
+		const fit = fitOf(chart);
+		const corners = chartCorners(chart).map((uv) => chartToWorld(chart, uv));
+		const alignment = input.alignment ?? null;
 		if (surface.kind === 'wall-side') {
-			const wallDoc = layout.walls.find((w) => w.id === surface.wallId);
-			if (wallDoc !== undefined && wallDoc.centerline.kind !== 'line') {
-				return refuse('Align needs a straight wall · use Pattern size and ↻ 90°');
-			}
-			const compiled = geometry.walls.find((w) => w.wallId === surface.wallId);
-			if (compiled === undefined || compiled.samples.length === 0)
-				return refuse('That wall is not compiled yet.');
+			const compiled = geometry.walls.find((wall) => wall.wallId === surface.wallId);
+			if (compiled === undefined) return refuse('That wall is not compiled yet.');
 			const frame = wallSideFaceFrame(compiled, surface.side);
 			if (frame === null) return refuse('Could not frame that wall side.');
-			// The renderer's own chart: u is arc length from the wall's start on both
-			// sides, v is height above the wall's floor, on the Card target's side.
-			const first = compiled.samples[0]!;
-			const mid = compiled.samples[Math.floor(compiled.samples.length / 2)]!;
-			const chart = wallSideChart({
-				start: first.point,
-				startDistance: first.distance,
-				tangent: mid.tangent,
-				normal: [-mid.tangent[1], mid.tangent[0]],
-				side: surface.side,
-				thickness: compiled.thickness,
-				length: compiled.length,
-				floorY: compiled.bounds3.min[1],
-				topY: compiled.bounds3.max[1],
-			});
-			const fit = fitOf(chart);
 			const outcome = wallFace.face({ wallId: compiled.wallId, frame, fit });
 			if (outcome.kind === 'refused') return refuse('Camera could not face this wall right now.');
 			framing = { kind: 'wall', frame, fit };
-			const corners = chartCorners(chart).map((uv) => chartToWorld(chart, uv));
 			const toward: AlignCorner = [-frame.look[0], -frame.look[1], -frame.look[2]];
 			active = {
 				target,
 				surface: 'wall',
 				place,
-				widthMeters: Math.max(0.01, compiled.length),
-				heightMeters: Math.max(0.01, chart.vMax - chart.vMin),
+				widthMeters: (chart.uMax - chart.uMin) * chart.uvMeters[0],
+				heightMeters: (chart.vMax - chart.vMin) * chart.uvMeters[1],
 				chart,
 				corners,
 				toward,
 				occluders: alignOccluders({ surface: 'wall', target, corners, toward }, geometry.walls),
+				alignment,
+				base: eligible.base,
 				invoker: invoker ?? null,
 			};
 			return { ok: true };
 		}
-		if (surface.kind === 'room-floor') {
-			const room = geometry.rooms.find((r) => r.roomId === surface.roomId);
-			if (room === undefined) return refuse('That floor is not compiled yet.');
-			const floorY = room.floorElevation;
-			let minX = Infinity;
-			let maxX = -Infinity;
-			let minZ = Infinity;
-			let maxZ = -Infinity;
-			for (const [x, z] of room.floorPolygon) {
-				if (x < minX) minX = x;
-				if (x > maxX) maxX = x;
-				if (z < minZ) minZ = z;
-				if (z > maxZ) maxZ = z;
-			}
-			if (!Number.isFinite(minX) || !(maxX > minX) || !(maxZ > minZ))
-				return refuse('Floor bounds could not be framed.');
-			const chart = floorChart({ floorY, minX, maxX, minZ, maxZ });
-			const fit = fitOf(chart);
-			const bounds = {
-				min: [minX, floorY, minZ] as AlignCorner,
-				max: [maxX, floorY + 0.05, maxZ] as AlignCorner,
-			};
-			const outcome = wallFace.faceFloor({ roomId: room.roomId, bounds, fit });
-			if (outcome.kind === 'refused') return refuse('Camera could not frame this floor right now.');
-			framing = { kind: 'floor', bounds, fit };
-			active = {
-				target,
-				surface: 'floor',
-				place,
-				widthMeters: maxX - minX,
-				heightMeters: maxZ - minZ,
-				chart,
-				corners: chartCorners(chart).map((uv) => chartToWorld(chart, uv)),
-				toward: [0, 1, 0],
-				occluders: [],
-				invoker: invoker ?? null,
-			};
-			return { ok: true };
-		}
-		return { ok: false, message: 'Align works on wall sides and room floors.' };
+		const room = geometry.rooms.find((candidate) => candidate.roomId === surface.roomId);
+		if (room === undefined) return refuse('That floor is not compiled yet.');
+		// A horizontal chart's u/v are world x/−z, so its corner extents already
+		// are the Plan bounds the Camera fit reads.
+		const planBounds = {
+			min: [chart.uMin, chart.origin[1], -chart.vMax] as AlignCorner,
+			max: [chart.uMax, chart.origin[1] + 0.05, -chart.vMin] as AlignCorner,
+		};
+		const outcome = wallFace.faceFloor({ roomId: room.roomId, bounds: planBounds, fit });
+		if (outcome.kind === 'refused') return refuse('Camera could not frame this floor right now.');
+		framing = { kind: 'floor', bounds: planBounds, fit };
+		active = {
+			target,
+			surface: 'floor',
+			place,
+			widthMeters: (chart.uMax - chart.uMin) * chart.uvMeters[0],
+			heightMeters: (chart.vMax - chart.vMin) * chart.uvMeters[1],
+			chart,
+			corners,
+			toward: [0, 1, 0],
+			occluders: [],
+			alignment,
+			base: eligible.base,
+			invoker: invoker ?? null,
+		};
+		return { ok: true };
 	}
 
 	/**
@@ -355,3 +350,4 @@ export function createFinishAlign() {
 }
 
 export type FinishAlign = ReturnType<typeof createFinishAlign>;
+export type { Vec2 };

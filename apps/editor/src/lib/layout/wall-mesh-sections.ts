@@ -5,7 +5,7 @@ import type {
 	CompiledWallSection,
 } from '@portfolio/layout-core/geometry';
 import { LAYOUT_GEOMETRY_EPSILON } from '@portfolio/layout-core/geometry';
-import { compiledWallTopAt, wallEndReachPoint } from '@portfolio/layout-core/wall';
+import { compiledWallTopAt, wallFaceStationPoint } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	ClipSample,
@@ -25,7 +25,6 @@ import {
 	sampleAt,
 	sectionBottomAt,
 	sectionTopAt,
-	sidePoint,
 	segmentBands,
 	wallOpensAtEnd,
 	wallOpensAtStart,
@@ -126,19 +125,16 @@ export function buildSectionFaces(
 	const length = wall.samples.at(-1)!.distance;
 	const startOpen = (endClip?.start ?? 0) <= LAYOUT_GEOMETRY_EPSILON;
 	const endOpen = (endClip?.end ?? length) >= length - LAYOUT_GEOMETRY_EPSILON;
-	const facePoint = (sample: ClipSample, offset: number): LayoutVec2 => {
-		if (sample.corner === null) {
-			const side = offset >= 0 ? 'front' : 'back';
-			const reach = wallEndReachPoint(
-				wall.samples,
-				sample.distance,
-				startOpen ? sidePoint(cornerStart, side, 'current') : null,
-				endOpen ? sidePoint(cornerEnd, side, 'previous') : null,
-			);
-			if (reach) return reach;
-		}
-		return cornerPoint(sample, offset, cornerStart, cornerEnd);
-	};
+	const facePoint = (sample: ClipSample, offset: number): LayoutVec2 =>
+		wallFaceStationPoint({
+			samples: wall.samples,
+			sample,
+			offset,
+			startCorner: cornerStart,
+			endCorner: cornerEnd,
+			startOpen,
+			endOpen,
+		});
 	const faces: Face[] = [];
 	const isLintel = section.kind === 'lintel';
 	const topY = section.topY;
