@@ -125,7 +125,8 @@ export function extractModelParts(
 	if (unidentifiable) return { kind: 'unavailable', reason: 'unidentified-primitive' };
 
 	const keys = new Set(identities.map(modelPartKey));
-	if (keys.size !== identities.length) return { kind: 'unavailable', reason: 'duplicate-primitive' };
+	if (keys.size !== identities.length)
+		return { kind: 'unavailable', reason: 'duplicate-primitive' };
 	if (keys.size !== manifest.parts.length) {
 		return { kind: 'unavailable', reason: 'part-count-mismatch' };
 	}

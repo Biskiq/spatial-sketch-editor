@@ -400,9 +400,7 @@ export function createSceneModelRepresentation(
 				bounds: inspection.bounds,
 				animationNames: current.animationNames,
 				parts: current.parts.kind,
-				...(current.parts.kind === 'unavailable'
-					? { partsReason: current.parts.reason }
-					: {}),
+				...(current.parts.kind === 'unavailable' ? { partsReason: current.parts.reason } : {}),
 			});
 			options.casters.publish({ kind: 'arrived', entity: entry.caster });
 			options.onDrawn?.(entry.id);

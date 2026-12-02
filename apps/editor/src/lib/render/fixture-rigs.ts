@@ -87,12 +87,13 @@ function rotateXyz(rotation: Vec3, value: Vec3): Vec3 {
 }
 
 /** The world position of a fixture model's recorded emitter anchor. */
-export function fixtureEmitterWorldPosition(
-	entity: SceneModelEntity,
-	anchor: Vec3,
-): Vec3 {
+export function fixtureEmitterWorldPosition(entity: SceneModelEntity, anchor: Vec3): Vec3 {
 	const scale = entity.scale ?? 1;
-	const offset = rotateXyz(entity.rotation, [anchor[0] * scale, anchor[1] * scale, anchor[2] * scale]);
+	const offset = rotateXyz(entity.rotation, [
+		anchor[0] * scale,
+		anchor[1] * scale,
+		anchor[2] * scale,
+	]);
 	return [
 		entity.position[0] + offset[0],
 		entity.position[1] + offset[1],
@@ -150,9 +151,7 @@ export function fixtureRigAssociations(scene: RuntimeScene): FixtureRigAssociati
 }
 
 /** Whether one model entity is a qualified fixture body (regardless of its emitter). */
-export function isQualifiedFixtureModel(
-	entity: SceneEntity,
-): entity is SceneModelEntity {
+export function isQualifiedFixtureModel(entity: SceneEntity): entity is SceneModelEntity {
 	return (
 		isSceneModelEntity(entity) &&
 		fixtureModelParts(entity.assetId) !== undefined &&

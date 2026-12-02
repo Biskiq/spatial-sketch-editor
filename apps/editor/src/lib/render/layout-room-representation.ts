@@ -11,7 +11,7 @@ import type { SurfaceReflection } from './reflection-bindings';
  * - **One or two geometries per Room.** One floor triangulation, shared by the
  *  floor and the floor-shadow mesh; a closed Room adds one ceiling
  *  triangulation, while `open-to-sky` has no lid mesh to build.
-  * - **Three materials for every Room.** Acquired once from the Canvas's
+ * - **Three materials for every Room.** Acquired once from the Canvas's
  *   `MaterialStore`: the unlit ground-coloured floor, the shadow catcher and the
  *   dark plaster ceiling. Equal descriptors share one instance, so 196 Rooms draw
  *   three materials, not 588.

@@ -289,11 +289,7 @@ const shadowRow: LightAdvancedRow = {
 	read: (light) => light.castShadow,
 	write: (value) => ({ castShadow: Boolean(value) }),
 	summary: (light) =>
-		light.castShadow
-			? cardShadowRefusal(light) === null
-				? 'On'
-				: 'On · unavailable'
-			: 'Off',
+		light.castShadow ? (cardShadowRefusal(light) === null ? 'On' : 'On · unavailable') : 'Off',
 };
 
 /** Groups in the approved fixed order. */
@@ -341,11 +337,7 @@ export const LIGHT_ADVANCED_GROUPS: readonly LightAdvancedGroup[] = [
 		kinds: ALL,
 		rows: [shadowRow],
 		summary: (light) =>
-			light.castShadow
-				? cardShadowRefusal(light) === null
-					? 'On'
-					: 'On · unavailable'
-				: 'Off',
+			light.castShadow ? (cardShadowRefusal(light) === null ? 'On' : 'On · unavailable') : 'Off',
 	},
 ];
 
