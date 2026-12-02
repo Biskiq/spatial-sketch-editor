@@ -58,28 +58,41 @@ export function vitestFailures(report, root = process.cwd()) {
 	return failures;
 }
 
-/** `not ok` points from a TAP stream, with the YAML diagnostic that follows each. */
-export function tapFailures(text) {
+/** `not ok` points and their Node TAP diagnostic blocks. */
+export function tapFailures(text, root = process.cwd()) {
 	const lines = String(text ?? '').split('\n');
 	const failures = [];
 	for (let index = 0; index < lines.length; index += 1) {
-		const match = /^\s*not ok \d+ - (.*?)(?:\s+#.*)?$/.exec(lines[index]);
+		const match = /^([ \t]*)not ok \d+ - (.*?)(?:\s+#.*)?$/.exec(lines[index]);
 		if (!match) continue;
+		const indent = `${match[1]}  `;
 		const detail = [];
-		for (
-			let next = index + 1;
-			next < lines.length && detail.length < MAX_MESSAGE_LINES;
-			next += 1
-		) {
-			if (/^\s*(?:not )?ok \d+/.test(lines[next])) break;
-			if (/^\s*(?:error|message|location|file):/.test(lines[next])) detail.push(lines[next].trim());
+		let location = null;
+		let assertionLine = null;
+		let inError = false;
+		for (let next = index + 1; next < lines.length; next += 1) {
+			const line = lines[next];
+			if (/^\s*(?:(?:not )?ok \d+|\.\.\.\s*$)/.test(line)) break;
+			if (!line.startsWith(indent)) continue;
+			const field = line.slice(indent.length);
+			if (inError && field.startsWith('  ')) {
+				detail.push(field.trim());
+				continue;
+			}
+			inError = /^(?:error|message): [|>][-+]?$/.test(field);
+			if (!inError && /^(?:error|message|expected|actual):/.test(field)) detail.push(field);
+			location ??= /^location: ['"]?(?:file:\/\/)?(.+?):(\d+):\d+['"]?$/.exec(field);
+			if (location && field.startsWith('  ')) {
+				assertionLine ??= field.split(`${location[1]}:`)[1]?.match(/^\d+/)?.[0];
+			}
 		}
+		const path = location?.[1];
 		failures.push({
-			file: null,
-			name: match[1],
+			file: path && isAbsolute(path) ? relative(root, path) : (path ?? null),
+			name: match[2],
 			title: null,
-			line: null,
-			message: detail.join('\n'),
+			line: location ? Number(assertionLine ?? location[2]) : null,
+			message: firstLines(detail.join('\n'), MAX_MESSAGE_LINES, root),
 		});
 	}
 	return failures;
@@ -94,8 +107,13 @@ export function reproduce(suite, failure) {
 		const prefix = suite.cwd ? `cd ${suite.cwd} && ` : '';
 		return prefix + command.join(' ');
 	}
-	if (suite.kind === 'tap')
-		return 'npm run test:api:stack, then npx vite-node tests/<file>.test.mjs in apps/api';
+	if (suite.kind === 'tap') {
+		if (failure.file?.startsWith('apps/api/tests/')) {
+			const file = shellQuote(failure.file.slice('apps/api/'.length));
+			return `npm run build:api && (cd apps/api && npx vite-node ${file})`;
+		}
+		return 'npm run test:api:stack';
+	}
 	return `npm run ${suite.script}`;
 }
 
@@ -139,6 +157,8 @@ export function renderSummary(
 		return `${out.join('\n')}\n`;
 	}
 	const shown = failures.slice(0, MAX_FAILURES);
+	if (suite.kind === 'tap' && shown.some((failure) => failure.file?.startsWith('apps/api/tests/')))
+		out.push('Set `DATABASE_URL` to a test database before running the focused command.', '');
 	for (const failure of shown) {
 		const where = failure.file
 			? `\`${failure.file}${failure.line ? `:${failure.line}` : ''}\``

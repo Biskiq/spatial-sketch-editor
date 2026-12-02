@@ -16,6 +16,7 @@ import {
 	tapFailures,
 	vitestFailures,
 } from './failure-summary.mjs';
+import { renderGroupFailure } from './group-failure.mjs';
 
 const FAST = {
 	name: 'npm run test:fast',
@@ -23,6 +24,7 @@ const FAST = {
 	args: ['npx', 'vitest', 'run', '--mode', 'fast'],
 };
 const CHECK = { name: 'npm run check', kind: 'command', script: 'check' };
+const API = { name: 'npm run test:api', kind: 'tap' };
 
 const REPORT = {
 	testResults: [
@@ -93,6 +95,93 @@ test('TAP failures carry their diagnostic', () => {
 	assert.deepEqual(
 		failures.map(({ name, message }) => ({ name, message })),
 		[{ name: 'refuses a stale writer', message: 'error: expected 409' }],
+	);
+});
+
+test('Node TAP preserves the Scene assertion and the reproducible test file', () => {
+	const [failure] = tapFailures(
+		[
+			'not ok 43 - a Scene unit carrying a native form saves canonically and reloads identically',
+			'  ---',
+			"  location: '/repo/apps/api/tests/save-units.test.mjs:205:34'",
+			'  error: |-',
+			'    Expected values to be strictly equal:',
+			'',
+			'    14 !== 13',
+			'  expected: 13',
+			'  actual: 14',
+			'  stack: |-',
+			'    TestContext.<anonymous> (/repo/apps/api/tests/save-units.test.mjs:220:9)',
+			'  ...',
+			'ok 44 - another case',
+		].join('\n'),
+		'/repo',
+	);
+	assert.equal(failure.file, 'apps/api/tests/save-units.test.mjs');
+	assert.equal(failure.line, 220);
+	assert.match(failure.message, /14 !== 13\nexpected: 13\nactual: 14/);
+	assert.equal(
+		reproduce(API, failure),
+		"npm run build:api && (cd apps/api && npx vite-node 'tests/save-units.test.mjs')",
+	);
+	assert.match(
+		renderSummary(API, { failures: [failure], shard: 'lifecycle' }),
+		/Set `DATABASE_URL`/,
+	);
+	assert.match(
+		annotations(API, [failure])[0],
+		/file=apps\/api\/tests\/save-units.test.mjs,line=220/,
+	);
+});
+
+test('merge-group evidence separates the failed API step from the cancelled siblings', () => {
+	const runUrl = 'https://github.com/Biskiq/spatial-sketch-editor/actions/runs/46828589893';
+	const summary = renderGroupFailure({
+		runUrl,
+		conclusion: 'cancelled',
+		jobs: [
+			{ id: 1, name: 'fast 1/4', conclusion: 'cancelled', steps: [{ conclusion: 'cancelled' }] },
+			{
+				id: 2,
+				name: 'merge gate',
+				conclusion: 'failure',
+				steps: [{ name: 'Require the exact population', conclusion: 'failure' }],
+			},
+			{
+				id: 3,
+				name: 'npm run test:api',
+				conclusion: 'cancelled',
+				steps: [
+					{
+						name: 'Run three isolated DB shards from one migrated template',
+						conclusion: 'failure',
+					},
+				],
+			},
+			{ id: 4, name: 'classify and plan', conclusion: 'success' },
+		],
+	});
+	const [primary, rest] = summary.split('#### Downstream gate');
+	const [downstream, cancelled] = rest.split('#### Other cancelled jobs');
+	assert.ok(primary.includes(`[npm run test:api](${runUrl}/job/3) (job: cancelled)`));
+	assert.match(primary, /Run three isolated DB shards from one migrated template \(failure\)/);
+	assert.doesNotMatch(primary, /Require the exact population|fast 1\/4/);
+	assert.match(downstream, /Require the exact population/);
+	assert.match(cancelled, /fast 1\/4/);
+	assert.doesNotMatch(cancelled, /test:api/);
+	assert.doesNotMatch(summary, /classify and plan/);
+});
+
+test('a gate-only failure is primary and cancellation alone gives no origin', () => {
+	const runUrl = 'https://example.com/run';
+	const jobs = [{ id: 1, name: 'merge gate', conclusion: 'failure' }];
+	const summary = renderGroupFailure({ runUrl, conclusion: 'failure', jobs });
+	assert.match(summary, /Primary failure evidence\n\n- \[merge gate\]/);
+	assert.doesNotMatch(summary, /Downstream gate/);
+	jobs[0].conclusion = 'cancelled';
+	assert.match(
+		renderGroupFailure({ runUrl, conclusion: 'cancelled', jobs }),
+		/No hard job or step failure was recorded/,
 	);
 });
 

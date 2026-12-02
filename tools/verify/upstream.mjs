@@ -164,11 +164,10 @@ export const PRODUCER_LOOKBACK = 10;
  * The newest successful merge-gate run for the candidate that collected its
  * discovery evidence.
  *
- * Once readiness is active, ordinary diagnostic runs succeed without
- * collecting anything, and one can be newer than the preflight at the same
- * head (a reopen, for example). Taking the newest success would then miss
- * evidence that exists. Selecting a run only by what it carries changes no
- * trust: every check below still binds the record to this run, its source
+ * A successful run can lack discovery evidence (for example, an older
+ * diagnostic run or a Minimal run). Taking the newest success alone can
+ * miss a preflight that collected it. Selecting a run only by what it carries
+ * changes no trust: every check below still binds the record to this run, its source
  * head, its execution tree and the admitting verifier.
  */
 export async function producerCandidate(store, runs, { stats = null } = {}) {

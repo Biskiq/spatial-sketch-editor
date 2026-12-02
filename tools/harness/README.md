@@ -79,17 +79,21 @@ style-only. Every other delta is Full, and a merge group is always Full. What a
 Full run executes depends on the event:
 
 - A diagnostic push runs its cheap lanes when touched, and the harness controls
-  only when it touches `tools/`, `.github/` or the dependency set. No claim.
+  only when it touches `tools/`, `.github/` or the dependency set.
   Outside a verifier change the whole population (Biome, docs and the touched
   suites, concurrently via `run-group.mjs --parallel 1`; a touched tooling
   suite runs alone first) runs inside the merge gate job, so a push costs two
-  jobs instead of one per suite.
+  jobs instead of one per suite. After successful diagnostics, the final step
+  reports that the current commit still needs preflight and blocks queue entry.
 - A readiness preflight (`verify` label or ready-for-review) and a merge group
   run the base verifier's selective plan (`integration --purpose preflight` or
   `integration`). The group replans the whole manifest on its own tree and
-  admits only identity-bound evidence from the preflight. A preflight is
-  optional: enqueueing without one costs the group its own discovery and fast
-  work, which is cheaper than a preflight in every measured lifecycle.
+  admits only identity-bound evidence. With readiness enabled, the required
+  `merge gate` check permits queue entry for an implementation PR after this
+  preflight passes for the current head. Apply `verify` at closeout, or mark
+  the draft ready for review. A new push invalidates the prior result and clears
+  the label. Reapply the label to verify the new head. Minimal and verifier
+  changes retain their respective Minimal and fresh Full paths.
 - Selected fast work runs the whole lane in a preflight and a group alike;
   partial fast evidence is never credited downstream (fast reuse and
   postsubmit both need complete membership), so a subset only moved the
@@ -131,9 +135,14 @@ than overcommitting. `npm run harness:admission` is the conformance test.
 ## Merge queue
 
 A merge group cancels its matrix siblings on the first hard failure and the
-failing job cancels the rest of the run through the Actions API; a pull request
-keeps every diagnostic. The owner activates the prepared ruleset
-`.github/rulesets/main-branch.json`. It permits merge commits and sets the queue
+failing job cancels the rest of the run through the Actions API. A pull request
+keeps every diagnostic. The merge-group `verifier anchor` status links to a
+summary of jobs and steps with recorded failures, with separate lists for
+cancelled jobs and a downstream gate failure. Open the linked producer job
+for case details and a focused reproduction.
+
+The owner activates the prepared ruleset `.github/rulesets/main-branch.json`.
+It permits merge commits and sets the queue
 method to `MERGE` to preserve packet history and blame-ignore SHAs, with one
 entry per batch, `ALLGREEN`, three concurrent builds and a 60-minute check
 response timeout. Apply or restore it with:
@@ -182,14 +191,13 @@ changes the verifier, and fails on any disagreement.
   base from the group commit's first parent and requires the queue branch to
   name the same base. Because `workflow_run` always uses the default branch's
   YAML, a change to this anchor takes effect for the groups after it lands.
-- **Pull requests.** The anchor runs on open, push, reopen and ready-for-review,
-  and is the queue entry condition. A newer push cancels the older anchor. A
-  push that makes no claim passes with a notice: a Minimal delta after the gate
-  says so, and a diagnostic push under readiness at once, when the base
-  verifier's readiness decision says diagnostic and the verifier is unchanged.
-  The `verify` label runs the preflight in the gate but not the anchor. Its
-  claim is re-derived when the merge group admits the preflight evidence. An
-  unrelated label runs no job in either workflow.
+- **Pull requests.** Both the gate and the anchor are required for queue entry.
+  The anchor runs on open, push, reopen and ready-for-review. On a diagnostic
+  push with an unchanged verifier, the anchor passes immediately and the gate
+  reports whether the head still needs preflight. The `verify` label runs the
+  existing preflight in the gate. The group's admission rechecks any reusable
+  evidence against its own identity. An unrelated label runs no job in either
+  workflow.
 - **Residual risk.** This is a repository ruleset on GitHub Free. GitHub runs
   the candidate's own `verifier-anchor.yml` and `merge-gate.yml`, on the pull
   request and in the merge group. A candidate that edits that YAML can make

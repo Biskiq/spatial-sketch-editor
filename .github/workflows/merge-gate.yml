@@ -2,8 +2,8 @@
 #
 # One workflow carries the whole lifecycle:
 #
-#   pull_request                diagnostic push, or a `verify` readiness preflight
-#                               that runs the plan (or Full when it falls back)
+#   pull_request                cheap diagnostics block queue entry until a readiness
+#                               preflight passes (selective plan or Full fallback)
 #   merge_group                 selected integration certification, or Full
 #   push to main                postsubmit certification of the merge commit
 #   schedule / dispatch audit   the fresh, fully isolated Full fallback
@@ -20,6 +20,14 @@
 # case, malformed case inventory or lane mismatch fails the one required status,
 # so an upload failure cannot read green.
 name: Merge gate
+# The ready-for-review anchor can encounter an older diagnostic on the same
+# source SHA before this run appears. Give readiness requests a fixed title prefix.
+run-name: >-
+  ${{ github.event_name == 'pull_request' &&
+      format('PR #{0} {1}: {2}', github.event.pull_request.number,
+        (github.event.action == 'ready_for_review' ||
+          (github.event.action == 'labeled' && github.event.label.name == 'verify')) && 'readiness' || github.event.action,
+        github.event.pull_request.title) || '' }}
 on:
   pull_request:
     # `labeled` exists only for the readiness trigger. A label event without the
@@ -813,11 +821,6 @@ jobs:
         if: always()
         continue-on-error: true
         run: node tools/verify/cli.mjs seal --evidence .harness/evidence
-      - name: Cancel merge-group siblings on failure
-        if: failure() && github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/harness/cancel-run.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -825,6 +828,11 @@ jobs:
           path: .harness/evidence
           if-no-files-found: warn
           retention-days: 14
+      - name: Cancel merge-group siblings on failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/harness/cancel-run.mjs
 
   qualify:
     name: qualify successor verifier
@@ -879,9 +887,10 @@ jobs:
       # An ordinary diagnostic push (readiness active, no explicit request, not a
       # verifier change, not Minimal) runs its whole population in this job:
       # static checks, tooling and documentation, and the touched cheap suites,
-      # concurrently. It certifies nothing, and a separate job per suite cost
-      # more in setup than the suites themselves. A verifier change and every
-      # certifying mode keep their own jobs.
+      # concurrently. A separate job per suite cost more in setup than the
+      # suites themselves. The final check requests preflight even if these
+      # diagnostics pass. A verifier change and every certifying mode keep
+      # their own jobs.
       DIAGNOSE: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.mode == 'diagnostic' && needs.prepare.outputs.verifier_changed != '1' && needs.prepare.outputs.profile != 'minimal' }}
     steps:
       - uses: actions/checkout@v4

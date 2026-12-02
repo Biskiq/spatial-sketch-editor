@@ -17,7 +17,9 @@ import pg from 'pg';
 
 import { API_SHARDS, inventory, inventoryIssues, shardFiles } from './api-shards.mjs';
 import { evidenceName, manifestForTap, tapSummary, writeJson } from './evidence.mjs';
+import { outputTail, reportFailure, tapFailures } from './failure-summary.mjs';
 import { executionInputsFor, producerForExecution } from './producer.mjs';
+import { suiteFor } from './suites.mjs';
 
 const { Client, Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -135,7 +137,7 @@ async function main() {
 				child.stderr.on('data', (chunk) => {
 					output += chunk;
 				});
-				child.once('exit', (code) => {
+				child.once('close', (code) => {
 					writeFileSync(outputPath, output);
 					process.stdout.write(`--- api ${shard} ---\n${output}`);
 					resolve({ shard, files, code: code ?? 1, output });
@@ -191,6 +193,12 @@ async function main() {
 			summary.totals.cancelled > 0
 		) {
 			failed = true;
+			reportFailure(suiteFor(meta.suite), {
+				failures: tapFailures(result.output),
+				tail: outputTail(result.output),
+				exitCode: result.code,
+				shard: result.shard,
+			});
 		}
 	}
 	if (failed) throw new Error('one or more API shards did not report a clean, skip-free run');
