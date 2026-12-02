@@ -159,3 +159,39 @@ In the no-preflight group, the whole fast lane on four shards takes 111–140 s 
 > 1. Which input classes would such a key miss (non-module reads, environment, glob imports that gain files, new files)? Is a periodic full fresh audit an acceptable backstop, or could a missed input certify a wrong inventory before the next audit?
 > 2. Can dependencies be attributed soundly to a file under a shared, non-isolated module graph? Or does the scheme force isolated collection, which costs more than it saves at about 600 files?
 > 3. At this saving, is any such scheme worth new architecture, compared with leaving discovery cold?
+
+## Diagnostic pushes and initiative close, 2 December 2026
+
+An ordinary diagnostic push certifies nothing, yet it cost about 4.7 runner-min across five jobs plus the anchor, mostly per-job setup, checkout and install. Outside a verifier change, the merge gate job now runs the whole diagnostic population itself (#508). Every check that ran before still runs:
+- Biome;
+- docs;
+- the touched cheap suites, concurrently.
+
+Qualification on a vehicle (#509) found two failures that the consolidation itself caused, and both were fixed before the measurement below:
+- **A flaky tooling test.** The tooling suite's vite-node spawn test timed out under the concurrent load. That suite had run on every push regardless of what changed. It now runs only when touched, like every other diagnostic suite, and alone (#510).
+- **Lost feedback.** A Biome failure skipped the suites, where separate jobs had reported both. Every diagnostic step now runs after an earlier failure (#511).
+
+A Verifier change, a Minimal delta, a preflight, the merge group and the postsubmit keep their own jobs. A known pre-existing cost: right after a verifier change lands, an open pull request's stale `base.sha` makes its next push a Full verifier-delta run until the branch is rebased (#509 push 2, 22.6 runner-min).
+
+Measured diagnostic pushes, including the anchor:
+
+| Push | Before | After |
+| --- | ---: | ---: |
+| Successful, arch touched, five suites | 4.7 runner-min, 3:01 to feedback | 2.9 runner-min, 2:45 to feedback |
+| Lint failure | — | 1.1 runner-min, 1:00 to feedback |
+
+The target of about 2–2.5 runner-min is met for pushes that do not touch the architecture lane, and missed by about 0.4 for pushes that do. Concurrency stretches each suite: check takes 79 s instead of 34, and arch 96 s instead of 66. The concurrent total is still 98 s, against 153 s serial.
+
+Complete no-preflight lifecycle (#509): group plus anchor 19.0, postsubmit 2.5, raw ready→merge 5.0 min.
+
+At the baseline's push mix of 4.5 pull-request runs per landing (69.2 runner-min):
+- **With successful arch-touching pushes** (2.9 each): 13.1 + 19.0 + 2.5 + 2.5 audit = **37.1 runner-min, −46%**.
+- **With #509's observed mix of diagnostic pushes** (2.6, 1.1, 2.9), excluding the stale-base Full run: about **33.9, −51%**.
+- **Preflight-inclusive**, reported separately (#505's preflight, group and postsubmit with the new push cost): **44.6, −36%**, at 9.1 min raw label→merge.
+
+**The 50% target is met only on the observed push mix, not with a uniform successful-push cost.** The conservative figure is −46%. This is recorded as the outcome rather than redefined.
+
+**The initiative is closed.** Further optimization proceeds alongside product development and does not block it. Candidates, in order:
+- narrow the touched-lane envelopes, for example `check:api` on a layout-core change;
+- give the merge group's fixed setup (28% of its runner time) the same consolidation;
+- cross-landing discovery reuse stays deferred, per the advisor question above.
