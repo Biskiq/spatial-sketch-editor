@@ -19,7 +19,6 @@ import { buildOccluderIndex } from './visibility-occluder-index';
 export type { SectionEdgePiece } from './visibility-occlusion';
 export { buildOccluders, clipSectionFace } from './visibility-occluders';
 
-
 export {
 	featureEdges,
 	suppressedFaceSegments,
