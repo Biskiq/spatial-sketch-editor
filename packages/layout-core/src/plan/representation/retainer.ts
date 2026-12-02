@@ -731,10 +731,14 @@ export function createPlanRetainer(): PlanRetainer {
 		// same subject base the complete walk uses, so ML11b's `baseOffset` reaches
 		// both paths without a second datum read.
 		const baseOf = subjectBaseReader(compiled);
-		// An object's Level is its Room's, read from the retained room-floor record:
-		// O(1) and never the complete compiled Rooms array on a one-source edit.
+		// A Level is only derived when there is a trace to filter; a Plan with no
+		// below Level must not pay for one. An object's Level is its Room's, read
+		// from the retained room-floor record: O(1) and never the complete Rooms array.
+		const tracing = (measurement.tiers?.below ?? null) !== null;
 		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
-			object.roomId === undefined ? undefined : rooms.get(object.roomId)?.entries[0]?.levelId;
+			object.roomId !== undefined && tracing
+				? rooms.get(object.roomId)?.entries[0]?.levelId
+				: undefined;
 
 		// 1. Validate. Nothing is derived until every source the delta names is proved to be
 		// one this retainer hosts — a refusal must leave the retained state as it was.
@@ -756,11 +760,12 @@ export function createPlanRetainer(): PlanRetainer {
 			// windows for no reason, so the same per-source predicate the fallback uses decides.
 			for (const opening of wall.openings) {
 				const retained = openings.get(opening.openingId)!;
-				if (!openingUnchanged(retained.entries, opening, baseY, wall.floorId)) {
+				const levelId = tracing ? wall.floorId : undefined;
+				if (!openingUnchanged(retained.entries, opening, baseY, levelId)) {
 					derive(
 						'opening',
 						opening.openingId,
-						[openingCandidate(opening, baseY, wall.floorId)],
+						[openingCandidate(opening, baseY, levelId)],
 						measurement,
 					);
 				}
@@ -802,11 +807,13 @@ export function createPlanRetainer(): PlanRetainer {
 		// shift its own Walls and Openings and leave every other Level untouched.
 		const baseOf = subjectBaseReader(compiled);
 		const baseByWallId = new Map<string, number>();
-		const levelByWallId = new Map<string, string>();
+		// Level identity is trace input only: a Plan with no below Level derives none.
+		const tracing = (measurement.tiers?.below ?? null) !== null;
+		const levelByWallId = tracing ? new Map<string, string>() : null;
 		openingsAreUnique = true;
 		walkWalls(compiled, (wall) => {
 			baseByWallId.set(wall.wallId, baseOf(wall));
-			levelByWallId.set(wall.wallId, wall.floorId);
+			levelByWallId?.set(wall.wallId, wall.floorId);
 			for (const opening of wall.openings) {
 				if (openingIds.has(opening.openingId)) {
 					openingsAreUnique = false;
@@ -830,11 +837,11 @@ export function createPlanRetainer(): PlanRetainer {
 		const openingBase = (opening: CompiledOpening): number =>
 			baseByWallId.get(opening.segmentId) ?? 0;
 		const openingLevel = (opening: CompiledOpening): string | undefined =>
-			levelByWallId.get(opening.segmentId);
-		// Walk the retained Room root once, like every other complete-walk reader;
-		// `compiled.rooms` is a lazy legacy array that the walk must not materialize.
+			levelByWallId?.get(opening.segmentId);
+		// Walk the retained Room root once (only when tracing), like every other
+		// complete-walk reader; `compiled.rooms` is a lazy array this must not force.
 		const levelByRoomId = new Map<string, string>();
-		walkRooms(compiled, (room) => levelByRoomId.set(room.roomId, room.floorId));
+		if (tracing) walkRooms(compiled, (room) => levelByRoomId.set(room.roomId, room.floorId));
 		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
 			object.roomId === undefined ? undefined : levelByRoomId.get(object.roomId);
 		const openingsAdded =
