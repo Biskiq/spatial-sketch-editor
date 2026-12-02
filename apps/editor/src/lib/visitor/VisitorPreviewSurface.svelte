@@ -22,6 +22,7 @@
 	import VisitorEntities from './VisitorEntities.svelte';
 	import VisitorFirstFrame from './VisitorFirstFrame.svelte';
 	import VisitorLayoutShell from './VisitorLayoutShell.svelte';
+	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
 	import type { LambertMaterialDescriptor } from '$lib/render/resources/material-descriptor';
@@ -87,9 +88,7 @@
 		sky?: SceneSky | null;
 	} = $props();
 
-	/** One render-resource owner for the Preview Canvas; see `StageCanvas`. */
 	const resources = provideRenderResources();
-	/** The paper reading's ground disc, from the Canvas store. */
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
 
@@ -381,6 +380,7 @@
 	>
 		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6">
 			{#snippet children()}
+			<WorldReflectionScope layout={geometry} {sky}>
 			{#if sky === null || sky.preset === 'studio'}
 				<!-- Paper: the Stage's own tone and neutral light, without the grid. Never a black void. -->
 				<T.Color attach="background" args={['#e9ebe6']} />
@@ -423,8 +423,8 @@
 				{modelUrls}
 				includeLights={sky !== null && sky.preset !== 'studio'}
 			/>
-			<!-- Renderer-observed first frame; inert unless the harness enables marks. -->
 			<VisitorFirstFrame {runEpoch} {active} />
+			</WorldReflectionScope>
 			{/snippet}
 		</CanvasHost>
 	</div>

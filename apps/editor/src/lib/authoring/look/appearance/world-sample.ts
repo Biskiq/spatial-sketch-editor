@@ -9,6 +9,12 @@
  * part of the subject the Finish covers: half a Wall's height for a Wall side,
  * the Room's tallest bounding Wall for its ceiling.
  */
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import {
+	reflectionAt,
+	reflectionForSurface,
+	worldReflectionSources,
+} from '$lib/render/world-reflection';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 import type { SceneSky } from '@portfolio/project-model/units';
@@ -96,6 +102,7 @@ export type FinishWorldSources = {
 		readonly revision: string;
 		readonly datumMeters: number;
 		readonly layout: LayoutUnitData;
+		readonly geometry?: CompiledLayoutGeometry;
 	} | null;
 	readonly sky: () => SceneSky | null;
 	readonly bounds: () => {
@@ -119,12 +126,24 @@ export function createFinishWorldSampler(
 		});
 		if (anchor === null) return null;
 		const bounds = sources.bounds();
+		const sky = sources.sky();
+		const acceptedSky = sky === null ? null : (shown.scene.environment?.sky ?? sky);
+		const reflectionSources = worldReflectionSources(acceptedSky);
+		const selection =
+			target.kind === 'surface' && shown.geometry !== undefined
+				? reflectionForSurface(shown.geometry, target.surface)
+				: reflectionAt(shown.geometry ?? null, anchor);
 		return worldLightSampleFor({
 			scene: shown.scene,
 			acceptedRevision: shown.revision,
 			targetKey:
 				target.kind === 'subject' ? `subject:${target.sourceId}` : finishCardTargetKey(target),
-			sky: sources.sky(),
+			sky,
+			reflection: {
+				selection,
+				acceptedSkyKey: acceptedSky === null ? null : JSON.stringify(acceptedSky),
+				source: selection === null ? null : (reflectionSources?.[selection] ?? null),
+			},
 			frame: stageWorldFrame({
 				snapshotBounds: bounds.stage,
 				paperContentBounds: bounds.paper,

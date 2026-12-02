@@ -1,3 +1,4 @@
+import type { SurfaceReflection } from './reflection-bindings';
 import { floorDatumOf } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry, CompiledRegion } from '@portfolio/layout-core/geometry';
 import { Group, Mesh, type Material } from 'three';
@@ -23,6 +24,7 @@ export function createRegionRepresentation(
 	treatment: MaterialTreatment | undefined = undefined,
 	viewGeneration?: () => FinishViewGeneration | null,
 	onFinishOutcome?: FinishOutcomeSink,
+	reflectionFor?: SurfaceReflection,
 ) {
 	const object3d = new Group();
 	object3d.name = 'LayoutRegions';
@@ -111,6 +113,7 @@ export function createRegionRepresentation(
 		resolveSurfaceLook,
 		viewGeneration,
 		onFinishOutcome,
+		reflectionFor,
 	});
 	function refreshSurfaceMaterials(): void {
 		if (entries.size === 0) return;
@@ -128,6 +131,7 @@ export function createRegionRepresentation(
 			resolveSurfaceLook,
 			viewGeneration,
 			onFinishOutcome,
+			reflectionFor,
 		});
 		refreshSurfaceMaterials();
 		previous.dispose();
@@ -145,10 +149,16 @@ export function createRegionRepresentation(
 		leases = [];
 	}
 	let compiled: CompiledLayoutGeometry['regions'] | undefined;
+	let rooms: CompiledLayoutGeometry['rooms'] | undefined;
 	return {
 		object3d,
 		update(geometry: CompiledLayoutGeometry): boolean {
-			if (geometry.regions === compiled) return false;
+			const reflectionChanged = reflectionFor && rooms !== geometry.rooms;
+			rooms = geometry.rooms;
+			if (geometry.regions === compiled) {
+				if (reflectionChanged) refreshSurfaceMaterials();
+				return !!reflectionChanged;
+			}
 			compiled = geometry.regions;
 			let changed = false;
 			const live = new Set<string>();
@@ -184,7 +194,8 @@ export function createRegionRepresentation(
 				changed = true;
 			}
 			releaseUnused();
-			return changed;
+			if (reflectionChanged) refreshSurfaceMaterials();
+			return changed || !!reflectionChanged;
 		},
 		/** A layer write only for the ids whose state actually changed. */
 		setLifted(ids: ReadonlySet<string>): boolean {

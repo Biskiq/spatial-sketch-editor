@@ -1,3 +1,4 @@
+import type { ReflectionBinding } from '../resources/reflection-store';
 /**
  * One drawn instance of an approved model, on this Canvas's stores.
  *
@@ -67,6 +68,7 @@ export {
 
 /** How a drawn instance's surfaces and shadows are styled. */
 export type ModelStyle = {
+	readonly reflection?: ReflectionBinding | null;
 	/** The resolved look, or null to keep the asset's own materials. */
 	readonly look: ModelLook | null;
 	/**
@@ -294,6 +296,7 @@ export function realizeModel(
 		bound: ReturnType<typeof bindLook> | null,
 		wireframe: boolean,
 		treatment: 'flat-colour' | 'clay' | undefined,
+		reflection: ReflectionBinding | null | undefined,
 	): MaterialLease {
 		// A provisional plan that the arrived mesh cannot actually sample keeps
 		// the resolved constants instead of drawing a half-bound surface. This is
@@ -315,12 +318,14 @@ export function realizeModel(
 			...(treatment === undefined ? {} : { treatment }),
 		};
 		// Natural (treatment absent) is exactly today's key, clone and lease count.
-		if (bound === null) return options.store.acquire(identity, undefined, templateMaterial);
+		if (bound === null)
+			return options.store.acquire(identity, undefined, templateMaterial, undefined, reflection);
 		return options.store.acquire(
 			{ ...identity, remap: bound.remap },
 			bound.maps,
 			undefined,
 			bound.views,
+			reflection,
 		);
 	}
 
@@ -350,6 +355,7 @@ export function realizeModel(
 							bound,
 							style.wireframe,
 							treatment,
+							style.reflection,
 						),
 					});
 				});
@@ -366,6 +372,7 @@ export function realizeModel(
 					bound,
 					style.wireframe,
 					treatment,
+					style.reflection,
 				),
 			});
 		});
@@ -391,6 +398,7 @@ export function realizeModel(
 
 	apply({
 		look: options.look,
+		reflection: options.reflection,
 		...(options.treatment === undefined ? {} : { treatment: options.treatment }),
 		wireframe: options.wireframe,
 		castShadow: options.castShadow,

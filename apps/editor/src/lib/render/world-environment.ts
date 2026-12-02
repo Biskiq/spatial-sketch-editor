@@ -62,7 +62,8 @@ export function worldEnvironmentLook(
 	if (!sky || sky.preset === 'studio') return null;
 	const cached = looks.get(sky);
 	if (cached) return cached;
-	const look = { ...resolveSkyLook(sky), plate: WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset].plate };
+	const resolved = resolveSkyLook(sky);
+	const look = { ...resolved, plate: colorHex(resolved.ground) };
 	looks.set(sky, look);
 	return look;
 }

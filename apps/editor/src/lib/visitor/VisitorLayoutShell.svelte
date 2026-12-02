@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { untrack } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
 	import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
@@ -103,6 +104,7 @@
 	 * `cacheKey` or whose Junction end geometry moved and releases a superseded
 	 * buffer in the same update.
 	 */
+	const reflections = useWorldReflections();
 	const walls = createWallRepresentation(
 		materials,
 		undefined,
@@ -111,7 +113,8 @@
 		() => invalidate(),
 		resolveSurfaceLook,
 		viewGeneration,
-		(outcome) => onFinishOutcome?.(outcome)
+		(outcome) => onFinishOutcome?.(outcome),
+		reflections?.forSurface
 	);
 
 	// Update and teardown are separate effects on purpose: Svelte runs a
@@ -159,7 +162,8 @@
 		() => invalidate(),
 		resolveSurfaceLook,
 		viewGeneration,
-		(outcome) => onFinishOutcome?.(outcome)
+		(outcome) => onFinishOutcome?.(outcome),
+		reflections?.forSurface
 	);
 	const regions = createRegionRepresentation(
 		materials,
@@ -168,7 +172,8 @@
 		resolveSurfaceLook,
 		undefined,
 		viewGeneration,
-		(outcome) => onFinishOutcome?.(outcome)
+		(outcome) => onFinishOutcome?.(outcome),
+		reflections?.forSurface
 	);
 	$effect(() => { if (regions.update(geometry)) invalidate(); });
 

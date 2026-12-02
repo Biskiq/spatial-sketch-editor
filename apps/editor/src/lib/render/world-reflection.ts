@@ -1,0 +1,157 @@
+import {
+	LAYOUT_GEOMETRY_EPSILON,
+	pointInPolygon,
+	type CompiledLayoutGeometry,
+	type CompiledRoom,
+} from '@portfolio/layout-core/geometry';
+import {
+	resolveLayoutSurfaceReference,
+	wallSideSign,
+	type LayoutSurfaceRef,
+} from '@portfolio/layout-core/plan';
+import type { SceneSky } from '@portfolio/project-model/units';
+import type { SkyColors } from './sky-background';
+import { worldEnvironmentLook } from './world-environment';
+
+type Rgb = readonly [number, number, number];
+export type ReflectionAnchor = readonly [number, number, number];
+export type ReflectionCategory = 'interior' | 'exterior';
+type Recipe =
+	| { readonly recipe: 'gallery-light/1'; readonly tint: Rgb }
+	| ({ readonly recipe: 'exterior-sky/1'; readonly ground: Rgb } & SkyColors);
+
+export type WorldReflectionSource = Recipe & { readonly key: string };
+
+function source<T extends Recipe>(recipe: T): T & { readonly key: string } {
+	return { ...recipe, key: JSON.stringify(recipe) };
+}
+
+export function worldReflectionSources(sky: SceneSky | null) {
+	const look = worldEnvironmentLook(sky);
+	if (look === null) return null;
+	const { horizon, zenith, ground, glow } = look;
+	const tint = (channel: number) => 0.9 + 0.1 * Math.min(1, Math.max(0, channel));
+	return {
+		interior: source({
+			recipe: 'gallery-light/1',
+			tint: [tint(horizon[0]), tint(horizon[1]), tint(horizon[2])],
+		}),
+		exterior: source({
+			recipe: 'exterior-sky/1',
+			zenith,
+			horizon,
+			ground,
+			glow: glow?.strength ? glow : null,
+		}),
+	};
+}
+
+const EPSILON = LAYOUT_GEOMETRY_EPSILON;
+
+function closed(room: CompiledRoom): boolean {
+	return (
+		room.overhead === 'closed' &&
+		!room.openSides?.length &&
+		room.floorPolygon.length >= 3 &&
+		room.ceilingPolygon.length >= 3 &&
+		room.ceilingElevation > room.floorElevation
+	);
+}
+
+function onBoundary(point: [number, number], polygon: CompiledRoom['floorPolygon']): boolean {
+	return polygon.some(([x, z], index) => {
+		const [endX, endZ] = polygon[(index + 1) % polygon.length]!;
+		const dx = endX - x;
+		const dz = endZ - z;
+		const length = Math.hypot(dx, dz);
+		if (length <= EPSILON) return Math.hypot(point[0] - x, point[1] - z) <= EPSILON;
+		const station = ((point[0] - x) * dx + (point[1] - z) * dz) / length;
+		return (
+			station >= -EPSILON &&
+			station <= length + EPSILON &&
+			Math.abs((point[0] - x) * dz - (point[1] - z) * dx) <= EPSILON * length
+		);
+	});
+}
+
+/** Room bounds and elevations are the compiler's merged World readings. */
+export function reflectionAt(
+	layout: CompiledLayoutGeometry | null,
+	[x, y, z]: ReflectionAnchor,
+	membership?: ReadonlySet<string>,
+): ReflectionCategory | null {
+	let ambiguous = false;
+	for (const room of layout?.rooms ?? []) {
+		if (!closed(room) || y < room.floorElevation - EPSILON || y > room.ceilingElevation + EPSILON)
+			continue;
+		if (
+			x < room.bounds2.min[0] - EPSILON ||
+			x > room.bounds2.max[0] + EPSILON ||
+			z < room.bounds2.min[1] - EPSILON ||
+			z > room.bounds2.max[1] + EPSILON
+		)
+			continue;
+		const point: [number, number] = [x, z];
+		const edge = onBoundary(point, room.floorPolygon);
+		if (!edge && !pointInPolygon(point, room.floorPolygon)) continue;
+		const between = y > room.floorElevation + EPSILON && y < room.ceilingElevation - EPSILON;
+		if ((!edge && between) || membership?.has(room.roomId)) return 'interior';
+		ambiguous = true;
+	}
+	return ambiguous ? null : 'exterior';
+}
+
+/** Use compiled face/room identity for the boundary and a face point for Regions. */
+export function reflectionForSurface(
+	layout: CompiledLayoutGeometry,
+	surface: LayoutSurfaceRef,
+): ReflectionCategory | null {
+	if (surface.kind === 'room-floor' || surface.kind === 'room-lid') {
+		const room = layout.rooms.find((candidate) => candidate.roomId === surface.roomId);
+		if (!room || resolveLayoutSurfaceReference(layout, surface).kind !== 'resolved') return null;
+		return closed(room) ? 'interior' : 'exterior';
+	}
+	if (surface.kind === 'wall-side') {
+		const wall = layout.walls.find((candidate) => candidate.wallId === surface.wallId);
+		if (!wall || wall.samples.length < 2) return null;
+		// Compiled Room wall samples follow the Room's oriented boundary walk.
+		// Its inside faces are left of that walk, as in the Layout surface resolver.
+		const first = wall.samples[0]!;
+		const next = wall.samples[1]!;
+		const sign = wallSideSign(surface.side);
+		for (const room of layout.rooms) {
+			if (!closed(room) || room.floorId !== wall.floorId) continue;
+			const use = room.walls.find((candidate) => candidate.segmentId === surface.wallId);
+			if (!use) continue;
+			const [start, end] = use.samples;
+			const last = use.samples.at(-1);
+			if (!start || !end || !last) continue;
+			const distance = ([x, z]: readonly [number, number]) =>
+				Math.hypot(x - first.point[0], z - first.point[1]);
+			const startDistance = distance(start.point);
+			const endDistance = distance(last.point);
+			const aligned =
+				Math.abs(startDistance - endDistance) > EPSILON
+					? endDistance - startDistance
+					: next.tangent[0] * start.tangent[0] + next.tangent[1] * start.tangent[1];
+			if (aligned * sign > 0) return 'interior';
+		}
+		const middle = wall.samples[Math.floor((wall.samples.length - 1) / 2)]!;
+		const after = wall.samples[Math.floor((wall.samples.length - 1) / 2) + 1]!;
+		return reflectionAt(layout, [
+			(middle.point[0] + after.point[0]) / 2 + (middle.normal[0] * sign * wall.thickness) / 2,
+			(wall.bounds3.min[1] + wall.bounds3.max[1]) / 2,
+			(middle.point[1] + after.point[1]) / 2 + (middle.normal[1] * sign * wall.thickness) / 2,
+		]);
+	}
+	const resolved = resolveLayoutSurfaceReference(layout, surface);
+	if (resolved.kind !== 'resolved') return null;
+	const face = resolved.faces[0];
+	if (!face?.polygon.length) return null;
+	const sum = face.polygon.reduce(([x, y, z], p) => [x + p[0], y + p[1], z + p[2]], [0, 0, 0]);
+	return reflectionAt(layout, [
+		sum[0] / face.polygon.length,
+		sum[1] / face.polygon.length,
+		sum[2] / face.polygon.length,
+	]);
+}

@@ -1,25 +1,9 @@
 /**
- * The inspection host: one per editor, on the editor's own renderer.
- *
- * It owns no authority. A subject resolves through `inspection-subject`, its
- * material comes from the Canvas's store, its lights from the Canvas's realizer
- * and its pixels from the one inspection draw. The host owns only the schedule:
- *
- * - **One interactive inspection.** A new request replaces the old one at once;
- *  the replaced request publishes nothing further. An unchanged settled request
- *  re-emits its state, so a settled host makes zero draws.
- * - **One render lane.** Interactive work runs before queued thumbnails; each
- *  draw holds its leases only until its readback.
- * - **Generations.** `attach`/`detach` follow the CanvasHost's observed renderer.
- *  Losing it cancels work and drops GPU caches; the last live request and the
- *  queued thumbnails resume on the next attach.
- * - **Sources.** A complete set is leased together. When an image fails, each
- *  view is leased alone so its siblings still read; Retry reloads only failed
- *  images. One draft scope serves every edit over the same source set.
- * - **Thumbnails.** Studio, lit and untreated at any requested size and geometry.
- *  Only a complete `ready` result is cached, under its catalogue or project
- *  scope. Drafts and World readings never enter that cache.
+ * Renderer-scoped inspection. The lane serializes live previews, thumbnail
+ * readbacks and texel work. Session retirement cancels pending reads and releases
+ * geometries, rigs, reflection targets and image scopes.
  */
+import { createInspectionReflections } from './inspection-reflections';
 import { Color, Mesh, Scene, type BufferGeometry } from 'three';
 import type { BoundInputs, FieldProvenance } from '@portfolio/project-model/materials';
 import type { RendererBackend } from '$lib/render/renderer-backend';
@@ -226,6 +210,7 @@ type Session = {
 	readonly controller: AbortController;
 	readonly geometries: Map<InspectionGeometryKind, BufferGeometry>;
 	readonly rigs: Map<InspectionRig, InspectionLighting>;
+	readonly reflections: ReturnType<typeof createInspectionReflections>;
 };
 
 type Live = {
@@ -463,6 +448,7 @@ export function createInspectionHost(options: {
 		if (previous === null) return;
 		session = null;
 		previous.controller.abort();
+		previous.reflections.dispose();
 		for (const geometry of previous.geometries.values()) disposeQuietly(geometry);
 		for (const rig of previous.rigs.values()) disposeQuietly(rig);
 	}
@@ -672,14 +658,25 @@ export function createInspectionHost(options: {
 				}
 			}
 
+			const binding =
+				display === 'lit' && resolved.lit.metalness >= 0.5 && world?.reflection
+					? await current.reflections.bindingFor(world.reflection)
+					: null;
+			if (signal.aborted) return null;
 			let material;
 			if (display === 'lit') {
 				const { finish, ...plain } = resolved.lit;
 				const complete = finish?.entries.every((entry) => views[entry.view] !== undefined) === true;
 				// `clip: false`: the Stage's slice never cuts a swatch.
 				const lease = complete
-					? materials.acquire({ ...resolved.lit, clip: false }, undefined, undefined, views)
-					: materials.acquire({ ...plain, clip: false });
+					? materials.acquire(
+							{ ...resolved.lit, clip: false },
+							undefined,
+							undefined,
+							views,
+							binding,
+						)
+					: materials.acquire({ ...plain, clip: false }, undefined, undefined, undefined, binding);
 				releaseMaterial = () => lease.release();
 				material = lease.material;
 			} else {
@@ -923,6 +920,7 @@ export function createInspectionHost(options: {
 			retireSession();
 			epoch += 1;
 			session = {
+				reflections: createInspectionReflections(state.renderer),
 				renderer: state.renderer,
 				backend: state.backend,
 				viewGeneration: {

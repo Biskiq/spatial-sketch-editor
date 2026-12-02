@@ -1,3 +1,4 @@
+import type { SurfaceReflection } from '../reflection-bindings';
 import type { MaterialStore, MaterialTextureMaps } from '$lib/render/resources/material-store';
 import type { TextureLoadScope } from '$lib/render/resources/texture-store';
 import {
@@ -54,6 +55,7 @@ export function createSceneSurfaceMaterials(input: {
 	readonly scope: TextureLoadScope | null;
 	readonly onMaterialChange: () => void;
 	readonly resolveSurfaceLook?: SceneSurfaceLookResolver;
+	readonly reflectionFor?: SurfaceReflection;
 	/** The owning Canvas's generation; a replacement refuses only its own loads. */
 	readonly viewGeneration?: () => FinishViewGeneration | null;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */
@@ -239,10 +241,20 @@ export function createSceneSurfaceMaterials(input: {
 			const look = lookFor(surface);
 			if (look === null) return null;
 			const resolved = descriptorFor(look);
-			const key = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}`;
+			const binding =
+				resolved.descriptor.kind === 'standard' && resolved.descriptor.metalness >= 0.5
+					? input.reflectionFor?.(surface)
+					: null;
+			const key = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
 			let lease = leases.get(key);
 			if (lease === undefined) {
-				lease = input.store.acquire(resolved.descriptor, resolved.maps, undefined, resolved.views);
+				lease = input.store.acquire(
+					resolved.descriptor,
+					resolved.maps,
+					undefined,
+					resolved.views,
+					binding,
+				);
 				leases.set(key, lease);
 			}
 			return lease.material;

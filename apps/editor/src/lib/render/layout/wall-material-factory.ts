@@ -1,3 +1,5 @@
+import type { SurfaceReflection } from '../reflection-bindings';
+import type { ReflectionBinding } from '../resources/reflection-store';
 import { getMaterial } from '$lib/content/materials';
 import { applyTreatment } from '$lib/render/materials/treatment';
 import type { WallMeshMaterialFactory } from '$lib/render/wall-geometry-adapter';
@@ -69,6 +71,7 @@ export function createVisitorWallMaterialFactory(
 		readonly cutaway?: true;
 		readonly scope?: TextureLoadScope | null;
 		readonly resolveSurfaceLook?: SceneSurfaceLookResolver;
+		readonly reflectionFor?: SurfaceReflection;
 		readonly onMaterialChange?: () => void;
 		/** The owning Canvas's generation; a replacement refuses only its own loads. */
 		readonly viewGeneration?: () => FinishViewGeneration | null;
@@ -306,12 +309,15 @@ export function createVisitorWallMaterialFactory(
 			: { descriptor: { ...look.material, textures }, maps: variant.maps };
 	}
 
-	function leaseFor(look: SurfaceLook): ReturnType<MaterialStore['acquire']> {
+	function leaseFor(
+		look: SurfaceLook,
+		binding?: ReflectionBinding | null,
+	): ReturnType<MaterialStore['acquire']> {
 		const resolved = descriptorFor(look);
-		const leaseKey = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}`;
+		const leaseKey = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
 		let lease = leases.get(leaseKey);
 		if (lease === undefined) {
-			lease = store.acquire(resolved.descriptor, resolved.maps, undefined, resolved.views);
+			lease = store.acquire(resolved.descriptor, resolved.maps, undefined, resolved.views, binding);
 			leases.set(leaseKey, lease);
 		}
 		return lease;
@@ -319,7 +325,12 @@ export function createVisitorWallMaterialFactory(
 
 	const factory: WallMeshMaterialFactory = (_surfaceKey, mesh, paintSide) => {
 		const look = paintSide === undefined ? defaultLook(mesh) : ensureLook(mesh, paintSide);
-		const lease = leaseFor(look);
+		const wallId = mesh.wallRanges[0]?.segmentId;
+		const binding =
+			wallId !== undefined && paintSide !== undefined && look.material.metalness >= 0.5
+				? options.reflectionFor?.({ kind: 'wall-side', wallId, side: paintSide })
+				: null;
+		const lease = leaseFor(look, binding);
 		return { material: lease.material };
 	};
 

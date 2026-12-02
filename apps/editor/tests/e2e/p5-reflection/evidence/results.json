@@ -1,0 +1,365 @@
+{
+  "matrix": {
+    "webgpu": {
+      "lifetime": {
+        "orbitBuilds": 0,
+        "beforeTeardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        },
+        "teardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        }
+      },
+      "presets": {
+        "daylight": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.02492,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 1.07726,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84059,
+              "brass": 0.69822
+            },
+            "exterior": {
+              "steel": 0.47691,
+              "brass": 0.54401
+            }
+          }
+        },
+        "overcast": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.0312,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.77294,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84063,
+              "brass": 0.69817
+            },
+            "exterior": {
+              "steel": 0.42164,
+              "brass": 0.48567
+            }
+          }
+        },
+        "dusk": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.03123,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 2.75602,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84178,
+              "brass": 0.6972
+            },
+            "exterior": {
+              "steel": 0.10367,
+              "brass": 0.10391
+            }
+          }
+        },
+        "studio": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.01287,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.58074,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.00261,
+              "brass": 0.00221
+            },
+            "exterior": {
+              "steel": 0.00262,
+              "brass": 0.00095
+            }
+          }
+        }
+      }
+    },
+    "webgl2": {
+      "lifetime": {
+        "orbitBuilds": 0,
+        "beforeTeardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        },
+        "teardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        }
+      },
+      "presets": {
+        "daylight": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 1.07726,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84053,
+              "brass": 0.69811
+            },
+            "exterior": {
+              "steel": 0.47695,
+              "brass": 0.54395
+            }
+          }
+        },
+        "overcast": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.77294,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84057,
+              "brass": 0.69812
+            },
+            "exterior": {
+              "steel": 0.42151,
+              "brass": 0.48579
+            }
+          }
+        },
+        "dusk": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 2.75602,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84173,
+              "brass": 0.69693
+            },
+            "exterior": {
+              "steel": 0.10369,
+              "brass": 0.10389
+            }
+          }
+        },
+        "studio": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.58074,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.00261,
+              "brass": 0.0022
+            },
+            "exterior": {
+              "steel": 0.00262,
+              "brass": 0.00094
+            }
+          }
+        }
+      }
+    }
+  },
+  "violations": [],
+  "sconceSHA256": "97ee7ada8e3b2d205e3dbdca8982188a76102f9865ac8e6b0a4ebcc06bf2ad8c",
+  "prepared": {
+    "webgpu": {
+      "readings": {
+        "preview": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "cancel": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "commit": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "reopen": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      },
+      "recovery": [
+        {
+          "backend": "webgpu",
+          "generation": 1,
+          "route": 0,
+          "stats": {
+            "builds": 1,
+            "failures": 0,
+            "running": 0,
+            "ready": 1,
+            "peakReady": 1,
+            "staleResults": 0
+          },
+          "global": false
+        },
+        {
+          "backend": "webgl2",
+          "generation": 2,
+          "route": 0,
+          "stats": {
+            "builds": 1,
+            "failures": 0,
+            "running": 0,
+            "ready": 1,
+            "peakReady": 1,
+            "staleResults": 0
+          },
+          "global": false
+        }
+      ],
+      "replacement": {
+        "backend": "webgpu",
+        "generation": 0,
+        "route": 2,
+        "stats": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "global": false
+      },
+      "retired": [
+        {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      ]
+    },
+    "webgl2": {
+      "readings": {
+        "preview": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "cancel": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "commit": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "reopen": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      },
+      "recovery": [],
+      "replacement": {
+        "backend": "webgl2",
+        "generation": 0,
+        "route": 2,
+        "stats": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "global": false
+      },
+      "retired": [
+        {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      ]
+    }
+  }
+}
