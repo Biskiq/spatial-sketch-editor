@@ -157,7 +157,6 @@ export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number)
 			ceilingMeters = floor.datum;
 		}
 	}
-	if (atOrBelow === null && ceilingMeters === null) return null;
 	// §6.4: the window reaches the highest datum at or below the horizon, which is
 	// this Level's own datum — the storey below is the trace, not Plan content.
 	const depthBottomMeters = atOrBelow ?? datumMeters - 1.2;
@@ -174,6 +173,9 @@ export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number)
 			}
 		}
 	}
+	// A document whose Levels all share the working datum has no tier above or
+	// below it, so it keeps the single-Level evaluation.
+	if (below === null && ceilingMeters === null) return null;
 	return { datumMeters, below, ceilingMeters, depthBottomMeters };
 }
 

@@ -449,10 +449,15 @@ export function evaluateLayoutPlan(
 									(candidate) =>
 										candidate.levelId === undefined || candidate.levelId === below.levelId,
 								),
-								levelBelowMeasurement(below, tiers.datumMeters, context.target, measurement.filter),
+								levelBelowMeasurement(
+									below,
+									tiers.depthBottomMeters,
+									context.target,
+									measurement.filter,
+								),
 							),
 							below,
-							tiers.datumMeters,
+							tiers.depthBottomMeters,
 							context.generationId,
 						),
 		},

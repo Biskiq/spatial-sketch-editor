@@ -102,8 +102,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 979,
-			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
+			"lines": 811,
+			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the extracted retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
 		},
 		{
 			"path": "packages/project-model/src/channels/negotiate.ts",
@@ -737,8 +737,8 @@
 		{
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
-			"line": 378,
-			"lines": 602,
+			"line": 384,
+			"lines": 432,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{

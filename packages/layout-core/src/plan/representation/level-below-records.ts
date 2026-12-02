@@ -30,7 +30,12 @@ export function levelBelowOfRecords(input: {
 	const tiers = input.tiers;
 	if (tiers === null || tiers.below === null) return null;
 	const below = tiers.below;
-	const measurement = levelBelowMeasurement(below, tiers.datumMeters, input.target, input.filter);
+	const measurement = levelBelowMeasurement(
+		below,
+		tiers.depthBottomMeters,
+		input.target,
+		input.filter,
+	);
 	const evaluated: Evaluated[] = [];
 	input.eachSource((_kind, _id, record) => {
 		// Every candidate of one compiled source carries the same Level; measuring the
@@ -39,5 +44,5 @@ export function levelBelowOfRecords(input: {
 		if (levelId !== undefined && levelId !== below.levelId) return;
 		for (const entry of measureCandidates(record.candidates, measurement)) evaluated.push(entry);
 	});
-	return levelBelowTrace(evaluated, below, tiers.datumMeters, input.generationId);
+	return levelBelowTrace(evaluated, below, tiers.depthBottomMeters, input.generationId);
 }
