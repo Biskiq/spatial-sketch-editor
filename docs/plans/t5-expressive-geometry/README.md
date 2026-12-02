@@ -1,31 +1,7 @@
 # T5 — Expressive geometry
 
-T5 grows native creation into revisable objects, procedural assemblies, controlled surfaces and
-geometric refinement for sophisticated spatial experiences.
-Basic shape creation, direct manipulation and independent My Objects copies are already landed.
+Object Studio dual entry and native outline/depth revision landed in #369 and #372. My Objects supports detached Forms and G1 supports reusable rigid groups. An intrinsic object definition, procedural members and additional geometry families are planned.
 
-**One direction:** the [umbrella plan](./umbrella-plan.md) replaces the earlier native-form plan
-and PR #266's experimental C1–C6 sequence. Its [Studio journey specification](../../design-system/object-studio.md)
-is the UX part of that same plan, not an alternative architecture.
+The owner has accepted this roadmap and its bounded Study checkpoint; implementation acceptance remains per capability. After T1–T2 dock the single-level support and appearance contracts, begin with the plinth's editable parts and independent assembly reuse. The [umbrella plan](./umbrella-plan.md#capability-sequence) owns the sequence, the single-level Chopin integration checkpoint, and the subsequent native depth. The [Studio journeys](../../design-system/object-studio.md) own the UX. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns instrument validation and exchange, and the [Romantic Artisan visual reference](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md) sets visual quality guidance without expanding the checkpoint cut.
 
-**Start after #266 merges:** `studio.dual-entry` — World-origin and standalone Studio over
-the existing Scene, Camera, history and Save. The plan gives implementation seams, acceptance cases
-and the target UX; no separate T5 approval cycle is required. Geometry research, assemblies and a new
-source format are not prerequisites for this first capability. The same plan defines parametric
-assemblies, linked instances and controlled surfaces as concrete extensions; ordered generator
-operations are one representation family, not the creative ceiling.
-
-This is planned work, not evidence of implementation or owner acceptance. The plan's
-[owner decisions](./umbrella-plan.md#owner-decisions) distinguish the settled planning direction
-from compatibility/dependency choices needed only by later consumers. Verification follows the
-[test contract](../../../apps/editor/tests/README.md).
-
-Durable authority remains in [architecture](../../reference/architecture.md),
-[Scene](../../reference/scene.md), [resources](../../reference/resources.md),
-[persistence](../../reference/persistence.md) and the
-[approved shell](../../design-system.md).
-Implementation promotes enduring rules into those references and removes completed planning text;
-it does not create another authority or a closeout document.
-
-[Reconciliation and research evidence](../../../broad-research/native-modeling-freedom/PROPOSAL.md)
-preserves alternatives, technical cautions and links to the original studies and prototypes.
+Use the existing [Scene](../../reference/scene.md), [resources](../../reference/resources.md), [persistence](../../reference/persistence.md) and [verification](../../../apps/editor/tests/README.md) contracts for each slice. Promote durable rules into their owning references as implementation lands.

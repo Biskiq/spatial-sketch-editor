@@ -1,12 +1,8 @@
 # T5 Expressive Geometry — implementation umbrella
 
-**PR #266 · planning only · reviewed against main `cda02e61` (2026-11-07).**
-This is the single proposed T5 direction. It replaces the earlier native-form/Object Focus plan
-and the research proposal's C1–C6 experimental promotion sequence. The
-[Studio journeys](../../design-system/object-studio.md) specify its UX. The
-[evidence note](../../../broad-research/native-modeling-freedom/PROPOSAL.md) retains the alternatives;
-research and prototype designs are supporting evidence, not competing implementation instructions.
-Nothing here records an owner approval, changes a codec, admits a dependency or activates production.
+**Status: owner-accepted roadmap and integration cut; implementation and product acceptance remain per capability.**
+
+**Planning baseline** · editor main `c85203f8d`, Asset Factory [WP-1 at `7333026`](https://github.com/Biskiq/3d-asset-factory/blob/7333026/docs/workbench/wp1_results.md) and the consolidated [Romantic Artisan visual reference (`dba26cb`)](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md). The [Studio journeys](../../design-system/object-studio.md) own the UX. This blueprint owns the native implementation order and the single-level Study acceptance cut. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns offline instruments and handoffs. The visual reference guides artistic quality inside the planned scope without adding engineering commitments beyond it. Pending slices below require implementation and acceptance in their owning repository. Acceptance of this roadmap does not admit a dependency, authorize a format change, or record shipped capability.
 
 ## Direction and ceiling
 
@@ -41,28 +37,22 @@ General constraint solving, B-rep, subdivision/patch evaluation and richer proce
 admitted by concrete consumers, not prebuilt as a universal engine. Complexity is justified by the
 creative and revision need; implementation ease is not the selection criterion.
 
-## Baseline on current main
+## Baseline at reconciliation
 
 | Evidence | Consequence for this plan |
 | --- | --- |
-| [F2 and persistence](../../reference/persistence.md): envelope 1, Layout 6, Scene 5, Camera 1, Experience 4, resources 2 | Scene 4 is historical. Scene 5 is already shipped; a later shaping cutover cannot be called “promotion to Scene 5.” Recheck versions before each format PR. |
-| [Scene form source](../../../packages/project-model/src/scene.ts), [planners](../../../packages/project-model/src/scene-planning/planners.ts) | One extruded keyed outline, positive extent, `form.scale` and `nextKey`. Create, size, name, ordinary transforms, duplicate, delete and detached library insertion exist. Outline revision, holes, operation lists and assemblies do not. |
+| [Unit codecs](../../../packages/project-model/src/units/types.ts) and [persistence](../../reference/persistence.md) | Envelope 1, Layout 13, Scene 13, Camera 1, Experience 4, resources 3 at this baseline. Serialize later owning format changes against the docked head. |
+| [Scene form planners](../../../packages/project-model/src/scene-planning/planners/forms.ts) and [profile revision](../../../apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts) | Studio dual entry (#369) and existing keyed outline/depth revision (#372) landed. One extruded outline, its scale and independent Form copies are available. |
 | [geometry-core](../../../packages/geometry-core/src/index.ts) and [extrusion](../../../packages/geometry-core/src/extrude.ts) | Runtime-safe TS profile/extrusion evaluator, evaluator version 1, with `earcut` and `robust-predicates`. It is not a general solid kernel. Current footprint and render layout assume one extruded ring. |
 | [Form library](../../../packages/project-model/src/library/form-library.ts) | Payload 1 is immutable, content addressed, owner scoped, single-form source. It is not mutable draft storage or a shared-instance update mechanism. |
 | [Boot](../../../apps/editor/src/lib/authoring/stage/boot-state.ts), [support](../../../packages/project-model/src/scene-planning/support.ts) | Empty-Layout projects and datum support already exist. `create` and `open` are different intents; a missing project must never turn into a new draft. |
-| [F.1](../../reference/architecture.md) and [Scene destination](../../reference/scene.md) | Whole Scene entities resolve; non-null components currently refuse. Clusters and Three children are not assemblies. Definitions, components and their providers need a real first consumer. |
+| [F.1](../../reference/architecture.md) and [Scene destination](../../reference/scene.md) | Whole Scene entities resolve; non-null components currently refuse. G1 rigid groups and saved Group items reuse placed entities. They supply placement and copy logic, while definitions need intrinsic local component identity. Definitions, components and their providers need a real first consumer. |
 | [Host acceptance](../../../apps/editor/src/lib/authoring/stage/host-acceptance.ts), [Camera session](../../../apps/editor/src/lib/authoring/stage/camera-session.ts) | Reuse unit F4 and the one Camera-output protocol. Source changes invalidate old inspection tickets; return after editing needs a revalidated Camera intent, not replay of a stale ticket. |
 | [Acceptance coordinator](../../../apps/editor/src/lib/authoring/f4/acceptance-coordinator.ts), [unit preparation](../../../packages/project-model/src/units/acceptance.ts) | Planner preparation currently returns a synchronous `PrepareResult`. The async host install does not make expensive worker-backed preparation an implemented capability. |
 | [Renderer](../../../apps/editor/src/lib/render/entities/form-geometry.ts), [Scene contract](../../reference/scene.md) | Stage and visitor Preview render native forms. Public release still refuses them. The renderer infers cap/side layout from extrusion buffers; arbitrary meshes cannot simply be passed through it. |
 | [Planning guidance](../../README.md), [test contract](../../../apps/editor/tests/README.md) | Implementation PRs retain the full repository merge contract. No hold is inferred from old research; documentation and architecture gates apply here. |
 
-The baseline inspection matched main `cda02e61` with a complete report and no failing gate checks.
-This is baseline evidence, not a stored maturity declaration. Issue [#272](https://github.com/Biskiq/spatial-sketch-editor/issues/272) remains relevant
-to metadata scope enforcement. Every new planner must prove unchanged envelope metadata as well as
-unchanged foreign units; it must not depend on that gap. Issues
-[#274](https://github.com/Biskiq/spatial-sketch-editor/issues/274) (focus restoration) and
-[#273](https://github.com/Biskiq/spatial-sketch-editor/issues/273) (stale browser locators) inform the
-actual return/keyboard tests, not a new project-wide prerequisite bundle.
+T1 ML0, ML1 and ML6a and T2 P1–P3 have merged. T2 P10 and [integrated acceptance #405](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remain the appearance foundation exit. Preserve envelope metadata and foreign units in each new planner. Recheck the actual codec and remaining T1/T2 work at docking.
 
 ## Architectural decisions
 
@@ -109,7 +99,7 @@ Only the first family exists today. The controlled-surface capability below supp
 different source family. The other rows are extension contracts, not selected kernels or promised
 tools. No empty variants, plugin registry, universal half-edge model or generic operation IR land
 in the first Studio PR. Introduce typed family dispatch with its first additional consumer; reject
-unknown required kinds. Existing Scene 5/payload 1 data are not wrapped or migrated by this plan.
+unknown required kinds. Keep the existing Form payload and the admitted format policy until the owning consumer changes them.
 
 Every admitted family supplies the same *obligations*, with a small runtime-safe adapter: strict
 parse/version validation; declared input/result class (curve, surface or solid); supported typed
@@ -425,42 +415,43 @@ Old kernel microbenchmarks do not certify integrated editor or visitor responsiv
 
 ## Capability sequence
 
-These are product outcomes and implementation PRs, not authorization stages. PRs can subdivide a
-capability at the integration seams below; do not label a headless helper as a working creator
-journey. Every dependency is semantic, not an area handoff. Keep the remaining sequence here rather
-than opening a new umbrella in each PR. A capability's draft holds only its concrete implementation
-plan and any newly resolved decisions; remove completed planning text at merge.
+### Docking and delivery order
 
-| Order / capability | Dependency | Useful completion | Risk and stopping boundary |
-| --- | --- | --- | --- |
-| **1. `studio.dual-entry`** | Landed core and this UX specification | World or direct entry, create/size, Save/reopen, switch roots, return and reuse with existing source | Shared shell; no new modeling source or dependency. |
-| **2. `studio.profile-revision`** | 1 | Change existing outline controls and extrusion depth; reopen and continue | No topology/key allocation or new persisted fields. Refuse invalid profiles. |
-| **3. `scene.object-definition`** | 1, 2 | Flat editable multi-part objects with durable components | First Scene/resource/component consumer. No nested or shared-instance edits yet. |
-| **4. `studio.assembly-reuse`** | 3 | Save an assembly snapshot and insert/open independent editable copies | Typed library/API closure; no mutable library drafts. |
-| **5. `studio.parametric-assembly`** | 3, 4 | Bind dimensions/part placement to named parameters and repeat a part with stable members | Local typed acyclic relationships; no solver, scripts or silently baked child edits. |
-| **6. `scene.definition-instances`** | 5 | Explicit linked local instances, edit reach and detach | Pinned immutable revisions and atomic affected-use validation; no automatic library updates. |
-| **7. `studio.control-surface`** | 2, 3, 4 | Create/edit a bounded control surface as a distinct source, alone or in a reusable assembly | First multi-representation/result-class consumer; no inferred thickness or general mesh conversion. |
-| **8. `studio.profile-holes`** | 2 | Make and revise a pierced panel/frame | Profile topology extension; generalized result seam and all consumers land here if not already supplied by 7. |
-| **9. `studio.stretch`** | Generalized result seam from 7 or 8 | Lengthen a bounded band with explicit fixed/translated regions | First ordered shape operation, initially on extruded solids. No universal preservation claim. |
-| **Evidence: `studio.geometry-research`** | Named blocked recess task | Admit/narrow/reject one bounded solid route | Retained correctness corpus, no product acceptance shortcut. Independent of 3–9; optional dependency admission still applies. |
-| **10. `studio.solid-combine`** | Positive solid evidence and generalized result seam | Saved, revisable local cutter/adder operations in Studio | Async admission + API/Preview parity; no automatic face editor. |
+Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel.
 
-The numbering gives a default implementation order, not a mandatory serial chain. After profile
-revision, holes can proceed without waiting for assemblies; surface/procedural capabilities do not
-wait for a solid kernel. The first result-seam consumer owns that integration PR and shapes it as a first-party table keyed
-by representation family (evaluation, footprint/bounds for pick and Paper, one renderer entry
-shared by Stage and visitor), not a plugin registry; later consumers
-extend its declared capabilities, not a competing geometry pipeline. Format/dependency review follows
-the normal review at the actual consuming PR, with the dispositions at the end of this plan.
+| Order | Owner and deliverable | Acceptance before the next consumer |
+| --- | --- | --- |
+| Landed | `studio.dual-entry` and `studio.profile-revision` | Exercise both through their existing routes. Close the T5 Outline fit at 800×600 on the changed Studio journey. |
+| 1 | T5 `scene.object-definition`, then `studio.assembly-reuse`. Reuse G1 rigid transforms, placement and library services. Add the intrinsic component provider and pinned local definition. | Promote a plinth in place, edit a part, place a detached copy, cold reopen both. Source, locks, identity and F4 history survive. See the component and reuse specifications below. |
+| 2 | T5 `studio.profile-holes`. This first consumer generalizes the extrusion result across rendering, Paper, picking, support and Preview. Can proceed alongside definitions from the landed profile editor. | Move a hole in a boiserie panel. The opening stays empty in Stage, Plan and Preview. Reject touching contours before triangulation. |
+| 3 | T5 `studio.parametric-assembly`. Use affine dimension/pose bindings and stable linear repeat on the reusable definition. | Resize the plinth or a bay of panelwork and change its repeat count. Surviving members keep identity, removed ones retire, and the independent copy retains its prior dimensions. |
+| 4 | T5 `studio.revolve`. Deliver a full-turn profiled solid for the Study socle or turned finial. Harvest the native-form lab and consume the same turned-part fixture in Factory. | Revise diameter/profile, save, cold reopen and inspect the part in a reusable definition. This closes the native tool set for the Study. |
 
-Capability ids are planning identifiers, not a registration step. Existing `studio.dual-entry` and
-`studio.geometry-research` keep their identities. The old engine/experimental/demo/promotion rows
-are retired. A demonstration is evidence for these capabilities, not a separate capability that
-makes all prior work count as accepted.
-`studio.geometry-research` remains the evidence identifier for the retained solid-route question;
-it does not require a separate research program/PR before every geometry capability. Resolve the
-bounded question in the consuming solid capability draft. Headless evidence does not count as a
-core creator journey for `studio.solid-combine` or any other product capability.
+**Full-turn implementation.** Use a keyed closed meridian confined to one side of its axis, with an explicit local axis and seam. For the Study admit a single boundary run on the axis for a solid socle, with positive radii along the remaining contour interior. Collapse on-axis rings to poles or omit degenerate axis faces, weld the geometric seam and duplicate only its UV vertices. Each meridian segment that sweeps a surface carries a source-keyed role. Reject self-overlap, negative radius and unsupported topology before Apply. Use a pinned, bounded angular sampling table and the existing deterministic profile sampling. Validate winding, adjacency, radial bounds at the cardinal directions and chord error. Freeze the table and vertex/index ordering in the literal-input goldens. The consumer adds Scene/library source, metre UVs, support, projection and one editable Studio task to the shared result seam. The [native-form lab](../../../prototypes/native-form-lab/FINDINGS.md) supplies keyed-profile and cap-lifetime examples. Reuse its fixtures in owning tests without importing prototype modules. Partial turns and swept paths follow the Study.
+
+**Shared implementation.** Geometry-core owns the production evaluator for extrusion, holes and full turns. Factory can generate inputs and invoke a pinned editor revision offline for forms within those bounds. Factory owns the first numeric reference for the more general swept molding, scroll and mate-frame witnesses. Pass metre profiles, keyed paths, local frames, supported ranges, expected bounds/roles, UV seams and refusal examples with a reproducible version and licence. Reuse the function where portable. Where a runtime adapter is necessary, prove it on the same literal fixtures against the reference. The editor owns semantic IDs, editable controls, F4, Save and visitor evaluation. A transfer can fail browser admission while its offline master continues in production.
+
+### Single-level Chopin exit
+
+Separate two outcomes so the visual reference raises production quality without expanding engineering scope:
+
+1. **Committed integration checkpoint (the exit below).** Complete the already-scheduled T1 single-level path (including landed arched Wall openings), T2 `P1`–`P10` (`#405`, including assignment-local Align `P4`, selective metal/pane reflection `P5`, local fixture shadows and painted-ceiling reception `P6`, optical/Glow profiles `P7`, fixture requalification `P8`, and Artwork picking/Trim/glazing `P9`), the four T5 slices above, and the corresponding Factory assignments (`WP-2`–`WP-7`), then build the live single-level Study inside Biskiq.
+2. **Desired polished showcase (post-checkpoint, unscheduled).** Work toward full parity with the [Romantic Artisan visual reference](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md) through subsequent improvements prioritized from actual deficiencies observed in the constructed Study — not pre-scheduled before building it.
+
+In a saved Study project build a native multipart display plinth with a turned socle and a pierced, repeated boiserie bay. Place the approved Factory bust and staged open-lid Pleyel as whole imports, alongside the committed Study furniture, draped curtain, vitrine with hand cast, framed T2 `P9` Artwork and T2 `P8`/shipped practical fixtures. Through Studio, revise a part profile and a repeat, Undo/Redo once per accepted change, then open an independent library copy and verify the original dimensions. Save and cold reopen with exact pins. In the same Layout room, verify Finish scale and orientation on the Layout wall and floor (using `P4` Align where needed), catalogue appearance on reusable parts, floor contact, Plan aperture picking, matching Stage and visitor Preview, and Camera-owned room and 0.3 m views in the Guide. Factory supplies the accompanying masters, import checks and artistic plates. A substitute GLB can unblock room rehearsal but cannot pass the native edit or the final Pleyel witness.
+
+**Provisional substitutes at the checkpoint.** Where the visual plates depict features outside the committed cut, use honest substitutes rather than expanding scope: a T1 arched Wall opening (with optional static sash/mullion insert) instead of a parametric arched-window muntin kit; a clean painted T1 ceiling lid (receiving `P6` shadows) and optional static Factory ornament (`Panel-500k-1024-L4` or clean boiserie bay) instead of native swept cornices, coffered ceilings, or an arched sculptural niche with a bespoke Muse relief; shipped/P8 fixtures and ordinary Spot/Point lights instead of a bespoke 6-arm chandelier and picture light; and `P9` built-in frame swatches instead of custom carved gilt frame profiles. Missing showcase dressing props (piano stool, side tables, floral vase, bespoke candlestick, bespoke rug) are not checkpoint blockers.
+
+Stop the focus period here. Shared definition edits, general booleans, joint playback, per-face paint, free sculpting, a multilevel Museum, public release, and unscheduled showcase renderer/material polish (filmic tone mapping, indirect GI bounce, velvet sheen/clearcoat, thick refractive glass, SSAO/SSR, KTX2 streaming, exterior foliage scenery) add no evidence to this edit-and-inspect checkpoint. Keep them with their owning plans and the [reconciled capability-gap register](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/art-direction/romantic-artisan/technical_reconciliation_and_gaps.md). Product route failures go back to their owner with the project and failing edit. Preserve the master and report an appearance gap if the current renderer cannot express its finish.
+
+### After the Study
+
+Prioritize subsequent native depth and showcase polish from deficiencies observed in the constructed Study checkpoint, preserving the architectural seams below rather than pre-scheduling polish work:
+
+1. Extend generators to bounded keyed sweeps. Factory owns period profiles, Bishop transport and join/miter witnesses on furniture. Harvest its validated pure function or run the same pinned evaluator offline. Use lab frame-anchor/reversal counterexamples. T5 owns sampled path bounds, refusing ambiguous reversals or self-intersection, source revision, role/UV continuity, picking and persistence.
+2. Deliver the fixed-topology `studio.control-surface` for a chair back, then `scene.definition-instances` for deliberately linked kits. Both use existing definition/reuse. Neither requires a solid kernel. Follow with `studio.stretch` on the shared result seam. Their full contracts below remain in scope for native depth.
+3. For the first blocked vitrine recess, use the retained `studio.geometry-research` corpus and pinned Manifold candidate under the existing dependency policy. Ship `studio.solid-combine` only within its proven envelope. Use offline Blender solids for the hero in the meantime.
+4. Use Factory's chisel/relief, crease, cloth and SDF witnesses to select later editable controls only when a named native revision needs them. Cloth caches, neural leaves, sculpted reliefs and simulation-certified poses can ship as assets immediately. Licences, provenance and the parity fixtures travel with any proposed algorithm. Import and artist approval alone establish no native source or evaluator.
 
 ### First capability: studio.dual-entry
 
@@ -525,28 +516,7 @@ Do not add holes, face editing, parts or a kernel to rescue this capability.
 
 ### Profile revision
 
-Provide `Edit outline` on an eligible form. Invoke the generator's plane as an orthographic reading
-through Camera; keep one active reading and one Card. This is **generator editing**, not a section
-through an arbitrary current body. Existing anchors can move by drag or numeric U/V and toggle their
-existing smooth flag; extent is a positive numeric/drag edit. Key count/order, `nextKey`, plane,
-entity orientation and whole-form scale remain unchanged. Apply installs the whole candidate once;
-Discard restores it. Add/remove/reorder controls and changing a plan form into an elevation form
-are explicit later work, not hidden in a move.
-During this task, an extent control displays physical extrusion depth and converts through the
-current scale; the ordinary Size writer for that fact is unmounted. This is a mutually exclusive
-editing posture, not two simultaneous controls for the same dimension.
-
-Add typed Scene intents carrying target, changed existing keys/values and captured expected revision.
-Validate the full candidate with the existing profile/extrusion evaluator, current limits and
-support/contact policy. On an elevation form, preserve the resting support using the evaluated
-contact exactly as sizing does; on a lifted form preserve the declared lift. No topology addressed
-bindings are admitted. My Objects payload 1 already stores these source fields and remains unchanged.
-
-Extend profile/Scene planner, source codec, Card and paper-agreement suites. Prove concave and smooth
-outlines, invalid crossing/collinearity/minimum edge refusal, both planes, lifted support, repeated
-revision, exact source restoration and cold reopen. Show one meaningful case: turn a rectangular
-plinth into an asymmetric display profile without redrawing or losing World identity. Stop before
-an operation requires adding keys or a new source representation.
+Landed in #372. Keep the keyed outline, extent, support, root identity and the mutually exclusive Studio outline/Size writers intact when extending the generator. Reuse the [profile revision tests](../../../apps/editor/tests/lib/authoring/stage/profile-revision.test.ts) for the component path.
 
 ### Local object definitions and components
 
@@ -876,7 +846,7 @@ failed case; do not expand the kernel project by default.
 
 ## Later depth, with bounded next decisions
 
-The preceding capabilities are executable commitments of this plan, with explicit initial limits.
+The capability sequence above sets the Study cut and the subsequent native work.
 The following remain deeper extensions. Their consuming implementation PR must settle the named
 algorithm/interaction before code; this is not a separate research program or a second umbrella.
 Retained evidence may suffice; only an unresolved technical claim needs a bounded falsifier.
@@ -885,7 +855,7 @@ Retained evidence may suffice; only an unresolved technical claim needs a bounde
 | --- | --- | --- |
 | Smooth control surfaces and local surface refinement | A chair shell or cushion consumer selects an authored control mesh/patch basis, crease/boundary semantics, tessellation, self-intersection policy and topology edit/correspondence rules | Control geometry may be source; do not pretend the first height net is arbitrary surfacing. No silently generated cage or fixed-topology edit claiming unchanged downstream surface identity. |
 | Soft local reshaping and Keep | One section-driven chair-back deformation specifies field, reach, injectivity/validity, preservation quantity/frame/lifetime and multi-contour UX | Source/derived boundary and typed operations already exist. A mask alone proves no preservation; single-contour and split-view prototype limits are not product ceilings. |
-| Turned and tubular forms | Revolve then sweep: profile/path keys, seams, frame transport, curvature limits, deterministic tessellation and revision | Additional generator families need no new domain or universal B-rep. Position samples alone do not establish valid surfaces/solids. |
+| Partial turns and tubular forms | Extend the full-turn source with cap lifetimes, then keyed sweep paths, seams, frame transport, curvature limits and deterministic tessellation | Additional generator families need no new domain or universal B-rep. Position samples alone do not establish valid surfaces/solids. |
 | Inset, bevel and direct planar/curved edits | Compare a declared source-operation edit with explicit face/edge/patch source on a named ordinary-object barrier, including revision and finish/attachment correspondence | Fine-grained authored topology is allowed; no automatic general fillet, continuity solver or persistent generated face ID. A kernel may earn adoption for capability, not merely speed. |
 | Nested reusable components and library updates | Admit typed acyclic definition-use leaves, stable instance paths, exact dependency closure, expansion bounds and offered revision/remap UI | Local linked instances establish source/use distinction. Do not flatten nesting or silently fetch latest; nested cycles and incompatible required remaps refuse. |
 | Richer recipes and constraints | Extend typed ports/operators for a demonstrated procedural object; define conflict, determinism, invalidation and repair before a solver or node authoring UI | First affine/repeat consumer proves relationships without restricting future graphs. No hidden bidirectional rules or arbitrary scripting as the ordinary prerequisite. |
@@ -933,20 +903,9 @@ journeys in that shell. A piano or chair illustration is ambition; table/vitrine
 only establish the specific operations demonstrated. No unmeasured timing or unrun acceptance row
 is recorded as passing.
 
-For this documentation PR, run documentation and architecture checks, review relative links and
-the diff against current main, and verify that no source, schema, lockfile or dependency changed.
-The owner requested a solo review: this pass is not represented as an independent fresh-context
-review or an owner UX approval. #266 stays unmerged.
-
 ## Owner decisions
 
-This plan specifies the architectural and initial UX choices. **No separate foundation/UX approval
-cycle or T5 authorization stage is added before implementation.** The PR remains a proposed,
-unmerged plan, not a record of shipped/approved UX. After its merge, the first implementation
-starts from `studio.dual-entry` and the journey spec.
-
-No foundational owner choice is left blocking that first capability. Two decisions remain local to
-future consuming PRs under the existing review path, not a request for approval of this revision:
+The [capability sequence](#capability-sequence) sets the next assignment after docking. The existing source and dependency policies apply at the consuming PR.
 
 | Consumer decision | Disposition fixed here | What remains specific to that PR |
 | --- | --- | --- |
@@ -955,5 +914,4 @@ future consuming PRs under the existing review path, not a request for approval 
 
 Promote enduring rules into the existing owning references with implementation, replacing superseded
 text. Do not add a decision record, phase registry, acceptance document or closeout PR. Continue
-through capability implementation PRs. This revision does not merge #266,
-run a separate research effort, or start production implementation.
+through capability implementation PRs.
