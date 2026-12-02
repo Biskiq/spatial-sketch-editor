@@ -6,6 +6,7 @@
  * single lookup/refusal contract.
  */
 import type {
+	LayoutSourceChartShift,
 	LayoutSurfaceLineage,
 	LayoutSurfaceLineageEntry,
 	LayoutSurfaceRef,
@@ -24,12 +25,19 @@ function oppositeWallSide(side: LayoutWallSide): LayoutWallSide {
 /**
  * Join lineage applies each source Wall's orientation mapping before ordering
  * the survivor's Finish ahead of the absorbed Wall's Finish.
+ *
+ * The joined Wall's chainage starts at the survivor's far end. A forward
+ * survivor therefore keeps origin 0; a forward absorbed Wall starts at the
+ * Junction, `survivorLengthMeters` along the target. Those are source-specific
+ * relations, so one shared `chartShift` cannot represent a Join.
  */
 export function joinWallSurfaceLineage(input: {
 	readonly survivorWallId: string;
 	readonly absorbedWallId: string;
 	readonly survivorForward: boolean;
 	readonly absorbedForward: boolean;
+	/** Canonical arc length of the survivor's source Wall. */
+	readonly survivorLengthMeters?: number;
 }): LayoutSurfaceLineage {
 	return (['left', 'right'] as const).map((side) => {
 		const survivor = wallSideRef(
@@ -44,9 +52,25 @@ export function joinWallSurfaceLineage(input: {
 			...(!input.survivorForward ? [survivor] : []),
 			...(!input.absorbedForward ? [absorbed] : []),
 		];
+		const sourceChartShifts: LayoutSourceChartShift[] = [];
+		if (input.survivorForward) {
+			sourceChartShifts.push({ source: survivor, chartShift: [0, 0] });
+		}
+		if (
+			input.absorbedForward &&
+			input.survivorLengthMeters !== undefined &&
+			Number.isFinite(input.survivorLengthMeters) &&
+			input.survivorLengthMeters > 0
+		) {
+			sourceChartShifts.push({
+				source: absorbed,
+				chartShift: [-input.survivorLengthMeters, 0],
+			});
+		}
 		return {
 			to: wallSideRef(input.survivorWallId, side),
 			from: [survivor, absorbed],
+			...(sourceChartShifts.length === 0 ? {} : { sourceChartShifts }),
 			...(reversedSources.length === 0 ? {} : { reversedSources }),
 		};
 	});

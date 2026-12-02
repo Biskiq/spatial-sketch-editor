@@ -38,30 +38,10 @@ export type SurfaceLineageReport = {
 	 * A local alignment that is **incompatible** with the surviving predecessor
 	 * or the authored bound: a reversed orientation, a different canonical
 	 * projected phase, or a shifted offset outside ±10 000 m. The Finish is
-	 * retained; only the adjustment is cleared. A merely absent chart witness is
-	 * deferred instead, not cleared.
+	 * retained; only the adjustment is cleared.
 	 */
 	readonly clearedAlignments: readonly {
 		readonly target: LayoutSurfaceRef;
-		readonly reason: string;
-	}[];
-	/**
-	 * A correspondence Layout has not supplied yet. This is **not** an
-	 * incompatible predecessor: do not guess or silently clear. The target keeps
-	 * its shared Finish without a local Align, and the call is reported so it is
-	 * visible and undoable. Source retirement is still governed by Layout
-	 * acceptance; retaining it across retirement needs a pending-state design.
-	 */
-	readonly deferredAlignments: readonly {
-		readonly target: LayoutSurfaceRef;
-		readonly source: LayoutSurfaceRef;
-		readonly reason: string;
-	}[];
-	/** Two source pieces whose Aligns cannot yet be compared: no chart witness. */
-	readonly deferredComparisons: readonly {
-		readonly target: LayoutSurfaceRef;
-		readonly winner: LayoutSurfaceRef;
-		readonly losing: LayoutSurfaceRef;
 		readonly reason: string;
 	}[];
 };
@@ -162,6 +142,12 @@ function sourceChart(
 	if (entry.reversedSources?.some((candidate) => surfaceKey(candidate) === surfaceKey(source))) {
 		return { kind: 'reversed' };
 	}
+	if (entry.sourceChartShifts !== undefined) {
+		const own = entry.sourceChartShifts.find(
+			(candidate) => surfaceKey(candidate.source) === surfaceKey(source),
+		);
+		return own === undefined ? { kind: 'missing' } : { kind: 'witness', shift: own.chartShift };
+	}
 	if (target.kind !== 'wall-side' && source.kind !== 'wall-side') {
 		return { kind: 'witness', shift: entry.chartShift ?? [0, 0] };
 	}
@@ -173,8 +159,9 @@ function sourceChart(
 /**
  * Carry one local adjustment across the lineage's chart relation. The same
  * scale and angle survive; the offset moves by `A·d`. An absent chart witness
- * is **deferred** (reported, not cleared); a shift outside the authored bound
- * is cleared because it is an actual incompatibility with the accepted basis.
+ * is **unwitnessed**: the caller must refuse the topology transaction rather
+ * than commit without the adjustment. A shift outside the authored bound is
+ * cleared because it is an actual incompatibility with the accepted basis.
  */
 export function transportSurfaceAlignment(
 	alignment: MetricAlignment | undefined,
@@ -185,7 +172,7 @@ export function transportSurfaceAlignment(
 	| { readonly kind: 'none' }
 	| { readonly kind: 'kept'; readonly alignment: MetricAlignment }
 	| { readonly kind: 'cleared'; readonly reason: string }
-	| { readonly kind: 'deferred'; readonly reason: string } {
+	| { readonly kind: 'unwitnessed'; readonly reason: string } {
 	if (alignment === undefined) return { kind: 'none' };
 	const chart = sourceChart(entry, target, source);
 	if (chart.kind === 'reversed') {
@@ -195,10 +182,11 @@ export function transportSurfaceAlignment(
 		};
 	}
 	if (chart.kind === 'missing') {
-		// Absence of a witness is not a conflict. Defer instead of clearing so
-		// a temporary geometry gap cannot permanently discard a valid edit.
+		// Absence of a witness is not a conflict, and discarding the Align here
+		// would make temporary evidence loss permanent. Report it unwitnessed;
+		// `applySurfaceLineage` refuses the transaction so nothing is dropped.
 		return {
-			kind: 'deferred',
+			kind: 'unwitnessed',
 			reason:
 				surfaceKey(target) === surfaceKey(source)
 					? 'The same-key Wall correspondence has no chart witness; its datum may have changed.'
@@ -235,16 +223,6 @@ export function surfaceLineageConsequence(report: SurfaceLineageReport): string 
 	for (const { target, reason } of report.clearedAlignments) {
 		lines.push(`On ${surfaceLabel(target)}, clear its local Align: ${reason}`);
 	}
-	for (const { target, source, reason } of report.deferredAlignments) {
-		lines.push(
-			`On ${surfaceLabel(target)}, keep the shared Finish and defer the local Align from ${surfaceLabel(source)}: ${reason}`,
-		);
-	}
-	for (const { target, winner, losing, reason } of report.deferredComparisons) {
-		lines.push(
-			`On ${surfaceLabel(target)}, keep the Align from ${surfaceLabel(winner)} and defer comparison with ${surfaceLabel(losing)}: ${reason}`,
-		);
-	}
 	return lines.length === 0 ? 'No competing surface Finishes.' : lines.join(' ');
 }
 
@@ -256,7 +234,10 @@ export type SurfaceLineageResult =
 	  }
 	| {
 			readonly kind: 'rejected';
-			readonly code: 'surface_lineage_invalid' | 'surface_reference_orphaned';
+			readonly code:
+				| 'surface_lineage_invalid'
+				| 'surface_lineage_unwitnessed'
+				| 'surface_reference_orphaned';
 			readonly message: string;
 	  };
 
@@ -332,14 +313,22 @@ export function applySurfaceLineage(input: {
 	const assignments = new Map(beforeByKey);
 	const replaced: SurfaceLineageReport['replaced'][number][] = [];
 	const clearedAlignments: SurfaceLineageReport['clearedAlignments'][number][] = [];
-	const deferredAlignments: SurfaceLineageReport['deferredAlignments'][number][] = [];
-	const deferredComparisons: SurfaceLineageReport['deferredComparisons'][number][] = [];
 	const movedFrom = new Set<string>();
+	const unwitnessed = (
+		target: LayoutSurfaceRef,
+		source: LayoutSurfaceRef,
+		reason: string,
+	): SurfaceLineageResult => ({
+		kind: 'rejected',
+		code: 'surface_lineage_unwitnessed',
+		message: `Cannot carry the local Align from ${surfaceLabel(source)} onto ${surfaceLabel(target)}: ${reason} The operation was refused so the adjustment is not discarded.`,
+	});
 
 	for (const entry of normalized.lineage) {
 		const targetKey = surfaceKey(entry.to);
 		let winner: SceneSurfaceFinish | undefined;
 		let winnerRef: LayoutSurfaceRef | undefined;
+		let clearWinnerAlignment = false;
 		for (const source of entry.from) {
 			const key = surfaceKey(source);
 			const assignment = beforeByKey.get(key);
@@ -351,27 +340,24 @@ export function applySurfaceLineage(input: {
 				// Finish precedence is independent of chart evidence. A different
 				// Finish always replaces the losing predecessor's Finish.
 				replaced.push({ target: entry.to, winner: winnerRef!, losing: source });
-			} else if (
-				!sameRenderedAlignment(
-					assignment.alignment,
-					winner.alignment,
-					finishSamplingBases(winner.finish, input.beforeScene, recipes),
-				)
-			) {
+			} else if (winner.alignment !== undefined || assignment.alignment !== undefined) {
+				// Compare only after both predecessors are expressed in the target's
+				// common chart. Equal source offsets can render differently once their
+				// different origins are applied, and unequal offsets can coincide.
 				const winnerChart = sourceChart(entry, entry.to, winnerRef!);
 				const losingChart = sourceChart(entry, entry.to, source);
 				if (winnerChart.kind === 'reversed' || losingChart.kind === 'reversed') {
+					clearWinnerAlignment = true;
 					clearedAlignments.push({
 						target: entry.to,
 						reason: `${surfaceLabel(source)} runs the opposite chart orientation from ${surfaceLabel(winnerRef!)}; Align has no reflection support.`,
 					});
 				} else if (winnerChart.kind === 'missing' || losingChart.kind === 'missing') {
-					deferredComparisons.push({
-						target: entry.to,
-						winner: winnerRef!,
-						losing: source,
-						reason: 'The source Aligns have no common chart witness; comparison is deferred.',
-					});
+					return unwitnessed(
+						entry.to,
+						source,
+						'Layout supplied no common output-chart witness for the predecessor comparison.',
+					);
 				} else {
 					const winnerLift = shiftMetricAlignment(
 						winner.alignment ?? IDENTITY_ALIGNMENT,
@@ -390,9 +376,10 @@ export function applySurfaceLineage(input: {
 							finishSamplingBases(winner.finish, input.beforeScene, recipes),
 						)
 					) {
+						clearWinnerAlignment = true;
 						clearedAlignments.push({
 							target: entry.to,
-							reason: `The local Align from ${surfaceLabel(source)} differs from ${surfaceLabel(winnerRef!)} at its canonical chart.`,
+							reason: `The local Align from ${surfaceLabel(source)} differs from ${surfaceLabel(winnerRef!)} in the common output chart.`,
 						});
 					}
 				}
@@ -400,15 +387,13 @@ export function applySurfaceLineage(input: {
 		}
 		assignments.delete(targetKey);
 		if (winner !== undefined) {
-			const carried = transportSurfaceAlignment(winner.alignment, entry, entry.to, winnerRef!);
+			const carried: ReturnType<typeof transportSurfaceAlignment> = clearWinnerAlignment
+				? { kind: 'none' }
+				: transportSurfaceAlignment(winner.alignment, entry, entry.to, winnerRef!);
 			if (carried.kind === 'cleared') {
 				clearedAlignments.push({ target: entry.to, reason: carried.reason });
-			} else if (carried.kind === 'deferred') {
-				deferredAlignments.push({
-					target: entry.to,
-					source: winnerRef!,
-					reason: carried.reason,
-				});
+			} else if (carried.kind === 'unwitnessed') {
+				return unwitnessed(entry.to, winnerRef!, carried.reason);
 			}
 			assignments.set(
 				targetKey,
@@ -454,8 +439,6 @@ export function applySurfaceLineage(input: {
 			dropped,
 			pruned,
 			clearedAlignments,
-			deferredAlignments,
-			deferredComparisons,
 		},
 	};
 }

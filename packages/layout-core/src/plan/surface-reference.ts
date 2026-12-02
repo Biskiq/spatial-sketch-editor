@@ -14,6 +14,17 @@ import { pointStrictlyInsidePolygon, polygonIntersectionArea } from '../geometry
 import { polygonContainsPolygon } from '../room/space-outline';
 import { compileWallFirstLayoutGeometry } from '../geometry/compiler';
 import type { Vec3 } from '../kernel/types';
+import {
+	normalizeLayoutSurfaceLineage,
+	resolveLayoutSurface,
+	surfaceKey,
+} from './surface-lineage-normalize';
+
+export { normalizeLayoutSurfaceLineage, resolveLayoutSurface, surfaceKey };
+export type {
+	LayoutSurfaceLifecycle,
+	LayoutSurfaceLineageNormalization,
+} from './surface-lineage-normalize';
 
 export type LayoutWallSide = 'left' | 'right';
 export type LayoutWallSideSurfaceRef = {
@@ -39,7 +50,12 @@ export type LayoutSurfaceRef =
 
 /** V1d's compiled geometry resolver covers the original Space and region faces. */
 export type LayoutGeometrySurfaceRef = Exclude<LayoutSurfaceRef, LayoutWallSideSurfaceRef>;
-export type LayoutSurfaceLifecycle = 'present' | 'dormant' | 'retired';
+
+/** One source's canonical chart relation to a shared target chart. */
+export type LayoutSourceChartShift = {
+	readonly source: LayoutSurfaceRef;
+	readonly chartShift: readonly [number, number];
+};
 
 export type LayoutSurfaceLineageEntry = {
 	readonly to: LayoutSurfaceRef;
@@ -53,6 +69,13 @@ export type LayoutSurfaceLineageEntry = {
 	 * witness (C6).
 	 */
 	readonly chartShift?: readonly [number, number];
+	/**
+	 * Per-source chart relations where predecessors do not share one origin, as
+	 * in a Join (the absorbed Wall starts at the Junction, not the joined Wall's
+	 * start). When present this replaces `chartShift`; a source absent here has
+	 * no witness.
+	 */
+	readonly sourceChartShifts?: readonly LayoutSourceChartShift[];
 	/**
 	 * Sources whose oriented charts are known to run opposite the target's.
 	 * Reversal is a permanent correspondence limitation in P4: there is no
@@ -72,10 +95,6 @@ export {
 	repackWallSurfaceLineage,
 	roomSurfaceLineage,
 } from './surface-lineage-producers';
-export type LayoutSurfaceLineageNormalization =
-	| { readonly kind: 'ready'; readonly lineage: LayoutSurfaceLineage }
-	| { readonly kind: 'rejected'; readonly message: string };
-
 export function wallSideSurfaceRef(wallId: string, side: LayoutWallSide): LayoutWallSideSurfaceRef {
 	return { kind: 'wall-side', wallId, side };
 }
@@ -243,147 +262,6 @@ function regionSurfaceElevation(
 	if (surface === 'top') return region.topY;
 	if (surface === 'underside') return region.bottomY;
 	return null;
-}
-
-/** Read the identity lifecycle from authored Layout data only. */
-export function resolveLayoutSurface(
-	document: LayoutDocumentWallFirst,
-	reference: LayoutSurfaceRef,
-): LayoutSurfaceLifecycle {
-	switch (reference.kind) {
-		case 'wall-side':
-			return document.walls.some((wall) => wall.id === reference.wallId) ? 'present' : 'retired';
-		case 'room-floor':
-			return document.rooms.some((room) => room.id === reference.roomId) ? 'present' : 'retired';
-		case 'room-lid': {
-			const room = document.rooms.find((candidate) => candidate.id === reference.roomId);
-			return room === undefined
-				? 'retired'
-				: room.overhead === 'open-to-sky'
-					? 'dormant'
-					: 'present';
-		}
-		case 'region-face':
-			return document.regions.some((region) => region.id === reference.regionId)
-				? 'present'
-				: 'retired';
-	}
-}
-
-/** Stable structural identity string, used only for equality and sorting. */
-export function surfaceKey(reference: LayoutSurfaceRef): string {
-	switch (reference.kind) {
-		case 'wall-side':
-			return JSON.stringify(['wall-side', reference.wallId, reference.side]);
-		case 'room-floor':
-			return JSON.stringify(['room-floor', reference.roomId]);
-		case 'room-lid':
-			return JSON.stringify(['room-lid', reference.roomId]);
-		case 'region-face':
-			return JSON.stringify(['region-face', reference.regionId, reference.face]);
-	}
-}
-
-/**
- * Collapse surfaces born and retired inside one topology operation so every
- * final lineage source names an identity from the accepted Layout. Operation
- * intermediates with no predecessor are new, unpainted geometry and contribute
- * no persisted source. This keeps the Scene applicator independent of
- * operation-local ids while preserving ordered precedence across composed edits.
- */
-export function normalizeLayoutSurfaceLineage(input: {
-	readonly beforeLayout: LayoutDocumentWallFirst;
-	readonly afterLayout: LayoutDocumentWallFirst;
-	readonly lineage: LayoutSurfaceLineage;
-}): LayoutSurfaceLineageNormalization {
-	const byTarget = new Map<string, LayoutSurfaceLineageEntry>();
-	const referencedTargets = new Set<string>();
-	for (const entry of input.lineage) {
-		const key = surfaceKey(entry.to);
-		if (byTarget.has(key)) {
-			return { kind: 'rejected', message: `Surface lineage has duplicate target "${key}".` };
-		}
-		byTarget.set(key, entry);
-		for (const source of entry.from) referencedTargets.add(surfaceKey(source));
-	}
-
-	const finalLineage: LayoutSurfaceLineageEntry[] = [];
-	for (const entry of input.lineage) {
-		const targetKey = surfaceKey(entry.to);
-		if (resolveLayoutSurface(input.afterLayout, entry.to) === 'retired') {
-			if (referencedTargets.has(targetKey)) continue;
-			return {
-				kind: 'rejected',
-				message: `Surface lineage target "${targetKey}" is retired in the candidate Layout.`,
-			};
-		}
-
-		const sources: LayoutSurfaceRef[] = [];
-		const seenSources = new Set<string>();
-		type Expansion = {
-			readonly error: string | null;
-			readonly shift: readonly [number, number] | null;
-		};
-		const expand = (source: LayoutSurfaceRef, path: ReadonlySet<string>): Expansion => {
-			if (resolveLayoutSurface(input.beforeLayout, source) !== 'retired') {
-				const key = surfaceKey(source);
-				if (!seenSources.has(key)) {
-					seenSources.add(key);
-					sources.push(source);
-				}
-				return { error: null, shift: [0, 0] };
-			}
-			const key = surfaceKey(source);
-			const predecessor = byTarget.get(key);
-			if (predecessor === undefined) return { error: null, shift: null };
-			if (path.has(key))
-				return { error: `Surface lineage has a cycle through "${key}".`, shift: null };
-			const nextPath = new Set(path);
-			nextPath.add(key);
-			let shift: readonly [number, number] | null = predecessor.chartShift ?? null;
-			for (const prior of predecessor.from) {
-				const expanded = expand(prior, nextPath);
-				if (expanded.error !== null) return expanded;
-				// One edge without a witness makes the whole composed relation
-				// unproved. Never turn an absent source into a zero shift.
-				if (shift === null || expanded.shift === null) {
-					shift = null;
-					continue;
-				}
-				shift = [shift[0] + expanded.shift[0], shift[1] + expanded.shift[1]];
-			}
-			return { error: null, shift };
-		};
-		let chartShift: readonly [number, number] | null = entry.chartShift ?? null;
-		for (const source of entry.from) {
-			const expanded = expand(source, new Set([targetKey]));
-			if (expanded.error !== null) return { kind: 'rejected', message: expanded.error };
-			if (chartShift === null || expanded.shift === null) chartShift = null;
-			else chartShift = [chartShift[0] + expanded.shift[0], chartShift[1] + expanded.shift[1]];
-		}
-		// A chart shift is stated relative to the declared sources. Expansion
-		// through intermediate lineage can change that set, so a reversal (which
-		// has no composable reflection) is carried only when the sources are
-		// exactly the ones Layout stated it against. A pure translated witness is
-		// composable and survives expansion. If a reversed relation expands, every
-		// final source must still clear rather than inherit a guessed translation.
-		const sameSources =
-			sources.length === entry.from.length &&
-			sources.every((source, index) => surfaceKey(source) === surfaceKey(entry.from[index]!));
-		const reversedSources =
-			entry.reversedSources === undefined || entry.reversedSources.length === 0
-				? undefined
-				: sameSources
-					? entry.reversedSources
-					: sources;
-		finalLineage.push({
-			to: entry.to,
-			from: sources,
-			...(chartShift === null || reversedSources !== undefined ? {} : { chartShift }),
-			...(reversedSources === undefined ? {} : { reversedSources }),
-		});
-	}
-	return { kind: 'ready', lineage: finalLineage };
 }
 
 /**

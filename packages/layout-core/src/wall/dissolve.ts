@@ -172,7 +172,6 @@ export function planDissolveJunction(
 		});
 	}
 	const junctionPoint: LayoutVec2 = [junction.point[0], junction.point[1]];
-
 	// An open side's end must survive so its virtual edge stays attached (I8).
 	const virtualEdgeOwner = document.rooms.find((room) =>
 		room.virtualEdges.some(
@@ -626,6 +625,7 @@ export function planDissolveJunction(
 				absorbedWallId: other.id,
 				survivorForward,
 				absorbedForward: otherForward,
+				survivorLengthMeters: survivorLength,
 			}),
 			...(createdKnotId !== undefined ? { createdKnotId } : {}),
 		}),

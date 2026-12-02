@@ -164,6 +164,38 @@ describe('Layout split lineage carries the chart shift', () => {
 		]);
 	});
 
+	it('witnesses each forward Join source from the joined Wall origin', () => {
+		const lineage = joinWallSurfaceLineage({
+			survivorWallId: 'survivor',
+			absorbedWallId: 'absorbed',
+			survivorForward: true,
+			absorbedForward: true,
+			survivorLengthMeters: 2.5
+		});
+		const left = lineage.find((entry) => entry.to.kind === 'wall-side' && entry.to.side === 'left')!;
+		expect(left.chartShift).toBeUndefined();
+		expect(left.sourceChartShifts).toEqual([
+			{ source: { kind: 'wall-side', wallId: 'survivor', side: 'left' }, chartShift: [0, 0] },
+			{ source: { kind: 'wall-side', wallId: 'absorbed', side: 'left' }, chartShift: [-2.5, 0] }
+		]);
+
+		// A reversed survivor is unsupported, but the forward absorbed source keeps
+		// its own witness instead of losing it because another source reversed.
+		const mixed = joinWallSurfaceLineage({
+			survivorWallId: 'survivor',
+			absorbedWallId: 'absorbed',
+			survivorForward: false,
+			absorbedForward: true,
+			survivorLengthMeters: 2.5
+		}).find((entry) => entry.to.kind === 'wall-side' && entry.to.side === 'left')!;
+		expect(mixed.reversedSources).toEqual([
+			{ kind: 'wall-side', wallId: 'survivor', side: 'right' }
+		]);
+		expect(mixed.sourceChartShifts).toEqual([
+			{ source: { kind: 'wall-side', wallId: 'absorbed', side: 'left' }, chartShift: [-2.5, 0] }
+		]);
+	});
+
 	it('witnesses the created side at the split distance and no survivor shift', () => {
 		const lineage = splitWallSurfaceLineage('w', 'w:1', { splitDistanceMeters: 2.75 });
 		const created = lineage.find((entry) => entry.to.kind === 'wall-side' && entry.to.wallId === 'w:1')!;
@@ -183,8 +215,8 @@ describe('Layout split lineage carries the chart shift', () => {
 		const unwitnessed = splitWallSurfaceLineage('w', 'w:1').find(
 			(entry) => entry.to.kind === 'wall-side' && entry.to.wallId === 'w:1'
 		)!;
-		const deferred = transportSurfaceAlignment(alignment, unwitnessed, unwitnessed.to, unwitnessed.from[0]!);
-		expect(deferred).toMatchObject({ kind: 'deferred' });
+		const missing = transportSurfaceAlignment(alignment, unwitnessed, unwitnessed.to, unwitnessed.from[0]!);
+		expect(missing).toMatchObject({ kind: 'unwitnessed' });
 	});
 
 	it('transports a same-key datum change through its vertical chart witness', () => {
@@ -199,11 +231,11 @@ describe('Layout split lineage carries the chart shift', () => {
 		if (carried.kind === 'kept') expect(carried.alignment.offsetMeters).toEqual([1, 4]);
 	});
 
-	it('defers a same-key datum change with no witness instead of silently keeping phase', () => {
+	it('reports a same-key datum change with no witness as unwitnessed', () => {
 		const alignment: MetricAlignment = { scale: 2, angle: 0, offsetMeters: [1, 0] };
 		const wall = { kind: 'wall-side' as const, wallId: 'w', side: 'left' as const };
 		const carried = transportSurfaceAlignment(alignment, { to: wall, from: [wall] }, wall, wall);
-		expect(carried).toMatchObject({ kind: 'deferred' });
+		expect(carried).toMatchObject({ kind: 'unwitnessed' });
 	});
 
 	it('clears a reversed source rather than treating it as missing evidence', () => {

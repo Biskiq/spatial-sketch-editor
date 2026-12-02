@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst, type LayoutRegion } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDissolveJunction, planWallChain, type LayoutDocumentWallFirst, type LayoutRegion } from '@portfolio/layout-core/wall';
 import { duplicateRegionSurfaceLineage, duplicateRoomSurfaceLineage, joinWallSurfaceLineage, normalizeLayoutSurfaceLineage, planDuplicateIsolatedRoom, roomSurfaceLineage, splitWallSurfaceLineage, spaceOfSurface, surfaceKey, surfacesOfSpace, wallSideAt, resolveLayoutSurface, type LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	applySurfaceLineage,
@@ -25,6 +25,39 @@ function wallLayout(ids: readonly string[]): LayoutDocumentWallFirst {
 		top: { kind: 'level' },
 		centerline: { kind: 'line' as const }
 	}));
+	return layout;
+}
+
+function joinablePairLayout(): LayoutDocumentWallFirst {
+	const layout = createEmptyWallFirstLayoutDocument();
+	const levelId = layout.levels[0]!.id;
+	layout.junctions = [
+		{ id: 'e1', point: [0, 0] },
+		{ id: 'j', point: [2.5, 0] },
+		{ id: 'e2', point: [6, 0] }
+	];
+	layout.walls = [
+		{
+			id: 'wa',
+			levelId,
+			startJunctionId: 'e1',
+			endJunctionId: 'j',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' }
+		},
+		{
+			id: 'wb',
+			levelId,
+			startJunctionId: 'j',
+			endJunctionId: 'e2',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' }
+		}
+	];
 	return layout;
 }
 
@@ -79,7 +112,6 @@ describe('Layout surface identity and lineage', () => {
 				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
 			}
 		]);
-		expect(result.report.deferredComparisons).toEqual([]);
 		expect(surfaceLineageConsequence(result.report)).toContain('replace the Finish from Wall b-absorbed left');
 		expect(result.report.pruned).toEqual([
 			{ kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
@@ -87,7 +119,7 @@ describe('Layout surface identity and lineage', () => {
 		]);
 	});
 
-	it('keeps the shared Finish but defers an Align when the chart witness is absent', () => {
+	it('refuses rather than discarding an Align when its chart witness is absent', () => {
 		const beforeLayout = wallLayout(['source', 'target']);
 		const afterLayout = wallLayout(['target']);
 		const source = { kind: 'wall-side', wallId: 'source', side: 'left' } as const;
@@ -104,15 +136,114 @@ describe('Layout surface identity and lineage', () => {
 			afterLayout,
 			lineage: [{ to: target, from: [source] }]
 		});
-		expect(result.kind).toBe('ready');
-		if (result.kind !== 'ready') return;
-		expect(result.scene.surfaceFinishes).toEqual([
-			{ surface: target, finish: { materialId: 'paper-aged' } }
+		// Temporary missing evidence is not an incompatible predecessor. Refusing
+		// keeps the accepted Scene and its Align intact for a later retry.
+		expect(result).toMatchObject({ kind: 'rejected', code: 'surface_lineage_unwitnessed' });
+		if (result.kind === 'rejected') expect(result.message).toContain('not discarded');
+	});
+
+	it('refuses a same-key datum change with no witness instead of discarding its Align', () => {
+		const layout = wallLayout(['wall']);
+		const wall = { kind: 'wall-side', wallId: 'wall', side: 'left' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: wall,
+					finish: { materialId: 'paper-aged' },
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout: layout,
+			afterLayout: layout,
+			lineage: [{ to: wall, from: [wall] }]
+		});
+		expect(result).toMatchObject({ kind: 'rejected', code: 'surface_lineage_unwitnessed' });
+		if (result.kind === 'rejected') expect(result.message).toContain('datum');
+	});
+
+	it('refuses a predecessor comparison without a common chart witness', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const finish = { materialId: 'stone-travertine' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0.5, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [sourceA, sourceB] }]
+		});
+		expect(result).toMatchObject({ kind: 'rejected', code: 'surface_lineage_unwitnessed' });
+	});
+
+	it('carries and compares forward Join predecessors in the common output chart', () => {
+		const beforeLayout = joinablePairLayout();
+		const joined = planDissolveJunction(
+			beforeLayout,
+			'j',
+			freshCapture(),
+			beforeLayout.levels[0]!.id
+		);
+		expect(joined.kind, joined.kind === 'rejected' ? joined.rejection.message : '').toBe('success');
+		if (joined.kind !== 'success') return;
+		const survivor = { kind: 'wall-side', wallId: 'wa', side: 'left' } as const;
+		const absorbed = { kind: 'wall-side', wallId: 'wb', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'wa', side: 'left' } as const;
+		const finish = { materialId: 'stone-travertine' } as const;
+		const run = (absorbedOffset: number) =>
+			applySurfaceLineage({
+				beforeScene: scene([
+					{
+						surface: survivor,
+						finish,
+						alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+					},
+					{
+						surface: absorbed,
+						finish,
+						alignment: { scale: 2, angle: 0, offsetMeters: [absorbedOffset, 0] }
+					}
+				]),
+				beforeLayout,
+				afterLayout: joined.document,
+				lineage: joined.surfaceLineage
+			});
+
+		// The absorbed source starts at the Junction, 2.5 m into the joined chart:
+		// 6 m − 2·2.5 m = the survivor's 1 m phase.
+		const carried = run(6);
+		expect(carried.kind).toBe('ready');
+		if (carried.kind !== 'ready') return;
+		expect(carried.scene.surfaceFinishes).toEqual([
+			{
+				surface: target,
+				finish,
+				alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+			}
 		]);
-		expect(result.report.deferredAlignments).toEqual([
-			{ target, source, reason: expect.any(String) }
+		expect(carried.report.clearedAlignments).toEqual([]);
+
+		// Equal raw offsets are not equal output phases: the absorbed 1 m phase
+		// lands at −4 m after transport and must clear the target adjustment.
+		const different = run(1);
+		expect(different.kind).toBe('ready');
+		if (different.kind !== 'ready') return;
+		expect(different.scene.surfaceFinishes).toEqual([{ surface: target, finish }]);
+		expect(different.report.clearedAlignments).toEqual([
+			{ target, reason: expect.stringContaining('common output chart') }
 		]);
-		expect(result.report.clearedAlignments).toEqual([]);
 	});
 
 	it('carries an absorbed Finish when the survivor side is unpainted', () => {
@@ -361,7 +492,6 @@ describe('Layout surface identity and lineage', () => {
 		expect(result.report.clearedAlignments).toEqual([
 			{ target, reason: expect.stringContaining('reversed') }
 		]);
-		expect(result.report.deferredAlignments).toEqual([]);
 	});
 
 	it('treats whole-tile predecessor offsets as the same rendered phase and clears a real difference', () => {
@@ -391,7 +521,6 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(equivalent.kind).toBe('ready');
 		if (equivalent.kind === 'ready') {
-			expect(equivalent.report.deferredComparisons).toEqual([]);
 			expect(equivalent.report.clearedAlignments).toEqual([]);
 		}
 
@@ -414,7 +543,6 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(different.kind).toBe('ready');
 		if (different.kind === 'ready') {
-			expect(different.report.deferredComparisons).toEqual([]);
 			expect(different.report.clearedAlignments).toEqual([
 				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
 			]);
@@ -509,8 +637,7 @@ describe('Layout surface identity and lineage', () => {
 		});
 		expect(result.kind).toBe('ready');
 		if (result.kind === 'ready') {
-			expect(result.report.deferredComparisons).toEqual([]);
-			expect(result.report.clearedAlignments).toEqual([
+				expect(result.report.clearedAlignments).toEqual([
 				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
 			]);
 		}

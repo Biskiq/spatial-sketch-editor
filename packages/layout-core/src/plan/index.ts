@@ -164,6 +164,7 @@ export type {
 	LayoutRegionSurfaceRef,
 	LayoutRoomFloorSurfaceRef,
 	LayoutRoomLidSurfaceRef,
+	LayoutSourceChartShift,
 	LayoutSpaceSurfaceRef,
 	LayoutSurfaceFace,
 	LayoutSurfaceLifecycle,
