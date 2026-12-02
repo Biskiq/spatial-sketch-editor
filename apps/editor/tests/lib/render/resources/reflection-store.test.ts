@@ -1,0 +1,122 @@
+import { Texture } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { createReflectionStore } from '$lib/render/resources/reflection-store';
+
+function target() {
+	return { texture: new Texture(), dispose: vi.fn() };
+}
+
+async function queue() {
+	await Promise.resolve();
+}
+
+describe('Canvas reflection ownership', () => {
+	it('coalesces requests, holds two ready choices and transfers both draws before retiring', async () => {
+		const store = createReflectionStore();
+		const a = store.createHandle();
+		const b = store.createHandle();
+		const old = target();
+		const replacement = target();
+		const second = target();
+		const shared = { key: 'old', realize: vi.fn(async () => old) };
+		const live = [null, null] as (Texture | null)[];
+		const releases = live.map((_, index) => a.binding.subscribe((value) => {
+			live[index] = value;
+			expect(old.dispose).not.toHaveBeenCalled();
+		}));
+		const secondBinding = vi.fn();
+		b.binding.subscribe(secondBinding);
+		a.request(shared);
+		b.request(shared);
+		await store.settled();
+		expect(shared.realize).toHaveBeenCalledTimes(1);
+		expect(live).toEqual([old.texture, old.texture]);
+		expect(secondBinding).toHaveBeenLastCalledWith(old.texture);
+		const next = Promise.withResolvers<typeof replacement>();
+		a.request({ key: 'next', realize: () => next.promise });
+		b.request({ key: 'second', realize: async () => second });
+		await queue();
+		expect(store.stats()).toMatchObject({ ready: 1, running: 1, builds: 2 });
+		expect(live).toEqual([old.texture, old.texture]);
+		next.resolve(replacement);
+		await store.settled();
+		expect(live).toEqual([replacement.texture, replacement.texture]);
+		expect(secondBinding).toHaveBeenLastCalledWith(second.texture);
+		expect(old.dispose).toHaveBeenCalledTimes(1);
+		expect(store.stats()).toMatchObject({ ready: 2, peakReady: 2, running: 0, builds: 3 });
+		for (const release of releases) release();
+		store.dispose();
+		expect(replacement.dispose).toHaveBeenCalledTimes(1);
+		expect(second.dispose).toHaveBeenCalledTimes(1);
+		expect(store.stats().ready).toBe(0);
+	});
+
+	it('rejects stale arrivals, preserves the active binding after failure and retries an accepted undo', async () => {
+		const store = createReflectionStore();
+		const handle = store.createHandle();
+		const paint = vi.fn();
+		handle.binding.subscribe(paint);
+		const old = target();
+		const first = { key: 'accepted', realize: vi.fn(async () => old) };
+		handle.request(first);
+		await store.settled();
+		handle.request(first);
+		await store.settled();
+		expect(first.realize).toHaveBeenCalledTimes(1);
+
+		const obsolete = Promise.withResolvers<ReturnType<typeof target>>();
+		handle.request({ key: 'obsolete', realize: () => obsolete.promise });
+		await queue();
+		const failure = { key: 'broken', acceptedKey: 'v1', realize: vi.fn(async () => { throw new Error('GPU'); }) };
+		handle.request(failure);
+		const stale = target();
+		obsolete.resolve(stale);
+		await store.settled();
+		expect(stale.dispose).toHaveBeenCalledTimes(1);
+		expect(paint.mock.calls).toEqual([[null], [old.texture]]);
+		expect(store.stats()).toMatchObject({ staleResults: 1, failures: 1 });
+		handle.request(failure);
+		await store.settled();
+		expect(failure.realize).toHaveBeenCalledTimes(1);
+		handle.request({ ...failure, acceptedKey: 'v2' });
+		await store.settled();
+		expect(failure.realize).toHaveBeenCalledTimes(2);
+		handle.request(first);
+		await store.settled();
+		expect(first.realize).toHaveBeenCalledTimes(1);
+		store.dispose();
+	});
+
+	it('ignores unused choices and aborts retired generations, including eventual partial arrivals', async () => {
+		const store = createReflectionStore();
+		const handle = store.createHandle();
+		const pending = Promise.withResolvers<ReturnType<typeof target>>();
+		const request = { key: 'same', realize: vi.fn((_signal: AbortSignal) => pending.promise) };
+		handle.request(request);
+		await store.settled();
+		expect(store.stats().builds).toBe(0);
+		const paint = vi.fn();
+		handle.binding.subscribe(paint);
+		await queue();
+		const [signal] = request.realize.mock.calls[0]!;
+		store.dispose();
+		expect(signal.aborted).toBe(true);
+
+		const recovered = createReflectionStore();
+		const recoveredHandle = recovered.createHandle();
+		const ready = target();
+		const newPaint = vi.fn();
+		recoveredHandle.binding.subscribe(newPaint);
+		recoveredHandle.request({ key: 'same', realize: async () => ready });
+		await recovered.settled();
+		const late = target();
+		pending.resolve(late);
+		await store.settled();
+		expect(paint.mock.calls).toEqual([[null]]);
+		expect(newPaint).toHaveBeenLastCalledWith(ready.texture);
+		expect(late.dispose).toHaveBeenCalledTimes(1);
+		expect(store.stats()).toMatchObject({ ready: 0, running: 0, staleResults: 1 });
+		recovered.dispose();
+		expect(ready.dispose).toHaveBeenCalledTimes(1);
+	});
+});

@@ -2,7 +2,28 @@ import { CubeTexture, DataTexture, SRGBColorSpace } from 'three';
 import { srgbByte, type resolveSkyLook } from './sky-atmosphere';
 import { skyDirection } from './sky-time';
 
-type SkyColors = Pick<ReturnType<typeof resolveSkyLook>, 'zenith' | 'horizon' | 'glow'>;
+export type SkyColors = Pick<ReturnType<typeof resolveSkyLook>, 'zenith' | 'horizon' | 'glow'>;
+
+/** Sample the same accepted linear gradient and glow for sky and reflection. */
+export function skyGradientSampler({ zenith, horizon, glow }: SkyColors) {
+	const direction = glow && skyDirection(glow.bearing, 0);
+	return (
+		x: number,
+		y: number,
+		z: number,
+		target: Uint8Array | Float32Array,
+		offset: number,
+		encode: (value: number) => number = (value) => value,
+	): void => {
+		const elevation = Math.max(0, y);
+		const lobe =
+			glow && direction ? glow.strength * Math.max(0, x * direction[0] + z * direction[2]) ** 8 : 0;
+		for (let channel = 0; channel < 3; channel++) {
+			const base = horizon[channel]! + (zenith[channel]! - horizon[channel]!) * elevation;
+			target[offset + channel] = encode(base + ((glow?.color[channel] ?? base) - base) * lobe);
+		}
+	};
+}
 
 const SIZE = 64;
 
@@ -15,8 +36,8 @@ export function createSkyBackground() {
 	const texture = new CubeTexture(faces.map(({ face }) => face));
 	texture.colorSpace = SRGBColorSpace;
 
-	function update({ zenith, horizon, glow }: SkyColors): void {
-		const direction = glow && skyDirection(glow.bearing, 0);
+	function update(colors: SkyColors): void {
+		const sample = skyGradientSampler(colors);
 		for (const [face, { data }] of faces.entries()) {
 			for (let row = 0; row < SIZE; row++) {
 				for (let column = 0; column < SIZE; column++) {
@@ -36,18 +57,8 @@ export function createSkyBackground() {
 											? [-u, v, 1]
 											: [u, v, -1];
 					const length = Math.hypot(x, y, z);
-					const elevation = Math.max(0, y / length);
-					const lobe =
-						glow && direction
-							? glow.strength * Math.max(0, (x * direction[0] + z * direction[2]) / length) ** 8
-							: 0;
 					const offset = (row * SIZE + column) * 4;
-					for (let channel = 0; channel < 3; channel++) {
-						const base = horizon[channel]! + (zenith[channel]! - horizon[channel]!) * elevation;
-						data[offset + channel] = srgbByte(
-							base + ((glow?.color[channel] ?? base) - base) * lobe,
-						);
-					}
+					sample(x / length, y / length, z / length, data, offset, srgbByte);
 					data[offset + 3] = 255;
 				}
 			}

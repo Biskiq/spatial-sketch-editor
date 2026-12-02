@@ -66,6 +66,7 @@ export const REGION_KEY_OWNER = {
 		contentBounds: 'core',
 		snapshotBounds: 'core',
 		sky: 'sky',
+		acceptedSky: 'sky',
 		framedViewport: 'core',
 		datumMeters: 'core',
 		selection: 'core',

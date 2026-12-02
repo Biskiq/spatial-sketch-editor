@@ -39,6 +39,12 @@ import {
 	type Plane,
 	type Texture,
 } from 'three';
+import {
+	bindReflectionMaterial,
+	prepareReflectionMaterial,
+	reflectiveMetal,
+} from './reflection-material';
+import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
 import {
@@ -119,6 +125,7 @@ export type MaterialStore = {
 		source?: Material,
 		/** The GPU views a sampled descriptor's plan names, by view key. */
 		views?: FinishTextureViews,
+		reflection?: ReflectionBinding | null,
 	): MaterialLease;
 	/** The live instance for `descriptor`, or null. Takes no lease; for reads and tests. */
 	peek(descriptor: MaterialDescriptor): Material | null;
@@ -130,6 +137,7 @@ export type MaterialStore = {
 type Entry = {
 	readonly descriptor: MaterialDescriptor;
 	readonly material: Material;
+	readonly unbind?: () => void;
 	refCount: number;
 };
 
@@ -422,7 +430,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 	let disposed = false;
 
 	return {
-		acquire(descriptor, maps, source, views) {
+		acquire(descriptor, maps, source, views, reflection) {
 			if (disposed) throw new Error('the material store has been disposed');
 			const canonical = materialKey(descriptor);
 			// A sampled standard surface and an imported remap both sample the
@@ -431,10 +439,23 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			const usesViews =
 				(descriptor.kind === 'standard' && descriptor.finish !== undefined) ||
 				(descriptor.kind === 'imported' && descriptor.remap?.finish !== undefined);
-			const key = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
+			const metalness =
+				descriptor.kind === 'standard'
+					? descriptor.metalness
+					: descriptor.kind === 'imported' && descriptor.treatment === undefined
+						? (descriptor.remap?.metalness ??
+							(source && reflectiveMetal(source) ? source.metalness : 0))
+						: 0;
+			const binding =
+				metalness >= 0.5 && !('wireframe' in descriptor && descriptor.wireframe)
+					? reflection
+					: null;
+			const variant = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
+			const key = binding ? `${variant}|reflection=${binding.id}` : variant;
 			let entry = entries.get(key);
 			if (entry === undefined) {
-				const material = construct(descriptor, maps, source, views);
+				let material = construct(descriptor, maps, source, views);
+				let unbind: (() => void) | undefined;
 				if (descriptor.kind === 'standard' && descriptor.finish !== undefined) sampled += 1;
 				if (
 					descriptor.kind === 'imported' &&
@@ -443,6 +464,14 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				) {
 					if (tuneImported(material, descriptor.treatment)) treated += 1;
 					else treatmentSkipped += 1;
+				}
+				if (binding && reflectiveMetal(material)) {
+					const local = prepareReflectionMaterial(material);
+					if (local !== null) {
+						if (local !== material) material.dispose();
+						material = local;
+						unbind = bindReflectionMaterial(local, binding);
+					}
 				}
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
@@ -462,7 +491,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						target.maskShadowNode = masks.shadow;
 					}
 				}
-				entry = { descriptor, material, refCount: 0 };
+				entry = { descriptor, material, unbind, refCount: 0 };
 				entries.set(key, entry);
 				created += 1;
 			}
@@ -480,6 +509,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 					held.refCount -= 1;
 					if (held.refCount > 0) return;
 					entries.delete(key);
+					held.unbind?.();
 					held.material.dispose();
 					disposedCount += 1;
 				},
@@ -513,6 +543,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			if (disposed) return;
 			disposed = true;
 			for (const entry of entries.values()) {
+				entry.unbind?.();
 				entry.material.dispose();
 				disposedCount += 1;
 			}

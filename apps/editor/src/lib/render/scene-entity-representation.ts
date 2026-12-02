@@ -1,37 +1,10 @@
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type { ReflectionBinding } from './resources/reflection-store';
+import type { EntityReflection } from './reflection-bindings';
 /**
- * The retained Scene entity representation for primitives and Forms.
- *
- * Scene primitives and Forms are retained here rather than mounted as one Svelte
- * component per entity, on the representation contract the Wall, object and Room
- * representations share:
- *
- * - **One root, mounted once.** `object3d` is the subtree the shell mounts; it is
- *  never replaced.
- * - **Patched by item key.** `update` compares each item's content key and
- *  touches only what changed. An unchanged entity keeps its group, mesh, buffer,
- *  material and texture lease.
- * - **Geometry and materials come from the stores.** The unit/Form buffer is a
- *  lease on the Canvas `GeometryStore`; the surface is a lease on the Canvas
- *  `MaterialStore`. Equal looks share one material, so 196 primitives with three
- *  looks hold three instances.
- * - **`objectOf` and `onRoot` replace a subtree search.** The host's pick source
- *  registers each item's root; selection reads the same object.
- *
- * Texture variants are loaded per look and bound to the shared material when they
- * arrive. A failed or partial load keeps the untextured surface. Releases are
- * deferred by the texture store, so a rebuilt entity that reuses a look does not
- * delete and re-upload its bytes inside one update.
- *
- * Artwork is a family handler under the same root: `description.artworks`
- * goes to `scene-artwork-representation`, which leases from the same stores.
- *
- * Models are the second family handler: `description.models` goes to
- * `scene-model-representation`, which draws each fallback from the same stores
- * and realizes the loaded template through the lazily injected model support.
- *
- * Deliberately not owned here: lights and any editor affordance. Authored lights
- * are the sibling `scene-light-representation`, realized by the Canvas
- * light store, so one Scene entity is never drawn twice.
+ * Retain primitives and Forms by draw key, and delegate Artwork and model
+ * lifetimes to their family handlers. The Canvas owns every buffer and material.
+ * The pick index receives each retained root directly.
  */
 import { Group, Mesh, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -95,6 +68,8 @@ export type SceneEntityRepresentationStats = {
 };
 
 export type SceneEntityRepresentationOptions = {
+	readonly reflectionLayout?: () => CompiledLayoutGeometry;
+	readonly reflectionAt?: EntityReflection;
 	/** The Canvas material store: the one factory for a world surface. */
 	readonly store: MaterialStore;
 	/** The Canvas geometry store: unit buffers and canonical Form buffers. */
@@ -162,6 +137,8 @@ type VariantLease = {
 };
 
 type RetainedItem = {
+	reflection?: ReflectionBinding | null;
+	materialInputs: Parameters<MaterialStore['acquire']>;
 	readonly key: string;
 	readonly item: SceneRenderItem;
 	readonly group: Group;
@@ -205,6 +182,23 @@ function texturedDescriptor(
 	return { ...base, textures: keys } satisfies StandardMaterialDescriptor;
 }
 
+function withReflection(
+	[descriptor, maps, source, views]: RetainedItem['materialInputs'],
+	reflection?: ReflectionBinding | null,
+): RetainedItem['materialInputs'] {
+	return [descriptor, maps, source, views, reflection];
+}
+
+function reflectionFor(
+	item: SceneRenderItem,
+	at?: EntityReflection,
+	layout?: CompiledLayoutGeometry,
+) {
+	return item.material.kind === 'standard' && item.material.metalness >= 0.5
+		? at?.(item.transform.position, layout)
+		: null;
+}
+
 /** A channel nobody listens to, for a host with no shadow owner. */
 const NO_CASTERS: CasterChannel = {
 	publish() {},
@@ -212,6 +206,20 @@ const NO_CASTERS: CasterChannel = {
 	playing: () => 0,
 	dispose() {},
 };
+
+function setMaterial(
+	store: MaterialStore,
+	entry: RetainedItem,
+	inputs = entry.materialInputs,
+	reflection = entry.reflection,
+) {
+	const next = store.acquire(...withReflection(inputs, reflection));
+	entry.mesh.material = next.material;
+	entry.material.release();
+	entry.material = next;
+	entry.materialInputs = inputs;
+	entry.reflection = reflection;
+}
 
 export function createSceneEntityRepresentation(
 	options: SceneEntityRepresentationOptions,
@@ -248,10 +256,8 @@ export function createSceneEntityRepresentation(
 		entry.unregister?.();
 		entry.unregister = null;
 		entry.group.removeFromParent();
-		// The material lease goes back before the variant it binds, so the store
-		// never constructs a material whose maps are already on their way out.
+		// The sampling material must release before its views and variants.
 		entry.material.release();
-		// The views go back after the material that samples them.
 		entry.views?.release();
 		entry.views = null;
 		if (entry.variant !== null) {
@@ -273,9 +279,7 @@ export function createSceneEntityRepresentation(
 		const scope = options.scope?.() ?? null;
 		const finish = item.material.kind === 'standard' ? item.material.finish : undefined;
 		if ((finish === undefined || textures === null) && item.finishKey !== undefined) {
-			// A Finish that no longer samples any image (Turn off its last role) is
-			// healthy. Report that terminal state so an older runtime incident cannot
-			// outlive the look that produced it.
+			// Retire any older incident when the Finish no longer samples images.
 			options.onFinishOutcome?.({
 				targetKey: `entity:${item.id}`,
 				finishKey: item.finishKey,
@@ -343,20 +347,15 @@ export function createSceneEntityRepresentation(
 						}
 						return;
 					}
-					let next: MaterialLease;
 					try {
-						next = options.store.acquire(item.material, undefined, undefined, lease.views);
+						setMaterial(options.store, entry, [item.material, undefined, undefined, lease.views]);
 					} catch (error) {
 						lease.release();
 						throw error;
 					}
-					const base = entry.material;
-					entry.material = next;
 					entry.views?.release();
 					entry.views = lease;
 					entry.texturesReady = true;
-					entry.mesh.material = next.material;
-					base.release();
 					options.onItemDrawn?.(item.id);
 				})
 				.catch(() => {
@@ -392,15 +391,9 @@ export function createSceneEntityRepresentation(
 					releaseEffectiveVariant(textures.variantSeed, rx, ry, rotation, scope, offset);
 					return;
 				}
-				const next: MaterialLease = options.store.acquire(descriptor, maps as MaterialTextureMaps);
-				const base = entry.material;
-				entry.material = next;
+				setMaterial(options.store, entry, [descriptor, maps as MaterialTextureMaps]);
 				entry.variant = { seed: textures.variantSeed, rx, ry, rotation, offset, scope };
 				entry.texturesReady = true;
-				entry.mesh.material = next.material;
-				// The untextured surface is no longer this item's look. Another entity
-				// still holding it keeps the instance alive.
-				base.release();
 				options.onItemDrawn?.(item.id);
 			})
 			.catch(() => {
@@ -413,7 +406,7 @@ export function createSceneEntityRepresentation(
 		void job.then(settle, settle);
 	}
 
-	function build(item: SceneRenderItem): RetainedItem {
+	function build(item: SceneRenderItem, reflection?: ReflectionBinding | null): RetainedItem {
 		countWork('representation:scene-entity-entry-test');
 		const group = new Group();
 		group.name = `SceneEntity:${item.id}`;
@@ -424,9 +417,10 @@ export function createSceneEntityRepresentation(
 		const geometry = options.geometry.acquire(item.geometry);
 		const sampled = item.material.kind === 'standard' && item.material.finish !== undefined;
 		const { finish: _finish, textures: _textures, ...plain } = item.material;
-		const material = options.store.acquire(
+		const materialInputs: RetainedItem['materialInputs'] = [
 			sampled ? (plain as StandardMaterialDescriptor) : item.material,
-		);
+		];
+		const material = options.store.acquire(...withReflection(materialInputs, reflection));
 		const mesh = new Mesh(geometry.geometry, material.material);
 		mesh.name = `SceneEntityBody:${item.id}`;
 		mesh.scale.set(...item.geometryScale);
@@ -436,6 +430,8 @@ export function createSceneEntityRepresentation(
 		object3d.add(group);
 
 		const entry: RetainedItem = {
+			materialInputs,
+			reflection,
 			key: item.key,
 			item,
 			group,
@@ -454,23 +450,23 @@ export function createSceneEntityRepresentation(
 		return entry;
 	}
 
+	let previousLayout: CompiledLayoutGeometry | undefined;
 	return {
 		object3d,
 
 		update(description) {
 			if (disposed) throw new Error('the scene entity representation has been disposed');
-			// The artwork scope can change without a new description (a Preview
-			// replaces its scope), so the artwork handler is asked on every update;
-			// it does nothing when neither its items nor its scope changed.
+			// Artwork and model scopes can change independently of Scene identity.
 			const artworkStats = artworks.update(description.artworks, options.artworkScope?.() ?? null);
-			// Likewise the model support, URLs and texture scope arrive or change without
-			// a new description; the handler does nothing when none of them changed.
+			const layout = options.reflectionLayout?.();
 			const modelStats = models.update(description.models, {
+				reflectionLayout: layout,
+				reflectionAt: options.reflectionAt,
 				support: options.modelSupport?.() ?? null,
 				urls: options.modelUrls?.() ?? null,
 				scope: options.scope?.() ?? null,
 			});
-			if (previous === description) {
+			if (previous === description && previousLayout === layout) {
 				return {
 					items: retained.size,
 					built: 0,
@@ -483,6 +479,7 @@ export function createSceneEntityRepresentation(
 				};
 			}
 			previous = description;
+			previousLayout = layout;
 			let built = 0;
 			let kept = 0;
 			let forms = 0;
@@ -492,7 +489,12 @@ export function createSceneEntityRepresentation(
 			for (const item of description.items) {
 				present.add(item.id);
 				const existing = retained.get(item.id);
+				const reflection = reflectionFor(item, options.reflectionAt, layout);
 				if (existing !== undefined && existing.key === item.key) {
+					if (existing.reflection !== reflection) {
+						setMaterial(options.store, existing, existing.materialInputs, reflection);
+						options.onItemDrawn?.(item.id);
+					}
 					kept += 1;
 					continue;
 				}
@@ -500,7 +502,7 @@ export function createSceneEntityRepresentation(
 					releaseItem(existing);
 					retained.delete(item.id);
 				}
-				const entry = build(item);
+				const entry = build(item, reflection);
 				retained.set(item.id, entry);
 				built += 1;
 				if (item.geometry.kind === 'form') forms += 1;

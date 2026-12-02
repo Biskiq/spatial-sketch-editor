@@ -211,6 +211,7 @@
 	import { snapshotDataUrl } from '../snapshot-image';
 	import { useStageClip } from '../slice/stage-clip';
 	import { invalidateStageSnapshots, registerStageSnapshotRenderer } from '../stage-snapshots';
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { useCanvasRendererState } from '$lib/render/renderer-context';
 	// The module script above is this file's other half: `renderStageSnapshot`,
 	// `StageSnapshotFrame` and `RenderTarget` are in scope here, and importing them
@@ -230,6 +231,7 @@
 
 	const { scene, renderer } = useThrelte();
 	const rendererState = useCanvasRendererState();
+	const reflections = useWorldReflections();
 	/** The Canvas's clip, or null outside a Stage Canvas. */
 	const stageClip = useStageClip();
 	let target: RenderTarget | null = null;
@@ -242,6 +244,8 @@
 		if (inFlight || disposed) return null;
 		inFlight = true;
 		try {
+			await reflections?.settled();
+			if (disposed) return null;
 			const frame = await renderStageSnapshot(
 				renderer as unknown as Parameters<typeof renderStageSnapshot>[0],
 				scene,

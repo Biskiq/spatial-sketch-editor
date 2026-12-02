@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	/**
 	 * Scene entities in the world frame, shared by the editor Stage and the visitor.
 	 *
@@ -82,7 +83,10 @@
 	const resources = useRenderResources();
 	const { invalidate } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
+	const reflections = useWorldReflections();
 	const entities = createSceneEntityRepresentation({
+		reflectionAt: reflections?.at,
+		reflectionLayout: reflections?.readLayout,
 		store: resources.materials,
 		geometry: resources.geometry,
 		scope: () => textureScope,

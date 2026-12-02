@@ -1,3 +1,4 @@
+import type { SurfaceReflection } from './reflection-bindings';
 /**
  * Retained Layout wall representation.
  *
@@ -221,6 +222,7 @@ export function createWallRepresentation(
 	resolveSurfaceLook?: SceneSurfaceLookResolver,
 	viewGeneration?: () => FinishViewGeneration | null,
 	onFinishOutcome?: FinishOutcomeSink,
+	reflectionFor?: SurfaceReflection,
 ): WallRepresentation {
 	const object3d = new Group();
 	object3d.name = 'VisitorLayoutWalls';
@@ -273,6 +275,7 @@ export function createWallRepresentation(
 				onMaterialChange: refreshMaterials,
 				viewGeneration,
 				onFinishOutcome,
+				reflectionFor,
 			},
 		);
 	}
@@ -353,7 +356,11 @@ export function createWallRepresentation(
 		// datum, never the document's, and ML11b's `baseOffset` reaches this update
 		// without editing it.
 		const baseOf = subjectBaseReader(geometry);
-		const patches = previousGeometry ? diffCompiledWalls(previousGeometry, geometry) : undefined;
+		const prior = previousGeometry;
+		const patches = prior ? diffCompiledWalls(prior, geometry) : undefined;
+		previousGeometry = geometry;
+		const reflectionChanged =
+			reflectionFor && prior !== undefined && prior.rooms !== geometry.rooms;
 		if (patches !== undefined) {
 			let built = 0;
 			for (const patch of patches) {
@@ -387,7 +394,7 @@ export function createWallRepresentation(
 				});
 				built += 1;
 			}
-			previousGeometry = geometry;
+			if (reflectionChanged) refreshMaterials();
 			return {
 				walls: retained.size,
 				built,
@@ -396,7 +403,6 @@ export function createWallRepresentation(
 				materials: materialsSeen.size,
 			};
 		}
-		previousGeometry = geometry;
 		const endKeys = endKeysByWall(geometry);
 		const endsByWall = legJoinsByWall(geometry.junctions);
 
@@ -451,6 +457,7 @@ export function createWallRepresentation(
 			released += 1;
 		}
 
+		if (reflectionChanged) refreshMaterials();
 		return {
 			walls: present.size,
 			built,

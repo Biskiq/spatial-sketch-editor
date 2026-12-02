@@ -18,6 +18,7 @@
 	 * `NoToneMapping` (see `CANVAS_TONE_MAPPING`).
 	 */
 	import { T } from '@threlte/core';
+	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import type { Object3D, Plane } from 'three';
 	import {
 		createStageClip,
@@ -109,6 +110,7 @@ import StageMatGround from './StageMatGround.svelte';
 		contentBounds = null,
 		snapshotBounds = null,
 		sky = null,
+		acceptedSky = null,
 		framedViewport = null,
 		/** The live candidate's extent; the sheet grows to include it. */
 		datumMeters = 0,
@@ -181,6 +183,7 @@ import StageMatGround from './StageMatGround.svelte';
 		snapshotBounds?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] } | null;
 		/** The Sky the Stage shows; `null` is Paper (and is what editing on Paper passes). */
 		sky?: SceneSky | null;
+		acceptedSky?: SceneSky | null;
 		/** A Look-through capture frame in Stage-local CSS; null draws the whole Stage. */
 		framedViewport?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | null;
 		/** The level datum the mat ground sits at. */
@@ -243,20 +246,7 @@ import StageMatGround from './StageMatGround.svelte';
 		repairAffectedTargets?: ReadonlySet<string>;
 	} = $props();
 
-	/**
-	 * One render-resource owner for this Canvas.
-	 *
-	 * The Layout shell and the Scene entity representation are siblings, so the
-	 * stores live with the Canvas they belong to: equal looks and equal geometry
-	 * are shared across both families, and no WebGL object can cross into another
-	 * Canvas. The shell and the representation release their leases when they are
-	 * destroyed; the stores free anything left here.
-	 */
-	/**
-	 * The Canvas's one clip: created **before** the render resources, so the material
-	 * store is born holding this exact array by reference. The array length never
-	 * changes, so entering, dragging and leaving a Slice never recompiles a program.
-	 */
+	// The Canvas clip and leases share one lifetime and one clipping array.
 	const stageClip = setStageClip(createStageClip());
 	const resources = provideRenderResources({
 		clippingPlanes: stageClip.planes as Plane[],
@@ -407,6 +397,10 @@ import StageMatGround from './StageMatGround.svelte';
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
 	const environmentShown = $derived(sky !== null && sky.preset !== 'studio' && !paperCovers);
+	const reflections = provideWorldReflections(
+		() => geometry, () => environmentShown && studio === null ? acceptedSky : null
+	);
+
 	const workspace = $derived(workspaceRectFor(contentBounds));
 	const shadowBounds = $derived({
 		min: [workspace.minX, Math.min(datumMeters, snapshotBounds?.min[1] ?? datumMeters), workspace.minZ] as const,
@@ -689,7 +683,7 @@ import StageMatGround from './StageMatGround.svelte';
 	<StageSnapshotRenderer
 		revision={sceneRootRevision + entityRenderRevision}
 		bounds={snapshotBounds}
-		environment={environmentShown && sky ? JSON.stringify(sky) : 'paper'}
+		environment={environmentShown && sky ? JSON.stringify([sky, reflections.revision]) : 'paper'}
 	/>
 	<!-- The Finish picture host: the inspection host on this renderer, drawing only when a shelf asks. -->
 	<FinishTileRenderer />

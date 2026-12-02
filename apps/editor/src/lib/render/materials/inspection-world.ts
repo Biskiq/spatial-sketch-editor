@@ -20,6 +20,7 @@
  */
 import { AmbientLight, DirectionalLight, Group, HemisphereLight } from 'three';
 import type { RuntimeScene, SceneTreatment } from '@portfolio/project-model/scene';
+import { type ReflectionCategory, type WorldReflectionSource } from '../world-reflection';
 import type { SceneSky } from '@portfolio/project-model/units';
 import {
 	colorHex,
@@ -40,6 +41,11 @@ export type InspectionVec3 = readonly [number, number, number];
 export type WorldLightSample = {
 	/** The accepted revision the sample was read at; a newer revision needs a fresh read. */
 	readonly acceptedRevision: string;
+	readonly reflection?: {
+		readonly selection: ReflectionCategory | null;
+		readonly acceptedSkyKey: string | null;
+		readonly source: WorldReflectionSource | null;
+	};
 	/**
 	 * The placed use the anchor was read from (a Finish target, or a draft's
 	 * selected subject). Two targets can share a point; this keeps their samples
@@ -77,6 +83,7 @@ export function worldLightSampleFor(input: {
 	readonly scene: RuntimeScene;
 	readonly acceptedRevision: string;
 	readonly sky: SceneSky | null;
+	readonly reflection?: WorldLightSample['reflection'];
 	readonly frame: WorldEnvironmentFrame;
 	readonly anchorWorld: InspectionVec3 | null;
 	readonly targetKey?: string;
@@ -87,6 +94,7 @@ export function worldLightSampleFor(input: {
 		...(input.targetKey === undefined ? {} : { targetKey: input.targetKey }),
 		anchorWorld: anchor === null ? null : [anchor[0], anchor[1], anchor[2]],
 		sky: input.sky,
+		...(input.reflection ? { reflection: input.reflection } : {}),
 		frame: input.frame,
 		lights: input.sky === null ? [] : describeSceneLights(input.scene).items,
 		treatment: input.scene.environment?.treatment,
@@ -100,6 +108,7 @@ export function worldLightSampleKey(sample: WorldLightSample): string {
 		revision: sample.acceptedRevision,
 		anchor: sample.anchorWorld,
 		sky: sample.sky,
+		reflection: sample.reflection,
 		frame: sample.frame,
 		lights: sample.lights.map((item) => [item.key, item.placementKey]),
 		treatment: sample.treatment ?? null,

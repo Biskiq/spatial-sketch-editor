@@ -1,43 +1,10 @@
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type { ReflectionBinding } from './resources/reflection-store';
+import type { EntityReflection } from './reflection-bindings';
 /**
- * The retained model handler of the Scene entity representation.
- *
- * `AssetModel.svelte` mounted one component per approved model: a GLB
- * subscription, a Svelte fallback tree with one material component per part, and
- * the entity's transform groups. This handler draws the same result from the
- * Canvas stores, under the one Scene root:
- *
- * ```
- * SceneEntity:<id> transform-free root: the pick registration
- *  placement position, rotation, scale, visibility
- *  presentation the asset's own orientation/scale correction
- *  fallback | instance the fallback body until the model is drawn
- * ```
- *
- * - **The fallback is data.** The description resolves each part to a keyed store
- *  geometry and a canonical material descriptor (`fallback-shapes`), so equal
- *  parts across instances share one buffer and one material. The fallback draws
- *  at once, before the lazy model support has arrived.
- * - **The drawn instance is a realization.** A loaded template is cloned by
- *  `model-realization` (through the lazily loaded support): geometry shared,
- *  skinned hierarchies with their own skeletons, every surface a store lease, a
- *  remap and its texture variant as leases.
- * - **Every async step is gated.** A load begins a token on the entry's arrival
- *  gate and an arrival mounts only while that token is current; replacement and
- *  release close the gate. A presentation (arrival, style change) starts a new
- *  generation, and a texture completion applies only while its generation is
- *  still the newest. An unscoped look mounts at once and remaps when its textures
- *  arrive; a scoped look waits for them, so its first frame is already textured.
- * - **Every lease is given back.** A replaced source releases the instance, its
- *  material/texture leases and its template lease; a released entity also gives
- *  back its fallback leases and its pick registration. The handler disposes
- *  nothing itself: the stores and the per-Canvas loader own every GPU resource.
- * - **One caster channel.** The handler publishes `arrived` when an instance is
- *  drawn, `released` when it goes, and `changed` when a drawn instance's
- *  visibility or shadow flags change. Nothing animates, so `playing` stays
- *  zero and the shadow owner never renders per frame for a model.
- *
- * Three keys split an edit's work (see `SceneModelItem`), and an update whose
- * items, support, URLs and texture scope are all unchanged does nothing at all.
+ * Retain model roots, fallback geometry and approved templates by their own
+ * identity. Arrival tokens stop superseded work from mounting; the material
+ * store owns every realized surface.
  */
 import { Group, Mesh, type Box3, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -140,6 +107,8 @@ export type SceneModelState = {
 
 /** Runtime inputs that are not Scene truth, read on every update. */
 export type SceneModelContext = {
+	readonly reflectionLayout?: CompiledLayoutGeometry;
+	readonly reflectionAt?: EntityReflection;
 	readonly support: SceneModelSupport | null;
 	/** Resolved approved creator-model bytes: model id → derivative URL. */
 	readonly urls: ReadonlyMap<string, string> | null;
@@ -214,6 +183,7 @@ type Arrival = {
 
 /** The style one presentation applies, captured when the presentation starts. */
 type Presentation = {
+	readonly reflection?: ReflectionBinding | null;
 	readonly key: string;
 	readonly look: SceneModelLook | null;
 	readonly treatment?: 'flat-colour' | 'clay';
@@ -226,6 +196,7 @@ type Presentation = {
 };
 
 type Entry = {
+	reflection?: ReflectionBinding | null;
 	readonly id: string;
 	/** This entity's caster name on the channel. */
 	readonly caster: string;
@@ -260,6 +231,14 @@ type Entry = {
 
 function drawnFlags(item: SceneModelItem): string {
 	return `${item.visible}|${item.castShadow}|${item.receiveShadow}`;
+}
+
+function styleOf(
+	item: SceneModelItem,
+	context: SceneModelContext,
+	reflection?: ReflectionBinding | null,
+): string {
+	return `${item.styleKey}|${context.scope?.scopeId ?? '-'}|${reflection?.id ?? '-'}`;
 }
 
 export function createSceneModelRepresentation(
@@ -375,6 +354,7 @@ export function createSceneModelRepresentation(
 			return;
 		}
 		const style: ModelStyle = {
+			reflection: look.reflection,
 			look:
 				look.look === null
 					? null
@@ -422,15 +402,13 @@ export function createSceneModelRepresentation(
 		options.onDrawn?.(entry.id);
 	}
 
-	/**
-	 * Present the entity's current style on the arrived template. Every completion is
-	 * checked against the generation it started under.
-	 */
+	/** Present the current style under a distinct arrival generation. */
 	function present(entry: Entry): void {
 		const current = entry.arrival;
 		if (current === null || !entry.gate.accepts(current.token)) return;
 		const look: Presentation = {
 			key: entry.style,
+			reflection: entry.reflection,
 			look: entry.item.look,
 			...(entry.item.treatment === undefined ? {} : { treatment: entry.item.treatment }),
 			scope: entry.scope,
@@ -447,8 +425,7 @@ export function createSceneModelRepresentation(
 			return;
 		}
 		if (active.finish !== undefined) {
-			// The sampled path loads only the plan's views, then mounts/restyles
-			// with one node material. No stock map slot is loaded for a Finish.
+			// A sampled Finish loads only the views named by its plan.
 			entry.controller?.abort();
 			const controller = new AbortController();
 			entry.controller = controller;
@@ -512,8 +489,7 @@ export function createSceneModelRepresentation(
 			return;
 		}
 		if (active.finishKey !== undefined) {
-			// No sampled image remains (all roles turned off): report the healthy
-			// terminal state instead of leaving an older incident pinned.
+			// Retire any older incident when the Finish no longer samples images.
 			options.onFinishOutcome?.({
 				targetKey: `entity:${entry.id}`,
 				finishKey: active.finishKey,
@@ -586,10 +562,6 @@ export function createSceneModelRepresentation(
 		return { key: `${item.sourceKey}|${url ?? '-'}`, url };
 	}
 
-	function styleOf(item: SceneModelItem, context: SceneModelContext): string {
-		return `${item.styleKey}|${context.scope?.scopeId ?? '-'}`;
-	}
-
 	function build(item: SceneModelItem, context: SceneModelContext): Entry {
 		countWork('representation:scene-model-entry');
 		const root = new Group();
@@ -599,7 +571,9 @@ export function createSceneModelRepresentation(
 		placement.add(presentation);
 		root.add(placement);
 		const source = sourceOf(item, context);
+		const reflection = context.reflectionAt?.(item.transform.position, context.reflectionLayout);
 		const entry: Entry = {
+			reflection,
 			id: item.id,
 			caster: `model-host:${nextModelEntityId()}`,
 			root,
@@ -609,7 +583,7 @@ export function createSceneModelRepresentation(
 			item,
 			source: source.key,
 			url: source.url,
-			style: styleOf(item, context),
+			style: styleOf(item, context, reflection),
 			scope: context.scope,
 			fallback: null,
 			lease: null,
@@ -651,7 +625,8 @@ export function createSceneModelRepresentation(
 				previous.items === items &&
 				previous.context.support === context.support &&
 				previous.context.urls === context.urls &&
-				previous.context.scope === context.scope
+				previous.context.scope === context.scope &&
+				previous.context.reflectionLayout === context.reflectionLayout
 			) {
 				return {
 					items: entries.size,
@@ -688,7 +663,11 @@ export function createSceneModelRepresentation(
 				const entry = existing;
 				const before = entry.item;
 				const source = sourceOf(item, context);
-				const style = styleOf(item, context);
+				const reflection = context.reflectionAt?.(
+					item.transform.position,
+					context.reflectionLayout,
+				);
+				const style = styleOf(item, context, reflection);
 				let touched = false;
 				entry.item = item;
 
@@ -710,13 +689,12 @@ export function createSceneModelRepresentation(
 					refallbacked += 1;
 					touched = true;
 				}
-				// A drawn caster that changed what it draws is a change the shadow owner
-				// must observe, whether or not its surfaces changed too.
 				if (entry.realization !== null && drawnFlags(before) !== drawnFlags(item)) {
 					options.casters.publish({ kind: 'changed', entity: entry.caster });
 				}
 				if (entry.style !== style) {
 					entry.style = style;
+					entry.reflection = reflection;
 					entry.scope = context.scope;
 					present(entry);
 					restyled += 1;

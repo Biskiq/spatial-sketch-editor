@@ -1,3 +1,4 @@
+import type { SurfaceReflection } from './reflection-bindings';
 /**
  * The retained Room representation.
  *
@@ -179,6 +180,7 @@ export function createRoomRepresentation(
 	resolveSurfaceLook?: SceneSurfaceLookResolver,
 	viewGeneration?: () => FinishViewGeneration | null,
 	onFinishOutcome?: FinishOutcomeSink,
+	reflectionFor?: SurfaceReflection,
 ): RoomRepresentation {
 	const object3d = new Group();
 	object3d.name = 'VisitorLayoutRooms';
@@ -198,6 +200,7 @@ export function createRoomRepresentation(
 		resolveSurfaceLook,
 		viewGeneration,
 		onFinishOutcome,
+		reflectionFor,
 	});
 	let hidden: ReadonlySet<string> = new Set();
 	/** The remembered reading: a Room built later is born lifted. */
@@ -242,6 +245,7 @@ export function createRoomRepresentation(
 			resolveSurfaceLook,
 			viewGeneration,
 			onFinishOutcome,
+			reflectionFor,
 		});
 		const previous = surfaceMaterials;
 		surfaceMaterials = next;

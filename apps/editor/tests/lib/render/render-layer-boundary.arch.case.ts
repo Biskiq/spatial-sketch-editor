@@ -46,6 +46,8 @@ const STORE = `${LIB}/render/resources/material-store.ts`;
 const CLIP = `${LIB}/render/clip/slice-clip-mask.ts`;
 /** The one sampled material helper the store delegates its node constructor to. */
 const FINISH = `${LIB}/render/resources/finish-sampling.ts`;
+const REFLECTION_STORE = `${LIB}/render/resources/reflection-store.ts`;
+const REFLECTION_BINDER = `${LIB}/render/resources/reflection-material.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
 const DESCRIPTION = `${LIB}/render/scene-render-description.ts`;
 const REPRESENTATIONS = [
@@ -130,7 +132,7 @@ describe('render-layer-boundary: descriptors are plain, portable data', () => {
 });
 
 describe('render-layer-boundary: stores read no authoring layer', () => {
-	it('the material store imports only Three, its descriptor and the shared clip graph', () => {
+	it('the material store imports only Three, its descriptor and the shared graphs and binding types', () => {
 		expect(
 			importsOf(STORE).filter(
 				(specifier) =>
@@ -139,14 +141,16 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					specifier !== 'three/tsl' &&
 					specifier !== './material-descriptor' &&
 					specifier !== './finish-sampling' &&
+					specifier !== './reflection-material' &&
+					specifier !== './reflection-store' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
 		).toEqual([]);
 	});
 
-	it('the material store’s closure is exactly the store, its descriptor, its sampled helper and the clip graph', () => {
+	it('the material store’s closure excludes World reflection policy and source realization', () => {
 		expect([...importClosure([absolute(STORE)])].map(relativeToRepo).sort()).toEqual(
-			[DESCRIPTOR, STORE, FINISH, CLIP].sort()
+			[DESCRIPTOR, STORE, FINISH, CLIP, REFLECTION_STORE, REFLECTION_BINDER].sort()
 		);
 	});
 

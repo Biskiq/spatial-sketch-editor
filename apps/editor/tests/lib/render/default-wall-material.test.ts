@@ -78,7 +78,7 @@ describe('the default Wall surface', () => {
 		);
 		const shell = source('src/lib/visitor/VisitorLayoutShell.svelte');
 		expect(shell).toMatch(
-			/createWallRepresentation\(\s*materials,\s*undefined,\s*null,\s*null,\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration(?:,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\))?\s*\)/
+			/createWallRepresentation\(\s*materials,\s*undefined,\s*null,\s*null,\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\),\s*reflections\?\.forSurface\s*\)/
 		);
 		expect(shell).toContain('walls.setScene(scene, textureScope)');
 		expect(shell).toContain('rooms.setScene(scene, textureScope)');
