@@ -19,7 +19,6 @@ import type {
 	SceneMaterialInstance,
 } from '@portfolio/project-model/scene';
 import { stageEnvelope } from '../stage/stage-adapter-host';
-import type { StageReadSnapshot } from '../stage/accepted-read';
 import { finishCardTargetKey, type FinishCardTarget, type Inspected } from './finish-card-contract';
 
 export type FinishCardInspection =
@@ -28,7 +27,7 @@ export type FinishCardInspection =
 	| null;
 
 export function inspectFinishTarget(input: {
-	readonly shot: StageReadSnapshot;
+	readonly shot: Parameters<typeof stageEnvelope>[0];
 	readonly target: FinishCardTarget;
 	readonly labelForMaterial: (id: MaterialId) => string;
 }): FinishCardInspection {
