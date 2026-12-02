@@ -18,7 +18,7 @@
 	 * `NoToneMapping` (see `CANVAS_TONE_MAPPING`).
 	 */
 	import { T } from '@threlte/core';
-	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
+	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import type { Object3D, Plane } from 'three';
 	import {
 		createStageClip,
@@ -397,9 +397,6 @@ import StageMatGround from './StageMatGround.svelte';
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
 	const environmentShown = $derived(sky !== null && sky.preset !== 'studio' && !paperCovers);
-	const reflections = provideWorldReflections(
-		() => geometry, () => environmentShown && studio === null ? acceptedSky : null
-	);
 
 	const workspace = $derived(workspaceRectFor(contentBounds));
 	const shadowBounds = $derived({
@@ -431,6 +428,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 <CanvasHost surface="stage" {capturedPointers}>
 	{#snippet children()}
+	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null}>
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />
 	<!--
@@ -683,9 +681,10 @@ import StageMatGround from './StageMatGround.svelte';
 	<StageSnapshotRenderer
 		revision={sceneRootRevision + entityRenderRevision}
 		bounds={snapshotBounds}
-		environment={environmentShown && sky ? JSON.stringify([sky, reflections.revision]) : 'paper'}
+		environment={environmentShown && sky ? JSON.stringify(sky) : 'paper'}
 	/>
 	<!-- The Finish picture host: the inspection host on this renderer, drawing only when a shelf asks. -->
 	<FinishTileRenderer />
+	</WorldReflectionScope>
 	{/snippet}
 </CanvasHost>
