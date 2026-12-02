@@ -19,8 +19,6 @@ import { buildOccluderIndex } from './visibility-occluder-index';
 export type { SectionEdgePiece } from './visibility-occlusion';
 export { buildOccluders, clipSectionFace } from './visibility-occluders';
 
-const COINCIDENT_EPS = 1e-6;
-
 export {
 	featureEdges,
 	suppressedFaceSegments,
@@ -221,20 +219,6 @@ export function classifySectionEdges(
 			hidden: subtractOverlaps(hidden, projectedUnique, report),
 		};
 	});
-}
-
-function _pointOnSpan(point: SectionVec2, start: SectionVec2, end: SectionVec2): boolean {
-	const dx = end[0] - start[0];
-	const dz = end[1] - start[1];
-	const squared = dx * dx + dz * dz;
-	if (!(squared > 0)) {
-		return Math.hypot(point[0] - start[0], point[1] - start[1]) <= COINCIDENT_EPS;
-	}
-	const amount = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dz) / squared;
-	if (amount < -1e-6 || amount > 1 + 1e-6) return false;
-	const x = start[0] + dx * amount;
-	const z = start[1] + dz * amount;
-	return Math.hypot(point[0] - x, point[1] - z) <= COINCIDENT_EPS;
 }
 
 /** Every feature edge of a revealed source, over its crop-only extent. */
