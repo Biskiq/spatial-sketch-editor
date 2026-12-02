@@ -104,7 +104,7 @@ export type FinishWorldSources = {
 		readonly layout: LayoutUnitData;
 		readonly geometry?: CompiledLayoutGeometry;
 	} | null;
-	readonly sky: () => SceneSky | null;
+	readonly sky: () => { readonly sky?: SceneSky | null; readonly acceptedSky?: SceneSky | null };
 	readonly bounds: () => {
 		readonly stage: WorldEnvironmentBounds | null;
 		readonly paper: GridRect | null;
@@ -126,8 +126,8 @@ export function createFinishWorldSampler(
 		});
 		if (anchor === null) return null;
 		const bounds = sources.bounds();
-		const sky = sources.sky();
-		const acceptedSky = sky === null ? null : (shown.scene.environment?.sky ?? sky);
+		const { sky = null, acceptedSky: accepted = null } = sources.sky();
+		const acceptedSky = sky === null || sky.preset === 'studio' ? null : accepted;
 		const reflectionSources = worldReflectionSources(acceptedSky);
 		const selection =
 			target.kind === 'surface' && shown.geometry !== undefined

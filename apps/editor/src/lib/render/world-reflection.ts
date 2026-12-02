@@ -5,6 +5,8 @@ import {
 	type CompiledRoom,
 } from '@portfolio/layout-core/geometry';
 import {
+	layoutSurfaceFaceAnchor,
+	regionFootprintSpaceRelation,
 	resolveLayoutSurfaceReference,
 	wallSideSign,
 	type LayoutSurfaceRef,
@@ -101,7 +103,37 @@ export function reflectionAt(
 	return ambiguous ? null : 'exterior';
 }
 
-/** Use compiled face/room identity for the boundary and a face point for Regions. */
+function regionReflection(
+	layout: CompiledLayoutGeometry,
+	surface: Extract<LayoutSurfaceRef, { kind: 'region-face' }>,
+): ReflectionCategory | null {
+	const region = layout.regions.find((candidate) => candidate.regionId === surface.regionId);
+	const resolved = resolveLayoutSurfaceReference(layout, surface);
+	if (!region || resolved.kind !== 'resolved') return null;
+	const rooms = layout.rooms.filter(closed).map((room) => ({
+		room,
+		relation: regionFootprintSpaceRelation(room.floorPolygon, region.footprint),
+	}));
+	let selection: ReflectionCategory | undefined;
+	for (const face of resolved.faces) {
+		const anchor = layoutSurfaceFaceAnchor(face);
+		if (anchor === null) return null;
+		const roomsAtHeight = rooms.filter(
+			({ room }) =>
+				anchor[1] >= room.floorElevation - EPSILON && anchor[1] <= room.ceilingElevation + EPSILON,
+		);
+		if (roomsAtHeight.some(({ relation }) => relation === 'spans')) return null;
+		const members = roomsAtHeight.filter(({ relation }) => relation === 'inside');
+		if (members.length > 1) return null;
+		const membership = new Set(members.map(({ room }) => room.roomId));
+		const category = reflectionAt(layout, anchor, membership);
+		if (category === null || (selection !== undefined && selection !== category)) return null;
+		selection = category;
+	}
+	return selection ?? null;
+}
+
+/** Use compiled face/room identity for boundaries and unanimous Region face readings. */
 export function reflectionForSurface(
 	layout: CompiledLayoutGeometry,
 	surface: LayoutSurfaceRef,
@@ -144,14 +176,5 @@ export function reflectionForSurface(
 			(middle.point[1] + after.point[1]) / 2 + (middle.normal[1] * sign * wall.thickness) / 2,
 		]);
 	}
-	const resolved = resolveLayoutSurfaceReference(layout, surface);
-	if (resolved.kind !== 'resolved') return null;
-	const face = resolved.faces[0];
-	if (!face?.polygon.length) return null;
-	const sum = face.polygon.reduce(([x, y, z], p) => [x + p[0], y + p[1], z + p[2]], [0, 0, 0]);
-	return reflectionAt(layout, [
-		sum[0] / face.polygon.length,
-		sum[1] / face.polygon.length,
-		sum[2] / face.polygon.length,
-	]);
+	return regionReflection(layout, surface);
 }

@@ -11,6 +11,7 @@ import type { LayoutDocumentWallFirst } from '../wall/types';
 import type { CompiledLayoutGeometry, CompiledRegion, CompiledRoom } from '../geometry/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon, polygonIntersectionArea } from '../geometry/face-extraction';
+import { polygonInteriorPoint } from '../geometry/face-extraction/polygons';
 import { polygonContainsPolygon } from '../room/space-outline';
 import { compileWallFirstLayoutGeometry } from '../geometry/compiler';
 import type { Vec3 } from '../kernel/types';
@@ -106,6 +107,23 @@ export type LayoutSurfaceFace = {
 	/** Outward normal of the face. `top`/`floor` point up; `underside`/`lid` down. */
 	readonly normal: Vec3;
 };
+
+/** A point inside the compiled planar face, including vertical edges and concave rings. */
+export function layoutSurfaceFaceAnchor({ polygon, normal }: LayoutSurfaceFace): Vec3 | null {
+	const [drop, u, v] = ([0, 1, 2] as const)
+		.slice()
+		.sort((a, b) => Math.abs(normal[b]) - Math.abs(normal[a])) as [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2];
+	const origin = polygon[0];
+	if (!origin || normal[drop] === 0) return null;
+	const point = polygonInteriorPoint(polygon.map((vertex) => [vertex[u], vertex[v]]));
+	if (point === null) return null;
+	const result: Vec3 = [0, 0, 0];
+	[result[u], result[v]] = point;
+	result[drop] =
+		origin[drop] -
+		(normal[u] * (result[u] - origin[u]) + normal[v] * (result[v] - origin[v])) / normal[drop];
+	return result;
+}
 
 export type LayoutSurfaceResolution =
 	| {
@@ -332,6 +350,19 @@ function regionFootprintWhollyInsideSpace(
 	);
 }
 
+/** The same whole-footprint membership and spanning rule used by Space scope. */
+export function regionFootprintSpaceRelation(
+	outline: readonly LayoutVec2[],
+	footprint: readonly LayoutVec2[],
+): 'inside' | 'spans' | 'outside' {
+	if (regionFootprintWhollyInsideSpace(outline, footprint)) return 'inside';
+	return footprint.length >= 3 &&
+		outline.length >= 3 &&
+		polygonIntersectionArea(outline, footprint) > 1e-9
+		? 'spans'
+		: 'outside';
+}
+
 /** The same expansion over one accepted compiled reading. */
 function surfacesOfSpaceFrom(
 	document: LayoutDocumentWallFirst,
@@ -359,12 +390,9 @@ function surfacesOfSpaceFrom(
 			face: region.role === 'floor' ? 'top' : 'underside',
 		};
 		const footprint = region.footprint.points;
-		if (regionFootprintWhollyInsideSpace(outline, footprint)) surfaces.push(reference);
-		else if (
-			footprint.length >= 3 &&
-			outline.length >= 3 &&
-			polygonIntersectionArea(outline, footprint) > 1e-9
-		) {
+		const relation = regionFootprintSpaceRelation(outline, footprint);
+		if (relation === 'inside') surfaces.push(reference);
+		else if (relation === 'spans') {
 			excluded.push({ ref: reference, reason: 'spans-spaces' });
 		}
 	}

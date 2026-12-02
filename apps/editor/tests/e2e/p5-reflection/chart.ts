@@ -15,7 +15,8 @@ import { createReflectionStore } from '$lib/render/resources/reflection-store';
 import { realizeModel } from '$lib/render/models/model-realization';
 import { colorHex, worldEnvironmentLook } from '$lib/render/world-environment';
 import { createProductRenderer, rendererBackendOf } from '$lib/render/renderer-backend';
-import { inspectionParity } from './inspection-parity';
+import { mount } from 'svelte';
+import ParityRoot from './ParityRoot.svelte';
 
 const WIDTH = 960;
 const HEIGHT = 480;
@@ -197,7 +198,6 @@ async function proof() {
 		for (const done of release) done();
 	}
 	const beforeTeardown = reflections.stats();
-	Object.assign(frames, await inspectionParity(renderer, backend));
 	reflections.dispose();
 	await reflections.settled();
 	const teardown = reflections.stats();
@@ -208,4 +208,8 @@ async function proof() {
 	return { backend, patches, frames, beforeTeardown, teardown, orbitBuilds };
 }
 
-Object.assign(window, { p5Proof: proof() });
+if (new URLSearchParams(location.search).has('parity')) {
+	mount(ParityRoot, { target: document.body });
+} else {
+	Object.assign(window, { p5Proof: proof() });
+}

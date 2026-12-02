@@ -34,10 +34,17 @@ function patch(image, [x, y]) {
 const presets = ['daylight', 'overcast', 'dusk', 'studio'];
 const categories = ['interior', 'exterior'];
 const number = (value) => Number(value.toFixed(5));
+function inspectionDelta(backend, key, a, b) {
+	const first = load(backend, `${key}-${a}`);
+	const second = load(backend, `${key}-${b}`);
+	const labs = patchLabs(second.data, second.width);
+	return Math.max(...patchLabs(first.data, first.width).map((lab, i) => ciede2000(lab, labs[i])));
+}
 const matrix = {};
 const violations = [];
 for (const backend of ['webgpu', 'webgl2']) {
 	const run = report(backend);
+	const parity = report(`${backend}-parity`);
 	const { patches } = run;
 	if (run.orbitBuilds !== 0 || run.teardown.ready !== 0 || run.teardown.running !== 0 ||
 		run.beforeTeardown.peakReady > 2 || run.beforeTeardown.failures ||
@@ -45,7 +52,32 @@ for (const backend of ['webgpu', 'webgl2']) {
 	matrix[backend] = {
 		lifetime: { orbitBuilds: run.orbitBuilds, beforeTeardown: run.beforeTeardown, teardown: run.teardown },
 		presets: {},
+		selection: {},
+		neutralMetal: {},
 	};
+	for (const [id, subjects] of Object.entries(parity.selection)) {
+		matrix[backend].selection[id] = {};
+		for (const [witness, reading] of Object.entries(subjects)) {
+			const delta = inspectionDelta(backend, `e7-${id}-${witness}`, 'stage', 'inspection');
+			if (delta > 2) violations.push(`${backend}/${id}/${witness}: inspection fidelity ${delta}`);
+			const { texture, ...semantic } = reading;
+			matrix[backend].selection[id][witness] = { ...semantic, localTarget: texture !== null, deltaE00: number(delta) };
+		}
+	}
+	for (const [id, stats] of Object.entries(parity.neutral)) {
+		const deltas = {};
+		for (const material of ['finish', 'imported-standard', 'imported-physical']) {
+			const name = `neutral-${id}-${material}`;
+			const delta = inspectionDelta(backend, name, 'baseline', 'stage');
+			const baseline = load(backend, `${name}-baseline`);
+			const stage = load(backend, `${name}-stage`);
+			const changedPixels = baseline.data.reduce((count, channel, i) =>
+				count + Number(i % 4 === 0 && baseline.data.subarray(i, i + 4).some((value, j) => stage.data[i + j] !== value)), 0);
+			if (delta > 2 || changedPixels) violations.push(`${backend}/${id}/${material}: neutral metal fidelity`);
+			deltas[material] = { deltaE00: number(delta), changedPixels };
+		}
+		matrix[backend].neutralMetal[id] = { ...stats, materials: deltas };
+	}
 	for (const preset of presets) {
 		const base = load(backend, `${preset}-baseline`);
 		const local = load(backend, `${preset}-local`);
@@ -73,7 +105,7 @@ for (const backend of ['webgpu', 'webgl2']) {
 			}
 		}
 		const contrast = {};
-		let inspectionDeltaE = 0;
+		const inspectionDeltaE = Math.max(...Object.values(matrix[backend].selection[preset]).map((reading) => reading.deltaE00));
 		for (const category of categories) {
 			contrast[category] = {};
 			for (const material of ['steel', 'brass']) {
@@ -85,12 +117,6 @@ for (const backend of ['webgpu', 'webgl2']) {
 				if (preset !== 'studio' && separation < 0.03) {
 					violations.push(`${backend}/${preset}/${key}: contrast ${separation}`);
 				}
-			}
-			const a = load(backend, `e7-${preset}-${category}-stage`);
-			const b = load(backend, `e7-${preset}-${category}-inspection`);
-			const labs = patchLabs(b.data, 192);
-			for (const [i, lab] of patchLabs(a.data, 192).entries()) {
-				inspectionDeltaE = Math.max(inspectionDeltaE, ciede2000(lab, labs[i]));
 			}
 		}
 		if (matteAndArtwork > 2 || newClipped || backendDeltaE > 2 ||

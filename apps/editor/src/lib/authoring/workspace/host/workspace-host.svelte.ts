@@ -423,7 +423,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			const { scene, datumMeters, geometry } = snapshot.domain;
 			return { scene, datumMeters, layout, geometry, revision: snapshot.sourceContentId };
 		},
-		sky: () => sky.regions.canvas.sky ?? null,
+		sky: () => sky.regions.canvas,
 		bounds: () => contentBounds,
 		worldPoint: (sourceId) => selectionView().sourceWorldPoint(sourceId),
 	});

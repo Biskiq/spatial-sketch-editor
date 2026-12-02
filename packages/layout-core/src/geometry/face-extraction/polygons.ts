@@ -124,7 +124,7 @@ export function pointStrictlyInsidePolygon(
  * inside the original ring; choosing the deepest one also keeps it away from
  * the ring tolerance used by the adjacency predicate.
  */
-function polygonInteriorPoint(polygon: readonly LayoutVec2[]): LayoutVec2 | null {
+export function polygonInteriorPoint(polygon: readonly LayoutVec2[]): LayoutVec2 | null {
 	if (polygon.length < 3) return null;
 	const signedArea = polygonSignedArea(polygon);
 	if (signedArea === 0 || !Number.isFinite(signedArea)) return null;

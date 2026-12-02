@@ -38,6 +38,20 @@ try {
 		await writeFile(join(out, `${backend}.json`), JSON.stringify(report, null, 2));
 		console.log(backend, report.beforeTeardown, report.teardown);
 		await page.close();
+		const parity = await browser.newPage();
+		if (backend === 'webgl2') {
+			await parity.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }));
+		}
+		parity.on('pageerror', console.error);
+		await parity.goto('http://127.0.0.1:5379/tests/e2e/p5-reflection/index.html?parity');
+		await parity.waitForFunction(() => 'p5Proof' in window);
+		const { frames: parityFrames, ...parityReport } = await parity.evaluate(() => window.p5Proof);
+		if (parityReport.backend !== backend) throw new Error(`Unexpected parity backend: ${parityReport.backend}`);
+		for (const [name, png] of Object.entries(parityFrames)) {
+			await writeFile(join(out, `${backend}-${name}.png`), Buffer.from(png, 'base64'));
+		}
+		await writeFile(join(out, `${backend}-parity.json`), JSON.stringify(parityReport, null, 2));
+		await parity.close();
 		const mounted = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
 		if (backend === 'webgl2') {
 			await mounted.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }));
