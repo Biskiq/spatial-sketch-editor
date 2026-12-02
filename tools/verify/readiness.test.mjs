@@ -172,6 +172,14 @@ test('readiness CLI binds a preflight to the source, execution and base that gat
 		const g = await gate();
 		assert.equal(g.status, 0, `${g.stderr}${g.stdout}`);
 	}
+	// A Scene package change can require DB-backed verification even when the
+	// diagnostic run was green. The preflight must refuse that failed API job.
+	jobs.prepare.outputs.integration_api = '1';
+	jobs.api = { result: 'failure' };
+	const failedApi = await gate();
+	assert.equal(failedApi.status, 1);
+	assert.match(failedApi.stderr, /expected job api is failure/);
+	jobs.api = success;
 	for (const mismatch of [
 		{ VERIFY_READINESS: '0' },
 		{ SOURCE_HEAD: base },

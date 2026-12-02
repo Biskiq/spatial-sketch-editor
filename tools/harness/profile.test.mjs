@@ -239,7 +239,7 @@ test('requires every Full job and refuses a non-Full merge group', () => {
 	assert.equal(fixture.run(GATE, { jobs: full, event: 'push' }).status, 1);
 });
 
-test('a diagnostic push is gated on prepare alone; its population runs in the gate job', () => {
+test('passing diagnostics leave the current implementation head blocked for preflight', () => {
 	const fixture = repo();
 	const diagnostic = {
 		prepare: { result: 'success', outputs: { profile: 'full', mode: 'diagnostic' } },
@@ -249,7 +249,14 @@ test('a diagnostic push is gated on prepare alone; its population runs in the ga
 		api: { result: 'skipped' },
 	};
 	const env = { VERIFY_READINESS: '1' };
-	assert.equal(fixture.run(GATE, { jobs: diagnostic, env }).status, 0);
+	const result = fixture.run(GATE, { jobs: diagnostic, env });
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /Diagnostic checks passed.*verify label.*required preflight/);
+	const minimal = {
+		...diagnostic,
+		prepare: { result: 'success', outputs: { profile: 'minimal', mode: 'diagnostic' } },
+	};
+	assert.equal(fixture.run(GATE, { jobs: minimal, env }).status, 0);
 	assert.equal(fixture.run(GATE, { jobs: diagnostic, env: { VERIFY_READINESS: '0' } }).status, 1);
 	assert.equal(fixture.run(GATE, { jobs: diagnostic, env, event: 'merge_group' }).status, 1);
 	assert.equal(
@@ -265,4 +272,19 @@ test('a diagnostic push is gated on prepare alone; its population runs in the ga
 		},
 	};
 	assert.equal(fixture.run(GATE, { jobs: verifier, env }).status, 1);
+	const success = { result: 'success' };
+	assert.equal(
+		fixture.run(GATE, {
+			jobs: {
+				...verifier,
+				discover: success,
+				lint: success,
+				suite: success,
+				api: success,
+				qualify: success,
+			},
+			env,
+		}).status,
+		0,
+	);
 });
