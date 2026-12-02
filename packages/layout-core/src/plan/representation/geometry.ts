@@ -148,28 +148,32 @@ export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number)
 		.map((floor) => ({ floorId: floor.floorId, datum: datumOf.get(floor.floorId) }))
 		.filter((floor): floor is { floorId: string; datum: number } => floor.datum !== undefined)
 		.sort((left, right) => left.datum - right.datum || (left.floorId < right.floorId ? -1 : 1));
-	let below: PlanTiers['below'] = null;
 	let ceilingMeters: number | null = null;
 	let atOrBelow: number | null = null;
 	for (const floor of floors) {
 		if (floor.datum <= datumMeters + TIER_EPSILON_METERS) {
 			if (atOrBelow === null || floor.datum > atOrBelow) atOrBelow = floor.datum;
-		}
-		if (floor.datum < datumMeters - TIER_EPSILON_METERS) {
-			if (below === null || floor.datum > below.datumMeters) {
-				below = { levelId: floor.floorId, datumMeters: floor.datum };
-			}
-		} else if (
-			floor.datum > datumMeters + TIER_EPSILON_METERS &&
-			(ceilingMeters === null || floor.datum < ceilingMeters)
-		) {
+		} else if (ceilingMeters === null || floor.datum < ceilingMeters) {
 			ceilingMeters = floor.datum;
 		}
 	}
-	if (below === null && ceilingMeters === null) return null;
+	if (atOrBelow === null && ceilingMeters === null) return null;
 	// §6.4: the window reaches the highest datum at or below the horizon, which is
 	// this Level's own datum — the storey below is the trace, not Plan content.
 	const depthBottomMeters = atOrBelow ?? datumMeters - 1.2;
+	// The below Level is the one beneath the working tier's own floor. An off-datum
+	// horizon (a raised working plane above a Level) still owns that Level's content,
+	// so choosing by `datumMeters` would replay the working storey as its own ghost.
+	let below: PlanTiers['below'] = null;
+	if (atOrBelow !== null) {
+		for (const floor of floors) {
+			if (floor.datum < atOrBelow - TIER_EPSILON_METERS) {
+				if (below === null || floor.datum > below.datumMeters) {
+					below = { levelId: floor.floorId, datumMeters: floor.datum };
+				}
+			}
+		}
+	}
 	return { datumMeters, below, ceilingMeters, depthBottomMeters };
 }
 

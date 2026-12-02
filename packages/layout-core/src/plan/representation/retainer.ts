@@ -81,6 +81,8 @@ import { levelBelowOfRecords } from './level-below-records';
  */
 type PlanEntry = {
 	readonly regionKey?: string;
+	/** The compiled Level this placement belongs to; part of what the trace filter reads. */
+	readonly levelId: string | undefined;
 	readonly reason: PlanMembershipReason;
 	/** Whether this placement is a pick target; overhead ink is drawn but not picked. */
 	readonly eligible: boolean;
@@ -153,6 +155,7 @@ function wallUnchanged(
 	wall: CompiledPhysicalWall,
 	baseY: number,
 ): boolean {
+	if (entries[0]?.levelId !== wall.floorId) return false;
 	if (wall.solidSpans.length === 0) {
 		// A solid-less Wall still has a **declared height**, and the derivation reads it
 		// for the candidate's extent — which is what the depth window measures. Checking
@@ -219,9 +222,11 @@ function openingUnchanged(
 	entries: readonly PlanEntry[],
 	opening: CompiledOpening,
 	baseY: number,
+	levelId: string | undefined,
 ): boolean {
 	if (entries.length !== 1) return false;
 	const entry = entries[0]!;
+	if (entry.levelId !== levelId) return false;
 	const plan = entry.plan;
 	return (
 		entry.extent.minY === baseY + opening.sillHeight &&
@@ -234,9 +239,14 @@ function openingUnchanged(
 	);
 }
 
-function objectUnchanged(entries: readonly PlanEntry[], object: CompiledLayoutObject): boolean {
+function objectUnchanged(
+	entries: readonly PlanEntry[],
+	object: CompiledLayoutObject,
+	levelId: string | undefined,
+): boolean {
 	if (entries.length !== 1) return false;
 	const entry = entries[0]!;
+	if (entry.levelId !== levelId) return false;
 	const plan = entry.plan;
 	return (
 		entry.extent.minY === object.worldAabb.min[1] &&
@@ -250,6 +260,7 @@ function objectUnchanged(entries: readonly PlanEntry[], object: CompiledLayoutOb
 function roomFloorUnchanged(entries: readonly PlanEntry[], room: CompiledRoom): boolean {
 	if (entries.length !== 1) return false;
 	const entry = entries[0]!;
+	if (entry.levelId !== room.floorId) return false;
 	const plan = entry.plan;
 	return (
 		entry.extent.minY === room.floorElevation &&
@@ -417,6 +428,7 @@ export function createPlanRetainer(): PlanRetainer {
 			reason: entry.reason,
 			eligible: entry.eligible,
 			regionKey: entry.candidate.regionKey,
+			levelId: entry.candidate.levelId,
 			subRef: entry.candidate.subRef,
 			plan: entry.candidate.plan,
 			extent: entry.candidate.extent,
@@ -719,6 +731,10 @@ export function createPlanRetainer(): PlanRetainer {
 		// same subject base the complete walk uses, so ML11b's `baseOffset` reaches
 		// both paths without a second datum read.
 		const baseOf = subjectBaseReader(compiled);
+		// An object's Level is its Room's, read from the retained room-floor record:
+		// O(1) and never the complete compiled Rooms array on a one-source edit.
+		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
+			object.roomId === undefined ? undefined : rooms.get(object.roomId)?.entries[0]?.levelId;
 
 		// 1. Validate. Nothing is derived until every source the delta names is proved to be
 		// one this retainer hosts — a refusal must leave the retained state as it was.
@@ -740,8 +756,13 @@ export function createPlanRetainer(): PlanRetainer {
 			// windows for no reason, so the same per-source predicate the fallback uses decides.
 			for (const opening of wall.openings) {
 				const retained = openings.get(opening.openingId)!;
-				if (!openingUnchanged(retained.entries, opening, baseY)) {
-					derive('opening', opening.openingId, [openingCandidate(opening, baseY)], measurement);
+				if (!openingUnchanged(retained.entries, opening, baseY, wall.floorId)) {
+					derive(
+						'opening',
+						opening.openingId,
+						[openingCandidate(opening, baseY, wall.floorId)],
+						measurement,
+					);
 				}
 			}
 		}
@@ -757,7 +778,12 @@ export function createPlanRetainer(): PlanRetainer {
 			// replaced, and the compiler proved the unit's ids are unchanged in order, so
 			// every other object's retained derivation still describes that same record.
 			for (const object of delta.objects) {
-				derive('object', object.objectId, [objectCandidate(object)], measurement);
+				derive(
+					'object',
+					object.objectId,
+					[objectCandidate(object, levelOfObject(object))],
+					measurement,
+				);
 			}
 		}
 		countWork('plan:source-delta-applied');
@@ -776,9 +802,11 @@ export function createPlanRetainer(): PlanRetainer {
 		// shift its own Walls and Openings and leave every other Level untouched.
 		const baseOf = subjectBaseReader(compiled);
 		const baseByWallId = new Map<string, number>();
+		const levelByWallId = new Map<string, string>();
 		openingsAreUnique = true;
 		walkWalls(compiled, (wall) => {
 			baseByWallId.set(wall.wallId, baseOf(wall));
+			levelByWallId.set(wall.wallId, wall.floorId);
 			for (const opening of wall.openings) {
 				if (openingIds.has(opening.openingId)) {
 					openingsAreUnique = false;
@@ -801,6 +829,14 @@ export function createPlanRetainer(): PlanRetainer {
 		// malformed record; the origin is the documented compiled-subject fallback.
 		const openingBase = (opening: CompiledOpening): number =>
 			baseByWallId.get(opening.segmentId) ?? 0;
+		const openingLevel = (opening: CompiledOpening): string | undefined =>
+			levelByWallId.get(opening.segmentId);
+		// Walk the retained Room root once, like every other complete-walk reader;
+		// `compiled.rooms` is a lazy legacy array that the walk must not materialize.
+		const levelByRoomId = new Map<string, string>();
+		walkRooms(compiled, (room) => levelByRoomId.set(room.roomId, room.floorId));
+		const levelOfObject = (object: CompiledLayoutObject): string | undefined =>
+			object.roomId === undefined ? undefined : levelByRoomId.get(object.roomId);
 		const openingsAdded =
 			walls === null
 				? null
@@ -810,8 +846,9 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const opening of openingList) visit(opening);
 						},
 						(opening) => opening.openingId,
-						(opening) => [openingCandidate(opening, openingBase(opening))],
-						(previous, opening) => openingUnchanged(previous, opening, openingBase(opening)),
+						(opening) => [openingCandidate(opening, openingBase(opening), openingLevel(opening))],
+						(previous, opening) =>
+							openingUnchanged(previous, opening, openingBase(opening), openingLevel(opening)),
 						measurement,
 						rederive,
 					);
@@ -824,8 +861,8 @@ export function createPlanRetainer(): PlanRetainer {
 							for (const object of compiled.objects) visit(object);
 						},
 						(object) => object.objectId,
-						(object) => [objectCandidate(object)],
-						objectUnchanged,
+						(object) => [objectCandidate(object, levelOfObject(object))],
+						(previous, object) => objectUnchanged(previous, object, levelOfObject(object)),
 						measurement,
 						rederive,
 					);

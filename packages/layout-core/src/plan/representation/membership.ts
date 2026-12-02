@@ -190,12 +190,21 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	// has to guess which of two true exclusions was reported. The measured values are
 	// reported beside the reason either way.
 	// Physical absence is not a visibility reason: a source beyond the next datum, or
-	// wholly beneath this Level's datum, is not part of this Plan even when revealed.
+	// at/beneath this Level's datum, is not part of this Plan even when revealed.
 	// Depth, span and type exclusions remain revealable, as on a single-Level Plan.
-	const outsideTier = context.tiers !== null && tierExcludes(candidate, context.tiers);
+	// A flat floor carrier whose top is the datum is the working surface, not the storey
+	// beneath it: a slab, like a Room floor, stays present when its top is the boundary.
+	const tiers = context.tiers;
+	const datumFloorCarrier =
+		tiers !== null &&
+		(candidate.sourceKind === 'room-floor' ||
+			(candidate.sourceKind === 'region' && candidate.regionRole === 'floor')) &&
+		Math.abs(candidate.extent.maxY - tiers.depthBottomMeters) <= TIER_EPSILON_METERS;
+	const outsideTier = tiers !== null && tierExcludes(candidate, tiers);
 	const belowTierBottom =
-		context.tiers !== null &&
-		candidate.extent.maxY < context.tiers.depthBottomMeters - TIER_EPSILON_METERS;
+		tiers !== null &&
+		candidate.extent.maxY <= tiers.depthBottomMeters + TIER_EPSILON_METERS &&
+		!datumFloorCarrier;
 	const physicallyAbsent = outsideTier || belowTierBottom;
 	let reason: PlanMembershipReason = 'included';
 	if (context.filter !== null && !context.filter.has(candidate.sourceKind)) {

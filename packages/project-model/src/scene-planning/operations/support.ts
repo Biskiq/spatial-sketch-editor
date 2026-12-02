@@ -45,7 +45,14 @@ export function resolveSupport(
  * stack. On a multi-Level compile the same point is exactly that stack — a Ground
  * Room under a Gallery slab — and the object's own resting base is the ceiling
  * that chooses between them: the highest support at or below it wins. A
- * single-Level document keeps the landed query unchanged.
+ * destination whose only support is above that base refuses: without an explicit
+ * re-seat, a Ground object does not hop onto a Gallery slab (the rule the
+ * destination refusal test pins). A single-Level document keeps the landed query
+ * unchanged.
+ *
+ * The branch comes **before** the landed query: on a multi-Level document with a
+ * known resting base only the at-or-below compile is needed, and compiling the
+ * Layout twice to discard the first answer is work the caller never asked for.
  */
 export function resolvePlacementSupport(
 	context: SceneOperationContext,
@@ -55,13 +62,12 @@ export function resolvePlacementSupport(
 ):
 	| { readonly kind: 'resolved'; readonly support: SceneOperationSupportEvidence }
 	| SceneOperationRefusal {
-	const support = resolveSupport(context, point, null, choice);
 	if (context.layout.levels.length <= 1 || ceiling === null || !Number.isFinite(ceiling)) {
-		return support;
+		return resolveSupport(context, point, null, choice);
 	}
 	// With a known resting base, a multi-Level placement may only land at or below
-	// it. Falling back to the unconstrained query would let a Gallery slab become
-	// the support of an object still resting on the Ground, hopping storeys.
+	// it. The unconstrained query would let a Gallery slab become the support of an
+	// object still resting on the Ground, hopping storeys.
 	const beneath = resolveSceneSupportAtOrBelow({
 		layout: context.layout,
 		sourceContentId: context.sourceContentId,
@@ -397,15 +403,20 @@ export function restSupport(
 	// A multi-Level point can carry a storey stack, so the same X/Z must not lift the
 	// object onto a datum above its base. A single-Level document keeps its landed
 	// unconstrained fallback, and an ambiguous origin is still not a lift.
+	// Both arms yield the evidence type the planners commit, never a raw floor
+	// query candidate: `set-lift` and the resize planners pass this straight into
+	// `finalize`, so an unnormalized witness must not escape here.
 	const beneath =
 		context.layout.levels.length > 1
-			? resolveSceneSupportAtOrBelow({
-					layout: context.layout,
-					sourceContentId: context.sourceContentId,
-					point,
-					ceiling: resting,
-					...(choice === undefined ? {} : { choice }),
-				})
+			? supportResolutionResult(
+					resolveSceneSupportAtOrBelow({
+						layout: context.layout,
+						sourceContentId: context.sourceContentId,
+						point,
+						ceiling: resting,
+						...(choice === undefined ? {} : { choice }),
+					}),
+				)
 			: resolveSupport(context, point, null, choice);
 	if (
 		beneath.kind === 'resolved' &&

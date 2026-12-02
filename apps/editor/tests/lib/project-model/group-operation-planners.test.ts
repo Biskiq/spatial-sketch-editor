@@ -1120,6 +1120,38 @@ describe('group planners', () => {
 		// The Gallery slab at 3 m is above the resting base; the Ground Room wins and
 		// the 0.3 m lift from its 0 m floor is carried.
 		expect(placed.scene.entities.find((entity) => entity.id === 'under-storey-box')!.position[1]).toBeCloseTo(0.8, 9);
+		// The evidence committed with the pose is the normalized planner shape, never
+		// the raw floor-query candidate (queryPoint/upNormal/label must not leak).
+		expect(placed.support).toBeDefined();
+		expect(Object.keys(placed.support!).sort()).toEqual([
+			'elevation',
+			'generationId',
+			'orderKey',
+			'witnesses',
+		]);
+		for (const witness of placed.support!.witnesses) {
+			expect(Object.keys(witness).sort()).toEqual(['floorId', 'recordId', 'source']);
+		}
+
+		// `set-lift` commits `restSupport`'s evidence directly, so a lifted object on a
+		// storey stack exercises that path rather than the destination resolver.
+		const lifted = planSetLift({
+			context: { layout, sourceContentId: 'two-level-source', scene: placed.scene },
+			entityId: 'under-storey-box',
+			lift: 0.2,
+			contactMinY: -0.5,
+		});
+		expect(lifted.kind, JSON.stringify(lifted)).toBe('candidate');
+		if (lifted.kind !== 'candidate') return;
+		expect(Object.keys(lifted.support!).sort()).toEqual([
+			'elevation',
+			'generationId',
+			'orderKey',
+			'witnesses',
+		]);
+		for (const witness of lifted.support!.witnesses) {
+			expect(Object.keys(witness).sort()).toEqual(['floorId', 'recordId', 'source']);
+		}
 	});
 
 	it('refuses a destination whose only support is above the resting base (ML3)', () => {

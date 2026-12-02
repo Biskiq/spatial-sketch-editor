@@ -46,9 +46,17 @@ export function tierExcludes(candidate: Candidate, tiers: PlanTiers): boolean {
  *
  * Room floors and Regions are the Plan's flat carriers and lids. Between the cut
  * and the next datum they are still drawn — as an outline — but never picked.
+ * A Region whose underside meets the cut is the above piece of a sloped slab, so
+ * contact already makes it overhead. A room floor at the cut is the surface a
+ * zero-height cut looks at, not a lid over it: only one strictly above the cut
+ * is overhead, which keeps the Landed floor pickable when two datums are less
+ * than the 0.05 m clearance apart and the cut clamps to the working datum.
  */
 export function overheadCarrier(candidate: Candidate, cutElevation: number): boolean {
-	if (candidate.sourceKind !== 'room-floor' && candidate.sourceKind !== 'region') return false;
+	if (candidate.sourceKind === 'room-floor') {
+		return candidate.extent.minY > cutElevation + LAYOUT_SLICE_CONTACT_METERS;
+	}
+	if (candidate.sourceKind !== 'region') return false;
 	return candidate.extent.minY >= cutElevation - LAYOUT_SLICE_CONTACT_METERS;
 }
 

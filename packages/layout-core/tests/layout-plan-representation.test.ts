@@ -21,7 +21,7 @@
  * output.
  */
 import { describe, expect, it } from 'vitest';
-import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import { compileWallFirstLayoutGeometry, createLayoutCompileSession, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createPlanRetainer, eligiblePlanFragments, evaluateLayoutPlan, planDependsOnTarget, planFragmentOf, planMembershipOf, planTargetsLiveView, type PlanEvaluation, type PlanParameters, type PlanSourceContext } from '@portfolio/layout-core/world';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
@@ -466,7 +466,12 @@ describe('Plan fragment lookup', () => {
 	});
 });
 
-/** Ground and Gallery, offset in plan so both compile; `w1` is a double-height Wall. */
+/**
+ * Ground and Gallery, offset in plan so both compile; `w1` is a double-height
+ * Wall. The Ground storey is a production slabless stack: its Walls are the
+ * Gallery datum's full height, so their tops touch the boundary rather than
+ * leaving the 0.3 m air gap a shorter fixture would hide a tiering defect in.
+ */
 function twoLevelDocument(): LayoutDocumentWallFirst {
 	const ground = rectangleDocument();
 	const galleryCorners: Array<[string, number, number]> = [
@@ -506,9 +511,35 @@ function twoLevelDocument(): LayoutDocumentWallFirst {
 			...ground.walls.map((wall) => ({
 				...wall,
 				levelId: 'ground',
-				height: wall.id === 'w1' ? 6 : 2.7,
+				height: wall.id === 'w1' ? 6 : 3,
 			})),
 			...galleryWalls,
+		],
+		// A Ground Opening crossing the Gallery datum and a Ground Object whose top
+		// just touches it: both belong to the trace, and their compiled Level is what
+		// keeps them out of the Gallery Plan.
+		openings: [
+			{
+				id: 'ground-clerestory',
+				wallId: 'w1',
+				kind: 'window' as const,
+				offset: 0.5,
+				width: 1,
+				height: 2,
+				sillHeight: 2.2,
+				profile: 'rectangular' as const,
+			},
+		],
+		objects: [
+			{
+				id: 'ground-high-box',
+				levelId: 'ground',
+				kind: 'box' as const,
+				position: [2, 2.55, 2] as [number, number, number],
+				rotation: [0, 0, 0] as [number, number, number],
+				dimensions: [0.5, 0.9, 0.5] as [number, number, number],
+				roomId: 'room-ground',
+			},
 		],
 		rooms: [
 			{ ...ground.rooms[0]!, id: 'room-ground' },
@@ -528,6 +559,20 @@ function threeLevelDocument(): LayoutDocumentWallFirst {
 	const document = withStorey(twoLevelDocument(), { id: 'basement', elevation: -3, x: 30 });
 	return {
 		...document,
+		// A Basement object whose top reaches into the Ground band: the Ground
+		// Plan's trace must exclude it by its compiled Level, not by its elevation.
+		objects: [
+			...document.objects,
+			{
+				id: 'basement-reacher',
+				levelId: 'basement',
+				kind: 'box' as const,
+				position: [31, 2, 1] as [number, number, number],
+				rotation: [0, 0, 0] as [number, number, number],
+				dimensions: [0.5, 4, 0.5] as [number, number, number],
+				roomId: 'room-basement',
+			},
+		],
 		regions: [
 			{
 				id: 'ground-canopy',
@@ -779,6 +824,215 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		expect(shallow.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
 			true,
 		);
+	});
+
+	it('keeps an Opening and a room-owned Object on the retained trace by their Level', () => {
+		// The reference trace selects by the compiled source's Level. Without that
+		// identity the retainer falls back to the below cut's elevation band, which
+		// drops these two (they reach the working datum) and leaks the Basement one.
+		const trace = gallery.levelBelow!;
+		for (const sourceId of ['ground-clerestory', 'ground-high-box']) {
+			expect(trace.fragments.some((fragment) => fragment.ref.sourceId === sourceId)).toBe(true);
+		}
+		const retained = createPlanRetainer().evaluate(
+			compiled,
+			parameters(),
+			context({ datumMeters: 3 }),
+		);
+		expect(retained.kind).toBe('evaluated');
+		if (retained.kind !== 'evaluated') return;
+		expect(retained.plan.levelBelow).toEqual(gallery.levelBelow);
+
+		const stacked = threeLevelDocument();
+		const stackedCompiled = compileWallFirstLayoutGeometry(stacked).geometry;
+		const fromGallery = evaluation(stackedCompiled, {}, { datumMeters: 3 });
+		expect(
+			fromGallery.levelBelow?.fragments.some(
+				(fragment) => fragment.ref.sourceId === 'basement-reacher',
+			),
+		).toBe(false);
+		const retainedStacked = createPlanRetainer().evaluate(
+			stackedCompiled,
+			parameters(),
+			context({ datumMeters: 3 }),
+		);
+		expect(retainedStacked.kind).toBe('evaluated');
+		if (retainedStacked.kind !== 'evaluated') return;
+		expect(retainedStacked.plan.levelBelow).toEqual(fromGallery.levelBelow);
+	});
+
+	it('keeps the trace exact when a delta re-derives an Opening and an Object', () => {
+		const session = createLayoutCompileSession();
+		const firstCompiled = session.compile(document).geometry;
+		const retainer = createPlanRetainer();
+		const first = retainer.evaluate(
+			firstCompiled,
+			parameters(),
+			context({ datumMeters: 3 }),
+		);
+		expect(first.kind).toBe('evaluated');
+		if (first.kind !== 'evaluated') return;
+
+		// Neither edit adds or removes a source, so the compiler's root difference
+		// proves a delta; both records must keep their compiled Level through it.
+		const edited: LayoutDocumentWallFirst = {
+			...document,
+			openings: document.openings.map((opening) =>
+				opening.id === 'ground-clerestory' ? { ...opening, width: 1.2 } : opening,
+			),
+			objects: document.objects.map((object) =>
+				object.id === 'ground-high-box'
+					? { ...object, position: [2.5, 2.55, 2] as [number, number, number] }
+					: object,
+			),
+		};
+		const editedCompiled = session.compile(edited).geometry;
+		const retained = retainer.evaluate(
+			editedCompiled,
+			parameters(),
+			context({ datumMeters: 3, generationId: 'gen-delta' }),
+		);
+		const reference = evaluation(editedCompiled, {}, {
+			datumMeters: 3,
+			generationId: 'gen-delta',
+		});
+		expect(retained.kind).toBe('evaluated');
+		if (retained.kind !== 'evaluated') return;
+		expect(retained.plan).toEqual(reference);
+		for (const sourceId of ['ground-clerestory', 'ground-high-box']) {
+			expect(
+				reference.levelBelow?.fragments.some(
+					(fragment) => fragment.ref.sourceId === sourceId,
+				),
+			).toBe(true);
+		}
+	});
+
+	it('keeps only a datum floor carrier at the multi-Level depth boundary', () => {
+		const boundary: LayoutDocumentWallFirst = {
+			...document,
+			openings: [
+				...document.openings,
+				{
+					id: 'ground-top-window',
+					wallId: 'w3',
+					kind: 'window' as const,
+					offset: 1,
+					width: 1,
+					height: 0.9,
+					sillHeight: 2.1,
+					profile: 'rectangular' as const,
+				},
+			],
+			regions: [
+				{
+					id: 'ground-lid',
+					levelId: 'ground',
+					role: 'overhead' as const,
+					footprint: {
+						kind: 'polygon' as const,
+						points: [
+							[0.5, 0.5],
+							[3.5, 0.5],
+							[3.5, 2.5],
+							[0.5, 2.5],
+						] as LayoutVec2[],
+					},
+					elevation: 2.8,
+					thickness: 0.2,
+					form: { kind: 'flat' as const },
+					intendedGaps: [],
+					name: 'Ground lid',
+				},
+				{
+					id: 'gallery-slab',
+					levelId: 'gallery',
+					role: 'floor' as const,
+					footprint: {
+						kind: 'polygon' as const,
+						points: [
+							[10.5, 0.5],
+							[13.5, 0.5],
+							[13.5, 2.5],
+							[10.5, 2.5],
+						] as LayoutVec2[],
+					},
+					elevation: 0,
+					thickness: 0.2,
+					form: { kind: 'flat' as const },
+					intendedGaps: [],
+					name: 'Gallery slab',
+				},
+			],
+		};
+		const boundaryCompiled = compileWallFirstLayoutGeometry(boundary).geometry;
+		const plan = evaluation(boundaryCompiled, {}, { datumMeters: 3 });
+
+		// Walls, an Opening and an overhead Region whose tops touch the Gallery datum
+		// are the storey below, not Gallery content, even though their profiles meet it.
+		for (const sourceId of [
+			'w2',
+			'ground-top-window',
+			'ground-lid',
+			'ground-high-box',
+			'room-ground',
+		]) {
+			const row = plan.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.reason).toBe('outside-depth');
+			expect(row.drawn).toBe(false);
+			expect(row.eligible).toBe(false);
+		}
+		// A Room floor and a flat floor Region whose top IS that datum are the working
+		// surface and stay pickable projected ink.
+		for (const sourceId of ['room-gallery', 'gallery-slab']) {
+			const row = plan.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.drawn).toBe(true);
+			expect(row.eligible).toBe(true);
+			expect(
+				plan.streams.projected.some((fragment) => fragment.ref.sourceId === sourceId),
+			).toBe(true);
+		}
+		// The trace still draws the below storey's own boundary-touching sources.
+		const trace = plan.levelBelow!;
+		expect(trace.fragments.some((fragment) => fragment.ref.sourceId === 'w2')).toBe(true);
+		expect(
+			trace.fragments.some((fragment) => fragment.ref.sourceId === 'ground-top-window'),
+		).toBe(true);
+	});
+
+	it('does not replay the working Level when the horizon is off its datum', () => {
+		// A raised working horizon between two datums still owns the Ground storey, so
+		// Ground is Plan content; only the Level beneath Ground's floor can be a trace.
+		const raised = evaluation(compiled, {}, { datumMeters: 2.4 });
+		expect(raised.levelBelow).toBeNull();
+		expect(raised.fragments.some((fragment) => fragment.ref.sourceId === 'w2')).toBe(true);
+
+		const stacked = threeLevelDocument();
+		const stackedCompiled = compileWallFirstLayoutGeometry(stacked).geometry;
+		const between = evaluation(stackedCompiled, {}, { datumMeters: 2.4 });
+		expect(between.levelBelow?.levelId).toBe(
+			stackedCompiled.floors.find((floor) => floor.elevation === -3)!.floorId,
+		);
+	});
+
+	it('keeps the working floor pickable when the cut clamps to zero', () => {
+		const tight = compileWallFirstLayoutGeometry({
+			...document,
+			levels: document.levels.map((level) =>
+				level.id === 'gallery' ? { ...level, elevation: 0.03 } : level,
+			),
+		}).geometry;
+		const plan = evaluation(tight, {}, { datumMeters: 0 });
+		expect(plan.cutElevationMeters).toBe(0);
+		expect(plan.depthMeters).toBe(0);
+		const row = plan.membership.find((candidate) => candidate.sourceId === 'room-ground')!;
+		expect(row.drawn).toBe(true);
+		expect(row.eligible).toBe(true);
+		const fragment = plan.fragments.find(
+			(candidate) => candidate.ref.sourceId === 'room-ground',
+		)!;
+		expect(fragment.ref.stream).toBe('projected');
+		expect(fragment.eligible).toBe(true);
 	});
 
 	it('re-derives when a neighbouring Level datum moves and the working datum stays fixed', () => {

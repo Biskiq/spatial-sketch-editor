@@ -168,10 +168,11 @@ export type PlanTiers = {
 	readonly below: { readonly levelId: string; readonly datumMeters: number } | null;
 	readonly ceilingMeters: number | null;
 	/**
-	 * The bottom of the working Plan's depth window: the highest Level datum at or
-	 * below the working one, or `datumMeters - 1.2` on the lowest Level. It keeps a
-	 * multi-Level Plan from reading every storey below it while preserving physical
-	 * presence down to the Level below's floor.
+	 * The bottom of the working Plan's depth window: the working Level's own datum
+	 * (the highest Level datum at or below the horizon), or `datumMeters - 1.2` when
+	 * the horizon sits below every Level. It keeps a multi-Level Plan from reading
+	 * every storey below it; that storey is the `levelBelow` trace, not Plan content.
+	 * A flat floor carrier whose top is this datum is the working surface and stays.
 	 */
 	readonly depthBottomMeters: number;
 };
