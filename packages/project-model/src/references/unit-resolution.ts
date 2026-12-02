@@ -31,31 +31,15 @@ import type { DependencyLock, ProjectEnvelope } from '../units/types';
 import type {
 	AcceptedRevision,
 	DependencyLockReader,
-	ReferenceLocation,
 	ReferenceReadContext,
-	ReferenceFailureCode,
-	ReferenceRepairAction,
 	ReferenceResolution,
 	ReferenceResolver,
 	ReferenceResolverOutcome,
 	SemanticReference,
 } from './types';
 import { resolveReference } from './resolve';
-
-const REACQUIRE: readonly ReferenceRepairAction[] = [
-	{
-		kind: 'reacquire-reference',
-		description: 'Re-resolve the subject from the supplied envelope before binding it again.',
-	},
-];
-
-const QUALIFY: readonly ReferenceRepairAction[] = [
-	{
-		kind: 'choose-subject',
-		description:
-			'Qualify the subject with its owning instance path so the reference names exactly one subject.',
-	},
-];
+import { layoutScoped, layoutUnitSubjects, type UnitSubject } from './layout-unit-scope';
+import { QUALIFY, REACQUIRE } from './unit-repairs';
 
 /**
  * An admitted `DependencyLockReader` over the F.2 lock.
@@ -118,17 +102,6 @@ export function createDependencyLockReader(
  * whose bytes are not resolved yet carries `repair` instead, so a resolver never
  * invents a revision for it.
  */
-type UnitSubject = {
-	kind: string;
-	id: string;
-	instancePath: readonly string[];
-	revision: string | null;
-	repair?: string;
-	failure?: Exclude<ReferenceFailureCode, 'incompatible'>;
-	/** The subject's canonical location; project-root when absent. */
-	location?: ReferenceLocation;
-};
-
 function scoped(
 	subjects: readonly UnitSubject[],
 	reference: SemanticReference,
@@ -181,92 +154,6 @@ function scoped(
 		};
 	}
 	const found = candidates[0]!;
-	if (found.revision === null || found.repair !== undefined) {
-		return {
-			kind: found.failure ?? 'repair-required',
-			message:
-				found.repair ??
-				`${reference.subject.kind} "${reference.subject.id}" has no resolved content revision`,
-			repairs: REACQUIRE,
-		};
-	}
-	if (contentRevision !== found.revision) {
-		return {
-			kind: 'repair-required',
-			message: 'the reference revision names content this unit does not hold',
-			repairs: REACQUIRE,
-		};
-	}
-	return {
-		kind: 'resolved',
-		contentRevision: found.revision,
-		location: found.location ?? { kind: 'project-root' },
-	};
-}
-
-/**
- * The F.2 Layout subject scope.
- *
- * Layout keeps the landed canonical location: the one authored Floor is the
- * level, every other subject lives on that level with an empty structure path,
- * and `project-root` is an equally valid qualification of the same subject. A
- * different level, a structure instance path, a component or a capability is a
- * qualification this unit cannot author and is reported as missing.
- */
-function layoutScoped(
-	subjects: readonly UnitSubject[],
-	reference: SemanticReference,
-	contentRevision: string,
-	levelId: string,
-): ReferenceResolverOutcome {
-	const component = reference.componentId;
-	const validComponent =
-		component === null ||
-		(reference.subject.kind === 'wall' &&
-			(component === 'side:left' || component === 'side:right')) ||
-		(reference.subject.kind === 'room' && (component === 'floor' || component === 'lid')) ||
-		(reference.subject.kind === 'region' &&
-			(component === 'top' || component === 'underside' || component === 'edge'));
-	if (!validComponent || reference.capabilityId !== null) {
-		return {
-			kind: 'missing',
-			message: 'this unit authors no such component or capability',
-			repairs: REACQUIRE,
-		};
-	}
-	if (reference.location.kind === 'layout-location') {
-		if (reference.location.levelId !== levelId) {
-			return {
-				kind: 'missing',
-				message: `the Layout unit authors level "${levelId}" and no level "${reference.location.levelId}"`,
-				repairs: REACQUIRE,
-			};
-		}
-		if (reference.location.structureInstancePath.length > 0) {
-			return {
-				kind: 'missing',
-				message: 'the Layout unit authors no structure instances',
-				repairs: REACQUIRE,
-			};
-		}
-	}
-	if (reference.instancePath.length > 0) {
-		return {
-			kind: 'missing',
-			message: 'the Layout unit authors no nested instances',
-			repairs: REACQUIRE,
-		};
-	}
-	const found = subjects.find(
-		(subject) => subject.kind === reference.subject.kind && subject.id === reference.subject.id,
-	);
-	if (found === undefined) {
-		return {
-			kind: 'missing',
-			message: `the Layout unit has no ${reference.subject.kind} "${reference.subject.id}"`,
-			repairs: REACQUIRE,
-		};
-	}
 	if (found.revision === null || found.repair !== undefined) {
 		return {
 			kind: found.failure ?? 'repair-required',
@@ -369,12 +256,7 @@ export function createUnitSubjectResolvers(envelope: ProjectEnvelope): Reference
 	const cameraRevision = envelope.units.camera.header.contentRevision;
 	const experienceRevision = envelope.units.experience.header.contentRevision;
 	const layout = envelope.units.layout.data;
-	const levelId = layout.levels[0]!.id;
-	const layoutLocation: ReferenceLocation = {
-		kind: 'layout-location',
-		levelId,
-		structureInstancePath: [],
-	};
+	const { subjects: layoutSubjects, levelIds } = layoutUnitSubjects(layout, layoutRevision);
 	const resolvers: ReferenceResolver[] = [
 		{
 			id: 'unit.layout@1',
@@ -395,56 +277,7 @@ export function createUnitSubjectResolvers(envelope: ProjectEnvelope): Reference
 						repairs: REACQUIRE,
 					};
 				}
-				return layoutScoped(
-					[
-						{ kind: 'level', id: levelId, instancePath: [], revision: layoutRevision },
-						...layout.rooms.map((room) => ({
-							kind: 'room',
-							id: room.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-						...layout.regions.map((region) => ({
-							kind: 'region',
-							id: region.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-						...layout.walls.map((wall) => ({
-							kind: 'wall',
-							id: wall.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-						...layout.openings.map((opening) => ({
-							kind: 'opening',
-							id: opening.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-						...layout.junctions.map((junction) => ({
-							kind: 'junction',
-							id: junction.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-						...layout.objects.map((object) => ({
-							kind: 'object',
-							id: object.id,
-							instancePath: [] as readonly string[],
-							revision: layoutRevision,
-							location: layoutLocation,
-						})),
-					],
-					reference,
-					request.contentRevision,
-					levelId,
-				);
+				return layoutScoped(layoutSubjects, reference, request.contentRevision, levelIds);
 			},
 		},
 		resolver(

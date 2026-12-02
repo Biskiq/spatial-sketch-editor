@@ -5,6 +5,14 @@ import type { LayoutVec2 } from '../../geometry/coordinates';
 /** The four plan streams. Every emitted fragment belongs to exactly one. */
 export const PLAN_STREAMS = ['cut', 'projected', 'hidden', 'symbol'] as const;
 
+/**
+ * Height of the Level-below trace's cut plane above that Level's datum.
+ *
+ * The trace is a ghost Plan of the storey beneath the working one, cut at the
+ * same kind of height a normal Plan uses, and never pickable.
+ */
+export const PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS = 1.2;
+
 export type PlanStream = (typeof PLAN_STREAMS)[number];
 
 /** The source kinds this representation can place in a stream. */
@@ -97,6 +105,12 @@ export type PlanFragment = {
 	 * consumer can hold a primitive whose membership has been lost in a merge.
 	 */
 	readonly membership: PlanMembershipReason;
+	/**
+	 * Whether this placement is a hit target. It is per fragment, because one source
+	 * can place both eligible ink (a cut or a part beneath it) and overhead ink that
+	 * is drawn but never picked.
+	 */
+	readonly eligible: boolean;
 };
 
 /** One compiled source's membership in this evaluation. */
@@ -105,7 +119,9 @@ export type PlanSourceMembership = {
 	readonly sourceKind: PlanSourceKind;
 	/** The declared reason. `reveal` never rewrites it. */
 	readonly reason: PlanMembershipReason;
-	/** Display/hit eligibility: `included`, or a revealed source. */
+	/** Whether a placement exists: the source contributes drawn ink. */
+	readonly drawn: boolean;
+	/** Hit eligibility: at least one fragment is pickable; overhead-only ink is not. */
 	readonly eligible: boolean;
 	readonly revealed: boolean;
 	/** How far the source's highest point sits below the cut plane, or `null` when it reaches it. */
@@ -119,6 +135,46 @@ export type PlanStreams = {
 	readonly projected: readonly PlanFragment[];
 	readonly hidden: readonly PlanFragment[];
 	readonly symbol: readonly PlanFragment[];
+};
+
+/**
+ * The storey beneath the Plan's working Level, or `null` when there is none.
+ *
+ * `fragments` are a ghost trace: the below Level's own Plan at its datum + 1.2
+ * (clamped below the working datum), reduced to `hidden` primitives. They are **not** part of `PlanEvaluation.fragments`,
+ * its membership rows or its bounds. No pick provider can reach them; Paper draws
+ * them with the hidden treatment.
+ */
+export type PlanLevelBelow = {
+	readonly levelId: string;
+	readonly datumMeters: number;
+	readonly cutElevationMeters: number;
+	readonly fragments: readonly PlanFragment[];
+};
+
+/**
+ * Vertical tiers of a multi-Level Plan, or `null` for a single-Level compile.
+ *
+ * A candidate based at or above `ceilingMeters` (the next Level's datum) belongs
+ * to a Level above and is not part of this evaluation. The depth window bottoms at
+ * `depthBottomMeters`, the highest Level datum at or below the horizon, so the
+ * storey beneath is represented by `levelBelow` rather than pickable Plan content.
+ * A tall Wall that spans the working datum still stays a pickable cut, and a flat
+ * carrier or lid above that cut is drawn as an overhead outline but never picked.
+ * Single-Level Plans have no tiers, so their evaluation is unchanged.
+ */
+export type PlanTiers = {
+	readonly datumMeters: number;
+	readonly below: { readonly levelId: string; readonly datumMeters: number } | null;
+	readonly ceilingMeters: number | null;
+	/**
+	 * The bottom of the working Plan's depth window: the working Level's own datum
+	 * (the highest Level datum at or below the horizon), or `datumMeters - 1.2` when
+	 * the horizon sits below every Level. It keeps a multi-Level Plan from reading
+	 * every storey below it; that storey is the `levelBelow` trace, not Plan content.
+	 * A flat floor carrier whose top is this datum is the working surface and stays.
+	 */
+	readonly depthBottomMeters: number;
 };
 
 export type PlanEvaluation = {
@@ -143,6 +199,8 @@ export type PlanEvaluation = {
 	/** Reveal ids that name no compiled source. Union semantics ignore them; they are reported. */
 	readonly unmatchedRevealIds: readonly string[];
 	readonly bounds: LayoutBounds2 | null;
+	/** The Level-below ghost trace; `null` on a single-Level Plan or the lowest Level. */
+	readonly levelBelow: PlanLevelBelow | null;
 };
 
 export type PlanIssue = { path: string; code: string; message: string };
@@ -168,6 +226,8 @@ export type SourcePlan =
 export type Candidate = {
 	readonly sourceKind: PlanSourceKind;
 	readonly sourceId: string;
+	/** The compiled Floor/Level the source belongs to; absent for a roomless object. */
+	readonly levelId?: string;
 	readonly extent: SourceExtent;
 	readonly plan: SourcePlan;
 	readonly subRef: PlanSubRef | null;

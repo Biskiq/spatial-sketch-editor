@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
+		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 96,
@@ -62,7 +62,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/paper-plan.ts",
-			"lines": 1006,
+			"lines": 1002,
 			"reason": "The Paper drawing set: tones, ticks and one Plan evaluation share the same drawing vocabulary."
 		},
 		{
@@ -102,8 +102,8 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 938,
-			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
+			"lines": 811,
+			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the extracted retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
 		},
 		{
 			"path": "packages/project-model/src/channels/negotiate.ts",
@@ -412,7 +412,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 691,
+			"lines": 690,
 			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas."
 		},
 		{
@@ -591,11 +591,6 @@
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
-			"path": "packages/project-model/src/references/unit-resolution.ts",
-			"lines": 615,
-			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
 			"path": "apps/api/src/image-repair/repair.ts",
 			"lines": 613,
 			"reason": "Baseline exception: the owning split removes this entry."
@@ -742,8 +737,8 @@
 		{
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
-			"line": 356,
-			"lines": 583,
+			"line": 384,
+			"lines": 432,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{

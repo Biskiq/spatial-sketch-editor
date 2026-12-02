@@ -49,7 +49,10 @@ import {
 import { sectionPaperDrawing } from '$lib/authoring/stage/section/paper-section';
 import { paperMarkSet } from '$lib/authoring/stage/paper-marks';
 import { createSectionSheetScene } from '$lib/authoring/stage/section/section-sheet-scene';
-import { sectionDimensionMarks } from '$lib/authoring/stage/section/section-dimensions';
+import {
+	sectionDimensionMarks,
+	sectionSourceBaseMeters,
+} from '$lib/authoring/stage/section/section-dimensions';
 import { withSectionPick } from '$lib/authoring/stage/section/section-pick';
 import { SECTION_EDIT_REFUSAL } from '$lib/authoring/stage/section/section-contracts';
 import { resolveStagePick } from '$lib/authoring/stage/stage-pick';
@@ -63,6 +66,8 @@ import {
 	type PresentedSection,
 } from '$lib/authoring/stage/section/section-resolved';
 import { formatMeters } from '$lib/authoring/stage/stage-drafting';
+
+import { raisedDatumLayout } from '../../../../../../../packages/layout-core/tests/__fixtures__/raised-datum';
 
 const RECT: ViewportRect = { left: 0, top: 0, width: 900, height: 600, devicePixelRatio: 1 };
 const GEN = { generationId: 'gen-sl3c' };
@@ -662,6 +667,27 @@ describe('SL3c dimensions', () => {
 		expect(entry).toBeDefined();
 		return entry!;
 	}
+
+	it('measures a Wall from its own Level base, not the Section datum (ML3)', () => {
+		const geometry = compiledFrom(raisedDatumLayout(3.5));
+		const section = evaluated(geometry, {
+			origin: [1.5, 0],
+			along: [0, 1],
+			normal: [1, 0],
+			datumMeters: 0,
+		});
+		const wall = included(section, 'wall');
+		const base = sectionSourceBaseMeters(geometry, wall.sourceKind, wall.sourceId);
+		expect(base).toBeCloseTo(3.5, 9);
+		const marks = sectionDimensionMarks(section, wall.sourceId, base);
+		expect(marks.map((mark) => mark.label)).toEqual(['0.2 m', '3 m', '2.1 m']);
+		const top = marks.find((mark) => mark.label === '3 m')!;
+		expect(top.a[1]).toBeCloseTo(3.5, 9);
+		expect(top.b[1]).toBeCloseTo(6.5, 9);
+		// Without the base, the same Wall reads its world elevation above the sheet datum.
+		const fromDatum = sectionDimensionMarks(section, wall.sourceId);
+		expect(fromDatum.map((mark) => mark.label)).toEqual(['0.2 m', '6.5 m', '3.5 m', '5.6 m']);
+	});
 
 	it('labels every span with formatMeters of its two fragment points, priority-ordered', () => {
 		const geometry = compiled();

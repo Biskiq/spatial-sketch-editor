@@ -16,7 +16,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
+import {
+	createEmptyWallFirstLayoutDocument,
+	type LayoutDocumentWallFirst,
+} from '@portfolio/layout-core/wall';
 import { resolveReference, type SemanticReference } from '@portfolio/project-model/references';
 import {
 	createDependencyLockReader,
@@ -160,6 +163,60 @@ describe('the F.2 lock reader', () => {
 	});
 });
 
+/**
+ * A multi-Level envelope below admission (§7): the capability gate refuses a
+ * two-Level project at `createProjectEnvelope`, and ML3 must read one anyway.
+ * The resolver reads the Layout unit's data and header, both of which this keeps.
+ */
+async function belowAdmission(layout: LayoutDocumentWallFirst): Promise<ProjectEnvelope> {
+	const envelope = await build();
+	return {
+		...envelope,
+		units: {
+			...envelope.units,
+			layout: { ...envelope.units.layout, data: layout },
+		},
+	};
+}
+
+/** Two Levels, one Wall each, at the same plan position; only the Level differs. */
+function twoLevelLayout(): LayoutDocumentWallFirst {
+	const layout = createEmptyWallFirstLayoutDocument();
+	layout.levels = [
+		{ id: 'ground', name: 'Ground', elevation: 0 },
+		{ id: 'gallery', name: 'Gallery', elevation: 3 },
+	];
+	layout.junctions = [
+		{ id: 'g1', point: [0, 0] },
+		{ id: 'g2', point: [4, 0] },
+		{ id: 'u1', point: [0, 0] },
+		{ id: 'u2', point: [4, 0] },
+	];
+	layout.walls = [
+		{
+			id: 'ground-wall',
+			levelId: 'ground',
+			startJunctionId: 'g1',
+			endJunctionId: 'g2',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' },
+		},
+		{
+			id: 'gallery-wall',
+			levelId: 'gallery',
+			startJunctionId: 'u1',
+			endJunctionId: 'u2',
+			thickness: 0.2,
+			height: 3,
+			top: { kind: 'level' },
+			centerline: { kind: 'line' },
+		},
+	];
+	return layout;
+}
+
 describe('Camera, Experience and resource subjects', () => {
 	it('resolves an existing Camera view to the Camera unit revision', async () => {
 		const envelope = await build();
@@ -250,6 +307,81 @@ describe('Camera, Experience and resource subjects', () => {
 		expect(resolved.kind).toBe('resolved');
 		if (resolved.kind !== 'resolved') return;
 		expect(resolved.subject.contentRevision).toBe(PIN.hash);
+	});
+
+	it('addresses every Level and locates a Wall on its own Level (E4-r1)', async () => {
+		const envelope = await belowAdmission(twoLevelLayout());
+		const revision = {
+			kind: 'exact' as const,
+			contentRevision: envelope.units.layout.header.contentRevision,
+		};
+		const gallery = await resolveUnitReference(
+			reference({
+				domain: 'layout',
+				subject: { kind: 'wall', id: 'gallery-wall' },
+				revision,
+				location: { kind: 'layout-location', levelId: 'gallery', structureInstancePath: [] },
+			}),
+			input(envelope),
+		);
+		expect(gallery.kind).toBe('resolved');
+		if (gallery.kind !== 'resolved') return;
+		expect(gallery.subject.location).toEqual({
+			kind: 'layout-location',
+			levelId: 'gallery',
+			structureInstancePath: [],
+		});
+
+		// The qualification is checked against the Wall's own Level, not the first.
+		const wrongLevel = await resolveUnitReference(
+			reference({
+				domain: 'layout',
+				subject: { kind: 'wall', id: 'gallery-wall' },
+				revision,
+				location: { kind: 'layout-location', levelId: 'ground', structureInstancePath: [] },
+			}),
+			input(envelope),
+		);
+		expect(wrongLevel.kind).toBe('failed');
+		if (wrongLevel.kind !== 'failed') return;
+		expect(wrongLevel.code).toBe('missing');
+
+		const level = await resolveUnitReference(
+			reference({ domain: 'layout', subject: { kind: 'level', id: 'gallery' }, revision }),
+			input(envelope),
+		);
+		expect(level.kind).toBe('resolved');
+		if (level.kind === 'resolved') {
+			// The Level is the Layout unit's root, so its canonical location is the
+			// project root even when the reference qualified it by its own id.
+			expect(level.subject.location).toEqual({ kind: 'project-root' });
+		}
+	});
+
+	it('goes missing when the subject’s Level is deleted (E4-r1)', async () => {
+		const layout = twoLevelLayout();
+		const deleted: LayoutDocumentWallFirst = {
+			...layout,
+			levels: layout.levels.filter((level) => level.id !== 'gallery'),
+			walls: layout.walls.filter((wall) => wall.levelId !== 'gallery'),
+			junctions: layout.junctions.filter((junction) => junction.id === 'g1' || junction.id === 'g2'),
+		};
+		const envelope = await belowAdmission(deleted);
+		const revision = {
+			kind: 'exact' as const,
+			contentRevision: envelope.units.layout.header.contentRevision,
+		};
+		for (const subject of [
+			{ kind: 'wall' as const, id: 'gallery-wall' },
+			{ kind: 'level' as const, id: 'gallery' },
+		]) {
+			const result = await resolveUnitReference(
+				reference({ domain: 'layout', subject, revision }),
+				input(envelope),
+			);
+			expect(result.kind).toBe('failed');
+			if (result.kind === 'failed') expect(result.code).toBe('missing');
+		}
 	});
 
 	it('resolves Layout and Scene subjects from their owning units', async () => {

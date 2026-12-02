@@ -1,6 +1,6 @@
 /** Target facts, model images and surface references for Finish registration. */
 
-import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
+import { resolveLayoutSurface, surfaceKey, surfaceLevelId } from '@portfolio/layout-core/plan';
 import { type PlannerRequest } from '../../f4/types';
 import { shippedImage } from '../../materials/catalogue';
 import { type TargetDraw, type TargetFacts } from '../../materials/types';
@@ -499,6 +499,9 @@ export function surfaceTargetProblem(
 ): Result | null {
 	const layout = layoutUnit.data;
 	const expected = surfaceTargetComponent(surface);
+	// The target's qualification must name the surface's own Level, derived from
+	// its owning record rather than the document's first Level.
+	const levelId = surfaceLevelId(layout, surface);
 	if (
 		target.domain !== 'layout' ||
 		target.subject.kind !== expected.kind ||
@@ -509,7 +512,7 @@ export function surfaceTargetProblem(
 		target.revision.kind !== 'exact' ||
 		target.revision.contentRevision !== layoutUnit.header.contentRevision ||
 		target.location.kind !== 'layout-location' ||
-		target.location.levelId !== layout.levels[0]!.id ||
+		target.location.levelId !== levelId ||
 		target.location.structureInstancePath.length !== 0
 	) {
 		return refuse('Paint needs an exact qualified reference to each surface.', 'invalid-target');

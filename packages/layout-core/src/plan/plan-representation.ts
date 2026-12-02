@@ -29,7 +29,12 @@
  * level datum (never absolute project-world Y); the cut plane is
  * `datumMeters + cutHeightMeters`, and `depthMeters` measures *below* it. A source
  * whose highest point is more than `depthMeters` below the cut plane is
- * `outside-depth`, exactly as a section cut is bounded from below. The
+ * `outside-depth`, exactly as a section cut is bounded from below. On a
+ * multi-Level compile that window bottoms at the highest Level datum at or below
+ * the horizon — the working datum — so the storey beneath is not pickable Plan
+ * content; it is replayed as the unpickable `levelBelow` trace instead. A tall
+ * Wall spanning the working datum stays a pickable `cut`, and a flat carrier or
+ * lid above that cut is drawn as an overhead outline but never picked. The
  * provider-calibrated defaults (a 1.2 m cut and a 100 m depth, unbounded lateral
  * coverage when `lateralSpanHalfWidthMeters` is `null`) live in the host, never in
  * authored Layout.
@@ -38,11 +43,14 @@
  * source reports the *declared* reason (`included`, `filtered-type`,
  * `outside-depth`, `outside-span`, `no-meaningful-projection`) plus the measured
  * values behind it, so an excluded source is discoverable without parsing a
- * reason string. `reveal` is the union of declared source identities whose
- * display/hit eligibility is temporarily widened: it flips `eligible` and marks
- * `revealed`, and it never rewrites the declared reason, never changes `depth` or
- * `lateral-span`, and never enters history. A revealed source with nothing to draw
- * still emits no fragment — eligibility is not geometry.
+ * reason string. `reveal` is the union of declared source identities whose hit
+ * eligibility is temporarily widened: it flips `eligible` and marks `revealed`,
+ * and it never rewrites the declared reason, never changes `depth` or
+ * `lateral-span`, and never enters history. Drawing is reported separately by
+ * `drawn`: a revealed source with nothing to draw still emits no fragment, a
+ * source outside the physical tier stays absent, and an overhead carrier is inked
+ * but never becomes a pick target. Eligibility is per fragment, so one sloped
+ * Region can contribute a pickable cut and an unpickable overhead outline.
  *
  * Runtime-safe and pure: relative package-internal imports only, no editor,
  * renderer, Svelte or Three dependency, and no mutation of the supplied compiled
@@ -54,6 +62,7 @@ export {
 	PLAN_SOURCE_KINDS,
 	PLAN_MEMBERSHIP_REASONS,
 	PLAN_SUB_REF_KINDS,
+	PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS,
 } from './representation/types';
 export type {
 	PlanStream,
@@ -67,6 +76,8 @@ export type {
 	PlanFragment,
 	PlanSourceMembership,
 	PlanStreams,
+	PlanLevelBelow,
+	PlanTiers,
 	PlanEvaluation,
 	PlanIssue,
 	PlanEvaluationResult,
