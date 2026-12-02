@@ -14,6 +14,7 @@ import {
 	MeshBasicMaterial,
 	MeshStandardMaterial,
 	Raycaster,
+	ShadowMaterial,
 	Vector3,
 	type Material,
 } from 'three';
@@ -377,6 +378,67 @@ describe('ML4 — nested Room Finishes and picking', () => {
 			store.dispose();
 		},
 	);
+});
+
+it('catches shadows only on the unpainted Room floor claimed by a carrier', () => {
+	const hall = storey('floor', 0, 3);
+	const { geometry } = compileWallFirstLayoutGeometry({
+		...hall,
+		regions: [slab('slab', 'floor', 'floor', 0, box(-1, -1, 13, 5))],
+	});
+	const roomId = hall.rooms[0]!.id;
+	const claimedFloor = { kind: 'room-floor' as const, roomId };
+	const unpainted: RuntimeScene = { ...paintedScene(), surfaceFinishes: [] };
+	let scene = unpainted;
+	const store = createMaterialStore();
+	const rep = createRegionRepresentation(store, null, undefined, (ref) =>
+		resolveSceneSurfaceLook(scene, ref, undefined),
+	);
+	const rooms = createRoomRepresentation(store);
+	rep.update(geometry);
+	rooms.update(geometry);
+	const carrier = rep.objectOf('slab')!;
+	const shadow = carrier.children.find((child): child is Mesh => child instanceof Mesh)!;
+	expect(shadow.receiveShadow).toBe(true);
+	expect(shadow.castShadow).toBe(false);
+	expect(shadow.visible).toBe(true);
+	expect((shadow.material as Material[])[0]).toBeInstanceOf(ShadowMaterial);
+	expect(renderIdentityOf(shadow)).toBeNull();
+	expect(shadow.geometry.getAttribute('position')).toBe(carrier.geometry.getAttribute('position'));
+	const claimedSlot = carrier.geometry.userData.materialRefs.findIndex(
+		(ref: { kind: string }) => ref.kind === 'room-floor',
+	);
+	expect(shadow.geometry.groups).toEqual(
+		carrier.geometry.groups
+			.filter(({ materialIndex }) => materialIndex === claimedSlot)
+			.map(({ start, count }) => ({ start, count, materialIndex: 0 })),
+	);
+	const membrane = rooms.objectOf(roomId);
+	expect(membrane).toBeInstanceOf(Mesh);
+	expect((membrane as Mesh).geometry.getAttribute('position').count).toBe(0);
+	rep.object3d.updateMatrixWorld(true);
+	const ray = new Raycaster(new Vector3(6, 1, 2), new Vector3(0, -1, 0));
+	expect(ray.intersectObject(shadow)).toEqual([]);
+	expect(ray.intersectObject(carrier, true)[0]?.object).toBe(carrier);
+	rep.setLifted(new Set(['slab']));
+	expect(shadow.layers.mask).toBe(carrier.layers.mask);
+	rep.setLifted(new Set());
+	expect(shadow.layers.mask).toBe(carrier.layers.mask);
+
+	scene = {
+		...unpainted,
+		surfaceFinishes: [{ surface: claimedFloor, finish: { materialId: 'velvet-dark' } }],
+	};
+	rep.setScene(scene, null);
+	expect(rep.objectOf('slab')).toBe(carrier);
+	expect((carrier.material as Material[])[claimedSlot]).toBeInstanceOf(MeshStandardMaterial);
+	expect(shadow.visible).toBe(false);
+	scene = unpainted;
+	rep.setScene(scene, null);
+	expect(shadow.visible).toBe(true);
+	rooms.dispose();
+	rep.dispose();
+	store.dispose();
 });
 
 it('keeps one Finish and UV phase across two carriers and slices their combined solid', () => {

@@ -17,7 +17,7 @@ import {
 	type LayoutRegion,
 	type LayoutRegionForm,
 } from '@portfolio/layout-core/wall';
-import { evaluateLayoutSection } from '@portfolio/layout-core/world';
+import { evaluateLayoutPlan, evaluateLayoutSection } from '@portfolio/layout-core/world';
 import { buildRegionMeshGeometry, regionSurfaceOf } from '$lib/render/layout/region-mesh-builder';
 import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -133,6 +133,38 @@ describe('ML4 sloped golden recorded on e079b580b (ML3 merge)', () => {
 			sections: digest(sections),
 		}).toMatchSnapshot();
 	});
+});
+
+it('keeps the single-Level Plan outline and Section of an uncut concave dais', () => {
+	const outline: LayoutVec2[] = [
+		[1, 1],
+		[5, 1],
+		[5, 2],
+		[2, 2],
+		[2, 5],
+		[1, 5],
+	];
+	const compiled = fixture([region('floor', outline, 0.4)]);
+	const plan = evaluateLayoutPlan(
+		compiled,
+		{
+			cutHeightMeters: 1,
+			depthMeters: 2,
+			lateralSpanHalfWidthMeters: null,
+			sourceKindFilter: ['region'],
+			reveal: [],
+		},
+		{ ...GENERATION, target: [4, 3], datumMeters: 0 },
+	);
+	if (plan.kind !== 'evaluated') throw new Error(JSON.stringify(plan));
+	expect(plan.plan.fragments.map(({ geometry }) => geometry)).toEqual([
+		{ kind: 'polygon', polygon: outline },
+	]);
+	const face = compiled.regions[0]?.faces.find(({ surface }) => surface === 'top');
+	expect(face?.polygon.map(([x, , z]) => [x, z]).sort()).toEqual([...outline].sort());
+	const section = sectionAt(compiled, 3);
+	expect(section).toHaveLength(1);
+	expect(section[0]?.geometry).toMatchObject({ kind: 'polygon' });
 });
 
 // The matching pre-stage values are frozen in __fixtures__/physical-surface-g0-before.json.

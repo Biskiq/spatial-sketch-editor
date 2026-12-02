@@ -134,7 +134,9 @@ it('claims across a two-carrier seam, keeps inlays distinct, and hides only cont
 		kind: 'region',
 		regionId: 'west',
 	});
-	const both = session.compile({ ...hall, regions: [west, east] });
+	const joined = { ...hall, regions: [west, east] };
+	const both = session.compile(joined);
+	expect(both.generationId).toBe(compileLayoutDocumentFreshly(joined).generationId);
 	expect(
 		both.geometry.surfaces
 			?.filter(({ ref }) => ref.kind === 'room-floor')
@@ -160,7 +162,8 @@ it('claims across a two-carrier seam, keeps inlays distinct, and hides only cont
 				.map(({ bottom, top }) => [bottom, top]),
 		).toEqual(expected);
 	}
-	const restored = session.compile({ ...hall, regions: [] });
+	const restored = session.compile(hall);
+	expect(restored.generationId).toBe(compileLayoutDocumentFreshly(hall).generationId);
 	expect(floor(restored.geometry, 1.5, 1.5)[0]?.witnesses[0]?.source.kind).toBe('room');
 });
 
@@ -181,6 +184,56 @@ it('keeps the higher-floor lid at a coincident cross-Level elevation and derives
 			({ ref }) => ref.kind === 'room-lid' && ref.roomId === ground.rooms[0]!.id,
 		),
 	).toBe(false);
+});
+
+it('returns only the qualified facets for a Room that has both a lid and a soffit', () => {
+	const upper = storey('upper', 4, 3);
+	const { geometry } = compileLayoutDocumentFreshly(stackStoreys(storey('ground', 0, 3.75), upper));
+	for (const [above, elevation] of [
+		[3.8, 4],
+		[4.1, 7],
+	] as const) {
+		const host = overhead(geometry, 6, 2, above);
+		expect(host.elevation).toBe(elevation);
+		expect(host.witnesses[0]?.source).toEqual({ kind: 'room', roomId: upper.rooms[0]!.id });
+		const facets = overheadHostFacets(geometry, host.witnesses[0]!);
+		expect(facets).toHaveLength(1);
+		expect(facets[0]?.polygon.map((point) => point[1])).toEqual([
+			elevation,
+			elevation,
+			elevation,
+			elevation,
+		]);
+	}
+});
+
+it('re-evaluates only the Region and its dependent floor after a thickness edit', () => {
+	const hall = storey('floor', 0, 3);
+	const carrier = slab('slab', 'floor', 'floor', 0, box(0, 0, 12, 4));
+	const remote = slab('remote', 'floor', 'floor', 0, box(18, 0, 20, 4));
+	const document = stackStoreys({ ...hall, regions: [carrier, remote] }, storey('upper', 4, 3));
+	const session = createLayoutDocumentCompileSession();
+	const initial = session.compile(document);
+	const count = new Map<string, number>();
+	const observer = setWorkObserver({
+		span() {},
+		count(name, amount) {
+			count.set(name, (count.get(name) ?? 0) + amount);
+		},
+	});
+	try {
+		const edited = { ...document, regions: [{ ...carrier, thickness: 0.4 }, remote] };
+		const incremental = session.compile(edited);
+		expect(count.get('surface-stage:evaluated')).toBe(2);
+		expect(count.get('surface-stage:evaluated:floor')).toBe(2);
+		expect(count.get('surface-stage:evaluated:upper') ?? 0).toBe(0);
+		expect(incremental.geometry.regions.find(({ regionId }) => regionId === remote.id)).toBe(
+			initial.geometry.regions.find(({ regionId }) => regionId === remote.id),
+		);
+		expect(incremental.generationId).toBe(compileLayoutDocumentFreshly(edited).generationId);
+	} finally {
+		setWorkObserver(observer);
+	}
 });
 
 it('keeps the incremental stage equivalent across carrier add, move, re-level, datum and removal', () => {

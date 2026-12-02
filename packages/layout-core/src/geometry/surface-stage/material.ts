@@ -105,7 +105,12 @@ export function evaluateCarrierMaterial(
 	const voids = [...targetingVoids].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	const cuts = voids.map(({ ring }) => ring);
 	const coordinates = footprint.map(([x, z]): LayoutVec2 => [x, z]);
-	const pieces = subtractRings(convexRings(coordinates), cuts.flatMap(convexRings));
+	const intact = convexRings(coordinates);
+	const pieces = subtractRings(intact, cuts.flatMap(convexRings));
+	const outline =
+		pieces.length === intact.length && pieces.every((piece, index) => piece === intact[index])
+			? coordinates
+			: null;
 	const edges = boundaryEdges(
 		coordinates,
 		region,
@@ -129,7 +134,7 @@ export function evaluateCarrierMaterial(
 			),
 		);
 	}
-	const material = { pieces, edges };
+	const material = { outline, pieces, edges };
 	if (voids.length === 0) {
 		uncutMaterials.set(footprint, {
 			band: [bottomY, topY],
@@ -144,7 +149,6 @@ export function evaluateCarrierMaterial(
 /** Keep the original outline when the canonical material has no cuts. */
 export function carrierPlanRings(region: CompiledRegion): LayoutVec2[][] {
 	const material = region.material;
-	return material === undefined || material.pieces === evaluateCarrierMaterial(region).pieces
-		? [region.footprint]
-		: material.pieces;
+	if (!material) return [region.footprint];
+	return material.outline ? [material.outline] : material.pieces;
 }

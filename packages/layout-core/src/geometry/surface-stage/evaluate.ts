@@ -233,13 +233,14 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 		hasCarrierContact ||= edges !== base.edges;
 		const materialWithExposure = edges === base.edges ? base : { ...base, edges };
 		const faces = surfaces.flatMap((entry) => {
+			const outline = base.outline;
 			const uncut =
 				entry.ref.kind === 'region-face' &&
-				base === region.material &&
+				outline &&
 				entry.pieces.length === base.pieces.length &&
 				entry.pieces.every(({ ring }, i) => ring === base.pieces[i]);
 			return uncut
-				? [flatFace(entry, { ring: region.footprint, evaluation: entry.pieces[0]!.evaluation })]
+				? [flatFace(entry, { ring: outline, evaluation: entry.pieces[0]!.evaluation })]
 				: entry.pieces.map((piece) => flatFace(entry, piece));
 		});
 		faces.push(...edges.map(edgeFace));

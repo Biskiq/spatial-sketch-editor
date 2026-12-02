@@ -42,6 +42,8 @@ export type CarrierEdge = {
 };
 
 export type CarrierMaterial = {
+	/** The intact outline is available when no void removed material. */
+	readonly outline: LayoutVec2[] | null;
 	readonly pieces: LayoutVec2[][];
 	readonly edges: readonly CarrierEdge[];
 };

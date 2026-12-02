@@ -15,7 +15,7 @@ import {
 	finishLayoutCompile,
 	pruneLayoutCompileReuse,
 } from './reuse';
-import { compileLocalWallFirst } from './compiler';
+import { compileLocalWallFirst, compileWallFirstLayoutGeometry } from './compiler';
 import { createPhysicalCompileRetention } from './surface-stage/compiled';
 import { DELTA_BUILDERS } from './delta-builders';
 
@@ -136,6 +136,9 @@ export function publishLayoutCompileSession(local: LayoutCompileSession): Layout
 	return {
 		...local,
 		compile(document, sampling) {
+			// A stored multi-Level document takes the compiler's document route, so
+			// its Levels are merged before the physical stage runs.
+			if (document.levels.length > 1) return compileWallFirstLayoutGeometry(document, sampling);
 			return physical.publish(local.compile(document, sampling));
 		},
 		reset() {

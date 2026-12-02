@@ -133,13 +133,22 @@ export function overheadHostFacets(
 	compiled: CompiledLayoutGeometry,
 	witness: FloorSupportWitness,
 ): LayoutSurfaceFace[] {
+	const expected =
+		witness.ref?.kind ?? (witness.source.kind === 'room' ? 'room-lid' : 'region-face');
+	// Ordinary lid and Region witnesses keep their existing shape. Claims and
+	// soffits carry explicit correspondence, including the carrier's Level.
+	const host = witness.owner ?? {
+		kind: witness.source.kind,
+		id: witness.sourceId,
+		floorId: witness.floorId,
+	};
 	const faces: LayoutSurfaceFace[] = [];
 	for (const surface of compiled.surfaces ?? []) {
 		if (surface.facing !== 'down') continue;
 		const { owner, ref } = surface;
-		if (witness.owner && (witness.owner.kind !== owner.kind || witness.owner.id !== owner.id))
+		if (owner.kind !== host.kind || owner.id !== host.id || owner.floorId !== host.floorId)
 			continue;
-		if (witness.ref && witness.ref.kind !== ref.kind) continue;
+		if (ref.kind !== expected) continue;
 		if (witness.source.kind === 'room') {
 			if (ref.kind === 'region-face' || ref.roomId !== witness.source.roomId) continue;
 		} else if (ref.kind !== 'region-face' || ref.regionId !== witness.source.regionId) continue;
