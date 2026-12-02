@@ -57,8 +57,8 @@ import type { SemanticReference } from '@portfolio/project-model/references';
 import {
 	applySurfaceLineage,
 	newlyRetiredSurfaceReferenceKeys,
-	surfaceLineageConsequence,
 } from '@portfolio/project-model/scene-planning';
+export { layoutSurfaceLineageConsequence } from './surface-lineage-consequence';
 import {
 	replaceUnitData,
 	canonicalUnitJson,
@@ -286,6 +286,7 @@ export function layoutPlanner(
 				beforeLayout: accepted.units.layout.data,
 				afterLayout,
 				lineage,
+				source: accepted,
 			});
 			if (applied.kind === 'rejected') return rejected(applied.code, applied.message);
 			const newOrphans = newlyRetiredSurfaceReferenceKeys({
@@ -329,22 +330,6 @@ export function layoutPlanner(
 			return { kind: 'prepared', candidate };
 		},
 	};
-}
-
-/** The Join gesture's preview reads the exact Scene transfer used by this planner. */
-export function layoutSurfaceLineageConsequence(input: {
-	readonly source: ProjectEnvelope;
-	readonly beforeLayout: LayoutDocumentWallFirst;
-	readonly afterLayout: LayoutDocumentWallFirst;
-	readonly lineage: LayoutSurfaceLineage;
-}): string {
-	const result = applySurfaceLineage({
-		beforeScene: input.source.units.scene.data,
-		beforeLayout: input.beforeLayout,
-		afterLayout: input.afterLayout,
-		lineage: input.lineage,
-	});
-	return result.kind === 'ready' ? surfaceLineageConsequence(result.report) : result.message;
 }
 
 /** Planner lineage is runtime metadata and never enters a serialized source. */

@@ -7,8 +7,9 @@ import {
 	newlyRetiredSurfaceReferenceKeys,
 	surfaceLineageConsequence
 } from '@portfolio/project-model/scene-planning';
-import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
+import type { CameraFreeSceneDocument, ProjectEnvelope } from '@portfolio/project-model/units';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
+import { NEUTRAL_RECIPE } from '@portfolio/project-model/materials';
 import { g1DocumentWithRooms, g1RoomPolygon } from '../../layout-core/tests/__fixtures__/layout-g1-fixtures';
 import { freshCapture } from '../../layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -27,8 +28,11 @@ function wallLayout(ids: readonly string[]): LayoutDocumentWallFirst {
 	return layout;
 }
 
-function scene(assignments: CameraFreeSceneDocument['surfaceFinishes'] = []): CameraFreeSceneDocument {
-	return { formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials: [], entities: [], surfaceFinishes: assignments };
+function scene(
+	assignments: CameraFreeSceneDocument['surfaceFinishes'] = [],
+	materials: CameraFreeSceneDocument['materials'] = [],
+): CameraFreeSceneDocument {
+	return { formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials, entities: [], surfaceFinishes: assignments };
 }
 
 function slab(id: string, role: 'floor' | 'overhead', points: readonly [number, number][]): LayoutRegion {
@@ -63,22 +67,20 @@ describe('Layout surface identity and lineage', () => {
 		const byKey = new Map(result.scene.surfaceFinishes?.map((entry) => [surfaceKey(entry.surface), entry.finish]));
 		expect(byKey.get(surfaceKey({ kind: 'wall-side', wallId: 'a-survivor', side: 'left' }))).toEqual({ materialId: 'marble-light' });
 		expect(byKey.get(surfaceKey({ kind: 'wall-side', wallId: 'a-survivor', side: 'right' }))).toEqual({ materialId: 'paper-aged' });
-				expect(result.report.replaced).toEqual([]);
-		expect(result.report.deferredComparisons).toEqual([
+		expect(result.report.replaced).toEqual([
 			{
 				target: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
 				winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
-				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
-				reason: expect.any(String)
+				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'left' }
 			},
 			{
 				target: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
 				winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
-				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' },
-				reason: expect.any(String)
+				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
 			}
 		]);
-		expect(surfaceLineageConsequence(result.report)).toContain('defer comparison with Wall b-absorbed left');
+		expect(result.report.deferredComparisons).toEqual([]);
+		expect(surfaceLineageConsequence(result.report)).toContain('replace the Finish from Wall b-absorbed left');
 		expect(result.report.pruned).toEqual([
 			{ kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
 			{ kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
@@ -276,7 +278,7 @@ describe('Layout surface identity and lineage', () => {
 		expect(stale).toMatchObject({ kind: 'rejected', code: 'surface_lineage_invalid' });
 	});
 
-	it('carries a chart witness through unchanged sources and drops one whose source set was expanded', () => {
+	it('composes a chart witness through an operation-born source and drops an unproved intermediate', () => {
 		const beforeLayout = wallLayout(['kept', 'source']);
 		const afterLayout = wallLayout(['kept', 'source', 'target']);
 		const source = { kind: 'wall-side', wallId: 'source', side: 'left' } as const;
@@ -296,11 +298,222 @@ describe('Layout surface identity and lineage', () => {
 			beforeLayout,
 			afterLayout,
 			lineage: [
+				{ to: intermediate, from: [source], chartShift: [1.25, 0] },
+				{ to: target, from: [intermediate], chartShift: [2.75, 0] }
+			]
+		});
+		expect(expanded).toEqual({
+			kind: 'ready',
+			lineage: [{ to: target, from: [source], chartShift: [4, 0] }]
+		});
+
+		const unproved = normalizeLayoutSurfaceLineage({
+			beforeLayout,
+			afterLayout,
+			lineage: [
 				{ to: intermediate, from: [source] },
 				{ to: target, from: [intermediate], chartShift: [2.75, 0] }
 			]
 		});
-		expect(expanded).toEqual({ kind: 'ready', lineage: [{ to: target, from: [source] }] });
+		expect(unproved).toEqual({ kind: 'ready', lineage: [{ to: target, from: [source] }] });
+
+		const reversed = normalizeLayoutSurfaceLineage({
+			beforeLayout,
+			afterLayout,
+			lineage: [
+				{ to: intermediate, from: [source], chartShift: [1, 0] },
+				{
+					to: target,
+					from: [intermediate],
+					chartShift: [2, 0],
+					reversedSources: [intermediate]
+				}
+			]
+		});
+		expect(reversed).toEqual({
+			kind: 'ready',
+			lineage: [{ to: target, from: [source], reversedSources: [source] }]
+		});
+	});
+
+	it('clears a known reversed source instead of deferring or reusing its phase', () => {
+		const beforeLayout = wallLayout(['source', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const source = { kind: 'wall-side', wallId: 'source', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: source,
+					finish: { materialId: 'paper-aged' },
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [source], reversedSources: [source] }]
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		expect(result.scene.surfaceFinishes).toEqual([
+			{ surface: target, finish: { materialId: 'paper-aged' } }
+		]);
+		expect(result.report.clearedAlignments).toEqual([
+			{ target, reason: expect.stringContaining('reversed') }
+		]);
+		expect(result.report.deferredAlignments).toEqual([]);
+	});
+
+	it('treats whole-tile predecessor offsets as the same rendered phase and clears a real difference', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const entry = { to: target, from: [sourceA, sourceB], chartShift: [0, 0] as const };
+		const finish = { materialId: 'stone-travertine' } as const;
+		const equivalent = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [1.2, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [entry]
+		});
+		expect(equivalent.kind).toBe('ready');
+		if (equivalent.kind === 'ready') {
+			expect(equivalent.report.deferredComparisons).toEqual([]);
+			expect(equivalent.report.clearedAlignments).toEqual([]);
+		}
+
+		const different = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0.5, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [entry]
+		});
+		expect(different.kind).toBe('ready');
+		if (different.kind === 'ready') {
+			expect(different.report.deferredComparisons).toEqual([]);
+			expect(different.report.clearedAlignments).toEqual([
+				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			]);
+		}
+
+		// 1 m is not a whole tile for a 1.2 m finish, so the phases render apart.
+		const partialTile = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [entry]
+		});
+		expect(partialTile.kind).toBe('ready');
+		if (partialTile.kind === 'ready') {
+			expect(partialTile.report.clearedAlignments).toEqual([
+				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			]);
+		}
+	});
+
+	it('uses every enabled project role period, not an assumed native tile', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const metric = (tileMeters: number) => ({
+			kind: 'surface' as const,
+			metric: { tileMeters: [tileMeters, tileMeters] as [number, number], rotation: 0, offset: [0, 0] as [number, number] },
+		});
+		const finish = { materialInstanceId: 'project-finish' } as const;
+		const beforeScene = scene(
+			[
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			],
+			[
+				{
+					id: 'project-finish',
+					name: 'Project finish',
+					base: { material: 'project-material' },
+					overrides: {
+						maps: {
+							color: { image: { textureId: 'tex' }, mapping: metric(1) },
+							roughness: {
+								image: { textureId: 'tex' },
+								component: 'g',
+								invert: false,
+								mapping: metric(1.2)
+							}
+						}
+					}
+				}
+			]
+		);
+		const source = {
+			units: {
+				resources: {
+					data: {
+						resources: [
+							{ kind: 'material', id: 'project-material', material: { recipe: NEUTRAL_RECIPE } }
+						]
+					}
+				}
+			}
+		} as unknown as ProjectEnvelope;
+		const result = applySurfaceLineage({
+			beforeScene,
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [sourceA, sourceB], chartShift: [0, 0] }],
+			source
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind === 'ready') {
+			expect(result.report.deferredComparisons).toEqual([]);
+			expect(result.report.clearedAlignments).toEqual([
+				{ target, reason: expect.stringContaining('differs from Wall source-a left') }
+			]);
+		}
 	});
 
 	it('expands an L-shaped Space to its oriented boundary without the adjacent Space side', () => {

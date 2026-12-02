@@ -16,11 +16,14 @@ import {
 } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import {
+	sameAlignmentSampling,
 	sameMetricAlignment,
 	shiftMetricAlignment,
 	type MetricAlignment,
 } from './materials/alignment';
-import type { CameraFreeSceneDocument } from './units/types';
+import { catalogueRecipe } from './materials/catalogue';
+import { MATERIAL_MAP_ROLES, type Mapping, type Recipe } from './materials/types';
+import type { CameraFreeSceneDocument, ProjectEnvelope } from './units/types';
 import type { SceneSurfaceFinish, SceneSurfaceRef } from './scene';
 
 export type SurfaceLineageReport = {
@@ -32,10 +35,11 @@ export type SurfaceLineageReport = {
 	readonly dropped: readonly SceneSurfaceRef[];
 	readonly pruned: readonly SceneSurfaceRef[];
 	/**
-	 * A local alignment that could not be carried and is **incompatible** or out
-	 * of the authored bound: a reversed/unproved basis, or a shifted offset
-	 * outside ±10 000 m. The Finish is retained; only the adjustment is cleared.
-	 * A merely absent chart witness is deferred instead, not cleared.
+	 * A local alignment that is **incompatible** with the surviving predecessor
+	 * or the authored bound: a reversed orientation, a different canonical
+	 * projected phase, or a shifted offset outside ±10 000 m. The Finish is
+	 * retained; only the adjustment is cleared. A merely absent chart witness is
+	 * deferred instead, not cleared.
 	 */
 	readonly clearedAlignments: readonly {
 		readonly target: LayoutSurfaceRef;
@@ -62,19 +66,108 @@ export type SurfaceLineageReport = {
 	}[];
 };
 
+const IDENTITY_ALIGNMENT: MetricAlignment = { scale: 1, angle: 0, offsetMeters: [0, 0] };
+
 /**
- * A Wall side needs its own chart witness; a horizontal face's chart is world
- * X/−Z, so absence is world phase and needs none (C6).
+ * Every enabled metric role's own base sampling, in native UVs. Align works on
+ * a metre chart (`uvMeters = [1, 1]`), so a role's repeat is `1 / tileMeters`.
+ * Two lifted translations render the same phase only when their difference is
+ * a whole tile for every one of these roles, never for an assumed native tile.
  */
-function chartShiftOf(
+type RenderedSamplingBase = {
+	readonly repeat: readonly [number, number];
+	readonly rotation: number;
+};
+
+function sameRenderedAlignment(
+	left: MetricAlignment | undefined,
+	right: MetricAlignment | undefined,
+	bases: readonly RenderedSamplingBase[] | null,
+): boolean {
+	const a = left ?? IDENTITY_ALIGNMENT;
+	const b = right ?? IDENTITY_ALIGNMENT;
+	// Without a readable Finish recipe the role bases are unknown. Compare the
+	// canonical projected adjustment exactly rather than inventing a period and
+	// potentially hiding a real phase difference.
+	if (bases === null || bases.length === 0) return sameMetricAlignment(a, b);
+	return bases.every((base) => sameAlignmentSampling(a, b, base));
+}
+
+/** The Finish's effective mapped-role bases, or null when its recipe is unreadable. */
+function finishSamplingBases(
+	finish: SceneSurfaceFinish['finish'],
+	scene: Pick<CameraFreeSceneDocument, 'materials'>,
+	recipes: ReadonlyMap<string, Recipe> | undefined,
+): readonly RenderedSamplingBase[] | null {
+	let recipe: Recipe | null = null;
+	let overrides: import('./materials/types').FinishOverrides | undefined;
+	if ('materialId' in finish) {
+		recipe = catalogueRecipe(finish.materialId) ?? null;
+	} else {
+		const instance = scene.materials.find(
+			(candidate) => candidate.id === finish.materialInstanceId,
+		);
+		if (instance === undefined) return null;
+		overrides = instance.overrides;
+		recipe =
+			'catalogue' in instance.base
+				? (catalogueRecipe(instance.base.catalogue) ?? null)
+				: (recipes?.get(instance.base.material) ?? null);
+	}
+	if (recipe === null) return null;
+	const setMapping = overrides?.mapping ?? recipe.mapping;
+	const bases: RenderedSamplingBase[] = [];
+	for (const role of MATERIAL_MAP_ROLES) {
+		const override = overrides?.maps?.[role];
+		if (override === null) continue;
+		const base = (recipe.maps as Readonly<Record<string, { mapping?: Mapping } | undefined>>)[role];
+		if (override === undefined && base === undefined) continue;
+		const mapping = override?.mapping ?? base?.mapping ?? setMapping;
+		// An explicit UV role cannot share the metric chart; the Align planner
+		// refuses it, and a legacy assignment is compared exactly.
+		if (mapping.kind === 'uv') return null;
+		const candidate = {
+			repeat: [1 / mapping.metric.tileMeters[0], 1 / mapping.metric.tileMeters[1]] as const,
+			rotation: mapping.metric.rotation,
+		};
+		if (
+			!bases.some(
+				(existing) =>
+					existing.repeat[0] === candidate.repeat[0] &&
+					existing.repeat[1] === candidate.repeat[1] &&
+					existing.rotation === candidate.rotation,
+			)
+		)
+			bases.push(candidate);
+	}
+	return bases;
+}
+
+type SourceChart =
+	| { readonly kind: 'witness'; readonly shift: readonly [number, number] }
+	| { readonly kind: 'reversed' }
+	| { readonly kind: 'missing' };
+
+/**
+ * The source→target chart relation. A Wall side needs its own witness; a
+ * horizontal face's chart is world X/−Z, so absence is world phase (C6).
+ * Reversal is a known, permanent P4 limitation, distinct from a missing
+ * witness.
+ */
+function sourceChart(
 	entry: LayoutSurfaceLineageEntry,
 	target: LayoutSurfaceRef,
 	source: LayoutSurfaceRef,
-): readonly [number, number] | null {
-	if (target.kind === 'wall-side' || source.kind === 'wall-side') {
-		return entry.chartShift ?? null;
+): SourceChart {
+	if (entry.reversedSources?.some((candidate) => surfaceKey(candidate) === surfaceKey(source))) {
+		return { kind: 'reversed' };
 	}
-	return entry.chartShift ?? [0, 0];
+	if (target.kind !== 'wall-side' && source.kind !== 'wall-side') {
+		return { kind: 'witness', shift: entry.chartShift ?? [0, 0] };
+	}
+	return entry.chartShift === undefined
+		? { kind: 'missing' }
+		: { kind: 'witness', shift: entry.chartShift };
 }
 
 /**
@@ -94,19 +187,25 @@ export function transportSurfaceAlignment(
 	| { readonly kind: 'cleared'; readonly reason: string }
 	| { readonly kind: 'deferred'; readonly reason: string } {
 	if (alignment === undefined) return { kind: 'none' };
-	if (surfaceKey(target) === surfaceKey(source) && entry.chartShift === undefined) {
-		return { kind: 'kept', alignment };
+	const chart = sourceChart(entry, target, source);
+	if (chart.kind === 'reversed') {
+		return {
+			kind: 'cleared',
+			reason: 'The source orientation is reversed; Align has no reflection support.',
+		};
 	}
-	const shift = chartShiftOf(entry, target, source);
-	if (shift === null) {
+	if (chart.kind === 'missing') {
 		// Absence of a witness is not a conflict. Defer instead of clearing so
 		// a temporary geometry gap cannot permanently discard a valid edit.
 		return {
 			kind: 'deferred',
-			reason: 'Layout has not supplied a chart witness for this Wall correspondence.',
+			reason:
+				surfaceKey(target) === surfaceKey(source)
+					? 'The same-key Wall correspondence has no chart witness; its datum may have changed.'
+					: 'Layout has not supplied a chart witness for this Wall correspondence.',
 		};
 	}
-	const moved = shiftMetricAlignment(alignment, shift);
+	const moved = shiftMetricAlignment(alignment, chart.shift);
 	return moved === null
 		? { kind: 'cleared', reason: 'The carried Align offset leaves the authored bound.' }
 		: { kind: 'kept', alignment: moved };
@@ -146,11 +245,6 @@ export function surfaceLineageConsequence(report: SurfaceLineageReport): string 
 			`On ${surfaceLabel(target)}, keep the Align from ${surfaceLabel(winner)} and defer comparison with ${surfaceLabel(losing)}: ${reason}`,
 		);
 	}
-	for (const { target, source, reason } of report.deferredAlignments) {
-		lines.push(
-			`On ${surfaceLabel(target)}, keep the shared Finish and defer the local Align from ${surfaceLabel(source)}: ${reason}`,
-		);
-	}
 	return lines.length === 0 ? 'No competing surface Finishes.' : lines.join(' ');
 }
 
@@ -176,7 +270,10 @@ export function applySurfaceLineage(input: {
 	readonly beforeLayout: LayoutDocumentWallFirst;
 	readonly afterLayout: LayoutDocumentWallFirst;
 	readonly lineage: LayoutSurfaceLineage;
+	/** The accepted project, for a project Finish's material recipes. */
+	readonly source?: ProjectEnvelope;
 }): SurfaceLineageResult {
+	const recipes = input.source === undefined ? undefined : materialRecipeMap(input.source);
 	const before = input.beforeScene.surfaceFinishes ?? [];
 	const beforeByKey = new Map(
 		before.map((assignment) => [surfaceKey(assignment.surface), assignment]),
@@ -243,7 +340,6 @@ export function applySurfaceLineage(input: {
 		const targetKey = surfaceKey(entry.to);
 		let winner: SceneSurfaceFinish | undefined;
 		let winnerRef: LayoutSurfaceRef | undefined;
-		let winnerKey: string | undefined;
 		for (const source of entry.from) {
 			const key = surfaceKey(source);
 			const assignment = beforeByKey.get(key);
@@ -251,23 +347,54 @@ export function applySurfaceLineage(input: {
 			if (winner === undefined) {
 				winner = assignment;
 				winnerRef = source;
-				winnerKey = key;
+			} else if (JSON.stringify(assignment.finish) !== JSON.stringify(winner.finish)) {
+				// Finish precedence is independent of chart evidence. A different
+				// Finish always replaces the losing predecessor's Finish.
+				replaced.push({ target: entry.to, winner: winnerRef!, losing: source });
 			} else if (
-				JSON.stringify(assignment.finish) !== JSON.stringify(winner.finish) ||
-				!sameMetricAlignment(assignment.alignment, winner.alignment)
+				!sameRenderedAlignment(
+					assignment.alignment,
+					winner.alignment,
+					finishSamplingBases(winner.finish, input.beforeScene, recipes),
+				)
 			) {
-				// Two different source pieces can only be compared when a chart
-				// witness relates them. Without one, keep the winner and defer; a
-				// distinct-ref disagreement is not an incompatible predecessor.
-				if (key === winnerKey) {
-					replaced.push({ target: entry.to, winner: winnerRef!, losing: source });
-				} else {
+				const winnerChart = sourceChart(entry, entry.to, winnerRef!);
+				const losingChart = sourceChart(entry, entry.to, source);
+				if (winnerChart.kind === 'reversed' || losingChart.kind === 'reversed') {
+					clearedAlignments.push({
+						target: entry.to,
+						reason: `${surfaceLabel(source)} runs the opposite chart orientation from ${surfaceLabel(winnerRef!)}; Align has no reflection support.`,
+					});
+				} else if (winnerChart.kind === 'missing' || losingChart.kind === 'missing') {
 					deferredComparisons.push({
 						target: entry.to,
 						winner: winnerRef!,
 						losing: source,
-						reason: 'The source Aligns come from different charts; no witness compares them.',
+						reason: 'The source Aligns have no common chart witness; comparison is deferred.',
 					});
+				} else {
+					const winnerLift = shiftMetricAlignment(
+						winner.alignment ?? IDENTITY_ALIGNMENT,
+						winnerChart.shift,
+					);
+					const losingLift = shiftMetricAlignment(
+						assignment.alignment ?? IDENTITY_ALIGNMENT,
+						losingChart.shift,
+					);
+					if (
+						winnerLift === null ||
+						losingLift === null ||
+						!sameRenderedAlignment(
+							winnerLift,
+							losingLift,
+							finishSamplingBases(winner.finish, input.beforeScene, recipes),
+						)
+					) {
+						clearedAlignments.push({
+							target: entry.to,
+							reason: `The local Align from ${surfaceLabel(source)} differs from ${surfaceLabel(winnerRef!)} at its canonical chart.`,
+						});
+					}
 				}
 			}
 		}
@@ -331,6 +458,14 @@ export function applySurfaceLineage(input: {
 			deferredComparisons,
 		},
 	};
+}
+
+function materialRecipeMap(source: ProjectEnvelope): ReadonlyMap<string, Recipe> {
+	return new Map(
+		source.units.resources.data.resources
+			.filter((resource) => resource.kind === 'material' && resource.material !== undefined)
+			.map((resource) => [resource.id, resource.material!.recipe]),
+	);
 }
 
 /** Identity set of assignments that are already retired in the given Layout. */

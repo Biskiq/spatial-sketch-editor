@@ -12,6 +12,7 @@ import {
 	alignmentPeriod,
 	alignmentPlacing,
 	composeMetricAlignment,
+	finishAlignmentEligibility,
 	sameAlignmentSampling,
 	shiftMetricAlignment,
 	type MetricAlignment,
@@ -21,8 +22,9 @@ import {
 	surfaceAdmitsAlignment,
 } from '@portfolio/project-model/scene';
 import { ShapeReader } from '../src/strict-shape';
-import { splitWallSurfaceLineage } from '@portfolio/layout-core/plan';
+import { joinWallSurfaceLineage, splitWallSurfaceLineage } from '@portfolio/layout-core/plan';
 import { transportSurfaceAlignment } from '../src/surface-lineage';
+import type { Recipe } from '../src/materials/types';
 
 type Sampling = {
 	readonly repeat: readonly [number, number];
@@ -149,6 +151,19 @@ describe('assignment-local composition', () => {
 });
 
 describe('Layout split lineage carries the chart shift', () => {
+	it('marks the survivor and absorbed sources whose orientation reverses', () => {
+		const lineage = joinWallSurfaceLineage({
+			survivorWallId: 'survivor',
+			absorbedWallId: 'absorbed',
+			survivorForward: false,
+			absorbedForward: true
+		});
+		const left = lineage.find((entry) => entry.to.kind === 'wall-side' && entry.to.side === 'left')!;
+		expect(left.reversedSources).toEqual([
+			{ kind: 'wall-side', wallId: 'survivor', side: 'right' }
+		]);
+	});
+
 	it('witnesses the created side at the split distance and no survivor shift', () => {
 		const lineage = splitWallSurfaceLineage('w', 'w:1', { splitDistanceMeters: 2.75 });
 		const created = lineage.find((entry) => entry.to.kind === 'wall-side' && entry.to.wallId === 'w:1')!;
@@ -172,6 +187,38 @@ describe('Layout split lineage carries the chart shift', () => {
 		expect(deferred).toMatchObject({ kind: 'deferred' });
 	});
 
+	it('transports a same-key datum change through its vertical chart witness', () => {
+		const alignment: MetricAlignment = { scale: 2, angle: 0, offsetMeters: [1, 0] };
+		const wall = { kind: 'wall-side' as const, wallId: 'w', side: 'left' as const };
+		const carried = transportSurfaceAlignment(alignment, {
+			to: wall,
+			from: [wall],
+			chartShift: [0, 2]
+		}, wall, wall);
+		expect(carried.kind).toBe('kept');
+		if (carried.kind === 'kept') expect(carried.alignment.offsetMeters).toEqual([1, 4]);
+	});
+
+	it('defers a same-key datum change with no witness instead of silently keeping phase', () => {
+		const alignment: MetricAlignment = { scale: 2, angle: 0, offsetMeters: [1, 0] };
+		const wall = { kind: 'wall-side' as const, wallId: 'w', side: 'left' as const };
+		const carried = transportSurfaceAlignment(alignment, { to: wall, from: [wall] }, wall, wall);
+		expect(carried).toMatchObject({ kind: 'deferred' });
+	});
+
+	it('clears a reversed source rather than treating it as missing evidence', () => {
+		const alignment: MetricAlignment = { scale: 2, angle: 0, offsetMeters: [1, 0] };
+		const source = { kind: 'wall-side' as const, wallId: 'source', side: 'left' as const };
+		const target = { kind: 'wall-side' as const, wallId: 'target', side: 'left' as const };
+		const carried = transportSurfaceAlignment(
+			alignment,
+			{ to: target, from: [source], reversedSources: [source] },
+			target,
+			source
+		);
+		expect(carried).toMatchObject({ kind: 'cleared' });
+	});
+
 	it('keeps a horizontal floor on world phase without a Wall witness', () => {
 		const alignment: MetricAlignment = { scale: 2, angle: 0.2, offsetMeters: [1, 2] };
 		const floor = { kind: 'room-floor' as const, roomId: 'r' };
@@ -183,6 +230,51 @@ describe('Layout split lineage carries the chart shift', () => {
 		);
 		expect(kept).toMatchObject({ kind: 'kept' });
 		if (kept.kind === 'kept') expect(kept.alignment).toEqual(alignment);
+	});
+});
+
+describe('Align mapped-role eligibility', () => {
+	const chart = { kind: 'surface' as const, metric: { tileMeters: [1, 1] as const, rotation: 0, offset: [0, 0] as const } };
+	const recipe = (maps: Recipe['maps']): Recipe => ({
+		profile: 'pbr-metallic-roughness/v1',
+		color: '#ffffff',
+		roughness: 0.5,
+		metalness: 0,
+		occlusionStrength: 1,
+		normalScale: 1,
+		mapping: chart,
+		maps
+	});
+
+	it('refuses a Finish with no enabled mapped role', () => {
+		expect(finishAlignmentEligibility(recipe({}), undefined)).toMatchObject({
+			kind: 'refused',
+			code: 'no-mapped-role'
+		});
+	});
+
+	it('refuses any enabled explicit-UV role instead of partially aligning the others', () => {
+		const input = recipe({
+			color: { image: 'sha256-x' },
+			normal: {
+				image: 'sha256-y',
+				convention: '+Y',
+				mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+			}
+		});
+		expect(finishAlignmentEligibility(input, undefined)).toMatchObject({
+			kind: 'refused',
+			code: 'uv-mapping'
+		});
+	});
+
+	it('admits every enabled role that shares the surface chart', () => {
+		const eligibility = finishAlignmentEligibility(
+			recipe({ color: { image: 'sha256-x' }, roughness: { image: 'sha256-y', component: 'g', invert: false } }),
+			undefined
+		);
+		expect(eligibility.kind).toBe('eligible');
+		if (eligibility.kind === 'eligible') expect(eligibility.roles.map((entry) => entry.role)).toEqual(['color', 'roughness']);
 	});
 });
 

@@ -8,6 +8,9 @@
  */
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { SceneSurfaceFinish } from '../../../scene';
+import { catalogueRecipe } from '../../../materials/catalogue';
+import { finishAlignmentEligibility } from '../../../materials/alignment-eligibility';
+import type { Recipe } from '../../../materials/types';
 import {
 	SURFACE_ALIGNMENT_OFFSET_LIMIT_METERS,
 	SURFACE_ALIGNMENT_SCALE_MAX,
@@ -16,10 +19,11 @@ import {
 	surfaceAlignmentIsIdentity,
 	normalizeSceneSurfaceAlignment,
 } from '../../../scene/surface-alignment';
+import type { SceneMaterialInstance } from '../../../scene';
 import { type Result, type FinishPlanContext } from '../context';
 import { isPristineInstance } from '../model';
 import { readFinishRef } from '../payload';
-import { refuse } from '../shared';
+import { materialRecipesOf, refuse } from '../shared';
 import { readSurfaceRef, sortedSurfaceFinishes, surfaceTargetProblem } from '../targets';
 import { sameSceneValues } from '../../record-scope';
 import { type CameraFreeSceneDocument as SceneDocument } from '../../../units/types';
@@ -89,8 +93,31 @@ function readAlignment(context: FinishPlanContext, raw: unknown): ReadAlignment 
 	return { kind: 'value', scale, angle, offsetMeters };
 }
 
+function finishRecipe(
+	context: FinishPlanContext,
+	finish: { readonly project: string } | { readonly curated: string },
+): { readonly base: Recipe | null; readonly overrides: SceneMaterialInstance['overrides'] } {
+	if ('curated' in finish) {
+		return { base: catalogueRecipe(finish.curated) ?? null, overrides: undefined };
+	}
+	const instance = context.before.materials.find((material) => material.id === finish.project);
+	if (instance === undefined || isPristineInstance(instance)) {
+		return { base: null, overrides: undefined };
+	}
+	if ('catalogue' in instance.base) {
+		return {
+			base: catalogueRecipe(instance.base.catalogue) ?? null,
+			overrides: instance.overrides,
+		};
+	}
+	return {
+		base: materialRecipesOf(context.envelope).get(instance.base.material) ?? null,
+		overrides: instance.overrides,
+	};
+}
+
 export function planSceneSurfaceAlign(context: FinishPlanContext): Result {
-	const { request, envelope, before, reader, complete } = context;
+	const { request, options, envelope, before, reader, complete } = context;
 	const payload = reader.object(request.intent.payload, '$.payload', [
 		'surface',
 		'finish',
@@ -165,6 +192,54 @@ export function planSceneSurfaceAlign(context: FinishPlanContext): Result {
 		nextAlignment === undefined || surfaceAlignmentIsIdentity(nextAlignment)
 			? { surface, finish: current.finish }
 			: { surface, finish: current.finish, alignment: nextAlignment };
+	// Reset is always safe: it removes a local adjustment without needing the
+	// current chart or its mapped roles to remain eligible. A real Align must
+	// prove both the target's metric geometry and every enabled mapped role.
+	if (next.alignment !== undefined) {
+		const recipe = finishRecipe(context, finish);
+		const eligibility = finishAlignmentEligibility(recipe.base, recipe.overrides);
+		if (eligibility.kind === 'refused') {
+			return refuse(eligibility.message, eligibility.code);
+		}
+		const analysis =
+			options.targetAnalysis?.([
+				{
+					subject: key,
+					domain: 'layout',
+					surface,
+					expectedGeometryRevision: layoutUnit.header.contentRevision,
+				},
+			]) ?? null;
+		if (analysis === null || analysis.length !== 1) {
+			return refuse(
+				'No host geometry analysis covers that surface. Requalify the exact Layout revision.',
+				'target-pending',
+			);
+		}
+		const facts = analysis[0]!;
+		if (
+			facts.subject !== key ||
+			facts.geometryRevision !== layoutUnit.header.contentRevision ||
+			facts.draws.length === 0
+		) {
+			return refuse(
+				'Host geometry analysis is stale or empty. Requalify the exact Layout revision.',
+				'target-pending',
+			);
+		}
+		if (facts.analysis !== undefined) {
+			return refuse(
+				facts.analysisReason ?? 'That surface is not drawable, so it cannot be aligned.',
+				'not-alignable',
+			);
+		}
+		if (facts.metricBasis === undefined) {
+			return refuse('That surface has no certified metric chart for Align.', 'not-alignable');
+		}
+		if (facts.draws.some((draw) => !draw.uvSets.includes(0) || draw.invalidGeometry === true)) {
+			return refuse('That surface has no usable emitted UV0 chart for Align.', 'not-alignable');
+		}
+	}
 	if (JSON.stringify(next) === JSON.stringify(current)) {
 		return refuse('That surface already has those Align values.', 'no-change');
 	}

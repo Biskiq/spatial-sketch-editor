@@ -34,6 +34,14 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import { subjectBaseY } from '../geometry/subject-base';
 import type { Vec3 } from '../kernel/types';
+import { legJoinsByWall } from '../wall/junction/joins';
+import {
+	wallFaceCornerFromJoin,
+	wallFaceEndOpen,
+	wallFaceSampleAt,
+	wallFaceStationPoint,
+	squareWallFaceCorner,
+} from '../wall/face-station';
 import type { LayoutSurfaceRef } from './surface-reference';
 
 /** The two admitted chart families. */
@@ -141,24 +149,6 @@ function horizontalBasis(
 	};
 }
 
-/**
- * The Wall side's two endpoints and every contributing station.
- *
- * The side point rule is the face builder's: the compiled station's centreline
- * point moved by half the thickness along `[−tz, tx]` for the left side and its
- * opposite for the right.
- */
-function wallSidePoint(
-	sample: { point: LayoutVec2; normal: LayoutVec2 },
-	half: number,
-	sign: number,
-): LayoutVec2 {
-	return [
-		sample.point[0] + sample.normal[0] * half * sign,
-		sample.point[1] + sample.normal[1] * half * sign,
-	];
-}
-
 /** Which sign of the compiled station normal names the authored side. */
 export function wallSideSign(side: 'left' | 'right'): 1 | -1 {
 	return side === 'left' ? 1 : -1;
@@ -195,8 +185,43 @@ function wallBasis(
 	const sign = wallSideSign(surface.side);
 	const first = samples[0]!;
 	const last = samples.at(-1)!;
-	const start = wallSidePoint(first, half, sign);
-	const end = wallSidePoint(last, half, sign);
+	const ends = legJoinsByWall(compiled.junctions).get(wall.wallId) ?? {
+		start: null,
+		end: null,
+	};
+	const corners = {
+		start: wallFaceCornerFromJoin(
+			ends.start,
+			squareWallFaceCorner(first.point, first.normal, half),
+		),
+		end: wallFaceCornerFromJoin(ends.end, squareWallFaceCorner(last.point, last.normal, half)),
+	};
+	const startOpen = wallFaceEndOpen(ends.start);
+	const endOpen = wallFaceEndOpen(ends.end);
+	const u0 = ends.start?.clipDistance ?? first.distance;
+	const u1 =
+		ends.end?.clipDistance === undefined ? last.distance : last.distance - ends.end.clipDistance;
+	const span = u1 - u0;
+	if (!(span > LAYOUT_GEOMETRY_EPSILON)) {
+		return {
+			kind: 'refused',
+			surface,
+			code: 'degenerate',
+			message: 'That Wall has no exposed chainage span.',
+		};
+	}
+	const stationPoint = (distance: number): LayoutVec2 =>
+		wallFaceStationPoint({
+			samples,
+			sample: wallFaceSampleAt(samples, distance),
+			offset: half * sign,
+			startCorner: corners.start,
+			endCorner: corners.end,
+			startOpen,
+			endOpen,
+		});
+	const start = stationPoint(u0);
+	const end = stationPoint(u1);
 	const dx = end[0] - start[0];
 	const dz = end[1] - start[1];
 	const length = Math.hypot(dx, dz);
@@ -210,23 +235,22 @@ function wallBasis(
 	}
 	const ux = dx / length;
 	const uz = dz / length;
-	const u0 = first.distance;
-	const u1 = last.distance;
-	const span = u1 - u0;
-	if (!(span > LAYOUT_GEOMETRY_EPSILON)) {
-		return {
-			kind: 'refused',
-			surface,
-			code: 'degenerate',
-			message: 'That Wall has no chainage span.',
-		};
-	}
-	// A single affine chart requires every contributing station to sit on the
-	// chord and its chainage to be affine in position along that chord. Curved,
-	// mitered or closed-seam runs fail here rather than sliding under Align.
+	// A single affine chart requires every contributing emitted station to sit
+	// on the chord and its chainage to be affine in position along that chord.
+	// Curved, mitered or closed-seam runs fail here rather than sliding under
+	// Align. The station point is the builder's own corner/reach rule, so this
+	// proves the chart against emitted vertices rather than a second endpoint.
 	const tolerance = Math.max(LAYOUT_GEOMETRY_EPSILON, wall.length * 1e-9);
+	const stations = [u0, u1];
 	for (const sample of samples) {
-		const point = wallSidePoint(sample, half, sign);
+		if (
+			sample.distance > u0 + LAYOUT_GEOMETRY_EPSILON &&
+			sample.distance < u1 - LAYOUT_GEOMETRY_EPSILON
+		)
+			stations.push(sample.distance);
+	}
+	for (const distance of stations) {
+		const point = stationPoint(distance);
 		const rx = point[0] - start[0];
 		const rz = point[1] - start[1];
 		const along = rx * ux + rz * uz;
@@ -239,13 +263,14 @@ function wallBasis(
 				message: 'That Wall side is curved; Align needs one planar run.',
 			};
 		}
-		const expected = ((sample.distance - u0) / span) * length;
+		const expected = ((distance - u0) / span) * length;
 		if (Math.abs(along - expected) > tolerance) {
 			return {
 				kind: 'refused',
 				surface,
 				code: 'non-planar',
-				message: 'That Wall side has stations off its chainage; Align needs one planar run.',
+				message:
+					'That Wall side has emitted stations off its chainage; Align needs one planar run.',
 			};
 		}
 	}
@@ -276,7 +301,6 @@ function wallBasis(
 }
 
 function regionTopBasis(
-	compiled: CompiledLayoutGeometry,
 	region: CompiledRegion,
 	surface: LayoutSurfaceRef & { readonly kind: 'region-face' },
 ): MetricSurfaceBasisResult {
@@ -358,7 +382,7 @@ export function metricSurfaceBasis(
 					message: `Region "${reference.regionId}" is not part of this compiled Layout.`,
 				};
 			}
-			return regionTopBasis(compiled, region, reference);
+			return regionTopBasis(region, reference);
 		}
 	}
 }

@@ -53,6 +53,13 @@ export type LayoutSurfaceLineageEntry = {
 	 * witness (C6).
 	 */
 	readonly chartShift?: readonly [number, number];
+	/**
+	 * Sources whose oriented charts are known to run opposite the target's.
+	 * Reversal is a permanent correspondence limitation in P4: there is no
+	 * reflection support, so a local adjustment on such a source is cleared, not
+	 * guessed or deferred.
+	 */
+	readonly reversedSources?: readonly LayoutSurfaceRef[];
 };
 export type LayoutSurfaceLineage = readonly LayoutSurfaceLineageEntry[];
 export { splitWallSurfaceLineage, splitWallSurfaceLineageAt } from './surface-chart-lineage';
@@ -60,6 +67,11 @@ export {
 	duplicateRegionSurfaceLineage,
 	duplicateRoomSurfaceLineage,
 } from './surface-duplicate-lineage';
+export {
+	joinWallSurfaceLineage,
+	repackWallSurfaceLineage,
+	roomSurfaceLineage,
+} from './surface-lineage-producers';
 export type LayoutSurfaceLineageNormalization =
 	| { readonly kind: 'ready'; readonly lineage: LayoutSurfaceLineage }
 	| { readonly kind: 'rejected'; readonly message: string };
@@ -67,90 +79,6 @@ export type LayoutSurfaceLineageNormalization =
 export function wallSideSurfaceRef(wallId: string, side: LayoutWallSide): LayoutWallSideSurfaceRef {
 	return { kind: 'wall-side', wallId, side };
 }
-function oppositeWallSide(side: LayoutWallSide): LayoutWallSide {
-	return side === 'left' ? 'right' : 'left';
-}
-
-/**
- * Join lineage applies each source Wall's orientation mapping before ordering
- * the survivor's Finish ahead of the absorbed Wall's Finish.
- */
-export function joinWallSurfaceLineage(input: {
-	readonly survivorWallId: string;
-	readonly absorbedWallId: string;
-	readonly survivorForward: boolean;
-	readonly absorbedForward: boolean;
-}): LayoutSurfaceLineage {
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(input.survivorWallId, side),
-		from: [
-			wallSideSurfaceRef(
-				input.survivorWallId,
-				input.survivorForward ? side : oppositeWallSide(side),
-			),
-			wallSideSurfaceRef(
-				input.absorbedWallId,
-				input.absorbedForward ? side : oppositeWallSide(side),
-			),
-		],
-	}));
-}
-
-/**
- * Repack lineage maps every oriented arc of a Round ring onto the canonical
- * CCW closed Wall, keeping the seam-side survivor first (Q17) and flipping
- * `left`/`right` on any member traversed in `reverse`.
- */
-export function repackWallSurfaceLineage(input: {
-	readonly survivorWallId: string;
-	readonly members: readonly {
-		readonly wallId: string;
-		readonly direction: 'forward' | 'reverse';
-	}[];
-}): LayoutSurfaceLineage {
-	const ordered = [
-		...input.members.filter((member) => member.wallId === input.survivorWallId),
-		...input.members.filter((member) => member.wallId !== input.survivorWallId),
-	];
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(input.survivorWallId, side),
-		from: ordered.map((member) =>
-			wallSideSurfaceRef(
-				member.wallId,
-				member.direction === 'forward' ? side : oppositeWallSide(side),
-			),
-		),
-	}));
-}
-
-/** Convert Room reconciliation correspondence into deterministic plane lineage. */
-export function roomSurfaceLineage(
-	records: readonly {
-		readonly roomId: string;
-		readonly predecessorRoomIds: readonly string[];
-		readonly kind: 'preserved' | 'split-survivor' | 'merge-survivor' | 'created';
-	}[],
-): LayoutSurfaceLineage {
-	const result: LayoutSurfaceLineageEntry[] = [];
-	for (const record of records) {
-		const sources =
-			record.kind === 'merge-survivor'
-				? [record.roomId, ...record.predecessorRoomIds.filter((id) => id !== record.roomId)]
-				: (record.kind === 'created' || record.kind === 'split-survivor') &&
-						record.predecessorRoomIds.length === 1
-					? [...record.predecessorRoomIds]
-					: [];
-		if (sources.length === 0) continue;
-		for (const makeRef of [
-			(roomId: string): LayoutSurfaceRef => ({ kind: 'room-floor', roomId }),
-			(roomId: string): LayoutSurfaceRef => ({ kind: 'room-lid', roomId }),
-		]) {
-			result.push({ to: makeRef(record.roomId), from: sources.map(makeRef) });
-		}
-	}
-	return result;
-}
-
 /** One resolved face; `edge` yields one face per perimeter side. */
 export type LayoutSurfaceFace = {
 	readonly surface: LayoutRegionSurfaceRef['face'] | 'floor' | 'lid';
@@ -392,41 +320,67 @@ export function normalizeLayoutSurfaceLineage(input: {
 
 		const sources: LayoutSurfaceRef[] = [];
 		const seenSources = new Set<string>();
-		const expand = (source: LayoutSurfaceRef, path: ReadonlySet<string>): string | null => {
+		type Expansion = {
+			readonly error: string | null;
+			readonly shift: readonly [number, number] | null;
+		};
+		const expand = (source: LayoutSurfaceRef, path: ReadonlySet<string>): Expansion => {
 			if (resolveLayoutSurface(input.beforeLayout, source) !== 'retired') {
 				const key = surfaceKey(source);
 				if (!seenSources.has(key)) {
 					seenSources.add(key);
 					sources.push(source);
 				}
-				return null;
+				return { error: null, shift: [0, 0] };
 			}
 			const key = surfaceKey(source);
 			const predecessor = byTarget.get(key);
-			if (predecessor === undefined) return null;
-			if (path.has(key)) return `Surface lineage has a cycle through "${key}".`;
+			if (predecessor === undefined) return { error: null, shift: null };
+			if (path.has(key))
+				return { error: `Surface lineage has a cycle through "${key}".`, shift: null };
 			const nextPath = new Set(path);
 			nextPath.add(key);
+			let shift: readonly [number, number] | null = predecessor.chartShift ?? null;
 			for (const prior of predecessor.from) {
-				const error = expand(prior, nextPath);
-				if (error !== null) return error;
+				const expanded = expand(prior, nextPath);
+				if (expanded.error !== null) return expanded;
+				// One edge without a witness makes the whole composed relation
+				// unproved. Never turn an absent source into a zero shift.
+				if (shift === null || expanded.shift === null) {
+					shift = null;
+					continue;
+				}
+				shift = [shift[0] + expanded.shift[0], shift[1] + expanded.shift[1]];
 			}
-			return null;
+			return { error: null, shift };
 		};
+		let chartShift: readonly [number, number] | null = entry.chartShift ?? null;
 		for (const source of entry.from) {
-			const error = expand(source, new Set([targetKey]));
-			if (error !== null) return { kind: 'rejected', message: error };
+			const expanded = expand(source, new Set([targetKey]));
+			if (expanded.error !== null) return { kind: 'rejected', message: expanded.error };
+			if (chartShift === null || expanded.shift === null) chartShift = null;
+			else chartShift = [chartShift[0] + expanded.shift[0], chartShift[1] + expanded.shift[1]];
 		}
 		// A chart shift is stated relative to the declared sources. Expansion
-		// through intermediate lineage can change that set, so carry the witness
-		// only when the sources are exactly the ones Layout stated it against.
+		// through intermediate lineage can change that set, so a reversal (which
+		// has no composable reflection) is carried only when the sources are
+		// exactly the ones Layout stated it against. A pure translated witness is
+		// composable and survives expansion. If a reversed relation expands, every
+		// final source must still clear rather than inherit a guessed translation.
 		const sameSources =
 			sources.length === entry.from.length &&
 			sources.every((source, index) => surfaceKey(source) === surfaceKey(entry.from[index]!));
+		const reversedSources =
+			entry.reversedSources === undefined || entry.reversedSources.length === 0
+				? undefined
+				: sameSources
+					? entry.reversedSources
+					: sources;
 		finalLineage.push({
 			to: entry.to,
 			from: sources,
-			...(sameSources && entry.chartShift !== undefined ? { chartShift: entry.chartShift } : {}),
+			...(chartShift === null || reversedSources !== undefined ? {} : { chartShift }),
+			...(reversedSources === undefined ? {} : { reversedSources }),
 		});
 	}
 	return { kind: 'ready', lineage: finalLineage };

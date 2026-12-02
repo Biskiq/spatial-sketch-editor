@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 124,
+		"filesOver600": 123,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 97,
+		"functionsOver200": 96,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -474,11 +474,6 @@
 			"path": "apps/editor/src/lib/authoring/experience/ExperienceGuideCards.svelte",
 			"lines": 669,
 			"reason": "The Stop-order strip owns card drag, insertion, selection and DOM measurement around the shared Guide timeline."
-		},
-		{
-			"path": "packages/layout-core/src/plan/surface-reference.ts",
-			"lines": 641,
-			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
@@ -1205,13 +1200,6 @@
 			"line": 87,
 			"lines": 231,
 			"reason": "One floor support query: witness collection, ordering and refusal share one candidate set."
-		},
-		{
-			"file": "apps/editor/src/lib/layout/wall-mesh-sections.ts",
-			"name": "buildSectionFaces",
-			"line": 33,
-			"lines": 203,
-			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"file": "apps/editor/src/lib/render/resources/finish-views.ts",

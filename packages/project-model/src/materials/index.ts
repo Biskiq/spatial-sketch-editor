@@ -82,6 +82,11 @@ export {
 } from './alignment';
 
 export {
+	finishAlignmentEligibility,
+	type FinishAlignmentEligibility,
+} from './alignment-eligibility';
+
+export {
 	MATERIAL_ISSUE_CODES,
 	compareMaterialIssues,
 	dedupeMaterialIssues,
