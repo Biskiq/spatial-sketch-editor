@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 787,
+			"lines": 785,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
@@ -778,7 +778,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 532,
+			"lines": 530,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
