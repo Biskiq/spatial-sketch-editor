@@ -76,12 +76,13 @@ export function createLayoutCompileSession(): LayoutCompileSession {
 				const world = store.world as import('./delta').RetainedCompileWorld;
 				store.counters.wallsReused = world.sortedWalls.length;
 				// A restored root re-serves every compiled Opening its Walls carry. The
-				// authored count would also count an invalid Opening the compiler dropped.
-				let openingsReused = 0;
-				for (let index = 0; index < world.wallSlots.length; index += 1) {
-					openingsReused += world.wallSlots.get(index)?.compiled?.openings.length ?? 0;
-				}
-				store.counters.openingsReused = openingsReused;
+				// authored count would also count an invalid Opening the compiler dropped;
+				// walking the persistent wall slots would count storage reads, so read the
+				// already-materialized geometry instead.
+				store.counters.openingsReused = restored.geometry.walls.reduce(
+					(count, wall) => count + wall.openings.length,
+					0,
+				);
 				store.counters.junctionsReused = world.sortedJunctions.length;
 				store.counters.roomsReused = world.validCeilingRoomCount;
 				store.counters.objectsReused = world.objectUnit.compiledObjects.length;
