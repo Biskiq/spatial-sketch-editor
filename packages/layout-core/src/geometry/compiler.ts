@@ -10,7 +10,7 @@ import {
 } from './delta';
 import { layoutItem, layoutLength } from '../kernel/source-collections';
 import type { Vec3 } from '../kernel/types';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocument, LayoutDocumentWallFirst } from '../wall/types';
 import type {
 	CompiledFloor,
 	CompiledLayoutGeometry,
@@ -49,6 +49,11 @@ import {
 } from './rooms';
 import { compileObjects } from './room-objects';
 import type { LayoutGeometryCompileOptions } from './session';
+import {
+	compileLayoutDocumentFreshly,
+	compileLevelThroughBoundSession,
+	layoutDocumentResultOf,
+} from './level-compile';
 
 function compileSessionlessOnce(
 	document: LayoutDocumentWallFirst,
@@ -71,6 +76,11 @@ export function compileWallFirstLayoutGeometryFresh(
 	sampling?: WallSamplingDerivation,
 ): CompiledLayoutGeometryResult {
 	countWork('compile');
+	// A projection carries one Level; more than one is a stored document.
+	if (document.levels.length > 1)
+		return layoutDocumentResultOf(
+			compileLayoutDocumentFreshly(document as unknown as LayoutDocument, sampling),
+		);
 	return compileSessionlessOnce(document, sampling);
 }
 
@@ -92,6 +102,10 @@ export function compileWallFirstLayoutGeometry(
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult {
+	// A stored document belongs to the document compile, and a bound document
+	// session holds this Level's retained units.
+	const routed = compileLevelThroughBoundSession(document, sampling, reuse);
+	if (routed) return routed;
 	// Only the canonical derivation factory proves process-constant sampling.
 	// An injected wrapper stays on the cold authority and cannot seed caches
 	// which a later default derivation might accidentally inherit.
@@ -109,7 +123,9 @@ export function compileWallFirstLayoutGeometry(
 		reuse.retainedFloor = null;
 		reuse.retainedDocAabb = null;
 		beginLayoutCompile(reuse);
-		const result = compileWallFirstLayoutGeometry(document, sampling);
+		// Cold authority: re-entering the entry would resolve this Level's bound
+		// session again and recurse through its store.
+		const result = compileWallFirstLayoutGeometryOnce(document, sampling);
 		reuse.counters.wallsEvaluated = result.geometry.walls.length;
 		reuse.counters.junctionsEvaluated = result.geometry.junctions?.length ?? 0;
 		reuse.counters.roomsEvaluated = result.geometry.rooms.length;

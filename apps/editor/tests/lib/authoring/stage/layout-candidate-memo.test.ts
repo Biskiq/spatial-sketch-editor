@@ -16,8 +16,13 @@
  * released, with nothing retained, when the project closes.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { activeLayoutCompileSession, compileWallFirstLayoutGeometryFresh, readPassiveCompiledGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import {
+	activeLayoutCompileSession,
+	compileWallFirstLayoutGeometry,
+	compileWallFirstLayoutGeometryFresh,
+	readPassiveCompiledGeometry
+} from '@portfolio/layout-core/geometry';
+import { createWallSamplingDerivation, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 import { admitSource } from '$lib/authoring/stage/source-admission';
@@ -669,6 +674,33 @@ describe('shared records stay unmutated', () => {
 			expect(JSON.stringify(record!.geometry)).toBe(before);
 		} finally {
 			mounted.dispose();
+		}
+	});
+});
+
+describe('accepted host custom sampling', () => {
+	it('compiles a custom derivation through the bound document session without recursing', () => {
+		const context = createLayoutCompileContext();
+		try {
+			// The accepted document is the one the canonical session-less read
+			// recorded, so `plan` seeds a Level store and binds it — the path a
+			// planner step reaches through the accepted host.
+			compileWallFirstLayoutGeometry(document);
+			const base = createWallSamplingDerivation();
+			const custom = {
+				...base,
+				samples: (...args: Parameters<typeof base.samples>) => base.samples(...args)
+			};
+			const candidate = structuredClone(document) as LayoutDocumentWallFirst;
+			const result = context.plan(document, () =>
+				compileWallFirstLayoutGeometry(candidate, custom)
+			);
+			expect(result.geometry.walls).toHaveLength(document.walls.length);
+			// An injected wrapper stays on the cold authority: it neither reads
+			// nor seeds retained units.
+			expect(context.retained().walls).toBe(0);
+		} finally {
+			context.dispose();
 		}
 	});
 });

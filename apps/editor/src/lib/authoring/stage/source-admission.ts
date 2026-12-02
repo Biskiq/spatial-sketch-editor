@@ -30,8 +30,9 @@ import { sealCompiledLayoutSnapshot } from '@portfolio/layout-core/geometry';
  */
 import {
 	hasBlockingLayoutIssues,
+	sameWallSampling,
 	type CompiledLayoutGeometry,
-	type LayoutCompileSession,
+	type LayoutDocumentCompileSession,
 	type LayoutGeometryIssue,
 } from '@portfolio/layout-core/geometry';
 import { layoutDatumElevation } from '@portfolio/layout-core/room';
@@ -85,6 +86,15 @@ export type AdmissionContext = {
 	readonly acceptedRevision: AcceptedRevision;
 	/** The session-owned proof registry; source admission fills it. */
 	readonly materialProofs?: MaterialProofRegistry;
+	/**
+	 * The working horizon's Level (ML6a), when the caller has a working context.
+	 *
+	 * The Stage names it, so the domain's datum, active Level and level bounds
+	 * are that Level's with its own outline; boot, Preview and the visitor
+	 * runtime have no horizon and leave it undefined, which keeps the documented
+	 * project datum (the first Level).
+	 */
+	readonly workingLevelId?: string;
 };
 
 const UNIT_DOMAINS: readonly UnitDomain[] = [
@@ -99,13 +109,12 @@ const UNIT_DOMAINS: readonly UnitDomain[] = [
  * The level datum of one compiled Layout, in project-world meters.
  *
  * The Layout-owned rule, so the Stage and the Scene planners name one datum.
+ * A compiled document now carries one datum per Level (ML2), so a caller acting
+ * on a working context names that context's Level; a caller without one reads
+ * the documented project datum.
  */
-export function layoutDatumMeters(geometry: CompiledLayoutGeometry): number {
-	return layoutDatumElevation(geometry);
-}
-
-function compileGenerationOf(sourceContentId: string): string {
-	return `compile:${sourceContentId}`;
+export function layoutDatumMeters(geometry: CompiledLayoutGeometry, levelId?: string): number {
+	return layoutDatumElevation(geometry, levelId);
 }
 
 function unionLevelBounds(
@@ -183,13 +192,13 @@ function domainOf(
 			acceptedRevision: context.acceptedRevision,
 			sourceContentId,
 			sessionEpoch: context.sessionEpoch,
-			generationId: compileGenerationOf(sourceContentId),
+			generationId: runtime.generationId,
 		}),
 		geometry: runtime.geometry,
-		layoutLevelId: levels[0]!.id,
+		layoutLevelId: context.workingLevelId ?? levels[0]!.id,
 		levels,
 		levelBounds: levelBoundsOf(envelope.units.layout.data, runtime.geometry),
-		datumMeters: layoutDatumMeters(runtime.geometry),
+		datumMeters: layoutDatumMeters(runtime.geometry, context.workingLevelId),
 		scene: runtime.runtimeScene,
 		graph: runtime.graph,
 		unitRevisions,
@@ -205,6 +214,7 @@ function snapshotOf(
 	canonicalJson: string,
 	context: AdmissionContext,
 	domain: StageDomainRead,
+	generationId: string,
 ): StageReadSnapshot {
 	void canonicalJson;
 	return attachUnitStageSource(
@@ -215,7 +225,7 @@ function snapshotOf(
 			sessionEpoch: context.sessionEpoch,
 			sourceKind: UNIT_ENVELOPE_SOURCE_KIND,
 			sourceVersion: UNIT_ENVELOPE_SOURCE_VERSION,
-			compileGeneration: compileGenerationOf(sourceContentId),
+			compileGeneration: generationId,
 			domain,
 		},
 		envelope,
@@ -260,7 +270,10 @@ type PreparedLayout = {
 	readonly compiled: {
 		readonly geometry: CompiledLayoutGeometryResult['geometry'];
 		readonly issues: readonly LayoutGeometryIssue[];
+		readonly generationId?: string;
 	};
+	/** The derivation that compile ran under: a reused result must name it. */
+	readonly sampling?: import('@portfolio/layout-core/wall').WallSamplingDerivation;
 };
 
 export async function admitSource(
@@ -276,7 +289,7 @@ export async function admitSource(
 	 * visitor runtime pass nothing and keep the cold compile.
 	 */
 	options: {
-		readonly compileSession?: LayoutCompileSession;
+		readonly compileSession?: LayoutDocumentCompileSession;
 		readonly preparedLayout?: PreparedLayout;
 		readonly knownIdentity?: {
 			readonly sourceContentId: string;
@@ -307,7 +320,7 @@ export async function admitSource(
 async function admitSourceOnce(
 	input: unknown,
 	context: AdmissionContext,
-	compileSession?: LayoutCompileSession,
+	compileSession?: LayoutDocumentCompileSession,
 	knownIdentity?: {
 		readonly sourceContentId: string;
 		readonly canonicalJson: string;
@@ -362,12 +375,15 @@ async function admitSourceOnce(
 			sceneOptionsFor(read.envelope),
 			preparedLayout &&
 				compileSession &&
+				// A reused result must name the derivation that produced it.
+				sameWallSampling(preparedLayout.sampling, undefined) &&
 				areEquivalentLayoutClones(preparedLayout.data, read.envelope.units.layout.data)
 				? {
 						...compileSession,
 						compile: () => ({
 							geometry: preparedLayout.compiled.geometry,
 							issues: [...preparedLayout.compiled.issues],
+							generationId: preparedLayout.compiled.generationId,
 						}),
 					}
 				: compileSession,
@@ -438,7 +454,14 @@ async function admitSourceOnce(
 	});
 	return {
 		kind: 'admitted',
-		snapshot: snapshotOf(envelope, sourceContentId, canonicalJson, context, domain),
+		snapshot: snapshotOf(
+			envelope,
+			sourceContentId,
+			canonicalJson,
+			context,
+			domain,
+			prepared.generationId,
+		),
 	};
 }
 
