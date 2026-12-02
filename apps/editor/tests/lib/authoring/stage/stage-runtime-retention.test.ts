@@ -21,7 +21,7 @@
  * never asserted from a test-only counter call.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createLayoutCompileSession } from '@portfolio/layout-core/geometry';
+import { createLayoutDocumentCompileSession } from '@portfolio/layout-core/geometry';
 import type { DomainPlanner } from '@portfolio/project-model/f4';
 import {
 	computeUnitContentRevision,
@@ -480,8 +480,8 @@ describe('the acceptance host hands the previous runtime back', () => {
 
 	it('keeps the compile session working beside retention', async () => {
 		// The retained Scene must not stand in for the compile store: the Layout
-		// unit still compiles through the host's one incremental session.
-		const session = createLayoutCompileSession();
+		// unit still compiles through the host's one incremental document session.
+		const session = createLayoutDocumentCompileSession();
 		const outcome = await admitSource(
 			baseline,
 			context('revision-compile-session'),

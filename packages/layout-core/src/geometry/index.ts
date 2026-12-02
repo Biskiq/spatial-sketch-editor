@@ -32,8 +32,11 @@ export {
 	activeLayoutDocumentCompileSession,
 	compileLayoutDocument,
 	compileLayoutDocumentFreshly,
+	compileLevelThroughBoundSession,
 	createLayoutDocumentCompileSession,
+	layoutDocumentGenerationOf,
 	layoutDocumentResultOf,
+	sameWallSampling,
 	withLayoutDocumentCompileSession,
 } from './level-compile';
 export type {

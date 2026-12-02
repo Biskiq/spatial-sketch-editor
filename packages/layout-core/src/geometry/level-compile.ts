@@ -234,7 +234,7 @@ function sameRecords(previous: readonly unknown[], next: readonly unknown[]): bo
  * Canonical derivations are process-constant, so any two agree; an injected
  * wrapper reuses only itself.
  */
-function sameSampling(
+export function sameWallSampling(
 	retained: WallSamplingDerivation | undefined,
 	next: WallSamplingDerivation | undefined,
 ): boolean {
@@ -273,7 +273,7 @@ function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelId: stri
  */
 function documentGeneration(
 	geometry: CompiledLayoutGeometry,
-	levels: readonly CompiledLayoutLevel[],
+	levels: readonly Pick<CompiledLayoutLevel, 'levelId' | 'generation'>[],
 	stageRevision: string | undefined,
 ): string {
 	return cacheKeyOf([
@@ -396,7 +396,7 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 		if (
 			previous &&
 			sameProjectionRecords(previous.projection, projection) &&
-			sameSampling(previous.sampling, sampling)
+			sameWallSampling(previous.sampling, sampling)
 		) {
 			// The projection is the retained object, so the result it produced is
 			// still this Level's compile and its session is not entered at all.
@@ -552,6 +552,24 @@ export function compileLayoutDocumentFreshly(
 	}
 }
 
+/**
+ * The document generation of a one-Level session-less read: a one-Level merge
+ * is that Level's own geometry (G0), so this is exactly the generation
+ * `compileLayoutDocument` names for it.
+ */
+export function layoutDocumentGenerationOf(
+	document: LayoutDocumentWallFirst,
+	geometry: CompiledLayoutGeometry,
+	stageRevision?: string,
+): string {
+	const levelId = firstLevel(document).id;
+	return documentGeneration(
+		geometry,
+		[{ levelId, generation: compiledLevelGeneration(geometry, levelId) }],
+		stageRevision,
+	);
+}
+
 /** The one compiler result shape for a compiled document. */
 export function layoutDocumentResultOf(
 	compiled: CompiledLayoutDocument,
@@ -561,8 +579,8 @@ export function layoutDocumentResultOf(
 
 /**
  * Route the one-Level entry's compile to the store that owns it: a stored
- * document goes to the document compile; otherwise a bound document session
- * holds this Level's units. `null` means the one-Level entry owns the compile.
+ * document goes to the document compile, otherwise a bound session holds this
+ * Level's units. `null` means the one-Level entry owns the compile.
  */
 export function compileLevelThroughBoundSession(
 	document: LayoutDocumentWallFirst,

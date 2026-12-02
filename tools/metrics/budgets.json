@@ -122,7 +122,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/host-acceptance.ts",
-			"lines": 889,
+			"lines": 888,
 			"reason": "The host to F4 wiring: one coordinator per epoch owns every acceptance route and its outcome."
 		},
 		{
