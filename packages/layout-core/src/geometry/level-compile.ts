@@ -195,13 +195,12 @@ function sumDocumentStats(levels: readonly CompiledLayoutLevel[]): LayoutDocumen
 /**
  * Whether a Level compiled under `retained` may serve a compile under `next`.
  * Canonical derivations are process-constant, so any two agree; an injected
- * wrapper reuses only itself.
+ * wrapper is opaque, so even the same wrapper object does not authorize reuse.
  */
 export function sameWallSampling(
 	retained: WallSamplingDerivation | undefined,
 	next: WallSamplingDerivation | undefined,
 ): boolean {
-	if (retained === next) return true;
 	return isCanonicalWallSampling(retained) && isCanonicalWallSampling(next);
 }
 

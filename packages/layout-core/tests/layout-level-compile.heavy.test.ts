@@ -668,6 +668,21 @@ describe('ML2 · a custom sampling derivation never serves retained Levels', () 
 		expect(afterCanonical.stats.levelsReused).toBe(0);
 		expect(afterCanonical.stats.wallsEvaluated).toBe(12);
 	});
+
+	it('recompiles when the same wrapper is supplied twice', () => {
+		const document = storeys(SPINE, 1);
+		const session = createLayoutDocumentCompileSession();
+		const custom = customDerivation();
+		const first = session.compile(document, custom);
+		expect(first.stats.levelsReused).toBe(0);
+		expect(first.stats.wallsEvaluated).toBe(12);
+
+		// Object identity is not proof that an opaque wrapper samples the same
+		// way twice: the conservative policy refuses it even here.
+		const again = session.compile({ ...document } as LayoutDocument, custom);
+		expect(again.stats.levelsReused).toBe(0);
+		expect(again.stats.wallsEvaluated).toBe(12);
+	});
 });
 
 describe('ML2 · the merged document query record', () => {
