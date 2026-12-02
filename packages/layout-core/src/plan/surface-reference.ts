@@ -55,8 +55,11 @@ export type LayoutSurfaceLineageEntry = {
 	readonly chartShift?: readonly [number, number];
 };
 export type LayoutSurfaceLineage = readonly LayoutSurfaceLineageEntry[];
-export { splitWallSurfaceLineage } from './surface-chart-lineage';
-export { duplicateRegionSurfaceLineage, duplicateRoomSurfaceLineage } from './surface-duplicate-lineage';
+export { splitWallSurfaceLineage, splitWallSurfaceLineageAt } from './surface-chart-lineage';
+export {
+	duplicateRegionSurfaceLineage,
+	duplicateRoomSurfaceLineage,
+} from './surface-duplicate-lineage';
 export type LayoutSurfaceLineageNormalization =
 	| { readonly kind: 'ready'; readonly lineage: LayoutSurfaceLineage }
 	| { readonly kind: 'rejected'; readonly message: string };
@@ -64,7 +67,6 @@ export type LayoutSurfaceLineageNormalization =
 export function wallSideSurfaceRef(wallId: string, side: LayoutWallSide): LayoutWallSideSurfaceRef {
 	return { kind: 'wall-side', wallId, side };
 }
-
 function oppositeWallSide(side: LayoutWallSide): LayoutWallSide {
 	return side === 'left' ? 'right' : 'left';
 }
@@ -424,9 +426,7 @@ export function normalizeLayoutSurfaceLineage(input: {
 		finalLineage.push({
 			to: entry.to,
 			from: sources,
-			...(sameSources && entry.chartShift !== undefined
-				? { chartShift: entry.chartShift }
-				: {}),
+			...(sameSources && entry.chartShift !== undefined ? { chartShift: entry.chartShift } : {}),
 		});
 	}
 	return { kind: 'ready', lineage: finalLineage };

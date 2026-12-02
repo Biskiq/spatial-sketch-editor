@@ -24,7 +24,6 @@
 		handleMetersOf,
 		placingAlignment,
 		samplingOfAlignment,
-		scaleAlignmentAbout,
 		screenToUvDelta,
 		tileGridLines,
 		tileToUv,
@@ -35,6 +34,7 @@
 		type Vec2
 	} from '$lib/authoring/look/align-chart';
 	import type { MetricAlignment } from '@portfolio/project-model/materials';
+	import StageFinishAlignTile from './StageFinishAlignTile.svelte';
 
 	type Project = (point: readonly [number, number, number]) => readonly [number, number] | null;
 
@@ -318,14 +318,7 @@
 			(pe) => {
 				const delta = screenToUvDelta(jac, [pe.clientX - x0, pe.clientY - y0]);
 				if (delta === null) return;
-				latest = dragAlignment({
-					base: align.base,
-					alignment: start,
-					lattice: k,
-					startUv,
-					deltaUv: delta,
-					fine: pe.shiftKey
-				});
+				latest = dragAlignment({ base: align.base, alignment: start, lattice: k, startUv, deltaUv: delta, fine: pe.shiftKey });
 				previewNow(latest);
 			},
 			() => commitNow(latest)
@@ -353,14 +346,7 @@
 				const py = origin[1] + pe.clientY - pivotPx[1];
 				const dir = screenToUvDelta(jac, [px, py]);
 				if (dir === null || Math.hypot(dir[0], dir[1]) < 1e-9) return;
-				latest = turnAlignmentAbout({
-					base: align.base,
-					alignment: start,
-					lattice: k,
-					handleUv: pivotUv,
-					directionUv: dir,
-					free: pe.altKey
-				});
+				latest = turnAlignmentAbout({ base: align.base, alignment: start, lattice: k, handleUv: pivotUv, directionUv: dir, free: pe.altKey });
 				previewNow(latest);
 			},
 			() => commitNow(latest)
@@ -381,16 +367,7 @@
 		heldK = k;
 		const target: Vec2 = [handle.uv[0] + (uvDir[0] / length) * step, handle.uv[1] + (uvDir[1] / length) * step];
 		keyDirty = 'offset';
-		previewNow(
-			placingAlignment({
-				base: align.base,
-				scale: acceptedAlignment.scale,
-				angle: acceptedAlignment.angle,
-				lattice: k,
-				uv: target,
-				fine: event.shiftKey
-			})
-		);
+		previewNow(placingAlignment({ base: align.base, scale: acceptedAlignment.scale, angle: acceptedAlignment.angle, lattice: k, uv: target, fine: event.shiftKey }));
 	}
 
 	function onAngleKeydown(event: KeyboardEvent): void {
@@ -400,15 +377,7 @@
 		event.stopPropagation();
 		heldK = handle.k;
 		keyDirty = 'angle';
-		previewNow(
-			turnAlignmentBy({
-				base: align.base,
-				alignment: acceptedAlignment,
-				lattice: handle.k,
-				handleUv: handle.uv,
-				deltaRad: (turn * ccwSign * Math.PI) / 12
-			})
-		);
+		previewNow(turnAlignmentBy({ base: align.base, alignment: acceptedAlignment, lattice: handle.k, handleUv: handle.uv, deltaRad: (turn * ccwSign * Math.PI) / 12 }));
 	}
 
 	function onKeyup(kind: 'offset' | 'angle', event: KeyboardEvent): void {
@@ -420,20 +389,6 @@
 	function resetAlign(): void {
 		discardGesture();
 		if (align.alignment !== null) void onAlignmentCommit(null);
-	}
-
-	/** Numeric size: the effective tile length in metres, keeping the handle latched. */
-	function setTileSize(event: Event): void {
-		const raw = Number((event.currentTarget as HTMLInputElement | null)?.value);
-		if (!Number.isFinite(raw) || raw <= 0 || handle === null) return;
-		const next = scaleAlignmentAbout({
-			base: align.base,
-			alignment: acceptedAlignment,
-			lattice: handle.k,
-			handleUv: handle.uv,
-			tileMeters: raw
-		});
-		if (next !== null) commitNow(next);
 	}
 
 </script>
@@ -449,19 +404,13 @@
 		<span class="al-read mono" data-align-readout>
 			offset {readOff[0].toFixed(2)} → · {readOff[1].toFixed(2)} ↑ m · {readDeg}° · repeat {repeatLabel}
 		</span>
-		<label class="al-size">
-			<span>Tile</span>
-			<input
-				type="number"
-				min="0.05"
-				max="20"
-				step="0.01"
-				value={sampling.tileMeters[0].toFixed(2)}
-				data-align-size
-				onchange={setTileSize}
-			/>
-			<span class="mono">m</span>
-		</label>
+		<StageFinishAlignTile
+			value={sampling.tileMeters[0].toFixed(2)}
+			base={align.base}
+			alignment={acceptedAlignment}
+			{handle}
+			onCommit={commitNow}
+		/>
 		<button
 			type="button"
 			class="al-btn ghost"
@@ -631,24 +580,6 @@
 		color: var(--shell-ink-2);
 	}
 	.mono { font-family: var(--shell-mono); }
-	.al-size {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		font-size: 11px;
-		color: var(--shell-ink-2);
-	}
-	.al-size input {
-		width: 58px;
-		height: 24px;
-		padding: 0 6px;
-		border: 1px solid var(--shell-hairline-strong);
-		border-radius: 6px;
-		background: var(--shell-field);
-		color: var(--shell-ink);
-		font: inherit;
-		font-family: var(--shell-mono);
-	}
 	.al-btn {
 		flex: 0 0 auto;
 		white-space: nowrap;

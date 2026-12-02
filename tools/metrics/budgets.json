@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1301,
+			"lines": 1289,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1247,
+			"lines": 1195,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module, and recovery writes only roles whose live binding names the incident pin."
 		},
 		{
@@ -377,7 +377,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/round-ops/release.ts",
-			"lines": 717,
+			"lines": 708,
 			"reason": "One release planner: split inference, seam reconciliation and refusal ordering share one candidate graph. Format 11 adds the required authored Wall top. ML1 requires both split replacements to carry their host Wall's Level (+2)."
 		},
 		{
@@ -432,7 +432,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageFinishAlign.svelte",
-			"lines": 687,
+			"lines": 678,
 			"reason": "The Align overlay: marks, ruler and handles share one framed surface and one Finish target."
 		},
 		{
@@ -477,7 +477,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/surface-reference.ts",
-			"lines": 666,
+			"lines": 641,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -636,14 +636,14 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1192,
+			"lines": 1178,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1121,
+			"lines": 1086,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{

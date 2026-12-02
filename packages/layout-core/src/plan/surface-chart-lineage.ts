@@ -51,3 +51,11 @@ export function splitWallSurfaceLineage(
 	}
 	return lineage;
 }
+
+export function splitWallSurfaceLineageAt(
+	wallId: string,
+	createdWallId: string,
+	splitDistanceMeters: number,
+): LayoutSurfaceLineage {
+	return splitWallSurfaceLineage(wallId, createdWallId, { splitDistanceMeters });
+}

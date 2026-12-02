@@ -30,7 +30,7 @@ import {
 	surfaceFinishFor,
 	type SceneFinishRef,
 } from '@portfolio/project-model/scene-planning';
-import type { AcceptedRevision, SemanticReference } from '@portfolio/project-model/references';
+import type { SemanticReference } from '@portfolio/project-model/references';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -83,6 +83,7 @@ import {
 	type FinishImageOutcome,
 	type FinishImageState,
 } from './finish-image.svelte';
+import { captureImageWrite, imageWriteIsCurrent } from './finish-image-write';
 import type { ImportedProjectImage } from '../artwork/project-artwork';
 import type { CoatReading } from './colour-coat-port';
 import { createFinishCard, type FinishCard, type FinishCardTarget } from './finish-card.svelte';
@@ -125,29 +126,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	});
 
 	const servicesNow = (): StageAdapterServices | null => host.services();
-
-	function captureImageWrite(): ImageWriteContext | null {
-		const services = servicesNow();
-		if (services === null) return null;
-		return { services, acceptedRevision: services.stage.snapshot().acceptedRevision };
-	}
-
-	function sameAcceptedRevision(left: AcceptedRevision, right: AcceptedRevision): boolean {
-		return left.projectId === right.projectId && left.revisionId === right.revisionId;
-	}
-
-	/**
-	 * An upload is project I/O, not a Scene write. If the Stage or the accepted
-	 * revision changed while the bytes were in flight, the completion is stale
-	 * and must not write into the replacement source.
-	 */
-	function imageWriteIsCurrent(context: ImageWriteContext): boolean {
-		if (servicesNow() !== context.services) return false;
-		return sameAcceptedRevision(
-			context.services.stage.snapshot().acceptedRevision,
-			context.acceptedRevision,
-		);
-	}
 
 	function scene() {
 		return servicesNow()?.stage.snapshot().domain.scene ?? null;
@@ -217,7 +195,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	): Promise<FinishAcceptOutcome> {
 		const services = context?.services ?? servicesNow();
 		if (services === null) return { kind: 'unavailable', message: 'The Stage is still opening.' };
-		if (context !== undefined && !imageWriteIsCurrent(context)) return { kind: 'no-op' };
+		if (context && !imageWriteIsCurrent(servicesNow, context)) return { kind: 'no-op' };
 		const outcome = await services.authoring.accept({
 			version: 1,
 			kind: input.kind,
@@ -395,7 +373,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			readonly releaseOld?: boolean;
 		} = {},
 	): Promise<FinishImageOutcome> {
-		if (!imageWriteIsCurrent(context)) return { kind: 'no-op' };
+		if (!imageWriteIsCurrent(servicesNow, context)) return { kind: 'no-op' };
 		const view = viewFor(entityId);
 		if (view === null || !view.editable) {
 			return { kind: 'refused', message: "Model's own has no Finish to edit." };
@@ -457,7 +435,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 	 * with it, exactly as a Library pick does.
 	 */
 	function addFromImage(file: File): Promise<void> {
-		const context = captureImageWrite();
+		const context = captureImageWrite(servicesNow());
 		const selected = selectionEntity();
 		if (context === null) {
 			host.onNotice('The Stage is still opening.');
@@ -469,7 +447,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		}
 		return imageFlow
 			.begin(file, async (image, warning, label) => {
-				if (!imageWriteIsCurrent(context)) return { kind: 'no-op' };
+				if (!imageWriteIsCurrent(servicesNow, context)) return { kind: 'no-op' };
 				const current = context.services.stage.snapshot().domain.scene;
 				const entityIds = selected === null ? [] : [selected.id];
 				const finishId = crypto.randomUUID();
@@ -969,13 +947,13 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			readonly releaseOld?: boolean;
 		} = {},
 	): Promise<FinishImageOutcome> {
-		const context = captureImageWrite();
+		const context = captureImageWrite(servicesNow());
 		if (context === null) {
 			host.onNotice('The Stage is still opening.');
 			return Promise.resolve({ kind: 'refused', message: 'The Stage is still opening.' });
 		}
 		return imageFlow.begin(file, async (image, warning) => {
-			if (!imageWriteIsCurrent(context)) return { kind: 'no-op' };
+			if (!imageWriteIsCurrent(servicesNow, context)) return { kind: 'no-op' };
 			const latest = viewFor(entityId);
 			if (latest === null || !latest.editable) {
 				return {
@@ -1100,8 +1078,8 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		card: () => card,
 		issues,
 		imageFlow,
-		captureImageWrite,
-		imageWriteIsCurrent,
+		captureImageWrite: () => captureImageWrite(servicesNow()),
+		imageWriteIsCurrent: (context) => imageWriteIsCurrent(servicesNow, context),
 		onNotice: (message) => host.onNotice(message),
 	});
 	function targetFromKey(targetKey: string): FinishCardTarget | null {

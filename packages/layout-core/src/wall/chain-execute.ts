@@ -9,7 +9,7 @@ import type { LayoutSurfaceLineage } from '../plan/surface-reference';
 import {
 	normalizeLayoutSurfaceLineage,
 	roomSurfaceLineage,
-	splitWallSurfaceLineage,
+	splitWallSurfaceLineageAt,
 } from '../plan/surface-reference';
 import { p2311Measure } from '../kernel/work-observer';
 import { validateWallFirstLayoutDocument } from './codec';
@@ -126,7 +126,6 @@ export function executeWallChainCandidate(
 				station: stations[i]!.distance,
 			});
 		}
-
 		const fragmentWalls: LayoutWall[] = [];
 		const createdArcIds: string[] = [];
 		for (let i = 0; i < segments.length; i += 1) {
@@ -142,9 +141,7 @@ export function executeWallChainCandidate(
 				createdArcIds.push(fragId);
 				createdWallIds.push(fragId);
 				closedPartitionSurfaceLineage.push(
-					...splitWallSurfaceLineage(closedWall.id, fragId, {
-						splitDistanceMeters: seg.startDistance,
-					}),
+					...splitWallSurfaceLineageAt(closedWall.id, fragId, seg.startDistance),
 				);
 			}
 			fragmentWalls.push({
@@ -159,7 +156,6 @@ export function executeWallChainCandidate(
 				...(closedWall.name !== undefined ? { name: closedWall.name } : {}),
 			});
 		}
-
 		// Rebase hosted Openings across the k+1 fragments.
 		const rebasedOpenings: LayoutWallOpening[] = [];
 		for (const opening of candidate.openings) {

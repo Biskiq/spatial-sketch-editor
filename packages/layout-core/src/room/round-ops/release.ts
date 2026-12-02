@@ -25,10 +25,7 @@ import {
 	roundRoomSeamJunctionId,
 } from '../round-room';
 import type { LayoutSurfaceLineage } from '../../plan/surface-reference';
-import {
-	normalizeLayoutSurfaceLineage,
-	splitWallSurfaceLineage,
-} from '../../plan/surface-reference';
+import { releaseLineageFor } from './release-lineage';
 import { wallCenterlineCubics, wallCubicChain } from '../../wall/centerline';
 import { resolveWallCurveSplit, wallCurveChainLength } from '../../wall/curve-algebra';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
@@ -264,6 +261,8 @@ export function planReleaseRoundRoom(options: {
 
 	const hostOpenings = document.openings.filter((o) => o.wallId === closedWall.id);
 
+	const normalizeLineage = releaseLineageFor(document, closedWall.id, secondWallId);
+
 	// Helper to validate a candidate document through all canonical gates.
 	const tryValidateCandidate = (
 		candidate: LayoutDocumentWallFirst,
@@ -276,22 +275,6 @@ export function planReleaseRoundRoom(options: {
 		const compiled = compileWallFirstLayoutGeometry(validated.document);
 		if (hasBlockingLayoutIssues(compiled.issues)) return null;
 		return validated.document;
-	};
-
-	const normalizeLineage = (
-		afterLayout: LayoutDocumentWallFirst,
-		splitDistanceMeters: number,
-		survivorShiftMeters?: number,
-	): LayoutSurfaceLineage | null => {
-		const norm = normalizeLayoutSurfaceLineage({
-			beforeLayout: document,
-			afterLayout,
-			lineage: splitWallSurfaceLineage(closedWall.id, secondWallId, {
-				splitDistanceMeters,
-				...(survivorShiftMeters === undefined ? {} : { survivorShiftMeters }),
-			}),
-		});
-		return norm.kind === 'ready' ? norm.lineage : null;
 	};
 
 	// Path A: seam unoccupied -> keep seamJunctionId, find one admissible opposite/solid cut.
@@ -667,9 +650,7 @@ export function planReleaseRoundRoom(options: {
 			};
 			const committed = tryValidateCandidate(candidate);
 			if (!committed) continue;
-			// In path B the survivor's start moves from split1 to split2: the old
-			// point at split2 is the new chainage zero, so the survivor chart
-			// shifts by +split2 while the created fragment starts at split1.
+			// Path B moves the survivor's origin to split2; the created fragment starts at split1.
 			const surfaceLineage = normalizeLineage(committed, split1.distance, split2.distance);
 			if (!surfaceLineage) continue;
 

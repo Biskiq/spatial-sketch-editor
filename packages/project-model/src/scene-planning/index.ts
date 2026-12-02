@@ -77,7 +77,6 @@ export {
 	fallbackFinishLabel,
 	findIdenticalFinish,
 	FINISH_MODEL_OWN,
-	FINISH_PREVIEW_INSTANCE_ID,
 	finishEditIsNoop,
 	finishKeyOfRef,
 	finishKeyOfSurface,
@@ -100,17 +99,17 @@ export {
 	projectIdOf,
 	surfaceFinishFor,
 	usersOfFinish,
-	withFinishInstancePreview,
 } from './finish/model';
+
+export { FINISH_PREVIEW_INSTANCE_ID, withFinishInstancePreview } from './finish/preview';
+export type { FinishInstancePreview, SurfaceAlignmentPreview } from './finish/preview';
 
 export type {
 	FinishEntity,
-	FinishInstancePreview,
 	FinishKey,
 	FinishScene,
 	FinishTargetKind,
 	FinishUser,
-	SurfaceAlignmentPreview,
 	MetalReading,
 	SceneFinishEdit,
 	SceneFinishRef,

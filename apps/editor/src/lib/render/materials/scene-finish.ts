@@ -479,13 +479,8 @@ export function sceneFinishFor(
 			issues,
 		};
 	}
-
 	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry);
-	const binding = bindFinish(resolution, {
-		subject: facts.subject,
-		facts,
-		...(alignment === undefined ? {} : { alignment }),
-	});
+	const binding = bindFinish(resolution, { subject: facts.subject, facts, alignment });
 	issues.push(...binding.issues);
 	warnIssues(
 		target.materialInstanceId ?? catalogue?.id ?? catalogueId ?? 'material',

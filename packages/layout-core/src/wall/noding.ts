@@ -31,7 +31,7 @@ import type {
 	OrientedWallRef,
 } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
-import { splitWallSurfaceLineage, type LayoutSurfaceLineage } from '../plan/surface-reference';
+import { splitWallSurfaceLineageAt, type LayoutSurfaceLineage } from '../plan/surface-reference';
 import { coincidesAsJunction } from './junction-identity';
 import { CURVE_ARC_LENGTH_TOLERANCE } from '../geometry/curve';
 import { resolveWallCurveSplit } from './curve-algebra';
@@ -370,9 +370,7 @@ function planWallSplitInternal(
 		junctionId,
 		createdWallIds: [newWallId],
 		splitWallIds: [wallId],
-		surfaceLineage: splitWallSurfaceLineage(wallId, newWallId, {
-			splitDistanceMeters: splitDistance,
-		}),
+		surfaceLineage: splitWallSurfaceLineageAt(wallId, newWallId, splitDistance),
 	};
 }
 

@@ -33,15 +33,8 @@ import {
 	editsToward,
 	finishColourMode,
 	finishHasColourImage,
-	finishKeyOfSurface,
-	finishOf,
-	finishRefOfKey,
 	finishSheenReading,
-	inspectFinish,
-	isFinishPaintable,
-	materialInstanceById,
 	sheenStepEdits,
-	surfaceFinishFor,
 	swapEdits,
 	type FinishColourMode,
 	type FinishInstancePreview,
@@ -50,25 +43,14 @@ import {
 	type FinishSource,
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
-import type {
-	MaterialId,
-	SceneColor,
-	SceneEntity,
-	SceneMaterialInstance,
-	SceneSurfaceAlignment,
-	SceneSurfaceRef,
-} from '@portfolio/project-model/scene';
-import type {
-	Hash,
-	LocalImage,
-	MapRole,
-	Mapping,
-	Recipe,
-} from '@portfolio/project-model/materials';
+import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
+import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
 import { layoutSurfaceTarget } from './colour-coat-port';
+import { createFinishCardAlign } from './finish-card-align';
+import { inspectFinishTarget } from './finish-card-inspect';
 import { materialFamilies, materialFamilyOf } from '$lib/content/material-presentation';
 import type {
 	FinishCardColour,
@@ -134,8 +116,6 @@ export function createFinishCard(host: FinishCardHost) {
 	let choice = $state<FinishReachChoice | null>(null);
 	let refusal = $state.raw<{ readonly targetKey: string; readonly message: string } | null>(null);
 	let preview = $state.raw<FinishInstancePreview | null>(null);
-	/** Render-only assignment-local Align on one surface; never an accepted write. */
-	let alignmentPreview = $state.raw<FinishInstancePreview | null>(null);
 	let busy = $state(false);
 	let pendingPreview: { target: FinishCardTarget; edits: readonly FinishPatchEdit[] } | null = null;
 	let frame: number | null = null;
@@ -146,53 +126,7 @@ export function createFinishCard(host: FinishCardHost) {
 		const services = host.services();
 		const shot = services?.stage.snapshot();
 		if (services === null || services === undefined || shot === undefined) return null;
-		const scene = shot.domain.scene;
-		const targetKey = finishCardTargetKey(target);
-		let key: string | null;
-		let entity: SceneEntity | null = null;
-		if (target.kind === 'entity') {
-			entity = scene.entities.find((candidate) => candidate.id === target.entityId) ?? null;
-			if (entity === null || !isFinishPaintable(entity)) return null;
-			key = finishOf(entity, scene.materials);
-		} else {
-			const assignment = surfaceFinishFor(scene, target.surface);
-			key = assignment === null ? null : finishKeyOfSurface(scene, assignment);
-		}
-		if (key === null) return { kind: 'none', targetKey };
-		if (key === 'model-own') return { kind: 'model-own', targetKey };
-		const ref = finishRefOfKey(key);
-		if (ref === null || ref === 'model-own') return { kind: 'none', targetKey };
-		const envelope = stageEnvelope(shot);
-		const inspection = inspectFinish(envelope, ref, {
-			labelForMaterial: (id) => host.labelForMaterial(id as MaterialId),
-		});
-		if (inspection === null) return { kind: 'none', targetKey };
-		const instance: SceneMaterialInstance =
-			'curated' in ref
-				? {
-						id: `curated:${ref.curated}`,
-						name: host.labelForMaterial(ref.curated),
-						base: { catalogue: ref.curated },
-					}
-				: (materialInstanceById(scene.materials, ref.project) as SceneMaterialInstance);
-		const images: Partial<Record<MapRole, { readonly image: LocalImage; readonly hash: Hash }>> =
-			{};
-		for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-			const resolved = inspection.untreated?.maps[role]?.image ?? null;
-			if (resolved !== null) images[role] = { image: resolved.source, hash: resolved.hash };
-		}
-		return {
-			target,
-			targetKey,
-			ref,
-			finishKey: key,
-			instance,
-			users: inspection.users,
-			palette: scene.palette ?? [],
-			recipes: scene.materialIndex?.definitions ?? new Map(),
-			entityKind: entity === null ? null : (entity.kind as 'primitive' | 'form' | 'model'),
-			images,
-		};
+		return inspectFinishTarget({ shot, target, labelForMaterial: host.labelForMaterial });
 	}
 
 	function choiceFor(inspected: Inspected): FinishReachChoice {
@@ -1107,83 +1041,16 @@ export function createFinishCard(host: FinishCardHost) {
 			frame = null;
 		}
 		if (preview !== null) preview = null;
-		if (alignmentPreview !== null) alignmentPreview = null;
 	}
 
-	/** The accepted local Align on a surface, or null when it is identity. */
-	function alignmentOf(target: FinishCardTarget): SceneSurfaceAlignment | null {
-		if (target.kind !== 'surface') return null;
-		const shot = host.services()?.stage.snapshot();
-		if (shot === undefined) return null;
-		return surfaceFinishFor(shot.domain.scene, target.surface)?.alignment ?? null;
-	}
-
-	/**
-	 * Preview one local Align without touching the Finish or the accepted Scene.
-	 * The render copy draws the same affine the commit will write.
-	 */
-	function previewAlignment(target: FinishCardTarget, alignment: SceneSurfaceAlignment): void {
-		if (target.kind !== 'surface') return;
-		const inspected = inspect(target);
-		if (inspected === null || !('ref' in inspected)) return;
-		alignmentPreview = {
-			users: [],
-			instance: (inspected as Inspected).instance,
-			alignment: { surface: target.surface, alignment },
-		};
-	}
-
-	/** One assignment-local Align commit: one Scene operation, one Undo. */
-	async function alignSurface(
-		target: FinishCardTarget,
-		alignment: SceneSurfaceAlignment | null,
-	): Promise<boolean> {
-		if (target.kind !== 'surface') return false;
-		const services = host.services();
-		const shot = services?.stage.snapshot();
-		const inspected = inspect(target);
-		if (services === null || services === undefined || shot === undefined) return false;
-		if (inspected === null || !('ref' in inspected)) return false;
-		const found = inspected as Inspected;
-		if (alignmentPreview !== null) alignmentPreview = null;
-		busy = true;
-		try {
-			const outcome = await services.authoring.accept({
-				version: 1,
-				kind: 'scene-surface-align',
-				operationId: crypto.randomUUID(),
-				expectedRevision: shot.acceptedRevision,
-				targets: [layoutSurfaceTarget(shot, target.surface)],
-				payload: {
-					surface: target.surface,
-					finish: found.ref,
-					alignment:
-						alignment === null
-							? null
-							: {
-									scale: alignment.scale,
-									angle: alignment.angle,
-									offsetMeters: [alignment.offsetMeters[0], alignment.offsetMeters[1]],
-								},
-				},
-			} as never);
-			if (outcome.kind === 'installed') {
-				refusal = null;
-				host.onAccepted?.(found.finishKey);
-				return true;
-			}
-			if (outcome.kind === 'refused') {
-				if (outcome.code === 'no-change' || outcome.reason === 'no-change') return false;
-				refusal = {
-					targetKey: found.targetKey,
-					message: outcome.message ?? 'That Align change could not be made.',
-				};
-			}
-			return false;
-		} finally {
-			busy = false;
-		}
-	}
+	const align = createFinishCardAlign({
+		services: host.services,
+		inspect,
+		setPreview: (value) => (preview = value),
+		setBusy: (value) => (busy = value),
+		setRefusal: (value) => (refusal = value),
+		onAccepted: (key) => host.onAccepted?.(key),
+	});
 
 	function flushPreview(): void {
 		frame = null;
@@ -1253,10 +1120,7 @@ export function createFinishCard(host: FinishCardHost) {
 
 	return {
 		get preview() {
-			if (alignmentPreview === null) return preview;
-			return preview === null
-				? alignmentPreview
-				: { ...preview, alignment: alignmentPreview.alignment };
+			return preview;
 		},
 		get busy() {
 			return busy;
@@ -1313,9 +1177,8 @@ export function createFinishCard(host: FinishCardHost) {
 			return focusKey;
 		},
 		previewEdits,
-		previewAlignment,
-		alignmentOf,
-		alignSurface,
+		previewAlignment: align.previewAlignment,
+		alignSurface: align.alignSurface,
 		previewColour,
 		previewRoughness,
 		cancel,
