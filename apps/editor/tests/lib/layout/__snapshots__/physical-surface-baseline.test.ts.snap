@@ -1,0 +1,497 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 coincident lid witness 1`] = `
+{
+  "carrierFaces": [
+    [
+      [
+        "top",
+        3.25,
+      ],
+      [
+        "underside",
+        3,
+      ],
+      [
+        "edge",
+        3,
+      ],
+      [
+        "edge",
+        3,
+      ],
+      [
+        "edge",
+        3,
+      ],
+      [
+        "edge",
+        3,
+      ],
+    ],
+  ],
+  "floor": [
+    [
+      0,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "overhead": [
+    [
+      3,
+      [
+        "region",
+        "room",
+      ],
+    ],
+  ],
+  "roomFloor": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+  "roomLid": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+}
+`;
+
+exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 datum inlay witness 1`] = `
+{
+  "carrierFaces": [
+    [
+      [
+        "top",
+        0,
+      ],
+      [
+        "underside",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+    ],
+  ],
+  "floor": [
+    [
+      0,
+      [
+        "region",
+        "room",
+      ],
+    ],
+  ],
+  "overhead": [
+    [
+      3,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "roomFloor": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+  "roomLid": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+}
+`;
+
+exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 mezzanine witness 1`] = `
+{
+  "carrierFaces": [
+    [
+      [
+        "top",
+        2,
+      ],
+      [
+        "underside",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+    ],
+  ],
+  "floor": [
+    [
+      2,
+      [
+        "region",
+      ],
+    ],
+    [
+      0,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "overhead": [
+    [
+      3,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "roomFloor": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+  "roomLid": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+}
+`;
+
+exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 touching carriers witness 1`] = `
+{
+  "carrierFaces": [
+    [
+      [
+        "top",
+        2,
+      ],
+      [
+        "underside",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+      [
+        "edge",
+        1.75,
+      ],
+    ],
+    [
+      [
+        "top",
+        2.25,
+      ],
+      [
+        "underside",
+        2,
+      ],
+      [
+        "edge",
+        2,
+      ],
+      [
+        "edge",
+        2,
+      ],
+      [
+        "edge",
+        2,
+      ],
+      [
+        "edge",
+        2,
+      ],
+    ],
+  ],
+  "floor": [
+    [
+      2,
+      [
+        "region",
+      ],
+    ],
+    [
+      0,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "overhead": [
+    [
+      2,
+      [
+        "region",
+      ],
+    ],
+    [
+      3,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "roomFloor": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+  "roomLid": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+}
+`;
+
+exports[`ML4 G0 flat golden recorded on e079b580b > records the ML3 whole floor witness 1`] = `
+{
+  "carrierFaces": [
+    [
+      [
+        "top",
+        0,
+      ],
+      [
+        "underside",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+      [
+        "edge",
+        -0.25,
+      ],
+    ],
+  ],
+  "floor": [
+    [
+      0,
+      [
+        "region",
+        "room",
+      ],
+    ],
+  ],
+  "overhead": [
+    [
+      3,
+      [
+        "room",
+      ],
+    ],
+  ],
+  "roomFloor": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+  "roomLid": [
+    [
+      0,
+      0,
+    ],
+    [
+      8,
+      0,
+    ],
+    [
+      8,
+      6,
+    ],
+    [
+      0,
+      6,
+    ],
+  ],
+}
+`;
+
+exports[`ML4 sloped golden recorded on e079b580b (ML3 merge) > keeps overhead witnesses, Section rings and mesh picks for centred gable 1`] = `
+{
+  "overhead": "60cb001a588deeacfb9bc3f1c10f9906db111b4844c55b25e78754a084ffadf1",
+  "picks": "be96ef09a1c5de054f14a0a66809f8c929859caa05afbc85f74876be0a21861d",
+  "sections": "5e5998ea5c4eff77d6b34e130b92324e0c59e5cdfa573eb17810464b3b72aa06",
+}
+`;
+
+exports[`ML4 sloped golden recorded on e079b580b (ML3 merge) > keeps overhead witnesses, Section rings and mesh picks for off-centre gable 1`] = `
+{
+  "overhead": "95b6a44ce13bf1915746e2fc93abed3eae62305eb73652568473278a3d93f8c7",
+  "picks": "e511e114b066abb004dd9f203dbd0253cbad795ac8e32f5a717cfac8c0881fca",
+  "sections": "fe619f59a661d764cb64fd15244da4e322b78827832d768e0c8cfb93436af49e",
+}
+`;
+
+exports[`ML4 sloped golden recorded on e079b580b (ML3 merge) > keeps overhead witnesses, Section rings and mesh picks for shed 1`] = `
+{
+  "overhead": "f2a9205efc860e5106e619bb648db2807b1d4901df629ebd6916badccd58ba65",
+  "picks": "5a2948f0d54bbce6a30bf3612c507133bba4c595445e075e83b9cf79706ffe01",
+  "sections": "0fa8097e4017298469644afd891ceeeb589864ff0a9c3fef6245bec9db05db3f",
+}
+`;
