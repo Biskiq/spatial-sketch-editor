@@ -279,7 +279,7 @@
 	let pendingFrame = 0;
 	onMount(() => () => cancelAnimationFrame(pendingFrame));
 	$effect(() => {
-		const next = `${revision}:${environment}`;
+		const next = `${revision}:${environment}:${reflections?.revision ?? 0}`;
 		untrack(() => {
 			if (lastRevision === null) {
 				lastRevision = next;

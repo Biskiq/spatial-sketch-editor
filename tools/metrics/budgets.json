@@ -412,7 +412,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 691,
+			"lines": 690,
 			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas."
 		},
 		{
