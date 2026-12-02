@@ -1,9 +1,5 @@
 import { createGenerationDigest } from '../generation';
-import type {
-	CompiledLayoutGeometry,
-	CompiledRegion,
-	CompiledRoom,
-} from '../types';
+import type { CompiledLayoutGeometry, CompiledRegion, CompiledRoom } from '../types';
 import { surfaceEvaluator, type EvaluatedInput } from './evaluate';
 import { byKey, meets, sameInput, surfaceInputs, type SurfaceInput } from './inputs';
 import type { PhysicalSurface, RoomCover, SurfaceVoid } from './types';

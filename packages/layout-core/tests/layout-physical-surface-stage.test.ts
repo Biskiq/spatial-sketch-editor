@@ -439,3 +439,47 @@ it('E3b reads targeted void material within one source and retains remote lids',
 	expect(cuts).toHaveLength(2);
 	expect(validateLayoutDocument(document).success).toBe(true);
 });
+
+it('conceals abutting diagonal carrier edges across floating-point collinear seams', () => {
+	const hall = storey('floor', 0, 3);
+	const north = slab(
+		'north',
+		'floor',
+		'floor',
+		0,
+		[
+			[0, 0],
+			[3, 1],
+			[3, 4],
+			[0, 4],
+		],
+		0.5,
+	);
+	const south = slab(
+		'south',
+		'floor',
+		'floor',
+		0,
+		[
+			[1, -2],
+			[2, -2],
+			[2, 2 / 3],
+			[1, 1 / 3],
+		],
+		0.5,
+	);
+	const compiled = compileLayoutDocumentFreshly({ ...hall, regions: [north, south] });
+	expect(compiled.issues).toEqual([]);
+	const northSeam = compiled.geometry.regions
+		.find(({ regionId }) => regionId === 'north')!
+		.material!.edges.filter(
+			({ provenance }) => provenance.kind === 'carrier' && provenance.edge === 0,
+		);
+	const southSeam = compiled.geometry.regions
+		.find(({ regionId }) => regionId === 'south')!
+		.material!.edges.filter(
+			({ provenance }) => provenance.kind === 'carrier' && provenance.edge === 2,
+		);
+	expect(southSeam).toEqual([]);
+	expect(northSeam).toHaveLength(2);
+});
