@@ -110,6 +110,7 @@ export type {
 	FinishScene,
 	FinishTargetKind,
 	FinishUser,
+	SurfaceAlignmentPreview,
 	MetalReading,
 	SceneFinishEdit,
 	SceneFinishRef,
@@ -147,6 +148,7 @@ export {
 	SCENE_PALETTE_SLOT_REMOVE,
 	SCENE_PALETTE_SLOT_RENAME,
 	SCENE_PALETTE_SLOT_SET,
+	SCENE_SURFACE_ALIGN,
 	SCENE_SURFACE_FINISH_ASSIGN,
 } from './finish';
 

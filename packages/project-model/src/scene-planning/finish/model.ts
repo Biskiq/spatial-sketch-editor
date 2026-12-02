@@ -552,19 +552,49 @@ export function literalizePaletteFollowers(
  * surfaces alike — draws one synthetic instance. It never mutates the accepted Scene, never enters Undo, and removing it restores
  * the accepted bytes exactly.
  */
+export type SurfaceAlignmentPreview = {
+	readonly surface: SceneSurfaceRef;
+	/** `null` previews a reset (the field's absent identity form). */
+	readonly alignment: import('../../scene/surface-alignment').SceneSurfaceAlignment | null;
+};
+
 export type FinishInstancePreview = {
 	/** `entity:<id>` / `surface:<surfaceKey>` user keys. */
 	readonly users: readonly string[];
 	readonly instance: SceneMaterialInstance;
+	/** A render-only assignment-local Align preview on one surface. */
+	readonly alignment?: SurfaceAlignmentPreview | null;
 };
 
 export const FINISH_PREVIEW_INSTANCE_ID = 'preview-finish-card';
+
+/** Apply only the alignment half of a preview; never the Finish instance. */
+function withAlignmentPreview<TS extends FinishScene>(
+	scene: TS,
+	preview: SurfaceAlignmentPreview,
+): TS {
+	const key = surfaceKey(preview.surface);
+	const assignments = scene.surfaceFinishes ?? [];
+	if (!assignments.some((assignment) => surfaceKey(assignment.surface) === key)) return scene;
+	const surfaceFinishes = assignments.map((assignment) => {
+		if (surfaceKey(assignment.surface) !== key) return assignment;
+		if (preview.alignment === null) {
+			const { alignment: _dropped, ...rest } = assignment;
+			return rest;
+		}
+		return { ...assignment, alignment: preview.alignment };
+	});
+	return { ...scene, surfaceFinishes } as TS;
+}
 
 export function withFinishInstancePreview<TS extends FinishScene>(
 	scene: TS,
 	preview: FinishInstancePreview | null,
 ): TS {
-	if (preview === null || preview.users.length === 0) return scene;
+	if (preview === null) return scene;
+	if (preview.users.length === 0) {
+		return preview.alignment ? withAlignmentPreview(scene, preview.alignment) : scene;
+	}
 	const users = new Set(preview.users);
 	const id = FINISH_PREVIEW_INSTANCE_ID;
 	const materials = [
@@ -590,12 +620,13 @@ export function withFinishInstancePreview<TS extends FinishScene>(
 		if (surface !== null) first.push({ surface, finish: { materialInstanceId: id } });
 	}
 	const surfaceFinishes = first.length === 0 ? scene.surfaceFinishes : [...replaced, ...first];
-	return {
+	const previewed = {
 		...scene,
 		materials,
 		entities,
 		...(surfaceFinishes === undefined ? {} : { surfaceFinishes }),
 	} as TS;
+	return preview.alignment ? withAlignmentPreview(previewed, preview.alignment) : previewed;
 }
 
 /** The surface a `surfaceKey` names, or null when the key is not one. */

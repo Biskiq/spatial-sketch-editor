@@ -63,23 +63,54 @@ describe('Layout surface identity and lineage', () => {
 		const byKey = new Map(result.scene.surfaceFinishes?.map((entry) => [surfaceKey(entry.surface), entry.finish]));
 		expect(byKey.get(surfaceKey({ kind: 'wall-side', wallId: 'a-survivor', side: 'left' }))).toEqual({ materialId: 'marble-light' });
 		expect(byKey.get(surfaceKey({ kind: 'wall-side', wallId: 'a-survivor', side: 'right' }))).toEqual({ materialId: 'paper-aged' });
-		expect(result.report.replaced).toEqual([
-		{
-			target: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
-			winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
-			losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'left' }
-		},
-		{
-			target: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
-			winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
-			losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
-		}
+				expect(result.report.replaced).toEqual([]);
+		expect(result.report.deferredComparisons).toEqual([
+			{
+				target: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
+				winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
+				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
+				reason: expect.any(String)
+			},
+			{
+				target: { kind: 'wall-side', wallId: 'a-survivor', side: 'right' },
+				winner: { kind: 'wall-side', wallId: 'a-survivor', side: 'left' },
+				losing: { kind: 'wall-side', wallId: 'b-absorbed', side: 'right' },
+				reason: expect.any(String)
+			}
 		]);
-		expect(surfaceLineageConsequence(result.report)).toContain('replace the Finish from Wall b-absorbed left');
+		expect(surfaceLineageConsequence(result.report)).toContain('defer comparison with Wall b-absorbed left');
 		expect(result.report.pruned).toEqual([
 			{ kind: 'wall-side', wallId: 'b-absorbed', side: 'left' },
 			{ kind: 'wall-side', wallId: 'b-absorbed', side: 'right' }
 		]);
+	});
+
+	it('keeps the shared Finish but defers an Align when the chart witness is absent', () => {
+		const beforeLayout = wallLayout(['source', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const source = { kind: 'wall-side', wallId: 'source', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: source,
+					finish: { materialId: 'paper-aged' },
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [source] }]
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		expect(result.scene.surfaceFinishes).toEqual([
+			{ surface: target, finish: { materialId: 'paper-aged' } }
+		]);
+		expect(result.report.deferredAlignments).toEqual([
+			{ target, source, reason: expect.any(String) }
+		]);
+		expect(result.report.clearedAlignments).toEqual([]);
 	});
 
 	it('carries an absorbed Finish when the survivor side is unpainted', () => {
@@ -243,6 +274,33 @@ describe('Layout surface identity and lineage', () => {
 			beforeLayout, afterLayout, lineage: [{ to: target, from: [intermediate] }]
 		});
 		expect(stale).toMatchObject({ kind: 'rejected', code: 'surface_lineage_invalid' });
+	});
+
+	it('carries a chart witness through unchanged sources and drops one whose source set was expanded', () => {
+		const beforeLayout = wallLayout(['kept', 'source']);
+		const afterLayout = wallLayout(['kept', 'source', 'target']);
+		const source = { kind: 'wall-side', wallId: 'source', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const direct = normalizeLayoutSurfaceLineage({
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [source], chartShift: [2.75, 0] }]
+		});
+		expect(direct).toEqual({
+			kind: 'ready',
+			lineage: [{ to: target, from: [source], chartShift: [2.75, 0] }]
+		});
+
+		const intermediate = { kind: 'wall-side', wallId: 'operation-born-wall', side: 'left' } as const;
+		const expanded = normalizeLayoutSurfaceLineage({
+			beforeLayout,
+			afterLayout,
+			lineage: [
+				{ to: intermediate, from: [source] },
+				{ to: target, from: [intermediate], chartShift: [2.75, 0] }
+			]
+		});
+		expect(expanded).toEqual({ kind: 'ready', lineage: [{ to: target, from: [source] }] });
 	});
 
 	it('expands an L-shaped Space to its oriented boundary without the adjacent Space side', () => {

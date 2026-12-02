@@ -370,7 +370,9 @@ function planWallSplitInternal(
 		junctionId,
 		createdWallIds: [newWallId],
 		splitWallIds: [wallId],
-		surfaceLineage: splitWallSurfaceLineage(wallId, newWallId),
+		surfaceLineage: splitWallSurfaceLineage(wallId, newWallId, {
+			splitDistanceMeters: splitDistance,
+		}),
 	};
 }
 

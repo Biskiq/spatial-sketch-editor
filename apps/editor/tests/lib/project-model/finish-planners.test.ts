@@ -30,6 +30,7 @@ import {
 	effectiveColorOf,
 	findIdenticalFinish,
 	SCENE_FINISH_ASSIGN,
+	SCENE_SURFACE_ALIGN,
 	SCENE_SURFACE_FINISH_ASSIGN,
 	finishOf,
 	isPristineInstance,
@@ -483,6 +484,88 @@ describe('scene-surface-finish-assign', () => {
 	});
 });
 
+describe('scene-surface-align', () => {
+	const wall = { kind: 'wall-side' as const, wallId: 'wall-a', side: 'left' as const };
+	const other = { kind: 'wall-side' as const, wallId: 'wall-a', side: 'right' as const };
+	const painted = [
+		{ surface: wall, finish: { materialId: 'marble-light' as const } },
+		{ surface: other, finish: { materialId: 'marble-light' as const } }
+	];
+
+	it('sets one surface’s local Align without touching the shared Finish or its neighbour', async () => {
+		const layout = wallLayout();
+		const outcome = await directPlan(
+			{ entities: [], layout, surfaceFinishes: painted },
+			SCENE_SURFACE_ALIGN,
+			{
+				surface: wall,
+				finish: { curated: 'marble-light' },
+				alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] }
+			},
+			[], [],
+			(project) => [surfaceTarget(project, wall)]
+		);
+		expect(outcome.kind).toBe('prepared');
+		const assignments = plannedScene(outcome).surfaceFinishes ?? [];
+		expect(assignments).toEqual([
+			{ surface: wall, finish: { materialId: 'marble-light' }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] } },
+			{ surface: other, finish: { materialId: 'marble-light' } }
+		]);
+	});
+
+	it('resets one surface by omitting the field, and refuses a no-change reset', async () => {
+		const layout = wallLayout();
+		const aligned = [
+			{ surface: wall, finish: { materialId: 'marble-light' as const }, alignment: { scale: 2, angle: 0.4, offsetMeters: [1, -2] as [number, number] } },
+			{ surface: other, finish: { materialId: 'marble-light' as const } }
+		];
+		const reset = await directPlan(
+			{ entities: [], layout, surfaceFinishes: aligned },
+			SCENE_SURFACE_ALIGN,
+			{ surface: wall, finish: { curated: 'marble-light' }, alignment: null },
+			[], [],
+			(project) => [surfaceTarget(project, wall)]
+		);
+		expect(reset.kind).toBe('prepared');
+		expect(plannedScene(reset).surfaceFinishes).toEqual(painted);
+
+		const unchanged = await directPlan(
+			{ entities: [], layout, surfaceFinishes: painted },
+			SCENE_SURFACE_ALIGN,
+			{ surface: wall, finish: { curated: 'marble-light' }, alignment: null },
+			[], [],
+			(project) => [surfaceTarget(project, wall)]
+		);
+		expect(unchanged).toMatchObject({ kind: 'rejected', code: 'no-change' });
+	});
+
+	it('refuses a lid and a stale Finish without writing Scene', async () => {
+		const layout = regionLayout();
+		const lid = { kind: 'room-lid', roomId: layout.rooms[0]!.id } as const;
+		const notAlignable = await directPlan(
+			{ entities: [], layout },
+			SCENE_SURFACE_ALIGN,
+			{ surface: lid, finish: { curated: 'velvet-dark' }, alignment: null },
+			[], [],
+			(project) => [surfaceTarget(project, lid)]
+		);
+		expect(notAlignable).toMatchObject({ kind: 'rejected', code: 'not-alignable' });
+
+		const stale = await directPlan(
+			{ entities: [], layout: wallLayout(), surfaceFinishes: painted },
+			SCENE_SURFACE_ALIGN,
+			{
+				surface: wall,
+				finish: { curated: 'brass-aged' },
+				alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+			},
+			[], [],
+			(project) => [surfaceTarget(project, wall)]
+		);
+		expect(stale).toMatchObject({ kind: 'rejected', code: 'stale-finish' });
+	});
+});
+
 describe('surface Finish reach', () => {
 	it('counts a shared Wall-side user and updates it with the shared Finish edit', async () => {
 		const assignment = {
@@ -813,6 +896,27 @@ describe('the Finish Card preview', () => {
 		expect(preview.surfaceFinishes).toEqual([
 			{ surface: { kind: 'wall-side', wallId: 'w1', side: 'left' }, finish: { materialInstanceId: FINISH_PREVIEW_INSTANCE_ID } }
 		]);
+	});
+
+	it('previews one surface’s local Align and a reset without touching the accepted Scene', () => {
+		const surface = { kind: 'wall-side', wallId: 'w1', side: 'left' } as const;
+		const accepted = sceneDocument({
+			entities: [],
+			surfaceFinishes: [{ surface, finish: { materialId: 'marble-light' } }]
+		});
+		const instance = { id: FINISH_PREVIEW_INSTANCE_ID, name: 'Marble', base: { catalogue: 'marble-light' } } as const;
+		const alignment = { scale: 2, angle: 0.4, offsetMeters: [1, -2] as [number, number] };
+		const preview = withFinishInstancePreview(accepted, {
+			users: [], instance, alignment: { surface, alignment }
+		});
+		expect(accepted.surfaceFinishes).toEqual([{ surface, finish: { materialId: 'marble-light' } }]);
+		expect(preview.surfaceFinishes).toEqual([
+			{ surface, finish: { materialId: 'marble-light' }, alignment }
+		]);
+		const reset = withFinishInstancePreview(accepted, {
+			users: [], instance, alignment: { surface, alignment: null }
+		});
+		expect(reset.surfaceFinishes).toEqual([{ surface, finish: { materialId: 'marble-light' } }]);
 	});
 });
 

@@ -170,17 +170,19 @@ export function createAlignSession(input: {
 		const scene = input.snapshot()?.domain.scene;
 		if (inspectedNow === null || scene === undefined) return null;
 		const viewport = input.rect();
+		void inspectedNow;
+		void scene;
 		return {
 			align: active,
 			refusal: input.finishes().align.refusal,
 			project: project,
 			viewportWidth: viewport?.width ?? 856,
 			viewportHeight: viewport?.height ?? 608,
-			source: { base: inspectedNow.instance.base, overrides: inspectedNow.instance.overrides },
-			recipes: scene.materialIndex?.definitions ?? new Map(),
-			onMaterialPreview: (edits) => input.finishes().card.previewEdits(active.target, () => edits),
+			onAlignmentPreview: (alignment) =>
+				input.finishes().card.previewAlignment(active.target, alignment),
 			onCancelPreview: () => input.finishes().card.cancel(),
-			onCommit: (edits) => input.finishes().card.edit(active.target, () => edits),
+			onAlignmentCommit: (alignment) =>
+				input.finishes().card.alignSurface(active.target, alignment),
 			onPutBack: () => input.finishes().align.putBack(true),
 		};
 	});

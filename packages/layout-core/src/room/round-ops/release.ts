@@ -278,11 +278,18 @@ export function planReleaseRoundRoom(options: {
 		return validated.document;
 	};
 
-	const normalizeLineage = (afterLayout: LayoutDocumentWallFirst): LayoutSurfaceLineage | null => {
+	const normalizeLineage = (
+		afterLayout: LayoutDocumentWallFirst,
+		splitDistanceMeters: number,
+		survivorShiftMeters?: number,
+	): LayoutSurfaceLineage | null => {
 		const norm = normalizeLayoutSurfaceLineage({
 			beforeLayout: document,
 			afterLayout,
-			lineage: splitWallSurfaceLineage(closedWall.id, secondWallId),
+			lineage: splitWallSurfaceLineage(closedWall.id, secondWallId, {
+				splitDistanceMeters,
+				...(survivorShiftMeters === undefined ? {} : { survivorShiftMeters }),
+			}),
 		});
 		return norm.kind === 'ready' ? norm.lineage : null;
 	};
@@ -397,7 +404,7 @@ export function planReleaseRoundRoom(options: {
 			};
 			const committed = tryValidateCandidate(candidate);
 			if (!committed) continue;
-			const surfaceLineage = normalizeLineage(committed);
+			const surfaceLineage = normalizeLineage(committed, split.distance);
 			if (!surfaceLineage) continue;
 
 			return {
@@ -660,7 +667,10 @@ export function planReleaseRoundRoom(options: {
 			};
 			const committed = tryValidateCandidate(candidate);
 			if (!committed) continue;
-			const surfaceLineage = normalizeLineage(committed);
+			// In path B the survivor's start moves from split1 to split2: the old
+			// point at split2 is the new chainage zero, so the survivor chart
+			// shifts by +split2 while the created fragment starts at split1.
+			const surfaceLineage = normalizeLineage(committed, split1.distance, split2.distance);
 			if (!surfaceLineage) continue;
 
 			const junctionCorr: RoundOperationJunctionCorrespondence[] = [

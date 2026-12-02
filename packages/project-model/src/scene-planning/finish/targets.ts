@@ -385,6 +385,64 @@ export function readUserKeys(reader: ShapeReader, raw: unknown, path: string): s
 	return keys;
 }
 
+/** Read one tagged Layout surface reference at `path`. */
+export function readSurfaceRef(
+	reader: ShapeReader,
+	item: unknown,
+	path: string,
+): SceneSurfaceRef | null {
+	if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+		reader.problem(path, 'invalid_type', `${path} must be a tagged Layout surface reference`);
+		return null;
+	}
+	const kind = (item as Record<string, unknown>).kind;
+	if (
+		kind !== 'wall-side' &&
+		kind !== 'room-floor' &&
+		kind !== 'room-lid' &&
+		kind !== 'region-face'
+	) {
+		reader.problem(
+			`${path}.kind`,
+			'unknown_surface_kind',
+			`${path}.kind is not admitted by Scene 14`,
+		);
+		return null;
+	}
+	const record = reader.object(
+		item,
+		path,
+		kind === 'wall-side'
+			? ['kind', 'wallId', 'side']
+			: kind === 'region-face'
+				? ['kind', 'regionId', 'face']
+				: ['kind', 'roomId'],
+	);
+	if (record === null) return null;
+	if (kind === 'wall-side') {
+		const wallId = reader.opaqueId(record.wallId, `${path}.wallId`);
+		const side = reader.tag(record.side, `${path}.side`, ['left', 'right']);
+		return wallId !== null && side !== null
+			? { kind, wallId, side: side as 'left' | 'right' }
+			: null;
+	}
+	if (kind === 'region-face') {
+		const regionId = reader.opaqueId(record.regionId, `${path}.regionId`);
+		const rawFace = record.face;
+		const face = rawFace === 'top' || rawFace === 'underside' ? rawFace : null;
+		if (face === null) {
+			reader.problem(
+				`${path}.face`,
+				'unknown_surface_face',
+				`${path}.face must be 'top' or 'underside'; a region edge has no Finish`,
+			);
+		}
+		return regionId !== null && face !== null ? { kind, regionId, face } : null;
+	}
+	const roomId = reader.opaqueId(record.roomId, `${path}.roomId`);
+	return roomId !== null ? { kind, roomId } : null;
+}
+
 export function readSurfaceRefs(
 	reader: ShapeReader,
 	raw: unknown,
@@ -402,55 +460,7 @@ export function readSurfaceRefs(
 	const seen = new Set<string>();
 	for (const [index, item] of raw.entries()) {
 		const at = `${path}[${index}]`;
-		if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-			reader.problem(at, 'invalid_type', `${at} must be a tagged Layout surface reference`);
-			continue;
-		}
-		const kind = (item as Record<string, unknown>).kind;
-		if (
-			kind !== 'wall-side' &&
-			kind !== 'room-floor' &&
-			kind !== 'room-lid' &&
-			kind !== 'region-face'
-		) {
-			reader.problem(
-				`${at}.kind`,
-				'unknown_surface_kind',
-				`${at}.kind is not admitted by Scene 12`,
-			);
-			continue;
-		}
-		const record = reader.object(
-			item,
-			at,
-			kind === 'wall-side'
-				? ['kind', 'wallId', 'side']
-				: kind === 'region-face'
-					? ['kind', 'regionId', 'face']
-					: ['kind', 'roomId'],
-		);
-		if (record === null) continue;
-		let ref: SceneSurfaceRef | null = null;
-		if (kind === 'wall-side') {
-			const wallId = reader.opaqueId(record.wallId, `${at}.wallId`);
-			const side = reader.tag(record.side, `${at}.side`, ['left', 'right']);
-			if (wallId !== null && side !== null) ref = { kind, wallId, side: side as 'left' | 'right' };
-		} else if (kind === 'region-face') {
-			const regionId = reader.opaqueId(record.regionId, `${at}.regionId`);
-			const rawFace = record.face;
-			const face = rawFace === 'top' || rawFace === 'underside' ? rawFace : null;
-			if (face === null) {
-				reader.problem(
-					`${at}.face`,
-					'unknown_surface_face',
-					`${at}.face must be 'top' or 'underside'; a region edge has no Finish`,
-				);
-			}
-			if (regionId !== null && face !== null) ref = { kind, regionId, face };
-		} else {
-			const roomId = reader.opaqueId(record.roomId, `${at}.roomId`);
-			if (roomId !== null) ref = { kind, roomId };
-		}
+		const ref = readSurfaceRef(reader, item, at);
 		if (ref === null) continue;
 		const key = surfaceKey(ref);
 		if (seen.has(key)) {

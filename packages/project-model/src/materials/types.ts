@@ -345,6 +345,12 @@ export type BindingTarget = {
 	readonly facts: TargetFacts | null;
 	/** When supplied, facts from another revision are stale and must be requalified. */
 	readonly expectedGeometryRevision?: string;
+	/**
+	 * Assignment-local Align for this one target. Composed into the metric
+	 * sampling before the role map's own repeat/rotation/offset; refused on a
+	 * non-metric target.
+	 */
+	readonly alignment?: import('./alignment').MetricAlignment;
 };
 
 export type FinishResolution = {

@@ -17,7 +17,14 @@
  *
  * Everything here is pure: no Camera, no DOM, no authored writes.
  */
-import type { Mapping } from '@portfolio/project-model/materials';
+import type { Mapping, MetricAlignment } from '@portfolio/project-model/materials';
+import type { MetricSurfaceBasis } from '@portfolio/layout-core/plan';
+import {
+	alignmentPlacing,
+	composeMetricAlignment,
+	METRIC_ALIGNMENT_OFFSET_LIMIT_METERS,
+	wrapAlignmentAngle,
+} from '@portfolio/project-model/materials';
 
 export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
@@ -99,22 +106,6 @@ export function tileToUv(t: Vec2, s: AlignSampling): [number, number] {
 	const c = Math.cos(s.rotation);
 	const n = Math.sin(s.rotation);
 	return [sx * c - sy * n + 0.5, sx * n + sy * c + 0.5];
-}
-
-/** The offset that puts lattice point `k` at `uv` under rotation `rotation` (repeat unchanged). */
-export function offsetPlacing(
-	k: Vec2,
-	uv: Vec2,
-	s: Pick<AlignSampling, 'repeat'>,
-	rotation: number,
-): [number, number] {
-	const cx = uv[0] - 0.5;
-	const cy = uv[1] - 0.5;
-	const c = Math.cos(rotation);
-	const n = Math.sin(rotation);
-	const rx = cx * c + cy * n;
-	const ry = -cx * n + cy * c;
-	return [k[0] - 0.5 - rx * s.repeat[0], k[1] - 0.5 - ry * s.repeat[1]];
 }
 
 export function chartToWorld(chart: AlignSurfaceChart, uv: Vec2): [number, number, number] {
@@ -321,133 +312,178 @@ export function screenToUvDelta(j: AlignJacobian, delta: Vec2): [number, number]
  * Drag the square handle: lattice point `k`, which sat at `startUv`, follows a
  * uv delta. Returns the snapped offset that keeps rotation and repeat.
  */
-export function dragOffset(
-	s: AlignSampling,
-	k: Vec2,
-	startUv: Vec2,
-	deltaUv: Vec2,
-	fine: boolean,
-): [number, number] {
-	const raw = offsetPlacing(k, [startUv[0] + deltaUv[0], startUv[1] + deltaUv[1]], s, s.rotation);
-	return snapOffset(raw, s.tileMeters, fine);
+/**
+ * The overlay's chart, taken whole from layout-core's geometry-owned basis.
+ * Nothing here reconstructs an endpoint, axis or extent.
+ */
+export function chartOfBasis(basis: MetricSurfaceBasis): AlignSurfaceChart {
+	return {
+		origin: [basis.origin[0], basis.origin[1], basis.origin[2]],
+		uAxis: [basis.uAxis[0], basis.uAxis[1], basis.uAxis[2]],
+		vAxis: [basis.vAxis[0], basis.vAxis[1], basis.vAxis[2]],
+		uvMeters: [basis.uvMeters[0], basis.uvMeters[1]],
+		uMin: basis.uMeters[0],
+		uMax: basis.uMeters[1],
+		vMin: basis.vMeters[0],
+		vMax: basis.vMeters[1],
+	};
+}
+
+/** The renderer's effective sampling for one assignment-local alignment. */
+export function samplingOfAlignment(
+	base: AlignSampling,
+	alignment: MetricAlignment | null,
+): AlignSampling {
+	if (alignment === null) return base;
+	const composed = composeMetricAlignment(
+		{ repeat: base.repeat, rotation: base.rotation, offset: base.offset },
+		alignment,
+	);
+	return {
+		repeat: composed.repeat,
+		rotation: composed.rotation,
+		offset: composed.offset,
+		tileMeters: [base.tileMeters[0] / alignment.scale, base.tileMeters[1] / alignment.scale],
+	};
+}
+
+/** Clamp a solved metre offset into the authored bound; never silently rescale. */
+function clampOffset(value: number): number {
+	return Math.max(
+		-METRIC_ALIGNMENT_OFFSET_LIMIT_METERS,
+		Math.min(METRIC_ALIGNMENT_OFFSET_LIMIT_METERS, value),
+	);
+}
+
+function snapMeter(value: number, fine: boolean): number {
+	const step = fine ? 0.001 : 0.01;
+	return Number.isFinite(value) ? Number((Math.round(value / step) * step).toFixed(6)) : 0;
+}
+
+/** The alignment value that places lattice point `k` at `uv` for one scale and angle. */
+export function placingAlignment(input: {
+	readonly base: AlignSampling;
+	readonly scale: number;
+	readonly angle: number;
+	readonly lattice: Vec2;
+	readonly uv: Vec2;
+	readonly fine: boolean;
+}): MetricAlignment {
+	const offset = alignmentPlacing(input.scale, input.angle, input.lattice, input.uv, input.base);
+	return {
+		scale: input.scale,
+		angle: wrapAlignmentAngle(input.angle),
+		offsetMeters: [
+			clampOffset(snapMeter(offset[0], input.fine)),
+			clampOffset(snapMeter(offset[1], input.fine)),
+		],
+	};
 }
 
 /**
- * Turn the pattern about the square handle: a uv direction becomes the pattern's
- * +x axis (snapped to 15°, free with Alt), and the offset is solved so lattice
- * point `k` stays at `handleUv`. One mapping patch carries both.
+ * Drag the square handle: same scale and angle, a new offset.
+ *
+ * The UI promises "corner on a 1 cm chart grid", so the **target chart
+ * coordinate** is snapped first and only then solved for the offset. Snapping
+ * the offset instead would move the corner by `1/(s·repeat)` chart metres, which
+ * is larger on a fine repeat and not the grid the pointer promises. Shift
+ * narrows the chart snap to 1 mm. The exact target is met to within the 1 mm
+ * offset snap that `placingAlignment` applies.
  */
-export function turnAbout(
-	s: AlignSampling,
-	k: Vec2,
-	handleUv: Vec2,
-	directionUv: Vec2,
-	free: boolean,
-): { rotation: number; offset: [number, number] } {
-	const raw = Math.atan2(directionUv[1], directionUv[0]);
-	const step = Math.PI / 12;
-	const snapped = free ? raw : Math.round(raw / step) * step;
-	const rotation = wrapRotation(snapped);
-	return { rotation, offset: wrapOffset(offsetPlacing(k, handleUv, s, rotation)) };
-}
-
-/** Rotate by `deltaRad` about the square handle (keyboard ±15°). */
-export function turnBy(
-	s: AlignSampling,
-	k: Vec2,
-	handleUv: Vec2,
-	deltaRad: number,
-): { rotation: number; offset: [number, number] } {
-	const rotation = wrapRotation(
-		Math.round((s.rotation + deltaRad) / (Math.PI / 12)) * (Math.PI / 12),
-	);
-	return { rotation, offset: wrapOffset(offsetPlacing(k, handleUv, s, rotation)) };
-}
-
-export function wrapRotation(rad: number): number {
-	const two = Math.PI * 2;
-	const w = ((rad % two) + two) % two;
-	return Math.abs(w - two) < 1e-9 ? 0 : Number(w.toFixed(9));
-}
-
-function wrapOffset(o: Vec2): [number, number] {
-	const w = (v: number) => {
-		const r = ((v % 1) + 1) % 1;
-		return Number(r.toFixed(6)) % 1;
-	};
-	return [w(o[0]), w(o[1])];
-}
-
-/** The mapping with a new rotation and offset (repeat or tile size unchanged). */
-export function withPlacement(mapping: Mapping, rotation: number, offset: Vec2): Mapping {
-	if (mapping.kind === 'uv') {
-		return { ...mapping, rotation, offset: [offset[0], offset[1]] };
+export function dragAlignment(input: {
+	readonly base: AlignSampling;
+	readonly alignment: MetricAlignment;
+	readonly lattice: Vec2;
+	readonly startUv: Vec2;
+	readonly deltaUv: Vec2;
+	readonly fine: boolean;
+	readonly snap?: 'chart' | 'offset';
+}): MetricAlignment {
+	if (input.snap === 'offset') {
+		return placingAlignment({
+			base: input.base,
+			scale: input.alignment.scale,
+			angle: input.alignment.angle,
+			lattice: input.lattice,
+			uv: [input.startUv[0] + input.deltaUv[0], input.startUv[1] + input.deltaUv[1]],
+			fine: input.fine,
+		});
 	}
-	return {
-		kind: mapping.kind,
-		metric: {
-			tileMeters: [mapping.metric.tileMeters[0], mapping.metric.tileMeters[1]],
-			rotation,
-			offset: [offset[0], offset[1]],
-		},
-	} as Mapping;
-}
-
-/** Wall side chart: u = arc length from the start, v = height above the wall's floor. */
-export function wallSideChart(input: {
-	readonly start: Vec2;
-	readonly startDistance: number;
-	readonly tangent: Vec2;
-	readonly normal: Vec2;
-	readonly side: 'left' | 'right';
-	readonly thickness: number;
-	readonly length: number;
-	readonly floorY: number;
-	readonly topY: number;
-}): AlignSurfaceChart {
-	const tl = Math.hypot(input.tangent[0], input.tangent[1]) || 1;
-	const tx = input.tangent[0] / tl;
-	const tz = input.tangent[1] / tl;
-	const nl = Math.hypot(input.normal[0], input.normal[1]) || 1;
-	const sign = input.side === 'left' ? 1 : -1;
-	const ox = (input.normal[0] / nl) * (input.thickness / 2) * sign;
-	const oz = (input.normal[1] / nl) * (input.thickness / 2) * sign;
-	// uv (0, 0) sits at distance 0 along the centreline, moved to this side, on the floor.
-	const origin: Vec3 = [
-		input.start[0] - tx * input.startDistance + ox,
-		input.floorY,
-		input.start[1] - tz * input.startDistance + oz,
+	const step = input.fine ? 0.001 : 0.01;
+	const uv: Vec2 = [
+		Math.round((input.startUv[0] + input.deltaUv[0]) / step) * step,
+		Math.round((input.startUv[1] + input.deltaUv[1]) / step) * step,
 	];
-	return {
-		origin,
-		uAxis: [tx, 0, tz],
-		vAxis: [0, 1, 0],
-		uvMeters: [1, 1],
-		uMin: input.startDistance,
-		uMax: input.startDistance + input.length,
-		vMin: 0,
-		vMax: Math.max(0.01, input.topY - input.floorY),
-	};
+	return placingAlignment({
+		base: input.base,
+		scale: input.alignment.scale,
+		angle: input.alignment.angle,
+		lattice: input.lattice,
+		uv,
+		fine: true,
+	});
 }
 
-/** Room floor chart: u = world x, v = world −z, at the floor elevation. */
-export function floorChart(input: {
-	readonly floorY: number;
-	readonly minX: number;
-	readonly maxX: number;
-	readonly minZ: number;
-	readonly maxZ: number;
-}): AlignSurfaceChart {
-	return {
-		origin: [0, input.floorY, 0],
-		uAxis: [1, 0, 0],
-		vAxis: [0, 0, -1],
-		uvMeters: [1, 1],
-		uMin: input.minX,
-		uMax: input.maxX,
-		vMin: -input.maxZ,
-		vMax: -input.minZ,
-	};
+/** Turn about the square handle: the pattern's +x axis follows `directionUv`. */
+export function turnAlignmentAbout(input: {
+	readonly base: AlignSampling;
+	readonly alignment: MetricAlignment;
+	readonly lattice: Vec2;
+	readonly handleUv: Vec2;
+	readonly directionUv: Vec2;
+	readonly free: boolean;
+}): MetricAlignment {
+	const raw = Math.atan2(input.directionUv[1], input.directionUv[0]);
+	const step = Math.PI / 12;
+	const snapped = input.free ? raw : Math.round(raw / step) * step;
+	return placingAlignment({
+		base: input.base,
+		scale: input.alignment.scale,
+		angle: wrapAlignmentAngle(snapped - input.base.rotation),
+		lattice: input.lattice,
+		uv: input.handleUv,
+		fine: false,
+	});
+}
+
+/** Keyboard turn by `deltaRad` about the square handle, snapped to 15°. */
+export function turnAlignmentBy(input: {
+	readonly base: AlignSampling;
+	readonly alignment: MetricAlignment;
+	readonly lattice: Vec2;
+	readonly handleUv: Vec2;
+	readonly deltaRad: number;
+}): MetricAlignment {
+	const effective = input.base.rotation + input.alignment.angle + input.deltaRad;
+	const snapped = Math.round(effective / (Math.PI / 12)) * (Math.PI / 12);
+	return placingAlignment({
+		base: input.base,
+		scale: input.alignment.scale,
+		angle: wrapAlignmentAngle(snapped - input.base.rotation),
+		lattice: input.lattice,
+		uv: input.handleUv,
+		fine: false,
+	});
+}
+
+/** Size: a new effective tile length in metres, keeping the handle latched. */
+export function scaleAlignmentAbout(input: {
+	readonly base: AlignSampling;
+	readonly alignment: MetricAlignment;
+	readonly lattice: Vec2;
+	readonly handleUv: Vec2;
+	readonly tileMeters: number;
+}): MetricAlignment | null {
+	const scale = input.base.tileMeters[0] / input.tileMeters;
+	if (!Number.isFinite(scale) || scale < 0.1 || scale > 10) return null;
+	return placingAlignment({
+		base: input.base,
+		scale,
+		angle: input.alignment.angle,
+		lattice: input.lattice,
+		uv: input.handleUv,
+		fine: true,
+	});
 }
 
 /**

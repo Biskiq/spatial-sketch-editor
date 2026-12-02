@@ -76,6 +76,7 @@ export type {
 	SceneSky,
 	SceneSkyPreset,
 	SceneSphereDimensions,
+	SceneSurfaceAlignment,
 	SceneSurfaceFinish,
 	SceneSurfaceRef,
 	SceneTextureAsset,
@@ -84,5 +85,15 @@ export type {
 	SceneWaypoint,
 	Vec3,
 } from '../scene';
+
+export {
+	SURFACE_ALIGNMENT_OFFSET_LIMIT_METERS,
+	SURFACE_ALIGNMENT_SCALE_MAX,
+	SURFACE_ALIGNMENT_SCALE_MIN,
+	normalizeSceneSurfaceAlignment,
+	readSurfaceAlignment,
+	surfaceAdmitsAlignment,
+	surfaceAlignmentIsIdentity,
+} from '../scene/surface-alignment';
 
 export type { SceneValidationOptions } from '../scene-validation';

@@ -20,6 +20,7 @@ import {
 	type CameraFreeSceneDocument,
 } from '../types';
 import { failed, delegatedIssues } from './shared';
+import { readSurfaceAlignment, surfaceAdmitsAlignment } from '../../scene/surface-alignment';
 
 export const PALETTE_NAME_MAX_LENGTH = 40;
 export const PALETTE_ID_MAX_LENGTH = 64;
@@ -237,7 +238,7 @@ export function readSurfaceFinishes(
 	let previousKey: string | null = null;
 	for (const [index, raw] of input.entries()) {
 		const path = `$.surfaceFinishes[${index}]`;
-		const assignment = reader.object(raw, path, ['surface', 'finish']);
+		const assignment = reader.object(raw, path, ['surface', 'finish', 'alignment']);
 		if (assignment === null) continue;
 		if (
 			typeof assignment.surface !== 'object' ||
@@ -354,6 +355,16 @@ export function readSurfaceFinishes(
 			}
 		}
 		if (surface === null || finish === null) continue;
+		const alignment = readSurfaceAlignment(reader, assignment.alignment, `${path}.alignment`);
+		if (alignment.kind === 'invalid') continue;
+		if (alignment.kind === 'ok' && !surfaceAdmitsAlignment(surface)) {
+			reader.problem(
+				`${path}.alignment`,
+				'surface_alignment_invalid',
+				`${path}.alignment is not admitted on this surface kind`,
+			);
+			continue;
+		}
 		const key = surfaceKey(surface);
 		if (seen.has(key)) {
 			reader.problem(
@@ -372,7 +383,11 @@ export function readSurfaceFinishes(
 			);
 		}
 		previousKey = key;
-		assignments.push({ surface, finish });
+		assignments.push({
+			surface,
+			finish,
+			...(alignment.kind === 'ok' ? { alignment: alignment.value } : {}),
+		});
 	}
 	return assignments;
 }

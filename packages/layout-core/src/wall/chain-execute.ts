@@ -141,7 +141,11 @@ export function executeWallChainCandidate(
 			if (i > 0) {
 				createdArcIds.push(fragId);
 				createdWallIds.push(fragId);
-				closedPartitionSurfaceLineage.push(...splitWallSurfaceLineage(closedWall.id, fragId));
+				closedPartitionSurfaceLineage.push(
+					...splitWallSurfaceLineage(closedWall.id, fragId, {
+						splitDistanceMeters: seg.startDistance,
+					}),
+				);
 			}
 			fragmentWalls.push({
 				id: fragId,

@@ -61,6 +61,27 @@ export {
 } from './types';
 
 export {
+	alignPoint,
+	alignmentPeriod,
+	alignmentPlacing,
+	alignmentShiftVector,
+	alignVector,
+	composeMetricAlignment,
+	sameAlignmentSampling,
+	isIdentityMetricAlignment,
+	METRIC_ALIGNMENT_OFFSET_LIMIT_METERS,
+	METRIC_ALIGNMENT_SCALE_MAX,
+	METRIC_ALIGNMENT_SCALE_MIN,
+	normalizeAlignmentMeter,
+	sameMetricAlignment,
+	shiftMetricAlignment,
+	unalignPoint,
+	wrapAlignmentAngle,
+	wrapUnit,
+	type MetricAlignment,
+} from './alignment';
+
+export {
 	MATERIAL_ISSUE_CODES,
 	compareMaterialIssues,
 	dedupeMaterialIssues,

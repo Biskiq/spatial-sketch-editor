@@ -44,8 +44,19 @@ export type LayoutSurfaceLifecycle = 'present' | 'dormant' | 'retired';
 export type LayoutSurfaceLineageEntry = {
 	readonly to: LayoutSurfaceRef;
 	readonly from: readonly LayoutSurfaceRef[];
+	/**
+	 * The canonical chart relation `p_old = p_new + d` in metres of the target's
+	 * own chart, when Layout can prove one. A Wall side is chainage U (V is
+	 * base-relative and never moves with a Level datum); a horizontal face is
+	 * world X/−Z. Absent on a Wall side means no witness and a local adjustment
+	 * cannot be carried; absent on a horizontal face is world phase and needs no
+	 * witness (C6).
+	 */
+	readonly chartShift?: readonly [number, number];
 };
 export type LayoutSurfaceLineage = readonly LayoutSurfaceLineageEntry[];
+export { splitWallSurfaceLineage } from './surface-chart-lineage';
+export { duplicateRegionSurfaceLineage, duplicateRoomSurfaceLineage } from './surface-duplicate-lineage';
 export type LayoutSurfaceLineageNormalization =
 	| { readonly kind: 'ready'; readonly lineage: LayoutSurfaceLineage }
 	| { readonly kind: 'rejected'; readonly message: string };
@@ -56,17 +67,6 @@ export function wallSideSurfaceRef(wallId: string, side: LayoutWallSide): Layout
 
 function oppositeWallSide(side: LayoutWallSide): LayoutWallSide {
 	return side === 'left' ? 'right' : 'left';
-}
-
-/** Split copies each authored side identity to the new fragment. */
-export function splitWallSurfaceLineage(
-	wallId: string,
-	createdWallId: string,
-): LayoutSurfaceLineage {
-	return (['left', 'right'] as const).map((side) => ({
-		to: wallSideSurfaceRef(createdWallId, side),
-		from: [wallSideSurfaceRef(wallId, side)],
-	}));
 }
 
 /**
@@ -146,43 +146,6 @@ export function roomSurfaceLineage(
 			result.push({ to: makeRef(record.roomId), from: sources.map(makeRef) });
 		}
 	}
-	return result;
-}
-
-/**
- * Duplicate a Region slab while preserving shared Finish identity. Only the
- * two paintable faces inherit; `edge` is a perimeter strip with no Finish.
- */
-export function duplicateRegionSurfaceLineage(
-	sourceRegionId: string,
-	createdRegionId: string,
-): LayoutSurfaceLineage {
-	return (['top', 'underside'] as const).map((face) => ({
-		to: { kind: 'region-face', regionId: createdRegionId, face },
-		from: [{ kind: 'region-face', regionId: sourceRegionId, face }],
-	}));
-}
-
-/** Duplicate a Room island while preserving shared Finish identity. */
-export function duplicateRoomSurfaceLineage(
-	wallIdMap: ReadonlyMap<string, string>,
-	sourceRoomId: string,
-	createdRoomId: string,
-): LayoutSurfaceLineage {
-	const result: LayoutSurfaceLineageEntry[] = [];
-	for (const [sourceWallId, createdWallId] of wallIdMap) {
-		result.push(...splitWallSurfaceLineage(sourceWallId, createdWallId));
-	}
-	result.push(
-		{
-			to: { kind: 'room-floor', roomId: createdRoomId },
-			from: [{ kind: 'room-floor', roomId: sourceRoomId }],
-		},
-		{
-			to: { kind: 'room-lid', roomId: createdRoomId },
-			from: [{ kind: 'room-lid', roomId: sourceRoomId }],
-		},
-	);
 	return result;
 }
 
@@ -452,7 +415,19 @@ export function normalizeLayoutSurfaceLineage(input: {
 			const error = expand(source, new Set([targetKey]));
 			if (error !== null) return { kind: 'rejected', message: error };
 		}
-		finalLineage.push({ to: entry.to, from: sources });
+		// A chart shift is stated relative to the declared sources. Expansion
+		// through intermediate lineage can change that set, so carry the witness
+		// only when the sources are exactly the ones Layout stated it against.
+		const sameSources =
+			sources.length === entry.from.length &&
+			sources.every((source, index) => surfaceKey(source) === surfaceKey(entry.from[index]!));
+		finalLineage.push({
+			to: entry.to,
+			from: sources,
+			...(sameSources && entry.chartShift !== undefined
+				? { chartShift: entry.chartShift }
+				: {}),
+		});
 	}
 	return { kind: 'ready', lineage: finalLineage };
 }

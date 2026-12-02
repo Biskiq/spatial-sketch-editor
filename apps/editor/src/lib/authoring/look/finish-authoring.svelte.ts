@@ -27,6 +27,7 @@ import {
 	materialInstanceById,
 	nextFinishName,
 	paletteHasRoom,
+	surfaceFinishFor,
 	type SceneFinishRef,
 } from '@portfolio/project-model/scene-planning';
 import type { AcceptedRevision, SemanticReference } from '@portfolio/project-model/references';
@@ -1156,12 +1157,21 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		const services = servicesNow();
 		if (services === null) return { ok: false, message: 'The Stage is still opening.' };
 		const shot = services.stage.snapshot();
+		const inspected = card.inspectedOf(target);
+		if (inspected === null)
+			return { ok: false, message: 'That Finish is not available right now.' };
 		editor.close(false);
 		const res = align.enter({
 			target,
 			place,
 			layout: stageEnvelope(shot).units.layout.data,
 			geometry: shot.domain.geometry,
+			alignment:
+				target.kind === 'surface'
+					? (surfaceFinishFor(shot.domain.scene, target.surface)?.alignment ?? null)
+					: null,
+			source: { base: inspected.instance.base, overrides: inspected.instance.overrides },
+			recipes: inspected.recipes,
 			invoker,
 		});
 		if (!res.ok) return { ok: false, message: res.message };

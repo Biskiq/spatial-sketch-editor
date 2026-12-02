@@ -3,33 +3,71 @@ import {
 	alignArrowDirection,
 	alignArrowTurn,
 	alignOccluders,
-	alignPlacementEdits,
-	alignResetEdits,
-	alignSetMapping,
 	createFinishAlign
 } from '$lib/authoring/look/finish-align.svelte';
 import { wallSideFaceFrame } from '$lib/layout/wall-face';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
+import type { MetricAlignment } from '@portfolio/project-model/materials';
 import type { CompiledPhysicalWall } from '@portfolio/layout-core/geometry';
 
 const emptyRecipes = new Map();
+const source = { base: { catalogue: 'wood-oak-veneer' as const } };
+const common = {
+	place: 'Surface',
+	layout: { walls: [] } as never,
+	source: source as never,
+	recipes: emptyRecipes as never
+};
 
-function straightWall(id: string): CompiledPhysicalWall {
+function straightWall(id: string, floorY = 0): CompiledPhysicalWall {
 	return {
 		wallId: id,
+		floorId: 'f1',
 		length: 4,
 		height: 3,
 		thickness: 0.2,
-		bounds3: { min: [0, 0, -0.1], max: [4, 3, 0.1] },
+		bounds3: { min: [0, floorY, -0.1], max: [4, floorY + 3, 0.1] },
 		samples: [
-			{ distance: 0, point: [0, 0], tangent: [1, 0] },
-			{ distance: 2, point: [2, 0], tangent: [1, 0] },
-			{ distance: 4, point: [4, 0], tangent: [1, 0] }
+			{ distance: 0, point: [0, 0], tangent: [1, 0], normal: [0, 1] },
+			{ distance: 2, point: [2, 0], tangent: [1, 0], normal: [0, 1] },
+			{ distance: 4, point: [4, 0], tangent: [1, 0], normal: [0, 1] }
 		]
 	} as unknown as CompiledPhysicalWall;
 }
 
-describe('Align math and session (T2.S8 U6)', () => {
+/** A centreline whose exposed side points do not share one planar run. */
+function brokenWall(id: string): CompiledPhysicalWall {
+	const wall = straightWall(id) as unknown as {
+		samples: { distance: number; point: number[]; tangent: number[]; normal: number[] }[];
+	};
+	wall.samples = [
+		{ distance: 0, point: [0, 0], tangent: [1, 0], normal: [0, 1] },
+		{ distance: 2, point: [2, 0.6], tangent: [0.8, 0.6], normal: [-0.6, 0.8] },
+		{ distance: 4, point: [4, 0], tangent: [1, 0], normal: [0, 1] }
+	];
+	return wall as unknown as CompiledPhysicalWall;
+}
+
+function floorGeometry(floorY = 0) {
+	return {
+		walls: [],
+		floors: [{ floorId: 'f1', elevation: floorY }],
+		rooms: [{ roomId: 'r1', floorElevation: floorY, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]] }]
+	} as never;
+}
+
+function wallGeometry(wall: CompiledPhysicalWall, floorY = 0) {
+	return { walls: [wall], floors: [{ floorId: 'f1', elevation: floorY }], rooms: [] } as never;
+}
+
+function withCamera(face = vi.fn(() => true), frameFloor = vi.fn(() => true)) {
+	const entryState = { reading: '3d', pose: { target: [0, 0, 0] } } as never;
+	const putBack = vi.fn(() => true);
+	wallFace.setCameraPort({ standpoint: () => entryState, face, frameFloor, putBack });
+	return { entryState, face, frameFloor, putBack };
+}
+
+describe('Align math and session (T2 P4)', () => {
 	it('maps arrows to screen directions and ±15° turns', () => {
 		expect(alignArrowDirection('ArrowRight')).toEqual([1, 0]);
 		expect(alignArrowDirection('ArrowUp')).toEqual([0, -1]);
@@ -38,81 +76,108 @@ describe('Align math and session (T2.S8 U6)', () => {
 		expect(alignArrowTurn('ArrowDown')).toBe(-1);
 	});
 
-	it('emits one E4 mapping patch in tile fractions and radians, keeping tile size', () => {
-		const source = { base: { catalogue: 'wood-oak-veneer' as const } };
-		const base = alignSetMapping(source, emptyRecipes).mapping;
-		expect(base.kind).toBe('target');
-		const moved = alignPlacementEdits(source, emptyRecipes, Math.PI / 2, [0.25, 1.1]);
-		expect(moved).toHaveLength(1);
-		const edit = moved[0] as { field: string; op: string; value: { kind: string; metric: { tileMeters: number[]; rotation: number; offset: number[] } } };
-		expect(edit).toMatchObject({ field: 'mapping', op: 'set' });
-		expect(edit.value.metric.rotation).toBeCloseTo(Math.PI / 2, 9);
-		expect(edit.value.metric.offset[0]).toBeCloseTo(0.25, 9);
-		expect(edit.value.metric.offset[1]).toBeCloseTo(0.1, 9);
-		expect(edit.value.metric.tileMeters).toEqual(base.kind === 'uv' ? [] : [...base.metric.tileMeters]);
-		expect(alignPlacementEdits(source, emptyRecipes, 0, [0, 0])).toEqual([]);
-
-		const reset = alignResetEdits(
-			{
-				base: { catalogue: 'wood-oak-veneer' as const },
-				overrides: { mapping: { ...base, metric: { ...(base as unknown as { metric: { tileMeters: [number, number] } }).metric, rotation: Math.PI / 2, offset: [0.5, 0.2] } } as never }
-			},
-			emptyRecipes
-		);
-		expect(reset).toEqual([{ field: 'mapping', op: 'reset' }]);
-	});
-
-	it('names roles whose own binding mapping would ignore the set mapping', () => {
-		const source = {
+	it('refuses a Finish that maps an enabled role with its own UV mapping', () => {
+		const align = createFinishAlign();
+		const uvSource = {
 			base: { catalogue: 'wood-oak-veneer' as const },
-			overrides: { maps: { color: { image: 'img-1', mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] } } } }
+			overrides: {
+				maps: {
+					color: {
+						image: 'img-1',
+						mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] }
+					}
+				}
+			}
 		} as never;
-		expect(alignSetMapping(source, emptyRecipes).separateRoles).toContain('color');
-		expect(alignSetMapping({ base: { catalogue: 'wood-oak-veneer' as const } }, emptyRecipes).separateRoles).toEqual([]);
-	});
-
-	it('faces the explicit wall side from the surface ref regardless of camera side', () => {
-		const wall = straightWall('w1');
-		const left = wallSideFaceFrame(wall, 'left');
-		const right = wallSideFaceFrame(wall, 'right');
-		expect(left).not.toBeNull();
-		expect(right).not.toBeNull();
-		// Opposite look vectors for left vs right side of the same straight wall
-		expect(left!.look[0]).toBeCloseTo(-right!.look[0], 6);
-		expect(left!.look[2]).toBeCloseTo(-right!.look[2], 6);
-	});
-
-	it('refuses curved wall sides and restores entry standpoint on Put back', () => {
-		const entryState = { reading: '3d', pose: { target: [0, 0, 0] } } as never;
-		const face = vi.fn(() => true);
-		const frameFloor = vi.fn(() => true);
-		const putBack = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-		wallFace.setCameraPort({
-			standpoint: () => entryState,
-			face,
-			frameFloor,
-			putBack
+		const res = align.enter({
+			...common,
+			target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r1' } },
+			geometry: floorGeometry(),
+			source: uvSource,
+			recipes: emptyRecipes as never
 		});
+		expect(res.ok).toBe(false);
+		expect(align.refusal).toContain('UV mapping');
+		wallFace.setCameraPort(null);
+	});
 
+	it('refuses a Region top rather than approximating its chart', () => {
+		const align = createFinishAlign();
+		const res = align.enter({
+			...common,
+			target: {
+				kind: 'surface',
+				surface: { kind: 'region-face', regionId: 'rg1', face: 'top' }
+			} as never,
+			geometry: floorGeometry()
+		});
+		expect(res.ok).toBe(false);
+		expect(align.refusal).toContain('Region top');
+	});
+
+	it('refuses a wall side whose exposed stations do not share one planar run', () => {
+		const { face } = withCamera();
 		const align = createFinishAlign();
 		const curved = align.enter({
-			target: { kind: 'surface', surface: { kind: 'wall-side', wallId: 'w-curved', side: 'left' } },
-			place: 'Curved Wall',
-			layout: { walls: [{ id: 'w-curved', centerline: { kind: 'arc' } }] } as never,
-			geometry: { walls: [straightWall('w-curved')], rooms: [], floors: [] } as never
+			...common,
+			target: { kind: 'surface', surface: { kind: 'wall-side', wallId: 'w-broken', side: 'left' } },
+			geometry: wallGeometry(brokenWall('w-broken'))
 		});
 		expect(curved.ok).toBe(false);
+		expect(align.refusal).toContain('flat run');
 		expect(face).not.toHaveBeenCalled();
+		wallFace.setCameraPort(null);
+	});
 
-		const floor = align.enter({
+	it('measures a raised Wall side from its Floor datum, not the world origin', () => {
+		const { face } = withCamera();
+		const align = createFinishAlign();
+		const res = align.enter({
+			...common,
+			target: { kind: 'surface', surface: { kind: 'wall-side', wallId: 'w1', side: 'right' } },
+			geometry: wallGeometry(straightWall('w1', 2.4), 2.4)
+		});
+		expect(res.ok).toBe(true);
+		const [frame, fit] = face.mock.calls[0] as unknown as [
+			{ look: number[] },
+			{ center: number[]; surfaceMeters: number[] }
+		];
+		expect(frame.look[2]).toBeCloseTo(1, 9);
+		expect(fit.center[0]).toBeCloseTo(2, 9);
+		expect(fit.center[1]).toBeCloseTo(3.9, 9);
+		expect(fit.center[2]).toBeCloseTo(-0.1, 9);
+		expect(fit.surfaceMeters[0]).toBeCloseTo(4, 9);
+		expect(fit.surfaceMeters[1]).toBeCloseTo(3, 9);
+		expect(align.active?.base.tileMeters).toBeDefined();
+		expect(align.active?.corners[0]).toEqual([0, 2.4, -0.1]);
+		expect(align.active?.occluders).toEqual([]);
+		wallFace.setCameraPort(null);
+		wallFace.clear();
+	});
+
+	it('carries the accepted local alignment into the session', () => {
+		withCamera();
+		const alignment: MetricAlignment = { scale: 2, angle: 0.4, offsetMeters: [1.2, -0.3] };
+		const align = createFinishAlign();
+		const res = align.enter({
+			...common,
 			target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r1' } },
-			place: 'Room 1 · Floor',
-			layout: { walls: [] } as never,
-			geometry: {
-				walls: [],
-				floors: [{ floorId: 'f1', elevation: 0 }],
-				rooms: [{ roomId: 'r1', floorElevation: 0, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]] }]
-			} as never
+			geometry: floorGeometry(),
+			alignment
+		});
+		expect(res.ok).toBe(true);
+		expect(align.active?.alignment).toEqual(alignment);
+		wallFace.setCameraPort(null);
+	});
+
+	it('faces the floor through the geometry-owned chart and restores the standpoint on Put back', () => {
+		const { entryState, frameFloor, putBack } = withCamera();
+		putBack.mockReturnValueOnce(false).mockReturnValue(true);
+		const align = createFinishAlign();
+		const floor = align.enter({
+			...common,
+			target: { kind: 'surface', surface: { kind: 'room-floor', roomId: 'r1' } },
+			geometry: floorGeometry()
 		});
 		expect(floor.ok).toBe(true);
 		expect(frameFloor).toHaveBeenCalledTimes(1);
@@ -120,7 +185,10 @@ describe('Align math and session (T2.S8 U6)', () => {
 		expect(align.active?.surface).toBe('floor');
 		// The floor chart is the renderer's (u = x, v = −z) over the polygon bounds.
 		expect(align.active?.chart).toMatchObject({ uMin: 0, uMax: 5, vMin: -4, vMax: -0 });
-		expect((frameFloor.mock.calls[0] as unknown[])[1]).toMatchObject({ center: [2.5, 0, 2], surfaceMeters: [5, 4] });
+		expect((frameFloor.mock.calls[0] as unknown[])[1]).toMatchObject({
+			center: [2.5, 0, 2],
+			surfaceMeters: [5, 4]
+		});
 		// A resized Stage re-frames without a new standpoint.
 		expect(align.reframe()).toBe(true);
 		expect(frameFloor).toHaveBeenCalledTimes(2);
@@ -143,26 +211,22 @@ describe('Align wall entry', () => {
 		const face = vi.fn(() => true);
 		wallFace.setCameraPort({ standpoint: () => ({ reading: '3d' }) as never, face, putBack: vi.fn(() => true) });
 		const align = createFinishAlign();
-		const wall = {
-			wallId: 'w1', length: 4, height: 3, thickness: 0.2,
-			bounds3: { min: [0, 0, -0.1], max: [4, 3, 0.1] },
-			samples: [
-				{ distance: 0, point: [0, 0], tangent: [1, 0] },
-				{ distance: 4, point: [4, 0], tangent: [1, 0] }
-			]
-		};
 		const res = align.enter({
+			...common,
 			target: { kind: 'surface', surface: { kind: 'wall-side', wallId: 'w1', side: 'right' } },
-			place: 'Wall · B',
-			layout: { walls: [{ id: 'w1', centerline: { kind: 'line' } }] } as never,
-			geometry: { walls: [wall], rooms: [] } as never
+			geometry: wallGeometry(straightWall('w1')),
+			layout: { walls: [{ id: 'w1', centerline: { kind: 'line' } }] } as never
 		});
 		expect(res.ok).toBe(true);
-		const [frame, fit] = face.mock.calls[0] as unknown as [{ look: number[] }, { center: number[]; surfaceMeters: number[] }];
+		const [frame, fit] = face.mock.calls[0] as unknown as [
+			{ look: number[] },
+			{ center: number[]; surfaceMeters: number[] }
+		];
 		// Right side = −normal (normal = (−t_z, t_x) = (0, 1)): the eye looks toward +z.
 		expect(frame.look[2]).toBeCloseTo(1, 9);
 		expect(fit.center).toEqual([2, 1.5, -0.1]);
-		expect(fit.surfaceMeters).toEqual([4, 3]);
+		expect(fit.surfaceMeters[0]).toBeCloseTo(4, 9);
+		expect(fit.surfaceMeters[1]).toBeCloseTo(3, 9);
 		expect(align.active?.corners[0]).toEqual([0, 0, -0.1]);
 		expect(align.active?.occluders).toEqual([]);
 		wallFace.setCameraPort(null);

@@ -13,6 +13,7 @@ export type {
 	MaterialId,
 	SceneSurfaceRef,
 	SceneSurfaceFinish,
+	SceneSurfaceAlignment,
 	SceneObjectFallback,
 	CameraConnectionDirection,
 	CameraEasing,
@@ -77,6 +78,15 @@ export {
 	cloneSceneEntity,
 	cloneFormSource,
 } from './scene/model';
+export {
+	SURFACE_ALIGNMENT_OFFSET_LIMIT_METERS,
+	SURFACE_ALIGNMENT_SCALE_MAX,
+	SURFACE_ALIGNMENT_SCALE_MIN,
+	normalizeSceneSurfaceAlignment,
+	readSurfaceAlignment,
+	surfaceAdmitsAlignment,
+	surfaceAlignmentIsIdentity,
+} from './scene/surface-alignment';
 export type { RuntimeNavigation, RuntimeScene } from './scene/model';
 export {
 	resolveSceneDocument,

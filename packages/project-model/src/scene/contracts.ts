@@ -1,5 +1,7 @@
 import type { ArtworkFrame } from '../artwork-frame';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
+import type { SceneSurfaceAlignment } from './surface-alignment';
+export type { SceneSurfaceAlignment } from './surface-alignment';
 
 export type Vec3 = [number, number, number];
 
@@ -47,6 +49,11 @@ export type SceneSurfaceRef = LayoutSurfaceRef;
 export type SceneSurfaceFinish = {
 	readonly surface: SceneSurfaceRef;
 	readonly finish: { readonly materialId: MaterialId } | { readonly materialInstanceId: string };
+	/**
+	 * Assignment-local Align, absent for identity. One certified surface's
+	 * sampling of the shared Finish; the Finish itself is unchanged.
+	 */
+	readonly alignment?: SceneSurfaceAlignment;
 };
 
 export type SceneObjectFallback =
