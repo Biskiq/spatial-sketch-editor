@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { LAYOUT_GEOMETRY_EPSILON as EPSILON } from '../openings';
 import { lowestFloorDatum } from '../subject-base';
+import { forEachRetainedCompiledRoom } from '../delta/lookup';
 import { convexRings } from './clip';
 import type { SurfaceVoid } from './types';
 
@@ -88,10 +89,12 @@ function plane(room: CompiledRoom, kind: RoomPlane['kind'], lowest: number): Roo
 export function surfaceInputs(geometry: CompiledLayoutGeometry, voids: readonly SurfaceVoid[]) {
 	const lowest = lowestFloorDatum(geometry);
 	const planes: RoomPlane[] = [];
-	for (const room of geometry.rooms) {
+	const visit = (room: CompiledRoom) => {
 		planes.push(plane(room, 'floor', lowest));
 		if (room.overhead === 'closed') planes.push(plane(room, 'lid', lowest));
-	}
+	};
+	// Read retained Room slots without flattening the compiled Room array.
+	if (!forEachRetainedCompiledRoom(geometry, visit)) geometry.rooms.forEach(visit);
 	const carriers: Carrier[] = geometry.regions.map((region) => ({
 		kind: 'carrier',
 		key: geometryId(['carrier', region.regionId]),

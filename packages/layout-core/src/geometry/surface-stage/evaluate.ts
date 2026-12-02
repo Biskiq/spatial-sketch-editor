@@ -3,7 +3,7 @@ import { polygonContainsPolygon } from '../../room/space-outline';
 import type { Vec3 } from '../../kernel/types';
 import { createGenerationDigest } from '../generation';
 import { LAYOUT_GEOMETRY_EPSILON as EPSILON } from '../openings';
-import type { CompiledRegion, LayoutGeometryIssue } from '../types';
+import type { CompiledRegion } from '../types';
 import { exposedPlane, ownerFor, regionRef } from './plane';
 import { exposedCarrierEdges } from './contact';
 import { intersectRings, subtractRings } from './clip';
@@ -32,7 +32,6 @@ export type EvaluatedInput = {
 	readonly surfaces: readonly PhysicalSurface[];
 	readonly region?: CompiledRegion;
 	readonly cover?: RoomCover;
-	readonly issues?: readonly LayoutGeometryIssue[];
 	readonly digest?: string;
 };
 
@@ -153,7 +152,7 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 				),
 			);
 		}
-		return { surfaces, cover: current.cover, issues: current.issues };
+		return { surfaces, cover: current.cover };
 	}
 
 	function evaluateFlat(carrier: Carrier): EvaluatedInput {
@@ -201,7 +200,7 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 						planMeets(plane, other) &&
 						claimsPlane(other),
 				);
-				const partition = ownsRoomPlane(plane, owners).rings;
+				const partition = ownsRoomPlane(plane, owners);
 				const rings = intersectRings(exposed, partition);
 				publish({ kind: up ? 'room-floor' : 'room-lid', roomId: plane.room.roomId }, rings);
 			}

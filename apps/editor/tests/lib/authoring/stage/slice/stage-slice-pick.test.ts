@@ -6,7 +6,7 @@
  * putting it back change what a click selects without re-creating the facade.
  */
 import { describe, expect, it } from 'vitest';
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import { pickThroughSlice } from '$lib/authoring/stage/slice/stage-slice-pick';
 import { resolveSlice, type ResolvedSlice } from '$lib/authoring/stage/slice/slice-cut';
@@ -85,7 +85,9 @@ describe('the Stage pick through a Slice', () => {
 		dispose();
 	});
 
-	it('picks the slab over a coincident floor and follows Level and finite Drawn cap identity', () => {
+	// ML4's surface stage suppresses a Room membrane under a straddling slab, so a
+	// coincident floor no longer reaches the pick and needs no tie-break here.
+	it('picks the slab top and follows Level and finite Drawn cap identity', () => {
 		const document = createEmptyWallFirstLayoutDocument();
 		document.regions = [{
 			id: 'terrace', levelId: 'floor', role: 'floor', elevation: 0, thickness: 0.4,
@@ -97,12 +99,9 @@ describe('the Stage pick through a Slice', () => {
 		const data = { entities: [] } as never;
 		const root = new Group();
 		const material = new MeshBasicMaterial();
-		const floor = new Mesh(new PlaneGeometry(4, 4), material);
-		floor.rotateX(-Math.PI / 2);
-		tagRenderIdentity(floor, 'floor', 'room-floor');
 		const slab = new Mesh(buildRegionMeshGeometry(geometry.regions[0]!), [material, material, material]);
 		tagRenderIdentity(slab, 'region', 'terrace');
-		root.add(floor, slab);
+		root.add(slab);
 		source.registerLayout(root);
 		source.registerLayoutIdentity({ objectOf: () => slab, regionMeshes: () => [slab] });
 		source.setSource(data);
@@ -124,7 +123,6 @@ describe('the Stage pick through a Slice', () => {
 		expect(drawnHit?.region).toEqual({ kind: 'region-face', regionId: 'terrace', face: 'edge' });
 		expect(drawnHit?.worldPoint[2]).toBeCloseTo(-0.0001, 8);
 		expect(pick({ ...drawnRay, origin: [0.8, -0.2, 2] }, data)?.worldPoint[2]).toBe(1);
-		floor.geometry.dispose();
 		slab.geometry.dispose();
 		material.dispose();
 	});

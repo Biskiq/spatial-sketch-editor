@@ -292,8 +292,8 @@ export function sealCompiledLayoutSnapshot(geometry: CompiledLayoutGeometry): bo
 export function registerPhysicalProjection(
 	raw: CompiledLayoutGeometry,
 	projected: CompiledLayoutGeometry,
-	materializePolygons: () => CompiledLayoutGeometry['queries']['polygons'],
-	setPolygons: (polygons: CompiledLayoutGeometry['queries']['polygons']) => void,
+	/** Freezes lazy published outputs now, or when a reader first materializes them. */
+	sealLazy: (freeze: (records: unknown) => void) => void,
 ): void {
 	const world = COMPILE_WORLD_BY_GEOMETRY.get(raw);
 	if (!world) return;
@@ -301,11 +301,8 @@ export function registerPhysicalProjection(
 	LAZY_GEOMETRY_SEAL.set(projected, () => {
 		sealCompiledLayoutSnapshot(raw);
 		freezeGeneratedGraph(projected.regions);
-		freezeGeneratedGraph(projected.rooms);
 		freezeGeneratedGraph(projected.surfaces);
-		const polygons = materializePolygons();
-		freezeGeneratedGraph(polygons);
-		setPolygons(polygons);
+		sealLazy(freezeGeneratedGraph);
 		Object.freeze(projected.queries);
 		Object.freeze(projected);
 	});

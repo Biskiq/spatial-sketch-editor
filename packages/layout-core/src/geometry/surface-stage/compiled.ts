@@ -43,10 +43,43 @@ function publishedPolygons(
 
 type Projection = { readonly stage: SurfaceStage; readonly geometry: CompiledLayoutGeometry };
 
-function publish(raw: CompiledLayoutGeometry, stage: SurfaceStage): CompiledLayoutGeometry {
-	const regions = raw.regions.map((region) => stage.regions.get(region.regionId) ?? region);
-	const rooms = roomsWithSurfaces(raw.rooms, stage);
-	let polygons: CompiledQueryPolygon[] | undefined;
+/** Built on first read; frozen then when the snapshot is already sealed. */
+function lazySealed<T>(build: () => T) {
+	let value: T | undefined;
+	let freeze: ((records: unknown) => void) | undefined;
+	return {
+		get(): T {
+			if (value !== undefined) return value;
+			value = build();
+			freeze?.(value);
+			return value;
+		},
+		seal(freezer: (records: unknown) => void) {
+			freeze = freezer;
+			if (value !== undefined) freezer(value);
+		},
+	};
+}
+
+/** Keep the prior array when every record is the retained one. */
+function sameRecords<T>(next: T[], prior: readonly T[] | undefined): T[] {
+	return prior && prior.length === next.length && next.every((value, i) => value === prior[i])
+		? (prior as T[])
+		: next;
+}
+
+function publish(
+	raw: CompiledLayoutGeometry,
+	stage: SurfaceStage,
+	prior?: CompiledLayoutGeometry,
+): CompiledLayoutGeometry {
+	const regions = sameRecords(
+		raw.regions.map((region) => stage.regions.get(region.regionId) ?? region),
+		prior?.regions,
+	);
+	// Rooms stay lazy: a Wall edit must not materialize every retained Room slot.
+	const rooms = lazySealed(() => sameRecords(roomsWithSurfaces(raw.rooms, stage), prior?.rooms));
+	const polygons = lazySealed(() => publishedPolygons(raw, stage));
 	const queries: CompiledLayoutGeometry['queries'] = {
 		get points() {
 			return raw.queries.points;
@@ -55,22 +88,25 @@ function publish(raw: CompiledLayoutGeometry, stage: SurfaceStage): CompiledLayo
 			return raw.queries.spans;
 		},
 		get polygons() {
-			return (polygons ??= publishedPolygons(raw, stage));
+			return polygons.get();
 		},
 		get aabbs() {
 			return raw.queries.aabbs;
 		},
 	};
+	// Keep the compiler's key order so serialized G0 output stays byte-identical.
 	const geometry: CompiledLayoutGeometry = {
 		regions,
-		rooms,
 		floors: raw.floors,
-		objects: raw.objects,
-		queries,
-		bounds: raw.bounds,
+		get rooms() {
+			return rooms.get();
+		},
 		get walls() {
 			return raw.walls;
 		},
+		objects: raw.objects,
+		queries,
+		bounds: raw.bounds,
 		get junctions() {
 			return raw.junctions;
 		},
@@ -78,14 +114,10 @@ function publish(raw: CompiledLayoutGeometry, stage: SurfaceStage): CompiledLayo
 		surfaceRevision: stage.revision,
 	};
 	rawByPublished.set(geometry, raw);
-	registerPhysicalProjection(
-		raw,
-		geometry,
-		() => (polygons ??= publishedPolygons(raw, stage)),
-		(sealed) => {
-			polygons = sealed;
-		},
-	);
+	registerPhysicalProjection(raw, geometry, (freeze) => {
+		rooms.seal(freeze);
+		polygons.seal(freeze);
+	});
 	return geometry;
 }
 
@@ -101,7 +133,7 @@ export function createPhysicalCompileRetention(): PhysicalCompileRetention {
 		publish(result) {
 			const raw = result.geometry;
 			const prior = lastRaw === raw ? previous : undefined;
-			const projection = prior ?? projectionOf(raw, previous?.stage);
+			const projection = prior ?? projectionOf(raw, previous);
 			previous = projection;
 			lastRaw = raw;
 			return withPhysicalResult(result, projection);
@@ -114,18 +146,18 @@ export function createPhysicalCompileRetention(): PhysicalCompileRetention {
 }
 
 const passiveProjections = new WeakMap<CompiledLayoutGeometry, Projection>();
-function projectionOf(raw: CompiledLayoutGeometry, previous?: SurfaceStage): Projection {
-	const staged = evaluateSurfaceStage(raw, previous);
-	return { stage: staged, geometry: publish(raw, staged) };
+function projectionOf(raw: CompiledLayoutGeometry, previous?: Projection): Projection {
+	const passive = passiveProjections.get(raw);
+	if (passive) return passive;
+	const staged = evaluateSurfaceStage(raw, previous?.stage);
+	const projection = { stage: staged, geometry: publish(raw, staged, previous?.geometry) };
+	// A bare read of the same raw record publishes the session's geometry by identity.
+	passiveProjections.set(raw, projection);
+	return projection;
 }
 
-function withPhysicalResult(result: CompiledLayoutGeometryResult, { stage, geometry }: Projection) {
-	return {
-		geometry,
-		get issues() {
-			return stage.issues.length ? [...result.issues, ...stage.issues] : result.issues;
-		},
-	};
+function withPhysicalResult(result: CompiledLayoutGeometryResult, { geometry }: Projection) {
+	return { geometry, issues: result.issues };
 }
 
 /** The common bare compile and post-merge publication seam. */
@@ -133,12 +165,7 @@ export function publishPhysicalLayout(
 	result: CompiledLayoutGeometryResult,
 ): CompiledLayoutGeometryResult {
 	if (result.geometry.surfaces !== undefined) return result;
-	let projection = passiveProjections.get(result.geometry);
-	if (!projection) {
-		projection = projectionOf(result.geometry);
-		passiveProjections.set(result.geometry, projection);
-	}
-	return withPhysicalResult(result, projection);
+	return withPhysicalResult(result, projectionOf(result.geometry));
 }
 
 const physicalByReuse = new WeakMap<object, PhysicalCompileRetention>();

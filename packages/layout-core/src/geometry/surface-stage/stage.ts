@@ -3,7 +3,6 @@ import type {
 	CompiledLayoutGeometry,
 	CompiledRegion,
 	CompiledRoom,
-	LayoutGeometryIssue,
 } from '../types';
 import { surfaceEvaluator, type EvaluatedInput } from './evaluate';
 import { byKey, meets, sameInput, surfaceInputs, type SurfaceInput } from './inputs';
@@ -15,7 +14,6 @@ export type SurfaceStage = {
 	readonly regions: ReadonlyMap<string, CompiledRegion>;
 	readonly covers: ReadonlyMap<string, RoomCover>;
 	readonly revision: string;
-	readonly issues: readonly LayoutGeometryIssue[];
 	readonly evaluated: number;
 	readonly entries: ReadonlyMap<string, Entry>;
 };
@@ -70,7 +68,6 @@ export function evaluateSurfaceStage(
 	const surfaces: PhysicalSurface[] = [];
 	const regions = new Map<string, CompiledRegion>();
 	const covers = new Map<string, RoomCover>();
-	const issues = new Map<string, LayoutGeometryIssue>();
 	const digests: string[] = [];
 	let evaluated = 0;
 
@@ -100,7 +97,6 @@ export function evaluateSurfaceStage(
 		if ((current.kind === 'lid' || current.kind === 'floor') && result.cover) {
 			covers.set(current.room.roomId, result.cover);
 		}
-		for (const issue of result.issues ?? []) issues.set(issue.targetId!, issue);
 		if (result.digest) digests.push(result.digest);
 	}
 	digests.push(...surfaces.map((surface) => surface.digest));
@@ -117,7 +113,6 @@ export function evaluateSurfaceStage(
 		covers,
 		revision: revision.finish(),
 		evaluated,
-		issues: [...issues.values()],
 		entries,
 	};
 }

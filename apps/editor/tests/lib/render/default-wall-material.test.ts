@@ -94,7 +94,7 @@ describe('the default Wall surface', () => {
 
 	it('draws the default Room floor as the ground: same colour, unlit and untoned', () => {
 		expect(DEFAULT_FLOOR_COLOR).toBe(PAPER_GROUND_INK);
-		expect(source('src/lib/render/layout-room-representation.ts')).toContain(
+		expect(source('src/lib/render/layout/horizontal-defaults.ts')).toContain(
 			"floor: { kind: 'basic', color: floor.color, toneMapped: false }"
 		);
 	});

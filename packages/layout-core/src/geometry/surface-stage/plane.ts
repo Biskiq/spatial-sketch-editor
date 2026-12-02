@@ -20,7 +20,7 @@ export function exposedPlane(
 	openings: readonly VoidInput[],
 	material: (carrier: Carrier, uncut?: boolean) => CarrierMaterial,
 ) {
-	const { rings: owned, issues } = ownsRoomPlane(plane, planes);
+	const owned = ownsRoomPlane(plane, planes);
 	const straddlers = carriers.filter(
 		(carrier) =>
 			carrier.flat && carrier.bottom <= plane.y + EPSILON && carrier.top >= plane.y - EPSILON,
@@ -38,5 +38,5 @@ export function exposedPlane(
 		const holes = subtractRings(intersectRings(plane.rings, cuts), solid);
 		cover = holes.length ? 'perforated' : 'closed';
 	}
-	return { rings, cover, issues };
+	return { rings, cover };
 }

@@ -15,6 +15,7 @@ import {
 	queryOverheadSupports,
 } from '@portfolio/layout-core/room';
 import { planDeleteWall } from '@portfolio/layout-core/wall';
+import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 import { evaluateLayoutSection } from '@portfolio/layout-core/world';
 import { localGeometryOf } from '../src/geometry/surface-stage/compiled';
 import { signedArea } from '../src/geometry/surface-stage/clip';
@@ -165,6 +166,37 @@ it('claims across a two-carrier seam, keeps inlays distinct, and hides only cont
 	const restored = session.compile(hall);
 	expect(restored.generationId).toBe(compileLayoutDocumentFreshly(hall).generationId);
 	expect(floor(restored.geometry, 1.5, 1.5)[0]?.witnesses[0]?.source.kind).toBe('room');
+});
+
+it('admits overlapping same-Level Rooms and gives the shared area to the lower Room id', () => {
+	// Owner decision: independent Rooms may overlap at one elevation. With no
+	// containment winner, the deterministic fallback keeps coverage whole.
+	const hall = storey('floor', 0, 3);
+	const plan = planDuplicateIsolatedRoom(
+		hall,
+		{ roomId: hall.rooms[0]!.id, delta: [6, 2] },
+		captureFor('overlap-copy'),
+		'floor',
+	);
+	if (plan.kind !== 'success') throw new Error(JSON.stringify(plan));
+	const ids = [hall.rooms[0]!.id, plan.createdRoomId].sort();
+	const owned = (geometry: CompiledLayoutGeometry, kind: 'room-floor' | 'room-lid') =>
+		ids.map((id) =>
+			area(geometry.surfaces!.filter(({ ref }) => ref.kind === kind && ref.roomId === id)),
+		);
+	const compiled = compileLayoutDocumentFreshly(plan.document);
+	expect(compiled.issues).toEqual([]);
+	for (const kind of ['room-floor', 'room-lid'] as const) {
+		const [winner, other] = owned(compiled.geometry, kind);
+		expect(winner).toBeCloseTo(48, 11);
+		expect(other).toBeCloseTo(36, 11);
+	}
+	expect(floor(compiled.geometry, 9, 3).map(({ elevation }) => elevation)).toEqual([0]);
+	const reversed = compileLayoutDocumentFreshly({
+		...plan.document,
+		rooms: [...plan.document.rooms].reverse(),
+	});
+	expect(reversed.geometry.surfaceRevision).toBe(compiled.geometry.surfaceRevision);
 });
 
 it('keeps the higher-floor lid at a coincident cross-Level elevation and derives a raised floor soffit', () => {

@@ -373,9 +373,10 @@ first cause.
    class (§8).
 7. **Physical:**
    - G5 `region_overlap` over canonical evaluated material in world bands (§5.3);
-   - from ML10, `void_consumes_region`;
-   - from ML11b and SP3, `coincident_spaces` for two Spaces with equal floor and lid sharing plan
-     area.
+   - from ML10, `void_consumes_region`.
+
+   Overlapping Spaces are admitted, including at one elevation (owner decision, 2026-12-02). No
+   slice adds a coincident-Space refusal without owner approval.
 
 Callers: the codec, project-model `validateLayoutPayload` (then the capability gate), editor
 acceptance, and every Level planner and document operation.
@@ -488,11 +489,15 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
    - **Coincident membranes.** On the same Level, the innermost eligible contained Room owns
      the semantic surface inside its outline. Enclosing Rooms keep the remainder. This covers
      floors and closed lids, including the admitted booth inside a hall. Containment must be
-     strict in at least one direction. Overlaps without a containment winner have no area- or
-     id-based precedence.
+     strict in at least one direction.
+   - **Ambiguous overlaps.** Independent Rooms may overlap, including at one elevation. Where neither
+     containment nor the cross-Level order below decides, the Room with the lower id owns the shared
+     piece. This deterministic fallback keeps physical coverage whole, keeps each Room's identity and
+     Finish on its remaining surface, and never refuses the compile. It adds no shared-surface record,
+     topology reconciliation or Finish merge.
    - Across Levels, the Room with the highest floor owns a coincident downward lid and the
-     Room with the lowest lid owns a coincident upward floor. Fully coincident volumes are
-     refused as `coincident_spaces` (§4.1).
+     Room with the lowest lid owns a coincident upward floor. Fully coincident volumes use the
+     ambiguous-overlap fallback.
 3. **Carrier contact.**
    - Where one carrier's face coincides within ε with the opposite face of another carrier's
      **material** (an underside resting on a top), both faces are internal there and publish
@@ -1009,7 +1014,6 @@ before the edit):
 | Gesture whose captured Level was removed | Nothing written; "Gallery no longer exists" |
 | Working Level removed | Horizon re-homes at the same world height; announced (§6.2) |
 | Removing a void would expose a carrier overlap | Refusal naming both carriers (§4.2) |
-| Two Spaces with equal floor and lid share plan area (from ML11b and SP3) | `coincident_spaces`, naming both |
 
 ## 7. Capability gate and intermediate admission [P]
 

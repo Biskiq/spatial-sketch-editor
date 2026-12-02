@@ -69,7 +69,31 @@ function halfPlane(
 	return unique.length >= 3 && signedArea(unique) >= MIN_PIECE_AREA ? unique : null;
 }
 
+type Box = readonly [number, number, number, number];
+const boxes = new WeakMap<readonly LayoutVec2[], Box>();
+function boxOf(ring: readonly LayoutVec2[]): Box {
+	let box = boxes.get(ring);
+	if (box) return box;
+	let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+	for (const [x, z] of ring) {
+		x0 = Math.min(x0, x);
+		z0 = Math.min(z0, z);
+		x1 = Math.max(x1, x);
+		z1 = Math.max(z1, z);
+	}
+	boxes.set(ring, (box = [x0, z0, x1, z1]));
+	return box;
+}
+
+/** Boxes meeting in at most an edge cannot share interior area. */
+function interiorsMayMeet(a: readonly LayoutVec2[], b: readonly LayoutVec2[]): boolean {
+	const p = boxOf(a);
+	const q = boxOf(b);
+	return p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3];
+}
+
 function intersectConvex(subject: LayoutVec2[], cutter: LayoutVec2[]): LayoutVec2[] | null {
+	if (!interiorsMayMeet(subject, cutter)) return null;
 	let kept: LayoutVec2[] | null = subject;
 	for (let i = 0; i < cutter.length && kept; i++) {
 		kept = halfPlane(kept, cutter[i]!, cutter[(i + 1) % cutter.length]!, 1);
