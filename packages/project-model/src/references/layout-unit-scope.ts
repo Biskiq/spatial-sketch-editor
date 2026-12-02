@@ -9,11 +9,7 @@
  * the same subject. A Level that has been deleted takes its subjects with it, so
  * every reference that named them answers `missing`.
  */
-import {
-	junctionLevel,
-	layoutJunctionOwnership,
-	roomLevelOf,
-} from '@portfolio/layout-core/wall';
+import { junctionLevel, layoutJunctionOwnership, roomLevelOf } from '@portfolio/layout-core/wall';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import type {
 	ReferenceFailureCode,
@@ -63,7 +59,10 @@ export function layoutUnitSubjects(
 			id: level.id,
 			instancePath: [] as readonly string[],
 			revision: layoutRevision,
-			...onLevel(level.id),
+			// A Level is the unit root: `project-root` is its canonical location,
+			// whichever valid qualification resolved it. Its id is still carried so a
+			// `layout-location` naming the Level itself can narrow to it.
+			levelId: level.id,
 		})),
 		...layout.rooms.map((room) => ({
 			kind: 'room',

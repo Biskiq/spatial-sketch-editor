@@ -38,7 +38,6 @@ import {
 import {
 	type SectionFace,
 	type SectionFragment,
-	type SectionFragmentRole,
 	type SectionSourceGeometry,
 	type SectionVec2,
 } from './types';
@@ -120,6 +119,7 @@ function cellFaces(
 	cell: WallStripCell,
 	jambs: readonly OpeningJamb[],
 	floorElevation: number,
+	drawBaseFace: boolean,
 ): SectionFace[] {
 	const faces: SectionFace[] = [];
 	const low = Math.min(cell.stationA, cell.stationB);
@@ -175,7 +175,7 @@ function cellFaces(
 			// A lintel's underside is the Opening's head face, so it is not repeated
 			// here; a band that starts above the base is not this subject's bottom.
 			// This is the foot a raised datum draws the Wall on.
-			if (start.bottom <= EPS && end.bottom <= EPS) {
+			if (drawBaseFace && start.bottom <= EPS && end.bottom <= EPS) {
 				const baseA = floorElevation + start.bottom;
 				const baseB = floorElevation + end.bottom;
 				const underside: Vec3[] = [
@@ -381,7 +381,11 @@ function openingFaces(
 	return faces;
 }
 
-function patchFaces(wall: CompiledPhysicalWall, patch: WallStripPatch): SectionFace[] {
+function patchFaces(
+	wall: CompiledPhysicalWall,
+	patch: WallStripPatch,
+	drawBaseFace: boolean,
+): SectionFace[] {
 	const faces: SectionFace[] = [];
 	let polygon = [...patch.polygon];
 	if (signedArea(polygon as SectionVec2[]) < 0) polygon = [...polygon].reverse();
@@ -415,7 +419,7 @@ function patchFaces(wall: CompiledPhysicalWall, patch: WallStripPatch): SectionF
 	}
 	// A Junction patch's own base closes the partition at the same datum as the
 	// Walls it joins. Patch bands are already in world metres.
-	for (const band of patch.bands) {
+	for (const band of drawBaseFace ? patch.bands : []) {
 		const underside = polygon.map(([x, z]): Vec3 => [x, band.bottomY, z]);
 		faces.push(
 			faceOf({
@@ -494,6 +498,9 @@ export function wallSectionGeometry(input: {
 	readonly generationId: string;
 }): SectionSourceGeometry[] {
 	const { wall, ends, floorElevation, frame, generationId } = input;
+	// A base at the Section datum is already the sheet's floor line. Only a Wall on
+	// another base needs its own bottom face, so the same-datum census is unchanged.
+	const drawBaseFace = Math.abs(floorElevation - frame.parameters.datumMeters) > EPS;
 	const pieces = compiledWallStrip(wall, ends, floorElevation);
 	const jambs = wall.openings.flatMap((opening) =>
 		openingJambs(opening, openingStationRuns(wall, opening), floorElevation),
@@ -503,10 +510,10 @@ export function wallSectionGeometry(input: {
 	for (const piece of pieces) {
 		if (piece.kind === 'cell') {
 			cut.push(...cellCutFragments(wall, piece, frame, floorElevation, generationId));
-			faces.push(...cellFaces(wall, piece, jambs, floorElevation));
+			faces.push(...cellFaces(wall, piece, jambs, floorElevation, drawBaseFace));
 		} else {
 			cut.push(...patchCutFragments(wall, piece, frame, generationId));
-			faces.push(...patchFaces(wall, piece));
+			faces.push(...patchFaces(wall, piece, drawBaseFace));
 		}
 	}
 	if (ends?.start == null) faces.push(...endCapFaces(wall, pieces, 'start', floorElevation));

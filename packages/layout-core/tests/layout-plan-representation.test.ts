@@ -522,6 +522,58 @@ function twoLevelDocument(): LayoutDocumentWallFirst {
 	};
 }
 
+/** Add an isolated storey to the two-Level fixture, for tier and depth witnesses. */
+function withStorey(
+	document: LayoutDocumentWallFirst,
+	input: { id: string; elevation: number; x: number },
+): LayoutDocumentWallFirst {
+	const corners: Array<[string, number, number]> = [
+		[`${input.id}-j1`, input.x, 0],
+		[`${input.id}-j2`, input.x + 4, 0],
+		[`${input.id}-j3`, input.x + 4, 3],
+		[`${input.id}-j4`, input.x, 3],
+	];
+	const walls = (
+		[
+			[`${input.id}-1`, `${input.id}-j1`, `${input.id}-j2`],
+			[`${input.id}-2`, `${input.id}-j2`, `${input.id}-j3`],
+			[`${input.id}-3`, `${input.id}-j3`, `${input.id}-j4`],
+			[`${input.id}-4`, `${input.id}-j4`, `${input.id}-j1`],
+		] as const
+	).map(([id, startJunctionId, endJunctionId]) => ({
+		id,
+		levelId: input.id,
+		startJunctionId,
+		endJunctionId,
+		thickness: 0.2,
+		height: 2.7,
+		top: { kind: 'level' as const },
+		centerline: { kind: 'line' as const },
+	}));
+	return {
+		...document,
+		levels: [
+			...document.levels,
+			{ id: input.id, name: input.id, elevation: input.elevation },
+		],
+		junctions: [
+			...document.junctions,
+			...corners.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 })),
+		],
+		walls: [...document.walls, ...walls],
+		rooms: [
+			...document.rooms,
+			{
+				id: `room-${input.id}`,
+				name: input.id,
+				boundary: walls.map((wall) => ({ wallId: wall.id, direction: 'forward' as const })),
+				virtualEdges: [],
+				overhead: 'closed' as const,
+			},
+		],
+	};
+}
+
 describe('multi-Level Plan tiers (ML3)', () => {
 	const document = twoLevelDocument();
 	const compiled = compileWallFirstLayoutGeometry(document).geometry;
@@ -536,21 +588,24 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		);
 	});
 
-	it('moves geometry wholly below the working datum to the unpickable trace', () => {
+	it('keeps the Level below physically present and pickable, with an unpickable trace', () => {
 		const groundFloor = compiled.floors.find((floor) => floor.elevation === 0)!;
 		expect(gallery.levelBelow?.levelId).toBe(groundFloor.floorId);
 		expect(gallery.levelBelow?.datumMeters).toBe(0);
-		// A short Ground Wall and the Ground floor are out of this Plan's depth tier.
-		expect(gallery.membership.find((row) => row.sourceId === 'w2')?.reason).toBe('outside-depth');
+		// The depth window reaches the Ground datum, so its geometry remains in the
+		// working Plan (beneath the cut) and is pickable. The trace is additional ink.
+		expect(gallery.membership.find((row) => row.sourceId === 'w2')?.reason).toBe('included');
 		expect(gallery.membership.find((row) => row.sourceId === 'room-ground')?.reason).toBe(
-			'outside-depth',
+			'included',
 		);
 		expect(gallery.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
-			false,
+			true,
 		);
 		expect(eligiblePlanFragments(gallery).some((fragment) => fragment.ref.sourceId === 'w2')).toBe(
-			false,
+			true,
 		);
+		expect(gallery.depthMeters).toBeCloseTo(4.2, 6);
+		expect(gallery.cutElevationMeters).toBeCloseTo(4.2, 6);
 		const trace = gallery.levelBelow?.fragments ?? [];
 		for (const sourceId of ['room-ground', 'w2']) {
 			const fragment = trace.find((candidate) => candidate.ref.sourceId === sourceId);
@@ -563,6 +618,52 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		);
 	});
 
+	it('does not read a second storey below the Level directly below', () => {
+		const document = withStorey(twoLevelDocument(), {
+			id: 'basement',
+			elevation: -3,
+			x: 30,
+		});
+		const compiled = compileWallFirstLayoutGeometry(document).geometry;
+		const fromGallery = evaluation(compiled, {}, { datumMeters: 3 });
+		expect(fromGallery.membership.find((row) => row.sourceId === 'basement-1')?.reason).toBe(
+			'outside-depth',
+		);
+		expect(
+			fromGallery.levelBelow?.fragments.some(
+				(fragment) => fragment.ref.sourceId === 'basement-1',
+			),
+		).toBe(false);
+		const fromGround = evaluation(compiled, {}, { datumMeters: 0 });
+		expect(fromGround.membership.find((row) => row.sourceId === 'basement-1')?.reason).toBe(
+			'included',
+		);
+		expect(
+			fromGround.levelBelow?.fragments.some(
+				(fragment) => fragment.ref.sourceId === 'basement-1',
+			),
+		).toBe(true);
+	});
+
+	it('keeps an above-tier source physically absent even when revealed', () => {
+		const document = withStorey(twoLevelDocument(), { id: 'roof', elevation: 6, x: 20 });
+		const compiled = compileWallFirstLayoutGeometry(document).geometry;
+		const plan = evaluation(compiled, { reveal: ['roof-1'] }, { datumMeters: 3 });
+		expect(plan.membership.find((row) => row.sourceId === 'roof-1')?.reason).toBe(
+			'outside-depth',
+		);
+		expect(plan.membership.find((row) => row.sourceId === 'roof-1')?.eligible).toBe(false);
+		expect(plan.fragments.some((fragment) => fragment.ref.sourceId === 'roof-1')).toBe(false);
+	});
+
+	it('applies the source-kind filter to the trace drawing', () => {
+		const wallsOnly = evaluation(compiled, { sourceKindFilter: ['wall'] }, { datumMeters: 3 });
+		const trace = wallsOnly.levelBelow?.fragments ?? [];
+		expect(trace.length).toBeGreaterThan(0);
+		expect(trace.every((fragment) => fragment.ref.sourceKind === 'wall')).toBe(true);
+		expect(trace.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(false);
+	});
+
 	it('retains the same Level-below trace as the reference evaluator', () => {
 		const result = createPlanRetainer().evaluate(
 			compiled,
@@ -572,6 +673,42 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		expect(result.kind).toBe('evaluated');
 		if (result.kind !== 'evaluated') return;
 		expect(result.plan.levelBelow).toEqual(gallery.levelBelow);
+	});
+
+	it('retains a filtered trace and rederives it when the Level below changes', () => {
+		const retainer = createPlanRetainer();
+		const given = parameters({ sourceKindFilter: ['wall'] });
+		const first = retainer.evaluate(compiled, given, context({ datumMeters: 3 }));
+		expect(first.kind).toBe('evaluated');
+		if (first.kind !== 'evaluated') return;
+		const filtered = evaluation(compiled, given, { datumMeters: 3 });
+		expect(first.plan.levelBelow).toEqual(filtered.levelBelow);
+		expect(first.plan.levelBelow?.fragments.every((f) => f.ref.sourceKind === 'wall')).toBe(
+			true,
+		);
+
+		// The trace is a retained derivation: editing a Ground Wall (with the same
+		// source ids) must move its Level-below fragment exactly as the reference does.
+		const edited = {
+			...document,
+			walls: document.walls.map((wall) =>
+				wall.id === 'w2' ? { ...wall, height: 0.6 } : wall,
+			),
+		};
+		const editedCompiled = compileWallFirstLayoutGeometry(edited).geometry;
+		const next = retainer.evaluate(
+			editedCompiled,
+			given,
+			context({ datumMeters: 3, generationId: 'gen-2' }),
+		);
+		expect(next.kind).toBe('evaluated');
+		if (next.kind !== 'evaluated') return;
+		const reference = evaluation(editedCompiled, given, {
+			datumMeters: 3,
+			generationId: 'gen-2',
+		});
+		expect(next.plan.levelBelow).toEqual(reference.levelBelow);
+		expect(next.plan.levelBelow?.fragments).not.toEqual(first.plan.levelBelow?.fragments);
 	});
 
 	it('leaves a single-Level Plan without tiers or a trace', () => {

@@ -61,7 +61,7 @@ import type {
 	SourcePlan,
 } from './types';
 import { PLAN_SOURCE_KINDS } from './types';
-import { levelBelowOfRecords } from './level-below-records';
+import { levelBelowOfRecords, sourceLevelsOf } from './level-below-records';
 
 /* ------------------------------------------------------------------------- *
  * Incremental evaluation
@@ -538,6 +538,7 @@ export function createPlanRetainer(): PlanRetainer {
 		parameters: PlanParameters,
 		context: PlanSourceContext,
 		measurement: MeasurementContext,
+		levelOf: (sourceId: string) => string | undefined,
 	): PlanEvaluation {
 		let membershipRows: PlanSourceMembership[] | null = null;
 		let fragmentRows: PlanFragment[] | null = null;
@@ -547,7 +548,6 @@ export function createPlanRetainer(): PlanRetainer {
 		let boundsReady = false;
 		let levelBelowRow: PlanLevelBelow | null | undefined;
 		const firstFragment = new Map<string, PlanFragment>();
-
 		// This evaluation's sources, captured now: see the doc block above.
 		const sources = PLAN_SOURCE_KINDS.map((kind) => {
 			const index = indexes.get(kind)!;
@@ -573,9 +573,9 @@ export function createPlanRetainer(): PlanRetainer {
 		const plan: PlanEvaluation = {
 			generationId: context.generationId,
 			datumMeters: context.datumMeters,
-			cutHeightMeters: parameters.cutHeightMeters,
+			cutHeightMeters: measurement.cutHeightMeters,
 			cutElevationMeters: measurement.cutElevation,
-			depthMeters: parameters.depthMeters,
+			depthMeters: measurement.depthMeters,
 			lateralSpanHalfWidthMeters: parameters.lateralSpanHalfWidthMeters,
 			target: context.target,
 			sourceKindFilter:
@@ -670,6 +670,8 @@ export function createPlanRetainer(): PlanRetainer {
 						measurement.tiers,
 						context.generationId,
 						eachSource,
+						levelOf,
+						measurement.filter,
 					);
 				}
 				return levelBelowRow;
@@ -687,14 +689,12 @@ export function createPlanRetainer(): PlanRetainer {
 		});
 		return plan;
 	}
-
 	/** The compiler's own delta, when it can prove one; `null` means "walk everything". */
 	function deltaOf(compiled: CompiledLayoutGeometry): CompiledSourceDelta | null {
 		const previous = retainedSource === null ? undefined : retainedSource.deref();
 		if (previous === undefined || previous === compiled) return null;
 		return diffCompiledSources(previous, compiled) ?? null;
 	}
-
 	/**
 	 * Apply a proven delta: re-derive exactly the records it names, and nothing else.
 	 *
@@ -924,7 +924,7 @@ export function createPlanRetainer(): PlanRetainer {
 
 			const evaluated: PlanEvaluationResult = {
 				kind: 'evaluated',
-				plan: assemble(parameters, context, measurement),
+				plan: assemble(parameters, context, measurement, sourceLevelsOf(compiled)),
 			};
 			derivation = nextDerivation;
 			generation = context.generationId;

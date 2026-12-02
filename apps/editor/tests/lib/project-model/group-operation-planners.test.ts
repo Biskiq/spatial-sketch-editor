@@ -1092,6 +1092,60 @@ describe('group planners', () => {
 		expect(placed.scene.entities.find((entity) => entity.id === 'under-storey-box')!.position[1]).toBeCloseTo(0.8, 9);
 	});
 
+	it('refuses a destination whose only support is above the resting base (ML3)', () => {
+		const fixture = groupedSceneFixture();
+		const layout = g1DocumentWithRooms([g1RoomPolygon('storey-room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
+		layout.levels.push({ id: 'level-gallery', name: 'Gallery', elevation: 3 });
+		layout.regions.push({
+			id: 'gallery-slab',
+			levelId: 'level-gallery',
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[8, 0], [12, 0], [12, 4], [8, 4]] },
+			elevation: 0,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Gallery slab'
+		});
+		layout.regions.push({
+			id: 'origin-platform',
+			levelId: layout.levels[0]!.id,
+			role: 'floor',
+			footprint: { kind: 'polygon', points: [[14, 1], [16, 1], [16, 3], [14, 3]] },
+			elevation: 0.4,
+			thickness: 0.2,
+			form: { kind: 'flat' },
+			intendedGaps: [],
+			name: 'Origin platform'
+		});
+		const box = {
+			kind: 'primitive' as const,
+			primitive: 'box' as const,
+			id: 'above-only-box',
+			name: 'Above only',
+			dimensions: { width: 1, height: 1, depth: 1 },
+			materialId: 'plaster-warm' as const,
+			castShadow: true,
+			receiveShadow: true,
+			position: [15, 0.9, 2] as [number, number, number],
+			rotation: [0, 0, 0] as [number, number, number],
+			scale: 1
+		};
+		const scene = { ...fixture.scene, entities: [...fixture.scene.entities, box] };
+		// The old unconstrained query accepted the 3 m Gallery slab and lifted the
+		// platform-resting box onto it. Its base is the ceiling: this destination has
+		// no support at or below 0.4 m, so Place on floor refuses rather than hop storeys.
+		const placed = planPlaceOnFloor({
+			context: { layout, sourceContentId: 'two-level-source', scene },
+			entityId: 'above-only-box',
+			worldXZ: [10, 2],
+			frame: { origin: [0, 0, 0], yaw: 0 },
+			contactMinY: -0.5
+		});
+		expect(placed.kind).toBe('rejected');
+		if (placed.kind === 'rejected') expect(placed.code).toBe('no-support');
+	});
+
 	it('keeps a near-gimbal spot aimed within 1e-6 through a group Turn', async () => {
 		const base = groupedSceneFixture();
 		const yaw = 0.1;

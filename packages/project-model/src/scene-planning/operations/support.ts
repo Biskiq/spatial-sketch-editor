@@ -56,8 +56,12 @@ export function resolvePlacementSupport(
 	| { readonly kind: 'resolved'; readonly support: SceneOperationSupportEvidence }
 	| SceneOperationRefusal {
 	const support = resolveSupport(context, point, null, choice);
-	if (support.kind === 'resolved' || context.layout.levels.length <= 1) return support;
-	if (ceiling === null || !Number.isFinite(ceiling)) return support;
+	if (context.layout.levels.length <= 1 || ceiling === null || !Number.isFinite(ceiling)) {
+		return support;
+	}
+	// With a known resting base, a multi-Level placement may only land at or below
+	// it. Falling back to the unconstrained query would let a Gallery slab become
+	// the support of an object still resting on the Ground, hopping storeys.
 	const beneath = resolveSceneSupportAtOrBelow({
 		layout: context.layout,
 		sourceContentId: context.sourceContentId,

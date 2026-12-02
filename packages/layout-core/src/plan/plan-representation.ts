@@ -29,7 +29,9 @@
  * level datum (never absolute project-world Y); the cut plane is
  * `datumMeters + cutHeightMeters`, and `depthMeters` measures *below* it. A source
  * whose highest point is more than `depthMeters` below the cut plane is
- * `outside-depth`, exactly as a section cut is bounded from below. The
+ * `outside-depth`, exactly as a section cut is bounded from below. On a
+ * multi-Level compile that window bottoms at the Level below's datum, so its
+ * sources stay included (hidden beneath the cut) rather than disappearing. The
  * provider-calibrated defaults (a 1.2 m cut and a 100 m depth, unbounded lateral
  * coverage when `lateralSpanHalfWidthMeters` is `null`) live in the host, never in
  * authored Layout.

@@ -147,16 +147,23 @@ export type PlanLevelBelow = {
 /**
  * Vertical tiers of a multi-Level Plan, or `null` for a single-Level compile.
  *
- * A candidate wholly below `datumMeters` belongs to the Level below and a
- * candidate whose base is at or above `ceilingMeters` (the next Level's datum)
- * belongs to a Level above; neither is part of this evaluation. A tall Wall that
- * spans the working datum stays in it. Single-Level Plans have no tiers, so their
- * evaluation is unchanged.
+ * A candidate based at or above `ceilingMeters` (the next Level's datum) belongs
+ * to a Level above and is not part of this evaluation. A candidate on the Level
+ * below stays present down to `depthBottomMeters` (the below datum), hidden
+ * beneath the cut and pickable. A tall Wall that spans the working datum stays in
+ * it. Single-Level Plans have no tiers, so their evaluation is unchanged.
  */
 export type PlanTiers = {
 	readonly datumMeters: number;
 	readonly below: { readonly levelId: string; readonly datumMeters: number } | null;
 	readonly ceilingMeters: number | null;
+	/**
+	 * The bottom of the working Plan's depth window: the highest Level datum at or
+	 * below the working one, or `datumMeters - 1.2` on the lowest Level. It keeps a
+	 * multi-Level Plan from reading every storey below it while preserving physical
+	 * presence down to the Level below's floor.
+	 */
+	readonly depthBottomMeters: number;
 };
 
 export type PlanEvaluation = {
@@ -208,6 +215,8 @@ export type SourcePlan =
 export type Candidate = {
 	readonly sourceKind: PlanSourceKind;
 	readonly sourceId: string;
+	/** The compiled Floor/Level the source belongs to; absent for a roomless object. */
+	readonly levelId?: string;
 	readonly extent: SourceExtent;
 	readonly plan: SourcePlan;
 	readonly subRef: PlanSubRef | null;

@@ -352,11 +352,9 @@ describe('Camera, Experience and resource subjects', () => {
 		);
 		expect(level.kind).toBe('resolved');
 		if (level.kind === 'resolved') {
-			expect(level.subject.location).toEqual({
-				kind: 'layout-location',
-				levelId: 'gallery',
-				structureInstancePath: [],
-			});
+			// The Level is the Layout unit's root, so its canonical location is the
+			// project root even when the reference qualified it by its own id.
+			expect(level.subject.location).toEqual({ kind: 'project-root' });
 		}
 	});
 

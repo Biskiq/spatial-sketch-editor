@@ -277,12 +277,7 @@ export function createUnitSubjectResolvers(envelope: ProjectEnvelope): Reference
 						repairs: REACQUIRE,
 					};
 				}
-				return layoutScoped(
-					layoutSubjects,
-					reference,
-					request.contentRevision,
-					levelIds,
-				);
+				return layoutScoped(layoutSubjects, reference, request.contentRevision, levelIds);
 			},
 		},
 		resolver(

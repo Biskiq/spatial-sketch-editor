@@ -398,11 +398,13 @@ datum above it or that Level's hanging storey slab, and never below the horizon.
 reaches the highest Level datum at or below the horizon; below the lowest datum it reaches 1.2 m
 under the horizon, so a negative horizon reads a pit on its own Level. There is no cut slider.
 
-On a multi-Level compile a Plan keeps only its own physical tier. A source wholly below the working
-datum, or based at the next datum above it, is `outside-depth`; a tall Wall that spans the datum
-stays a pickable `cut`. The storey directly below is replayed as `levelBelow`: hidden, unpickable
-trace fragments outside the evaluation's `fragments`, membership and bounds. A single-Level Plan has
-no tiers and no trace. Creation is one
+On a multi-Level compile a Plan reads its physical tier: every source within the depth window is
+present, and a source wholly below the cut is hidden but still pickable. A source based at the next
+datum above is `outside-depth`; a tall Wall that spans the datum stays a pickable `cut`. The storey
+directly below is additionally replayed as `levelBelow`: hidden, unpickable trace fragments outside
+the evaluation's `fragments`, membership and bounds. The trace respects the evaluation's
+`sourceKindFilter` and skips sources with no drawable geometry. A single-Level Plan has no tiers and
+no trace. Creation is one
 captured, accepted Layout operation with the id derived from that capture; Undo removes it and Redo
 reuses the id.
 

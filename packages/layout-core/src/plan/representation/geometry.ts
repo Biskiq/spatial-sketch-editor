@@ -12,7 +12,14 @@ import { compiledWallTopPeak } from '../../wall/wall-top';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { finiteVec2, isFiniteNumber } from './membership';
-import type { Candidate, PlanFragment, PlanSourceKind, PlanStream, PlanTiers, SourcePlan } from './types';
+import type {
+	Candidate,
+	PlanFragment,
+	PlanSourceKind,
+	PlanStream,
+	PlanTiers,
+	SourcePlan,
+} from './types';
 import { PLAN_SOURCE_KINDS } from './types';
 
 function distanceToSegment(point: LayoutVec2, start: LayoutVec2, end: LayoutVec2): number {
@@ -132,10 +139,7 @@ const TIER_EPSILON_METERS = 1e-6;
  * datum are not neighbours (a split Level can compile several), and a document
  * whose only other Levels share the datum has no tiers either.
  */
-export function planTiers(
-	compiled: CompiledLayoutGeometry,
-	datumMeters: number,
-): PlanTiers | null {
+export function planTiers(compiled: CompiledLayoutGeometry, datumMeters: number): PlanTiers | null {
 	if (compiled.floors.length <= 1) return null;
 	// The Floor table's datum is read through its one owner (the ML0 ratchet), then
 	// sorted locally; no campaign may lift a compiled Floor by hand.
@@ -159,7 +163,10 @@ export function planTiers(
 		}
 	}
 	if (below === null && ceilingMeters === null) return null;
-	return { datumMeters, below, ceilingMeters };
+	// The depth window reaches the highest datum at or below this one, not through
+	// every storey. On the lowest Level it reads 1.2 m below the horizon instead.
+	const depthBottomMeters = below?.datumMeters ?? datumMeters - 1.2;
+	return { datumMeters, below, ceilingMeters, depthBottomMeters };
 }
 
 export function boundsOf(fragments: readonly PlanFragment[]): LayoutBounds2 | null {
@@ -220,6 +227,7 @@ export function wallCandidatesOf(wall: CompiledPhysicalWall, baseY: number): Can
 			{
 				sourceKind: 'wall',
 				sourceId: wall.wallId,
+				levelId: wall.floorId,
 				extent: { minY: baseY, maxY: baseY + wallPeakHeight(wall) },
 				plan: { kind: 'polyline', polyline: [] },
 				subRef: null,
@@ -235,6 +243,7 @@ export function wallCandidatesOf(wall: CompiledPhysicalWall, baseY: number): Can
 		candidates.push({
 			sourceKind: 'wall',
 			sourceId: wall.wallId,
+			levelId: wall.floorId,
 			extent: { minY: baseY + span.bottomY, maxY: baseY + span.topY },
 			plan: { kind: 'span', start: span.start, end: span.end },
 			subRef: { kind: 'interval', start: span.startDistance, end: span.endDistance },
@@ -245,10 +254,15 @@ export function wallCandidatesOf(wall: CompiledPhysicalWall, baseY: number): Can
 }
 
 /** One Opening's candidate. Its sill and height are floor-local to its host Wall's base. */
-export function openingCandidate(opening: CompiledOpening, baseY: number): Candidate {
+export function openingCandidate(
+	opening: CompiledOpening,
+	baseY: number,
+	levelId?: string,
+): Candidate {
 	return {
 		sourceKind: 'opening',
 		sourceId: opening.openingId,
+		...(levelId === undefined ? {} : { levelId }),
 		extent: {
 			minY: baseY + opening.sillHeight,
 			maxY: baseY + opening.sillHeight + opening.height,
@@ -260,10 +274,11 @@ export function openingCandidate(opening: CompiledOpening, baseY: number): Candi
 	};
 }
 
-export function objectCandidate(object: CompiledLayoutObject): Candidate {
+export function objectCandidate(object: CompiledLayoutObject, levelId?: string): Candidate {
 	return {
 		sourceKind: 'object',
 		sourceId: object.objectId,
+		...(levelId === undefined ? {} : { levelId }),
 		extent: { minY: object.worldAabb.min[1], maxY: object.worldAabb.max[1] },
 		plan: { kind: 'polygon', polygon: object.planFootprint },
 		subRef: null,
@@ -275,6 +290,7 @@ export function roomFloorCandidate(room: CompiledRoom): Candidate {
 	return {
 		sourceKind: 'room-floor',
 		sourceId: room.roomId,
+		levelId: room.floorId,
 		// A floor polygon is planar at the Room's compiled datum; it is never cut.
 		extent: { minY: room.floorElevation, maxY: room.floorElevation },
 		plan: { kind: 'polygon', polygon: room.floorPolygon },
@@ -300,7 +316,9 @@ export function wallCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 
 export function openingCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 	const byId = new Map<string, CompiledOpening>();
+	const levelByWallId = new Map<string, string>();
 	for (const wall of geometry.walls) {
+		levelByWallId.set(wall.wallId, wall.floorId);
 		for (const opening of wall.openings) {
 			if (!byId.has(opening.openingId)) byId.set(opening.openingId, opening);
 		}
@@ -313,14 +331,26 @@ export function openingCandidates(geometry: CompiledLayoutGeometry): Candidate[]
 	// fallback every compiled-subject consumer shares.
 	return [...byId.values()]
 		.sort(compareSourceIds((opening) => opening.openingId))
-		.map((opening) => openingCandidate(opening, baseByWallId.get(opening.segmentId) ?? 0));
+		.map((opening) =>
+			openingCandidate(
+				opening,
+				baseByWallId.get(opening.segmentId) ?? 0,
+				levelByWallId.get(opening.segmentId),
+			),
+		);
 }
 
 export function objectCandidates(geometry: CompiledLayoutGeometry): Candidate[] {
 	const objects: readonly CompiledLayoutObject[] = [...geometry.objects].sort(
 		compareSourceIds((object) => object.objectId),
 	);
-	return objects.map((object) => objectCandidate(object));
+	const levelByRoomId = new Map(geometry.rooms.map((room) => [room.roomId, room.floorId] as const));
+	return objects.map((object) =>
+		objectCandidate(
+			object,
+			object.roomId === undefined ? undefined : levelByRoomId.get(object.roomId),
+		),
+	);
 }
 
 export function roomFloorCandidates(geometry: CompiledLayoutGeometry): Candidate[] {

@@ -855,7 +855,8 @@ export function buildPaperPlan(
 			});
 		}
 	});
-	lines.push(...levelBelowLines(plan.levelBelow?.fragments ?? [], fragmentSegments, PAPER_LAYER.hidden));
+	const below = plan.levelBelow?.fragments ?? [];
+	lines.push(...levelBelowLines(below, fragmentSegments, PAPER_LAYER.hidden));
 	for (const { spans, ...line } of cutBands.values()) {
 		const wall = indexedCompiledWall(compiled, line.sourceId);
 		const bands = wall === undefined ? [] : cutWallBandsOf(wall, spans);
@@ -871,7 +872,6 @@ export function buildPaperPlan(
 		});
 		lines.push({ ...line, segments: unionOutline(bands) });
 	}
-
 	const footprints: PaperFootprintDraw[] = projection.footprints
 		.filter((footprint) => options.isFootprintMounted?.(footprint.entityId) ?? true)
 		.map((footprint) => {

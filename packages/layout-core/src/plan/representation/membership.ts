@@ -203,6 +203,7 @@ export function planTargetsLiveView(
  */
 export type MeasurementContext = {
 	readonly datumMeters: number;
+	readonly cutHeightMeters: number;
 	readonly cutElevation: number;
 	readonly depthMeters: number;
 	readonly lateralSpanHalfWidthMeters: number | null;
@@ -218,10 +219,24 @@ export function measurementContext(
 	context: PlanSourceContext,
 	tiers: PlanTiers | null = null,
 ): MeasurementContext {
+	// §6.4's world cut and depth bound: clamp below the next Level, then reach no
+	// deeper than the Level directly below's datum. Single-Level Plans have no
+	// tiers and keep the landed parameter values exactly.
+	const ceiling = tiers?.ceilingMeters;
+	const cutHeightMeters =
+		ceiling !== null && ceiling !== undefined
+			? Math.max(0, Math.min(parameters.cutHeightMeters, ceiling - context.datumMeters - 0.05))
+			: parameters.cutHeightMeters;
+	const cutElevation = context.datumMeters + cutHeightMeters;
+	const depthMeters =
+		tiers === null
+			? parameters.depthMeters
+			: Math.max(0, Math.min(parameters.depthMeters, cutElevation - tiers.depthBottomMeters));
 	return {
 		datumMeters: context.datumMeters,
-		cutElevation: context.datumMeters + parameters.cutHeightMeters,
-		depthMeters: parameters.depthMeters,
+		cutHeightMeters,
+		cutElevation,
+		depthMeters,
 		lateralSpanHalfWidthMeters: parameters.lateralSpanHalfWidthMeters,
 		filter: parameters.sourceKindFilter === null ? null : new Set(parameters.sourceKindFilter),
 		reveal: new Set(parameters.reveal),
@@ -254,13 +269,16 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	// One declared reason per candidate, in a fixed precedence order, so a consumer never
 	// has to guess which of two true exclusions was reported. The measured values are
 	// reported beside the reason either way.
+	// Physical tier is not a visibility reason: a source beyond the next datum is
+	// absent from this Plan even when revealed. Depth, span and type exclusions
+	// remain revealable, as they are on a single-Level Plan.
+	const outsideTier = context.tiers !== null && tierExcludes(candidate, context.tiers);
 	let reason: PlanMembershipReason = 'included';
 	if (context.filter !== null && !context.filter.has(candidate.sourceKind)) {
 		reason = 'filtered-type';
-	} else if (context.tiers !== null && tierExcludes(candidate, context.tiers)) {
-		// The candidate belongs wholly to another storey of a multi-Level compile:
-		// above this Level's ceiling, or below its datum. It is outside this Plan's
-		// depth tier, so it is neither placed nor pickable here. A tall Wall that
+	} else if (outsideTier) {
+		// The candidate is based at or above another Level's datum: it is outside this
+		// Plan's physical tier, so it is neither placed nor pickable here. A tall Wall that
 		// spans the working datum is not wholly below it and stays a `cut`.
 		reason = 'outside-depth';
 	} else if (
@@ -279,7 +297,7 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	}
 
 	const revealed = context.reveal.has(candidate.sourceId);
-	const eligible = reason === 'included' || revealed;
+	const eligible = !outsideTier && (reason === 'included' || revealed);
 	// No geometry means no stream: a revealed source with nothing to project stays a
 	// membership row and never becomes an empty primitive a consumer must defend against.
 	const stream: PlanStream | null = hasGeometry
@@ -355,7 +373,9 @@ export function sourceMembership(
 		sourceId,
 		sourceKind: first.candidate.sourceKind,
 		reason,
-		eligible: reason === 'included' || revealed,
+		// A source is eligible only when at least one placement is: a revealed
+		// source beyond the next datum stays physically absent (no placement).
+		eligible: entries.some((entry) => entry.eligible),
 		revealed,
 		// The source-level measurements are the ones a consumer needs to act on: the
 		// deepest extent that fell out of the window, and the nearest witness to the target.
@@ -464,9 +484,9 @@ export function evaluateLayoutPlan(
 		plan: {
 			generationId: context.generationId,
 			datumMeters: context.datumMeters,
-			cutHeightMeters: parameters.cutHeightMeters,
+			cutHeightMeters: measurement.cutHeightMeters,
 			cutElevationMeters: measurement.cutElevation,
-			depthMeters: parameters.depthMeters,
+			depthMeters: measurement.depthMeters,
 			lateralSpanHalfWidthMeters: parameters.lateralSpanHalfWidthMeters,
 			target: context.target,
 			sourceKindFilter:
@@ -479,7 +499,12 @@ export function evaluateLayoutPlan(
 			// produces at least one candidate, so the candidate grouping is the same set.
 			unmatchedRevealIds: [...measurement.reveal].filter((id) => !bySource.has(id)).sort(),
 			bounds: boundsOf(fragments),
-			levelBelow: levelBelowTrace(evaluated, measurement.tiers, context.generationId),
+			levelBelow: levelBelowTrace(
+				evaluated,
+				measurement.tiers,
+				context.generationId,
+				measurement.filter,
+			),
 		},
 	};
 }

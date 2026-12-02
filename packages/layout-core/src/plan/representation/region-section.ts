@@ -77,6 +77,7 @@ export function regionCandidatesOf(region: CompiledRegion): Candidate[] {
 	const base: Candidate = {
 		sourceKind: 'region',
 		sourceId: region.regionId,
+		levelId: region.floorId,
 		extent: { minY: region.bottomY, maxY: region.topY },
 		plan: { kind: 'polygon', polygon: region.footprint },
 		subRef: null,

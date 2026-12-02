@@ -5,7 +5,6 @@ import { unsupportedTransform, invalidFrame, nonFinitePoint, invalid, refusal } 
 import {
 	resolveDestinationSupport,
 	resolvePlacementSupport,
-	resolveSupport,
 	readContactMinY,
 	upright,
 	entityScale,

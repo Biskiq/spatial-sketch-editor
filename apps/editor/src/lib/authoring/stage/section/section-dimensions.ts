@@ -20,7 +20,12 @@
  * overlaps a higher-priority one; this module only orders and caps.
  */
 import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { PlanSourceKind, SectionEvaluation, SectionFragment, SectionVec2 } from '@portfolio/layout-core/world';
+import type {
+	PlanSourceKind,
+	SectionEvaluation,
+	SectionFragment,
+	SectionVec2,
+} from '@portfolio/layout-core/world';
 import { formatMeters } from '../stage-drafting';
 
 export type SectionDimensionAxis = 'horizontal' | 'vertical' | 'level';
