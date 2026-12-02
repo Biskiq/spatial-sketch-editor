@@ -903,13 +903,16 @@ jobs:
           node-version: 22
           cache: ${{ env.DIAGNOSE == 'true' && 'npm' || '' }}
       - name: Install for the diagnostic population
+        id: diagnostic-install
         if: env.DIAGNOSE == 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
+      # Each diagnostic step runs even after an earlier one failed, as the
+      # separate lint and suite jobs did, so one push reports every failure.
       - name: Formatting and lint
-        if: env.DIAGNOSE == 'true'
+        if: ${{ !cancelled() && env.DIAGNOSE == 'true' }}
         run: npx biome ci .
       - name: Run the diagnostic suites concurrently
-        if: env.DIAGNOSE == 'true'
+        if: ${{ !cancelled() && env.DIAGNOSE == 'true' && steps.diagnostic-install.outcome == 'success' }}
         env:
           SUITES: ${{ needs.prepare.outputs.diagnostic_suites }}
         # The tooling suite runs only when touched, like every other diagnostic
@@ -927,7 +930,7 @@ jobs:
           node tools/harness/run-group.mjs --suites "$(printf '%s\n' "$suites" | paste -sd'|' -)" --parallel 1 || status=1
           exit "$status"
       - name: Harness and admission controls
-        if: env.DIAGNOSE == 'true' && needs.prepare.outputs.harness_touched == '1'
+        if: ${{ !cancelled() && env.DIAGNOSE == 'true' && needs.prepare.outputs.harness_touched == '1' && steps.diagnostic-install.outcome == 'success' }}
         run: npm run test:harness
       - name: Download all suite evidence
         if: needs.prepare.outputs.profile != 'minimal' && env.DIAGNOSE != 'true'
