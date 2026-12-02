@@ -1,10 +1,11 @@
 /**
- * ML2 review round 3 — generation identity, normalization and store ownership.
+ * ML2 review — generation identity, normalization and store ownership.
  *
  * These are the regressions the review asked for beyond the merge contract:
  *
- * - the generation is a fixed-size digest, so its length and its construction
- *   work do not grow with the document; a warm compile rebuilds only the edited
+ * - the generation is a fixed-size digest; per-record digests are memoized, so a
+ *   one-Wall edit on a single-Level document rebuilds only the changed records
+ *   and stays bounded; a warm multi-Level compile rebuilds only the edited
  *   Level's generation;
  * - whole-Level reuse survives the normalization admission performs, so it fires
  *   on a structurally equal clone, on a ledger-only change and on an add/delete;
@@ -185,6 +186,27 @@ describe('ML2 review · generation size and locality', () => {
 		// The removed anti-pattern re-escaped the document; a one-Wall edit must
 		// not resurrect it.
 		expect(warm.counts.get('cache-key:json-chars') ?? 0).toBeLessThan(500_000);
+	});
+
+	it('bounds a one-Wall edit on a single-Level document', () => {
+		const document = storeys([{ id: 'ground', name: 'Ground', elevation: 0 }], 105);
+		const session = createLayoutDocumentCompileSession();
+		const cold = session.compile(document);
+		expect(cold.geometry.walls).toHaveLength(420);
+
+		const edited = withWall(document, 'ground-s0-w0', (wall) => ({
+			...wall,
+			thickness: WALL_THICKNESS * 1.25,
+		}));
+		const warm = observe(() => session.compile(edited));
+		expect(warm.result.stats.levelsReused).toBe(0);
+		// Before per-record caching this rebuilt the 1.57 M-character digest at
+		// 420 Walls. A one-Wall edit now rereads only the changed records, then
+		// frames one short digest per record: ~98 k characters here, well below
+		// the old whole-document cost.
+		const chars = warm.counts.get('generation:chars') ?? 0;
+		expect(chars).toBeGreaterThan(0);
+		expect(chars).toBeLessThan(120_000);
 	});
 });
 

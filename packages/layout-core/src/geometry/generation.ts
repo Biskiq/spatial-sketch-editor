@@ -16,6 +16,14 @@
  * whole-reused Levels keep the digest they already produced rather than
  * rebuilding it.
  *
+ * Every compiled record's digest is memoized in a WeakMap keyed by the record.
+ * Compiled records are immutable by construction, and an edit replaces only the
+ * records whose output changed, so a one-Wall edit rehashes only those records:
+ * the Level digest still walks every record, but it adds one cached 36-character
+ * digest per unchanged record instead of every record's `cacheKey`. Its cost is
+ * O(records) at a small constant plus the characters of what changed, never
+ * O(document characters).
+ *
  * Framing: every `add` is length-prefixed, so `['ab', 'c']` and `['a', 'bc']`
  * cannot produce one digest. Numbers are framed too, so `[1, 23]` and `[12, 3]`
  * stay distinct. `finish` also commits the total length, which makes a truncated
@@ -39,8 +47,16 @@ export type GenerationDigest = {
 	finish(): string;
 };
 
-/** Create one fixed-size generation writer. */
-export function createGenerationDigest(): GenerationDigest {
+/**
+ * Create one fixed-size generation writer.
+ *
+ * `countBuild` is false for a memoized record digest: it reads characters and
+ * counts `generation:chars`, but it is not a Level or document generation built
+ * by this compile.
+ */
+export function createGenerationDigest(
+	options: { readonly countBuild?: boolean } = {},
+): GenerationDigest {
 	const lanes: number[] = [...LANE_SEEDS];
 	let chars = 0;
 	let finished: string | null = null;
@@ -77,9 +93,10 @@ export function createGenerationDigest(): GenerationDigest {
 			}
 			finished = text;
 			// Work counts (inert without an observer): the characters the digest
-			// read, and one construction. A whole-reused Level constructs none.
+			// read, and one construction for a Level or document generation. A
+			// whole-reused Level constructs none; a cached record constructs none.
 			countWork('generation:chars', chars);
-			countWork('generation:built');
+			if (options.countBuild !== false) countWork('generation:built');
 			return finished;
 		},
 	};
@@ -104,10 +121,29 @@ function addBounds(digest: GenerationDigest, bounds: GenerationBounds | null): v
 }
 
 /**
+ * One compiled record's fixed-size digest, memoized by its identity.
+ *
+ * The compiler reuses a record object exactly while its compiled output is
+ * unchanged, so a new object is the proof that the record needs rehashing. The
+ * WeakMap does not retain records.
+ */
+const RECORD_GENERATIONS = new WeakMap<object, string>();
+
+function recordGeneration(record: object, fill: (digest: GenerationDigest) => void): string {
+	const cached = RECORD_GENERATIONS.get(record);
+	if (cached !== undefined) return cached;
+	const digest = createGenerationDigest({ countBuild: false });
+	fill(digest);
+	const value = digest.finish();
+	RECORD_GENERATIONS.set(record, value);
+	return value;
+}
+
+/**
  * The fixed-size digest of one Level's compiled output, from the records' own
- * identities. The `cacheKey` values are hashed as text rather than nested into a
- * JSON value: that is the whole difference between a 36-character generation
- * and one that re-escaped every Wall's key on every compile.
+ * identities. Each record's digest is cached, so an untouched record contributes
+ * one 36-character value rather than its full `cacheKey`; only the records whose
+ * output changed are hashed again.
  */
 export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelId: string): string {
 	const digest = createGenerationDigest();
@@ -116,40 +152,64 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	addBounds(digest, geometry.bounds);
 	for (const floor of geometry.floors) {
 		digest.add('floor');
-		digest.add(floor.floorId);
-		digest.addNumber(floor.elevation);
-		addBounds(digest, floor.bounds3);
-		digest.add(floor.cacheKey);
+		digest.add(
+			recordGeneration(floor, (record) => {
+				record.add(floor.floorId);
+				record.addNumber(floor.elevation);
+				addBounds(record, floor.bounds3);
+				record.add(floor.cacheKey);
+			}),
+		);
 	}
 	for (const room of geometry.rooms) {
 		digest.add('room');
-		digest.add(room.roomId);
-		digest.add(room.floorId);
-		digest.add(room.cacheKey);
+		digest.add(
+			recordGeneration(room, (record) => {
+				record.add(room.roomId);
+				record.add(room.floorId);
+				record.add(room.cacheKey);
+			}),
+		);
 	}
 	for (const wall of geometry.walls) {
 		digest.add('wall');
-		digest.add(wall.wallId);
-		digest.add(wall.floorId);
-		digest.add(wall.cacheKey);
+		digest.add(
+			recordGeneration(wall, (record) => {
+				record.add(wall.wallId);
+				record.add(wall.floorId);
+				record.add(wall.cacheKey);
+			}),
+		);
 	}
 	for (const junction of geometry.junctions ?? []) {
 		digest.add('junction');
-		digest.add(junction.junctionId);
-		digest.add(junction.floorId);
-		digest.add(junction.cacheKey);
+		digest.add(
+			recordGeneration(junction, (record) => {
+				record.add(junction.junctionId);
+				record.add(junction.floorId);
+				record.add(junction.cacheKey);
+			}),
+		);
 	}
 	for (const region of geometry.regions) {
 		digest.add('region');
-		digest.add(region.regionId);
-		digest.add(region.floorId);
-		digest.add(region.cacheKey);
+		digest.add(
+			recordGeneration(region, (record) => {
+				record.add(region.regionId);
+				record.add(region.floorId);
+				record.add(region.cacheKey);
+			}),
+		);
 	}
 	for (const object of geometry.objects) {
 		digest.add('object');
-		digest.add(object.objectId);
-		digest.add(object.cacheKey);
-		addBounds(digest, object.worldAabb);
+		digest.add(
+			recordGeneration(object, (record) => {
+				record.add(object.objectId);
+				record.add(object.cacheKey);
+				addBounds(record, object.worldAabb);
+			}),
+		);
 	}
 	digest.add('queries');
 	digest.addNumber(geometry.queries.points.length);

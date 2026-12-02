@@ -167,6 +167,10 @@ describe('S03 recorded pre-change selection differential', () => {
 			// baseline returns from 2.18 MB to ~114 KB. Every winner, point and pick
 			// field is unchanged (266 generationId values; 0 other diffs across 2,400
 			// samples).
+			// ML2 review 4 updates only generation IDs: per-record digest memoization
+			// changes how each Level digest is composed. Every winner, point and pick
+			// field is unchanged (266 generationId values; 0 other diffs across 2,400
+			// samples).
 			expect(actual).toEqual(expected);
 		}
 	});

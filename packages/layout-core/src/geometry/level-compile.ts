@@ -56,11 +56,13 @@ import type {
  *
  * `generationId` is a fixed-size digest of the per-Level generations and, from
  * ML4, the physical surface stage's revision. A Level's generation is a
- * fixed-size digest of its compiled output's own identities, so it is equal
- * exactly when that output is equal (up to a digest collision): a whole-reused
- * Level keeps its generation, and a recompile that rebuilds records with the
- * same identities keeps it too. Neither generation grows with the document or
- * re-serializes a nested Level generation.
+ * fixed-size digest of its compiled output's own identities, combined from
+ * memoized per-record digests: an unchanged compiled record contributes one
+ * short digest instead of having its full key rehashed. It is equal exactly when
+ * that output is equal (up to a digest collision): a whole-reused Level keeps
+ * its generation, and a recompile that rebuilds records with the same identities
+ * keeps it too. Neither generation grows with the document or re-serializes a
+ * nested Level generation.
  */
 
 /** One Level's compile within a document compile. */
