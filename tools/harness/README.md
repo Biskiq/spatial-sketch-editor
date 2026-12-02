@@ -80,11 +80,11 @@ Full run executes depends on the event:
 
 - A diagnostic push runs its cheap lanes when touched, and the harness controls
   only when it touches `tools/`, `.github/` or the dependency set.
-  Outside a verifier change the whole population (Biome, docs and the touched
-  suites, concurrently via `run-group.mjs --parallel 1`; a touched tooling
-  suite runs alone first) runs inside the merge gate job, so a push costs two
-  jobs instead of one per suite. After successful diagnostics, the final step
-  reports that the current commit still needs preflight and blocks queue entry.
+  Outside a verifier change, Biome, docs and the touched suites share the merge
+  gate job. When selected, tooling and architecture each run alone on that
+  runner. The remaining checks run concurrently via `run-group.mjs --parallel 1`.
+  A push costs two jobs instead of one per suite. After successful diagnostics,
+  the final step requests preflight for the current commit and blocks queue entry.
 - A readiness preflight (`verify` label or ready-for-review) and a merge group
   run the base verifier's selective plan (`integration --purpose preflight` or
   `integration`). The group replans the whole manifest on its own tree and

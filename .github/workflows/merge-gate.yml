@@ -886,11 +886,9 @@ jobs:
     env:
       # An ordinary diagnostic push (readiness active, no explicit request, not a
       # verifier change, not Minimal) runs its whole population in this job:
-      # static checks, tooling and documentation, and the touched cheap suites,
-      # concurrently. A separate job per suite cost more in setup than the
-      # suites themselves. The final check requests preflight even if these
-      # diagnostics pass. A verifier change and every certifying mode keep
-      # their own jobs.
+      # static checks, tooling, documentation and touched cheap suites share
+      # one checkout and install. The final check requests preflight even if
+      # diagnostics pass. Certifying runs keep their own jobs.
       DIAGNOSE: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.mode == 'diagnostic' && needs.prepare.outputs.verifier_changed != '1' && needs.prepare.outputs.profile != 'minimal' }}
     steps:
       - uses: actions/checkout@v4
@@ -920,22 +918,23 @@ jobs:
       - name: Formatting and lint
         if: ${{ !cancelled() && env.DIAGNOSE == 'true' }}
         run: npx biome ci .
-      - name: Run the diagnostic suites concurrently
+      - name: Run the diagnostic suites
         if: ${{ !cancelled() && env.DIAGNOSE == 'true' && steps.diagnostic-install.outcome == 'success' }}
         env:
           SUITES: ${{ needs.prepare.outputs.diagnostic_suites }}
-        # The tooling suite runs only when touched, like every other diagnostic
-        # suite, and alone: its spawn tests are timing-sensitive and timed out
-        # under the concurrent load on the first measured run. Every suite
-        # still runs after another one fails.
+        # Timing-sensitive Vitest lanes run alone on this runner. Architecture
+        # workers can time out reporting results while the type checks compete
+        # for resources. Keep the remaining checks concurrent.
         run: |
           npm exec -w @portfolio/editor -- svelte-kit sync
           suites=$(printf 'docs-check|%s' "$SUITES" | tr '|' '\n' | sed '/^$/d' | sort -u)
           status=0
-          if printf '%s\n' "$suites" | grep -qx 'npm run test:tooling'; then
-            node tools/harness/run-group.mjs --suites 'npm run test:tooling' || status=1
-            suites=$(printf '%s\n' "$suites" | grep -vx 'npm run test:tooling')
-          fi
+          for suite in 'npm run test:tooling' 'npm run test:arch'; do
+            if printf '%s\n' "$suites" | grep -Fxq "$suite"; then
+              node tools/harness/run-group.mjs --suites "$suite" || status=1
+              suites=$(printf '%s\n' "$suites" | grep -Fxv "$suite")
+            fi
+          done
           node tools/harness/run-group.mjs --suites "$(printf '%s\n' "$suites" | paste -sd'|' -)" --parallel 1 || status=1
           exit "$status"
       - name: Harness and admission controls
