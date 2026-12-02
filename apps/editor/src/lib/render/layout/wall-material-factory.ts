@@ -325,11 +325,13 @@ export function createVisitorWallMaterialFactory(
 
 	const factory: WallMeshMaterialFactory = (_surfaceKey, mesh, paintSide) => {
 		const look = paintSide === undefined ? defaultLook(mesh) : ensureLook(mesh, paintSide);
-		const wallId = mesh.wallRanges[0]?.segmentId;
-		const binding =
-			wallId !== undefined && paintSide !== undefined && look.material.metalness >= 0.5
-				? options.reflectionFor?.({ kind: 'wall-side', wallId, side: paintSide })
-				: null;
+		let binding: ReflectionBinding | null | undefined;
+		if (paintSide !== undefined && look.material.metalness >= 0.5 && options.reflectionFor) {
+			const wallId = mesh.wallRanges[0]?.segmentId;
+			if (wallId !== undefined) {
+				binding = options.reflectionFor({ kind: 'wall-side', wallId, side: paintSide });
+			}
+		}
 		const lease = leaseFor(look, binding);
 		return { material: lease.material };
 	};
