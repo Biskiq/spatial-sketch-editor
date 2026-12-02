@@ -41,8 +41,8 @@ export type FixtureLight = {
 	readonly kind: 'point' | 'spot';
 	/** Candela. */
 	readonly intensity: number;
-	/** Metres; 0 is unbounded. */
-	readonly range: number;
+	/** Metres; null is unbounded (the Scene omits `range`). */
+	readonly range: number | null;
 	/** Spot half-angle, radians. */
 	readonly angle: number;
 	/** Spot penumbra, 0–1. */
@@ -401,7 +401,7 @@ export function readScenario(search: URLSearchParams): Scenario {
 		light: {
 			kind: (search.get('kind') ?? 'point') as 'point' | 'spot',
 			intensity: num(search, 'intensity', Math.PI),
-			range: num(search, 'range', 6),
+			range: search.get('range') === '0' ? null : num(search, 'range', 6),
 			angle: (num(search, 'angle', 45) * Math.PI) / 180,
 			penumbra: num(search, 'penumbra', 0.5),
 			castShadow: search.get('shadow') === '1'
@@ -458,12 +458,16 @@ export function poses(scenario: Scenario): {
 	};
 }
 
-export function modelEntity(scenario: Scenario, pose: ReturnType<typeof poses>): SceneModelEntity {
+export function modelEntity(
+	scenario: Scenario,
+	pose: ReturnType<typeof poses>,
+	assetId = `probe-${scenario.candidate.slug}`
+): SceneModelEntity {
 	return {
 		kind: 'model',
 		id: `probe-body-${scenario.candidate.id}`,
 		name: `${scenario.candidate.label} body`,
-		assetId: `probe-${scenario.candidate.slug}`,
+		assetId,
 		fallback: 'lamp',
 		position: [...pose.bodyPosition],
 		rotation: [...pose.bodyRotation]

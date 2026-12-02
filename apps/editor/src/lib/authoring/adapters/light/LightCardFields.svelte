@@ -41,6 +41,7 @@
 		cardBeamText,
 		cardBrightnessText,
 		cardReachText,
+		cardShadowReason,
 		cardSummary,
 		cardTrackKeyValue,
 		intensityForTrack,
@@ -99,6 +100,7 @@
 	const shown = $derived.by(() => previewLight ?? light);
 	const kind = $derived<LightAdvancedKind | null>(light?.light ?? null);
 	const groups = $derived(kind === null ? [] : advancedGroupsFor(kind));
+	const shadowReason = $derived(shown === null ? null : cardShadowReason(shown));
 
 	$effect(() => {
 		void services.stage.selectionState().primary;
@@ -437,6 +439,9 @@
 					onclick={() => void commit({ castShadow: !light!.castShadow })}
 				></button>
 			</div>
+			{#if shadowReason !== null}
+				<p class="refusal" role="status" data-field="shadow-reason">{shadowReason}</p>
+			{/if}
 		</div>
 
 		{#if message !== ''}<p class="refusal" role="status">{message}</p>{/if}

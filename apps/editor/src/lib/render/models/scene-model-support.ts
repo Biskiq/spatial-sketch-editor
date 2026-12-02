@@ -23,6 +23,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { inspectModel } from '$lib/render/assets/model-utils';
 import { realizeModel } from './model-realization';
+import { extractModelParts } from './model-parts';
 import type {
 	ModelTemplate,
 	ModelTemplateLease,
@@ -30,17 +31,22 @@ import type {
 	SceneModelSupport,
 } from '../scene-model-representation';
 
-/** Where a template's bytes come from: a GLB URL in, a parsed scene out. */
-export type ModelTemplateFetch = (url: string) => Promise<ModelTemplate>;
+/** Where a template's bytes come from: a GLB URL and asset id in, a parsed scene out. */
+export type ModelTemplateFetch = (url: string, assetId: string) => Promise<ModelTemplate>;
 
 function gltfFetch(): ModelTemplateFetch {
 	const loader = new GLTFLoader();
 	loader.setMeshoptDecoder(MeshoptDecoder);
-	return async (url) => {
+	return async (url, assetId) => {
 		const gltf = await loader.loadAsync(url);
+		// Associations are read here, at load and **before** any clone: they are the
+		// parser's own glTF node/mesh/primitive indices, the one identity a later
+		// traversal reorder or a display name cannot change.
+		const parts = extractModelParts(gltf.scene, gltf.parser.associations, assetId);
 		return {
 			template: gltf.scene,
 			animationNames: gltf.animations.map((animation) => animation.name).filter(Boolean),
+			parts,
 		};
 	};
 }
@@ -79,12 +85,15 @@ export function createModelTemplateLoader(
 	let leases = 0;
 	let disposed = false;
 
-	function entryFor(url: string): CacheEntry {
-		const hit = cache.get(url);
+	function entryFor(url: string, assetId: string): CacheEntry {
+		// The same bytes may be requested under two asset ids (a probe copy and the
+		// shipped pin); roles are authorised per id, so the id is part of the key.
+		const key = `${assetId}|${url}`;
+		const hit = cache.get(key);
 		if (hit !== undefined) return hit;
 		requested += 1;
 		const entry: CacheEntry = {
-			promise: fetch(url).then((loaded) => {
+			promise: fetch(url, assetId).then((loaded) => {
 				// A template that arrives after the Canvas went away is never drawn.
 				if (disposed) freeTemplate(loaded.template);
 				else entry.template = loaded.template;
@@ -94,16 +103,16 @@ export function createModelTemplateLoader(
 		};
 		entry.promise.catch(() => {
 			failed += 1;
-			if (cache.get(url) === entry) cache.delete(url);
+			if (cache.get(key) === entry) cache.delete(key);
 		});
-		cache.set(url, entry);
+		cache.set(key, entry);
 		return entry;
 	}
 
 	return {
-		acquire(url): ModelTemplateLease {
+		acquire(url, assetId): ModelTemplateLease {
 			if (disposed) throw new Error('the model loader has been disposed');
-			const entry = entryFor(url);
+			const entry = entryFor(url, assetId);
 			leases += 1;
 			let released = false;
 			return {

@@ -52,7 +52,10 @@
 	const modelUrl =
 		shipped?.productionFile ??
 		`/probe-models/${scenario.candidate.slug}/probe-${scenario.variant}.glb`;
-	const modelUrls = new Map([[`probe-${scenario.candidate.slug}`, modelUrl]]);
+	// P6: a shipped fixture is a catalogue entity, so its asset id is the one the
+	// pinned draw-role manifest names. The retained D8 copies keep the probe id.
+	const modelAssetId = shipped?.assetId ?? `probe-${scenario.candidate.slug}`;
+	const modelUrls = new Map([[modelAssetId, modelUrl]]);
 	probe.scenario = {
 		candidate: scenario.candidate.id,
 		world: scenario.world.id,
@@ -133,7 +136,7 @@
 			name: `${scenario.candidate.label} emitter`,
 			color: LIGHT_COLOR,
 			intensity: scenario.light.intensity,
-			range: scenario.light.range,
+			...(scenario.light.range === null ? {} : { range: scenario.light.range }),
 			castShadow: scenario.light.castShadow,
 			position: [...pose.anchor] as [number, number, number],
 			rotation: [...pose.lightRotation] as [number, number, number]
@@ -166,7 +169,7 @@
 					...scenario.world.context,
 					...(scenario.ceiling === 'panel' ? [ceilingPanel(scenario.world)] : []),
 					...(scenario.floor === 'slab' ? [floorSlab(scenario.world)] : []),
-					modelEntity(scenario, pose),
+					modelEntity(scenario, pose, modelAssetId),
 					lightEntity()
 				];
 				const projectId = `d8c-probe-${scenario.candidate.id}-${scenario.world.id}`;

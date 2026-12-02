@@ -35,6 +35,7 @@ import type {
 	ModelRealizationOptions,
 	ModelStyle,
 } from './models/model-realization';
+import type { ModelPartResolution } from './models/model-parts';
 
 /**
  * A drawn instance's inspection. Structurally the asset catalogue's `AssetMetrics`,
@@ -49,10 +50,15 @@ export type SceneModelMetrics = {
 	animationNames: string[];
 };
 
-/** A parsed model: the template every instance clones, and its animation names. */
+/** A parsed model: the template every instance clones, its animation names and its parts. */
 export type ModelTemplate = {
 	readonly template: Object3D;
 	readonly animationNames: readonly string[];
+	/**
+	 * The pinned primitive roles resolved at load. Absent means an unqualified
+	 * template: the pre-P6 whole-model behaviour, with no role split.
+	 */
+	readonly parts?: ModelPartResolution;
 };
 
 /** One instance's claim on a URL's template. `release` is idempotent. */
@@ -74,7 +80,8 @@ export type ModelLoaderStats = {
 
 /** The per-Canvas template cache. */
 export type ModelTemplateLoader = {
-	acquire(url: string): ModelTemplateLease;
+	/** `assetId` authorises the pinned part inventory; the URL alone cannot. */
+	acquire(url: string, assetId: string): ModelTemplateLease;
 	stats(): ModelLoaderStats;
 	dispose(): void;
 };
@@ -98,6 +105,10 @@ export type SceneModelStatus = 'loading' | 'ready' | 'failed' | 'fallback';
 export type SceneModelState = {
 	readonly status: SceneModelStatus;
 	readonly error?: string;
+	/** The admission state of the arrived template's pinned primitive roles. */
+	readonly parts?: ModelPartResolution['kind'];
+	/** Why a pinned inventory was unavailable for the arrived bytes. */
+	readonly partsReason?: string;
 	/** The drawn instance's inspection, in the asset's own frame. */
 	readonly metrics?: SceneModelMetrics;
 	readonly bounds?: Box3;
@@ -179,6 +190,7 @@ type Arrival = {
 	readonly support: SceneModelSupport;
 	readonly template: Object3D;
 	readonly animationNames: readonly string[];
+	readonly parts: ModelPartResolution;
 };
 
 /** The style one presentation applies, captured when the presentation starts. */
@@ -372,6 +384,7 @@ export function createSceneModelRepresentation(
 			const next = current.support.realize(current.template, {
 				asset: current.url,
 				store: options.store,
+				parts: current.parts,
 				...style,
 			});
 			const inspection = current.support.inspect(next.root, current.animationNames);
@@ -386,6 +399,10 @@ export function createSceneModelRepresentation(
 				metrics: inspection.metrics,
 				bounds: inspection.bounds,
 				animationNames: current.animationNames,
+				parts: current.parts.kind,
+				...(current.parts.kind === 'unavailable'
+					? { partsReason: current.parts.reason }
+					: {}),
 			});
 			options.casters.publish({ kind: 'arrived', entity: entry.caster });
 			options.onDrawn?.(entry.id);
@@ -514,7 +531,7 @@ export function createSceneModelRepresentation(
 	function startLoad(entry: Entry, support: SceneModelSupport, url: string): void {
 		loader ??= support.createLoader();
 		const token = entry.gate.begin();
-		const lease = loader.acquire(url);
+		const lease = loader.acquire(url, entry.item.assetId);
 		entry.lease = lease;
 		track(
 			lease.ready.then(
@@ -526,6 +543,7 @@ export function createSceneModelRepresentation(
 						support,
 						template: loaded.template,
 						animationNames: loaded.animationNames,
+						parts: loaded.parts ?? { kind: 'unqualified' },
 					};
 					present(entry);
 				},

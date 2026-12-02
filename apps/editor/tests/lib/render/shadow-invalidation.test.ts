@@ -268,6 +268,52 @@ describe('T1.P02.S06 H9 — shadow invalidation', () => {
 		controller.dispose();
 	});
 
+	it('submits six Point faces and one Spot face after one admitted change', () => {
+		const point = light({ isPointLight: true });
+		const spot = light();
+		const { scene, renderer, frame } = fakeStage([point, spot]);
+		const controller = createShadowInvalidation({ renderer, scene });
+		frame();
+		expect(controller.stats()).toEqual({ passes: 2, maps: 7, invalidations: 0 });
+
+		// One admitted Scene change (a light edit, a caster move, an Undo or a
+		// replacement) marks both maps once; the point still submits six faces.
+		controller.invalidate();
+		frame();
+		expect(controller.stats()).toEqual({ passes: 4, maps: 14, invalidations: 1 });
+		// Settled: an orbit is not a shadow input.
+		frame();
+		frame();
+		expect(controller.stats()).toEqual({ passes: 4, maps: 14, invalidations: 1 });
+		controller.dispose();
+	});
+
+	it('starts a recovered renderer fully invalidated and ignores a disposed generation', () => {
+		const first = fakeStage([light()]);
+		const firstController = createShadowInvalidation({
+			renderer: first.renderer,
+			scene: first.scene,
+		});
+		first.frame();
+		expect(firstController.stats().passes).toBe(1);
+		firstController.dispose();
+		// A late dependency report from the replaced generation changes nothing.
+		firstController.invalidate();
+		firstController.invalidateSun();
+		expect(firstController.stats()).toEqual({ passes: 1, maps: 1, invalidations: 0 });
+
+		// The recovered Canvas owns a fresh controller and owes every map once before
+		// its first drawn frame, exactly like a cold mount.
+		const recovered = fakeStage([light({ isPointLight: true })]);
+		const recoveredController = createShadowInvalidation({
+			renderer: recovered.renderer,
+			scene: recovered.scene,
+		});
+		recovered.frame();
+		expect(recoveredController.stats()).toEqual({ passes: 1, maps: 6, invalidations: 0 });
+		recoveredController.dispose();
+	});
+
 	it('restores the renderer and Three’s own default when disposed', () => {
 		const { scene, renderer } = fakeStage([light()]);
 		const original = renderer.render;

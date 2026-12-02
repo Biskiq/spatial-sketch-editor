@@ -21,6 +21,7 @@ import {
 } from '$lib/authoring/look/light-color';
 import { lightForward, rotationForLightDirection } from '$lib/authoring/look/light-aim';
 import { lightKindLabel, radiansToDegrees } from '$lib/authoring/look/light-units';
+import { cardShadowRefusal } from './light-card-controls';
 
 export type LightAdvancedKind = 'point' | 'spot';
 export type LightAdvancedLight = {
@@ -287,7 +288,12 @@ const shadowRow: LightAdvancedRow = {
 	control: { kind: 'toggle' },
 	read: (light) => light.castShadow,
 	write: (value) => ({ castShadow: Boolean(value) }),
-	summary: (light) => (light.castShadow ? 'On' : 'Off'),
+	summary: (light) =>
+		light.castShadow
+			? cardShadowRefusal(light) === null
+				? 'On'
+				: 'On · unavailable'
+			: 'Off',
 };
 
 /** Groups in the approved fixed order. */
@@ -334,7 +340,12 @@ export const LIGHT_ADVANCED_GROUPS: readonly LightAdvancedGroup[] = [
 		label: 'Shadows',
 		kinds: ALL,
 		rows: [shadowRow],
-		summary: (light) => (light.castShadow ? 'On' : 'Off'),
+		summary: (light) =>
+			light.castShadow
+				? cardShadowRefusal(light) === null
+					? 'On'
+					: 'On · unavailable'
+				: 'Off',
 	},
 ];
 

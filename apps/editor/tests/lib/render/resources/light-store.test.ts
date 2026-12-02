@@ -77,6 +77,39 @@ describe('light store: one realizer, explicit lifetime', () => {
 		expect(store.stats()).toEqual({ live: 1, created: 1, disposed: 0, updated: 1 });
 	});
 
+	it('applies the derived local shadow projection and reprojects only when it moved', () => {
+		const store = createLightStore();
+		const finite = { ...POINT, shadowNear: 0.375, shadowFar: 6 };
+		const lease = store.acquire(finite);
+		const camera = lease.light.shadow.camera;
+		expect([camera.near, camera.far]).toEqual([0.375, 6]);
+		const projection = camera.projectionMatrix.clone();
+
+		// An equal descriptor is still a no-op.
+		expect(lease.update(finite)).toBe(false);
+		expect(camera.projectionMatrix).toEqual(projection);
+
+		// A finite → Unlimited transition writes the far plane explicitly: no 6 m
+		// frustum survives into a 500 m world.
+		expect(lease.update({ ...POINT, shadowNear: 0.5, shadowFar: 500 })).toBe(true);
+		expect([camera.near, camera.far]).toEqual([0.5, 500]);
+		expect(camera.projectionMatrix).not.toEqual(projection);
+
+		// A refused descriptor draws no shadow and leaves the camera where it was.
+		const refused = store.acquire({ ...POINT, castShadow: false, shadowRefused: 'reach-out-of-range' });
+		expect(refused.light.castShadow).toBe(false);
+		expect([refused.light.shadow.camera.near, refused.light.shadow.camera.far]).toEqual([0.5, 500]);
+		store.dispose();
+	});
+
+	it('applies the same projection to a Spot', () => {
+		const store = createLightStore();
+		const lease = store.acquire({ ...SPOT, castShadow: true, shadowNear: 0.02, shadowFar: 9.5 });
+		expect([lease.light.shadow.camera.near, lease.light.shadow.camera.far]).toEqual([0.02, 9.5]);
+		lease.release();
+		store.dispose();
+	});
+
 	it('refuses a kind change: replacement is release then acquire', () => {
 		const store = createLightStore();
 		const lease = store.acquire(POINT);

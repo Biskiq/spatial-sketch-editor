@@ -66,7 +66,7 @@
 		// (fixture castShadow cleared, a diagnostic near plane) must re-render them.
 		const holder = scene.getObjectByName(`SceneLight:${lightId}`);
 		holder?.traverse((object) => {
-			const shadowed = object as Light & { shadow?: { camera: { near: number; updateProjectionMatrix(): void }; needsUpdate: boolean } };
+			const shadowed = object as Light & { shadow?: { camera: { near: number; far: number; updateProjectionMatrix(): void }; needsUpdate: boolean } };
 			if (!(object instanceof Light) || !object.castShadow || shadowed.shadow === undefined) return;
 			if (shadowNear !== null && shadowed.shadow.camera.near !== shadowNear) {
 				shadowed.shadow.camera.near = shadowNear;
@@ -75,6 +75,7 @@
 			if (shadowNear !== null || !bodyShadow) shadowed.shadow.needsUpdate = true;
 			if (probe.emitterAudit && typeof probe.emitterAudit === 'object') {
 				(probe.emitterAudit as Record<string, unknown>).shadowNear = shadowed.shadow.camera.near;
+				(probe.emitterAudit as Record<string, unknown>).shadowFar = shadowed.shadow.camera.far;
 			}
 		});
 	}, { stage: renderStage, before: autoRenderTask, autoInvalidate: false });
@@ -172,6 +173,14 @@
 		});
 		probe.meshes = meshes;
 		probe.materials = [...seen.values()];
+		// P6: the realized draw flags per primitive, so glass/bulb exclusion is
+		// read from the actual meshes rather than inferred from the capture.
+		(probe as Record<string, unknown>).fixtureParts = fixtureMeshes.map((mesh) => ({
+			name: mesh.name,
+			material: materialsOf(mesh)[0]?.name ?? null,
+			castShadow: mesh.castShadow,
+			receiveShadow: mesh.receiveShadow
+		}));
 
 		// Mount: a ray from inside the room toward the datum, against everything but the fixture.
 		const raycaster = new Raycaster();

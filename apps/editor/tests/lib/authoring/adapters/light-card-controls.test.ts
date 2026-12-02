@@ -10,6 +10,8 @@ import {
 	cardBeamText,
 	cardBrightnessText,
 	cardReachText,
+	cardShadowReason,
+	cardShadowRefusal,
 	cardSummary,
 	intensityForTrack,
 	penumbraForTrack,
@@ -104,6 +106,28 @@ describe('Reach', () => {
 		expect(cardReachText(12)).toBe('12 m');
 		expect(cardReachText(undefined)).toBe('Unlimited');
 		expect(cardReachText(0)).toBe('Unlimited · stored 0');
+	});
+});
+
+describe('Shadow projection reason', () => {
+	it('is absent while Shadow is off or the authored values project', () => {
+		expect(cardShadowRefusal({ light: 'point', castShadow: false, range: 2_000_000 })).toBeNull();
+		expect(cardShadowReason({ light: 'point', castShadow: false, range: 2_000_000 })).toBeNull();
+		expect(cardShadowRefusal({ light: 'point', castShadow: true, range: 6 })).toBeNull();
+		expect(cardShadowRefusal({ light: 'point', castShadow: true, range: undefined })).toBeNull();
+		expect(cardShadowRefusal({ light: 'spot', castShadow: true, range: 6, angle: Math.PI / 5 })).toBeNull();
+	});
+
+	it('names the refused limit beside the existing control without editing it', () => {
+		expect(cardShadowRefusal({ light: 'point', castShadow: true, range: 2_000_000 })).toBe(
+			'reach-out-of-range'
+		);
+		expect(cardShadowReason({ light: 'point', castShadow: true, range: 2_000_000 })).toContain(
+			'Reach is outside'
+		);
+		expect(
+			cardShadowReason({ light: 'spot', castShadow: true, range: 6, angle: 0.00001 })
+		).toContain('Beam half-angle is outside');
 	});
 });
 

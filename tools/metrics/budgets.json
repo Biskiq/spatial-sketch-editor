@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 769,
+			"lines": 787,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
@@ -307,7 +307,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/light/LightCardFields.svelte",
-			"lines": 628,
+			"lines": 633,
 			"reason": "The Light Card fields: kind, name, intensity/colour controls and one subject writer share the accepted light and its placement state; coarse hit areas keep the compact controls operable."
 		},
 		{
@@ -502,7 +502,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 651,
+			"lines": 668,
 			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract."
 		},
 		{
@@ -778,7 +778,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 526,
+			"lines": 532,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
