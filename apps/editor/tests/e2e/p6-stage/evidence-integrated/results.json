@@ -1,0 +1,174 @@
+{
+  "capturedAt": "2026-12-02T22:29:11.578Z",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "steps": [],
+      "observedBackend": "webgpu",
+      "screenshots": [
+        "webgpu-plan-living-shadow-on.png",
+        "webgpu-plan-paper-shadow-on.png",
+        "webgpu-plan-paper-grid-toggled.png",
+        "webgpu-plan-paper-shadow-off.png"
+      ],
+      "card": {
+        "refusal": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 2000000 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Shadow unavailable: Reach is outside 0.0001–1,000,000 m. The light and Reach are unchanged. | Advanced | 2000000.0 m · 1× | ⌄ | Delete | Duplicate",
+        "shadowChecked": "true",
+        "recovered": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+        "unlimited": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | Unlimited | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | ∞ · 1× | ⌄ | Delete | Duplicate",
+        "undo": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 4.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 4.0 m · 1× | ⌄ | Delete | Duplicate",
+        "spot": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Advanced | 60° · 1× · no shadow | ⌄ | Delete | Duplicate | Look through",
+        "spotAdvanced": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Colour | Neutral white | Brightness | 1× | Shape | 30° · sharp · unlimited | Position | -1.90 · 2.20 · 0.34 m | Shadows | Off | Advanced | ⌄ | Delete | Duplicate | Look through",
+        "reopenedPoint": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 4.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 4.0 m · 1× | ⌄ | Delete | Duplicate",
+        "reopenedSpot": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Advanced | 60° · 1× · shadow | ⌄ | Delete | Duplicate | Look through",
+        "planAppearance": {
+          "living": "false",
+          "paper": "true"
+        },
+        "gridBefore": "Grid on",
+        "gridAfter": "Grid off"
+      },
+      "deltas": {
+        "recovery": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "shadowOffChange": {
+          "passes": 1,
+          "maps": 1,
+          "invalidations": 3
+        },
+        "shadowOnChange": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "orbit": {
+          "passes": 0,
+          "maps": 0,
+          "invalidations": 0
+        },
+        "unlimited": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "undo": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "spot": {
+          "passes": 3,
+          "maps": 8,
+          "invalidations": 4
+        }
+      },
+      "baseline": {
+        "passes": 1,
+        "maps": 1,
+        "invalidations": 5
+      },
+      "afterReopen": {
+        "passes": 3,
+        "maps": 8,
+        "invalidations": 3
+      }
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "steps": [],
+      "observedBackend": "webgl2",
+      "screenshots": [
+        "webgl2-plan-living-shadow-on.png",
+        "webgl2-plan-paper-shadow-on.png",
+        "webgl2-plan-paper-grid-toggled.png",
+        "webgl2-plan-paper-shadow-off.png",
+        "webgl2-context-recovered.png"
+      ],
+      "card": {
+        "refusal": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 2000000 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Shadow unavailable: Reach is outside 0.0001–1,000,000 m. The light and Reach are unchanged. | Advanced | 2000000.0 m · 1× | ⌄ | Delete | Duplicate",
+        "shadowChecked": "true",
+        "recovered": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+        "unlimited": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | Unlimited | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | ∞ · 1× | ⌄ | Delete | Duplicate",
+        "undo": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 4.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 4.0 m · 1× | ⌄ | Delete | Duplicate",
+        "spot": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Advanced | 60° · 1× · no shadow | ⌄ | Delete | Duplicate | Look through",
+        "spotAdvanced": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Colour | Neutral white | Brightness | 1× | Shape | 30° · sharp · unlimited | Position | -1.90 · 2.20 · 0.34 m | Shadows | Off | Advanced | ⌄ | Delete | Duplicate | Look through",
+        "reopenedPoint": "LIGHT | Extreme Point | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 4.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 4.0 m · 1× | ⌄ | Delete | Duplicate",
+        "reopenedSpot": "LIGHT | Spot light | Spot light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Neutral | Candle | Neutral | Sky | Beam | 60° wide · 0% soft | 60° | Shadow | Advanced | 60° · 1× · shadow | ⌄ | Delete | Duplicate | Look through",
+        "planAppearance": {
+          "living": "false",
+          "paper": "true"
+        },
+        "gridBefore": "Grid on",
+        "gridAfter": "Grid off",
+        "afterLoss": {
+          "phase": "unavailable",
+          "canvases": 0,
+          "body": "Biskiq | P6 extreme Reach (webgl2) | ▾ | World | Experience | ⌘K | Nothing to redo. | Unsaved changes | Preview | Create an Experience in the Experience lens to Preview it. | Rendering is unavailable on this device. | Retry | Project | All | Extreme Point | Spot light | Caster | LIGHT | Extreme Point | Point light | Brightness | 1× | ¼×"
+        },
+        "recoveredBackend": "webgl2"
+      },
+      "deltas": {
+        "recovery": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "shadowOffChange": {
+          "passes": 1,
+          "maps": 1,
+          "invalidations": 3
+        },
+        "shadowOnChange": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "orbit": {
+          "passes": 0,
+          "maps": 0,
+          "invalidations": 0
+        },
+        "unlimited": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "undo": {
+          "passes": 2,
+          "maps": 7,
+          "invalidations": 3
+        },
+        "spot": {
+          "passes": 3,
+          "maps": 8,
+          "invalidations": 4
+        },
+        "contextRecovery": {
+          "passes": 3,
+          "maps": 8,
+          "invalidations": 3
+        }
+      },
+      "baseline": {
+        "passes": 1,
+        "maps": 1,
+        "invalidations": 5
+      },
+      "afterReopen": {
+        "passes": 3,
+        "maps": 8,
+        "invalidations": 3
+      }
+    }
+  },
+  "conditions": [
+    "Authored lights render only with a Sky; Daylight includes one Sun shadow pass/map in every invalidation.",
+    "Point-only cost is isolated by comparing an identical Reach change with Shadow off (1/1) and on (2/7 in Daylight).",
+    "No product catcher toggle exists; Grid is the drafting aid. Visitor comparison needs a Preview Experience and was not reachable in this seeded project.",
+    "WebGPU device loss was not simulated; only the WebGL2 context-loss path was exercised."
+  ],
+  "failures": []
+}

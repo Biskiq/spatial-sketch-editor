@@ -10,6 +10,14 @@
  * drag or a key, never on open.
  */
 import { LIGHT_INTENSITY_REFERENCE } from '$lib/authoring/look/light-units';
+import {
+	LOCAL_SHADOW_REACH_MAX,
+	LOCAL_SHADOW_REACH_MIN,
+	LOCAL_SHADOW_SPOT_MAX_HALF_ANGLE,
+	LOCAL_SHADOW_SPOT_MIN_HALF_ANGLE,
+	localShadowProjection,
+	type LocalShadowRefusal,
+} from '$lib/light/projection';
 
 const clamp = (value: number, low: number, high: number): number =>
 	Math.min(high, Math.max(low, value));
@@ -171,6 +179,41 @@ export function cardReachText(range: number | undefined): string {
 	if (range === undefined) return 'Unlimited';
 	if (!(range > 0)) return 'Unlimited · stored 0';
 	return `${range.toFixed(range < 10 ? 1 : 0)} m`;
+}
+
+/* ---------- Shadow projection ---------- */
+
+/** The authored light fields the projection rule reads; no fixture association. */
+export type CardShadowLight = {
+	readonly light: 'point' | 'spot';
+	readonly range?: number;
+	readonly angle?: number;
+	readonly castShadow: boolean;
+};
+
+/**
+ * Why a requested local shadow has no finite projection, or null when it has one.
+ * The Card shows this beside the existing Shadow toggle; it never edits Reach or
+ * Beam, and the light keeps illuminating exactly as authored.
+ */
+export function cardShadowRefusal(light: CardShadowLight): LocalShadowRefusal | null {
+	if (!light.castShadow) return null;
+	const projection = localShadowProjection({
+		kind: light.light,
+		distance: light.range ?? 0,
+		angle: light.angle,
+	});
+	return projection.kind === 'refused' ? projection.reason : null;
+}
+
+/** The one-line reason shown under the Shadow row, or null. */
+export function cardShadowReason(light: CardShadowLight): string | null {
+	const refusal = cardShadowRefusal(light);
+	if (refusal === null) return null;
+	if (refusal === 'reach-out-of-range') {
+		return `Shadow unavailable: Reach is outside ${LOCAL_SHADOW_REACH_MIN}–${LOCAL_SHADOW_REACH_MAX.toLocaleString('en-US')} m. The light and Reach are unchanged.`;
+	}
+	return `Shadow unavailable: Beam half-angle is outside ${(LOCAL_SHADOW_SPOT_MIN_HALF_ANGLE * 180) / Math.PI}°–${(LOCAL_SHADOW_SPOT_MAX_HALF_ANGLE * 180) / Math.PI}°. The light and Beam are unchanged.`;
 }
 
 /* ---------- Foot ---------- */

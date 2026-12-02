@@ -49,8 +49,14 @@
 		shadowNear: number | null;
 		/** Diagnostic only: material-name suffixes whose meshes do not cast (e.g. bulb, glass). */
 		noCast: readonly string[];
+		/** P6 patch centres in world metres, or null outside the patch witness. */
+		patchPoints?: {
+			readonly lid: readonly [number, number, number];
+			readonly wall: readonly [number, number, number];
+			readonly receiver: readonly [number, number, number];
+		} | null;
 	};
-	let { bodyId, lightId, mount, mountPoint, wallNormal, anchorWorld, anchorLocal, mask, bodyShadow, shadowNear, noCast }: Props =
+	let { bodyId, lightId, mount, mountPoint, wallNormal, anchorWorld, anchorLocal, mask, bodyShadow, shadowNear, noCast, patchPoints = null }: Props =
 		$props();
 
 	const { scene, camera, renderStage, autoRenderTask } = useThrelte();
@@ -66,7 +72,7 @@
 		// (fixture castShadow cleared, a diagnostic near plane) must re-render them.
 		const holder = scene.getObjectByName(`SceneLight:${lightId}`);
 		holder?.traverse((object) => {
-			const shadowed = object as Light & { shadow?: { camera: { near: number; updateProjectionMatrix(): void }; needsUpdate: boolean } };
+			const shadowed = object as Light & { shadow?: { camera: { near: number; far: number; updateProjectionMatrix(): void }; needsUpdate: boolean } };
 			if (!(object instanceof Light) || !object.castShadow || shadowed.shadow === undefined) return;
 			if (shadowNear !== null && shadowed.shadow.camera.near !== shadowNear) {
 				shadowed.shadow.camera.near = shadowNear;
@@ -75,6 +81,7 @@
 			if (shadowNear !== null || !bodyShadow) shadowed.shadow.needsUpdate = true;
 			if (probe.emitterAudit && typeof probe.emitterAudit === 'object') {
 				(probe.emitterAudit as Record<string, unknown>).shadowNear = shadowed.shadow.camera.near;
+				(probe.emitterAudit as Record<string, unknown>).shadowFar = shadowed.shadow.camera.far;
 			}
 		});
 	}, { stage: renderStage, before: autoRenderTask, autoInvalidate: false });
@@ -172,6 +179,14 @@
 		});
 		probe.meshes = meshes;
 		probe.materials = [...seen.values()];
+		// P6: the realized draw flags per primitive, so glass/bulb exclusion is
+		// read from the actual meshes rather than inferred from the capture.
+		(probe as Record<string, unknown>).fixtureParts = fixtureMeshes.map((mesh) => ({
+			name: mesh.name,
+			material: materialsOf(mesh)[0]?.name ?? null,
+			castShadow: mesh.castShadow,
+			receiveShadow: mesh.receiveShadow
+		}));
 
 		// Mount: a ray from inside the room toward the datum, against everything but the fixture.
 		const raycaster = new Raycaster();
@@ -213,6 +228,20 @@
 				angle: (realized as Light & { angle?: number }).angle ?? null,
 				penumbra: (realized as Light & { penumbra?: number }).penumbra ?? null,
 				castShadow: realized.castShadow,
+				reach: (realized as Light & { distance?: number }).distance ?? null,
+				casterDistanceMeters: (() => {
+					let nearest = Number.POSITIVE_INFINITY;
+					for (const mesh of fixtureMeshes) {
+						const positions = mesh.geometry.getAttribute('position');
+						if (positions === undefined) continue;
+						mesh.updateWorldMatrix(true, false);
+						for (let index = 0; index < positions.count; index += 1) {
+							const vertex = new Vector3().fromBufferAttribute(positions, index).applyMatrix4(mesh.matrixWorld);
+							nearest = Math.min(nearest, vertex.distanceTo(world));
+						}
+					}
+					return Number.isFinite(nearest) ? Number(nearest.toFixed(6)) : null;
+				})(),
 				world: world.toArray().map((v) => Number(v.toFixed(5))),
 				expectedWorld: anchorWorld,
 				bodyLocal: local.toArray().map((v) => Number(v.toFixed(5))),
@@ -241,6 +270,31 @@
 		(probe.mountAudit as Record<string, unknown>).presentation = frame
 			? { position: frame.position.toArray(), scale: frame.scale.toArray(), quaternion: frame.quaternion.toArray() }
 			: null;
+		if (patchPoints !== null) {
+			const target = camera.current;
+			const canvas = state?.renderer?.domElement;
+			if (target !== null && canvas !== null && canvas !== undefined) {
+				const projected: Record<string, unknown> = {};
+				for (const [name, point] of Object.entries(patchPoints)) {
+					const screen = new Vector3(...point).project(target);
+					const x = (screen.x * 0.5 + 0.5) * canvas.clientWidth;
+					const y = (-screen.y * 0.5 + 0.5) * canvas.clientHeight;
+					projected[name] = {
+						world: point,
+						x: Number(x.toFixed(2)),
+						y: Number(y.toFixed(2)),
+						visible:
+							screen.z > -1 &&
+							screen.z < 1 &&
+							x >= 0 &&
+							y >= 0 &&
+							x < canvas.clientWidth &&
+							y < canvas.clientHeight
+					};
+				}
+				(window as Window & { __P6_PATCHES__?: unknown }).__P6_PATCHES__ = projected;
+			}
+		}
 		if (!bodyShadow) for (const mesh of fixtureMeshes) mesh.castShadow = false;
 		for (const mesh of fixtureMeshes) {
 			if (materialsOf(mesh).some((material) => noCast.some((suffix) => material.name.endsWith(suffix)))) mesh.castShadow = false;

@@ -29,7 +29,7 @@
 	import { sceneModelSupport } from '$lib/render/models/scene-model-support';
 	import { getShippedModelByAssetId } from '$lib/visitor/shipped-static-registry';
 	import Reporter from './Reporter.svelte';
-	import { cameraFor, ceilingPanel, floorSlab, LIGHT_COLOR, modelEntity, poses, readScenario } from './config';
+	import { cameraFor, ceilingPanel, floorSlab, LIGHT_COLOR, modelEntity, p6PatchPoints, p6Receiver, poses, readScenario } from './config';
 	import { markFailed, markModelDrawn, probe } from './probe-state';
 
 	const resources = provideRenderResources();
@@ -37,6 +37,7 @@
 	const scenario = readScenario(search);
 	const pose = poses(scenario);
 	const camera = cameraFor(scenario, pose);
+	const patchPoints = scenario.p6 ? p6PatchPoints(scenario.world, pose.mount) : null;
 	const bodyId = `probe-body-${scenario.candidate.id}`;
 	const lightId = `probe-light-${scenario.candidate.id}`;
 	// `source=shipped` exercises the actual visitor resolution path: the catalogue
@@ -52,7 +53,10 @@
 	const modelUrl =
 		shipped?.productionFile ??
 		`/probe-models/${scenario.candidate.slug}/probe-${scenario.variant}.glb`;
-	const modelUrls = new Map([[`probe-${scenario.candidate.slug}`, modelUrl]]);
+	// P6: a shipped fixture is a catalogue entity, so its asset id is the one the
+	// pinned draw-role manifest names. The retained D8 copies keep the probe id.
+	const modelAssetId = shipped?.assetId ?? `probe-${scenario.candidate.slug}`;
+	const modelUrls = new Map([[modelAssetId, modelUrl]]);
 	probe.scenario = {
 		candidate: scenario.candidate.id,
 		world: scenario.world.id,
@@ -133,7 +137,7 @@
 			name: `${scenario.candidate.label} emitter`,
 			color: LIGHT_COLOR,
 			intensity: scenario.light.intensity,
-			range: scenario.light.range,
+			...(scenario.light.range === null ? {} : { range: scenario.light.range }),
 			castShadow: scenario.light.castShadow,
 			position: [...pose.anchor] as [number, number, number],
 			rotation: [...pose.lightRotation] as [number, number, number]
@@ -166,7 +170,8 @@
 					...scenario.world.context,
 					...(scenario.ceiling === 'panel' ? [ceilingPanel(scenario.world)] : []),
 					...(scenario.floor === 'slab' ? [floorSlab(scenario.world)] : []),
-					modelEntity(scenario, pose),
+					...(scenario.p6 ? [p6Receiver(scenario.world, pose.mount)] : []),
+					modelEntity(scenario, pose, modelAssetId),
 					lightEntity()
 				];
 				const projectId = `d8c-probe-${scenario.candidate.id}-${scenario.world.id}`;
@@ -256,6 +261,7 @@
 					bodyShadow={scenario.bodyShadow}
 					shadowNear={scenario.shadowNear}
 					noCast={scenario.noCast}
+					{patchPoints}
 				/>
 			{/if}
 		{/snippet}

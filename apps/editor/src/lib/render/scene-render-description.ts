@@ -60,6 +60,7 @@ import {
 } from './resources/scene-render-item';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
 import type { StandardMaterialDescriptor } from './resources/material-descriptor';
+import { fixtureRigAssociations } from './fixture-rigs';
 
 /** One canonical Form evaluation, as the lazy form kernel produces it. */
 export type SceneFormGeometry = {
@@ -372,6 +373,11 @@ export type SceneModelInput = {
 	readonly wireframe?: boolean;
 	readonly shadows?: boolean;
 	readonly visible?: boolean;
+	/**
+	 * A qualified fixture body whose exact rig emitter has Shadow On. The shade
+	 * and housing cast; the pinned non-caster primitives still do not.
+	 */
+	readonly fixtureCaster?: boolean;
 };
 
 /**
@@ -404,7 +410,11 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 	});
 	const fallbackCast = shadows && (asset?.castShadow ?? false);
 	const fallbackReceive = shadows && (asset?.receiveShadow ?? false);
-	const castShadow = shadows && (asset?.castShadow ?? true);
+	// A shipped fixture body is catalogue shadow-off: its default pixels never
+	// change. Only its own emitter's Shadow-On state turns the shade into a
+	// caster, and the pinned roles still keep glass and bulb out of the map.
+	const fixtureCaster = input.fixtureCaster === true;
+	const castShadow = fixtureCaster || (shadows && (asset?.castShadow ?? true));
 	const receiveShadow = shadows && (asset?.receiveShadow ?? true);
 	const catalogueUrl =
 		asset?.productionFile !== undefined &&
@@ -461,6 +471,7 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 			wireframe,
 			castShadow,
 			receiveShadow,
+			fixtureCaster ? 1 : 0,
 		].join('|'),
 		transform,
 		visible,
@@ -480,7 +491,11 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 	};
 }
 
-function sceneModelItem(entity: SceneModelEntity, scene: RuntimeScene): SceneModelItem {
+function sceneModelItem(
+	entity: SceneModelEntity,
+	scene: RuntimeScene,
+	fixtureCaster: boolean,
+): SceneModelItem {
 	// The resolved look a model's meshes are remapped to; without an instance the
 	// asset keeps its own materials. `paper-aged` is the catalogue fallback the
 	// per-entity renderer used for a model instance. A remap keeps the model's own
@@ -532,6 +547,7 @@ function sceneModelItem(entity: SceneModelEntity, scene: RuntimeScene): SceneMod
 		...(scene.environment?.treatment === undefined
 			? {}
 			: { treatment: scene.environment.treatment }),
+		...(fixtureCaster ? { fixtureCaster: true } : {}),
 	});
 }
 
@@ -543,10 +559,11 @@ export function describeSceneRender(
 		const items: SceneRenderItem[] = [];
 		const artworks: SceneArtworkItem[] = [];
 		const models: SceneModelItem[] = [];
+		const rigs = fixtureRigAssociations(scene);
 
 		for (const entity of scene.entities) {
 			if (isSceneModelEntity(entity)) {
-				models.push(sceneModelItem(entity, scene));
+				models.push(sceneModelItem(entity, scene, rigs.casters.has(entity.id)));
 				continue;
 			}
 			if (entity.kind === 'artwork') {

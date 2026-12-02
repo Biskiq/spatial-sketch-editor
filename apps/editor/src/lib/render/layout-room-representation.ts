@@ -12,9 +12,14 @@ import type { SurfaceReflection } from './reflection-bindings';
  *  floor and the floor-shadow mesh; a closed Room adds one ceiling
  *  triangulation, while `open-to-sky` has no lid mesh to build.
  * - **Three materials for every Room.** Acquired once from the Canvas's
- *  `MaterialStore`: the unlit ground-coloured floor, the shadow catcher and the
- *  dark plaster ceiling. Equal descriptors share one instance, so 196 Rooms draw
- *  three materials, not 588.
+ *   `MaterialStore`: the unlit ground-coloured floor, the shadow catcher and the
+ *   dark plaster ceiling. Equal descriptors share one instance, so 196 Rooms draw
+ *   three materials, not 588.
+ * - **The lit lid receives light and shadow.** The generated ceiling — and a
+ *   painted lid through the same mesh — is a lit standard surface, so it takes
+ *   `receiveShadow` exactly as a Wall does. It still casts nothing (Layout keeps
+ *   that eligibility), and the separate floor catcher is unchanged. Lift moves
+ *   the lid's layer; it never touches reception or casting.
  * - **Released in the same update.** A Room that left the document, and every
  *  superseded buffer, is disposed there; the material leases go back at the end.
  *
@@ -313,6 +318,10 @@ export function createRoomRepresentation(
 			tagRenderIdentity(ceiling, 'lid', room.roomId);
 			ceiling.position.set(0, room.ceilingElevation, 0);
 			ceiling.rotation.set(Math.PI / 2, 0, 0);
+			// F3/P6: the actual lit Room lid is a receiver. Without this the lid is
+			// lit by an authored local light but takes none of its shadow, which is
+			// why painted ceilings read as uniformly glowing under a close fixture.
+			ceiling.receiveShadow = true;
 			// A Room rebuilt mid-Lift is born lifted: the reading is remembered above,
 			// exactly as the hidden set is, and the rebuild's own frame draws it so.
 			ceiling.layers.set(layerOf(lifted.has(room.roomId)));

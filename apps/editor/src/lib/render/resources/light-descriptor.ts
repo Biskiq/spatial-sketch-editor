@@ -17,17 +17,26 @@
  * mode, the only mode r187 has), `distance` 0 is unbounded, a cone is radians;
  * the Sun's intensity is lux. The store applies exactly these values.
  *
- * Shadows. A Point or Spot carries only its authored shadow flag; its shadow map
- * keeps Three's per-kind defaults (T2 approved no other configuration). The Sun
- * carries its complete shadow configuration — map size, biases, blur radius and
- * the orthographic camera frustum fitted to the World — because the Sky decides
- * all of it.
+ * Shadows. A Point or Spot carries its authored shadow request and the **derived**
+ * projection distances its shadow camera needs (P6). The map size, bias and
+ * layer rules stay Three's per-kind defaults. The Sun carries its complete shadow
+ * configuration — map size, biases, blur radius and the orthographic camera
+ * frustum fitted to the World — because the Sky decides all of it.
+ *
+ * A local shadow camera must be finite: a projection whose Reach or Spot
+ * half-angle is outside the supported domain is **refused**, never clamped. The
+ * authored light, its Reach and its beam stay exactly as stored, and only the
+ * shadow draw is disabled with a reason the Light Card can show. Re-entering the
+ * domain restores the same requested shadow.
  */
 
 export type LightVec3 = readonly [number, number, number];
 
 /** Physical inverse-square falloff, the only decay T2 uses. */
 export const PHYSICAL_LIGHT_DECAY = 2;
+
+/** Why a requested local shadow has no finite projection; see `$lib/light/projection`. */
+export type LocalShadowRefusal = 'reach-out-of-range' | 'spot-half-angle-out-of-range';
 
 export type PointLightDescriptor = {
 	readonly kind: 'point';
@@ -38,7 +47,14 @@ export type PointLightDescriptor = {
 	/** Metres; 0 is unbounded. */
 	readonly distance: number;
 	readonly decay: number;
+	/** The effective draw flag: false when a requested projection was refused. */
 	readonly castShadow: boolean;
+	/** Derived shadow camera near, when a shadow is projected. */
+	readonly shadowNear?: number;
+	/** Derived shadow camera far, when a shadow is projected. */
+	readonly shadowFar?: number;
+	/** Why a requested shadow is not drawn; the authored light is unchanged. */
+	readonly shadowRefused?: LocalShadowRefusal;
 };
 
 /**
@@ -54,7 +70,14 @@ export type SpotLightDescriptor = {
 	/** Half-angle, radians. */
 	readonly angle: number;
 	readonly penumbra: number;
+	/** The effective draw flag: false when a requested projection was refused. */
 	readonly castShadow: boolean;
+	/** Derived shadow camera near, when a shadow is projected. */
+	readonly shadowNear?: number;
+	/** Derived shadow camera far, when a shadow is projected. */
+	readonly shadowFar?: number;
+	/** Why a requested shadow is not drawn; the authored light is unchanged. */
+	readonly shadowRefused?: LocalShadowRefusal;
 };
 
 export type SunShadowDescriptor = {
@@ -101,9 +124,9 @@ function vec(value: LightVec3): string {
 export function lightKey(descriptor: LightDescriptor): string {
 	switch (descriptor.kind) {
 		case 'point':
-			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}`;
+			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
 		case 'spot':
-			return `spot|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.angle}|${descriptor.penumbra}|${descriptor.castShadow}`;
+			return `spot|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.angle}|${descriptor.penumbra}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
 		case 'sun': {
 			const { shadow } = descriptor;
 			const camera = shadow.camera;

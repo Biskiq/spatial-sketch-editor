@@ -33,7 +33,7 @@ export type ProbeCandidateId =
 export type ProbeWorldId = 'salon' | 'gallery';
 export type ProbeSource = 'retained' | 'shipped';
 export type ProbeState = 'on' | 'off';
-export type ProbeView = 'room' | 'close' | 'range' | 'under';
+export type ProbeView = 'room' | 'close' | 'range' | 'under' | 'p6';
 export type ProbeCeiling = 'panel' | 'lid';
 type Vec3 = readonly [number, number, number];
 
@@ -41,8 +41,8 @@ export type FixtureLight = {
 	readonly kind: 'point' | 'spot';
 	/** Candela. */
 	readonly intensity: number;
-	/** Metres; 0 is unbounded. */
-	readonly range: number;
+	/** Metres; null is unbounded (the Scene omits `range`). */
+	readonly range: number | null;
 	/** Spot half-angle, radians. */
 	readonly angle: number;
 	/** Spot penumbra, 0–1. */
@@ -366,6 +366,8 @@ export type Scenario = {
 	readonly noCast: readonly string[];
 	readonly hud: boolean;
 	readonly mask: boolean;
+	/** Test-only P6 patch witness: adds a receiver and exposes projected patches. */
+	readonly p6: boolean;
 };
 
 function num(search: URLSearchParams, key: string, fallback: number): number {
@@ -401,7 +403,7 @@ export function readScenario(search: URLSearchParams): Scenario {
 		light: {
 			kind: (search.get('kind') ?? 'point') as 'point' | 'spot',
 			intensity: num(search, 'intensity', Math.PI),
-			range: num(search, 'range', 6),
+			range: search.get('range') === '0' ? null : num(search, 'range', 6),
 			angle: (num(search, 'angle', 45) * Math.PI) / 180,
 			penumbra: num(search, 'penumbra', 0.5),
 			castShadow: search.get('shadow') === '1'
@@ -414,7 +416,8 @@ export function readScenario(search: URLSearchParams): Scenario {
 		noCast: (search.get('noCast') ?? '').split(',').filter(Boolean),
 		shadowNear: search.get('shadowNear') === null ? null : num(search, 'shadowNear', 0.5),
 		hud: search.get('hud') === '1',
-		mask: search.get('mask') === '1'
+		mask: search.get('mask') === '1',
+		p6: search.get('p6') === '1'
 	};
 }
 
@@ -458,15 +461,37 @@ export function poses(scenario: Scenario): {
 	};
 }
 
-export function modelEntity(scenario: Scenario, pose: ReturnType<typeof poses>): SceneModelEntity {
+export function modelEntity(
+	scenario: Scenario,
+	pose: ReturnType<typeof poses>,
+	assetId = `probe-${scenario.candidate.slug}`
+): SceneModelEntity {
 	return {
 		kind: 'model',
 		id: `probe-body-${scenario.candidate.id}`,
 		name: `${scenario.candidate.label} body`,
-		assetId: `probe-${scenario.candidate.slug}`,
+		assetId,
 		fallback: 'lamp',
 		position: [...pose.bodyPosition],
 		rotation: [...pose.bodyRotation]
+	};
+}
+
+/** A test-owned receiver for the P6 patch witness, clear of the narrow Spot beam. */
+export function p6Receiver(world: World, mount: [number, number, number]): ScenePrimitiveEntity {
+	return { ...box('p6-receiver', 'P6 receiver', [0.5, 1.8, 0.5], [mount[0] - 1.2, 0.9, mount[2] - 0.4], 'plaster-painted'), castShadow: false };
+}
+
+/** The three P6 patch centres: painted lid, Wall and receiver top. */
+export function p6PatchPoints(
+	world: World,
+	mount: [number, number, number]
+): { lid: [number, number, number]; wall: [number, number, number]; receiver: [number, number, number] } {
+	const wallZ = Math.min(...world.points.map((point) => point[1])) + world.wallThickness / 2 + 0.001;
+	return {
+		lid: [mount[0] + 0.25, mount[1] - 0.002, mount[2] + 0.25],
+		wall: [mount[0], 1.8, wallZ],
+		receiver: [mount[0] - 1.2, 1.801, mount[2] - 0.4]
 	};
 }
 
@@ -477,6 +502,13 @@ export function cameraFor(
 ): { position: [number, number, number]; target: [number, number, number]; fov: number } {
 	const { world, candidate, view } = scenario;
 	const kind = candidate.mount;
+	if (view === 'p6') {
+		return {
+			position: [pose.mount[0] + 1.1, pose.mount[1] - 1.5, pose.mount[2] + 1.1],
+			target: [pose.mount[0], pose.mount[1] - 0.55, pose.mount[2]],
+			fov: 64
+		};
+	}
 	if (view === 'close' || view === 'under') {
 		const spec = view === 'close' ? world.closeOffset : world.underOffset;
 		return { position: add(pose.focus, spec[kind]), target: [...pose.focus], fov: spec.fov };

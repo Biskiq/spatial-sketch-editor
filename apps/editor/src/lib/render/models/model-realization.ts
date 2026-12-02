@@ -55,6 +55,7 @@ import {
 	type TextureLoadScope,
 } from '../resources/texture-store';
 import type { ModelLook } from './model-presentation';
+import { modelPartKeyOf, type ModelPartResolution } from './model-parts';
 
 export {
 	createArrivalGate,
@@ -85,6 +86,12 @@ export type ModelRealizationOptions = ModelStyle & {
 	/** The approved asset's identity: the URL its bytes were loaded from. */
 	readonly asset: string;
 	readonly store: MaterialStore;
+	/**
+	 * The arrived template's pinned part roles. Absent or unqualified keeps the
+	 * existing whole-model cast behaviour; only an exact admitted match excludes a
+	 * non-caster primitive from the shadow pass.
+	 */
+	readonly parts?: ModelPartResolution;
 };
 
 export type ModelRealization = {
@@ -277,13 +284,18 @@ export function realizeModel(
 	const templateMeshes = meshesOf(template);
 	const root = cloneModelHierarchy(template);
 	const drawnMeshes = meshesOf(root);
+	// Roles were decided at load, before cloning; the drawn clone carries the same
+	// stable primitive identity. Only an exact admitted match restricts casting.
+	const roles = options.parts?.kind === 'qualified' ? options.parts.roles : null;
 	let holds: SurfaceHold[] = [];
 	let variant: VariantHold | null = null;
 	let released = false;
 
 	function applyShadows(style: ModelStyle): void {
 		for (const mesh of drawnMeshes) {
-			mesh.castShadow = style.castShadow;
+			const role = roles?.get(modelPartKeyOf(mesh) ?? '');
+			mesh.castShadow = style.castShadow && role !== 'noncaster';
+			// Reception is not a role: every primitive keeps the item's flag.
 			mesh.receiveShadow = style.receiveShadow;
 		}
 	}

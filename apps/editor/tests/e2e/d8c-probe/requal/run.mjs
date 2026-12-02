@@ -139,6 +139,7 @@ for (const backend of plan.backends ?? ['webgpu']) {
 					mountAudit: record.mountAudit,
 					emitterAudit: record.emitterAudit,
 					materials: record.materials,
+					fixtureParts: record.fixtureParts,
 					metrics: regionMetrics(decodePng(capture.png), classes),
 					errors,
 					ms: Date.now() - started

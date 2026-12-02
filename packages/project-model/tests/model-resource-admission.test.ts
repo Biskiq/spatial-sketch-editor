@@ -154,6 +154,24 @@ describe('the model resource format', () => {
 		expect(read.closure).toEqual([]);
 	});
 
+	it('refuses a model resource that reuses a shipped catalogue asset id', async () => {
+		const assetId = 'fixture-hanging-industrial';
+		const built = await envelope({
+			resources: [modelResource({ id: assetId })],
+			lockEntries: [modelLockEntry({ subjectId: assetId })],
+			entities: [placedModel(assetId)]
+		});
+		const read = validateProjectEnvelope(JSON.parse(JSON.stringify(built)));
+		expect(read.success).toBe(true);
+		if (!read.success) return;
+		expect(read.closure).toContainEqual(
+			expect.objectContaining({
+				code: 'reserved-shipped-asset-id',
+				message: expect.stringContaining(assetId)
+			})
+		);
+	});
+
 	it('refuses a model resource with no approved derivative pin or no detail', () => {
 		const noPin = validateResourcePayload({
 			formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
