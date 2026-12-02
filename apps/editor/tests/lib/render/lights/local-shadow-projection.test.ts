@@ -289,6 +289,15 @@ describe('P6 — the exact fixture-and-emitter association', () => {
 		expect([...quiet.casters]).toEqual([]);
 	});
 
+	it('associates every coincident qualified model with one emitter, per rig', () => {
+		const first = fixtureModel({ id: 'fixture-body-a' });
+		const second = fixtureModel({ id: 'fixture-body-b' });
+		const emitter = point({ id: 'shared-emitter', position: emitterPosition(first) });
+		const rigs = fixtureRigAssociations(scene([first, second, emitter]));
+		expect([...rigs.emitters]).toEqual(['shared-emitter']);
+		expect([...rigs.casters]).toEqual(['fixture-body-a', 'fixture-body-b']);
+	});
+
 	it('is exact under an authored scale and rotation', () => {
 		const model = fixtureModel({ scale: 1.5, rotation: [0.2, 0.7, -0.3] });
 		const emitter = point({ id: 'emitter', position: emitterPosition(model) });

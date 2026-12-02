@@ -33,7 +33,7 @@ export type ProbeCandidateId =
 export type ProbeWorldId = 'salon' | 'gallery';
 export type ProbeSource = 'retained' | 'shipped';
 export type ProbeState = 'on' | 'off';
-export type ProbeView = 'room' | 'close' | 'range' | 'under';
+export type ProbeView = 'room' | 'close' | 'range' | 'under' | 'p6';
 export type ProbeCeiling = 'panel' | 'lid';
 type Vec3 = readonly [number, number, number];
 
@@ -366,6 +366,8 @@ export type Scenario = {
 	readonly noCast: readonly string[];
 	readonly hud: boolean;
 	readonly mask: boolean;
+	/** Test-only P6 patch witness: adds a receiver and exposes projected patches. */
+	readonly p6: boolean;
 };
 
 function num(search: URLSearchParams, key: string, fallback: number): number {
@@ -414,7 +416,8 @@ export function readScenario(search: URLSearchParams): Scenario {
 		noCast: (search.get('noCast') ?? '').split(',').filter(Boolean),
 		shadowNear: search.get('shadowNear') === null ? null : num(search, 'shadowNear', 0.5),
 		hud: search.get('hud') === '1',
-		mask: search.get('mask') === '1'
+		mask: search.get('mask') === '1',
+		p6: search.get('p6') === '1'
 	};
 }
 
@@ -474,6 +477,24 @@ export function modelEntity(
 	};
 }
 
+/** A test-owned receiver for the P6 patch witness, clear of the narrow Spot beam. */
+export function p6Receiver(world: World, mount: [number, number, number]): ScenePrimitiveEntity {
+	return { ...box('p6-receiver', 'P6 receiver', [0.5, 1.8, 0.5], [mount[0] - 1.2, 0.9, mount[2] - 0.4], 'plaster-painted'), castShadow: false };
+}
+
+/** The three P6 patch centres: painted lid, Wall and receiver top. */
+export function p6PatchPoints(
+	world: World,
+	mount: [number, number, number]
+): { lid: [number, number, number]; wall: [number, number, number]; receiver: [number, number, number] } {
+	const wallZ = Math.min(...world.points.map((point) => point[1])) + world.wallThickness / 2 + 0.001;
+	return {
+		lid: [mount[0] + 0.25, mount[1] - 0.002, mount[2] + 0.25],
+		wall: [mount[0], 1.8, wallZ],
+		receiver: [mount[0] - 1.2, 1.801, mount[2] - 0.4]
+	};
+}
+
 /** Fixed cameras: none of them depends on the emitter anchor. */
 export function cameraFor(
 	scenario: Scenario,
@@ -481,6 +502,13 @@ export function cameraFor(
 ): { position: [number, number, number]; target: [number, number, number]; fov: number } {
 	const { world, candidate, view } = scenario;
 	const kind = candidate.mount;
+	if (view === 'p6') {
+		return {
+			position: [pose.mount[0] + 1.1, pose.mount[1] - 1.5, pose.mount[2] + 1.1],
+			target: [pose.mount[0], pose.mount[1] - 0.55, pose.mount[2]],
+			fov: 64
+		};
+	}
 	if (view === 'close' || view === 'under') {
 		const spec = view === 'close' ? world.closeOffset : world.underOffset;
 		return { position: add(pose.focus, spec[kind]), target: [...pose.focus], fov: spec.fov };

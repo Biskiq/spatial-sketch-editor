@@ -29,7 +29,7 @@
 	import { sceneModelSupport } from '$lib/render/models/scene-model-support';
 	import { getShippedModelByAssetId } from '$lib/visitor/shipped-static-registry';
 	import Reporter from './Reporter.svelte';
-	import { cameraFor, ceilingPanel, floorSlab, LIGHT_COLOR, modelEntity, poses, readScenario } from './config';
+	import { cameraFor, ceilingPanel, floorSlab, LIGHT_COLOR, modelEntity, p6PatchPoints, p6Receiver, poses, readScenario } from './config';
 	import { markFailed, markModelDrawn, probe } from './probe-state';
 
 	const resources = provideRenderResources();
@@ -37,6 +37,7 @@
 	const scenario = readScenario(search);
 	const pose = poses(scenario);
 	const camera = cameraFor(scenario, pose);
+	const patchPoints = scenario.p6 ? p6PatchPoints(scenario.world, pose.mount) : null;
 	const bodyId = `probe-body-${scenario.candidate.id}`;
 	const lightId = `probe-light-${scenario.candidate.id}`;
 	// `source=shipped` exercises the actual visitor resolution path: the catalogue
@@ -169,6 +170,7 @@
 					...scenario.world.context,
 					...(scenario.ceiling === 'panel' ? [ceilingPanel(scenario.world)] : []),
 					...(scenario.floor === 'slab' ? [floorSlab(scenario.world)] : []),
+					...(scenario.p6 ? [p6Receiver(scenario.world, pose.mount)] : []),
 					modelEntity(scenario, pose, modelAssetId),
 					lightEntity()
 				];
@@ -259,6 +261,7 @@
 					bodyShadow={scenario.bodyShadow}
 					shadowNear={scenario.shadowNear}
 					noCast={scenario.noCast}
+					{patchPoints}
 				/>
 			{/if}
 		{/snippet}
