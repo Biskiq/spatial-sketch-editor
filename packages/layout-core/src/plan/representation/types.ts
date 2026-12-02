@@ -105,6 +105,12 @@ export type PlanFragment = {
 	 * consumer can hold a primitive whose membership has been lost in a merge.
 	 */
 	readonly membership: PlanMembershipReason;
+	/**
+	 * Whether this placement is a hit target. It is per fragment, because one source
+	 * can place both eligible ink (a cut or a part beneath it) and overhead ink that
+	 * is drawn but never picked.
+	 */
+	readonly eligible: boolean;
 };
 
 /** One compiled source's membership in this evaluation. */
@@ -115,7 +121,7 @@ export type PlanSourceMembership = {
 	readonly reason: PlanMembershipReason;
 	/** Whether a placement exists: the source contributes drawn ink. */
 	readonly drawn: boolean;
-	/** Hit eligibility: `included`, or a revealed source, and never an overhead carrier. */
+	/** Hit eligibility: at least one fragment is pickable; overhead-only ink is not. */
 	readonly eligible: boolean;
 	readonly revealed: boolean;
 	/** How far the source's highest point sits below the cut plane, or `null` when it reaches it. */

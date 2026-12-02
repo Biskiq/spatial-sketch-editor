@@ -8,7 +8,6 @@
  * hairline ink and deliberately kept outside the evaluation's `fragments`,
  * membership and bounds, so no pick path can reach it.
  */
-import type { CompiledLayoutGeometry } from '../../geometry/types';
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
 import { compareFragments } from './geometry';
 import type { MeasurementContext } from './membership';
@@ -24,25 +23,6 @@ import { PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS } from './types';
 
 /** Contact tolerance for a Level datum: a base resting exactly on it is on it. */
 export const TIER_EPSILON_METERS = 1e-6;
-
-/** The compiled Floor/Level identity of each Plan source, by source id. */
-export function sourceLevelsOf(
-	compiled: CompiledLayoutGeometry,
-): (sourceId: string) => string | undefined {
-	const levels = new Map<string, string>();
-	for (const wall of compiled.walls) {
-		levels.set(wall.wallId, wall.floorId);
-		for (const opening of wall.openings) levels.set(opening.openingId, wall.floorId);
-	}
-	for (const room of compiled.rooms) levels.set(room.roomId, room.floorId);
-	for (const region of compiled.regions) levels.set(region.regionId, region.floorId);
-	const floorByRoom = new Map(compiled.rooms.map((room) => [room.roomId, room.floorId] as const));
-	for (const object of compiled.objects) {
-		const level = object.roomId === undefined ? undefined : floorByRoom.get(object.roomId);
-		if (level !== undefined) levels.set(object.objectId, level);
-	}
-	return (sourceId) => levels.get(sourceId);
-}
 
 /**
  * Whether a candidate is physically beyond the working Plan's tier.
@@ -127,7 +107,6 @@ export function levelBelowTrace(
 	below: { readonly levelId: string; readonly datumMeters: number } | null,
 	workingDatumMeters: number,
 	generationId: string,
-	levelOf: (sourceId: string) => string | undefined,
 ): PlanLevelBelow | null {
 	if (below === null) return null;
 	const cutElevationMeters =
@@ -135,9 +114,9 @@ export function levelBelowTrace(
 	const fragments: PlanFragment[] = [];
 	for (const entry of evaluated) {
 		if (entry.placement === null) continue;
-		const sourceLevel = levelOf(entry.candidate.sourceId);
+		// Candidates carry their compiled Level; only a hand-built one falls back to its band.
+		const sourceLevel = entry.candidate.levelId;
 		if (sourceLevel !== undefined && sourceLevel !== below.levelId) continue;
-		// A hand-built source with no compiled Level identity falls back to its band.
 		if (
 			sourceLevel === undefined &&
 			(entry.candidate.extent.maxY < below.datumMeters - TIER_EPSILON_METERS ||
@@ -155,6 +134,7 @@ export function levelBelowTrace(
 			elevationMeters: cutElevationMeters,
 			geometry: entry.candidate.plan,
 			membership: 'outside-depth',
+			eligible: false,
 		});
 	}
 	fragments.sort(compareFragments);

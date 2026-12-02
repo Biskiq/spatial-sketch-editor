@@ -43,7 +43,6 @@ import {
 	sourceMembership,
 } from './membership';
 import { parameterIssues } from './parameters';
-import { sourceLevelsOf } from './level-below';
 import type {
 	Candidate,
 	PlanEvaluation,
@@ -83,6 +82,8 @@ import { levelBelowOfRecords } from './level-below-records';
 type PlanEntry = {
 	readonly regionKey?: string;
 	readonly reason: PlanMembershipReason;
+	/** Whether this placement is a pick target; overhead ink is drawn but not picked. */
+	readonly eligible: boolean;
 	readonly subRef: PlanSubRef | null;
 	readonly plan: SourcePlan;
 	readonly extent: SourceExtent;
@@ -354,6 +355,7 @@ function fragmentOfSource(
 				placement.stream,
 				record.membership.reason,
 				placement.elevationMeters,
+				entry.eligible,
 			);
 			firstFragment.set(sourceId, fragment);
 			return fragment;
@@ -413,6 +415,7 @@ export function createPlanRetainer(): PlanRetainer {
 		const measured = measureCandidates(candidates, measurement);
 		const entries: PlanEntry[] = measured.map((entry) => ({
 			reason: entry.reason,
+			eligible: entry.eligible,
 			regionKey: entry.candidate.regionKey,
 			subRef: entry.candidate.subRef,
 			plan: entry.candidate.plan,
@@ -535,7 +538,6 @@ export function createPlanRetainer(): PlanRetainer {
 		parameters: PlanParameters,
 		context: PlanSourceContext,
 		measurement: MeasurementContext,
-		levelOf: (sourceId: string) => string | undefined,
 	): PlanEvaluation {
 		let membershipRows: PlanSourceMembership[] | null = null;
 		let fragmentRows: PlanFragment[] | null = null;
@@ -566,7 +568,6 @@ export function createPlanRetainer(): PlanRetainer {
 
 		const fragmentOf = (sourceId: string) =>
 			fragmentOfSource(sources, firstFragment, context.generationId, sourceId);
-
 		const plan: PlanEvaluation = {
 			generationId: context.generationId,
 			datumMeters: context.datumMeters,
@@ -615,6 +616,7 @@ export function createPlanRetainer(): PlanRetainer {
 								placement.stream,
 								record.membership.reason,
 								placement.elevationMeters,
+								entry.eligible,
 							);
 						if (first) firstFragment.set(id, fragment);
 						rows.push(fragment);
@@ -667,7 +669,6 @@ export function createPlanRetainer(): PlanRetainer {
 						tiers: measurement.tiers,
 						generationId: context.generationId,
 						eachSource,
-						levelOf,
 						filter: measurement.filter,
 						target: context.target,
 					});
@@ -870,7 +871,6 @@ export function createPlanRetainer(): PlanRetainer {
 			})
 		);
 	}
-
 	return {
 		evaluate(compiled, parameters, context) {
 			const issues = parameterIssues(parameters, context);
@@ -922,7 +922,7 @@ export function createPlanRetainer(): PlanRetainer {
 
 			const evaluated: PlanEvaluationResult = {
 				kind: 'evaluated',
-				plan: assemble(parameters, context, measurement, sourceLevelsOf(compiled)),
+				plan: assemble(parameters, context, measurement),
 			};
 			derivation = nextDerivation;
 			generation = context.generationId;

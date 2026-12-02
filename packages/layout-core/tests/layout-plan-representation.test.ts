@@ -700,6 +700,30 @@ describe('multi-Level Plan tiers (ML3)', () => {
 			groundRegion.map((fragment) => fragment.geometry),
 		);
 
+		// The same shed proves eligibility is per fragment: its cut part is pickable
+		// while its overhead part is drawn but never picked.
+		const pickableRegion = eligiblePlanFragments(groundPlan).filter(
+			(fragment) => fragment.ref.sourceId === 'ground-canopy',
+		);
+		const overheadRegion = groundRegion.filter((fragment) => !fragment.eligible);
+		expect(pickableRegion.length).toBeGreaterThan(0);
+		expect(pickableRegion.length).toBeLessThan(groundRegion.length);
+		expect(overheadRegion.length).toBeGreaterThan(0);
+		expect(overheadRegion.every((fragment) => fragment.ref.stream === 'hidden')).toBe(true);
+		expect(pickableRegion.every((fragment) => fragment.eligible)).toBe(true);
+		// The retained evaluation carries the same predicate and projection.
+		const retainedGround = createPlanRetainer().evaluate(
+			compiled,
+			parameters(),
+			context({ datumMeters: 0 }),
+		);
+		expect(retainedGround.kind).toBe('evaluated');
+		if (retainedGround.kind !== 'evaluated') return;
+		expect(retainedGround.plan).toEqual(groundPlan);
+		expect(eligiblePlanFragments(retainedGround.plan)).toEqual(
+			eligiblePlanFragments(groundPlan),
+		);
+
 		// From the Ground, the Basement is the directly preceding Level: it is outside
 		// the Ground depth window and only the trace draws it, at the Basement's cut.
 		expect(fromGallery.fragments.some((fragment) => fragment.ref.sourceId === 'basement-1')).toBe(
@@ -727,6 +751,34 @@ describe('multi-Level Plan tiers (ML3)', () => {
 		expect(row.drawn).toBe(false);
 		expect(row.eligible).toBe(false);
 		expect(plan.fragments.some((fragment) => fragment.ref.sourceId === 'roof-1')).toBe(false);
+	});
+
+	it('keeps a source beneath the multi-Level depth boundary absent under Reveal', () => {
+		const revealed = evaluation(compiled, { reveal: ['w2', 'room-ground'] }, { datumMeters: 3 });
+		for (const sourceId of ['w2', 'room-ground']) {
+			const row = revealed.membership.find((candidate) => candidate.sourceId === sourceId)!;
+			expect(row.revealed).toBe(true);
+			expect(row.reason).toBe('outside-depth');
+			expect(row.drawn).toBe(false);
+			expect(row.eligible).toBe(false);
+		}
+		expect(revealed.fragments.some((fragment) => fragment.ref.sourceId === 'w2')).toBe(false);
+
+		// A shallower inspection window at the working datum stays revealable: the
+		// Ground floor is inside the physical tier but below the 0.2 m depth.
+		const shallow = evaluation(
+			compiled,
+			{ depthMeters: 0.2, reveal: ['room-ground'] },
+			{ datumMeters: 0 },
+		);
+		const row = shallow.membership.find((candidate) => candidate.sourceId === 'room-ground')!;
+		expect(row.reason).toBe('outside-depth');
+		expect(row.revealed).toBe(true);
+		expect(row.drawn).toBe(true);
+		expect(row.eligible).toBe(true);
+		expect(shallow.fragments.some((fragment) => fragment.ref.sourceId === 'room-ground')).toBe(
+			true,
+		);
 	});
 
 	it('re-derives when a neighbouring Level datum moves and the working datum stays fixed', () => {

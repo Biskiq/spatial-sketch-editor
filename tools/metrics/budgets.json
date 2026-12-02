@@ -738,7 +738,7 @@
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
 			"line": 364,
-			"lines": 571,
+			"lines": 569,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{

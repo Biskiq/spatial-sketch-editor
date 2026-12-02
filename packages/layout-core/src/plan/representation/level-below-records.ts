@@ -24,7 +24,6 @@ export function levelBelowOfRecords(input: {
 	readonly eachSource: (
 		visit: (kind: PlanSourceKind, id: string, record: LevelBelowSource) => void,
 	) => void;
-	readonly levelOf: (sourceId: string) => string | undefined;
 	readonly filter: ReadonlySet<PlanSourceKind> | null;
 	readonly target: LayoutVec2;
 }): PlanLevelBelow | null {
@@ -33,10 +32,12 @@ export function levelBelowOfRecords(input: {
 	const below = tiers.below;
 	const measurement = levelBelowMeasurement(below, tiers.datumMeters, input.target, input.filter);
 	const evaluated: Evaluated[] = [];
-	input.eachSource((_kind, id, record) => {
-		const levelId = input.levelOf(id);
+	input.eachSource((_kind, _id, record) => {
+		// Every candidate of one compiled source carries the same Level; measuring the
+		// others at this cut would be work the trace immediately discards.
+		const levelId = record.candidates[0]?.levelId;
 		if (levelId !== undefined && levelId !== below.levelId) return;
 		for (const entry of measureCandidates(record.candidates, measurement)) evaluated.push(entry);
 	});
-	return levelBelowTrace(evaluated, below, tiers.datumMeters, input.generationId, input.levelOf);
+	return levelBelowTrace(evaluated, below, tiers.datumMeters, input.generationId);
 }

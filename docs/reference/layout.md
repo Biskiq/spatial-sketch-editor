@@ -403,7 +403,9 @@ and a source wholly below the cut is hidden but still pickable. Depth bottoms at
 datum — the highest Level datum at or below the horizon — so the storey below is not pickable Plan
 content. A source based at the next datum above is `outside-depth`; a tall Wall that spans the cut
 stays a pickable `cut`, and flat carriers and lids between the cut and the next datum draw as a
-dashed outline but are never pickable. The storey directly below is replayed as `levelBelow`: the
+dashed outline but are never pickable. Eligibility is per fragment, so a sloped Region can keep a
+pickable cut while its overhead part is only ink. Reveal cannot recover a source that is outside the
+physical tier. The storey directly below is replayed as `levelBelow`: the
 below Level's own Plan at its datum + 1.2 (clamped below the working datum), reduced to hidden,
 unpickable trace fragments outside the
 evaluation's `fragments`, membership and bounds. The trace respects the evaluation's

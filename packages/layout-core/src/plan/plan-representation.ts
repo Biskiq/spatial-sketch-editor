@@ -48,8 +48,9 @@
  * and it never rewrites the declared reason, never changes `depth` or
  * `lateral-span`, and never enters history. Drawing is reported separately by
  * `drawn`: a revealed source with nothing to draw still emits no fragment, a
- * physically absent source stays absent, and an overhead carrier is inked but
- * never becomes a pick target.
+ * source outside the physical tier stays absent, and an overhead carrier is inked
+ * but never becomes a pick target. Eligibility is per fragment, so one sloped
+ * Region can contribute a pickable cut and an unpickable overhead outline.
  *
  * Runtime-safe and pure: relative package-internal imports only, no editor,
  * renderer, Svelte or Three dependency, and no mutation of the supplied compiled

@@ -36,7 +36,7 @@ import {
 	levelBelowMeasurement,
 	levelBelowTrace,
 	overheadCarrier,
-	sourceLevelsOf,
+	TIER_EPSILON_METERS,
 	tierExcludes,
 } from './level-below';
 import { isFiniteNumber, parameterIssues } from './parameters';
@@ -189,17 +189,21 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	// One declared reason per candidate, in a fixed precedence order, so a consumer never
 	// has to guess which of two true exclusions was reported. The measured values are
 	// reported beside the reason either way.
-	// Physical tier is not a visibility reason: a source beyond the next datum is
-	// absent from this Plan even when revealed. Depth, span and type exclusions
-	// remain revealable, as they are on a single-Level Plan.
+	// Physical absence is not a visibility reason: a source beyond the next datum, or
+	// wholly beneath this Level's datum, is not part of this Plan even when revealed.
+	// Depth, span and type exclusions remain revealable, as on a single-Level Plan.
 	const outsideTier = context.tiers !== null && tierExcludes(candidate, context.tiers);
+	const belowTierBottom =
+		context.tiers !== null &&
+		candidate.extent.maxY < context.tiers.depthBottomMeters - TIER_EPSILON_METERS;
+	const physicallyAbsent = outsideTier || belowTierBottom;
 	let reason: PlanMembershipReason = 'included';
 	if (context.filter !== null && !context.filter.has(candidate.sourceKind)) {
 		reason = 'filtered-type';
-	} else if (outsideTier) {
-		// The candidate is based at or above another Level's datum: it is outside this
-		// Plan's physical tier, so it is neither placed nor pickable here. A tall Wall that
-		// spans the working datum is not wholly below it and stays a `cut`.
+	} else if (physicallyAbsent) {
+		// The candidate is wholly above the next datum or below this Level's datum: it is
+		// outside this Plan's physical tier, so it is neither placed nor pickable here. A
+		// tall Wall that spans the working datum has presence and stays a `cut`.
 		reason = 'outside-depth';
 	} else if (
 		depthBelowCut !== null &&
@@ -219,7 +223,7 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	const revealed = context.reveal.has(candidate.sourceId);
 	// Drawing and picking differ at the overhead tier: a carrier or lid above the cut
 	// is inked, but never picked. Physical absence stays absent even when revealed.
-	const drawn = !outsideTier && (reason === 'included' || revealed);
+	const drawn = !physicallyAbsent && (reason === 'included' || revealed);
 	const overhead = context.tiers !== null && overheadCarrier(candidate, context.cutElevation);
 	const eligible = drawn && !overhead;
 	// No geometry means no stream: a revealed source with nothing to project stays a
@@ -390,6 +394,7 @@ export function evaluateLayoutPlan(
 					entry.placement.stream,
 					row.reason,
 					entry.placement.elevationMeters,
+					entry.eligible,
 				),
 			);
 		}
@@ -402,6 +407,7 @@ export function evaluateLayoutPlan(
 		hidden: fragments.filter((fragment) => fragment.ref.stream === 'hidden'),
 		symbol: fragments.filter((fragment) => fragment.ref.stream === 'symbol'),
 	};
+	const below = tiers?.below ?? null;
 
 	return {
 		kind: 'evaluated',
@@ -426,22 +432,19 @@ export function evaluateLayoutPlan(
 			// The trace is the below Level's own Plan at its cut, never the working
 			// evaluation relabelled: its Regions partition where that cut crosses them.
 			levelBelow:
-				tiers === null || tiers.below === null
+				below === null || tiers === null
 					? null
 					: levelBelowTrace(
 							measureCandidates(
-								candidates,
-								levelBelowMeasurement(
-									tiers.below,
-									tiers.datumMeters,
-									context.target,
-									measurement.filter,
+								candidates.filter(
+									(candidate) =>
+										candidate.levelId === undefined || candidate.levelId === below.levelId,
 								),
+								levelBelowMeasurement(below, tiers.datumMeters, context.target, measurement.filter),
 							),
-							tiers.below,
+							below,
 							tiers.datumMeters,
 							context.generationId,
-							sourceLevelsOf(compiled),
 						),
 		},
 	};
@@ -457,28 +460,27 @@ export function fragmentFor(
 	stream: PlanStream,
 	membership: PlanMembershipReason,
 	elevationMeters: number,
+	eligible: boolean,
 ): PlanFragment {
 	return {
 		ref: { sourceId, sourceKind, generationId, stream, subRef },
 		elevationMeters,
 		geometry: plan,
 		membership,
+		eligible,
 	};
 }
 
 /**
- * Every fragment whose source is eligible for display and hit testing.
+ * Every fragment that is a hit target.
  *
  * The host must hit-test through this projection rather than the raw streams: a
  * hidden or excluded target that reachable input could select is the defect this
- * one derivation prevents, and it is the reason eligibility is a field instead of
- * a filter each caller re-invents.
+ * one derivation prevents. Eligibility is per fragment, not per source: one sloped
+ * Region can place a pickable cut and an unpickable overhead outline at once.
  */
 export function eligiblePlanFragments(plan: PlanEvaluation): readonly PlanFragment[] {
-	const eligible = new Set(
-		plan.membership.filter((row) => row.eligible).map((row) => row.sourceId),
-	);
-	return plan.fragments.filter((fragment) => eligible.has(fragment.ref.sourceId));
+	return plan.fragments.filter((fragment) => fragment.eligible);
 }
 
 /**
