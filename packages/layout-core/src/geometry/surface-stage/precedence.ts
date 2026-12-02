@@ -46,7 +46,7 @@ function precedes(a: readonly (number | string)[], b: readonly (number | string)
 	for (let i = 0; i < a.length; i += 1) {
 		const x = a[i]!;
 		const y = b[i]!;
-		if (typeof x === 'number' && typeof y === 'number' ? coincident(x, y) : x === y) continue;
+		if (x === y) continue;
 		return x < y;
 	}
 	return false;
