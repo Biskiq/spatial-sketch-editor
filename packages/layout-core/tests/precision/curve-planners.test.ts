@@ -677,6 +677,25 @@ describe('exact curved-Wall split', () => {
 		expect(worstDeviation(samplePointsOf(plan.document, 'wall-a'), baseline)).toBeLessThan(0.01);
 	});
 
+	it('publishes the accepted resolved distance in the split chart witness', () => {
+		const document = curvedDocument();
+		const knotDistance = knotDistanceOf(document, 'wall-a:knot:1');
+		// Land within Junction coincidence of the bend point so the resolver
+		// promotes the existing knot, while the requested distance stays
+		// measurably different from the knot's exact arc distance.
+		const requested = knotDistance + 5e-10;
+		expect(requested).not.toBe(knotDistance);
+		const plan = expectSuccess(planWallSplit(document, 'wall-a', requested, allocator()));
+		expect(
+			plan.document.junctions.find((junction) => junction.id === plan.junctionId)!.point
+		).toEqual([3, 2]);
+		expect(plan.surfaceLineage).toContainEqual({
+			to: { kind: 'wall-side', wallId: plan.createdWallIds[0]!, side: 'left' },
+			from: [{ kind: 'wall-side', wallId: 'wall-a', side: 'left' }],
+			chartShift: [knotDistance, 0]
+		});
+	});
+
 	it('never mutates the baseline document', () => {
 		const document = curvedDocument({ withRoom: true });
 		const before = JSON.stringify(document);

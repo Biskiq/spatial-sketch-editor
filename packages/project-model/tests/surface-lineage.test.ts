@@ -566,14 +566,19 @@ describe('Layout surface identity and lineage', () => {
 		});
 
 		const forwardSource = { kind: 'wall-side', wallId: 'forward-source', side: 'left' } as const;
+		const reversedSource = { kind: 'wall-side', wallId: 'reversed-source', side: 'left' } as const;
 		const independent = normalizeLayoutSurfaceLineage({
 			beforeLayout: wallLayout(['forward-source', 'reversed-source', 'target']),
 			afterLayout,
 			lineage: [
-				{ to: intermediate, from: [{ kind: 'wall-side', wallId: 'reversed-source', side: 'left' }] },
+				{ to: intermediate, from: [reversedSource], chartShift: [1.5, 0] },
 				{
 					to: target,
 					from: [forwardSource, intermediate],
+					sourceChartShifts: [
+						{ source: forwardSource, chartShift: [0.75, 0] },
+						{ source: intermediate, chartShift: [2, 0] }
+					],
 					reversedSources: [intermediate]
 				}
 			]
@@ -583,8 +588,11 @@ describe('Layout surface identity and lineage', () => {
 			lineage: [
 				{
 					to: target,
-					from: [forwardSource, { kind: 'wall-side', wallId: 'reversed-source', side: 'left' }],
-					reversedSources: [{ kind: 'wall-side', wallId: 'reversed-source', side: 'left' }]
+					from: [forwardSource, reversedSource],
+					// Only the forward source's own witness survives; the reversed path
+					// discards its chart relation.
+					sourceChartShifts: [{ source: forwardSource, chartShift: [0.75, 0] }],
+					reversedSources: [reversedSource]
 				}
 			]
 		});
@@ -653,6 +661,74 @@ describe('Layout surface identity and lineage', () => {
 		expect(result.report.replaced).toEqual([
 			{ target, winner: survivor, losing: absorbed, localAlignment: true }
 		]);
+	});
+
+	it('does not report a surviving winner Align that transport clears', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const finish = { materialId: 'stone-travertine' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 1, angle: 0, offsetMeters: [9999.5, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 1, angle: 0, offsetMeters: [0.123, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [sourceA, sourceB], chartShift: [1, 0] }]
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		// The +1 m shift takes the winner's 9999.5 m offset past the authored
+		// bound, so the committed result has no local Align at all.
+		expect(result.report.clearedAlignments).toEqual([
+			{ target, reason: expect.stringContaining('authored bound') }
+		]);
+		expect(result.report.replaced).toEqual([{ target, winner: sourceA, losing: sourceB }]);
+		expect(result.scene.surfaceFinishes).toEqual([{ surface: target, finish }]);
+	});
+
+	it('does not clear a reversed winner that has no local adjustment', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const finish = { materialId: 'stone-travertine' } as const;
+		const result = applySurfaceLineage({
+			beforeScene: scene([
+				{ surface: sourceA, finish },
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [1, 0] }
+				}
+			]),
+			beforeLayout,
+			afterLayout,
+			lineage: [
+				{ to: target, from: [sourceA, sourceB], chartShift: [0, 0], reversedSources: [sourceA] }
+			]
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		// The survivor stores no adjustment, so its identity Align needs no clear;
+		// only the losing local Align is replaced.
+		expect(result.report.clearedAlignments).toEqual([]);
+		expect(result.report.replaced).toEqual([
+			{ target, winner: sourceA, losing: sourceB, localAlignment: true }
+		]);
+		expect(result.scene.surfaceFinishes).toEqual([{ surface: target, finish }]);
 	});
 
 	it('treats whole-tile predecessor offsets as the same rendered phase and clears a real difference', () => {
@@ -805,6 +881,86 @@ describe('Layout surface identity and lineage', () => {
 				{ target, winner: sourceA, losing: sourceB, localAlignment: true }
 			]);
 		}
+	});
+
+	it('inherits the set mapping when an overriding role binding has no mapping of its own', () => {
+		const beforeLayout = wallLayout(['source-a', 'source-b', 'target']);
+		const afterLayout = wallLayout(['target']);
+		const sourceA = { kind: 'wall-side', wallId: 'source-a', side: 'left' } as const;
+		const sourceB = { kind: 'wall-side', wallId: 'source-b', side: 'left' } as const;
+		const target = { kind: 'wall-side', wallId: 'target', side: 'left' } as const;
+		const metric = (tileMeters: number) => ({
+			kind: 'surface' as const,
+			metric: {
+				tileMeters: [tileMeters, tileMeters] as [number, number],
+				rotation: 0,
+				offset: [0, 0] as [number, number]
+			}
+		});
+		const finish = { materialInstanceId: 'project-finish' } as const;
+		const beforeScene = scene(
+			[
+				{
+					surface: sourceA,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] }
+				},
+				{
+					surface: sourceB,
+					finish,
+					alignment: { scale: 2, angle: 0, offsetMeters: [0.4, 0] }
+				}
+			],
+			[
+				{
+					id: 'project-finish',
+					name: 'Project finish',
+					base: { material: 'project-material' },
+					overrides: {
+						// No mapping on the overriding colour binding: its effective
+						// mapping is the set mapping, never the colour role's original
+						// binding mapping.
+						maps: { color: { image: { textureId: 'tex' } } }
+					}
+				}
+			]
+		);
+		const source = {
+			units: {
+				resources: {
+					data: {
+						resources: [
+							{
+								kind: 'material',
+								id: 'project-material',
+								material: {
+									recipe: {
+										...NEUTRAL_RECIPE,
+										mapping: metric(0.4),
+										maps: { color: { image: 'sha256-color', mapping: metric(2) } }
+									}
+								}
+							}
+						]
+					}
+				}
+			}
+		} as unknown as ProjectEnvelope;
+		const result = applySurfaceLineage({
+			beforeScene,
+			beforeLayout,
+			afterLayout,
+			lineage: [{ to: target, from: [sourceA, sourceB], chartShift: [0, 0] }],
+			source
+		});
+		expect(result.kind).toBe('ready');
+		if (result.kind !== 'ready') return;
+		// A 0.4 m difference is one whole 0.4 m set tile, so both predecessors
+		// render the same phase; the base colour role's 2 m tile would not.
+		expect(result.report.replaced).toEqual([]);
+		expect(result.scene.surfaceFinishes).toEqual([
+			{ surface: target, finish, alignment: { scale: 2, angle: 0, offsetMeters: [0, 0] } }
+		]);
 	});
 
 	it('expands an L-shaped Space to its oriented boundary without the adjacent Space side', () => {

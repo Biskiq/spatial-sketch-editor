@@ -370,7 +370,8 @@ function planWallSplitInternal(
 		junctionId,
 		createdWallIds: [newWallId],
 		splitWallIds: [wallId],
-		surfaceLineage: splitWallSurfaceLineageAt(wallId, newWallId, splitDistance),
+		// The accepted cut distance (a promoted knot keeps its exact arc distance).
+		surfaceLineage: splitWallSurfaceLineageAt(wallId, newWallId, resolvedDistance),
 	};
 }
 

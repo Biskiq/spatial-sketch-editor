@@ -23,6 +23,7 @@ import {
 	type MetricAlignment,
 } from './materials/alignment';
 import { catalogueRecipe } from './materials/catalogue';
+import { mappingOfBinding } from './materials/recipe';
 import { MATERIAL_MAP_ROLES, type Mapping, type Recipe } from './materials/types';
 import type { CameraFreeSceneDocument, ProjectEnvelope } from './units/types';
 import type { SceneSurfaceFinish, SceneSurfaceRef } from './scene';
@@ -105,7 +106,10 @@ function finishSamplingBases(
 		if (override === null) continue;
 		const base = (recipe.maps as Readonly<Record<string, { mapping?: Mapping } | undefined>>)[role];
 		if (override === undefined && base === undefined) continue;
-		const mapping = override?.mapping ?? base?.mapping ?? setMapping;
+		// An overriding role binding inherits the set mapping when it has no
+		// mapping of its own, never the original role binding's mapping.
+		const mapping = mappingOfBinding(override ?? base, setMapping);
+		if (mapping === undefined) continue;
 		// An explicit UV role cannot share the metric chart; the Align planner
 		// refuses it, and a legacy assignment is compared exactly.
 		if (mapping.kind === 'uv') return null;
@@ -334,6 +338,14 @@ export function applySurfaceLineage(input: {
 		let winner: SceneSurfaceFinish | undefined;
 		let winnerRef: LayoutSurfaceRef | undefined;
 		let clearWinnerAlignment = false;
+		// A local-Align replacement may only be reported once the winner's own
+		// transport is known: its claim that the winner adjustment survives must
+		// not contradict a clear transport performs later.
+		const replacedLocalAlignments: {
+			readonly target: LayoutSurfaceRef;
+			readonly winner: LayoutSurfaceRef;
+			readonly losing: LayoutSurfaceRef;
+		}[] = [];
 		for (const source of entry.from) {
 			const key = surfaceKey(source);
 			const assignment = beforeByKey.get(key);
@@ -352,20 +364,29 @@ export function applySurfaceLineage(input: {
 				const winnerChart = sourceChart(entry, entry.to, winnerRef!);
 				const losingChart = sourceChart(entry, entry.to, source);
 				if (winnerChart.kind === 'reversed') {
-					// Only the winner's own reversed chart invalidates the surviving
-					// Align. A reversed loser is incompatible with that Align, so the
-					// loser's local adjustment is replaced while the winner survives.
-					clearWinnerAlignment = true;
-					clearedAlignments.push({
-						target: entry.to,
-						reason: `${surfaceLabel(winnerRef!)} runs the opposite chart orientation from ${surfaceLabel(entry.to)}; Align has no reflection support.`,
-					});
+					// Only the winner's own reversed chart invalidates a surviving
+					// adjustment. A reversed loser is incompatible with that Align, so
+					// the loser's local adjustment is replaced while the winner
+					// survives; an absent winner adjustment is the identity and has
+					// nothing to clear.
+					if (winner.alignment === undefined) {
+						replacedLocalAlignments.push({
+							target: entry.to,
+							winner: winnerRef!,
+							losing: source,
+						});
+					} else {
+						clearWinnerAlignment = true;
+						clearedAlignments.push({
+							target: entry.to,
+							reason: `${surfaceLabel(winnerRef!)} runs the opposite chart orientation from ${surfaceLabel(entry.to)}; Align has no reflection support.`,
+						});
+					}
 				} else if (losingChart.kind === 'reversed') {
-					replaced.push({
+					replacedLocalAlignments.push({
 						target: entry.to,
 						winner: winnerRef!,
 						losing: source,
-						localAlignment: true,
 					});
 				} else if (winnerChart.kind === 'missing' || losingChart.kind === 'missing') {
 					return unwitnessed(
@@ -393,11 +414,10 @@ export function applySurfaceLineage(input: {
 					) {
 						// The survivor is the approved deterministic winner. Its transported
 						// Align stays valid; only the incompatible losing Align is replaced.
-						replaced.push({
+						replacedLocalAlignments.push({
 							target: entry.to,
 							winner: winnerRef!,
 							losing: source,
-							localAlignment: true,
 						});
 					}
 				}
@@ -412,6 +432,13 @@ export function applySurfaceLineage(input: {
 				clearedAlignments.push({ target: entry.to, reason: carried.reason });
 			} else if (carried.kind === 'unwitnessed') {
 				return unwitnessed(entry.to, winnerRef!, carried.reason);
+			}
+			// The report must match the committed result: transport can clear the
+			// winner's Align, and an absent adjustment is a surviving identity
+			// rather than a lost Align.
+			const winnerAlignSurvives = carried.kind === 'kept' || winner.alignment === undefined;
+			for (const replacement of replacedLocalAlignments) {
+				replaced.push(winnerAlignSurvives ? { ...replacement, localAlignment: true } : replacement);
 			}
 			assignments.set(
 				targetKey,
