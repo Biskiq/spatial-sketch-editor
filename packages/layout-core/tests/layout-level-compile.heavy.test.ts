@@ -34,6 +34,7 @@ import {
 	type CompiledLayoutLevel,
 } from '@portfolio/layout-core/geometry';
 import { validateLayoutDocument } from '@portfolio/layout-core/level';
+import { evaluateLayoutSection, type SectionParameters } from '@portfolio/layout-core/world';
 import {
 	floorSupportSnapshotOf,
 	layoutDatumElevation,
@@ -42,6 +43,7 @@ import {
 } from '@portfolio/layout-core/room';
 import {
 	createEmptyWallFirstLayoutDocument,
+	createWallSamplingDerivation,
 	type LayoutDocument,
 	type LayoutDocumentWallFirst,
 	type LayoutLevel,
@@ -532,5 +534,183 @@ describe('ML2 · constructors that only a document compile serves', () => {
 		]);
 		expect(compiled.geometry.regions[0]!.floorId).toBe('upper');
 		expect(compiled.geometry.floors.map((floor) => floor.floorId)).toEqual(['ground', 'upper']);
+	});
+});
+
+describe('ML2 · E7 the Section witness on merged geometry', () => {
+	it('places each storey\'s cut Walls in that storey\'s own vertical band', () => {
+		const compiled = compileLayoutDocument(storeys(FOUR_LEVELS, 1));
+		const parameters: SectionParameters = {
+			// One vertical plane at x = 2 through every storey's first square,
+			// cutting its north and south Walls.
+			origin: [2, 2],
+			along: [0, 1],
+			normal: [1, 0],
+			halfLength: 3,
+			depthMeters: 4,
+			datumMeters: 0,
+			sourceKindFilter: null,
+			reveal: [],
+		};
+		const result = evaluateLayoutSection(compiled.geometry, parameters, {
+			generationId: compiled.generationId,
+		});
+		if (result.kind !== 'evaluated') throw new Error(JSON.stringify(result));
+		const section = result.section;
+		const verticalRange = (sourceId: string): readonly [number, number] => {
+			const values: number[] = [];
+			for (const fragment of section.fragments) {
+				if (fragment.ref.sourceKind !== 'wall' || fragment.ref.sourceId !== sourceId) continue;
+				const geometry = fragment.geometry;
+				const vertices =
+					geometry.kind === 'span'
+						? [geometry.start, geometry.end]
+						: geometry.kind === 'polyline'
+							? geometry.polyline
+							: geometry.polygon;
+				for (const [, v] of vertices) values.push(v);
+			}
+			expect(values.length, sourceId).toBeGreaterThan(0);
+			return [Math.min(...values), Math.max(...values)];
+		};
+		// Section's own output, not the compiled bounds: each storey's two crossed
+		// Walls occupy exactly [elevation, elevation + height] above the datum.
+		for (const spec of FOUR_LEVELS) {
+			for (const index of [0, 2]) {
+				const [bottom, top] = verticalRange(`${spec.id}-s0-w${index}`);
+				expect(bottom).toBeCloseTo(spec.elevation, 9);
+				expect(top).toBeCloseTo(spec.elevation + WALL_HEIGHT, 9);
+			}
+		}
+		// Exactly the eight crossed Walls are cut, one pair per storey.
+		const cutWalls = section.streams.cut.filter(
+			(fragment) => fragment.ref.sourceKind === 'wall',
+		);
+		expect(new Set(cutWalls.map((fragment) => fragment.ref.sourceId))).toEqual(
+			new Set(FOUR_LEVELS.flatMap((spec) => [`${spec.id}-s0-w0`, `${spec.id}-s0-w2`])),
+		);
+	});
+});
+
+describe('ML2 · a custom sampling derivation never serves retained Levels', () => {
+	const customDerivation = () => {
+		const base = createWallSamplingDerivation();
+		return {
+			...base,
+			samples: (...args: Parameters<typeof base.samples>) => base.samples(...args),
+		};
+	};
+
+	it('recompiles when the derivation changes and when it goes back', () => {
+		const document = storeys(SPINE, 1);
+		const session = createLayoutDocumentCompileSession();
+		expect(session.compile(document).stats.wallsEvaluated).toBe(12);
+
+		const custom = customDerivation();
+		const afterCustom = session.compile({ ...document } as LayoutDocument, custom);
+		expect(afterCustom.stats.levelsReused).toBe(0);
+		expect(afterCustom.stats.wallsEvaluated).toBe(12);
+
+		// The wrapper's result is not a canonical Level's result: a later
+		// canonical compile evaluates every Wall again instead of replaying it.
+		const afterCanonical = session.compile({ ...document } as LayoutDocument);
+		expect(afterCanonical.stats.levelsReused).toBe(0);
+		expect(afterCanonical.stats.wallsEvaluated).toBe(12);
+	});
+});
+
+describe('ML2 · the merged document query record', () => {
+	it('aggregates one document AABB over the union of the Level bounds', () => {
+		const compiled = compileLayoutDocument(twoStoreyDocument());
+		const documents = compiled.geometry.queries.aabbs.filter(
+			(aabb) => aabb.kind === 'document',
+		);
+		expect(documents).toHaveLength(1);
+		const bounds = compiled.geometry.bounds!;
+		expect(documents[0]!.aabb).toEqual({
+			min: [bounds.min[0], bounds.min[2]],
+			max: [bounds.max[0], bounds.max[2]],
+		});
+		// Every Level's own document record was replaced by that one union.
+		const levelRecords = compiled.levels.reduce(
+			(sum, level) =>
+				sum +
+				level.result.geometry.queries.aabbs.filter((aabb) => aabb.kind === 'document').length,
+			0,
+		);
+		expect(levelRecords).toBe(2);
+		expect(compiled.geometry.queries.aabbs).toHaveLength(
+			compiled.levels.reduce(
+				(sum, level) => sum + level.result.geometry.queries.aabbs.length,
+				0,
+			) - 1,
+		);
+	});
+});
+
+describe('ML2 · the document generation names the merged output', () => {
+	it('stays equal across a rename and names the unioned document record', () => {
+		const document = twoStoreyDocument();
+		const first = compileLayoutDocument(document);
+		// A Level rename compiles that Level again but produces the same output.
+		const renamed = withLevel(document, 'upper', (level) => ({ ...level, name: 'Gallery' }));
+		const afterRename = compileLayoutDocument(renamed);
+		expect(afterRename.levels.map((level) => level.wholeReused)).toEqual([false, false]);
+		expect(afterRename.generationId).toBe(first.generationId);
+
+		// A moving Wall moves the union, so the generation moves with it.
+		const moved = withWall(document, 'upper-s0-w0', (wall) => ({ ...wall, thickness: 0.3 }));
+		expect(compileLayoutDocument(moved).generationId).not.toBe(first.generationId);
+	});
+});
+
+describe('ML2 · Level release reaches every session', () => {
+	it('releases a seeded Level that never compiled a document', () => {
+		const seededDocument = storeys([{ id: 'floor', name: 'Floor', elevation: 0 }], 1);
+		compileWallFirstLayoutGeometry(seededDocument);
+		const session = createLayoutDocumentCompileSession();
+		expect(session.seedFromCompiled(seededDocument)).toBe(true);
+		expect(session.sessionForLevel('floor')).toBeDefined();
+
+		const after = session.compile(spineDocument());
+		expect(after.releasedLevelIds).toEqual(['floor']);
+		expect(session.sessionForLevel('floor')).toBeUndefined();
+		expect(session.retained().levels).toBe(3);
+	});
+});
+
+describe('ML2 · Opening counters account for every Opening', () => {
+	it('reports the reused Opening of a Level whose own session reused it', () => {
+		const base = twoStoreyDocument();
+		const opening = (id: string, wallId: string) => ({
+			id,
+			wallId,
+			kind: 'door' as const,
+			offset: 1,
+			width: 1,
+			height: 2.2,
+			sillHeight: 0,
+			profile: 'rectangular' as const,
+		});
+		const document = {
+			...base,
+			openings: [opening('ground-door', 'ground-s0-w0'), opening('upper-door', 'upper-s0-w0')],
+		} as LayoutDocument;
+		const session = createLayoutDocumentCompileSession();
+		const cold = session.compile(document);
+		expect(cold.stats.openingsEvaluated).toBe(2);
+		expect(cold.stats.openingsReused).toBe(0);
+
+		// A bespoke Wall on Upper moves: its Level reuses the Opening on w0 while
+		// Ground is whole-reused, so both Openings must be accounted as reused.
+		const edited = withWall(document, 'upper-s0-w1', (wall) => ({
+			...wall,
+			thickness: WALL_THICKNESS * 1.25,
+		}));
+		const warm = session.compile(edited);
+		expect(warm.stats.levelsReused).toBe(1);
+		expect(warm.stats.openingsEvaluated).toBe(0);
+		expect(warm.stats.openingsReused).toBe(2);
+		expect(warm.stats.openingsEvaluated + warm.stats.openingsReused).toBe(2);
 	});
 });

@@ -1,9 +1,10 @@
 import type { Vec3 } from '../kernel/types';
-import { projectLevel } from '../level/projection';
-import type { WallSamplingDerivation } from '../wall/centerline';
-import type { LayoutDocument, LayoutLevelProjection } from '../wall/types';
+import { firstLevel, projectLevel } from '../level/projection';
+import { isCanonicalWallSampling, type WallSamplingDerivation } from '../wall/centerline';
+import type { LayoutDocument, LayoutDocumentWallFirst, LayoutLevelProjection } from '../wall/types';
 import { cacheKeyOf } from './keys';
-import type { LayoutCompileStats } from './reuse';
+import { aabbRecord } from './query-records';
+import type { LayoutCompileReuse, LayoutCompileStats } from './reuse';
 import { createLayoutCompileSession, type LayoutCompileSession } from './session';
 import type {
 	CompiledFloor,
@@ -70,8 +71,6 @@ export type LayoutDocumentCompileStats = LayoutCompileStats & {
 	readonly levels: number;
 	/** Levels whose whole result was reused without entering their session. */
 	readonly levelsReused: number;
-	/** Openings a whole-Level reuse replayed; the Level session has no counter. */
-	readonly openingsReused: number;
 };
 
 export type CompiledLayoutDocument = {
@@ -129,6 +128,8 @@ export type LayoutDocumentCompileSession = {
 type RetainedLevel = {
 	/** The projection object this Level last compiled: the whole-result key. */
 	readonly projection: LayoutLevelProjection;
+	/** The derivation that compile ran under: a reused unit must name it. */
+	readonly sampling: WallSamplingDerivation | undefined;
 	/** That compile's record; `wholeReused` is false because it compiled. */
 	readonly level: CompiledLayoutLevel;
 };
@@ -176,7 +177,7 @@ function sumDocumentStats(levels: readonly CompiledLayoutLevel[]): LayoutDocumen
 			// as reused, exactly as its own session reported it last time.
 			stats.levelsReused += 1;
 			stats.wallsReused += own.wallsEvaluated + own.wallsReused;
-			stats.openingsReused += own.openingsEvaluated;
+			stats.openingsReused += own.openingsEvaluated + own.openingsReused;
 			stats.junctionsReused += own.junctionsEvaluated + own.junctionsReused;
 			stats.roomsReused += own.roomsEvaluated + own.roomsReused;
 			stats.regionsReused += own.regionsEvaluated + own.regionsReused;
@@ -186,6 +187,7 @@ function sumDocumentStats(levels: readonly CompiledLayoutLevel[]): LayoutDocumen
 		stats.wallsEvaluated += own.wallsEvaluated;
 		stats.wallsReused += own.wallsReused;
 		stats.openingsEvaluated += own.openingsEvaluated;
+		stats.openingsReused += own.openingsReused;
 		stats.junctionsEvaluated += own.junctionsEvaluated;
 		stats.junctionsReused += own.junctionsReused;
 		stats.roomsEvaluated += own.roomsEvaluated;
@@ -227,6 +229,19 @@ function sameRecords(previous: readonly unknown[], next: readonly unknown[]): bo
 	return true;
 }
 
+/**
+ * Whether a Level compiled under `retained` may serve a compile under `next`.
+ * Canonical derivations are process-constant, so any two agree; an injected
+ * wrapper reuses only itself.
+ */
+function sameSampling(
+	retained: WallSamplingDerivation | undefined,
+	next: WallSamplingDerivation | undefined,
+): boolean {
+	if (retained === next) return true;
+	return isCanonicalWallSampling(retained) && isCanonicalWallSampling(next);
+}
+
 /** The digest of one Level's compiled output, from the records' own identities. */
 function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelId: string): string {
 	const parts: unknown[] = ['level-generation', levelId, geometry.bounds];
@@ -250,8 +265,14 @@ function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelId: stri
 	return cacheKeyOf(parts);
 }
 
-/** The document generation: the per-Level generations and the stage revision. */
+/**
+ * The document generation: the per-Level generations, the surface stage's
+ * revision and the merge's own document-global facts. The per-Level generations
+ * name every Level record; the merged bounds and the one `document` query
+ * record make the digest equal exactly when the merged geometry is equal.
+ */
 function documentGeneration(
+	geometry: CompiledLayoutGeometry,
 	levels: readonly CompiledLayoutLevel[],
 	stageRevision: string | undefined,
 ): string {
@@ -259,6 +280,10 @@ function documentGeneration(
 		'layout-document-generation',
 		stageRevision,
 		levels.map((level) => [level.levelId, level.generation]),
+		geometry.bounds,
+		geometry.queries.aabbs
+			.filter((aabb) => aabb.kind === 'document')
+			.map((aabb) => [aabb.sourceId, aabb.aabb]),
 	]);
 }
 
@@ -322,7 +347,9 @@ function mergeLevels(levels: readonly CompiledLayoutLevel[]): {
 		points.push(...geometry.queries.points);
 		spans.push(...geometry.queries.spans);
 		polygons.push(...geometry.queries.polygons);
-		aabbs.push(...geometry.queries.aabbs);
+		// A Level's `document` query record names only that Level's extent, so
+		// the merge aggregates it once below instead of once per Level.
+		for (const aabb of geometry.queries.aabbs) if (aabb.kind !== 'document') aabbs.push(aabb);
 		bounds = unionBounds(bounds, geometry.bounds);
 		// A merged refusal must name its Level: one `walls.<id>` path cannot say
 		// which storey the Wall is on. A one-Level document keeps its own paths.
@@ -330,6 +357,7 @@ function mergeLevels(levels: readonly CompiledLayoutLevel[]): {
 			issues.push({ ...issue, path: `levels[${index}].${issue.path}` });
 		}
 	}
+	if (bounds) aabbs.push(aabbRecord('document', 'document', ['document'], bounds.min, bounds.max));
 	const merged: CompiledLayoutGeometry = {
 		regions,
 		floors,
@@ -365,7 +393,11 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 	): CompiledLayoutLevel {
 		const previous = retained.get(levelId);
 		const projection = projectLevel(document, levelId);
-		if (previous && sameProjectionRecords(previous.projection, projection)) {
+		if (
+			previous &&
+			sameProjectionRecords(previous.projection, projection) &&
+			sameSampling(previous.sampling, sampling)
+		) {
 			// The projection is the retained object, so the result it produced is
 			// still this Level's compile and its session is not entered at all.
 			return { ...previous.level, wholeReused: true };
@@ -387,7 +419,9 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 			if (disposed) throw new Error('a disposed layout document compile session cannot compile');
 			const present = new Set(document.levels.map((level) => level.id));
 			const releasedLevelIds: string[] = [];
-			for (const levelId of [...retained.keys()]) {
+			// A Level seeded from an accepted document has a session before it
+			// has a retained entry, so the session set decides the releases.
+			for (const levelId of new Set([...retained.keys(), ...sessions.keys()])) {
 				if (present.has(levelId)) continue;
 				retained.delete(levelId);
 				sessions.get(levelId)?.reset();
@@ -399,6 +433,7 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 				const compiled = compileLevel(document, level.id, sampling);
 				retained.set(level.id, {
 					projection: compiled.projection,
+					sampling,
 					level: compiled.wholeReused ? (retained.get(level.id)?.level ?? compiled) : compiled,
 				});
 				levels.push(compiled);
@@ -409,7 +444,7 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 				geometry: merged.geometry,
 				issues: merged.issues,
 				levels,
-				generationId: documentGeneration(levels, options.stageRevision),
+				generationId: documentGeneration(merged.geometry, levels, options.stageRevision),
 				stats,
 				releasedLevelIds,
 			};
@@ -522,4 +557,25 @@ export function layoutDocumentResultOf(
 	compiled: CompiledLayoutDocument,
 ): CompiledLayoutGeometryResult {
 	return { geometry: compiled.geometry, issues: [...compiled.issues] };
+}
+
+/**
+ * Route the one-Level entry's compile to the store that owns it: a stored
+ * document goes to the document compile; otherwise a bound document session
+ * holds this Level's units. `null` means the one-Level entry owns the compile.
+ */
+export function compileLevelThroughBoundSession(
+	document: LayoutDocumentWallFirst,
+	sampling: WallSamplingDerivation | undefined,
+	reuse: LayoutCompileReuse | undefined,
+): CompiledLayoutGeometryResult | null {
+	if (document.levels.length > 1)
+		return layoutDocumentResultOf(
+			compileLayoutDocument(document as unknown as LayoutDocument, sampling),
+		);
+	if (reuse) return null;
+	const levelSession = activeLayoutDocumentCompileSession()?.sessionForLevel(
+		firstLevel(document).id,
+	);
+	return levelSession ? levelSession.compile(document, sampling) : null;
 }

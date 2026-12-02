@@ -139,10 +139,8 @@ export function compileWallFirstWithPhysicalWalls(
 			const start = pointById.get(wall.startJunctionId);
 			const end = pointById.get(wall.endJunctionId);
 			if (!start || !end) continue;
-			// The retained Wall is compared on exactly the inputs its compiled output
-			// depends on: the authored Wall, its endpoints, the Floor datum, its
-			// Openings, the derived role and whether sampling is shared. Unchanged
-			// inputs skip the whole body below.
+			// Compared on exactly the inputs the compiled output depends on:
+			// the Wall, endpoints, datum, Openings, role and shared sampling.
 			const hostedOpenings = openingsByHostWallId.get(wall.id) ?? [];
 			const derivedRole = derivedWallRoles.get(wall.id) ?? 'free-standing';
 			// The comparison array is built only for a session compile: a cold
@@ -166,6 +164,7 @@ export function compileWallFirstWithPhysicalWalls(
 			}
 			if (reuse && retained && retentionKey && sameAuthored(retained.authored, retentionKey)) {
 				reuse.counters.wallsReused += 1;
+				reuse.counters.openingsReused += retained.compiled.openings.length;
 				physicalWalls.push(retained.compiled);
 				pushRetainedRecords(queryBuilder, retained.records);
 				wallAabbIndexByWallId.set(wall.id, queryBuilder.aabbs.length - 1);

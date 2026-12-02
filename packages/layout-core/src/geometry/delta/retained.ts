@@ -108,8 +108,7 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		}
 	}
 
-	// Pre-flight check: ensure no dirty wall changes nullability (sampling failure
-	// vs success) or incident junction leg membership before mutating `world`!
+	// Pre-flight: no dirty Wall may change nullability or junction membership.
 	const dirtyWallIds = new Set<string>(authoredChangedWallIds);
 	for (const wId of changedOpeningHostWallIds) dirtyWallIds.add(wId);
 	for (const jId of changedJunctionIds) {
@@ -156,6 +155,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		}
 	}
 	reuse.counters.wallsReused += validWallCount - reuse.counters.wallsEvaluated;
+	reuse.counters.openingsReused +=
+		layoutLength(document, 'openings') - reuse.counters.openingsEvaluated;
 
 	// 2. Evaluate dirty Rooms (rooms referencing any dirty Wall).
 	const dirtyRoomIndexSet = new Set<number>();
@@ -318,8 +319,7 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 			world.junctionIssuesByOrder.delete(issueOrder);
 		}
 	}
-	// `resolveJunction` incremented `junctionsEvaluated` / `junctionsReused` for
-	// `affectedValidJunctions`; add the untouched junctions to `junctionsReused`.
+	// `resolveJunction` counted affected junctions; add the untouched ones.
 	reuse.counters.junctionsReused += world.sortedJunctions.length - affectedValidJunctions;
 
 	// 5. Expand dirty Walls AND miter-neighbor Walls incident to `affectedJunctionIds`.

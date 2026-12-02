@@ -75,6 +75,8 @@ export function createLayoutCompileSession(): LayoutCompileSession {
 				beginLayoutCompile(store);
 				const world = store.world as import('./delta').RetainedCompileWorld;
 				store.counters.wallsReused = world.sortedWalls.length;
+				// A restored root re-serves every Opening its Walls carry.
+				store.counters.openingsReused = layoutLength(world.document, 'openings');
 				store.counters.junctionsReused = world.sortedJunctions.length;
 				store.counters.roomsReused = world.validCeilingRoomCount;
 				store.counters.objectsReused = world.objectUnit.compiledObjects.length;

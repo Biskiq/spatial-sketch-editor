@@ -137,11 +137,13 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 			if (live && lastCompiled !== null && lastCompiled.document === document) {
 				return { geometry: lastCompiled.result.geometry, issues: [...lastCompiled.result.issues] };
 			}
-			// The document compile reuses each Level whose projection is unchanged,
-			// so presenting a candidate after its own planner step costs no compile.
+			// A stored document's compile reuses each Level whose projection is
+			// unchanged. A one-Level candidate keeps the session-less read: its Level
+			// store belongs to the planner step that bound it, and a presentation must
+			// not consume it (an equal clone is not the object that step compiled).
 			const compile = () => compileWallFirstLayoutGeometry(document);
 			const result =
-				activeLayoutDocumentCompileSession() === bound
+				document.levels.length < 2 || activeLayoutDocumentCompileSession() === bound
 					? compile()
 					: withLayoutDocumentCompileSession(bound, compile);
 			if (live) lastCompiled = { document, result };
