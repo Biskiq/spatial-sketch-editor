@@ -1,6 +1,8 @@
 # T5 Expressive Geometry — implementation umbrella
 
-**Planning baseline** · editor main `c85203f8d`, Asset Factory [WP-1 at `7333026`](https://github.com/Biskiq/3d-asset-factory/blob/7333026/docs/workbench/wp1_results.md) and the consolidated [Romantic Artisan visual reference (`dba26cb`)](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md). The [Studio journeys](../../design-system/object-studio.md) own the UX. This blueprint owns the native implementation order and the single-level Study acceptance cut. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns offline instruments and handoffs. The visual reference guides artistic quality inside the planned scope without adding engineering commitments beyond it. Proposed slices below require implementation and acceptance in their owning repository.
+**Status: owner-accepted roadmap and integration cut; implementation and product acceptance remain per capability.**
+
+**Planning baseline** · editor main `c85203f8d`, Asset Factory [WP-1 at `7333026`](https://github.com/Biskiq/3d-asset-factory/blob/7333026/docs/workbench/wp1_results.md) and the consolidated [Romantic Artisan visual reference (`dba26cb`)](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md). The [Studio journeys](../../design-system/object-studio.md) own the UX. This blueprint owns the native implementation order and the single-level Study acceptance cut. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns offline instruments and handoffs. The visual reference guides artistic quality inside the planned scope without adding engineering commitments beyond it. Pending slices below require implementation and acceptance in their owning repository. Acceptance of this roadmap does not admit a dependency, authorize a format change, or record shipped capability.
 
 ## Direction and ceiling
 
@@ -35,7 +37,7 @@ General constraint solving, B-rep, subdivision/patch evaluation and richer proce
 admitted by concrete consumers, not prebuilt as a universal engine. Complexity is justified by the
 creative and revision need; implementation ease is not the selection criterion.
 
-## Baseline on current main
+## Baseline at reconciliation
 
 | Evidence | Consequence for this plan |
 | --- | --- |
@@ -415,7 +417,7 @@ Old kernel microbenchmarks do not certify integrated editor or visitor responsiv
 
 ### Docking and delivery order
 
-Complete and dock the scheduled T1 spatial and T2 appearance foundations first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level. The multilevel Grand Hall remains T1's separate acceptance scene.
+Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel.
 
 | Order | Owner and deliverable | Acceptance before the next consumer |
 | --- | --- | --- |
