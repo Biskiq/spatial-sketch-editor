@@ -532,7 +532,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 641,
+			"lines": 630,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -731,7 +731,7 @@
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 596,
+			"lines": 585,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{

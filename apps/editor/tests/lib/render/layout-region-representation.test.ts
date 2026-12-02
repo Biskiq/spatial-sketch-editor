@@ -386,6 +386,7 @@ it('keeps one Finish and UV phase across two carriers and slices their combined 
 		regions: [
 			slab('west', 'floor', 'floor', 0, box(0, 0, 6, 4), 0.25),
 			slab('east', 'floor', 'floor', 0, box(6, 0, 12, 4), 0.5),
+			slab('island', 'floor', 'floor', 0, box(12, 4, 14, 6), 0.25),
 		],
 	});
 	expect(compiled.issues).toEqual([]);
@@ -431,10 +432,20 @@ it('keeps one Finish and UV phase across two carriers and slices their combined 
 	}
 	const picks = createScenePickSource();
 	const unregister = picks.registerLayout(rep.object3d);
-	const section = sectionMeshes(picks.sectionSources(), { normal: [0, -1, 0], constant: -0.125 });
+	const sources = picks.sectionSources();
+	const groups = new Map(sources.map(({ identity, group }) => [identity, group]));
+	expect(groups.get('region:east')).toBe('layout-contacting-carriers');
+	expect(groups.get('region:west')).toBe(groups.get('region:east'));
+	// The island only touches one corner, so it has its own closed cap group.
+	expect(groups.get('region:island')).toBe('layout-region:island');
+	const section = sectionMeshes(sources, { normal: [0, -1, 0], constant: -0.125 });
 	expect(section.issues).toEqual([]);
-	expect(section.groups).toHaveLength(1);
-	expect(section.groups[0]!.loops[0]?.signedArea).toBeCloseTo(48, 6);
+	expect(section.groups).toHaveLength(2);
+	const areas = section.groups
+		.flatMap(({ loops }) => loops.map(({ signedArea }) => signedArea))
+		.sort((a, b) => a - b);
+	expect(areas[0]).toBeCloseTo(4, 6);
+	expect(areas[1]).toBeCloseTo(48, 6);
 	unregister();
 	rep.dispose();
 	store.dispose();

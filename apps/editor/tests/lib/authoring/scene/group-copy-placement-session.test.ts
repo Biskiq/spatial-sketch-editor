@@ -62,7 +62,16 @@ import {
 	planWallChain,
 	type LayoutDocumentWallFirst,
 } from '@portfolio/layout-core/wall';
-import { planCreateRegion } from '@portfolio/layout-core/room';
+import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import {
+	floorSupportSnapshotOf,
+	planCreateRegion,
+	queryFloorSupports,
+} from '@portfolio/layout-core/room';
+import {
+	box as footprintBox,
+	slab,
+} from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 import {
 	catalogueModelDefinition,
@@ -70,11 +79,15 @@ import {
 } from '$lib/authoring/scene/object-definition-policy';
 import { curatedFixtureDefinition } from '$lib/authoring/scene/fixture-definitions';
 import { CURATED_FIXTURES } from '$lib/content/fixtures';
-import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
+import type {
+	GestureAcquisition,
+	StageAdapterContext,
+} from '$lib/authoring/stage/stage-adapter-host';
 import {
 	armGroupCopy,
 	clearArmedGroupCopy,
 	createGroupCopyPlacementSession,
+	groupCopyPointerAt,
 	peekArmedGroupCopy,
 	type ArmedGroupCopy,
 	type GroupCopyOriginMode,
@@ -442,6 +455,18 @@ function pointerAt(x: number, z: number): GroupCopyPointer {
 	return { point: [x, 0, z], wallNormal: null, support: null };
 }
 
+function undersideContext(
+	geometry: ReturnType<typeof compileWallFirstLayoutGeometry>['geometry'],
+	sourceContentId: string,
+): StageAdapterContext {
+	return {
+		evaluation: { rect: { left: 0, top: 0 } },
+		snapshot: { sourceContentId, domain: { geometry, datumMeters: 0, scene: { entities: [] } } },
+		ray: () => ({ origin: [3, 2.5, 3], direction: [0, 1, 0] }),
+		pickScene: () => ({ entityId: null, normal: [0, -1, 0], worldPoint: [3, 3, 3] }),
+	} as unknown as StageAdapterContext;
+}
+
 /** Place's visible, snapped support at one point. */
 function supportPointer(
 	x: number,
@@ -756,6 +781,61 @@ describe('group-copy placement session — overhead origin', () => {
 		expect(harness.intents).toHaveLength(1);
 		expect(harness.intents[0]!.payload).toMatchObject({
 			origin: { kind: 'overhead', worldXZ: [3, 3] },
+		});
+	});
+
+	it('mounts over the highest floor beneath a picked underside when witness order favors a lower floor', async () => {
+		const baseline = createEmptyWallFirstLayoutDocument();
+		const levelId = baseline.levels[0]!.id;
+		const footprint = footprintBox(2, 2, 5, 5);
+		const layout: LayoutDocumentWallFirst = {
+			...baseline,
+			regions: [
+				slab('a-lower', levelId, 'floor', 0.25, footprint, 0.1),
+				slab('middle-canopy', levelId, 'overhead', 0.7, footprint, 0.1),
+				slab('z-higher', levelId, 'floor', 1.2, footprint, 0.1),
+				slab('host', levelId, 'floor', 3.25, footprint, 0.25),
+			],
+		};
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout, fixtureId: fixture.id });
+		const geometry = compileWallFirstLayoutGeometry(layout).geometry;
+		const sourceContentId = harness.sourceContentId();
+		const generationId = sceneSupportGenerationId(sourceContentId);
+		const supports = queryFloorSupports(floorSupportSnapshotOf(geometry), {
+			generationId,
+			x: 3,
+			z: 3,
+		});
+		if (supports.kind !== 'candidates') throw new Error('Expected stacked floor supports');
+		expect(supports.candidates.map(({ elevation }) => elevation)).toEqual([0.25, 3.25, 1.2]);
+		const pointer = groupCopyPointerAt(undersideContext(geometry, sourceContentId), [0, 0], null);
+		const armed = harness.armTemplate(fixture.template, fixture.template.name, 'overhead');
+		expect(harness.session.begin(armed, pointer, 'eval-1').kind).toBe('candidate');
+		expect(harness.session.candidate()?.anchor).toEqual([3, 3, 3]);
+		expect((await harness.session.commit()).kind).toBe('committed');
+	});
+
+	it('keeps a picked underside ambiguous when two floor contexts share the highest support', () => {
+		const baseline = createEmptyWallFirstLayoutDocument();
+		const levelId = baseline.levels[0]!.id;
+		const layout: LayoutDocumentWallFirst = {
+			...baseline,
+			levels: [...baseline.levels, { id: 'upper', name: 'Upper', elevation: 0.75 }],
+			regions: [
+				slab('a-lower', levelId, 'floor', 0.25, footprintBox(2, 2, 5, 5), 0.1),
+				slab('east', levelId, 'floor', 1.2, footprintBox(3, 2, 5, 5), 0.1),
+				slab('west', 'upper', 'floor', 0.45, footprintBox(1, 2, 3, 5), 0.1),
+				slab('host', levelId, 'floor', 3.25, footprintBox(2, 2, 5, 5), 0.25),
+			],
+		};
+		// Exercise the retained compiler directly so this witness leaves the ML8 admission gate intact.
+		const geometry = compileWallFirstLayoutGeometry(layout).geometry;
+		const pointer = groupCopyPointerAt(undersideContext(geometry, 'accepted-source'), [0, 0], null);
+		expect(pointer?.overheadFloor).toMatchObject({
+			kind: 'refused',
+			code: 'support-choice-required',
+			candidates: [{ elevation: 1.2 }, { elevation: 1.2 }],
 		});
 	});
 

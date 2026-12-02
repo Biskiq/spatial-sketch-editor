@@ -12,12 +12,11 @@ import {
 	snapDraftingPlacement,
 	type StageAdapterContext,
 } from '$lib/authoring/stage/stage-adapter-host';
+import { FLOOR_SUPPORT_TOLERANCES } from '@portfolio/layout-core/room';
 import {
-	FLOOR_SUPPORT_TOLERANCES,
-	floorSupportSnapshotOf,
-	queryFloorSupports,
-} from '@portfolio/layout-core/room';
-import { sceneSupportGenerationId } from '@portfolio/project-model/scene-planning';
+	resolveSceneSupportAtOrBelowOnGeometry,
+	sceneSupportGenerationId,
+} from '@portfolio/project-model/scene-planning';
 import type { GroupCopyPointer } from './group-copy-contract';
 import { pointerDatumPoint, pointerPlaceSupport } from './pointer-support';
 
@@ -53,11 +52,16 @@ function floorBelowHost(
 	step: number | null,
 ): GroupCopyPointer['overheadFloor'] {
 	const { x, z } = snapDraftingPlacement([point[0], point[2]], step);
-	const generationId = sceneSupportGenerationId(context.snapshot.sourceContentId);
-	const snapshot = floorSupportSnapshotOf(context.snapshot.domain.geometry);
-	const floors = queryFloorSupports(snapshot, { generationId, x, z });
-	if (floors.kind !== 'candidates') return undefined;
-	const tolerance = FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters;
-	const floor = floors.candidates.find(({ elevation }) => elevation < point[1] - tolerance);
-	return floor ? { kind: 'elevation', elevation: floor.elevation, generationId } : undefined;
+	// Leave a coplanar band below the underside, accounting for the resolver's
+	// inclusive tolerance at its ceiling.
+	const ceiling = point[1] - 2 * FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters;
+	const floor = resolveSceneSupportAtOrBelowOnGeometry({
+		geometry: context.snapshot.domain.geometry,
+		generationId: sceneSupportGenerationId(context.snapshot.sourceContentId),
+		point: [x, z],
+		ceiling,
+	});
+	return floor.kind === 'resolved'
+		? { kind: 'order-key', orderKey: floor.support.orderKey, generationId: floor.generationId }
+		: floor;
 }

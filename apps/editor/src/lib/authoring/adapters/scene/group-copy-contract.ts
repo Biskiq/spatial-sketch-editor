@@ -13,6 +13,7 @@ import type {
 	NormalizedPlacementDefinition,
 	SceneGroupCopyOrigin,
 	SceneSupportChoice,
+	SceneSupportResolution,
 } from '@portfolio/project-model/scene-planning';
 import type {
 	CameraFreeSceneDocument,
@@ -42,7 +43,9 @@ import type { SceneWriteOutcome } from './placement';
  */
 export type GroupCopyPointer = {
 	/** The floor beneath an explicitly picked downward face, qualified at the snapped X/Z. */
-	readonly overheadFloor?: SceneSupportChoice;
+	readonly overheadFloor?:
+		| SceneSupportChoice
+		| Extract<SceneSupportResolution, { kind: 'refused' }>;
 	readonly point: Vec3;
 	readonly wallNormal: Vec3 | null;
 	readonly support: {

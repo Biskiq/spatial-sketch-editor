@@ -43,22 +43,30 @@ export function exposedCarrierEdges(
 	otherEdges: readonly CarrierEdge[],
 ): readonly CarrierEdge[] {
 	if (region.form && region.form.kind !== 'flat') return edges;
-	return edges.flatMap((edge) => {
-		let remaining = [{ from: 0, to: 1, bottom: edge.bottom, top: edge.top }];
-		let contacted = false;
+	let exposed: CarrierEdge[] | undefined;
+	for (const [index, edge] of edges.entries()) {
+		let remaining: Window[] | undefined;
 		for (const other of otherEdges) {
 			const contact = contactWindow(edge, other);
 			if (!contact) continue;
-			contacted = true;
+			remaining ??= [{ from: 0, to: 1, bottom: edge.bottom, top: edge.top }];
 			remaining = remaining.flatMap((part) => subtractWindow(part, contact));
 		}
-		if (!contacted) return [edge];
-		return remaining.map(({ from, to, bottom, top }) => ({
-			from: pointOnSegmentAt(edge.from, edge.to, from),
-			to: pointOnSegmentAt(edge.from, edge.to, to),
-			bottom,
-			top,
-			provenance: edge.provenance,
-		}));
-	});
+		if (!remaining) {
+			exposed?.push(edge);
+			continue;
+		}
+		exposed ??= edges.slice(0, index);
+		for (const { from, to, bottom, top } of remaining) {
+			exposed.push({
+				from: pointOnSegmentAt(edge.from, edge.to, from),
+				to: pointOnSegmentAt(edge.from, edge.to, to),
+				bottom,
+				top,
+				provenance: edge.provenance,
+			});
+		}
+	}
+	// The stage uses identity to tell unchanged edges from real lateral contact.
+	return exposed ?? edges;
 }

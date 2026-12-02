@@ -1,5 +1,5 @@
 import { Box3, Ray, Vector3 } from 'three';
-import { planSurfaceRef } from './plan-surface-ref';
+import { planSurfaceHit } from './plan-surface-ref';
 import { compiledOpeningFaceLoops } from './opening-faces';
 import {
 	projectWorld,
@@ -609,24 +609,13 @@ export function createPlanPickProvider(
 					}
 				}
 			}
-			const surfaceRef = planSurfaceRef(fragment.ref, context.snapshot.domain.geometry, worldPoint);
-			const roomPaint =
-				query.purpose === 'tool' &&
-				query.tool?.kind === 'paint' &&
-				(surfaceRef?.kind === 'room-lid' || surfaceRef?.kind === 'room-floor')
-					? surfaceRef
-					: null;
 			return {
-				hit: {
-					sourceId: roomPaint?.roomId ?? fragment.ref.sourceId,
-					sourceKind: roomPaint?.kind ?? fragment.ref.sourceKind,
-					generationId: fragment.ref.generationId,
-					stream: fragment.ref.stream,
-					subRef: roomPaint ? null : fragment.ref.subRef,
-					...(surfaceRef ? { surfaceRef } : {}),
-					...(fragment.ref.sourceKind === 'region' ? { carrierId: fragment.ref.sourceId } : {}),
+				hit: planSurfaceHit(
+					fragment.ref,
+					context.snapshot.domain.geometry,
 					worldPoint,
-				},
+					query.purpose === 'tool' && query.tool?.kind === 'paint',
+				),
 				refusal:
 					query.purpose === 'tool' && query.tool?.kind === 'erase'
 						? eraseRefusal(fragment.ref.sourceKind)
