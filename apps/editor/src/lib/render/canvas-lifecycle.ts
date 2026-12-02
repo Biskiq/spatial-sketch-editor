@@ -190,7 +190,6 @@ export class CanvasLifecycle {
 	}
 
 	private closeEpisode(): void {
-		this.episodeOpen = false;
 		this.closeEpisodeTimer();
 	}
 

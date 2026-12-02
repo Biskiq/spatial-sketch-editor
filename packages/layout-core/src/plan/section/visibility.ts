@@ -19,7 +19,6 @@ import { buildOccluderIndex } from './visibility-occluder-index';
 export type { SectionEdgePiece } from './visibility-occlusion';
 export { buildOccluders, clipSectionFace } from './visibility-occluders';
 
-const COINCIDENT_EPS = 1e-6;
 
 export {
 	featureEdges,
