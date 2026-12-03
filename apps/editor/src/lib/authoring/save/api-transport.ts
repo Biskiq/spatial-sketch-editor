@@ -61,7 +61,11 @@ export function createApiSaveTransport(api: ProjectApi): SaveTransport {
 				default: {
 					const code =
 						REFUSAL_CODES.find((candidate) => candidate === failure.serverCode) ?? 'invalid';
-					return { kind: 'refused', code, message: failure.message, issues: failure.issues };
+					const message =
+						failure.status === 403 && failure.serverCode === 'forbidden'
+							? 'The Cloud API refused this editor origin (HTTP 403 · forbidden).'
+							: failure.message;
+					return { kind: 'refused', code, message, issues: failure.issues };
 				}
 			}
 		}

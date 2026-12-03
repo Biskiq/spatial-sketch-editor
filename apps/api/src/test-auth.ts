@@ -25,6 +25,7 @@ export type TestAuthOptions = {
  * collide with the numeric subject values used by the former provider flow.
  */
 const TEST_AUTH_USERS = {
+	'local-developer': 'google:e2e-local-developer',
 	'agent-admin': 'google:e2e-agent-admin',
 	'agent-user-a': 'google:e2e-agent-user-a',
 	'agent-user-b': 'google:e2e-agent-user-b',
@@ -33,7 +34,7 @@ const TEST_AUTH_USERS = {
 export type TestAuthUserKey = keyof typeof TEST_AUTH_USERS;
 
 export function resolveTestAuthUserId(value: unknown): string | null {
-	if (typeof value !== 'string') return null;
+	if (typeof value !== 'string' || !Object.hasOwn(TEST_AUTH_USERS, value)) return null;
 	const userId: string | undefined = (TEST_AUTH_USERS as Record<string, string>)[value];
 	if (!userId || !isSessionUserId(userId)) return null;
 	return userId;

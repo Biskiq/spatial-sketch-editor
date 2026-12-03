@@ -23,6 +23,8 @@ services:
         sync: false
       - key: EDITOR_ORIGIN
         sync: false
+      - key: EDITOR_ORIGIN_ALIASES
+        value: https://www.biskiq.com,https://spatial-sketch-editor.vercel.app
       - key: API_ORIGIN
         sync: false
       - key: R2_ENDPOINT

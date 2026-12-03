@@ -19,7 +19,7 @@
  * Finish rule and the Card discloses that the copy uses each object's base
  * material.
  */
-import { env } from '$env/dynamic/public';
+import { projectApiOrigin } from '$lib/platform/api-origin';
 import {
 	groupLibraryPayloadFromTemplate,
 	type GroupLibraryItemSummary,
@@ -199,7 +199,7 @@ export async function saveGroupTemplate(
 	options: { readonly client?: GroupLibraryClient } = {},
 ): Promise<GroupSaveOutcome> {
 	const client =
-		options.client ?? createGroupLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' });
+		options.client ?? createGroupLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
 	try {
 		const summary: GroupLibraryItemSummary = await client.save(
 			groupLibraryPayloadFromTemplate(template),

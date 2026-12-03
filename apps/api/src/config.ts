@@ -2,6 +2,8 @@ export type ApiConfig = {
 	databaseUrl: string;
 	port: number;
 	editorOrigin?: string;
+	editorOriginAliases?: string[];
+	localSessionScope?: string;
 	apiOrigin?: string;
 	sessionKey?: Buffer;
 	/**
@@ -217,10 +219,23 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
 		true,
 	);
 	const objectStoreMode = readObjectStoreMode(env);
+	const localSessionScope = env.BISKIQ_LOCAL_SESSION_SCOPE;
+	if (
+		localSessionScope &&
+		(objectStoreMode !== 'local' || !/^[a-z0-9-]{1,32}$/.test(localSessionScope))
+	) {
+		throw new ConfigError(
+			'BISKIQ_LOCAL_SESSION_SCOPE requires the local object store and a valid scope',
+		);
+	}
 	return {
 		databaseUrl,
 		port,
 		editorOrigin,
+		editorOriginAliases: env.EDITOR_ORIGIN_ALIASES?.split(',').map(
+			(origin) => readOrigin(origin, 'EDITOR_ORIGIN_ALIASES', true)!,
+		),
+		localSessionScope,
 		...(apiOrigin ? { apiOrigin } : {}),
 		sessionKey: readSessionKey(env.SESSION_KEY),
 		trustProxy: readTrustProxy(env.TRUST_PROXY),
@@ -234,6 +249,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
 		r2ObjectNamespace: readObjectNamespace(env.R2_OBJECT_NAMESPACE),
 		r2AccessKeyId: readRequired(env.R2_ACCESS_KEY_ID, 'R2_ACCESS_KEY_ID'),
 		r2SecretAccessKey: readRequired(env.R2_SECRET_ACCESS_KEY, 'R2_SECRET_ACCESS_KEY'),
-		testAuthSecret: readTestAuthSecret(env.E2E_TEST_AUTH_SECRET),
+		testAuthSecret:
+			env.NODE_ENV === 'production' || env.RENDER === 'true'
+				? undefined
+				: readTestAuthSecret(env.E2E_TEST_AUTH_SECRET),
 	};
 }

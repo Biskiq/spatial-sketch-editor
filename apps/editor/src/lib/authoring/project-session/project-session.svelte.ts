@@ -8,6 +8,7 @@ import {
 	type ProjectLifecycleActionResult,
 	type ProjectLifecyclePrepareResult,
 } from '$lib/platform/project-persistence';
+import { authDiagnosticText } from '$lib/platform/project-identity';
 import { perfMark, perfMeasureSync } from '$lib/platform/perf-marks';
 import {
 	discardIncompatiblePendingCapture,
@@ -131,7 +132,8 @@ export function createProjectSession(host: {
 						'The pending Save could not be stored in this browser; sign-in was not started. Retry when browser storage is available.';
 					return;
 				}
-				await auth?.signIn('save');
+				const source = new URL(host.url());
+				await auth?.signIn('save', source.pathname + source.search);
 			},
 			baseline: {
 				savedBaseToken: saved?.token ?? null,
@@ -259,7 +261,7 @@ export function createProjectSession(host: {
 			// that lands after either is dropped instead of installing itself over the
 			// newer source.
 			outcome = await runBoundLoad(session, (signal) =>
-				fetchOutcome(projectIdToLoad, signal, captured, requestedIntent),
+				fetchOutcome(projectIdToLoad, signal, captured),
 			);
 		} catch {
 			// The GET was cancelled: the replacement that cancelled it owns the stage now.
@@ -301,7 +303,7 @@ export function createProjectSession(host: {
 	/**
 	 * TD-9 — offer, never auto-run, a Save captured before the sign-in redirect.
 	 *
-	 * The `/` auth return path lands here with `resume-save=1`. A create-only
+	 * The auth return path lands here with `resume-save=1`. A create-only
 	 * capture is offered even when the cloud row is still absent: the Save never
 	 * reached the server, so the return visit's 404 is exactly why the pending work
 	 * must remain resumable. The draft's exact operation identity and precondition
@@ -341,9 +343,7 @@ export function createProjectSession(host: {
 			// the normal boot state and leave the flag for the next real load retry.
 			return;
 		}
-		// Consume the flag so a refresh cannot re-offer a draft this visit resolved.
-		url.searchParams.delete('resume-save');
-		replaceState(`${url.pathname}${url.search}`, {});
+		// A refresh before acknowledgement must still offer the same capture.
 		resumeOffer = pending;
 		host.notice =
 			'A Save captured before sign-in is available. Resume it to save exactly that work.';
@@ -430,11 +430,11 @@ export function createProjectSession(host: {
 		const outcome = await headSave?.retry();
 		switch (outcome?.kind) {
 			case 'saved':
-				discardPendingCapture();
+				finishPendingSave();
 				host.notice = 'The pending Save completed.';
 				break;
 			case 'dirty':
-				discardPendingCapture();
+				finishPendingSave();
 				host.notice = 'The pending Save completed; newer edits remain local.';
 				break;
 			case 'conflict':
@@ -457,9 +457,16 @@ export function createProjectSession(host: {
 		}
 	}
 
+	function finishPendingSave(): void {
+		discardPendingCapture();
+		const url = new URL(host.url());
+		url.searchParams.delete('resume-save');
+		replaceState(`${url.pathname}${url.search}`, {});
+	}
+
 	function dismissResumeOffer(): void {
 		resumeOffer = null;
-		discardPendingCapture();
+		finishPendingSave();
 		host.notice = 'The pending Save was discarded; the cloud copy is unchanged.';
 	}
 
@@ -499,7 +506,6 @@ export function createProjectSession(host: {
 		projectIdToLoad: string,
 		signal: AbortSignal,
 		captured: { base: typeof pendingSavedBase },
-		requestedIntent: BootIntent,
 	): Promise<BootLoadOutcome> {
 		try {
 			const loaded = await api!.loadProject(projectIdToLoad, signal);
@@ -514,19 +520,7 @@ export function createProjectSession(host: {
 			};
 			return { kind: 'loaded', document: loaded.document };
 		} catch (error) {
-			// An abort is not a cloud answer, so it must not become one: rethrow so the
-			// bound load drops the whole attempt.
 			if (signal.aborted) throw error;
-			// A minted guest identity starts local work before authentication. An
-			// unrelated Open still reports forbidden, and Save remains create-only: no
-			// project row is created until the creator explicitly saves.
-			if (
-				requestedIntent === 'create' &&
-				error instanceof ProjectPersistenceError &&
-				error.code === 'auth'
-			) {
-				return { kind: 'not-found' };
-			}
 			if (error instanceof ProjectImageLoadError) {
 				return { kind: 'image-refused', message: error.message, diagnostic: error.diagnostic };
 			}
@@ -537,7 +531,8 @@ export function createProjectSession(host: {
 	function loadOutcomeFromError(error: unknown): BootLoadOutcome {
 		if (error instanceof ProjectPersistenceError) {
 			if (error.code === 'not-found') return { kind: 'not-found' };
-			if (error.code === 'auth') return { kind: 'forbidden' };
+			if (error.code === 'auth')
+				return { kind: 'forbidden', diagnostic: authDiagnosticText(error) };
 			if (error.code === 'network') return { kind: 'network' };
 			return { kind: 'server', message: error.message };
 		}

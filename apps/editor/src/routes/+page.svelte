@@ -2,21 +2,25 @@
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 	import {
+		authDiagnosticText,
 		createProjectAuth,
+		type ProjectSession,
 		createProjectId,
 		type ProjectLoginIntent,
 		ProjectPersistenceError
 	} from '$lib/platform/project-identity';
 	import { studioProjectUrl } from '$lib/platform/studio-entry';
 
-	const apiOrigin = env.PUBLIC_API_ORIGIN;
+	const apiOrigin = projectApiOrigin();
 	const auth = apiOrigin ? createProjectAuth(apiOrigin) : null;
 	let authStatus = $state(page.url.searchParams.get('auth'));
 	let authIntent = $state(page.url.searchParams.get('intent'));
 
 	let notice = $state('');
+	let diagnostic = $state('');
+	let session = $state<ProjectSession | null>(null);
 	let recovery = $state.raw<import('$lib/authoring/save/pending-capture').IncompatiblePendingCloudSave | null>(null);
 	let pendingDraft = $state(false);
 	let redirecting = $state(false);
@@ -49,7 +53,7 @@
 		}
 		try {
 			notice = '';
-			await auth.signIn(intent);
+			await auth.signIn(intent, intent === 'save' ? page.url.searchParams.get('returnTo') ?? undefined : undefined);
 		} catch (error) {
 			notice = error instanceof ProjectPersistenceError ? error.message : 'Sign-in failed';
 		}
@@ -103,6 +107,13 @@
 				return;
 			}
 			if (authStatus !== 'success' || authIntent !== 'save') {
+				if (auth && !authStatus) {
+					try { session = await auth.getSession(); }
+					catch (error) {
+						notice = error instanceof ProjectPersistenceError ? error.message : 'Session check failed.';
+						diagnostic = authDiagnosticText(error);
+					}
+				}
 				if (authIntent === 'save' && (authStatus === 'cancelled' || authStatus === 'failed')) {
 					const pending = await readPendingDraft();
 					pendingDraft = pending?.status === 'ready';
@@ -169,13 +180,21 @@
 			<div class="actions">
 				<button type="button" class="primary" onclick={() => void startCreating()}>New project</button>
 				<button type="button" data-new-object onclick={() => void startObject()}>New object</button>
-				<button type="button" disabled={!auth} onclick={() => void signIn('projects')}>Sign in</button>
+				{#if session?.authenticated}
+					<button type="button" onclick={() => void goto('/projects')}>Projects</button>
+				{:else}
+					<button type="button" disabled={!auth} onclick={() => void signIn('projects')}>Sign in</button>
+				{/if}
 			</div>
+			{#if session}
+				<p class="choice-hint" role="status">{session.authenticated ? `Signed in as ${session.user.id}` : 'Guest session'}</p>
+			{/if}
 			<p class="choice-hint">A project is a space to lay out. An object is one form to model on its own.</p>
 		{/if}
 		{#if notice && authStatus !== 'cancelled' && authStatus !== 'failed'}
 			<p class="status" role="alert">{notice}</p>
 		{/if}
+		{#if diagnostic}<p><code>{diagnostic}</code></p>{/if}
 	</section>
 </main>
 

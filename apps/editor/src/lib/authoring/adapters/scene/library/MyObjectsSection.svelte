@@ -14,7 +14,7 @@
 	 * development format stays listed and removable but can never be inserted.
 	 */
 	import { onMount, untrack } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 	import {
 		FORM_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		type FormLibraryItemSummary,
@@ -30,7 +30,7 @@
 	} from './client';
 
 	let {
-		client = createFormLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' }),
+		client = createFormLibraryClient({ apiOrigin: projectApiOrigin() ?? '' }),
 		armedCopy = null,
 		startOpen = false,
 		showToggle = true,

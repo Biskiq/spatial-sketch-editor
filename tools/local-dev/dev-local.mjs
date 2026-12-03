@@ -15,6 +15,7 @@
  * never deletes data.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -438,11 +439,14 @@ async function shutdown(state, { quiet = false } = {}) {
 	if (!quiet) log('stopped; database and object storage data are preserved.');
 }
 
-function printReady(state) {
+function printReady(state, authMode) {
 	console.log('');
 	log(`ready (stack ${state.stack})`);
 	console.log(`  Editor    http://localhost:${state.ports.editor}`);
 	console.log(`  API       http://localhost:${state.ports.api}`);
+	console.log(
+		`  Auth      ${authMode === 'auto' ? 'auto (google:e2e-local-developer)' : authMode} · /api/auth/me`,
+	);
 	console.log(`  Postgres  127.0.0.1:${state.ports.db} (user biskiq, database biskiq)`);
 	console.log(`  Objects   http://127.0.0.1:${state.ports.storage} (bucket ${state.bucket})`);
 	console.log(`  Namespace ${state.namespace}`);
@@ -481,6 +485,17 @@ async function supervise(state, api, editor) {
 }
 
 async function start() {
+	const flags = process.argv.slice(3);
+	const authMode =
+		flags.length === 0
+			? 'auto'
+			: flags.length === 1 && flags[0] === '--manual-auth'
+				? 'manual'
+				: flags.length === 1 && flags[0] === '--guest'
+					? 'guest'
+					: null;
+	if (!authMode) throw new Error('Use npm run dev:local [-- --manual-auth | -- --guest]');
+
 	assertDocker();
 	await mkdir(stateDirectory(REPO_ROOT), { recursive: true });
 	await acquireLock();
@@ -489,6 +504,8 @@ async function start() {
 	try {
 		state = await ensureState();
 		const env = buildStackEnv(state);
+		env.BISKIQ_LOCAL_AUTH_MODE = authMode;
+		if (authMode === 'auto') env.E2E_TEST_AUTH_SECRET = randomBytes(32).toString('base64url');
 		assertNotInterrupted();
 
 		log(`stack ${state.stack} (isolated for ${REPO_ROOT})`);
@@ -526,7 +543,7 @@ async function start() {
 		);
 		await waitForHttp('editor', `http://localhost:${state.ports.editor}/`, editor);
 
-		printReady(state);
+		printReady(state, authMode);
 		await supervise(state, api, editor);
 	} catch (error) {
 		await shutdown(state, { quiet: true });

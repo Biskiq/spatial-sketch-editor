@@ -7,7 +7,12 @@ import {
 import { PROJECT_ASSET_MAX_BYTES } from '$lib/platform/mime-sniff';
 import { perfMark, perfMeasureSync } from '$lib/platform/perf-marks';
 
-import { ProjectPersistenceError, type FetchLike, type ProjectAuth } from './project-identity';
+import {
+	projectOpenAuthError,
+	ProjectPersistenceError,
+	type FetchLike,
+	type ProjectAuth,
+} from './project-identity';
 export {
 	createProjectAuth,
 	createProjectId,
@@ -389,6 +394,8 @@ async function requestJson(
 		}
 	}
 	if (response.ok) return body;
+	if (response.status === 401 && init.method === 'GET' && /^\/projects\/[^/]+$/.test(path))
+		throw projectOpenAuthError(response);
 	throw responseError(response.status, body);
 }
 
@@ -602,13 +609,6 @@ function responseError(status: number, body: unknown): ProjectPersistenceError {
 		serverCode,
 		issues,
 	);
-}
-
-function _readSession(value: unknown): ProjectSession {
-	if (!isRecord(value) || typeof value.authenticated !== 'boolean') throw invalidResponse();
-	if (!value.authenticated) return { authenticated: false };
-	if (!isRecord(value.user)) throw invalidResponse();
-	return { authenticated: true, user: { id: readString(value.user.id) } };
 }
 
 function readProjectList(value: unknown): ProjectSummary[] {

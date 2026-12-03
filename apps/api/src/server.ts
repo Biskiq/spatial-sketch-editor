@@ -25,6 +25,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Fas
 		pool: options.pool ?? createPool(config),
 		apiOrigin: config.apiOrigin,
 		editorOrigin: config.editorOrigin,
+		editorOriginAliases: config.editorOriginAliases,
+		localSessionScope: config.localSessionScope,
 		sessionKey: config.sessionKey,
 		trustProxy: config.trustProxy,
 		objectStore: options.objectStore ?? createR2ObjectStore(config),

@@ -31,6 +31,20 @@ test('project routes require a valid secure session and do not query anonymously
 		});
 		assert.equal(missing.statusCode, 401);
 		assert.equal(invalid.statusCode, 401);
+		for (const [cookie, expected] of [
+			[undefined, 'cookie_missing'],
+			[`${SESSION_COOKIE}=invalid`, 'cookie_invalid_or_expired']
+		]) {
+			const response = await app.inject({
+				method: 'GET',
+				url: '/projects/project%3Aunverified',
+				headers: cookie ? { cookie } : {}
+			});
+			assert.equal(response.statusCode, 401);
+			assert.equal(response.headers['x-auth-session'], expected);
+			assert.match(response.headers['x-auth-request-id'], /^[a-f0-9-]{36}$/);
+			assert.deepEqual(response.json(), { error: { code: 'unauthorized', message: 'Unauthorized' } });
+		}
 		assert.equal(queries, 0);
 	} finally {
 		await app.close();

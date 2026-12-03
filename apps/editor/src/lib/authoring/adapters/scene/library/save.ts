@@ -9,7 +9,7 @@
  * The chunk is only downloaded by the Card action, keeping the library client and
  * codec out of Stage first load.
  */
-import { env } from '$env/dynamic/public';
+import { projectApiOrigin } from '$lib/platform/api-origin';
 import { formLibraryPayloadFromEntity } from '@portfolio/project-model/library';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 
@@ -28,8 +28,7 @@ export async function saveFormCopyToMyObjects(
 	| { readonly kind: 'saved'; readonly itemId: string; readonly name: string }
 	| { readonly kind: 'refused'; readonly message: string }
 > {
-	const client =
-		options.client ?? createFormLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' });
+	const client = options.client ?? createFormLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
 	try {
 		const summary = await client.save(formLibraryPayloadFromEntity(entity));
 		return { kind: 'saved', itemId: summary.id, name: summary.name };
@@ -46,8 +45,7 @@ export async function saveFormToMyObjects(
 	entity: SceneFormEntity,
 	options: { readonly client?: FormLibraryClient } = {},
 ): Promise<StageCardActionOutcome> {
-	const client =
-		options.client ?? createFormLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' });
+	const client = options.client ?? createFormLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
 	try {
 		const summary = await client.save(formLibraryPayloadFromEntity(entity));
 		return {

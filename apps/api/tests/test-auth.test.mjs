@@ -158,11 +158,64 @@ test('config fails closed and never leaks the secret', async (t) => {
 		R2_SECRET_ACCESS_KEY: 'secret-key'
 	};
 	assert.equal(readConfig(base).testAuthSecret, undefined);
+	for (const deployed of [{ NODE_ENV: 'production' }, { RENDER: 'true' }]) {
+		assert.equal(readConfig({ ...base, ...deployed, E2E_TEST_AUTH_SECRET: TEST_SECRET }).testAuthSecret, undefined);
+	}
+	assert.throws(
+		() => readConfig({ ...base, BISKIQ_LOCAL_SESSION_SCOPE: 'local-example' }),
+		/ requires the local object store/,
+	);
 	assert.equal(readConfig({ ...base, E2E_TEST_AUTH_SECRET: TEST_SECRET }).testAuthSecret, TEST_SECRET);
 	assert.throws(
 		() => readConfig({ ...base, E2E_TEST_AUTH_SECRET: 'short' }),
 		(error) => error instanceof ConfigError && !error.message.includes('short')
 	);
+});
+
+test('session cookies keep the hosted security attributes and local stacks use distinct names', async () => {
+	for (const scope of [undefined, 'local-example']) {
+		const app = createApp({
+			pool: stubPool(),
+			sessionKey: SESSION_KEY,
+			localSessionScope: scope,
+			testAuth: { secret: TEST_SECRET },
+			editorOrigin: 'https://canonical.example.test',
+			editorOriginAliases: ['https://editor.example.test'],
+			logger: false,
+		});
+		try {
+			const origin = 'https://editor.example.test';
+			const issued = await app.inject({
+				method: 'POST',
+				url: '/test-auth/session',
+				headers: { origin, authorization: `Bearer ${TEST_SECRET}` },
+				payload: { user: scope ? 'local-developer' : 'agent-admin' },
+			});
+			assert.equal(issued.statusCode, 201);
+			const name = scope ? `${SESSION_COOKIE}-${scope}` : SESSION_COOKIE;
+			const header = issued.headers['set-cookie'];
+			assert.ok(typeof header === 'string' && header.startsWith(`${name}=`));
+			assert.match(header, /; HttpOnly/);
+			assert.match(header, /; SameSite=Lax/);
+			assert.doesNotMatch(header, /; Domain=/i);
+			assert.equal(header.includes('; Secure'), !scope);
+			const cookie = cookieFrom(issued);
+			for (const [value, expected] of [[cookie, 'authenticated'], [`${name}=broken`, 'cookie_invalid_or_expired'], [undefined, 'cookie_missing']]) {
+				const me = await app.inject({ url: '/auth/me', headers: { origin, ...(value ? { cookie: value } : {}) } });
+				assert.equal(me.headers['x-auth-session'], expected);
+				assert.match(me.headers['x-auth-request-id'], /^[a-f0-9-]{36}$/);
+				assert.equal(me.headers['cache-control'], 'private, no-store');
+			}
+			const refused = await app.inject({ method: 'POST', url: '/auth/logout', headers: { origin: 'https://untrusted.example.test', cookie } });
+			assert.equal(refused.statusCode, 403);
+			assert.equal(refused.headers['set-cookie'], undefined);
+			const logout = await app.inject({ method: 'POST', url: '/auth/logout', headers: { origin, cookie } });
+			assert.equal(logout.statusCode, 204);
+			assert.equal(cookieFrom(logout), `${name}=`);
+		} finally {
+			await app.close();
+		}
+	}
 });
 
 // --- Real-Postgres cross-ownership: the seam bypasses ceremony, not authorization. ---

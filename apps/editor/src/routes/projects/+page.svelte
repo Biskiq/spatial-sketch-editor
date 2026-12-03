@@ -2,10 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 	import ProjectLifecycleActions from '$lib/platform/ProjectLifecycleActions.svelte';
 	import { isSavedBaseToken } from '@portfolio/project-model/save';
-	import { createProjectAuth, createProjectId, ProjectPersistenceError } from '$lib/platform/project-identity';
+	import { authDiagnosticText, createProjectAuth, createProjectId, ProjectPersistenceError } from '$lib/platform/project-identity';
 	import { PLACE_COPY_PARAM, placeCopyFromSearch, placeCopyNewProjectUrl, placeCopyProjectUrl, studioProjectUrl } from '$lib/platform/studio-entry';
 	import { endFormCopyTransfer, peekFormCopyTransfer, type FormCopyTransfer } from '$lib/authoring/adapters/scene/library/transfer';
 	import {
@@ -17,13 +17,15 @@
 		type ProjectSummary
 	} from '$lib/platform/project-persistence';
 
-	const apiOrigin = env.PUBLIC_API_ORIGIN;
+	const apiOrigin = projectApiOrigin();
 	const auth = apiOrigin ? createProjectAuth(apiOrigin) : null;
 	const api = createProjectApi({ apiOrigin });
 
 	let sessionStatus = $state<'checking' | 'authenticated' | 'unauthenticated' | 'error'>('checking');
 	let projects = $state<ProjectSummary[]>([]);
 	let notice = $state('');
+	let diagnostic = $state('');
+	let userId = $state('');
 	let busy = $state(false);
 	let lifecycleBusyIds = $state<Set<string>>(new Set());
 	let noticeElement = $state<HTMLElement | null>(null);
@@ -113,11 +115,14 @@
 		busy = true;
 		try {
 			await auth.signOut();
+			diagnostic = '';
+			userId = '';
 			projects = [];
 			sessionStatus = 'unauthenticated';
 			notice = 'Signed out';
 		} catch (error) {
 			notice = error instanceof ProjectPersistenceError ? error.message : 'Sign-out failed';
+			diagnostic = authDiagnosticText(error);
 		} finally {
 			busy = false;
 		}
@@ -245,6 +250,7 @@
 				return;
 			}
 			sessionStatus = 'authenticated';
+			userId = session.user.id;
 			void loadObjects();
 			const listed = await api.listProjects(signal);
 			// Strict Hub: owned cloud projects by last modification descending.
@@ -257,6 +263,7 @@
 			} else {
 				sessionStatus = 'error';
 				notice = error instanceof ProjectPersistenceError ? error.message : 'Could not load projects';
+				diagnostic = authDiagnosticText(error);
 			}
 		}
 	}
@@ -289,6 +296,7 @@
 	<section class="hub-card" aria-labelledby="projects-title">
 		<p class="eyebrow">Project Hub</p>
 		<h1 id="projects-title">Projects</h1>
+		{#if sessionStatus === 'authenticated'}<p class="muted">Signed in as <code>{userId}</code></p>{/if}
 		{#if placingItem !== null}
 			<p class="status placing" role="status" data-placing-copy>
 				Choose where to place your saved object. It opens in the World, ready to click into position.
@@ -382,6 +390,7 @@
 			<button type="button" disabled={!auth} onclick={() => void signIn()}>Sign in</button>
 		{/if}
 		{#if notice && sessionStatus !== 'error'}<p bind:this={noticeElement} class="status" role="status" tabindex="-1">{notice}</p>{/if}
+		{#if diagnostic}<p><code>{diagnostic}</code></p>{/if}
 	</section>
 </main>
 

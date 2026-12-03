@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 	import VisitorPreviewSurface from '$lib/visitor/VisitorPreviewSurface.svelte';
 	import {
 		isValidPublicationId,
@@ -13,7 +13,7 @@
 
 	type PublicStatus = 'loading' | 'ready' | 'not-found' | 'failed' | 'missing-config';
 
-	const apiOrigin = env.PUBLIC_API_ORIGIN ?? '';
+	const apiOrigin = projectApiOrigin() ?? '';
 	const publicationId = $derived(page.params.publicationId ?? '');
 
 	let status = $state<PublicStatus>('loading');
