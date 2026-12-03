@@ -294,9 +294,12 @@ export function createStageAdapterServices(
 	finishCard?: () => StageFinishCardPort | null,
 	materialProofs?: import('$lib/authoring/material-proof').MaterialProofRegistry,
 	targetSources?: StageTargetSources,
+	levels?: () => StageLevelPort | null,
 ): StageAdapterServices {
+	const resolvedLevels = levels?.() ?? null;
 	return {
 		stage,
+		...(resolvedLevels === null ? {} : { levels: resolvedLevels }),
 		materialProofs: materialProofs ?? createMaterialProofRegistry(),
 		targetAnalysis: createSceneTargetAnalysis({
 			read: () => {

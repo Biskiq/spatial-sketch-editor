@@ -123,8 +123,6 @@ export type StageShellStateInput = {
 	/** A click that painted one subject: select it and open that Finish. */
 	readonly onPaintedOne?: (target: StagePaintCandidate) => void;
 	readonly navigateHorizon?: HorizonNavigation;
-	/** Explicit navigation to a Level's own floor, by the one Camera lift (§6.5). */
-	readonly navigateLevel?: (levelId: string) => void;
 };
 
 export function createStageShellState(input: StageShellStateInput) {
@@ -526,7 +524,6 @@ export function createStageShellState(input: StageShellStateInput) {
 		session: input.session,
 		setNotice,
 		navigate: input.navigateHorizon,
-		navigateLevel: input.navigateLevel,
 	});
 
 	function toggleReducedMotion(): void {

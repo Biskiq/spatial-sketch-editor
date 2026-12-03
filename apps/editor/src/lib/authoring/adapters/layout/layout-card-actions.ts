@@ -5,6 +5,8 @@
  * Region removal each disclose the canonical planner's consequence before the
  * click; every run is one ordinary F.4 acceptance and one history entry.
  */
+import { layoutLevelActions } from './level-actions';
+import { layoutRegionCardActions } from './layout-region-card-actions';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	isClosedWall,
@@ -12,7 +14,6 @@ import {
 	type LayoutDocumentWallFirst,
 } from '@portfolio/layout-core/wall';
 import { resolveRoomCopyEnclosure } from '@portfolio/layout-core/room';
-import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	StageAdapterContext,
 	StageAdapterServices,
@@ -20,7 +21,6 @@ import type {
 	StageCardActionOutcome,
 	StageCardSubject,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { restingObjectsOnFloorRegion } from './region-resting';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
@@ -36,12 +36,7 @@ import {
 	planCreateLevel,
 	planRemoveLevel,
 } from '@portfolio/layout-core/level';
-import {
-	LEVEL_DEFAULT_STOREY_HEIGHT_METERS,
-	levelCreateIntent,
-	levelRemoveIntent,
-	roomFloorAboveIntent,
-} from './level-card';
+import { roomFloorAboveIntent } from './level-card';
 import { interiorLift } from '$lib/authoring/layout/interior-lift-store.svelte';
 import {
 	droppedRoomRelationWords,
@@ -55,11 +50,6 @@ import {
 	type WallDeletionPreview,
 } from './drawing-planners';
 import { wallSplitIntent } from './split-planners';
-import {
-	LAYOUT_REGION_FOOTPRINT_KIND,
-	LAYOUT_REGION_REMOVE_KIND,
-	regionEditIntent,
-} from './region-planners';
 import type { RegionEdgePick } from './session-ports';
 import {
 	LAYOUT_ROOM_OVERHEAD_KIND,
@@ -338,89 +328,14 @@ export function layoutCardActions(
 		];
 	}
 	if (cardSubject.sourceKind === 'region') {
-		const region = document.regions.find((entry) => entry.id === cardSubject.sourceId);
-		if (region === undefined) return [];
-		const resting = restingObjectsOnFloorRegion(context.snapshot, region.id);
-		const kind = region.role === 'overhead' ? 'Flat Roof' : 'Terrace';
-		const edge = regionEdgePick.read();
-		const picked = edge !== null && edge.regionId === region.id ? edge.index : null;
-		const addCorner: StageCardAction | null =
-			picked === null || picked < 0 || picked >= region.footprint.points.length
-				? null
-				: {
-						id: 'layout-region-add-corner',
-						label: 'Add corner here',
-						detail: `Adds a corner at the midpoint of edge ${picked + 1}. The Region, its elevation and its thickness stay.`,
-						run: async (): Promise<StageCardActionOutcome> => {
-							const points = region.footprint.points.map(([x, z]): LayoutVec2 => [x, z]);
-							if (points.length >= 1024) {
-								return {
-									kind: 'refused',
-									message: 'A region footprint can store at most 1024 corners.',
-								};
-							}
-							const start = points[picked]!;
-							const end = points[(picked + 1) % points.length]!;
-							points.splice(picked + 1, 0, [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]);
-							const snapshot = services.stage.snapshot();
-							const outcome = await services.authoring.accept(
-								regionEditIntent({
-									kind: LAYOUT_REGION_FOOTPRINT_KIND,
-									regionId: region.id,
-									payload: { points },
-									operationId: globalThis.crypto.randomUUID(),
-									projectId: snapshot.acceptedRevision.projectId,
-									revisionId: services.authoring.acceptedRevision().revisionId,
-									contentRevision: stageUnitRevision(snapshot, 'layout'),
-									levelId,
-								}),
-							);
-							if (outcome.kind === 'refused') {
-								return { kind: 'refused', message: outcome.message };
-							}
-							regionEdgePick.write(null);
-							services.stage.notifySurfaceChange();
-							return { kind: 'accepted' };
-						},
-					};
-		return [
-			...(addCorner === null ? [] : [addCorner]),
-			{
-				id: 'layout-region-delete',
-				label: `Delete ${kind}`,
-				destructive: true,
-				detail: [
-					region.role !== 'floor'
-						? 'Removes this slab in one undo step; the Rooms and objects under it stay.'
-						: resting === 1
-							? '1 object rests on this platform and stays where it is when the platform is gone.'
-							: `${resting} objects rest on this platform and stay where they are when the platform is gone.`,
-					'Walls are unchanged.',
-				].join(' '),
-				run: async (): Promise<StageCardActionOutcome> => {
-					const snapshot = services.stage.snapshot();
-					const outcome = await services.authoring.accept(
-						regionEditIntent({
-							kind: LAYOUT_REGION_REMOVE_KIND,
-							regionId: region.id,
-							payload: { regionId: region.id },
-							operationId: globalThis.crypto.randomUUID(),
-							projectId: snapshot.acceptedRevision.projectId,
-							revisionId: services.authoring.acceptedRevision().revisionId,
-							contentRevision: stageUnitRevision(snapshot, 'layout'),
-							levelId: snapshot.domain.layoutLevelId,
-						}),
-					);
-					if (outcome.kind === 'refused') {
-						return { kind: 'refused', message: outcome.message };
-					}
-					services.stage.notifySurfaceChange();
-					return outcome.kind === 'no-op'
-						? { kind: 'no-op', message: `The ${kind} was already gone.` }
-						: { kind: 'accepted' };
-				},
-			},
-		];
+		return layoutRegionCardActions({
+			services,
+			context,
+			document,
+			levelId,
+			regionEdgePick,
+			regionId: cardSubject.sourceId,
+		});
 	}
 	if (cardSubject.sourceKind !== 'wall') return [];
 	const wallId = cardSubject.sourceId;
@@ -661,132 +576,6 @@ export function layoutCardActions(
 			},
 		},
 	];
-}
-
-/**
- * ML8 (§6.8, §6.11): the Level Card's scoped actions.
- *
- * Navigation and the two storey writes join the Card foot; Delete is
- * destructive, states the records it removes from the same `levelContents` the
- * planner gate re-reads, and is disabled for the last Level. Adding a storey is
- * one Layout write and one Undo, followed by explicit navigation to the new
- * Level — the planner mints its datum, so the disclosure reads its plan.
- */
-export function layoutLevelActions(
-	services: StageAdapterServices,
-	levelId: string,
-): readonly StageCardAction[] {
-	const snapshot = services.stage.snapshot();
-	const document = stageLayout(snapshot);
-	const geometry = snapshot.domain.geometry;
-	const level = document.levels.find((entry) => entry.id === levelId);
-	if (level === undefined) {
-		return [
-			{
-				id: 'layout-level-gone',
-				label: 'Delete level',
-				detail: 'That level is gone. Select the level again.',
-				destructive: true,
-				run: async () => ({ kind: 'refused', message: 'That level is gone.' }),
-			},
-		];
-	}
-	const actions: StageCardAction[] = [];
-	if (services.levels !== undefined) {
-		actions.push({
-			id: 'layout-level-go',
-			label: 'Go to level',
-			inline: true,
-			detail: `Moves the sheet to ${level.name} at its floor.`,
-			run: async () => {
-				services.levels?.navigate(levelId);
-				return { kind: 'accepted' };
-			},
-		});
-	}
-	for (const direction of ['above', 'below'] as const) {
-		const plan = planCreateLevel(
-			document,
-			geometry,
-			{
-				sourceLevelId: levelId,
-				direction,
-				defaultStoreyHeight: LEVEL_DEFAULT_STOREY_HEIGHT_METERS,
-			},
-			mintLayoutIdCapture(),
-		);
-		const created =
-			plan.kind === 'planned'
-				? plan.document.levels.find((entry) => entry.id === plan.levelId)
-				: undefined;
-			actions.push({
-			id: `layout-level-add-${direction}`,
-			label: direction === 'above' ? 'Add level above' : 'Add level below',
-			group: 'secondary',
-			disabled: plan.kind !== 'planned',
-			detail:
-				plan.kind !== 'planned'
-					? plan.message
-					: created === undefined
-						? 'Adds a storey beside this level.'
-						: `Adds ${created.name} at ${formatLevelElevation(created.elevation)} with no slab, then works on it.`,
-			run: async (): Promise<StageCardActionOutcome> => {
-				const before = new Set(stageLayout(services.stage.snapshot()).levels.map(({ id }) => id));
-				const outcome = await services.authoring.accept(
-					levelCreateIntent(services, { sourceLevelId: levelId, direction }),
-				);
-				if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
-				services.stage.notifySurfaceChange();
-				const added = stageLayout(services.stage.snapshot()).levels.find(
-					(entry) => !before.has(entry.id),
-				);
-				if (added !== undefined) services.levels?.navigate(added.id);
-				return outcome.kind === 'no-op'
-					? { kind: 'no-op', message: 'No level was added.' }
-					: { kind: 'accepted' };
-			},
-		});
-	}
-	const contents = levelContents(document, levelId);
-	const removable = planRemoveLevel(document, levelId);
-	actions.push({
-		id: 'layout-level-delete',
-		label: 'Delete level',
-		destructive: true,
-		confirmInCard: true,
-		disabled: removable.kind !== 'planned',
-		detail:
-			removable.kind !== 'planned'
-				? removable.message
-				: `Deletes ${level.name} and its ${levelContentsWords(contents)}. What rests on it stays where it is.`,
-		run: async (): Promise<StageCardActionOutcome> => {
-			const outcome = await services.authoring.accept(levelRemoveIntent(services, levelId));
-			if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
-			services.stage.notifySurfaceChange();
-			return outcome.kind === 'no-op'
-				? { kind: 'no-op', message: 'The level was already gone.' }
-				: { kind: 'accepted' };
-		},
-	});
-	return actions;
-}
-
-/** `3 spaces, 14 walls, 1 slab` for the delete disclosure (§6.11). */
-function levelContentsWords(contents: ReturnType<typeof levelContents>): string {
-	const words = [
-		`${contents.spaces} ${contents.spaces === 1 ? 'space' : 'spaces'}`,
-		`${contents.walls} ${contents.walls === 1 ? 'wall' : 'walls'}`,
-		...(contents.openings === 0
-			? []
-			: [`${contents.openings} ${contents.openings === 1 ? 'opening' : 'openings'}`]),
-		...(contents.regions === 0
-			? []
-			: [`${contents.regions} ${contents.regions === 1 ? 'region' : 'regions'}`]),
-		...(contents.objects === 0
-			? []
-			: [`${contents.objects} ${contents.objects === 1 ? 'object' : 'objects'}`]),
-	];
-	return words.join(', ');
 }
 
 /**

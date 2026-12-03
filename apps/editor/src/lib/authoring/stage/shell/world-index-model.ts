@@ -1,3 +1,4 @@
+import { roomLevels as canonicalRoomLevels } from '@portfolio/layout-core/wall';
 import type { LayoutUnitPayload } from '@portfolio/project-model/units';
 /** A navigation projection only. It never changes source, selection or Camera. */
 export type WorldScope = 'project' | 'free' | `room:${string}`;
@@ -18,6 +19,18 @@ export type WorldIndexItem = {
 	levelId?: string;
 };
 export type WorldIndexModel = ReturnType<ReturnType<typeof createWorldIndexModel>>;
+
+/**
+ * One Index section: a Level heading, or the Scene section for rows that are on
+ * no Level. `levelId` and its elevation are absent on the Scene section.
+ */
+export type WorldLevelGroup = {
+	readonly label: string;
+	readonly rows: readonly WorldIndexItem[];
+	readonly count: number;
+	readonly levelId?: string;
+	readonly elevationMeters?: number;
+};
 export function createWorldIndexModel() {
 	let previous: LayoutUnitPayload | null | undefined;
 	let relations:
@@ -26,8 +39,9 @@ export function createWorldIndexModel() {
 				openingHosts: Map<string, string>;
 				objectRooms: Map<string, string>;
 				wallLevels: Map<string, string>;
-				roomLevels: Map<string, string | undefined>;
-				objectLevels: Map<string, string | undefined>;
+				roomLevels: Map<string, string>;
+				regionLevels: Map<string, string>;
+				objectLevels: Map<string, string>;
 				levels: readonly { id: string; name: string; elevationMeters: number }[];
 		  }
 		| undefined;
@@ -58,15 +72,14 @@ export function createWorldIndexModel() {
 			const objectRooms = new Map(
 				layout?.objects.filter((o) => o.roomId).map((o) => [o.id, o.roomId!]) ?? [],
 			);
-			// A Wall names its Level and a Room derives it from its boundary Walls,
-			// so the grouping reads the structure's own authority rather than
-			// re-deriving a Level from geometry.
+			// Every record names its own Level: a Wall, Region and Object carry
+			// one, and a Room's Level is the canonical derivation from its
+			// boundary Walls (`roomLevels`). Nothing here re-derives a Level from
+			// geometry, and a Room whose boundary spans Levels has none.
 			const wallLevels = new Map(layout?.walls.map((wall) => [wall.id, wall.levelId]) ?? []);
-			const roomLevels = new Map(
-				layout?.rooms.map((room) => {
-					const first = room.boundary[0];
-					return [room.id, first ? wallLevels.get(first.wallId) : undefined] as const;
-				}) ?? [],
+			const roomLevels = layout === null ? new Map<string, string>() : canonicalRoomLevels(layout);
+			const regionLevels = new Map(
+				layout?.regions.map((region) => [region.id, region.levelId]) ?? [],
 			);
 			const objectLevels = new Map(
 				layout?.objects.map((object) => [object.id, object.levelId]) ?? [],
@@ -80,13 +93,28 @@ export function createWorldIndexModel() {
 					name: level.name,
 					elevationMeters: level.elevation,
 				}));
-			relations = { roomsByWall, openingHosts, objectRooms, wallLevels, roomLevels, objectLevels, levels };
+			relations = {
+				roomsByWall,
+				openingHosts,
+				objectRooms,
+				wallLevels,
+				roomLevels,
+				regionLevels,
+				objectLevels,
+				levels,
+			};
 			previous = layout;
 		}
-		const { roomsByWall, openingHosts, objectRooms, wallLevels, roomLevels, objectLevels } =
-			relations;
+		const {
+			roomsByWall,
+			openingHosts,
+			objectRooms,
+			wallLevels,
+			roomLevels,
+			regionLevels,
+			objectLevels,
+		} = relations;
 		const levels = relations.levels;
-		const fallbackLevelId = levels[0]?.id ?? '';
 		const rows: WorldIndexItem[] = items.map((item) => {
 			const relations: string[] = [];
 			let context: WorldScope | undefined;
@@ -111,15 +139,15 @@ export function createWorldIndexModel() {
 						levelId = wallLevels.get(host) ?? '';
 					}
 				}
+				if (kind === 'region') levelId = regionLevels.get(id) ?? '';
 				if (kind === 'object') {
+					// The Object's own Level is canonical; a Room membership only
+					// classifies its scope, never a second Level derivation.
 					const roomId = objectRooms.get(id);
-					if (roomId && layout?.rooms.some((room) => room.id === roomId)) {
-						relations.push(`room:${roomId}`);
-						levelId = roomLevels.get(roomId) ?? '';
-					} else {
-						relations.push('free');
-						levelId = objectLevels.get(id) ?? '';
-					}
+					relations.push(
+						roomId && layout?.rooms.some((room) => room.id === roomId) ? `room:${roomId}` : 'free',
+					);
+					levelId = objectLevels.get(id) ?? (roomId ? (roomLevels.get(roomId) ?? '') : '');
 				}
 			}
 			if (item.sourceId.startsWith('scene:entity:')) {
@@ -128,7 +156,9 @@ export function createWorldIndexModel() {
 					relations.push(`room:${room}`);
 				else relations.push('free');
 			}
-			return { ...item, context, relations, levelId: levelId || fallbackLevelId };
+			// A Scene entity belongs to no Level: it is grouped under Scene. A
+			// Level is never fabricated for a row that names none.
+			return { ...item, context, relations, ...(levelId === '' ? {} : { levelId }) };
 		});
 		return { contexts, rows, levels };
 	};
@@ -139,31 +169,53 @@ export function createWorldIndexModel() {
  * Only the project scope groups: a Room's own scope, an explicit facet and a
  * query stay flat, so a creator who is looking inside one Room still sees that
  * Room's own subjects first. With one Level the Index is unchanged.
+ *
+ * An empty Level keeps its heading, so its Card stays reachable from the Index;
+ * a Level whose records the facet or query filters out is not listed, because
+ * the list already says 'No matching subjects'. Scene entities belong to no
+ * Level and are grouped under Scene, last, without inventing a Level for them.
  */
 export function worldLevelGroups(
 	model: WorldIndexModel,
 	facet: string,
 	query: string,
 	limit = 40,
-) {
+): readonly WorldLevelGroup[] {
 	const needle = query.trim().toLowerCase();
-	const rows = model.rows.filter(
-		(row) =>
-			(facet === 'all' ||
-				row.group === facet ||
-				(facet === 'objects' && (row.group === 'object' || row.group === 'scene')) ||
-				(facet === 'lights' && row.group === 'light')) &&
-			(!needle || `${row.label} ${row.kind} ${row.sourceId}`.toLowerCase().includes(needle)),
-	);
-	return model.levels
-		.map((level) => ({
-			levelId: level.id,
-			label: level.name,
-			elevationMeters: level.elevationMeters,
-			rows: rows.filter((row) => row.levelId === level.id).slice(0, limit),
-			count: rows.filter((row) => row.levelId === level.id).length,
-		}))
-		.filter((group) => group.count > 0);
+	const matches = (row: WorldIndexModel['rows'][number]): boolean =>
+		(facet === 'all' ||
+			row.group === facet ||
+			(facet === 'objects' && (row.group === 'object' || row.group === 'scene')) ||
+			(facet === 'lights' && row.group === 'light')) &&
+		(!needle || `${row.label} ${row.kind} ${row.sourceId}`.toLowerCase().includes(needle));
+	const rows = model.rows.filter(matches);
+	// A Level with no records at all is empty; one whose records the facet or
+	// query filters out is not, and its heading must not appear.
+	const owned = new Map<string, number>();
+	for (const row of model.rows)
+		if (row.levelId !== undefined) owned.set(row.levelId, (owned.get(row.levelId) ?? 0) + 1);
+	const groups: WorldLevelGroup[] = model.levels
+		.map((level) => {
+			const own = rows.filter((row) => row.levelId === level.id);
+			return {
+				levelId: level.id,
+				label: level.name,
+				elevationMeters: level.elevationMeters,
+				rows: own.slice(0, limit),
+				count: own.length,
+			};
+		})
+		.filter(
+			(group) =>
+				group.count > 0 ||
+				// An actually empty Level stays reachable in the unfiltered project
+				// scope; under a facet or query it is filtered like any other.
+				(facet === 'all' && needle === '' && (owned.get(group.levelId) ?? 0) === 0),
+		);
+	const scene = rows.filter((row) => row.levelId === undefined);
+	return scene.length === 0
+		? groups
+		: [...groups, { label: 'Scene', rows: scene.slice(0, limit), count: scene.length }];
 }
 
 export function resolveWorldScope(model: WorldIndexModel, scope: WorldScope): WorldScope {

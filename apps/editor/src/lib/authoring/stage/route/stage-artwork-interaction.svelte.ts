@@ -45,6 +45,7 @@ import {
 	artworkIsHung,
 	artworkOuterSize,
 	artworkWallIsCurved,
+	type ArtworkWallRayPicker,
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
 import { sceneEntitySurfaceBaseY } from '../scene-subject-base';
@@ -103,17 +104,43 @@ export type StageArtworkInteractionInput = {
 
 export type StageArtworkInteraction = ReturnType<typeof createStageArtworkInteraction>;
 
+/**
+ * ML7 — an existing Artwork's base is its own host Wall's Level base.
+ *
+ * A tall Ground Wall can reach above a Gallery datum. Reading the highest
+ * compiled datum below the Artwork's centre would then report the Gallery for an
+ * Artwork that hangs on that Ground Wall: its centre Y alone is not its host.
+ * The hanging predicate names the host, so the base is that host Wall's own
+ * Level, exactly as Wall height, Opening sill and Junction drag read theirs
+ * (C1, §6.6). Without a host (a free or loose Artwork) the qualified
+ * surface base is the only fact; it is never the working horizon. The
+ * gesture captures this base at pointer-down and acts on it for its whole
+ * life, so a reading change, a surface refresh or a move along the same host
+ * cannot re-derive it.
+ */
+function capturedArtworkBaseY(
+	domain: Parameters<typeof sceneEntitySurfaceBaseY>[0],
+	entity: Pick<SceneArtworkEntity, 'position' | 'rotation'>,
+	wallHit: ArtworkWallRayPicker,
+): number {
+	const back = artworkBackWallHit(entity.position, entity.rotation[1], wallHit);
+	return back !== null && back.wallId !== undefined && back.distanceMeters <= 0.01
+		? wallBaseY(domain, back.wallId)
+		: sceneEntitySurfaceBaseY(domain, entity.position);
+}
+
 function hangingBaseYFor(
 	facade: () => StageFacade | null,
 	resize: StageArtworkResizeDrag | null,
 	ghost: SceneArtworkEntity | null,
+	wallHit: ArtworkWallRayPicker,
 ): number {
 	const snapshot = facade()?.snapshot();
 	if (resize !== null) return resize.baseY;
 	if (snapshot === undefined) return 0;
 	return ghost === null
 		? snapshot.domain.datumMeters
-		: sceneEntitySurfaceBaseY(snapshot.domain, ghost.position);
+		: capturedArtworkBaseY(snapshot.domain, ghost, wallHit);
 }
 
 export function createStageArtworkInteraction(input: StageArtworkInteractionInput) {
@@ -240,7 +267,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		// An already-overhanging Artwork starts in free move (fix.md §7.3), while a
 		// hung Artwork that still fits follows its wall.
 		const hung = mode === 'move' && startsWallBound(entity);
-		const baseY = sceneEntitySurfaceBaseY(stage.snapshot().domain, entity.position);
+		const baseY = capturedArtworkBaseY(stage.snapshot().domain, entity, wallHit);
 		resize = {
 			entity,
 			mode,
@@ -500,7 +527,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		get hangingCandidate(): SceneArtworkEntity | null {
 			return hangingCandidate;
 		},
-		hangingBaseY: () => hangingBaseYFor(input.facade, resize, authoring.ghost),
+		hangingBaseY: () => hangingBaseYFor(input.facade, resize, authoring.ghost, wallHit),
 		get placementCandidate(): StageCandidatePreviewView | null {
 			return placementCandidate;
 		},

@@ -19,7 +19,6 @@
 		query,
 		onQuery,
 		onSelect,
-		onSelectLevel = () => {},
 		onReveal,
 		onRename = () => {},
 		experience = null
@@ -33,8 +32,6 @@
 		query: string;
 		onQuery: (q: string) => void;
 		onSelect: (id: string, additive?: boolean) => void;
-		/** §6.8: a Level heading selects its Level and opens its Card. */
-		onSelectLevel?: (levelId: string) => void;
 		onBringIntoView: (id: string) => void;
 		onReveal: (id: string) => void;
 		/** Double-click on a row renames through the selected subject's Card writer. */
@@ -125,7 +122,6 @@
 		{selectionId}
 		{query}
 		{onSelect}
-		{onSelectLevel}
 		{onReveal}
 		{onRename}
 		bind:locationsOpen

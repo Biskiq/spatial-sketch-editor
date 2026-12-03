@@ -4,12 +4,12 @@
 	import {
 		worldLevelGroups,
 		worldScopeRows,
-		type WorldIndexItem,
+		type WorldLevelGroup,
 		type WorldScope,
 		type WorldIndexModel,
 	} from './world-index-model';
 
-	let { visible, model, scope, onScope, selectionId, query, onSelect, onSelectLevel, onReveal, onRename, locationsOpen = $bindable() }: {
+	let { visible, model, scope, onScope, selectionId, query, onSelect, onReveal, onRename, locationsOpen = $bindable() }: {
 		visible: boolean;
 		model: WorldIndexModel;
 		scope: WorldScope;
@@ -17,8 +17,6 @@
 		selectionId: string | null;
 		query: string;
 		onSelect: (id: string, additive?: boolean) => void;
-		/** §6.8: a Level heading selects its Level and opens that Level's Card. */
-		onSelectLevel: (levelId: string) => void;
 		onReveal: (id: string) => void;
 		onRename: (id: string) => void;
 		locationsOpen: boolean;
@@ -54,7 +52,7 @@
 			{ label: 'Walls', id: 'wall' },
 			{ label: 'Openings', id: 'opening' },
 			{ label: 'In the room', id: 'objects' }
-		].map(({ label, id }) => ({
+		].map(({ label, id }): WorldLevelGroup => ({
 			label,
 			rows: result.rows.filter((row) => rowKind(row.group)?.id === id),
 			count: worldScopeRows(model, scope, id, query, 0).total
@@ -66,17 +64,13 @@
 	 * stay flat, so looking inside one Room still lists that Room first; with
 	 * one Level the Index is unchanged.
 	 */
-	type IndexSection = {
-		readonly label: string;
-		readonly count: number;
-		readonly rows: readonly WorldIndexItem[];
-		readonly levelId?: string;
-		readonly elevationMeters?: number;
-	};
+	type IndexSection = WorldLevelGroup;
+	/** Level headings replace the flat list only in the project scope, unfiltered. */
+	const grouped = $derived(
+		model.levels.length >= 2 && scope === 'project' && facet === 'all' && query.trim() === ''
+	);
 	const sections = $derived.by((): readonly IndexSection[] => {
-		if (model.levels.length < 2 || scope !== 'project' || facet !== 'all' || query.trim() !== '') {
-			return groups;
-		}
+		if (!grouped) return groups;
 		return worldLevelGroups(model, facet, query, limit);
 	});
 
@@ -177,16 +171,21 @@
 		</div>
 	{/if}
 	<div class="world-list">
-	{#each sections as group (group.label)}
+	{#each sections as group (group.levelId ?? group.label)}
 		{@const levelHeading = group.levelId}
 		{#if levelHeading !== undefined}
+			{@const height =
+				group.elevationMeters === undefined
+					? ''
+					: ` — ${group.elevationMeters.toFixed(2)} m`}
 			<button
 				type="button"
 				class="group-title world-group level-heading"
 				data-world-level={levelHeading}
-				aria-label={`Level: ${group.label}`}
-				title={`Level: ${group.label} — ${group.elevationMeters?.toFixed(2) ?? '0.00'} m`}
-				onclick={() => onSelectLevel(levelHeading)}
+				data-world-level-empty={group.count === 0 ? '' : undefined}
+				aria-label={`Level: ${group.label}${group.count === 0 ? ', empty' : ''}`}
+				title={`Level: ${group.label}${height}${group.count === 0 ? ' — Empty' : ''}`}
+				onclick={() => onSelect(`layout-level:${levelHeading}`)}
 			>
 				<span>{group.label}</span><span>{group.count}</span>
 			</button>
@@ -239,9 +238,14 @@
 			</li>
 		{/each}
 	</ul>
+		{#if grouped && group.count > group.rows.length}
+			<button type="button" class="world-more" onclick={() => (limit += 40)}
+				>Show more ({group.count - group.rows.length})</button
+			>
+		{/if}
 	{/each}
-	{#if result.total > result.rows.length}<button type="button" class="world-more" onclick={() => (limit += 40)}
+	{#if !grouped && result.total > result.rows.length}<button type="button" class="world-more" onclick={() => (limit += 40)}
 			>Show more ({result.total - result.rows.length})</button
-		>{:else if result.total === 0}<p class="index-empty">No matching subjects</p>{/if}
+		>{:else if !grouped && result.total === 0}<p class="index-empty">No matching subjects</p>{/if}
 	</div>
 {/if}

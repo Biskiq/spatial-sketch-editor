@@ -11,6 +11,8 @@
 	import type { AppPreferences } from '$lib/platform/app-preferences';
 	import ShellIcon from './ShellIcon.svelte';
 	import StageViewingPanel from './StageViewingPanel.svelte';
+	import StageLevelControl from './StageLevelControl.svelte';
+	import type { StageLevelControl as StageLevelControlState } from './stage-level-control';
 
 	type ViewPreferencePatch = Partial<
 		Pick<AppPreferences, 'roomLabels2d' | 'roomLabels3d' | 'paperTone2d' | 'paperTone3d'>
@@ -86,71 +88,13 @@
 		 * in the Escape ladder. Null hides it.
 		 */
 		nearWalls?: { readonly mode: 'cut' | 'whole'; set(mode: 'cut' | 'whole'): void } | null;
-		/**
-		 * §6.5: the `Level ▾` control, right of `[3D | Plan]`. It names the working
-		 * Level and its nonzero height, lists every Level top-down for explicit
-		 * navigation, and is hidden while the capability gate is closed (null).
-		 */
-		levelControl?: LevelControl | null;
+		/** §6.5: the `Level ▾` control, or null while the gate is closed. */
+		levelControl?: StageLevelControlState | null;
 	} = $props();
-
-	type LevelControl = {
-		readonly levelId: string;
-		readonly levels: readonly { readonly id: string; readonly name: string; readonly elevationMeters: number }[];
-		/** `Ground · +2.40 m`, the chip's own reading. */
-		readonly chip: string;
-		/** `(at Gallery)` when another Level explains the height, else null. */
-		readonly qualifier: string | null;
-		/** `2 of 3`, the narrow control's index. */
-		readonly index: number;
-		onNavigate(levelId: string): void;
-	};
-
-	/** The working Level's own label, truncated at the plan's 14 characters. */
-	function levelLabel(control: LevelControl): string {
-		const label = control.chip.replace(' · ', ' ');
-		return label.length <= 14 ? label : `${label.slice(0, 13)}…`;
-	}
 
 	let viewingOpen = $state(false);
 	let liftOpen = $state(false);
 	let liftMore = $state<HTMLButtonElement>();
-	let levelOpen = $state(false);
-	let levelButton = $state<HTMLButtonElement>();
-
-	/** A press outside the Level menu closes it, exactly as the reading menu does. */
-	function onWindowPointerDownLevel(event: PointerEvent): void {
-		const target = event.target;
-		if (!(target instanceof Element)) return;
-		if (levelOpen && target.closest('.level-control') === null) levelOpen = false;
-	}
-
-	function closeLevel(returnFocus = false): void {
-		levelOpen = false;
-		if (returnFocus) levelButton?.focus();
-	}
-
-	function toggleLevelMenu(): void {
-		if (levelOpen) {
-			closeLevel(true);
-			return;
-		}
-		levelOpen = true;
-	}
-
-	/** Escape closes the Level menu first and stops there. */
-	function onLevelKeydown(event: KeyboardEvent): void {
-		if (event.key !== 'Escape' || !levelOpen) return;
-		event.preventDefault();
-		event.stopPropagation();
-		closeLevel(true);
-	}
-
-	function chooseLevel(levelId: string): void {
-		if (levelControl === null) return;
-		closeLevel(true);
-		levelControl.onNavigate(levelId);
-	}
 
 	/** A press outside the reading menu closes it. */
 	function onWindowPointerDown(event: PointerEvent): void {
@@ -184,16 +128,12 @@
 		lift?.toggle();
 	}
 
-	/** Levels top-down with their elevations, exactly as the plan states them. */
-	function levelsTopDown(control: LevelControl): readonly LevelControl['levels'][number][] {
-		return [...control.levels].sort((a, b) => b.elevationMeters - a.elevationMeters);
-	}
 </script>
 
 <svelte:window
 	onpointerdowncapture={(event) => {
 		onWindowPointerDown(event);
-		onWindowPointerDownLevel(event);
+		
 	}}
 />
 
@@ -290,45 +230,7 @@
 
 	{#if levelControl !== null}
 		<span class="divider" aria-hidden="true"></span>
-		<div class="level-control">
-			<button
-				type="button"
-				class="level"
-				data-stage-level-control
-				bind:this={levelButton}
-				aria-haspopup="menu"
-				aria-expanded={levelOpen}
-				aria-label={`Level: ${levelControl.chip}${levelControl.qualifier === null ? '' : ` ${levelControl.qualifier}`}`}
-				title={`Working level: ${levelControl.chip}${levelControl.qualifier === null ? '' : ` ${levelControl.qualifier}`}`}
-				onclick={toggleLevelMenu}
-				onkeydown={onLevelKeydown}
-			>
-				<span class="long" aria-hidden="true">{levelLabel(levelControl)}</span>
-				<span class="short" aria-hidden="true">L{levelControl.index}</span>
-				<span aria-hidden="true">▾</span>
-			</button>
-			<div
-				class="level-menu"
-				role="menu"
-				tabindex="-1"
-				aria-label="Levels"
-				hidden={!levelOpen}
-				onkeydown={onLevelKeydown}
-			>
-				{#each levelsTopDown(levelControl) as entry (entry.id)}
-					<button
-						type="button"
-						role="menuitemradio"
-						aria-checked={entry.id === levelControl.levelId}
-						onclick={() => chooseLevel(entry.id)}
-					>
-						<span>{entry.name}</span>
-						<span class="level-elevation">{entry.elevationMeters.toFixed(2)} m</span>
-						{#if entry.id === levelControl.levelId}<span class="check" aria-hidden="true">✓</span>{/if}
-					</button>
-				{/each}
-			</div>
-		</div>
+		<StageLevelControl control={levelControl} />
 	{/if}
 
 	<span class="divider" aria-hidden="true"></span>
@@ -591,53 +493,6 @@
 		padding: 2px 7px 3px;
 		color: var(--shell-ink-quiet);
 		font: var(--shell-text-control) var(--shell-sans);
-	}
-	.level-control {
-		position: relative;
-		display: flex;
-	}
-	.level-control .level {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		max-width: 132px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.level-menu {
-		position: absolute;
-		z-index: 41;
-		top: 36px;
-		right: 0;
-		min-width: 168px;
-		padding: 4px;
-		border: 1px solid var(--shell-hairline);
-		border-radius: 10px;
-		background: var(--shell-popover);
-		color: var(--shell-ink);
-		box-shadow: var(--shell-shadow);
-	}
-	.level-menu[hidden] {
-		display: none;
-	}
-	.level-menu button {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		width: 100%;
-		color: var(--shell-ink);
-	}
-	.level-menu button:hover:not(:disabled) {
-		background: var(--shell-hover);
-	}
-	.level-menu .level-elevation {
-		color: var(--shell-ink-quiet);
-		font-family: var(--shell-mono);
-	}
-	.level-menu .check {
-		color: var(--shell-leaf);
 	}
 	.sr-only {
 		position: absolute;

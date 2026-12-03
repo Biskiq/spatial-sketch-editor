@@ -12,23 +12,16 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 
-import { createOpeningPlanners } from './layout/opening-planners';
-import { createDrawingPlanners, type WallDeletionPreview } from './layout/drawing-planners';
-import { createSplitPlanners } from './layout/split-planners';
+import type { WallDeletionPreview } from './layout/drawing-planners';
 import {
 	bindLayoutCompileContext,
 	createLayoutCompileContext,
-	plannerInContext,
 	type LayoutAdapterLifetime,
 } from './layout/compile-context';
+import { registerLayoutPlanners } from './layout/planner-registry';
 import { createLayoutCandidatePresenter } from './layout/candidate-presenter';
-import { createJoinPlanners } from './layout/join-planners';
-import {
-	createRoomDuplicatePlanners,
-	LAYOUT_ROOM_DUPLICATE_KIND,
-} from './layout/room-duplicate-planners';
+import { LAYOUT_ROOM_DUPLICATE_KIND } from './layout/room-duplicate-planners';
 import { LAYOUT_INK_TASK } from './layout/ink';
-import { createSpaceCreatePlanner } from './layout/space-create-planners';
 import { createSpaceCreateSession } from './layout/space-create-session';
 import { createInkSession } from './layout/ink-session';
 import { createOpeningPlacementSession } from './layout/opening-placement-session';
@@ -39,10 +32,8 @@ import {
 	planNumericEntryOpen,
 	planNumericEntryTab,
 } from '$lib/authoring/layout/plan-numeric-entry';
-import { createLayoutPlanners } from './layout/precision-planners';
 import { LAYOUT_PLINTH_PLACE_KIND } from './layout/precision';
 import { type CandidatePaperGeometry, type LayoutCandidatePaper } from './layout/candidate-preview';
-import { createOpeningRepeatPlanners } from './layout/opening-repeat';
 import {
 	selectedWall,
 	selectedCurvedWall,
@@ -56,10 +47,7 @@ import { createJunctionGestureSession } from './layout/junction-gesture-session'
 import { createOpeningGestureSession } from './layout/opening-gesture-session';
 import { createRoomGestureSession } from './layout/room-gesture-session';
 import { createRegionGestureSession } from './layout/region-gesture-session';
-import { createRegionPlanners } from './layout/region-planners';
-import { createLevelPlanners } from './layout/level-planners';
 import { createOpenSideGestureSession } from './layout/open-side-gesture-session';
-import { createOpenSidePlanners } from './layout/open-side-planners';
 import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
 import { createLayoutContributions } from './layout/layout-contributions';
 
@@ -69,33 +57,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };
-	const planners = [
-		...createLayoutPlanners(),
-		...createDrawingPlanners(),
-		...createSplitPlanners(),
-		...createJoinPlanners(),
-		...createRoomDuplicatePlanners(),
-		...createOpenSidePlanners(),
-		createSpaceCreatePlanner(),
-		...createOpeningPlanners(),
-		// V1c — Terrace and Flat Roof authoring through the same planners the
-		// Card and the direct marks use.
-		...createRegionPlanners(),
-		// Repeat is one retained planner beside the other Opening
-		// operations, on the same registry, admission and coordinator.
-		...createOpeningRepeatPlanners(),
-		// ML8 lifts the capability, so the Level operations the Card,
-		// the Index and the Level control address join the same registry.
-		...createLevelPlanners(),
-	].map((planner) => plannerInContext(compileContext, planner));
-	for (const planner of planners) {
-		const registration = services.authoring.registerPlanner(planner);
-		if (registration.kind !== 'registered') {
-			throw new Error(
-				`Layout adapter planner "${planner.kind}" was refused: ${registration.reason} — ${registration.message}`,
-			);
-		}
-	}
+	const plannerKinds = registerLayoutPlanners(compileContext, services.authoring.registerPlanner);
 	/**
 	 * Ink defaults are the **adapter's** memory, not a binding's: thickness, height,
 	 * reading, wall mode and the next Opening's options survive an accepted chain's
@@ -117,7 +79,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 		requiredCapabilities: ['stage-instrument-v1', 'ink-readings-v1'],
 		// Handle admission reads the planner kinds this factory actually registered;
 		// a mark cannot promise an operation the coordinator never received.
-		plannerKinds: planners.map((planner) => planner.kind),
+		plannerKinds,
 		/** Ends the registration: release this project's compile context. */
 		dispose: () => compileContext.dispose(),
 		bind(context): StageAdapterBinding {

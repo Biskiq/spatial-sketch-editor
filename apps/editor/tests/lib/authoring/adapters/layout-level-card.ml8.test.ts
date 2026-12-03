@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { levelSelectionReference } from '$lib/authoring/adapters/layout/precision';
+import { levelSelectionReference } from '$lib/authoring/adapters/layout/level-reference';
 import {
 	worldLevelGroups,
 	type WorldIndexItem,

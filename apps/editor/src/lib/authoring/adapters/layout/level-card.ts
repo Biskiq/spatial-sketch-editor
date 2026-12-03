@@ -24,10 +24,7 @@ import {
 	type LevelContents,
 } from '@portfolio/layout-core/level';
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
-import type {
-	LayoutDocumentWallFirst,
-	LayoutLevel,
-} from '@portfolio/layout-core/wall';
+import type { LayoutDocumentWallFirst, LayoutLevel } from '@portfolio/layout-core/wall';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	levelDatumMovement,
@@ -183,7 +180,9 @@ export function levelNameTarget(
 	levelId: string,
 ): {
 	readonly value: string;
-	commit(name: string): Promise<
+	commit(
+		name: string,
+	): Promise<
 		| { readonly kind: 'accepted' }
 		| { readonly kind: 'refused'; readonly code: string; readonly message: string }
 	>;
@@ -348,7 +347,9 @@ export function previewLevelDatum(input: {
 }
 
 /** The names a disclosure may use, read once from the accepted Scene. */
-export function levelEntityNames(scene: ProjectEnvelope['units']['scene']['data']): Map<string, string> {
+export function levelEntityNames(
+	scene: ProjectEnvelope['units']['scene']['data'],
+): Map<string, string> {
 	return new Map(scene.entities.map((entity: SceneEntity) => [entity.id, entity.name] as const));
 }
 

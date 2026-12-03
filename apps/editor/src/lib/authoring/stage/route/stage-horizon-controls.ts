@@ -20,8 +20,6 @@ export function createStageHorizonControls(input: {
 	readonly session: Pick<StageSession, 'gesture'>;
 	readonly setNotice: (message: string) => void;
 	readonly navigate?: HorizonNavigation;
-	/** §6.5: explicit navigation to a Level's own floor, by the one Camera lift. */
-	readonly navigateLevel?: (levelId: string) => void;
 }) {
 	/**
 	 * A mid-drag Level change would replan work whose samples were taken on
@@ -70,21 +68,10 @@ export function createStageHorizonControls(input: {
 		input.height.setPlaneActive(active);
 	}
 
-	/**
-	 * The Level menu, Find and a Level Card action land on the destination's
-	 * floor at height 0. A gesture that captured another horizon still holds
-	 * the Stage, exactly as a rail navigation does.
-	 */
-	function navigateLevel(levelId: string): void {
-		if (heldByGesture()) return;
-		input.navigateLevel?.(levelId);
-	}
-
 	return {
 		setHeight,
 		setHorizon,
 		navigateHorizon,
-		navigateLevel,
 		stepLevel,
 		addHeightPin,
 		setHeightPlaneActive,

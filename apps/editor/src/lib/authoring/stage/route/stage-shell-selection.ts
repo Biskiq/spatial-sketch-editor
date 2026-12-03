@@ -5,7 +5,6 @@ import type { StageSelection } from '../stage-session';
 import { primaryEntry, sameReference, type StageSelectionEntry } from '../semantic-selection';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import { stageScene } from '$lib/authoring/stage/stage-adapter-host';
-import { levelSelectionReference } from '$lib/authoring/adapters/layout/precision';
 import {
 	sceneGroupOfSelection,
 	sceneSelectionTargetForHit,
@@ -266,15 +265,6 @@ export function createStageShellSelection(input: SelectionInput) {
 	}
 
 	/** Stage-select a subject from an Experience Card link. */
-	/**
-	 * §6.5/§6.8: an Index Level heading and a Level Card's own link select
-	 * the Level itself. A Level has no plan geometry, so its reference carries
-	 * only its identity; no `stage.select` and no camera navigation runs.
-	 */
-	function selectLevel(levelId: string): void {
-		selectStageReference(levelSelectionReference(levelId));
-	}
-
 	function selectStageReference(reference: StageSelectionEntry['reference']): void {
 		const stage = input.facade();
 		if (stage === null) return;
@@ -334,7 +324,6 @@ export function createStageShellSelection(input: SelectionInput) {
 		selectUnfoldedSubject,
 		selectSource,
 		selectStageReference,
-		selectLevel,
 		drillOutOfGroup,
 		closeSelection,
 		openSpaceCreated,

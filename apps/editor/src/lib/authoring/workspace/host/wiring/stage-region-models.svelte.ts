@@ -25,6 +25,7 @@ import {
 	selectMoreActions,
 } from '$lib/authoring/stage/route/scene-selection-card';
 import { sameReference } from '$lib/authoring/stage/semantic-selection';
+import { levelSelectionReference } from '$lib/authoring/adapters/layout/level-reference';
 
 type StageRegionInput = {
 	readonly previewing: () => boolean;
@@ -48,6 +49,12 @@ type StageRegionInput = {
 	readonly lookThroughActive: () => boolean;
 	readonly toggleReveal: (sourceId: string) => void;
 };
+
+/** The World plate's Artwork shelf, or null while the Scene names none. */
+function artworkShelf(view: StageSelectionView) {
+	const scene = view.scenePayload;
+	return scene === null ? null : (scene.artworkLibrary ?? null);
+}
 
 /**
  * Builds the toolbar, panel and Card projections. Each getter reads the owner
@@ -124,11 +131,6 @@ export function createStageRegionModels(input: StageRegionInput) {
 		};
 	});
 
-	function artworkShelf() {
-		const scene = input.selectionViewView().scenePayload;
-		return scene === null ? null : (scene.artworkLibrary ?? []);
-	}
-
 	const showRegion = $derived.by((): RegionProps['toolbars']['show'] =>
 		!input.previewing() && input.experience.lensState === 'experience'
 			? {
@@ -184,7 +186,7 @@ export function createStageRegionModels(input: StageRegionInput) {
 					onFinishImageRetry: () => void finishes.retryImageUpload(),
 					onFinishImageReset: () => finishes.resetImage(),
 					lookShelf: input.sky.libraryShelf,
-					artworkShelf: artworkShelf(),
+					artworkShelf: artworkShelf(input.selectionViewView()),
 					onArtworkPick: (entry) => {
 						input.commands.selectTool();
 						input.artwork.ports.arm(entry);
@@ -240,8 +242,11 @@ export function createStageRegionModels(input: StageRegionInput) {
 		query: input.shell.query,
 		onQuery: (next: string) => input.shell.setQuery(next),
 		onSelect: (sourceId: string, additive = false) =>
-			input.commands.selectSource(sourceId, { additive }),
-		onSelectLevel: (levelId: string) => input.commands.selectLevel(levelId),
+			sourceId.startsWith('layout-level:')
+				? input.commands.selectStageReference(
+						levelSelectionReference(sourceId.slice('layout-level:'.length)),
+					)
+				: input.commands.selectSource(sourceId, { additive }),
 		onBringIntoView: (sourceId: string) => {
 			const target = input.selectionViewView().sourceWorldPoint(sourceId);
 			if (target !== null) input.bringIntoView(target);

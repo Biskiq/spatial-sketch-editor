@@ -558,24 +558,6 @@ export function layoutSubjectReference(input: {
 }
 
 /**
- * A Level's semantic reference: a layout subject with no plan geometry.
- *
- * ML8 §6.5/§6.8: a Level Card's own subject and an Index heading both select
- * the Level itself, so the reference carries the Level id in both its subject
- * and its location, exactly as a Room's reference does. A Level owns no
- * revision of its own, so the exact revision is empty: nothing compares a
- * Level's content, and every reader takes the subject's id.
- */
-export function levelSelectionReference(levelId: string): SemanticReference {
-	return layoutSubjectReference({
-		kind: 'level',
-		id: levelId,
-		levelId,
-		contentRevision: '',
-	});
-}
-
-/**
  * The operation's captured nonce and working level, through the canonical
  * readers. A missing capture is a caller defect, never something to infer from
  * the document.

@@ -55,6 +55,7 @@ import { providePrivateLibrary } from '$lib/authoring/library/private-library-pr
 import { createModelAnalysisCache } from '$lib/render/materials/model-derivative-analysis';
 import { createVerifiedProjectImageCache } from '$lib/authoring/artwork/project-image-cache';
 import { wireStageProjectEpoch } from '$lib/authoring/workspace/host/wiring/stage-project-epoch';
+import { stopPreviewOperations } from '$lib/authoring/workspace/host/wiring/stage-preview-stop';
 import { eyeOfInspectionPose } from '@portfolio/camera-core/viewport';
 import { pickThroughSlice } from '$lib/authoring/stage/slice/stage-slice-pick';
 import { createStagePressTracker } from '$lib/authoring/stage/stage-input';
@@ -213,8 +214,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		objectStudio: () => studioFeature.ports.objectStudio,
 		openSpaceCreated: () => commands.openSpaceCreated,
 		selectTool: () => commands.armWorldTool('select'),
-		// §6.5: a Level Card action, the Level menu and the Index heading all
-		// reach the one Camera lift through the route's own navigation.
 		levels: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
 		projectSession: () => projectSession,
 		preview: () => previewController,
@@ -268,7 +267,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		finishes: () => finishes,
 		selectSource: (id) => commands.selectSource(id),
 		horizonNavigation: () => viewing.navigateHorizon,
-		levelNavigation: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
 	});
 	const experienceBinding = createStageExperienceBinding({
 		session,
@@ -310,15 +308,12 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		focus: experienceBinding.readFocus,
 		setProblem: (problem) => shell.setPreviewProblem(problem as ExperienceProblem | null),
 		stage: () => stageEpoch.facade,
-		stopAndRestore: () => {
-			// Preview takes the one Camera output: the light inspection restores its
-			// entry standpoint synchronously before the ticket moves.
-			lightInspection.ports.cancel();
-			// Align, the material Editor, Import and the repair pickers end by their
-			// cancel paths; Align restores its entry standpoint first.
-			appearance.ports.endOperations(true);
-			experienceBinding.stopAndRestore();
-		},
+		stopAndRestore: () =>
+			stopPreviewOperations({
+				cancelInspection: () => lightInspection.ports.cancel(),
+				endAppearance: () => appearance.ports.endOperations(true),
+				stopAndRestore: () => experienceBinding.stopAndRestore(),
+			}),
 		snapSuspended: () => shell.drafting.snapSuspended,
 		patchDrafting: (patch) => shell.patchDrafting(patch),
 		notice: (message) => shell.setNotice(message),
@@ -347,7 +342,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			setReading: (reading) => viewing.setReading(reading),
 			patchDrafting: (patch) => viewing.patchDrafting(patch),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
-			// §6.5: the Level control navigates through the route's one camera lift.
 			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
@@ -727,8 +721,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 
 	const stageInput = wireStageInput({
 		facade: () => stageEpoch.facade,
-		// The accepted Scene, for group-first hover. Null before admission is
-		// simply no group to resolve.
+		// The accepted Scene, for group-first hover; null before admission is no group.
 		scene: () => {
 			const snapshot = stageEpoch.facade?.snapshot() ?? ready.snapshot();
 			return snapshot === null ? null : stageScene(snapshot);

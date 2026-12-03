@@ -152,9 +152,7 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 										levelId: shell.heightLevelId,
 										heightMeters: shell.heightMeters,
 									});
-									const topDown = [...levels].sort(
-										(a, b) => b.elevationMeters - a.elevationMeters,
-									);
+									const topDown = [...levels].sort((a, b) => b.elevationMeters - a.elevationMeters);
 									return {
 										levelId: shell.heightLevelId,
 										levels: topDown.map((level) => ({
@@ -164,8 +162,7 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 										})),
 										chip: chip.primary,
 										qualifier: chip.qualifier,
-										index:
-											levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
+										index: levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
 										onNavigate: (levelId: string) => deps.navigateLevel(levelId),
 									};
 								})(),

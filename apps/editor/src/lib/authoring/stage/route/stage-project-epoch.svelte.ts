@@ -88,7 +88,7 @@ export type StageProjectEpochInput = {
 			typeof createStageAdapterServices
 		>['openSpaceCreated'];
 		readonly selectTool?: () => void;
-		/** The route's explicit Level navigation, for the Level Card and control. */
+		/** §6.5: the one Camera lift, for the Level menu and Card actions. */
 		readonly levels?: () => { navigate(levelId: string): void } | null;
 	};
 	readonly lifecycle: () => Pick<
@@ -139,6 +139,16 @@ function sameHistory(left: StageHistoryState, right: StageHistoryState): boolean
 	);
 }
 
+/** What history reads before a project epoch is mounted. */
+const UNMOUNTED_HISTORY: StageHistoryState = {
+	canUndo: false,
+	canRedo: false,
+	depth: 1,
+	position: 0,
+	undoUnavailableReason: 'History belongs to the mounted project.',
+	redoUnavailableReason: 'History belongs to the mounted project.',
+};
+
 export function createStageProjectEpoch(input: StageProjectEpochInput) {
 	const createAcceptance = input.createAcceptance ?? createStageAcceptanceHost;
 	const createServices = input.createServices ?? createStageAdapterServices;
@@ -154,16 +164,7 @@ export function createStageProjectEpoch(input: StageProjectEpochInput) {
 	let disposed = false;
 
 	function mountedHistory(): StageHistoryState {
-		return (
-			acceptance?.history() ?? {
-				canUndo: false,
-				canRedo: false,
-				depth: 1,
-				position: 0,
-				undoUnavailableReason: 'History belongs to the mounted project.',
-				redoUnavailableReason: 'History belongs to the mounted project.',
-			}
-		);
+		return acceptance?.history() ?? UNMOUNTED_HISTORY;
 	}
 
 	/** Re-read the acceptance host's history; assigns only a changed value. */
@@ -243,15 +244,14 @@ export function createStageProjectEpoch(input: StageProjectEpochInput) {
 			input.ports?.finishCard,
 			materialProofs,
 			input.targetSources,
+			input.ports?.levels,
 		);
 		const inspection = input.ports?.lightInspection?.() ?? null;
 		const studio = input.ports?.objectStudio?.() ?? null;
 		const openSpaceCreated = input.ports?.openSpaceCreated?.();
 		const selectTool = input.ports?.selectTool;
-		const levels = input.ports?.levels?.() ?? null;
 		const mountedServices = {
 			...createdServices,
-			...(levels === null ? {} : { levels }),
 			...(inspection === null ? {} : { lightInspection: inspection }),
 			...(studio === null ? {} : { objectStudio: studio }),
 			...(openSpaceCreated === undefined
