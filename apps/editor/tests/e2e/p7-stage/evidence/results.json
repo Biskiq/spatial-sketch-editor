@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-12-03T08:35:12.983Z",
+  "capturedAt": "2026-12-03T14:33:19.538Z",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "observedBackend": "webgpu",
-      "placed": "7dad9d35-971d-4124-abba-54b00a2adb2f",
+      "placed": "f4b4dba8-952f-41ca-848f-aaaba11c544c",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgpu)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -30,7 +30,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 12
+          "calls": 14
         },
         "beforeEmission": {
           "materials": {
@@ -45,7 +45,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 10
+          "calls": 14
         },
         "afterEmission": {
           "materials": {
@@ -60,7 +60,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 12
+          "calls": 16
         },
         "afterUndo": {
           "materials": {
@@ -75,7 +75,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 18
         },
         "coldLoad": {
           "materials": {
@@ -254,7 +254,7 @@
     "webgl2": {
       "backend": "webgl2",
       "observedBackend": "webgl2",
-      "placed": "f9538e4e-1e84-408e-8272-a66093ef2093",
+      "placed": "97173971-4237-4110-affd-d7e5e53aae38",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgl2)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -295,7 +295,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 12
+          "calls": 14
         },
         "afterEmission": {
           "materials": {
@@ -310,7 +310,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 16
         },
         "afterUndo": {
           "materials": {
@@ -325,7 +325,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 16
+          "calls": 18
         },
         "coldLoad": {
           "materials": {
