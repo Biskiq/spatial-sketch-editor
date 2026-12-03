@@ -26,6 +26,7 @@ import { createPlanPickIndex, type PlanPickBox, type PlanPickIndex } from './pla
 import { LIFT_OUTLINE_DEPTH_BAND_METERS, LIFT_OUTLINE_DROP_METERS } from '../stage/lift-ink';
 import type { StageDomainPick, StageHitSourceKind, StagePickQuery } from '../stage/stage-facade';
 import { fragmentLayer, PAPER_LAYER } from '../stage/paper-plan';
+import { junctionBaseY, wallBaseY } from '../stage/subject-base';
 import { sliceHides, type ResolvedSlice } from '../stage/slice/slice-cut';
 import { resolvedSliceNow } from '../stage/slice/slice-resolved';
 import { resolvedCutawayNow, type ResolvedCutaway } from '../stage/cutaway/cutaway-resolved';
@@ -100,7 +101,10 @@ export function createPlanPickProvider(
 		const boxes = fragments.map((fragment) =>
 			pickBoxOf(fragment, geometry, plan.datumMeters, baseOf),
 		);
-		const retained: RetainedPickIndex = { index: createPlanPickIndex(boxes), fragments };
+		const retained: RetainedPickIndex = {
+			index: createPlanPickIndex(boxes),
+			fragments,
+		};
 		pickIndexes.set(plan, retained);
 		return retained;
 	}
@@ -133,7 +137,12 @@ export function createPlanPickProvider(
 					face.map((point) => new Vector3(...point)),
 				);
 				return [
-					{ fragment, wallId: wall.wallId, faces, bounds: new Box3().setFromPoints(faces.flat()) },
+					{
+						fragment,
+						wallId: wall.wallId,
+						faces,
+						bounds: new Box3().setFromPoints(faces.flat()),
+					},
 				];
 			}),
 		);
@@ -217,7 +226,12 @@ export function createPlanPickProvider(
 		// An empty or non-finite plan gives a box the box test cannot prune, rather
 		// than an empty one it would prune every time.
 		if (!(minX <= maxX && minZ <= maxZ)) {
-			return { minX: -Infinity, minZ: -Infinity, maxX: Infinity, maxZ: Infinity };
+			return {
+				minX: -Infinity,
+				minZ: -Infinity,
+				maxX: Infinity,
+				maxZ: Infinity,
+			};
 		}
 		return { minX, minZ, maxX, maxZ };
 	}
@@ -311,7 +325,12 @@ export function createPlanPickProvider(
 							candidate.ref.sourceId === source.subject.id,
 				);
 				if (fragment === undefined) continue;
-				best = { fragment, worldPoint, depthMeters, cssDistance: closest.distance };
+				best = {
+					fragment,
+					worldPoint,
+					depthMeters,
+					cssDistance: closest.distance,
+				};
 				break;
 			}
 		}
@@ -588,14 +607,15 @@ export function createPlanPickProvider(
 					for (const sample of [wall.samples[0]!, wall.samples[wall.samples.length - 1]!])
 						candidates.push([
 							sample.point[0],
-							context.snapshot.domain.datumMeters,
+							wallBaseY(context.snapshot.domain, wall.wallId),
 							sample.point[1],
 						]);
 				}
+				// ML6b: each Junction snaps where it stands, on its own Level.
 				for (const junction of context.snapshot.domain.geometry.junctions ?? [])
 					candidates.push([
 						junction.point[0],
-						context.snapshot.domain.datumMeters,
+						junctionBaseY(context.snapshot.domain, junction.junctionId),
 						junction.point[1],
 					]);
 				let nearest = PLAN_HIT_TOLERANCE_CSS_PX;

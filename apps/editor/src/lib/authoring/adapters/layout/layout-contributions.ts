@@ -166,9 +166,21 @@ export function createLayoutContributions({
 		state: LayoutMarkState,
 		taskOpen: boolean,
 	): readonly StageHandleDescriptor[] =>
-		layoutMarkDescriptors({ services, document, adapterContext, state, taskOpen });
+		layoutMarkDescriptors({
+			services,
+			document,
+			adapterContext,
+			state,
+			taskOpen,
+		});
 	const deletionPreview = (wallId: string): WallDeletionPreview =>
-		layoutDeletionPreview({ context, document, levelId, deletionDisclosures, wallId });
+		layoutDeletionPreview({
+			context,
+			document,
+			levelId,
+			deletionDisclosures,
+			wallId,
+		});
 
 	const contributions = {
 		hostTools: ['erase', 'measure', 'paint'],
@@ -193,7 +205,10 @@ export function createLayoutContributions({
 								])
 							: null;
 				if (side === null)
-					return { kind: 'refused', message: 'This part of a wall can’t be painted.' };
+					return {
+						kind: 'refused',
+						message: 'This part of a wall can’t be painted.',
+					};
 				surface = { kind: 'wall-side', wallId: hit.sourceId, side };
 			} else if (hit.sourceKind === 'room-floor') {
 				surface = { kind: 'room-floor', roomId: hit.sourceId };
@@ -202,7 +217,10 @@ export function createLayoutContributions({
 			} else if (hit.sourceKind === 'region') {
 				const face = hit.subRef?.kind === 'component' ? hit.subRef.componentId : null;
 				if (face !== 'top' && face !== 'underside') {
-					return { kind: 'refused', message: 'This part of a region can’t be painted.' };
+					return {
+						kind: 'refused',
+						message: 'This part of a region can’t be painted.',
+					};
 				}
 				surface = { kind: 'region-face', regionId: hit.sourceId, face };
 			} else {
@@ -237,13 +255,23 @@ export function createLayoutContributions({
 				hit.sourceKind !== 'opening' &&
 				hit.sourceKind !== 'region'
 			) {
-				return { kind: 'refused', message: 'That Layout subject cannot be erased.' };
+				return {
+					kind: 'refused',
+					message: 'That Layout subject cannot be erased.',
+				};
 			}
 			const action = contributions
-				.cardActions({ sourceId: hit.sourceId, sourceKind: hit.sourceKind, ref: null })
+				.cardActions({
+					sourceId: hit.sourceId,
+					sourceKind: hit.sourceKind,
+					ref: null,
+				})
 				.find((candidate) => candidate.destructive === true);
 			if (action === undefined)
-				return { kind: 'refused', message: 'That Layout subject cannot be erased.' };
+				return {
+					kind: 'refused',
+					message: 'That Layout subject cannot be erased.',
+				};
 			// A Wall that hosts Openings or changes Rooms has consequences beyond
 			// itself; its existing disclosure is read before the second click runs it.
 			const preview = hit.sourceKind === 'wall' ? deletionPreview(hit.sourceId) : null;
@@ -555,10 +583,9 @@ export function createLayoutContributions({
 
 	function settledPreviews(
 		adapterContext: StageAdapterContext,
-		y: number,
+		_workingY: number,
 		settledRefusal: SettledLayoutRefusal | null,
 	): readonly StageCandidatePreview[] | null {
-		const { world } = previewCoordinates(y);
 		// The reason a refused release did not write outlives the gesture; the
 		// tag stays until the next press, with no geometry and no history.
 		if (
@@ -580,7 +607,12 @@ export function createLayoutContributions({
 					id: 'layout-candidate-refused-settled',
 					role: 'refused',
 					geometry: settledRefusal.geometry ?? { polygons: [], segments: [] },
-					labels: [{ world: world(settledRefusal.point), text: settledRefusal.text }],
+					labels: [
+						{
+							world: previewCoordinates(settledRefusal.baseY).world(settledRefusal.point),
+							text: settledRefusal.text,
+						},
+					],
 				}),
 			];
 		}
@@ -590,5 +622,11 @@ export function createLayoutContributions({
 		return null;
 	}
 
-	return { ...contributions, markDescriptors, inkInstrument, plinthInstrument, settledPreviews };
+	return {
+		...contributions,
+		markDescriptors,
+		inkInstrument,
+		plinthInstrument,
+		settledPreviews,
+	};
 }

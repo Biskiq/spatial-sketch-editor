@@ -64,7 +64,8 @@ import {
 	isPointerDrag,
 	type LayoutManipulationPorts,
 } from './manipulation-support';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
+import { roomBaseY } from '$lib/authoring/stage/subject-base';
 import { candidatePreviewOf } from './candidate-preview';
 import { resolvePlanarDragSnap, type LayoutSnapWinner } from './snap';
 import { wallStationFrame, type WallStationFrame } from './precision-frames';
@@ -294,7 +295,7 @@ export function createOpenSideGestureSession({
 	function descriptors(ctx: StageAdapterContext): readonly StageHandleDescriptor[] {
 		const roomId = selectedOpenRoomId(ctx);
 		if (roomId === null) return [];
-		const y = ctx.snapshot.domain.datumMeters;
+		const y = roomBaseY(ctx.snapshot.domain, roomId);
 		const current = openSideGesture?.roomId === roomId ? openSideGesture : null;
 		const result: StageHandleDescriptor[] = [];
 		for (const frame of spaceOpenSideFrames(document, roomId)) {
@@ -388,14 +389,17 @@ export function createOpenSideGestureSession({
 	function beginOffset(
 		intent: StagePointerIntent,
 		ctx: StageAdapterContext,
-		addressed: { readonly startJunctionId: string; readonly endJunctionId: string },
+		addressed: {
+			readonly startJunctionId: string;
+			readonly endJunctionId: string;
+		},
 	): boolean {
 		const roomId = selectedOpenRoomId(ctx);
 		if (roomId === null) return false;
 		const frame = spaceOpenSideFrames(document, roomId).find((candidate) =>
 			sameEdge(candidate, addressed),
 		);
-		const point = pointerDatumPoint(ctx, intent.css);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, roomBaseY(ctx.snapshot.domain, roomId));
 		if (frame === undefined || point === null) return false;
 		const lease = acquire(intent.evaluationId);
 		if (lease === null) return false;
@@ -434,7 +438,7 @@ export function createOpenSideGestureSession({
 		const frame = spaceOpenSideFrames(document, roomId).find((candidate) =>
 			sameEdge(candidate, addressed),
 		);
-		const point = pointerDatumPoint(ctx, intent.css);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, roomBaseY(ctx.snapshot.domain, roomId));
 		if (frame === undefined || point === null) return false;
 		const end = addressed.end;
 		const adjoining = end === 'start' ? frame.startWall : frame.endWall;
@@ -493,7 +497,8 @@ export function createOpenSideGestureSession({
 			services.stage.notifySurfaceChange();
 			return;
 		}
-		const point = pointerDatumPoint(ctx, intent.css);
+		const baseY = roomBaseY(ctx.snapshot.domain, current.roomId);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, baseY);
 		if (point === null) return;
 		const frame = current.frame;
 		const raw =
@@ -505,7 +510,7 @@ export function createOpenSideGestureSession({
 			frame.midpoint[1] + frame.normal[1] * raw,
 		];
 		const snapped = resolvePlanarDragSnap(frame.midpoint, desired, ctx.drafting(), (from, to) =>
-			datumSnapDistance(ctx, from, to),
+			datumSnapDistance(ctx, from, to, baseY),
 		);
 		const offset = clean(
 			(snapped.point[0] - frame.midpoint[0]) * frame.normal[0] +
@@ -555,13 +560,14 @@ export function createOpenSideGestureSession({
 			services.stage.notifySurfaceChange();
 			return;
 		}
-		const point = pointerDatumPoint(ctx, intent.css);
+		const baseY = roomBaseY(ctx.snapshot.domain, current.roomId);
+		const point = pointerWorkingPlanePoint(ctx, intent.css, baseY);
 		if (point === null) return;
 		const snapped = resolvePlanarDragSnap(
 			current.pressPoint,
 			[point[0], point[1]],
 			ctx.drafting(),
-			(from, to) => datumSnapDistance(ctx, from, to),
+			(from, to) => datumSnapDistance(ctx, from, to, baseY),
 		);
 		const pointerStation = stationAtPoint(current.stationFrame, [
 			snapped.point[0],
@@ -612,7 +618,10 @@ export function createOpenSideGestureSession({
 			const handleId =
 				intent.handleId ??
 				(() => {
-					const hit = services.stage.hitMark({ css: intent.css, coarse: intent.coarse === true });
+					const hit = services.stage.hitMark({
+						css: intent.css,
+						coarse: intent.coarse === true,
+					});
 					return hit !== null && hit.adapterId === 'layout' && hit.role === 'edit'
 						? hit.id
 						: undefined;
@@ -677,6 +686,7 @@ export function createOpenSideGestureSession({
 			subject: { kind: 'room', roomId },
 			contentRevision,
 			point: [point[0], point[1]],
+			baseY: roomBaseY(services.stage.snapshot().domain, roomId),
 			text,
 		});
 	}
@@ -750,9 +760,11 @@ export function createOpenSideGestureSession({
 		services.stage.notifySurfaceChange();
 	}
 
-	function previews(y: number): readonly StageCandidatePreview[] | null {
+	function previews(_workingY: number): readonly StageCandidatePreview[] | null {
 		const current = openSideGesture;
 		if (current === null) return null;
+		// ML6b: the candidate stands on its Room's own base.
+		const y = roomBaseY(services.stage.snapshot().domain, current.roomId);
 		if (current.kind === 'offset') {
 			if (current.offset === 0) return [];
 			const at = movedMidpoint(current);
@@ -783,7 +795,10 @@ export function createOpenSideGestureSession({
 			candidatePreviewOf({
 				id: PREVIEW_ID,
 				role: current.refusal === null ? 'subject' : 'refused',
-				geometry: { polygons: [previewPolygon(source, current.roomId, y)], segments: [] },
+				geometry: {
+					polygons: [previewPolygon(source, current.roomId, y)],
+					segments: [],
+				},
 				labels: [label],
 				snap: current.snap === null ? undefined : { world: label.world, name: current.snap.name },
 			}),

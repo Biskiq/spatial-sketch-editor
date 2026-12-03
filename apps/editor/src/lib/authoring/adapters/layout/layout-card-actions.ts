@@ -5,6 +5,7 @@
  * Region removal each disclose the canonical planner's consequence before the
  * click; every run is one ordinary F.4 acceptance and one history entry.
  */
+import { wallBaseY } from '$lib/authoring/stage/subject-base';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	isClosedWall,
@@ -195,7 +196,12 @@ export function layoutCardActions(
 							contentRevision,
 							levelId,
 							targets: [
-								layoutSubjectReference({ kind: 'room', id: roomId, contentRevision, levelId }),
+								layoutSubjectReference({
+									kind: 'room',
+									id: roomId,
+									contentRevision,
+									levelId,
+								}),
 							],
 							payload: { roomId, overhead: nextOverhead },
 						}),
@@ -279,7 +285,10 @@ export function layoutCardActions(
 						openingId: opening.id,
 					}),
 					destructive: true,
-					run: async () => ({ kind: 'refused', message: 'The Opening could not be deleted.' }),
+					run: async () => ({
+						kind: 'refused',
+						message: 'The Opening could not be deleted.',
+					}),
 				},
 			];
 		}
@@ -435,12 +444,18 @@ export function layoutCardActions(
 				(candidate) => candidate.wallId === wallId,
 			);
 			if (wall === undefined) {
-				return { kind: 'refused', message: 'That Wall is no longer in the project.' };
+				return {
+					kind: 'refused',
+					message: 'That Wall is no longer in the project.',
+				};
 			}
 			const session = wallUnfold.state;
 			const evaluation = services.stage.evaluation();
 			if (evaluation === null) {
-				return { kind: 'refused', message: 'The Stage is not ready to face a Wall.' };
+				return {
+					kind: 'refused',
+					message: 'The Stage is not ready to face a Wall.',
+				};
 			}
 			const frame =
 				session !== null && session.wallId === wallId
@@ -448,14 +463,17 @@ export function layoutCardActions(
 							wall,
 							state: session,
 							sideAngle: wallUnfold.presentationAngle,
-							floorY: context.snapshot.domain.datumMeters,
+							floorY: wallBaseY(context.snapshot.domain, wall.wallId),
 						})
 					: wallFaceFrame(wall, {
 							pose: evaluation.pose,
 							reading: evaluation.settledReading,
 						});
 			if (frame === null) {
-				return { kind: 'refused', message: 'That Wall has no face to square the view to.' };
+				return {
+					kind: 'refused',
+					message: 'That Wall has no face to square the view to.',
+				};
 			}
 			const outcome = wallFace.face({ wallId, frame });
 			if (outcome.kind === 'refused') {
@@ -509,7 +527,10 @@ export function layoutCardActions(
 			`Adds a joint at ${splitAt!.toFixed(2)} m. The start-side Wall keeps this Wall's identity; Openings keep their places and the Room is unchanged.`,
 		run: async () => {
 			if (splitRefusal !== null || splitAt === null) {
-				return { kind: 'refused', message: splitRefusal ?? 'The Wall cannot be split there.' };
+				return {
+					kind: 'refused',
+					message: splitRefusal ?? 'The Wall cannot be split there.',
+				};
 			}
 			const capture = mintLayoutIdCapture();
 			const snapshot = services.stage.snapshot();

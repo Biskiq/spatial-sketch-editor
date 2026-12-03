@@ -25,7 +25,8 @@ import {
 	type OpeningResizeEdge,
 	type OpeningResizePayload,
 } from './opening-planners';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
+import { wallBaseY } from '$lib/authoring/stage/subject-base';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import {
 	planNumericEntrySubmit,
@@ -132,7 +133,10 @@ export function createOpeningGestureSession({
 			version: 1,
 			domain: 'layout',
 			subject: { kind: 'opening', id: openingId },
-			revision: { kind: 'exact', contentRevision: stageUnitRevision(snapshot, 'layout') },
+			revision: {
+				kind: 'exact',
+				contentRevision: stageUnitRevision(snapshot, 'layout'),
+			},
 			instancePath: [],
 			location: {
 				kind: 'layout-location',
@@ -209,9 +213,10 @@ export function createOpeningGestureSession({
 		frame: WallFrame,
 		station: WallStationFrame,
 	): readonly [number, number, number] | null {
-		const datum = adapterContext.snapshot.domain.datumMeters;
+		// ML6b: the host Wall's own base, never the working datum.
+		const datum = wallBaseY(adapterContext.snapshot.domain, frame.wallId);
 		if (adapterContext.evaluation.settledReading === 'plan') {
-			const point = pointerDatumPoint(adapterContext, css);
+			const point = pointerWorkingPlanePoint(adapterContext, css, datum);
 			return point === null ? null : [point[0], datum, point[1]];
 		}
 		const ray = adapterContext.ray([
@@ -223,7 +228,7 @@ export function createOpeningGestureSession({
 			// A curved host has no single face plane. Read the station nearest
 			// the pointer, then intersect the tangent plane at that station so
 			// a slide follows the curve rather than the chord.
-			const datumPoint = pointerDatumPoint(adapterContext, css);
+			const datumPoint = pointerWorkingPlanePoint(adapterContext, css, datum);
 			const distance =
 				datumPoint === null ? null : wallStationNearPoint(document, frame.wallId, datumPoint, 2);
 			const local = distance === null ? null : station.pointAt(distance);
@@ -346,7 +351,9 @@ export function createOpeningGestureSession({
 					: action.corner.startsWith('bottom')
 						? source.sillHeight
 						: source.sillHeight + source.height;
-		const pointerY = openingWorldAtPress[1] - adapterContext.snapshot.domain.datumMeters;
+		const pointerY =
+			openingWorldAtPress[1] -
+			wallBaseY(adapterContext.snapshot.domain, selectedOpeningSubject.wallId);
 		openingGesture = {
 			evaluationId: intent.evaluationId,
 			pressCss: intent.css,
@@ -412,7 +419,8 @@ export function createOpeningGestureSession({
 			? (wallStationAtPoint(document, openingGesture.wallId, point) ?? 0)
 			: (point[0] - openingGesture.frame.start[0]) * direction[0] +
 				(point[1] - openingGesture.frame.start[1]) * direction[1];
-		const yMeters = openingWorldPoint[1] - adapterContext.snapshot.domain.datumMeters;
+		const yMeters =
+			openingWorldPoint[1] - wallBaseY(adapterContext.snapshot.domain, openingGesture.wallId);
 		const hostSpan = {
 			segmentId: openingGesture.wallId,
 			start: openingGesture.frame.start,
@@ -539,12 +547,17 @@ export function createOpeningGestureSession({
 				subject: { kind: 'opening', openingId },
 				contentRevision: adapterContext.snapshot.domain.unitRevisions.layout,
 				point: openingGesture.pointerPoint,
+				baseY: wallBaseY(adapterContext.snapshot.domain, openingGesture.wallId),
 				text: refusal,
 			});
 		}
 		endOpeningGesture();
 		if (pendingOpening?.kind === 'slide') {
-			void commitMarkOpening({ openingId, field: 'offset', value: pendingOpening.value });
+			void commitMarkOpening({
+				openingId,
+				field: 'offset',
+				value: pendingOpening.value,
+			});
 		} else if (pendingOpening?.kind === 'resize') {
 			void commitOpeningResize(pendingOpening.payload);
 		}
@@ -559,7 +572,10 @@ export function createOpeningGestureSession({
 			host: opening.numericHost,
 			field: opening.numericField,
 			ownerId: opening.openingId,
-			candidates: { offset: opening.offsetAtStart, width: opening.widthAtStart },
+			candidates: {
+				offset: opening.offsetAtStart,
+				width: opening.widthAtStart,
+			},
 		};
 	}
 
@@ -587,7 +603,12 @@ export function createOpeningGestureSession({
 	function setNumeric(next: PlanNumericEntryState | null) {
 		if (openingGesture !== null) openingGesture.numeric = next;
 	}
-	function previews(adapterContext: StageAdapterContext, y: number, refusal: string | null) {
+	function previews(adapterContext: StageAdapterContext, workingY: number, refusal: string | null) {
+		// ML6b: the candidate stands on the host Wall's own base.
+		const y =
+			openingGesture === null
+				? workingY
+				: wallBaseY(adapterContext.snapshot.domain, openingGesture.wallId);
 		const { world, snapOf } = previewCoordinates(y);
 		const activeOpeningMark = openingGesture;
 		if (activeOpeningMark !== null && activeOpeningMark.previewDocument !== null) {
@@ -634,7 +655,7 @@ export function createOpeningGestureSession({
 
 	function repeatPreviews(
 		adapterContext: StageAdapterContext,
-		y: number,
+		workingY: number,
 	): readonly StageCandidatePreview[] | null {
 		// The Card's live Repeat proposal. Every copy comes from the
 		// planner's own candidate document, filtered to the Openings it created,
@@ -645,6 +666,12 @@ export function createOpeningGestureSession({
 			selectedOpening(document, adapterContext)?.openingId ?? '',
 		);
 		if (activeRepeat !== null) {
+			// ML6b: copies stand on their host Wall's own base.
+			const hostWallId = document.openings.find(
+				(candidate) => candidate.id === activeRepeat.openingId,
+			)?.wallId;
+			const y =
+				hostWallId === undefined ? workingY : wallBaseY(adapterContext.snapshot.domain, hostWallId);
 			// One proposal per distinct (accepted, Opening, count, spacing); its
 			// minted preview ids stay pinned while the memo holds it.
 			const preview = presenter.proposal(

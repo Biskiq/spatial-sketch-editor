@@ -47,6 +47,7 @@ import type { LayoutSessionPorts } from './session-ports';
 import { wallTopForKnobDrag, type WallTopKnob } from './wall-top-edits';
 import { wallHeightKnobSpot, wallTopBreakpointSpots } from './wall-top-frame';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
+import { wallBaseY } from '$lib/authoring/stage/subject-base';
 
 /** One captured Wall measure edit, shared by the grip and its numeric entry. */
 export function createWallScalarSession({
@@ -69,6 +70,8 @@ export function createWallScalarSession({
 			/** The Wall's span, captured with the spec for the top's normalization. */
 			length: number;
 			value: number;
+			/** ML6b: the host Wall's own base, captured with the spec. */
+			baseY: number;
 			anchor: [number, number, number];
 			axis: [number, number, number];
 			/** A top knob's stem foot (review pass 2 §6); absent for plain rays. */
@@ -106,7 +109,11 @@ export function createWallScalarSession({
 			const tangent = wallDirection(wall.frame);
 			return tangent === null
 				? null
-				: { wallId: wall.wallId, cap: wall.frame.end, tangent: [tangent[0], tangent[1]] };
+				: {
+						wallId: wall.wallId,
+						cap: wall.frame.end,
+						tangent: [tangent[0], tangent[1]],
+					};
 		}
 		const curved = selectedCurvedWall(document, adapterContext);
 		if (curved !== null) {
@@ -135,14 +142,15 @@ export function createWallScalarSession({
 		if (compiled === undefined) return [];
 		const length = wallFirstWallLength(document, source.id);
 		if (length === undefined) return [];
-		const y = ctx.snapshot.domain.datumMeters;
+		// ML6b: the Wall's own base, so a Wall on another Level is edited where it stands.
+		const y = wallBaseY(ctx.snapshot.domain, source.id);
 		const planReading = ctx.evaluation.settledReading === 'plan';
 		const normal: LayoutVec2 = [-target.tangent[1], target.tangent[0]];
 		const unfoldState = wallUnfold.isActive(source.id) ? wallUnfold.state : null;
 		const frame = {
 			wall: compiled,
 			layout: document,
-			datumMeters: y,
+			baseY: y,
 			eye: ctx.evaluation.eye,
 			unfold:
 				unfoldState === null
@@ -153,9 +161,14 @@ export function createWallScalarSession({
 		// Height (the eave) stays reachable in both readings; while unrolled it sits
 		// on the sheet top edge instead of the hidden Wall face, so it needs no size
 		// chip disclosure.
-		const heightSpot = wallHeightKnobSpot({ ...frame, top: source.top, height: source.height });
+		const heightSpot = wallHeightKnobSpot({
+			...frame,
+			top: source.top,
+			height: source.height,
+		});
 		if (heightSpot !== null) {
 			specs.push({
+				baseY: y,
 				id: 'layout-wall-height',
 				subject: 'wall',
 				subjectId: source.id,
@@ -175,6 +188,7 @@ export function createWallScalarSession({
 			height: source.height,
 		})) {
 			specs.push({
+				baseY: y,
 				id: `layout-wall-top-${spot.knob}`,
 				subject: 'wall',
 				subjectId: source.id,
@@ -210,6 +224,7 @@ export function createWallScalarSession({
 		// thickness, so the grip would be an invisible control on the canonical body.
 		if (unfoldState === null) {
 			specs.push({
+				baseY: y,
 				id: 'layout-wall-thickness',
 				subject: 'wall',
 				subjectId: source.id,
@@ -352,7 +367,11 @@ export function createWallScalarSession({
 					subject === 'opening'
 						? { openingId: id, field: 'height', value }
 						: field === 'top'
-							? { wallId: id, height: current.top!.height, top: current.top!.top }
+							? {
+									wallId: id,
+									height: current.top!.height,
+									top: current.top!.top,
+								}
 							: { wallId: id, [field]: value },
 			}),
 		);
@@ -444,6 +463,7 @@ export function createWallScalarSession({
 							: { kind: 'opening', openingId: current.spec.subjectId },
 					contentRevision,
 					point: [current.spec.anchor[0], current.spec.anchor[2]],
+					baseY: current.spec.baseY,
 					text: current.refusal,
 				});
 			endScalar();
@@ -461,7 +481,11 @@ export function createWallScalarSession({
 			if (current.numeric === null) {
 				const numericField = current.spec.field === 'top' ? 'height' : current.spec.field;
 				const opened = planNumericEntryOpen(
-					{ host: numericField, fieldId: numericField, ownerId: current.spec.subjectId },
+					{
+						host: numericField,
+						fieldId: numericField,
+						ownerId: current.spec.subjectId,
+					},
 					{ [numericField]: current.value ?? current.spec.value },
 				);
 				current.numeric = planNumericEntryInput(opened, key);

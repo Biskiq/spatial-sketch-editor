@@ -6,6 +6,7 @@
  * opens a lease, reads the gesture or writes. The Light planners stay the only
  * authority on what a guide means.
  */
+import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { lightForward } from '../../look/light-aim';
@@ -87,7 +88,8 @@ function ringSegments(center: Vec3, radius: number, y: number): [Vec3, Vec3][] {
 export function guideSegments(light: Light, adapterContext: StageAdapterContext): LightGuide {
 	const segments: [Vec3, Vec3][] = [];
 	const derivedSegments: [Vec3, Vec3][] = [];
-	const datumMeters = adapterContext.snapshot.domain.datumMeters;
+	// ML6b: the Light's own Level base, never the working datum.
+	const datumMeters = sceneEntityBaseY(adapterContext.snapshot.domain, light.position);
 	if (light.light === 'spot') {
 		const forward = normalize(lightForward(light.rotation));
 		const target = spotTargetFor(light, adapterContext);

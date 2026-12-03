@@ -366,7 +366,7 @@ describe('V2c · hexagonal knobs follow the canonical development map', () => {
 		const spots = wallTopBreakpointSpots({
 			wall: compiled,
 			layout: document,
-			datumMeters: 0,
+			baseY: 0,
 			eye: [4, 10, 30],
 			unfold: null,
 			top: wallEntry.top,
@@ -417,7 +417,7 @@ describe('V2c · hexagonal knobs follow the canonical development map', () => {
 		const spots = wallTopBreakpointSpots({
 			wall: compiled,
 			layout: document,
-			datumMeters: 0,
+			baseY: 0,
 			eye: [4, 10, 30],
 			unfold: { state, sideAngle: 0 },
 			top,
@@ -437,7 +437,7 @@ describe('V2c · hexagonal knobs follow the canonical development map', () => {
 		const context = {
 			wall: compiled,
 			layout: document,
-			datumMeters: 0,
+			baseY: 0,
 			eye: [0, 10, 30] as const,
 			unfold: null
 		};

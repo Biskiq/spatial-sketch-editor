@@ -18,13 +18,19 @@ import { type LayoutSnapWinner } from './snap';
 import { type CandidatePaperGeometry } from './candidate-preview';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 
-/** Compare actual displacement on the Stage, including perspective foreshortening. */
+/**
+ * Compare actual displacement on the Stage, including perspective foreshortening.
+ *
+ * `baseY` is the edited subject's own base (ML6b): foreshortening is measured
+ * where the subject stands, never on the working datum.
+ */
 export function datumSnapDistance(
 	ctx: StageAdapterContext,
 	from: Readonly<LayoutVec2>,
 	to: Readonly<LayoutVec2>,
+	baseY: number,
 ): number {
-	const y = ctx.snapshot.domain.datumMeters;
+	const y = baseY;
 	const a = ctx.project([from[0], y, from[1]]);
 	const b = ctx.project([to[0], y, to[1]]);
 	return a === null || b === null ? Infinity : Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -146,6 +152,8 @@ export type SettledLayoutRefusal = {
 		| { readonly kind: 'junction' };
 	readonly contentRevision: string;
 	readonly point: LayoutVec2;
+	/** ML6b: the refused subject's own base, captured with the refusal; the tag stands there. */
+	readonly baseY: number;
 	readonly text: string;
 	readonly geometry?: CandidatePaperGeometry;
 };

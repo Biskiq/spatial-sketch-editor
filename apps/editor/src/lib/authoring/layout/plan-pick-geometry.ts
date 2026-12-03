@@ -37,6 +37,7 @@ import {
 	segmentIntervalInHalfPlanes,
 } from '../stage/slice/slice-clip-2d';
 import { type ResolvedCutaway } from '../stage/cutaway/cutaway-resolved';
+import { wallBaseY } from '../stage/subject-base';
 
 /** The aperture faces and the reveals between them are pickable, but never drawn. */
 export function openingRayHit(ray: Ray, faces: readonly Vector3[][]): Vector3 | null {
@@ -76,7 +77,10 @@ export function closestOnCssSegment(
 	const dy = end[1] - start[1];
 	const squared = dx * dx + dy * dy;
 	if (squared === 0) {
-		return { distance: Math.hypot(point[0] - start[0], point[1] - start[1]), amount: 0 };
+		return {
+			distance: Math.hypot(point[0] - start[0], point[1] - start[1]),
+			amount: 0,
+		};
 	}
 	const raw = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / squared;
 	const amount = Math.min(1, Math.max(0, raw));
@@ -108,7 +112,10 @@ type StagePickSurface =
 			readonly geometry: PlanFragmentGeometry;
 	  };
 
-export type StagePick = { readonly distanceCss: number; readonly surface: StagePickSurface };
+export type StagePick = {
+	readonly distanceCss: number;
+	readonly surface: StagePickSurface;
+};
 
 /** The surface kinds, for the Slice-aware tests (they never need the whole type graph). */
 export type { StagePickSurface };
@@ -382,13 +389,16 @@ export function pickSurfacesOf(
 	if (fragment.ref.sourceKind !== 'wall') return [flat];
 	const wall = indexedCompiledWall(geometry, fragment.ref.sourceId);
 	if (wall === undefined) return [flat];
+	// ML6b: the Wall's floor-local spans are lifted by its own base, never the
+	// working datum, so a Wall on another Level is picked where it is drawn.
+	const baseY = wallBaseY({ geometry, datumMeters }, wall.wallId);
 	const faceAtWallHeight = (): readonly StagePickSurface[] =>
 		planSegments(fragment.geometry).map(([start, end]) => ({
 			kind: 'face' as const,
 			start,
 			end,
-			bottomMeters: datumMeters,
-			topMeters: datumMeters + wall.height,
+			bottomMeters: baseY,
+			topMeters: baseY + wall.height,
 		}));
 
 	// **Correspondence first.** A Wall fragment names one compiled span through its
@@ -415,13 +425,13 @@ export function pickSurfacesOf(
 		kind: 'face' as const,
 		start: span.start,
 		end: span.end,
-		bottomMeters: datumMeters + span.bottomY,
-		topMeters: datumMeters + span.topY,
+		bottomMeters: baseY + span.bottomY,
+		topMeters: baseY + span.topY,
 	}));
 	const stubTopY = cutaway !== null && cutaway.wallIds.has(wall.wallId) ? cutaway.stubTopY : null;
 	return [
 		...faces,
-		...(stubTopY === null ? [] : cutawayCapSurfacesOf(wall, matching, stubTopY, datumMeters)),
+		...(stubTopY === null ? [] : cutawayCapSurfacesOf(wall, matching, stubTopY, baseY)),
 		...capSurfacesOf(fragment, wall, slice, interval),
 	];
 }
@@ -439,12 +449,15 @@ function cutawayCapSurfacesOf(
 	/** The fragment's own compiled spans, so a cap cannot answer for a sibling interval. */
 	matching: NonNullable<ReturnType<typeof indexedCompiledWall>>['solidSpans'],
 	stubTopY: number,
-	datumMeters: number,
+	baseY: number,
 ): readonly StagePickSurface[] {
-	const localStub = stubTopY - datumMeters;
+	const localStub = stubTopY - baseY;
 	const spans: CutWallSpan[] = matching
 		.filter((span) => span.bottomY <= localStub + 1e-6 && localStub <= span.topY - 1e-6)
-		.map((span) => ({ startDistance: span.startDistance, endDistance: span.endDistance }));
+		.map((span) => ({
+			startDistance: span.startDistance,
+			endDistance: span.endDistance,
+		}));
 	if (spans.length === 0) return [];
 	return cutWallBandsOf(wall, spans).map((polygon) => ({
 		kind: 'flat' as const,
@@ -471,7 +484,10 @@ function capSurfacesOf(
 	if (slice === null || slice.kind === 'drawn') return [];
 	if (fragment.ref.stream !== 'cut') return [];
 	if (interval === null) return [];
-	const span: CutWallSpan = { startDistance: interval.start, endDistance: interval.end };
+	const span: CutWallSpan = {
+		startDistance: interval.start,
+		endDistance: interval.end,
+	};
 	return cutWallBandsOf(wall, [span]).map((polygon) => ({
 		kind: 'flat' as const,
 		elevationMeters: slice.cutY,

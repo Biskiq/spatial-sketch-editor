@@ -17,6 +17,7 @@
 	import type { Snippet } from 'svelte';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import { ShellIcon, stageScene } from '$lib/authoring/stage/stage-adapter-host';
+	import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
 	import { acceptFormCommand } from '../scene/form-card-command';
 	import type { SceneLightEntity } from '@portfolio/project-model/scene';
 	import { lightKindLabel, radiansToDegrees } from '$lib/authoring/look/light-units';
@@ -96,7 +97,11 @@
 	let dialOpen = $state(false);
 	let shownId: string | null = null;
 
-	const datum = $derived(services.stage.snapshot().domain.datumMeters);
+	// ML6b: readouts measure from the accepted Light's own Level, never the
+	// working datum; a preview never re-bases its own readout.
+	const datum = $derived(
+		light === null ? Number.NaN : sceneEntityBaseY(services.stage.snapshot().domain, light.position)
+	);
 	const shown = $derived.by(() => previewLight ?? light);
 	const kind = $derived<LightAdvancedKind | null>(light?.light ?? null);
 	const groups = $derived(kind === null ? [] : advancedGroupsFor(kind));

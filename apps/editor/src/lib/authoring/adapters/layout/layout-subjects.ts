@@ -9,6 +9,7 @@ import type { LayoutVec2, CompiledRegion } from '@portfolio/layout-core/geometry
 
 import { type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+import { wallBaseY } from '$lib/authoring/stage/subject-base';
 
 import {
 	wallFrame,
@@ -43,9 +44,12 @@ export function selectedOpenWall(
 	return frame === null ? null : { wallId: primary.subject.id, frame };
 }
 /** The selected closed Wall's persisted circle facts, or `null`. */
-export function selectedClosedWall(
-	adapterContext: StageAdapterContext,
-): { wallId: string; center: LayoutVec2; radius: number; seam: LayoutVec2 } | null {
+export function selectedClosedWall(adapterContext: StageAdapterContext): {
+	wallId: string;
+	center: LayoutVec2;
+	radius: number;
+	seam: LayoutVec2;
+} | null {
 	const primary = adapterContext.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'wall')
 		return null;
@@ -56,7 +60,12 @@ export function selectedClosedWall(
 	const facts = readClosedWallCircle(stageLayout(adapterContext.snapshot), source.id);
 	return facts === null
 		? null
-		: { wallId: source.id, center: facts.center, radius: facts.radius, seam: facts.seam };
+		: {
+				wallId: source.id,
+				center: facts.center,
+				radius: facts.radius,
+				seam: facts.seam,
+			};
 }
 /**
  * The selected Round Room's authored centre, radius and seam point.
@@ -69,7 +78,12 @@ export function selectedClosedWall(
 export function selectedRoundRoom(
 	document: LayoutDocumentWallFirst,
 	adapterContext: StageAdapterContext,
-): { roomId: string; center: LayoutVec2; radius: number; seam: LayoutVec2 } | null {
+): {
+	roomId: string;
+	center: LayoutVec2;
+	radius: number;
+	seam: LayoutVec2;
+} | null {
 	const primary = adapterContext.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'room')
 		return null;
@@ -148,9 +162,10 @@ export function selectedRegion(
 	if (compiled === undefined) return null;
 	return { region, compiled };
 }
-export function selectedRoomLabel(
-	ctx: StageAdapterContext,
-): { readonly roomId: string; readonly world: [number, number, number] } | null {
+export function selectedRoomLabel(ctx: StageAdapterContext): {
+	readonly roomId: string;
+	readonly world: [number, number, number];
+} | null {
 	const primary = ctx.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'room')
 		return null;
@@ -192,7 +207,7 @@ export function projectWallHandles(
 	frame: WallFrame,
 	space: 'stage' | 'viewport' = 'viewport',
 ): WallHandlePoints | null {
-	const y = context.snapshot.domain.datumMeters;
+	const y = wallBaseY(context.snapshot.domain, frame.wallId);
 	const project = (point: readonly [number, number]) => {
 		const css = context.project([point[0], y, point[1]]);
 		if (css === null) return null;

@@ -19,6 +19,7 @@ import type {
 	StageAdapterServices,
 	StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
+import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
 import { acceptFormCommand } from '../scene/form-card-command';
 import { lightForward, rotationForLightDirection } from '../../look/light-aim';
 import {
@@ -59,6 +60,8 @@ type GestureKind = 'move' | 'aim' | 'range' | 'angle' | 'penumbra' | 'height';
 type Gesture = {
 	readonly kind: GestureKind;
 	readonly entity: Light;
+	/** The Light's own Level base, captured at press (ML6b, §6.7). */
+	readonly baseY: number;
 	/** Point Reach ring: datum when the sphere reaches it, otherwise light height. */
 	readonly pointRangePlaneY?: number;
 	/** A Spot Move keeps a surface-bound target as a fixed world point. */
@@ -125,16 +128,16 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 									: null;
 		if (kind === null) return null;
 		refusal.clear();
+		const baseY = sceneEntityBaseY(adapterContext.snapshot.domain, entity.position);
 		if (kind === 'range' && entity.light === 'point') {
-			const height = Math.max(0, entity.position[1] - adapterContext.snapshot.domain.datumMeters);
+			const height = Math.max(0, entity.position[1] - baseY);
 			const range = lightRange(entity) ?? 0;
 			const supportPlaneReached = pointReachRingRadius(range, height).onDatum;
 			return {
 				kind,
 				entity: cloneLight(entity),
-				pointRangePlaneY: supportPlaneReached
-					? adapterContext.snapshot.domain.datumMeters
-					: entity.position[1],
+				baseY,
+				pointRangePlaneY: supportPlaneReached ? baseY : entity.position[1],
 			};
 		}
 		const target =
@@ -144,6 +147,7 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 		return {
 			kind,
 			entity: cloneLight(entity),
+			baseY,
 			...(target?.surfaceBound ? { fixedTarget: [...target.target] as Vec3 } : {}),
 		};
 	}
@@ -167,7 +171,7 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 			if (axis === null) return;
 			current.position = [
 				current.position[0],
-				Math.max(adapterContext.snapshot.domain.datumMeters + 0.05, axis.point[1]),
+				Math.max(gesture.baseY + 0.05, axis.point[1]),
 				current.position[2],
 			];
 			return;
@@ -184,12 +188,12 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 		}
 		const forward = lightForward(current.rotation);
 		if (gesture.kind === 'range' && current.light === 'point') {
-			const planeY = gesture.pointRangePlaneY ?? adapterContext.snapshot.domain.datumMeters;
+			const planeY = gesture.pointRangePlaneY ?? gesture.baseY;
 			const point = pointOf(ray, planeY);
 			if (point !== null) {
 				(current as { range?: number }).range = Math.max(
 					LIGHT_MIN_RANGE_METERS,
-					planeY === adapterContext.snapshot.domain.datumMeters
+					planeY === gesture.baseY
 						? distance(current.position, point)
 						: horizontalDistance(current.position, point),
 				);
@@ -248,11 +252,17 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 					: current.kind === 'aim'
 						? { rotation: [...entity.rotation] }
 						: current.kind === 'range'
-							? { range: lightRange(entity) ?? (entity.light === 'point' ? 3 : 5) }
+							? {
+									range: lightRange(entity) ?? (entity.light === 'point' ? 3 : 5),
+								}
 							: current.kind === 'penumbra'
-								? { penumbra: entity.light === 'spot' ? (entity.penumbra ?? 0) : 0 }
+								? {
+										penumbra: entity.light === 'spot' ? (entity.penumbra ?? 0) : 0,
+									}
 								: current.kind === 'angle'
-									? { angle: entity.light === 'spot' ? entity.angle : LIGHT_DEFAULT_SPOT_ANGLE }
+									? {
+											angle: entity.light === 'spot' ? entity.angle : LIGHT_DEFAULT_SPOT_ANGLE,
+										}
 									: { rotation: [...entity.rotation] };
 		install.open();
 		try {

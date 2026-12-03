@@ -4,6 +4,7 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRANSFORM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+	import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
 	import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
 	import { artworkCommand } from './artwork-command';
 
@@ -44,7 +45,11 @@
 	const replaceAction = $derived(actions.find((action) => action.id === 'artwork-replace') ?? null);
 	const duplicateAction = $derived(actions.find((action) => action.id === 'artwork-duplicate') ?? null);
 	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
-	const datum = $derived(services.stage.snapshot().domain.datumMeters);
+	// ML6b: Hang and Elevation measure from the accepted Artwork's own Level,
+	// never the working datum.
+	const datum = $derived(
+		entity === null ? Number.NaN : sceneEntityBaseY(services.stage.snapshot().domain, entity.position)
+	);
 	const _framed = $derived.by(() => {
 		if (entity === null) return null;
 		return artworkFrameLayout(
