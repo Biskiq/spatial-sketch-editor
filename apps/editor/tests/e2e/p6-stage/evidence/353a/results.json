@@ -1,0 +1,235 @@
+{
+  "capturedAt": "2026-12-02T23:16:58.063Z",
+  "seeds": {
+    "webgpu:hanging": {
+      "backend": "webgpu",
+      "fixture": "hanging",
+      "fixtureName": "Hanging Industrial Lamp",
+      "assetId": "fixture-hanging-industrial",
+      "steps": {},
+      "captures": [
+        "webgpu-hanging-fixture-shadow-on.png",
+        "webgpu-hanging-fixture-shadow-off.png",
+        "webgpu-hanging-3d-angle-a-shadow-on.png",
+        "webgpu-hanging-3d-angle-b-shadow-on.png",
+        "webgpu-hanging-3d-angle-b-shadow-off.png",
+        "webgpu-hanging-3d-angle-c-shadow-on.png",
+        "webgpu-hanging-plan-paper-grid-on.png",
+        "webgpu-hanging-plan-paper-grid-off.png",
+        "webgpu-hanging-plan-living-shadow-on.png",
+        "webgpu-hanging-plan-paper-shadow-off.png",
+        "webgpu-hanging-visitor-shadow-on.png",
+        "webgpu-hanging-visitor-angle-b-shadow-on.png"
+      ],
+      "observedBackend": "webgpu",
+      "emitterCard": "LIGHT | Hanging Industrial Lamp emitter | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+      "fixtureOn": {
+        "passes": 6,
+        "maps": 16,
+        "invalidations": 5
+      },
+      "fixtureOff": {
+        "passes": 8,
+        "maps": 18,
+        "invalidations": 7
+      },
+      "fixtureDelta": {
+        "passes": 2,
+        "maps": 2,
+        "invalidations": 2
+      },
+      "spotCard": "LIGHT | 353-A Spot | Spot light | Brightness | 4× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Beam | 68° wide · 0% soft | 68° | Shadow | Advanced | 68° · 4× · shadow | ⌄ | Delete | Duplicate | Look through",
+      "spotCondition": {
+        "halfAngleDegrees": 33.9,
+        "displayedWidth": "68° wide"
+      },
+      "orbitDelta": {
+        "passes": 0,
+        "maps": 0,
+        "invalidations": 0
+      },
+      "gridBefore": "Grid on",
+      "gridAfter": "Grid off",
+      "experienceCount": 1,
+      "experienceSource": "seeded",
+      "visitorBackend": "webgpu",
+      "returnedFromPreview": true,
+      "pageErrors": []
+    },
+    "webgpu:lantern": {
+      "backend": "webgpu",
+      "fixture": "lantern",
+      "fixtureName": "Lantern Chandelier 01",
+      "assetId": "fixture-lantern-chandelier-01",
+      "steps": {},
+      "captures": [
+        "webgpu-lantern-fixture-shadow-on.png",
+        "webgpu-lantern-fixture-shadow-off.png",
+        "webgpu-lantern-3d-angle-a-shadow-on.png",
+        "webgpu-lantern-3d-angle-b-shadow-on.png",
+        "webgpu-lantern-3d-angle-b-shadow-off.png",
+        "webgpu-lantern-3d-angle-c-shadow-on.png",
+        "webgpu-lantern-plan-paper-grid-on.png",
+        "webgpu-lantern-plan-paper-grid-off.png",
+        "webgpu-lantern-plan-living-shadow-on.png",
+        "webgpu-lantern-plan-paper-shadow-off.png",
+        "webgpu-lantern-visitor-shadow-on.png",
+        "webgpu-lantern-visitor-angle-b-shadow-on.png"
+      ],
+      "observedBackend": "webgpu",
+      "emitterCard": "LIGHT | Lantern Chandelier 01 emitter | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+      "fixtureOn": {
+        "passes": 6,
+        "maps": 16,
+        "invalidations": 5
+      },
+      "fixtureOff": {
+        "passes": 8,
+        "maps": 18,
+        "invalidations": 7
+      },
+      "fixtureDelta": {
+        "passes": 2,
+        "maps": 2,
+        "invalidations": 2
+      },
+      "spotCard": "LIGHT | 353-A Spot | Spot light | Brightness | 4× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Beam | 68° wide · 0% soft | 68° | Shadow | Advanced | 68° · 4× · shadow | ⌄ | Delete | Duplicate | Look through",
+      "spotCondition": {
+        "halfAngleDegrees": 33.9,
+        "displayedWidth": "68° wide"
+      },
+      "orbitDelta": {
+        "passes": 0,
+        "maps": 0,
+        "invalidations": 0
+      },
+      "gridBefore": "Grid on",
+      "gridAfter": "Grid off",
+      "experienceCount": 1,
+      "experienceSource": "seeded",
+      "visitorBackend": "webgpu",
+      "returnedFromPreview": true,
+      "pageErrors": []
+    },
+    "webgl2:hanging": {
+      "backend": "webgl2",
+      "fixture": "hanging",
+      "fixtureName": "Hanging Industrial Lamp",
+      "assetId": "fixture-hanging-industrial",
+      "steps": {},
+      "captures": [
+        "webgl2-hanging-fixture-shadow-on.png",
+        "webgl2-hanging-fixture-shadow-off.png",
+        "webgl2-hanging-3d-angle-a-shadow-on.png",
+        "webgl2-hanging-3d-angle-b-shadow-on.png",
+        "webgl2-hanging-3d-angle-b-shadow-off.png",
+        "webgl2-hanging-3d-angle-c-shadow-on.png",
+        "webgl2-hanging-plan-paper-grid-on.png",
+        "webgl2-hanging-plan-paper-grid-off.png",
+        "webgl2-hanging-plan-living-shadow-on.png",
+        "webgl2-hanging-plan-paper-shadow-off.png",
+        "webgl2-hanging-visitor-shadow-on.png",
+        "webgl2-hanging-visitor-angle-b-shadow-on.png"
+      ],
+      "observedBackend": "webgl2",
+      "emitterCard": "LIGHT | Hanging Industrial Lamp emitter | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+      "fixtureOn": {
+        "passes": 6,
+        "maps": 16,
+        "invalidations": 5
+      },
+      "fixtureOff": {
+        "passes": 8,
+        "maps": 18,
+        "invalidations": 7
+      },
+      "fixtureDelta": {
+        "passes": 2,
+        "maps": 2,
+        "invalidations": 2
+      },
+      "spotCard": "LIGHT | 353-A Spot | Spot light | Brightness | 4× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Beam | 68° wide · 0% soft | 68° | Shadow | Advanced | 68° · 4× · shadow | ⌄ | Delete | Duplicate | Look through",
+      "spotCondition": {
+        "halfAngleDegrees": 33.9,
+        "displayedWidth": "68° wide"
+      },
+      "orbitDelta": {
+        "passes": 0,
+        "maps": 0,
+        "invalidations": 0
+      },
+      "gridBefore": "Grid on",
+      "gridAfter": "Grid off",
+      "experienceCount": 1,
+      "experienceSource": "seeded",
+      "visitorBackend": "webgl2",
+      "returnedFromPreview": true,
+      "pageErrors": []
+    },
+    "webgl2:lantern": {
+      "backend": "webgl2",
+      "fixture": "lantern",
+      "fixtureName": "Lantern Chandelier 01",
+      "assetId": "fixture-lantern-chandelier-01",
+      "steps": {},
+      "captures": [
+        "webgl2-lantern-fixture-shadow-on.png",
+        "webgl2-lantern-fixture-shadow-off.png",
+        "webgl2-lantern-3d-angle-a-shadow-on.png",
+        "webgl2-lantern-3d-angle-b-shadow-on.png",
+        "webgl2-lantern-3d-angle-b-shadow-off.png",
+        "webgl2-lantern-3d-angle-c-shadow-on.png",
+        "webgl2-lantern-plan-paper-grid-on.png",
+        "webgl2-lantern-plan-paper-grid-off.png",
+        "webgl2-lantern-plan-living-shadow-on.png",
+        "webgl2-lantern-plan-paper-shadow-off.png",
+        "webgl2-lantern-visitor-shadow-on.png",
+        "webgl2-lantern-visitor-angle-b-shadow-on.png"
+      ],
+      "observedBackend": "webgl2",
+      "emitterCard": "LIGHT | Lantern Chandelier 01 emitter | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
+      "fixtureOn": {
+        "passes": 6,
+        "maps": 16,
+        "invalidations": 5
+      },
+      "fixtureOff": {
+        "passes": 8,
+        "maps": 18,
+        "invalidations": 7
+      },
+      "fixtureDelta": {
+        "passes": 2,
+        "maps": 2,
+        "invalidations": 2
+      },
+      "spotCard": "LIGHT | 353-A Spot | Spot light | Brightness | 4× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Beam | 68° wide · 0% soft | 68° | Shadow | Advanced | 68° · 4× · shadow | ⌄ | Delete | Duplicate | Look through",
+      "spotCondition": {
+        "halfAngleDegrees": 33.9,
+        "displayedWidth": "68° wide"
+      },
+      "orbitDelta": {
+        "passes": 0,
+        "maps": 0,
+        "invalidations": 0
+      },
+      "gridBefore": "Grid on",
+      "gridAfter": "Grid off",
+      "experienceCount": 1,
+      "experienceSource": "seeded",
+      "visitorBackend": "webgl2",
+      "returnedFromPreview": true,
+      "pageErrors": []
+    }
+  },
+  "conditions": [
+    "One room (7 × 4 m) with a full-height partition and a 1.2 m doorway; the Spot sits beyond the far corner and aims through the doorway.",
+    "The owner original was a three-room gallery. This bounded recreation supplies occluding Walls and a grazing doorway edge, not the original scene or camera path.",
+    "Spot: Warm #ffd6a5, 4× (4π cd), authored half-angle 33.9° (the Beam row displays the 68° full width), Reach 6 m, Penumbra 0, Shadow On.",
+    "Fixture: shipped production GLB with its exact Point emitter at the recorded anchor, Reach 6 m; the fixture body casts only through that association.",
+    "No product catcher toggle exists; Grid is the drafting aid and is toggled in Plan Paper.",
+    "Plan Paper is a drawing; Living is the shaded comparison. Visitor is the real Preview surface entered from the Experience lens.",
+    "WebGPU device loss was not simulated."
+  ],
+  "failures": []
+}

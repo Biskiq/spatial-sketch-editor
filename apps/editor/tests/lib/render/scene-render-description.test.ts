@@ -282,6 +282,45 @@ describe('E7/R4 — resolved Scene description', () => {
 		expect(describeSceneRender(value, { evaluate: () => null }).items.map((item) => item.id)).toEqual(['box-a']);
 	});
 
+	it('P6 — a qualified fixture shade casts only while its exact emitter casts', () => {
+		const ANCHOR = [0, -1.07433720549196, 0] as const;
+		const body = (): SceneEntity => ({
+			kind: 'model',
+			id: 'fixture-body',
+			name: 'Hanging Industrial Lamp',
+			assetId: 'fixture-hanging-industrial',
+			fallback: 'lamp',
+			position: [0, 0, 0],
+			rotation: [0, 0, 0],
+		}) as SceneEntity;
+		const emitter = (castShadow: boolean): SceneEntity => ({
+			kind: 'light',
+			id: 'emitter',
+			name: 'Emitter',
+			light: 'point',
+			position: [ANCHOR[0], ANCHOR[1], ANCHOR[2]],
+			rotation: [0, 0, 0],
+			color: '#ffd6a5',
+			intensity: Math.PI,
+			range: 6,
+			castShadow,
+		}) as SceneEntity;
+
+		const on = describeSceneRender(scene([body(), emitter(true)])).models[0]!;
+		expect(on.castShadow).toBe(true);
+		expect(on.receiveShadow).toBe(false);
+
+		// The shipped default is Shadow off: the catalogue body stays shadow-off and
+		// its pixels are exactly what they were before P6.
+		const off = describeSceneRender(scene([body(), emitter(false)])).models[0]!;
+		expect(off.castShadow).toBe(false);
+		expect(off.styleKey).not.toBe(on.styleKey);
+
+		// A body without its exact emitter keeps the catalogue behaviour.
+		const alone = describeSceneRender(scene([body()])).models[0]!;
+		expect(alone.castShadow).toBe(false);
+	});
+
 	it('resolves one RuntimeScene identically for the Stage and visitor, with and without Treatment', () => {
 		const entities = [
 			primitive('box-a', 'box', [0, 0, 0], LOOK_TEXTURED),

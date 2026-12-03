@@ -355,6 +355,20 @@ export function envelopeFindings(
 			});
 		}
 	}
+	// A shipped catalogue id is permanently bound to its production bytes. A
+	// `model` resource with the same id would shadow that pin at runtime, so the
+	// fixture association could apply pinned draw roles to different geometry.
+	// Refuse the collision instead of trusting a second byte check: the registry
+	// is already the one authority for which ids are catalogue assets.
+	for (const [index, resource] of resources.entries()) {
+		if (resource.kind !== 'model') continue;
+		if (getShippedModelByAssetId(resource.id) === undefined) continue;
+		closure.push({
+			path: `$.units.resources.data.resources[${index}]`,
+			code: 'reserved-shipped-asset-id',
+			message: `model resource "${resource.id}" may not reuse a shipped catalogue asset id`,
+		});
+	}
 	const modelResourceIds = new Set(
 		resources.filter((resource) => resource.kind === 'model').map((resource) => resource.id),
 	);

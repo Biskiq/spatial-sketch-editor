@@ -4,6 +4,7 @@ import type { SurfaceReflection } from './reflection-bindings';
  *
  * Membranes and derived soffits are drawn by their Room owner. Slab claims
  * stay in the Region representation and share the Room's Finish chart.
+ * Lit lids receive shadows without casting; Lift changes only the lid's layer.
  */
 import { Group, Mesh, Shape, ShapeGeometry, type BufferGeometry, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -260,6 +261,10 @@ export function createRoomRepresentation(
 			tagRenderIdentity(ceiling, 'lid', room.roomId);
 			ceiling.position.set(0, room.ceilingElevation, 0);
 			ceiling.rotation.set(Math.PI / 2, 0, 0);
+			// F3/P6: the actual lit Room lid is a receiver. Without this the lid is
+			// lit by an authored local light but takes none of its shadow, which is
+			// why painted ceilings read as uniformly glowing under a close fixture.
+			ceiling.receiveShadow = true;
 			// A Room rebuilt mid-Lift is born lifted: the reading is remembered above,
 			// exactly as the hidden set is, and the rebuild's own frame draws it so.
 			ceiling.layers.set(layerOf(lifted.has(room.roomId)));

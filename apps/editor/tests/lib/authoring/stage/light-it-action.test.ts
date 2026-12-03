@@ -105,7 +105,7 @@ function modelEntity(id: string, position: Vec3): SceneModelEntity {
 		kind: 'model',
 		id,
 		name: `Model ${id}`,
-		assetId: 'paris-grand-piano',
+		assetId: 'creator-model-a',
 		fallback: 'piano',
 		position,
 		rotation: [0, 0, 0],

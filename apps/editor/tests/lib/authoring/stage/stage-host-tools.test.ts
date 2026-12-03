@@ -105,7 +105,8 @@ function layoutDocument(): { document: LayoutDocumentWallFirst; wallId: string; 
 
 async function mount(reading: 'plan' | '3d' = 'plan', entities: readonly SceneEntity[] = [PRIMITIVE, FORM], modelRoot?: Object3D, lockModel = false, withLight = false): Promise<Mounted> {
 	const { document, wallId, openingId, plinthId } = layoutDocument();
-	const modelEntry = lockModel ? creatorModelResourceEntry(MODEL.kind === 'model' ? MODEL.assetId : '', {
+	const modelAssetId = entities.find((entity) => entity.kind === 'model')?.assetId;
+	const modelEntry = lockModel && modelAssetId !== undefined ? creatorModelResourceEntry(modelAssetId, {
 		derivative: { hash: `sha256-${'a'.repeat(64)}`, mime: 'model/gltf-binary', size: 4096, locator: 'models/test.glb' },
 		source: { manifestHash: `sha256-${'b'.repeat(64)}`, size: 8192, fileCount: 1 },
 		recipe: { id: 'creator-import@1', version: 1 }, reportDigest: `sha256-${'c'.repeat(64)}`,
@@ -841,7 +842,8 @@ describe('host-tool source and history contracts', () => {
 	});
 
 	it('erases a model with its resource lock through F4 and restores the exact source with Undo', async () => {
-		const { facade, host } = await mount('plan', [MODEL], undefined, true);
+		const creatorModel = { ...MODEL, assetId: 'creator-piano' } as SceneEntity;
+		const { facade, host } = await mount('plan', [creatorModel], undefined, true);
 		const eraser = createStageEraser(facade);
 		const canonical = facade.snapshot().canonicalJson;
 		await click(eraser, facade, [MODEL.position[0], 0, MODEL.position[2]]);

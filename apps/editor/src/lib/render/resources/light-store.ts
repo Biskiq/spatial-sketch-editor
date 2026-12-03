@@ -21,12 +21,14 @@
  * contexts and no lease can free another Canvas's light. `dispose` releases
  * every lease still held and refuses further acquires.
  *
- * Applying a descriptor: a Point and
- * Spot sit at their holder's origin with the descriptor's colour, intensity,
- * range, decay, cone and shadow flag on Three's per-kind shadow defaults; a Spot
- * aims at its own target one metre down local −Z; the Sun takes its world
- * position, target and full shadow configuration, and its shadow camera's
- * projection is recomputed whenever the frustum is applied.
+ * Applying a descriptor: a Point and Spot sit at their holder's origin with the
+ * descriptor's colour, intensity, range, decay, cone and shadow flag; a Spot aims
+ * at its own target one metre down local −Z. A local shadow camera takes the
+ * descriptor's **derived** near and far (P6) and reprojects whenever either
+ * changed, so a finite Reach and an Unlimited world never share a stale frustum.
+ * Map size, bias and layer rules stay Three's per-kind defaults. The Sun takes
+ * its world position, target and full shadow configuration, and its shadow
+ * camera's projection is recomputed whenever the frustum is applied.
  */
 import { DirectionalLight, PointLight, SpotLight } from 'three';
 import { lightKey, type LightDescriptor, type LightKind } from './light-descriptor';
@@ -91,6 +93,26 @@ function construct(kind: LightKind): RealizedLight {
 	}
 }
 
+/**
+ * Apply the derived local shadow projection, and reproject when it moved.
+ *
+ * The far plane is written explicitly on every applied descriptor, including the
+ * Unlimited case: that is what makes a 6 m → Unlimited transition leave no 6 m
+ * frustum behind. Three's per-kind map size, bias and layer rules are untouched.
+ */
+function applyLocalShadowCamera(
+	shadow: { readonly camera: { near: number; far: number; updateProjectionMatrix(): void } },
+	descriptor: { readonly shadowNear?: number; readonly shadowFar?: number },
+): void {
+	const { shadowNear, shadowFar } = descriptor;
+	if (shadowNear === undefined || shadowFar === undefined) return;
+	const camera = shadow.camera;
+	if (camera.near === shadowNear && camera.far === shadowFar) return;
+	camera.near = shadowNear;
+	camera.far = shadowFar;
+	camera.updateProjectionMatrix();
+}
+
 function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 	light.color.set(descriptor.color);
 	light.intensity = descriptor.intensity;
@@ -100,6 +122,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 			point.distance = descriptor.distance;
 			point.decay = descriptor.decay;
 			point.castShadow = descriptor.castShadow;
+			applyLocalShadowCamera(point.shadow, descriptor);
 			point.shadow.camera.layers.enable(LIFTED_RENDER_LAYER);
 			return;
 		}
@@ -110,6 +133,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 			spot.angle = descriptor.angle;
 			spot.penumbra = descriptor.penumbra;
 			spot.castShadow = descriptor.castShadow;
+			applyLocalShadowCamera(spot.shadow, descriptor);
 			spot.shadow.camera.layers.enable(LIFTED_RENDER_LAYER);
 			return;
 		}

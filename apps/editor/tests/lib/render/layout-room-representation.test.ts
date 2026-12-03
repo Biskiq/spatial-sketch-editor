@@ -348,6 +348,7 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 		for (const room of geometry.rooms) {
 			const group = rooms(representation).get(`VisitorRoom:${room.roomId}`)!;
 			const floor = meshNamed(group, `VisitorFloor:${room.roomId}`);
+			const floorShadow = meshNamed(group, `VisitorFloorShadow:${room.roomId}`);
 			const ceiling = meshNamed(group, `VisitorCeiling:${room.roomId}`);
 			const inside = insideFloor(floor);
 			const ceilingName = `VisitorCeiling:${room.roomId}`;
@@ -376,6 +377,12 @@ describe('T1 X1 — the generated Room lid: ray behaviour and caster state', () 
 			// Caster state is the Layout representation's, not a shadow policy:
 			// the generated lid does not cast today, so Lift changes no light.
 			expect(ceiling.castShadow, `${room.roomId} lid castShadow`).toBe(false);
+			// P6/F3: the actual lit lid receives. It is a standard surface under an
+			// authored light, so a painted ceiling takes that light's shadow instead
+			// of glowing uniformly above a close fixture.
+			expect(ceiling.receiveShadow, `${room.roomId} lid receiveShadow`).toBe(true);
+			expect(floor.receiveShadow, `${room.roomId} floor receiveShadow`).toBe(false);
+			expect(floorShadow.receiveShadow, `${room.roomId} catcher receiveShadow`).toBe(true);
 		}
 
 		representation.dispose();

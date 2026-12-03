@@ -1,0 +1,3961 @@
+{
+  "generatedAt": "2026-12-02T19:20:21.346Z",
+  "base": "http://127.0.0.1:5321",
+  "scenarios": {
+    "negative-spot@webgpu": {
+      "description": "Spot 33.9° aimed down; lid/Wall/receiver are outside the beam.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "spot",
+        "aim": "down",
+        "angle": "33.9",
+        "penumbra": "0",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "on": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 160,
+        "triangles": 14909,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "SpotLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": 0.5916666164260777,
+          "penumbra": 0,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": [
+            0,
+            -1,
+            0
+          ],
+          "shadowNear": 0.375,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 3295.699999809265,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "spot",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.5916666164260777,
+            "penumbra": 0,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 41,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 123,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "SpotLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": 0.5916666164260777,
+          "penumbra": 0,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": [
+            0,
+            -1,
+            0
+          ]
+        },
+        "error": null,
+        "readyAt": 1500.2000000476837,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "spot",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.5916666164260777,
+            "penumbra": 0,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "onMinusOff": 0
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048423,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.048423,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "onMinusOff": 0
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050244,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.050244,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "onMinusOff": 0
+        }
+      },
+      "errors": []
+    },
+    "positive-point@webgpu": {
+      "description": "Point at the recorded bulb; shade occludes the lid patch.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "on": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 39,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 351,
+        "triangles": 80441,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.02,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1266.8999998569489,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": true,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 120,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null
+        },
+        "error": null,
+        "readyAt": 1265.1999998092651,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.98631,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "onMinusOff": -0.941623
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048423,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.266827,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "onMinusOff": -0.218404
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050244,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.969369,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "onMinusOff": -0.919125
+        }
+      },
+      "errors": []
+    },
+    "nearby-point@webgpu": {
+      "description": "Point 1 mm off the recorded anchor; no fixture association, ordinary near plane.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "nudge": "0.001,0,0",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "on": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 360,
+        "triangles": 18757,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.032155,
+          "world": [
+            3.501,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0.001,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.375,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1264.3000001907349,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0.001,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 43,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 129,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.032155,
+          "world": [
+            3.501,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0.001,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null
+        },
+        "error": null,
+        "readyAt": 1317,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0.001,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.986345,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.986345,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "onMinusOff": 0
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.266827,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.266827,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "onMinusOff": 0
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.969187,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.969187,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "onMinusOff": 0
+        }
+      },
+      "errors": []
+    },
+    "close-caster@webgpu": {
+      "description": "Qualified Point; measured caster distance with authored Reach 6 m.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "on": {
+        "status": "ready",
+        "backend": "webgpu",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 360,
+        "triangles": 80441,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.02,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1903.2000000476837,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": true,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": null,
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": null,
+          "onMinusOff": null
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048423,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": null,
+          "onMinusOff": null
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050244,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": null,
+          "onMinusOff": null
+        }
+      },
+      "errors": []
+    },
+    "negative-spot@webgl2": {
+      "description": "Spot 33.9° aimed down; lid/Wall/receiver are outside the beam.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "spot",
+        "aim": "down",
+        "angle": "33.9",
+        "penumbra": "0",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "on": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 41,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 164,
+        "triangles": 14909,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "SpotLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": 0.5916666164260777,
+          "penumbra": 0,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": [
+            0,
+            -1,
+            0
+          ],
+          "shadowNear": 0.375,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1747.5,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "spot",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.5916666164260777,
+            "penumbra": 0,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 120,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "SpotLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": 0.5916666164260777,
+          "penumbra": 0,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": [
+            0,
+            -1,
+            0
+          ]
+        },
+        "error": null,
+        "readyAt": 1677.7000000476837,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "spot",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.5916666164260777,
+            "penumbra": 0,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "onMinusOff": 0
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048402,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.048402,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "onMinusOff": 0
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050236,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.050236,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "onMinusOff": 0
+        }
+      },
+      "errors": []
+    },
+    "positive-point@webgl2": {
+      "description": "Point at the recorded bulb; shade occludes the lid patch.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "on": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 41,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 369,
+        "triangles": 80441,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.02,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1692.9000000953674,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": true,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 41,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 123,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null
+        },
+        "error": null,
+        "readyAt": 1660.3999998569489,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.98631,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "onMinusOff": -0.941623
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048402,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.26679,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "onMinusOff": -0.218388
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050236,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.965072,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "onMinusOff": -0.914836
+        }
+      },
+      "errors": []
+    },
+    "nearby-point@webgl2": {
+      "description": "Point 1 mm off the recorded anchor; no fixture association, ordinary near plane.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "nudge": "0.001,0,0",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "on": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 42,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 378,
+        "triangles": 18757,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.032155,
+          "world": [
+            3.501,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0.001,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.375,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1643.7000000476837,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0.001,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 120,
+        "triangles": 14041,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": false,
+          "reach": 6,
+          "casterDistanceMeters": 0.032155,
+          "world": [
+            3.501,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0.001,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null
+        },
+        "error": null,
+        "readyAt": 1644.4000000953674,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0.001,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": false
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.501,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0.001,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": false,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.986345,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.986345,
+            "minLuma": 253,
+            "maxLuma": 254
+          },
+          "onMinusOff": 0
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.26679,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.26679,
+            "minLuma": 136,
+            "maxLuma": 144
+          },
+          "onMinusOff": 0
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.964867,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "off": {
+            "n": 81,
+            "meanLin": 0.964867,
+            "minLuma": 195,
+            "maxLuma": 255
+          },
+          "onMinusOff": 0
+        }
+      },
+      "errors": []
+    },
+    "close-caster@webgl2": {
+      "description": "Qualified Point; measured caster distance with authored Reach 6 m.",
+      "params": {
+        "candidate": "hanging-production",
+        "source": "shipped",
+        "variant": "production",
+        "world": "salon",
+        "paint": "1",
+        "ceiling": "lid",
+        "floor": "layout",
+        "view": "p6",
+        "p6": "1",
+        "hud": "0",
+        "intensity": "12.566370614359172",
+        "kind": "point",
+        "anchor": "bulb",
+        "range": "6",
+        "shadow": "1",
+        "bodyShadow": "1"
+      },
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "on": {
+        "status": "ready",
+        "backend": "webgl2",
+        "generation": 0,
+        "modelDrawn": true,
+        "renderedFrames": 40,
+        "texturesPending": 0,
+        "compiled": true,
+        "drawCalls": 360,
+        "triangles": 80441,
+        "meshes": 16,
+        "materials": [
+          {
+            "type": "MeshStandardMaterial",
+            "name": "hanging_industrial_lamp",
+            "color": "ffffff",
+            "roughness": 1,
+            "roughnessMap": true,
+            "metalness": 1,
+            "metalnessMap": true,
+            "transmission": 0,
+            "transmissionMap": false,
+            "thickness": null,
+            "ior": null,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": true,
+            "side": 2,
+            "colorSpaceMap": "srgb",
+            "colorSpaceMR": ""
+          },
+          {
+            "type": "MeshPhysicalMaterial",
+            "name": "hanging_industrial_lamp_glass",
+            "color": "e7e7e7",
+            "roughness": 0.10000000149011612,
+            "roughnessMap": false,
+            "metalness": 0,
+            "metalnessMap": false,
+            "transmission": 1,
+            "transmissionMap": false,
+            "thickness": 0,
+            "ior": 1.5,
+            "transparent": false,
+            "opacity": 1,
+            "emissive": "000000",
+            "emissiveIntensity": 1,
+            "emissiveMap": false,
+            "colourMap": false,
+            "side": 2,
+            "colorSpaceMap": null,
+            "colorSpaceMR": null
+          }
+        ],
+        "mountAudit": {
+          "mount": "ceiling",
+          "datum": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "hitObject": "VisitorCeiling:room.5:4:face24:wall-chain-1.d8c-salon-F24:wall-chain-2.d8c-salon-F24:wall-chain-3.d8c-salon-F24:wall-chain-4.d8c-salon-F.d8c-salon",
+          "hitPoint": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "datumMinusSurface": 0,
+          "fixtureBounds": {
+            "min": [
+              3.2252,
+              1.8446,
+              -1.2748
+            ],
+            "max": [
+              3.7748,
+              3.2,
+              -0.7252
+            ]
+          },
+          "contactDepth": 0,
+          "presentation": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "quaternion": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "emitterAudit": {
+          "type": "PointLight",
+          "intensity": 12.566370614359172,
+          "distance": 6,
+          "decay": 2,
+          "angle": null,
+          "penumbra": null,
+          "castShadow": true,
+          "reach": 6,
+          "casterDistanceMeters": 0.033095,
+          "world": [
+            3.5,
+            2.12566,
+            -1
+          ],
+          "expectedWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "bodyLocal": [
+            0,
+            -1.07434,
+            0
+          ],
+          "expectedLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "error": 0,
+          "aim": null,
+          "shadowNear": 0.02,
+          "shadowFar": 6
+        },
+        "error": null,
+        "readyAt": 1676.0999999046326,
+        "scenario": {
+          "candidate": "hanging-production",
+          "world": "salon",
+          "variant": "production",
+          "source": "shipped",
+          "modelUrl": "/models/fixtures/fixture-hanging-industrial.glb",
+          "state": "on",
+          "view": "p6",
+          "anchor": "bulb",
+          "anchorNudge": [
+            0,
+            0,
+            0
+          ],
+          "aim": "down",
+          "light": {
+            "kind": "point",
+            "intensity": 12.566370614359172,
+            "range": 6,
+            "angle": 0.7853981633974483,
+            "penumbra": 0.5,
+            "castShadow": true
+          },
+          "sky": "dusk",
+          "ceiling": "lid",
+          "floor": "layout",
+          "paint": true,
+          "bodyShadow": true,
+          "shadowNear": null,
+          "noCast": [],
+          "mask": false,
+          "mount": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "anchorWorld": [
+            3.5,
+            2.12566279450804,
+            -1
+          ],
+          "anchorLocal": [
+            0,
+            -1.07433720549196,
+            0
+          ],
+          "bodyPosition": [
+            3.5,
+            3.2,
+            -1
+          ],
+          "bodyRotation": [
+            0,
+            0,
+            0
+          ],
+          "camera": {
+            "position": [
+              4.6,
+              1.7000000000000002,
+              0.10000000000000009
+            ],
+            "target": [
+              3.5,
+              2.6500000000000004,
+              -1
+            ],
+            "fov": 64
+          },
+          "paintedSurfaces": 10
+        },
+        "fixtureParts": [
+          {
+            "name": "Cylinder",
+            "material": "hanging_industrial_lamp",
+            "castShadow": true,
+            "receiveShadow": false
+          },
+          {
+            "name": "Cylinder_1",
+            "material": "hanging_industrial_lamp_glass",
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        ]
+      },
+      "off": null,
+      "patches": {
+        "lid": {
+          "world": [
+            3.75,
+            3.1980000000000004,
+            -0.75
+          ],
+          "screen": {
+            "x": 640,
+            "y": 152.1
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.044687,
+            "minLuma": 57,
+            "maxLuma": 62
+          },
+          "off": null,
+          "onMinusOff": null
+        },
+        "wall": {
+          "world": [
+            3.5,
+            1.8,
+            -3.899
+          ],
+          "screen": {
+            "x": 1017.4,
+            "y": 690.25
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.048402,
+            "minLuma": 60,
+            "maxLuma": 64
+          },
+          "off": null,
+          "onMinusOff": null
+        },
+        "receiver": {
+          "world": [
+            2.3,
+            1.801,
+            -1.4
+          ],
+          "screen": {
+            "x": 501.07,
+            "y": 682.76
+          },
+          "visible": true,
+          "on": {
+            "n": 81,
+            "meanLin": 0.050236,
+            "minLuma": 60,
+            "maxLuma": 66
+          },
+          "off": null,
+          "onMinusOff": null
+        }
+      },
+      "errors": []
+    }
+  },
+  "failures": []
+}

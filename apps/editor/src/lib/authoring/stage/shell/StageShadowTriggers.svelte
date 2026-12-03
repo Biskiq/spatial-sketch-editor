@@ -91,6 +91,11 @@
 		});
 	}
 
+	// Two identities carry the scope: the compiled geometry (a Layout compile, a
+	// topology or material preview, a replacement, the renderer's recovered
+	// generation) and the resolved Scene (an authored light, a caster placement, an
+	// Undo). Both are C12 generation values — a fresh compile or a fresh Scene is a
+	// new object — so retained shadow work is keyed by exactly what it depends on.
 	const casterSceneKey = $derived(canonicalUnitJson({
 		entities: scene.entities,
 		materials: scene.materials,

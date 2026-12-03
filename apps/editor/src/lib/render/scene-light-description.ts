@@ -21,6 +21,7 @@ import {
 	type RuntimeScene,
 	type SceneLightEntity,
 } from '@portfolio/project-model/scene';
+import { localShadowProjection } from '$lib/light/projection';
 import {
 	lightKey,
 	PHYSICAL_LIGHT_DECAY,
@@ -28,6 +29,7 @@ import {
 	type SpotLightDescriptor,
 } from './resources/light-descriptor';
 import type { SceneTransform } from './resources/scene-render-item';
+import { EMPTY_FIXTURE_RIGS, fixtureRigAssociations } from './fixture-rigs';
 
 export type SceneLightItem = {
 	/** The authored entity id. */
@@ -51,31 +53,43 @@ export const EMPTY_SCENE_LIGHT_DESCRIPTION: SceneLightDescription = Object.freez
 /** The descriptor an authored light resolves to. */
 export function resolveSceneLight(
 	entity: SceneLightEntity,
+	options: { readonly qualifiedFixture?: boolean } = {},
 ): PointLightDescriptor | SpotLightDescriptor {
-	if (entity.light === 'point') {
-		return {
-			kind: 'point',
-			color: entity.color,
-			intensity: entity.intensity,
-			distance: entity.range ?? 0,
-			decay: PHYSICAL_LIGHT_DECAY,
-			castShadow: entity.castShadow,
-		};
+	const light: PointLightDescriptor | SpotLightDescriptor =
+		entity.light === 'point'
+			? {
+					kind: 'point',
+					color: entity.color,
+					intensity: entity.intensity,
+					distance: entity.range ?? 0,
+					decay: PHYSICAL_LIGHT_DECAY,
+					castShadow: entity.castShadow,
+				}
+			: {
+					kind: 'spot',
+					color: entity.color,
+					intensity: entity.intensity,
+					distance: entity.range ?? 0,
+					decay: PHYSICAL_LIGHT_DECAY,
+					angle: entity.angle,
+					penumbra: entity.penumbra ?? 0,
+					castShadow: entity.castShadow,
+				};
+	if (!entity.castShadow) return light;
+	const projection = localShadowProjection(light, {
+		qualifiedFixture: options.qualifiedFixture,
+	});
+	if (projection.kind === 'projected') {
+		return { ...light, shadowNear: projection.near, shadowFar: projection.far };
 	}
-	return {
-		kind: 'spot',
-		color: entity.color,
-		intensity: entity.intensity,
-		distance: entity.range ?? 0,
-		decay: PHYSICAL_LIGHT_DECAY,
-		angle: entity.angle,
-		penumbra: entity.penumbra ?? 0,
-		castShadow: entity.castShadow,
-	};
+	// A finite projection is a camera limit, never an edit: the authored colour,
+	// intensity, Reach and beam are untouched, so direct light is unchanged. Only
+	// the shadow draw is disabled, with the reason the Light Card shows.
+	return { ...light, castShadow: false, shadowRefused: projection.reason };
 }
 
-function itemOf(entity: SceneLightEntity): SceneLightItem {
-	const light = resolveSceneLight(entity);
+function itemOf(entity: SceneLightEntity, qualifiedFixture: boolean): SceneLightItem {
+	const light = resolveSceneLight(entity, { qualifiedFixture });
 	const scale = entity.scale ?? 1;
 	const transform: SceneTransform = {
 		position: [entity.position[0], entity.position[1], entity.position[2]],
@@ -97,7 +111,10 @@ const described = new WeakMap<RuntimeScene, SceneLightDescription>();
 export function describeSceneLights(scene: RuntimeScene): SceneLightDescription {
 	const cached = described.get(scene);
 	if (cached !== undefined) return cached;
-	const items = scene.entities.filter(isSceneLightEntity).map(itemOf);
+	const rigs = fixtureRigAssociations(scene);
+	const items = scene.entities
+		.filter(isSceneLightEntity)
+		.map((entity) => itemOf(entity, rigs.emitters.has(entity.id)));
 	const description: SceneLightDescription = Object.freeze({ items: Object.freeze(items) });
 	described.set(scene, description);
 	return description;
