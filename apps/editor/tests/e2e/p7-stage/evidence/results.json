@@ -1,17 +1,18 @@
 {
-  "capturedAt": "2026-12-03T17:31:50.049Z",
+  "capturedAt": "2026-12-03T20:13:20.805Z",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "observedBackend": "webgpu",
-      "placed": "c8c5acfd-50f6-4de4-95ed-0b7f61e16a43",
+      "placed": "9d811421-eec3-4523-8017-9b2b94174ebc",
       "card": {
-        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgpu)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
         "inserted": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | On Authored Glow Box · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow (Layout) | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
+        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowLayout": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This side | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
+        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow 2 | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
         "emitterBefore": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
         "emitterAfter": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 2× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 2× | ⌄ | Delete | Duplicate",
         "undo": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
@@ -21,8 +22,8 @@
       "stats": {
         "startup": {
           "materials": {
-            "live": 18,
-            "created": 20,
+            "live": 17,
+            "created": 19,
             "disposed": 2,
             "acquired": 41,
             "treated": 0,
@@ -36,8 +37,8 @@
         },
         "beforeEmission": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -51,8 +52,8 @@
         },
         "afterEmission": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -66,8 +67,8 @@
         },
         "afterUndo": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -81,8 +82,8 @@
         },
         "coldLoad": {
           "materials": {
-            "live": 20,
-            "created": 23,
+            "live": 19,
+            "created": 22,
             "disposed": 3,
             "acquired": 43,
             "treated": 0,
@@ -92,7 +93,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 142
+          "calls": 130
         }
       },
       "metrics": {
@@ -103,8 +104,8 @@
         },
         "glowCard": {
           "view": "glow-card",
-          "meanLuminance": 0.8675,
-          "brightFraction": 0.9113
+          "meanLuminance": 0.8674,
+          "brightFraction": 0.9106
         },
         "inserted": {
           "view": "insert-independent",
@@ -113,18 +114,18 @@
         },
         "insertUndo": {
           "view": "insert-undo",
-          "meanLuminance": 0.8675,
-          "brightFraction": 0.9113
+          "meanLuminance": 0.8674,
+          "brightFraction": 0.9106
         },
         "glowShared": {
           "view": "glow-shared-edit",
-          "meanLuminance": 0.8676,
-          "brightFraction": 0.9114
+          "meanLuminance": 0.8618,
+          "brightFraction": 0.9106
         },
         "glowLayoutShared": {
           "view": "glow-layout-before",
-          "meanLuminance": 0.8877,
-          "brightFraction": 0.8844
+          "meanLuminance": 0.8816,
+          "brightFraction": 0.8805
         },
         "glowIndependent": {
           "view": "glow-layout-independent",
@@ -272,11 +273,43 @@
       "opticalEdit": {
         "retention": {
           "glow": {
-            "created": 4,
-            "acquired": 5,
+            "created": 1,
+            "acquired": 1,
             "textures": 0,
             "geometry": 0,
             "programs": 0
+          },
+          "glowUndo": {
+            "delta": {
+              "created": 0,
+              "acquired": 0,
+              "disposed": 0,
+              "textures": 0,
+              "geometry": -1,
+              "programs": -1
+            },
+            "optical": {
+              "family": "pbr-glow/v1",
+              "strength": "0.7",
+              "cutoff": null,
+              "refusal": null
+            }
+          },
+          "glowRedo": {
+            "delta": {
+              "created": 0,
+              "acquired": 0,
+              "disposed": 0,
+              "textures": 0,
+              "geometry": -1,
+              "programs": -1
+            },
+            "optical": {
+              "family": "pbr-glow/v1",
+              "strength": "0.25",
+              "cutoff": null,
+              "refusal": null
+            }
           },
           "cutout": {
             "created": 4,
@@ -306,7 +339,7 @@
         },
         "layoutBefore": {
           "family": "pbr-glow/v1",
-          "strength": "0.7",
+          "strength": "0.25",
           "cutoff": null,
           "refusal": null
         },
@@ -318,7 +351,7 @@
         },
         "layoutUndo": {
           "family": "pbr-glow/v1",
-          "strength": "0.7",
+          "strength": "0.25",
           "cutoff": null,
           "refusal": null
         },
@@ -375,6 +408,74 @@
           "cutoff": null,
           "refusal": null
         },
+        "persistedDocument": {
+          "sharedGlow": {
+            "id": "finish-glow",
+            "name": "Ember Glow",
+            "base": {
+              "material": "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb"
+            },
+            "overrides": {
+              "roughness": 0.4
+            }
+          },
+          "fork": {
+            "id": "81f19d10-f3ea-4237-b959-d43f06b7fc30",
+            "name": "Ember Glow 2",
+            "base": {
+              "material": "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972"
+            },
+            "overrides": {
+              "roughness": 0.4
+            }
+          },
+          "forkedSide": {
+            "surface": {
+              "kind": "wall-side",
+              "wallId": "wall-chain-1.two-room-first",
+              "side": "left"
+            },
+            "finish": {
+              "materialInstanceId": "81f19d10-f3ea-4237-b959-d43f06b7fc30"
+            },
+            "alignment": {
+              "scale": 2,
+              "angle": 0.5,
+              "offsetMeters": [
+                0.25,
+                -0.5
+              ]
+            }
+          },
+          "unforkedSide": {
+            "surface": {
+              "kind": "wall-side",
+              "wallId": "wall-chain-1.two-room-first",
+              "side": "right"
+            },
+            "finish": {
+              "materialInstanceId": "finish-glow"
+            }
+          },
+          "definitions": [
+            "sha256-7ea3f0339975b5dac5d8151d6a0066f6d402f224d737c7cf0949f7974bc3c10d",
+            "sha256-265ca68a1530f68c943234c57a63b232fa41bbc02f82c96276111a9be3e6851b",
+            "sha256-0edbf63946ef3cd6ac5052d09291f8cbd66631ffd95a5f7017231efa1f3f4424",
+            "sha256-e596a30b7e2bd4f198cd035c0f4ec1d12bf5c5791935a25434acf6194e79a285",
+            "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb",
+            "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972",
+            "sha256-88453d263b37f65ecc9b8e0db37bac44af2c16d1527132c7982fdabf45f7bc1f"
+          ],
+          "materialLocks": [
+            "sha256-7ea3f0339975b5dac5d8151d6a0066f6d402f224d737c7cf0949f7974bc3c10d",
+            "sha256-265ca68a1530f68c943234c57a63b232fa41bbc02f82c96276111a9be3e6851b",
+            "sha256-0edbf63946ef3cd6ac5052d09291f8cbd66631ffd95a5f7017231efa1f3f4424",
+            "sha256-e596a30b7e2bd4f198cd035c0f4ec1d12bf5c5791935a25434acf6194e79a285",
+            "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb",
+            "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972",
+            "sha256-88453d263b37f65ecc9b8e0db37bac44af2c16d1527132c7982fdabf45f7bc1f"
+          ]
+        },
         "persistedCutout": {
           "family": "pbr-cutout/v1",
           "strength": null,
@@ -411,14 +512,15 @@
     "webgl2": {
       "backend": "webgl2",
       "observedBackend": "webgl2",
-      "placed": "7cafe1a5-d55c-4e9f-8b97-078133f9bd8b",
+      "placed": "95dea5a7-bc5c-4789-afb0-e4d04b0ec613",
       "card": {
-        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgl2)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
         "inserted": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | On Authored Glow Box · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow (Layout) | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
+        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This object | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowLayout": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow | Imported Finish · from Imported material | Shared by 4 | This side | All 4 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
+        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow 2 | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
         "emitterBefore": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
         "emitterAfter": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 2× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 2× | ⌄ | Delete | Duplicate",
         "undo": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
@@ -428,8 +530,8 @@
       "stats": {
         "startup": {
           "materials": {
-            "live": 18,
-            "created": 20,
+            "live": 17,
+            "created": 19,
             "disposed": 2,
             "acquired": 41,
             "treated": 0,
@@ -439,12 +541,12 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 16
         },
         "beforeEmission": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -458,8 +560,8 @@
         },
         "afterEmission": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -473,8 +575,8 @@
         },
         "afterUndo": {
           "materials": {
-            "live": 20,
-            "created": 24,
+            "live": 19,
+            "created": 23,
             "disposed": 4,
             "acquired": 44,
             "treated": 0,
@@ -488,8 +590,8 @@
         },
         "coldLoad": {
           "materials": {
-            "live": 20,
-            "created": 23,
+            "live": 19,
+            "created": 22,
             "disposed": 3,
             "acquired": 43,
             "treated": 0,
@@ -499,7 +601,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 18
+          "calls": 16
         }
       },
       "metrics": {
@@ -510,8 +612,8 @@
         },
         "glowCard": {
           "view": "glow-card",
-          "meanLuminance": 0.8677,
-          "brightFraction": 0.9116
+          "meanLuminance": 0.8676,
+          "brightFraction": 0.9109
         },
         "inserted": {
           "view": "insert-independent",
@@ -520,18 +622,18 @@
         },
         "insertUndo": {
           "view": "insert-undo",
-          "meanLuminance": 0.8677,
-          "brightFraction": 0.9116
+          "meanLuminance": 0.8676,
+          "brightFraction": 0.9109
         },
         "glowShared": {
           "view": "glow-shared-edit",
-          "meanLuminance": 0.8696,
-          "brightFraction": 0.9116
+          "meanLuminance": 0.8639,
+          "brightFraction": 0.9109
         },
         "glowLayoutShared": {
           "view": "glow-layout-before",
-          "meanLuminance": 0.8877,
-          "brightFraction": 0.8852
+          "meanLuminance": 0.8817,
+          "brightFraction": 0.8812
         },
         "glowIndependent": {
           "view": "glow-layout-independent",
@@ -679,11 +781,43 @@
       "opticalEdit": {
         "retention": {
           "glow": {
-            "created": 4,
-            "acquired": 5,
+            "created": 1,
+            "acquired": 1,
             "textures": 0,
             "geometry": 0,
             "programs": 0
+          },
+          "glowUndo": {
+            "delta": {
+              "created": 0,
+              "acquired": 0,
+              "disposed": 0,
+              "textures": 0,
+              "geometry": -1,
+              "programs": -1
+            },
+            "optical": {
+              "family": "pbr-glow/v1",
+              "strength": "0.7",
+              "cutoff": null,
+              "refusal": null
+            }
+          },
+          "glowRedo": {
+            "delta": {
+              "created": 0,
+              "acquired": 0,
+              "disposed": 0,
+              "textures": 0,
+              "geometry": -1,
+              "programs": -1
+            },
+            "optical": {
+              "family": "pbr-glow/v1",
+              "strength": "0.25",
+              "cutoff": null,
+              "refusal": null
+            }
           },
           "cutout": {
             "created": 4,
@@ -713,7 +847,7 @@
         },
         "layoutBefore": {
           "family": "pbr-glow/v1",
-          "strength": "0.7",
+          "strength": "0.25",
           "cutoff": null,
           "refusal": null
         },
@@ -725,7 +859,7 @@
         },
         "layoutUndo": {
           "family": "pbr-glow/v1",
-          "strength": "0.7",
+          "strength": "0.25",
           "cutoff": null,
           "refusal": null
         },
@@ -782,6 +916,74 @@
           "cutoff": null,
           "refusal": null
         },
+        "persistedDocument": {
+          "sharedGlow": {
+            "id": "finish-glow",
+            "name": "Ember Glow",
+            "base": {
+              "material": "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb"
+            },
+            "overrides": {
+              "roughness": 0.4
+            }
+          },
+          "fork": {
+            "id": "b6a8806f-2f17-43d3-81e8-d276917d8f2b",
+            "name": "Ember Glow 2",
+            "base": {
+              "material": "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972"
+            },
+            "overrides": {
+              "roughness": 0.4
+            }
+          },
+          "forkedSide": {
+            "surface": {
+              "kind": "wall-side",
+              "wallId": "wall-chain-1.two-room-first",
+              "side": "left"
+            },
+            "finish": {
+              "materialInstanceId": "b6a8806f-2f17-43d3-81e8-d276917d8f2b"
+            },
+            "alignment": {
+              "scale": 2,
+              "angle": 0.5,
+              "offsetMeters": [
+                0.25,
+                -0.5
+              ]
+            }
+          },
+          "unforkedSide": {
+            "surface": {
+              "kind": "wall-side",
+              "wallId": "wall-chain-1.two-room-first",
+              "side": "right"
+            },
+            "finish": {
+              "materialInstanceId": "finish-glow"
+            }
+          },
+          "definitions": [
+            "sha256-7ea3f0339975b5dac5d8151d6a0066f6d402f224d737c7cf0949f7974bc3c10d",
+            "sha256-265ca68a1530f68c943234c57a63b232fa41bbc02f82c96276111a9be3e6851b",
+            "sha256-0edbf63946ef3cd6ac5052d09291f8cbd66631ffd95a5f7017231efa1f3f4424",
+            "sha256-e596a30b7e2bd4f198cd035c0f4ec1d12bf5c5791935a25434acf6194e79a285",
+            "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb",
+            "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972",
+            "sha256-88453d263b37f65ecc9b8e0db37bac44af2c16d1527132c7982fdabf45f7bc1f"
+          ],
+          "materialLocks": [
+            "sha256-7ea3f0339975b5dac5d8151d6a0066f6d402f224d737c7cf0949f7974bc3c10d",
+            "sha256-265ca68a1530f68c943234c57a63b232fa41bbc02f82c96276111a9be3e6851b",
+            "sha256-0edbf63946ef3cd6ac5052d09291f8cbd66631ffd95a5f7017231efa1f3f4424",
+            "sha256-e596a30b7e2bd4f198cd035c0f4ec1d12bf5c5791935a25434acf6194e79a285",
+            "sha256-a1b2223ae3d886f5ed90f8d614df7bf9d4c77b46152c69c5ecc39d8bf875c4cb",
+            "sha256-2925ef1cb4cc8448a7a65bfc0d7fe9214a1ad0772c5307c8cf3d789b966c9972",
+            "sha256-88453d263b37f65ecc9b8e0db37bac44af2c16d1527132c7982fdabf45f7bc1f"
+          ]
+        },
         "persistedCutout": {
           "family": "pbr-cutout/v1",
           "strength": null,
@@ -817,7 +1019,7 @@
     }
   },
   "limitations": [
-    "Optical fields are edited through the existing Finish editor: authored Glow strength on native objects and a Layout wall, and Cutout threshold on the carrier box. A Finish shared across both Scene objects and Layout surfaces cannot be revised in one register because scene-finish-register declares a Scene-only admission; the seed uses native and Layout instances of the same recipe.",
+    "Optical fields are edited through the existing Finish editor: authored Glow strength on one Finish shared by two native objects and both sides of a Layout wall (one side Aligned), and Cutout threshold on the carrier box. The All revision is one scene-finish-patch that moves the Finish to a revised definition; the This fork on the Aligned wall side is checked in the saved document. Align is inert on the mapless Glow recipe, so it is read back from the document rather than the captures.",
     "The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are separately edited through Optical.",
     "Insert is covered by Save to My library plus applying that saved Finish back to its own object, yielding an independent Finish and Undo back to the shared one. Detached reuse was not driven as a separate action: only the Stage canvas and the visitor Preview were opened, never a detached second Stage.",
     "Verified RGB-only Cutout refusal is captured in production: choosing Cutout on the RGB-only panel shows the RGBA carrier requirement with no material or texture write, and reopening the editor shows the accepted Metallic-Roughness Finish. Unknown-to-verified repair remains covered by representation and carrier tests.",

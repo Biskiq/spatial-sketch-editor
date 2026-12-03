@@ -4,7 +4,7 @@
  *
  * One project per backend with every optical witness the bounded driver needs:
  * a Cutout colour carrier (verified RGBA on disk), authored Glow on a native
- * primitive and a native Form, Glow on a Layout Wall side, two independently
+ * primitive, a native Form and a Layout Wall (one shared Finish), two independently
  * linked shipped fixtures plus one unlinked copy of the same GLB, a plain
  * material neighbour, and a legacy transparent Artwork image.
  *
@@ -53,6 +53,8 @@ const stack = JSON.parse(
 	(await import('node:fs')).readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'),
 );
 const api = `http://localhost:${stack.ports.api}`;
+/** Assignment-local Align on the shared Glow wall side; run.mjs reads it back. */
+const GLOW_WALL_ALIGNMENT = { scale: 2, angle: 0.5, offsetMeters: [0.25, -0.5] as [number, number] };
 
 type UploadedImage = { assetId: string; hash: Hash; mime: string; size: number; width: number; height: number };
 
@@ -245,7 +247,6 @@ async function main() {
 		});
 		const materials: SceneMaterialInstance[] = [
 			{ id: 'finish-glow', name: 'Ember Glow', base: { material: glowId }, overrides: { roughness: 0.4 } },
-			{ id: 'finish-glow-layout', name: 'Ember Glow (Layout)', base: { material: glowId }, overrides: { roughness: 0.4 } },
 			{ id: 'finish-glow-zero', name: 'Ember Glow (zero)', base: { material: glowZeroId }, overrides: { roughness: 0.4 } },
 			{ id: 'finish-cutout', name: 'Carrier Cutout', base: { material: cutoutId }, overrides: { roughness: 0.45 } },
 			{ id: 'finish-cutout-floor', name: 'Carrier Cutout (floor)', base: { material: cutoutId }, overrides: { roughness: 0.45 } },
@@ -421,8 +422,15 @@ async function main() {
 		}
 
 		const surfaceFinishes = [
-			{ surface: { kind: 'wall-side' as const, wallId, side: 'left' as const }, finish: { materialInstanceId: 'finish-glow-layout' } },
-			{ surface: { kind: 'wall-side' as const, wallId, side: 'right' as const }, finish: { materialInstanceId: 'finish-glow-layout' } },
+			// One Glow Finish spans native objects and both Layout wall sides; the
+			// left side carries assignment-local Align (inert on a mapless recipe,
+			// so the captures are unchanged) that every revision must keep.
+			{
+				surface: { kind: 'wall-side' as const, wallId, side: 'left' as const },
+				finish: { materialInstanceId: 'finish-glow' },
+				alignment: GLOW_WALL_ALIGNMENT,
+			},
+			{ surface: { kind: 'wall-side' as const, wallId, side: 'right' as const }, finish: { materialInstanceId: 'finish-glow' } },
 			{ surface: { kind: 'wall-side' as const, wallId: oppositeWallId, side: 'left' as const }, finish: { materialInstanceId: 'finish-glow-zero' } },
 			{ surface: { kind: 'room-floor' as const, roomId }, finish: { materialInstanceId: 'finish-cutout-floor' } },
 		].sort((left, right) => surfaceKey(left.surface).localeCompare(surfaceKey(right.surface)));
@@ -645,6 +653,7 @@ async function main() {
 			artworkAssetId: artworkImage.assetId,
 			rgbAssetId: rgbImage.assetId,
 			glowSurfaceKey: surfaceKey({ kind: 'wall-side', wallId, side: 'left' }),
+			glowWallAlignment: GLOW_WALL_ALIGNMENT,
 			cutoutFloorKey: surfaceKey({ kind: 'room-floor', roomId }),
 		});
 	}

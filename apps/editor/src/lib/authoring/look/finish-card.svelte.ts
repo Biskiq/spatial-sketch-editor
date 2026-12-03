@@ -65,7 +65,7 @@ import {
 	type FinishWritePlan,
 	type Inspected,
 } from './finish-card-contract';
-import { reviseFinishOptical } from './finish-optical-revision';
+import { composeFinishOpticalRevision, type FinishRevisedBase } from './finish-optical-revision';
 import {
 	RATIO,
 	defaultReach,
@@ -511,7 +511,7 @@ export function createFinishCard(host: FinishCardHost) {
 		target: FinishCardTarget,
 		build: (inspected: Inspected) => {
 			readonly edits: readonly FinishPatchEdit[];
-			readonly base?: { readonly catalogue: MaterialId };
+			readonly base?: { readonly catalogue: MaterialId } | FinishRevisedBase;
 			/** Image registrations the edits bind (the S4 import's record and pin). */
 			readonly images?: readonly unknown[];
 			/** Lost project textures this recovery may collect once unbound. */
@@ -821,11 +821,9 @@ export function createFinishCard(host: FinishCardHost) {
 	}
 
 	/**
-	 * Revise one Finish's recipe-level optical family through the shared Finish
-	 * write plan. A family is recipe grammar, not a sparse override, so this is
-	 * one immutable registration with the same reach/Ask choice and the same
-	 * verified image records as Save. The old Finish stays for independent
-	 * users; every reached user receives the new one in one Undo step.
+	 * Revise one Finish's optical family: one patch moves its base to a new
+	 * immutable definition for the reach/Ask users. All keeps the Finish (id,
+	 * overrides, alignment, Glow owner); Just this forks it. One Undo.
 	 */
 	async function reviseOptical(
 		target: FinishCardTarget,
@@ -837,27 +835,22 @@ export function createFinishCard(host: FinishCardHost) {
 		const found = inspected as Inspected;
 		clearPreview();
 		busy = true;
-		try {
-			const outcome = await reviseFinishOptical({
-				services,
-				found,
-				reached: planOf(found).reached,
-				next,
-				...(carrierChannelsOf === undefined ? {} : { carrierChannelsOf }),
-			});
-			if (outcome.kind === 'installed') {
-				refusal = null;
-				reopenAfterInstall(found.targetKey);
-				host.onAccepted?.(`project:${outcome.finishId}`);
-				return true;
-			}
-			if (outcome.kind === 'refused') {
-				refusal = { targetKey: found.targetKey, message: outcome.message };
-			}
+		const composed = await composeFinishOpticalRevision({
+			services,
+			found,
+			next,
+			...(carrierChannelsOf === undefined ? {} : { carrierChannelsOf }),
+		}).finally(() => (busy = false));
+		if (composed.kind === 'refused') {
+			refusal = { targetKey: found.targetKey, message: composed.message };
 			return false;
-		} finally {
-			busy = false;
 		}
+		if (composed.kind === 'unchanged') return false;
+		const fromBase = JSON.stringify(found.instance.base);
+		// Composed from this base: a Finish that moved since composes again.
+		return write(target, (latest) =>
+			JSON.stringify(latest.instance.base) === fromBase ? { edits: [], base: composed.base } : null,
+		);
 	}
 
 	/** Select all users of this Finish and set reach to All. */

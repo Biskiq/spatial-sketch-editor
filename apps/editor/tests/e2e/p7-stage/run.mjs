@@ -134,6 +134,15 @@ async function setOpticalFamily(page, value) {
 	await sleep(1300);
 }
 
+/** The saved document, read back through the ordinary project route. */
+async function projectDocument(context, seed) {
+	const response = await context.request.get(`${api}/projects/${encodeURIComponent(seed.projectId)}`, {
+		headers: { Origin: seed.editor }
+	});
+	if (response.status() !== 200) throw new Error(`project read ${response.status()}`);
+	return (await response.json()).document;
+}
+
 async function waitForMaterialCreated(page, before) {
 	await page.waitForFunction(
 		(expected) => (window.__BISKIQ_STAGE_STATS__?.().materials.created ?? 0) > expected,
@@ -283,7 +292,8 @@ async function runBackend(seed) {
 		// Shared Finish reach on a native Glow entity.
 		await selectSubject(page, 'Authored Glow Box');
 		record.card.glow = await cardText(page);
-		if (!record.card.glow.includes('Shared by 2')) fail(backend, 'Glow Finish did not report its two native share sites');
+		// Two native objects and both sides of one Layout wall share this Finish.
+		if (!record.card.glow.includes('Shared by 4')) fail(backend, `Glow Finish did not report its four mixed share sites: ${record.card.glow}`);
 		record.metrics.glowCard = await capture(page, backend, 'glow-card', record);
 
 		// Insert: save this Finish to My library, apply it to its own object, and
@@ -309,28 +319,36 @@ async function runBackend(seed) {
 			await selectSubject(page, 'Authored Glow Box');
 		}
 		record.card.insertUndo = await cardText(page);
-		if (!record.card.insertUndo.includes('Shared by 2')) {
+		if (!record.card.insertUndo.includes('Shared by 4')) {
 			fail(backend, `Undo did not restore the shared Finish: ${record.card.insertUndo}`);
 		}
 		record.metrics.insertUndo = await capture(page, backend, 'insert-undo', record);
 		await page.getByPlaceholder(/Filter places and things/).fill('');
 
 		// Assigned Finish optical editing: the same Finish editor now owns the
-		// recipe-level family. All reaches every user; This clones an independent
-		// Finish. Each completed change is one register and one Undo.
+		// recipe-level family. All moves the shared Finish to one revised immutable
+		// definition, keeping its identity, mixed Scene/Layout reach and every
+		// assignment's Align; This forks an independent Finish. Each completed
+		// change is one Finish patch and one Undo.
 		const wallSourceId = `layout:wall:${seed.wallId}`;
 		record.opticalEdit = { retention: {} };
 		await selectSubject(page, 'Authored Glow Box');
 		await openFinishEditor(page);
+		// Let the opening swatch draw finish before the baseline.
+		await sleep(1500);
 		const glowBefore = await stats(page);
 		record.opticalEdit.glowBefore = await readOptical(page);
 		if (record.opticalEdit.glowBefore.family !== 'pbr-glow/v1') {
 			fail(backend, `authored Glow did not open in its family: ${JSON.stringify(record.opticalEdit.glowBefore)}`);
 		}
 		await setOpticalNumber(page, '[data-material-editor-optical-strength]', 0.25);
-		await waitForMaterialCreated(page, glowBefore.materials.created);
-		record.opticalEdit.glowShared = await readOptical(page);
+		await sleep(1500);
+		// Read the Stage before reopening the editor: its preview swatch is its own
+		// material and is not part of the assigned surfaces' retention.
 		const glowAfter = await stats(page);
+		await closeFinishEditor(page);
+		await openFinishEditor(page);
+		record.opticalEdit.glowShared = await readOptical(page);
 		record.opticalEdit.retention.glow = {
 			created: glowAfter.materials.created - glowBefore.materials.created,
 			acquired: glowAfter.materials.acquired - glowBefore.materials.acquired,
@@ -348,6 +366,50 @@ async function runBackend(seed) {
 		record.card.glowShared = await cardText(page);
 		record.metrics.glowShared = await capture(page, backend, 'glow-shared-edit', record);
 
+		// The window above includes the open editor's swatch, which leases its own
+		// transient material from the same store. Replay the exact revision with
+		// nothing selected (no swatch, no Card tile): the Finish id is the emission
+		// owner and every key input is unchanged, so Undo and Redo of the All
+		// revision must be uniform updates on the surfaces' existing materials.
+		const replay = async (button) => {
+			await page.keyboard.press('Escape');
+			await sleep(1500);
+			const quiet = await stats(page);
+			await page.getByRole('button', { name: button }).click();
+			await sleep(1500);
+			const settled = await stats(page);
+			const delta = {
+				created: settled.materials.created - quiet.materials.created,
+				acquired: settled.materials.acquired - quiet.materials.acquired,
+				disposed: settled.materials.disposed - quiet.materials.disposed,
+				textures: settled.textures - quiet.textures,
+				geometry: settled.geometries - quiet.geometries,
+				programs: settled.programs - quiet.programs
+			};
+			await selectSubject(page, 'Authored Glow Box');
+			await openFinishEditor(page);
+			const optical = await readOptical(page);
+			await closeFinishEditor(page);
+			return { delta, optical };
+		};
+		record.opticalEdit.retention.glowUndo = await replay('Undo');
+		record.opticalEdit.retention.glowRedo = await replay('Redo');
+		for (const [name, expected] of [
+			['glowUndo', '0.7'],
+			['glowRedo', '0.25']
+		]) {
+			const { delta, optical } = record.opticalEdit.retention[name];
+			if (optical.strength !== expected) {
+				fail(backend, `${name} did not reach ${expected}: ${JSON.stringify(optical)}`);
+			}
+			if (delta.created !== 0 || delta.acquired !== 0 || delta.disposed !== 0) {
+				fail(backend, `${name} of the shared Glow revision reacquired materials: ${JSON.stringify(delta)}`);
+			}
+			if (delta.textures > 0 || delta.geometry > 0 || delta.programs > 0) {
+				fail(backend, `${name} of the shared Glow revision allocated GPU resources: ${JSON.stringify(delta)}`);
+			}
+		}
+
 		// The other native user of the shared Finish received the same revision.
 		await selectSubject(page, 'Authored Glow Form');
 		await openFinishEditor(page);
@@ -358,19 +420,21 @@ async function runBackend(seed) {
 		await closeFinishEditor(page);
 		await page.getByPlaceholder(/Filter places and things/).fill('');
 
-		// The Layout wall has its own Finish over the same recipe. Read it through
-		// the ordinary wall-part Card, then make an independent revision on This.
+		// The Layout wall sides are users of the same Finish: the mixed-reach All
+		// revision reached them. Read it through the ordinary wall-part Card, then
+		// make an independent revision on This.
 		await selectWallPart(page, wallSourceId, seed.glowSurfaceKey);
+		record.card.glowLayout = await cardText(page);
 		await openFinishEditor(page);
 		record.opticalEdit.layoutBefore = await readOptical(page);
-		if (record.opticalEdit.layoutBefore.strength !== '0.7') {
-			fail(backend, `Layout Glow did not open on its own Finish: ${JSON.stringify(record.opticalEdit.layoutBefore)}`);
+		if (record.opticalEdit.layoutBefore.strength !== '0.25') {
+			fail(backend, `mixed-reach Glow revision did not reach the Layout wall: ${JSON.stringify(record.opticalEdit.layoutBefore)}`);
 		}
 		record.metrics.glowLayoutShared = await capture(page, backend, 'glow-layout-before', record);
 		await closeFinishEditor(page);
 
 		// This on the Layout wall: an independent recipe revision, then Undo back
-		// to the Layout Finish, then reapply so the cold Load has it.
+		// to the shared Finish, then reapply so the cold Load has it.
 		await page.locator('[data-finish-reach-this]').click();
 		await sleep(400);
 		await openFinishEditor(page);
@@ -392,8 +456,8 @@ async function runBackend(seed) {
 		await selectWallPart(page, wallSourceId, seed.glowSurfaceKey);
 		await openFinishEditor(page);
 		record.opticalEdit.layoutUndo = await readOptical(page);
-		if (record.opticalEdit.layoutUndo.strength !== '0.7') {
-			fail(backend, `Undo did not restore the Layout Glow: ${JSON.stringify(record.opticalEdit.layoutUndo)}`);
+		if (record.opticalEdit.layoutUndo.strength !== '0.25') {
+			fail(backend, `Undo did not restore the shared Layout Glow: ${JSON.stringify(record.opticalEdit.layoutUndo)}`);
 		}
 		await closeFinishEditor(page);
 		await page.locator('[data-finish-reach-this]').click();
@@ -408,6 +472,8 @@ async function runBackend(seed) {
 		// reaches the shared floor; the carrier texture must not be re-uploaded.
 		await selectSubject(page, 'Cutout Carrier Box');
 		await openFinishEditor(page);
+		// Let the opening swatch draw release its carrier views before the baseline.
+		await sleep(1500);
 		const cutoutBefore = await stats(page);
 		record.opticalEdit.cutoutBefore = await readOptical(page);
 		await setOpticalNumber(page, '[data-material-editor-optical-cutoff]', 0.65);
@@ -436,6 +502,7 @@ async function runBackend(seed) {
 		await sleep(900);
 		await openFinishEditor(page);
 		record.opticalEdit.rgbBefore = await readOptical(page);
+		await sleep(1500);
 		const rgbBeforeStats = await stats(page);
 		await setOpticalFamily(page, 'pbr-cutout/v1');
 		record.opticalEdit.rgbRefusal = await readOptical(page);
@@ -575,6 +642,48 @@ async function runBackend(seed) {
 		}
 		record.metrics.glowPersisted = await capture(page, backend, 'glow-persisted', record);
 		await closeFinishEditor(page);
+
+		// The saved document: the shared Finish kept its id and sparse override on
+		// a revised definition; the forked wall side and its unforked neighbour
+		// both kept their assignment (the fork its Align); no definition is left
+		// without a Finish, and each definition has exactly one lock.
+		const document = await projectDocument(context, seed);
+		const scene = document.units.scene.data;
+		const resources = document.units.resources.data.resources;
+		const sharedGlow = scene.materials.find((finish) => finish.id === 'finish-glow');
+		const wallSide = (side) =>
+			scene.surfaceFinishes.find(
+				(entry) => entry.surface.kind === 'wall-side' && entry.surface.wallId === seed.wallId && entry.surface.side === side
+			);
+		const forkedSide = wallSide('left');
+		const forkId = forkedSide?.finish.materialInstanceId;
+		const fork = scene.materials.find((finish) => finish.id === forkId);
+		const definitions = resources.filter((resource) => resource.kind === 'material').map((resource) => resource.id);
+		const bases = new Set(scene.materials.flatMap((finish) => ('material' in finish.base ? [finish.base.material] : [])));
+		const locks = document.dependencyLock.entries.filter((entry) => entry.domain === 'resource:material');
+		record.opticalEdit.persistedDocument = {
+			sharedGlow,
+			fork,
+			forkedSide,
+			unforkedSide: wallSide('right'),
+			definitions,
+			materialLocks: locks.map((entry) => entry.subjectId)
+		};
+		if (sharedGlow === undefined || sharedGlow.base.material === undefined || sharedGlow.overrides?.roughness !== 0.4) {
+			fail(backend, `shared Glow Finish lost its identity or override: ${JSON.stringify(sharedGlow)}`);
+		}
+		if (forkId === 'finish-glow' || fork === undefined || fork.overrides?.roughness !== 0.4) {
+			fail(backend, `This did not fork an independent Glow Finish: ${JSON.stringify(record.opticalEdit.persistedDocument)}`);
+		}
+		if (JSON.stringify(forkedSide?.alignment) !== JSON.stringify(seed.glowWallAlignment)) {
+			fail(backend, `forked wall side lost its Align: ${JSON.stringify(forkedSide)}`);
+		}
+		if (wallSide('right')?.finish.materialInstanceId !== 'finish-glow') {
+			fail(backend, `unforked wall side left the shared Finish: ${JSON.stringify(wallSide('right'))}`);
+		}
+		if (definitions.some((id) => !bases.has(id)) || definitions.length !== locks.length || locks.some((entry) => !definitions.includes(entry.subjectId))) {
+			fail(backend, `material definitions or locks were not collected: ${JSON.stringify(record.opticalEdit.persistedDocument)}`);
+		}
 		await selectSubject(page, 'Cutout Carrier Box');
 		await openFinishEditor(page);
 		record.opticalEdit.persistedCutout = await readOptical(page);
@@ -636,7 +745,7 @@ for (const seed of seeds) {
 
 results.failures = failures;
 	results.limitations.push(
-		'Optical fields are edited through the existing Finish editor: authored Glow strength on native objects and a Layout wall, and Cutout threshold on the carrier box. A Finish shared across both Scene objects and Layout surfaces cannot be revised in one register because scene-finish-register declares a Scene-only admission; the seed uses native and Layout instances of the same recipe.',
+		'Optical fields are edited through the existing Finish editor: authored Glow strength on one Finish shared by two native objects and both sides of a Layout wall (one side Aligned), and Cutout threshold on the carrier box. The All revision is one scene-finish-patch that moves the Finish to a revised definition; the This fork on the Aligned wall side is checked in the saved document. Align is inert on the mapless Glow recipe, so it is read back from the document rather than the captures.',
 		'The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are separately edited through Optical.',
 		'Insert is covered by Save to My library plus applying that saved Finish back to its own object, yielding an independent Finish and Undo back to the shared one. Detached reuse was not driven as a separate action: only the Stage canvas and the visitor Preview were opened, never a detached second Stage.',
 	'Verified RGB-only Cutout refusal is captured in production: choosing Cutout on the RGB-only panel shows the RGBA carrier requirement with no material or texture write, and reopening the editor shows the accepted Metallic-Roughness Finish. Unknown-to-verified repair remains covered by representation and carrier tests.',

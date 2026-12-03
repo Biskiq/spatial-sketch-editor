@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1239,
+			"lines": 1232,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module, and recovery writes only roles whose live binding names the incident pin."
 		},
 		{
@@ -247,7 +247,7 @@
 		},
 		{
 			"path": "packages/project-model/src/scene-planning/finish/plans/register.ts",
-			"lines": 818,
+			"lines": 710,
 			"reason": "Baseline exception: the owning split removes this entry; recovery image replacement adds the explicit unused-texture release admission."
 		},
 		{
@@ -633,7 +633,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1128,
+			"lines": 1121,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
@@ -815,14 +815,14 @@
 			"file": "packages/project-model/src/scene-planning/finish/plans/register.ts",
 			"name": "planSceneFinishRegister",
 			"line": 48,
-			"lines": 455,
+			"lines": 350,
 			"reason": "One registration transaction: image staging, target qualification and material proof must run in this order to leave no partial resource."
 		},
 		{
 			"file": "packages/project-model/src/scene-planning/finish/plans/edit.ts",
 			"name": "planSceneFinishPatch",
 			"line": 122,
-			"lines": 468,
+			"lines": 467,
 			"reason": "One typed patch application: field edits, override pruning and naming resolve against one immutable base, in order."
 		},
 		{
