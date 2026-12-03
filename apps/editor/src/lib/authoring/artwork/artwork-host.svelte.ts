@@ -90,6 +90,7 @@ export function createArtworkHost(input: ArtworkDependencies) {
 					stage === null ||
 					evaluation?.renderedReading !== '3d' ||
 					!canPlace() ||
+					interaction.trimPreview !== null ||
 					interaction.armed
 				)
 					return null;

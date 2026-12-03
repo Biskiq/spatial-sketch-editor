@@ -173,7 +173,7 @@ describe('Artwork Card', () => {
 			...snapshot,
 			domain: { ...snapshot.domain, geometry, datumMeters: 8 },
 		};
-		const base = artworkBaseY(compiled, entity.position, 'w2');
+		const base = artworkBaseY(compiled, 'w2');
 		expect(base).toBe(3.5);
 		expect(artworkHangingGuides({ entities: [] }, entity, base)[0]?.y).toBe(5);
 		expect(artworkLightRectangle(entity).center[1]).toBe(5);

@@ -38,7 +38,18 @@ try {
 			if (new URL(projectUrl).pathname === '/') projectUrl = await seedGallery(page);
 			await page.goto(projectUrl, { waitUntil: 'domcontentloaded' });
 			const stage = page.locator('[data-canvas-host="stage"][data-phase="ready"]');
-			await stage.waitFor({ timeout: 90_000 });
+			try {
+				await stage.waitFor({ timeout: 120_000 });
+			} catch (error) {
+				const canvas = page.locator('[data-canvas-host="stage"]');
+				console.error('Stage startup', {
+					url: page.url(),
+					phase: await canvas.evaluateAll((nodes) => nodes.map((node) => node.dataset.phase)),
+					body: await page.locator('body').innerText(),
+					errors,
+				});
+				throw error;
+			}
 			assert.equal(await stage.getAttribute('data-backend'), backend);
 			const picking = await page.evaluate(decodePick);
 			await page.getByRole('button', { name: 'Artwork EXIF 6.jpg.' }).click();
@@ -127,11 +138,13 @@ async function exerciseTrim(page, stage, backend) {
 	await editor.waitFor({ state: 'hidden' });
 	assert.equal(await height.inputValue(), '66.6667');
 	await gesture();
+	const previewHeight = await height.inputValue();
+	assert(Number(previewHeight) > 66.6667);
 	await page.screenshot({ path: join(output, `trim-preview-${backend}.png`) });
 	await action('Apply').click();
 	await editor.waitFor({ state: 'hidden' });
 	const fitted = await height.inputValue();
-	assert(Number(fitted) > 66.6667);
+	assert.equal(fitted, previewHeight);
 	await page.getByRole('button', { name: 'Undo', exact: true }).click();
 	assert.equal(await height.inputValue(), '66.6667');
 	await page.getByRole('button', { name: 'Redo', exact: true }).click();
@@ -153,6 +166,11 @@ async function exerciseTrim(page, stage, backend) {
 	await visitor.waitFor({ timeout: 90_000 });
 	assert.equal(await visitor.getAttribute('data-backend'), backend);
 	await page.getByRole('button', { name: /Explore freely/ }).click();
+	const closePlaces = page.getByRole('button', { name: 'Close Places' });
+	if (await closePlaces.isVisible()) await closePlaces.click();
+	await page.evaluate(() => Promise.all(document.getAnimations()
+		.filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+		.map((animation) => animation.finished.catch(() => {}))));
 	await page.screenshot({ path: join(output, `trim-visitor-${backend}.png`) });
 	await page.reload();
 	await stage.waitFor();

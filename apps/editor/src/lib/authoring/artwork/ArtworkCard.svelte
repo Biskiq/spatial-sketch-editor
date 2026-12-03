@@ -46,14 +46,11 @@
 	const duplicateAction = $derived(actions.find((action) => action.id === 'artwork-duplicate') ?? null);
 	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
 	const datum = $derived(entity === null ? 0 : (services.artworkBaseY?.(entity) ?? 0));
-	const _framed = $derived.by(() => {
-		if (entity === null) return null;
-		return artworkFrameLayout(
-			entity.widthMeters,
-			artworkHeight(entity.widthMeters, entity.source, entity.trim),
-			entity.frame
-		);
-	});
+	let trimPreview = $state.raw<SceneArtworkEntity | null>(null);
+	function previewTrim(candidate: SceneArtworkEntity | null) {
+		trimPreview = candidate;
+		services.artworkTrimPreview?.(candidate);
+	}
 	function reconcile() {
 		const id = services.stage.selectionState().primary?.subject.id;
 		const current = stageScene(services.stage.snapshot()).entities.find((candidate) => candidate.id === id);
@@ -188,15 +185,15 @@
 				</label>
 				<span class="lock" title="Aspect locked" aria-label="Aspect locked">🔒</span>
 				<label>Height
-					<span class="field"><input type="text" inputmode="decimal" data-field="height" value={reading('height', entity)}
+					<span class="field"><input type="text" inputmode="decimal" data-field="height" value={reading('height', trimPreview ?? entity)} readonly={trimPreview !== null}
 						onkeydown={(event) => void commit(event, 'height')} aria-invalid={error?.field === 'height'} /><em>cm</em></span>
 				</label>
 			</div>
 			{#if error?.field === 'width' || error?.field === 'height'}<span class="error" role="alert">{error.message}</span>{/if}
-			<p class="reading" data-artwork-framed>Framed {framedReading(entity)}</p>
+			<p class="reading" data-artwork-framed>Framed {framedReading(trimPreview ?? entity)}</p>
 			{#if services.artworkTrimPreview}
 				{#key entity.id}
-					<ArtworkTrimControls {entity} {services} preview={services.artworkTrimPreview} />
+					<ArtworkTrimControls {entity} {services} preview={previewTrim} />
 				{/key}
 			{/if}
 		</section>
@@ -244,7 +241,7 @@
 				{:else}<button type="button" class="primary" data-card-foot="light-it" onclick={() => run(lightIt)}>Light it</button>{/if}
 			{/if}
 			{#if selectMore && actionControl}{@render actionControl(selectMore)}{/if}
-			{#if replaceAction !== null}<button type="button" data-card-foot="replace" onclick={() => run(replaceAction)}>Replace image</button>{/if}
+			{#if replaceAction !== null}<button type="button" data-card-foot="replace" onclick={() => run(replaceAction)}>{replaceAction.label}</button>{/if}
 			<button type="button" class="advanced" aria-expanded={advancedOpen} data-card-foot="advanced"
 				onclick={() => (advancedOpen = !advancedOpen)}>Advanced <span class="chev" class:open={advancedOpen} aria-hidden="true">⌄</span></button>
 		</div>

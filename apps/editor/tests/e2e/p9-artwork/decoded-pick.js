@@ -14,6 +14,7 @@
 	const [
 		three, { createScenePickSource }, { createArtworkScope }, { createSceneArtworkRepresentation },
 		{ describeSceneArtwork }, { createMaterialStore }, { createGeometryStore }, { tagRenderIdentity },
+		{ createArtworkAlphaCache },
 	] = await Promise.all([
 		import(threeUrl),
 		import(pickModule),
@@ -23,6 +24,7 @@
 		import(`${lib}/render/resources/material-store.ts`),
 		import(`${lib}/render/resources/geometry-store.ts`),
 		import(`${lib}/render/render-identity.ts`),
+		import(`${lib}/render/artwork/artwork-alpha.ts`),
 	]);
 
 	const width = 130;
@@ -38,6 +40,9 @@
 	const alpha = (x, y, value) => { pixels.data[(y * width + x) * 4 + 3] = value; };
 	alpha(20, 20, 0);
 	alpha(21, 21, 0);
+	for (let y = 29; y <= 31; y++) {
+		for (let x = 29; x <= 31; x++) alpha(x, y, x === 30 && y === 30 ? 255 : 0);
+	}
 	// The four adjacent source texels straddle both 64 px tile boundaries.
 	alpha(63, 63, 0);
 	alpha(64, 63, 255);
@@ -70,10 +75,13 @@
 	};
 	try {
 		representation.update([describeSceneArtwork(artwork)], images);
+		const pending = expected('pending source', 'p9-wall', pick.pick(ray(20, 21), scene));
 		await representation.idle();
 		const witnesses = [
 			expected('one-pixel hole', wall.userData.renderIdentity.id, pick.pick(ray(20, 20), scene)),
 			expected('opaque neighbour', artwork.id, pick.pick(ray(20, 21), scene)),
+			expected('one-pixel island', artwork.id, pick.pick(ray(30, 30), scene)),
+			expected('clear island neighbour', 'p9-wall', pick.pick(ray(30, 31), scene)),
 			expected('below half', 'p9-wall', pick.pick(ray(63.499, 63.5), scene)),
 			expected('exact half', artwork.id, pick.pick(ray(63.5, 63.5), scene)),
 			expected('above half', artwork.id, pick.pick(ray(63.501, 63.5), scene)),
@@ -86,7 +94,47 @@
 		// Invert the Trim mapping to aim at the same decoded source pixel.
 		const trimRay = ray((20 + 0.5 - width / 2) / 0.8 + width / 2 - 0.5, (20 + 0.5 - height / 2) / 0.8 + height / 2 - 0.5);
 		witnesses.push(expected('clear image over retained backing', artwork.id, pick.pick(trimRay, scene)));
-		return { backend: host.dataset.backend, witnesses };
+		// Measure tile readbacks and recency without exposing production cache state.
+		const bitmap = new Image();
+		const url = URL.createObjectURL(blob);
+		try {
+			bitmap.src = url;
+			await bitmap.decode();
+		} finally {
+			URL.revokeObjectURL(url);
+		}
+		const cache = createArtworkAlphaCache();
+		const getImageData = CanvasRenderingContext2D.prototype.getImageData;
+		let tileReads = 0;
+		let failRead = false;
+		CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+			tileReads++;
+			if (failRead) throw new Error('Readback unavailable');
+			return getImageData.apply(this, args);
+		};
+		try {
+			const sources = Array.from({ length: 40 }, () => cache.source(bitmap));
+			const sample = (/** @type {(typeof sources)[number]} */ source) =>
+				source.hit(20.5 / width, 1 - 20.5 / height);
+			for (const entry of sources) if (sample(entry) !== 'clear') throw new Error('Decoded tile differs.');
+			if (tileReads !== 40) throw new Error('Expected one tile per sampled source.');
+			for (const entry of sources.slice(8)) sample(entry);
+			if (tileReads !== 40) throw new Error('The 32 most recent tiles should remain live.');
+			sample(sources[0]);
+			if (tileReads !== 41) throw new Error('The oldest source tile should have been evicted.');
+			failRead = true;
+			const fault = cache.source(bitmap);
+			if (sample(fault) !== 'picking-unavailable') throw new Error('Readback failure must be typed.');
+			failRead = false;
+			if (sample(fault) !== 'picking-unavailable' || tileReads !== 42)
+				throw new Error('A terminal source must stay unavailable without further reads.');
+			if (sample(cache.source(bitmap)) !== 'clear') throw new Error('Replacement must restore sampling.');
+			for (const entry of sources) entry.release();
+		} finally {
+			CanvasRenderingContext2D.prototype.getImageData = getImageData;
+			cache.dispose();
+		}
+		return { backend: host.dataset.backend, pending, witnesses, tileReads, retainedTiles: 32 };
 	} finally {
 		representation.dispose();
 		images.dispose();

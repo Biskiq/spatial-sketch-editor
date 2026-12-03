@@ -61,6 +61,7 @@
 		capture = snapshot;
 		const target = entity;
 		draft = entity.trim ?? ARTWORK_TRIM_IDENTITY;
+		preview(entity);
 		message = '';
 		unsubscribe = services.stage.onAdaptersChanged(() => {
 			const current = services.stage.snapshot();
