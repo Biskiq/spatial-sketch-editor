@@ -54,7 +54,7 @@ creative and revision need; implementation ease is not the selection criterion.
 
 T1 ML0, ML1 and ML6a and T2 P1–P3 have merged. T2 P10 and [integrated acceptance #405](https://github.com/Biskiq/spatial-sketch-editor/issues/405) remain the appearance foundation exit. Preserve envelope metadata and foreign units in each new planner. Recheck the actual codec and remaining T1/T2 work at docking.
 
-**3 December reconciliation.** At main `83ed4fa03`, Scene is version 14, T1 ML2–ML5 and T2 P4–P6 have also merged. The earlier table is the #488 baseline. Dock against the accepted foundation head when available. The reference-driven direction below concerns post-Study authoring and the inputs to the existing four writers. [Factory implementation evidence and numerical probes](https://github.com/Biskiq/3d-asset-factory/blob/506b7cd54752a186f7adc66313cb25f10a45daa9/docs/research/geometry-capability-and-harvest-probe.md#reference-driven-hybrid-authoring)
+**3 December reconciliation.** At main `83ed4fa03`, Scene is version 14, T1 ML2–ML5 and T2 P4–P6 have also merged. The earlier table is the #488 baseline. Dock against the accepted foundation head when available. The reference-driven direction below concerns post-Study authoring and the inputs to the existing four writers. [Factory implementation evidence and numerical probes](https://github.com/Biskiq/3d-asset-factory/blob/f6df2de47b7f5432014f6d2f96ac0e7b223ffdfb/docs/research/geometry-capability-and-harvest-probe.md#reference-driven-hybrid-authoring)
 
 ## Architectural decisions
 
