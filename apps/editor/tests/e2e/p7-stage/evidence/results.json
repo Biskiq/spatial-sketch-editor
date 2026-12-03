@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-12-03T08:21:23.351Z",
+  "capturedAt": "2026-12-03T08:35:12.983Z",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "observedBackend": "webgpu",
-      "placed": "02c53bae-1a43-416a-8bd6-a68ee9f6c5b8",
+      "placed": "7dad9d35-971d-4124-abba-54b00a2adb2f",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgpu)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -30,7 +30,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 12
         },
         "beforeEmission": {
           "materials": {
@@ -45,7 +45,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 12
+          "calls": 10
         },
         "afterEmission": {
           "materials": {
@@ -60,7 +60,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 12
         },
         "afterUndo": {
           "materials": {
@@ -75,7 +75,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 16
+          "calls": 14
         },
         "coldLoad": {
           "materials": {
@@ -90,7 +90,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 8
+          "calls": 10
         }
       },
       "metrics": {
@@ -166,17 +166,17 @@
         },
         "treatment-flat": {
           "view": "treatment-flat",
-          "meanLuminance": 0.6137,
+          "meanLuminance": 0.5118,
           "brightFraction": 0
         },
         "treatment-clay": {
           "view": "treatment-clay",
-          "meanLuminance": 0.536,
+          "meanLuminance": 0.4357,
           "brightFraction": 0
         },
         "treatment-natural": {
           "view": "treatment-natural",
-          "meanLuminance": 0.52,
+          "meanLuminance": 0.257,
           "brightFraction": 0
         },
         "emitterBefore": {
@@ -254,7 +254,7 @@
     "webgl2": {
       "backend": "webgl2",
       "observedBackend": "webgl2",
-      "placed": "f1fa5c27-c5dd-408c-aaae-ecb93c23b5f3",
+      "placed": "f9538e4e-1e84-408e-8272-a66093ef2093",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgl2)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -280,7 +280,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 12
         },
         "beforeEmission": {
           "materials": {
@@ -416,17 +416,17 @@
         },
         "treatment-flat": {
           "view": "treatment-flat",
-          "meanLuminance": 0.6138,
+          "meanLuminance": 0.5119,
           "brightFraction": 0
         },
         "treatment-clay": {
           "view": "treatment-clay",
-          "meanLuminance": 0.536,
+          "meanLuminance": 0.4358,
           "brightFraction": 0
         },
         "treatment-natural": {
           "view": "treatment-natural",
-          "meanLuminance": 0.5202,
+          "meanLuminance": 0.257,
           "brightFraction": 0
         },
         "emitterBefore": {

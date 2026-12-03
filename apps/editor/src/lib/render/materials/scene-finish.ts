@@ -569,7 +569,12 @@ export function sceneFinishFor(
 			if (uri !== undefined) effectiveSlotUris[slot] = uri;
 		}
 	}
-	const boundTextures = Object.keys(effectiveSlotUris).length > 0;
+	// A treated cutout has no legacy slot map, but it still owns the one sampled
+	// carrier view: dropping that view here would leave the descriptor with an
+	// alphaTest and no image to sample, drawing the solid surface instead of its
+	// silhouette. Keep the spec whenever either route needs textures.
+	const boundTextures =
+		Object.keys(effectiveSlotUris).length > 0 || sampled.views.length > 0;
 	const textures: SceneTextureSpec | null = boundTextures
 		? {
 				variantSeed: legacyVariantSeed(effectiveSlotUris, roughness, metalness, treatment),

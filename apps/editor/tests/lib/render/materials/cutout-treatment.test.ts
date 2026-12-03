@@ -101,6 +101,10 @@ describe('P7 — Cutout under Flat/Clay', () => {
 		expect(clay.material.alphaTest).toBe(0.42);
 		expect(clay.material.finish?.carrierAlphaOnly).toBe(true);
 		expect(clay.material.finish?.entries.map((entry) => entry.role)).toEqual(['color']);
+		// Resource realization, not just the descriptor: the sampled carrier view
+		// must reach the material store, or the box is drawn solid.
+		expect(clay.textures?.views?.map((view) => view.role)).toEqual(['color']);
+		expect(clay.textures?.slotUris).toEqual({});
 	});
 
 	it('keeps carrier alpha under Flat Colour too', () => {
@@ -109,6 +113,7 @@ describe('P7 — Cutout under Flat/Clay', () => {
 		expect(flat.material.finish?.carrierAlphaOnly).toBe(true);
 		expect(flat.material.roughness).toBeGreaterThanOrEqual(0.6);
 		expect(flat.material.metalness).toBe(0);
+		expect(flat.textures?.views?.map((view) => view.role)).toEqual(['color']);
 	});
 
 	it('falls back to opaque solid colour when the carrier cannot be acquired', () => {

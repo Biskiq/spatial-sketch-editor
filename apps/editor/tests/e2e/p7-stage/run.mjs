@@ -263,13 +263,15 @@ async function runBackend(seed) {
 		]) {
 			await setTreatment(page, treatment);
 			await enterPreview(page);
-			await openPlace(page, 'Authored surfaces');
+			// The close Cutout carrier shows whether a treatment keeps the alpha
+			// silhouette and holes, rather than only recolouring a solid surface.
+			await openPlace(page, 'Cutout carrier');
 			record.metrics[`treatment-${name}`] = await capture(page, backend, `treatment-${name}`, record);
 			await exitPreview(page);
 		}
 		await setTreatment(page, 'Natural');
 		await enterPreview(page);
-		await openPlace(page, 'Authored surfaces');
+		await openPlace(page, 'Cutout carrier');
 		record.metrics['treatment-natural'] = await capture(page, backend, 'treatment-natural', record);
 		await exitPreview(page);
 
