@@ -6,6 +6,7 @@
 	 * top-down for explicit navigation, closes on a press outside and comes
 	 * first in Escape. A null control hides the button.
 	 */
+	import { levelCreateIntent } from '$lib/authoring/adapters/layout/level-card';
 	import type { StageLevelControl as StageLevelControlState } from './stage-level-control';
 
 	let { control }: { control: StageLevelControlState } = $props();
@@ -56,6 +57,21 @@
 		close(true);
 		control.onNavigate(levelId);
 	}
+
+	/** `Add level above/below`: one Layout write, then an explicit return. */
+	async function add(direction: 'above' | 'below'): Promise<void> {
+		const services = control.services;
+		if (services == null) return;
+		const before = new Set(control.levels.map((level) => level.id));
+		close();
+		const outcome = await services.authoring.accept(
+			levelCreateIntent(services, { sourceLevelId: control.levelId, direction }),
+		);
+		if (outcome.kind === 'refused') return;
+		services.stage.notifySurfaceChange();
+		const created = services.stage.snapshot().domain.levels.find((level) => !before.has(level.id));
+		if (created !== undefined) services.levels?.navigate(created.id);
+	}
 </script>
 
 <svelte:window onpointerdowncapture={onWindowPointerDown} />
@@ -97,6 +113,11 @@
 				{#if entry.id === control.levelId}<span class="check" aria-hidden="true">✓</span>{/if}
 			</button>
 		{/each}
+		{#if control.services != null}
+			<span class="divider" role="separator"></span>
+			<button type="button" role="menuitem" onclick={() => void add('above')}>Add level above</button>
+			<button type="button" role="menuitem" onclick={() => void add('below')}>Add level below</button>
+		{/if}
 	</div>
 </div>
 
@@ -147,6 +168,11 @@
 	}
 	.level-menu .check {
 		color: var(--shell-leaf);
+	}
+	.level-menu .divider {
+		display: block;
+		margin: 3px 0;
+		border-top: 1px solid var(--shell-hairline);
 	}
 	.long {
 		display: inline;

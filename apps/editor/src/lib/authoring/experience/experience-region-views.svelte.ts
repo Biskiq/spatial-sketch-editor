@@ -37,6 +37,8 @@ export type ExperienceRegionViewDeps = {
 	readonly armWorldTool: (tool: 'measure') => void;
 	/** §6.5: explicit Level navigation, by the one Camera lift. */
 	readonly navigateLevel: (levelId: string) => void;
+	/** §6.5: the Level menu's Add actions accept through this seam. */
+	readonly services: () => StageAdapterServices | null;
 	readonly studioWhileEditing: () => boolean;
 	readonly setStudioWhileEditing: DraftingView['onStudioWhileEditing'];
 	readonly liftControl: () => DraftingView['lift'];
@@ -152,6 +154,7 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 										levelId: shell.heightLevelId,
 										heightMeters: shell.heightMeters,
 									});
+									const working = levels.find((level) => level.id === shell.heightLevelId);
 									const topDown = [...levels].sort((a, b) => b.elevationMeters - a.elevationMeters);
 									return {
 										levelId: shell.heightLevelId,
@@ -160,8 +163,14 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 											name: level.name,
 											elevationMeters: level.elevationMeters,
 										})),
-										chip: chip.primary,
+										// The control names the working Level's own height; the horizon
+										// chip only stands in when the Level set has moved under it.
+										chip:
+											working === undefined
+												? chip.primary
+												: `${working.name} · ${working.elevationMeters.toFixed(2)} m`,
 										qualifier: chip.qualifier,
+										services: deps.services(),
 										index: levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
 										onNavigate: (levelId: string) => deps.navigateLevel(levelId),
 									};

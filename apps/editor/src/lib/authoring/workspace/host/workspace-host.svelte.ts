@@ -98,14 +98,12 @@ import { isStudioWorldTool } from '$lib/authoring/studio/studio-model';
 import { createStudioStagePorts } from '$lib/authoring/studio/studio-stage-ports';
 import { createStudioFeature } from '$lib/authoring/studio/studio-feature.svelte';
 import { createSubjectScope } from '$lib/authoring/stage/subject-scope';
-
 export type WorkspaceHostInput = {
 	readonly page: () => { readonly params: Record<string, string | undefined>; readonly url: URL };
 };
 
 export function createWorkspaceHost(input: WorkspaceHostInput) {
 	installPerfWorkObserver();
-
 	const refresh = () => stageViewport.refresh();
 	const clearHover = () => stageInput.clearHover();
 	const interruptPress = (reason: StageInterruptionReason) => stageInput.interrupt(reason);
@@ -342,6 +340,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			setReading: (reading) => viewing.setReading(reading),
 			patchDrafting: (patch) => viewing.patchDrafting(patch),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
+			services: () => stageEpoch.services,
 			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
