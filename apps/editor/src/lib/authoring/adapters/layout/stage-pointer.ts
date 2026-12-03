@@ -11,7 +11,10 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import {
 	datumWorkingPlane,
+	junctionBaseY,
 	type StageAdapterContext,
+	type StageReadSnapshot,
+	wallBaseY,
 } from '$lib/authoring/stage/stage-adapter-host';
 
 import type { ProjectedJunction, ProjectedWall } from './ink';
@@ -60,6 +63,60 @@ export function pointerWorkingPlanePoint(
 	if (ray === null) return null;
 	const hit = context.intersect(ray, datumWorkingPlane(elevationMeters));
 	return hit.kind === 'intersected' ? [hit.worldPoint[0], hit.worldPoint[2]] : null;
+}
+
+/**
+ * The base a subject stands on (ML6b). The working datum is a view fact; only
+ * a subject the compiled geometry does not carry falls back to it.
+ */
+export function wallBaseOf(snapshot: StageReadSnapshot, wallId: string): number {
+	return wallBaseY(snapshot.domain, wallId);
+}
+
+/** A plan point as the world point on a subject's own base plane. */
+export function planPointOnBase(
+	point: readonly [number, number],
+	baseY: number,
+): [number, number, number] {
+	return [point[0], baseY, point[1]];
+}
+
+/** The pointer on an existing Wall's own base plane, never the working datum. */
+export function wallPointer(
+	context: StageAdapterContext,
+	css: readonly [number, number],
+	wallId: string,
+): readonly [number, number] | null {
+	return pointerWorkingPlanePoint(context, css, wallBaseOf(context.snapshot, wallId));
+}
+
+/**
+ * The base an active gesture draws its candidate on: the subject captured at
+ * press, or the working datum when the preview has no subject yet.
+ */
+export function subjectBaseOf(
+	stage: { snapshot(): StageReadSnapshot },
+	subjectId: string | undefined,
+	workingY: number,
+): number {
+	return subjectId === undefined ? workingY : wallBaseOf(stage.snapshot(), subjectId);
+}
+
+/**
+ * The Stage-local distance from a pointer to a Junction's mark, which stands on
+ * that Junction's own base (ML6b). `null` when the mark cannot be projected.
+ */
+export function junctionMarkDistance(
+	context: StageAdapterContext,
+	css: readonly [number, number],
+	junction: { readonly junctionId: string; readonly point: readonly [number, number] },
+): number | null {
+	const baseY = junctionBaseY(context.snapshot.domain, junction.junctionId);
+	const projected = context.project([junction.point[0], baseY, junction.point[1]]);
+	if (projected === null) return null;
+	const left = projected[0] - context.evaluation.rect.left;
+	const top = projected[1] - context.evaluation.rect.top;
+	return Math.hypot(css[0] - left, css[1] - top);
 }
 
 /** Every Junction and Wall of the accepted source, projected once. */

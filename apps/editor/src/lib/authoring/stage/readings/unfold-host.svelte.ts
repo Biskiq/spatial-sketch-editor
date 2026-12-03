@@ -20,8 +20,7 @@ export function createUnfoldHost(input: {
 			? null
 			: selectedCurvedWallOf(
 					input.selection(),
-					snapshot.domain.geometry,
-					snapshot.domain.datumMeters,
+					snapshot.domain,
 					input.gestures.evaluation()?.pose.target ?? null,
 					wallUnfoldViewCentreStation,
 				);

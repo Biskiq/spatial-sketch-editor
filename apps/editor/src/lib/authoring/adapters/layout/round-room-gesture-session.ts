@@ -28,7 +28,8 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import { candidatePreviewOf, wallCenterlinePaper } from './candidate-preview';
 import { snapRadius } from './snap';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
+import { roomBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { selectedRoundRoom } from './layout-subjects';
 import { roundRoomRadiusIntent } from './round-room-planners';
 import { isPointerDrag, type LayoutManipulationPorts } from './manipulation-support';
@@ -37,6 +38,8 @@ export const ROUND_ROOM_RADIUS_MARK = 'layout-round-room-radius-mark';
 
 type RoundRoomRadiusGesture = {
 	readonly roomId: string;
+	/** The Room's own subject base, captured at press (ML6b, §6.7). */
+	readonly baseY: number;
 	readonly evaluationId: string;
 	readonly revision: string;
 	readonly pressCss: readonly [number, number];
@@ -47,7 +50,10 @@ type RoundRoomRadiusGesture = {
 	changedWallIds: ReadonlySet<string>;
 	radius: number | null;
 	refusal: string | null;
-	snap: { readonly world: [number, number, number]; readonly name: string } | null;
+	snap: {
+		readonly world: [number, number, number];
+		readonly name: string;
+	} | null;
 };
 
 export function createRoundRoomRadiusSession({
@@ -75,7 +81,8 @@ export function createRoundRoomRadiusSession({
 			if (intent.phase !== 'down' || intent.handleId !== ROUND_ROOM_RADIUS_MARK) return false;
 			const selected = selectedRoundRoom(stageLayout(ctx.snapshot), ctx);
 			if (selected === null) return false;
-			const point = pointerDatumPoint(ctx, intent.css);
+			const baseY = roomBaseY(ctx.snapshot.domain, selected.roomId);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, baseY);
 			if (point === null) return false;
 			const acquisition = services.stage.acquireGesture({
 				owner: 'layout-round-room-radius',
@@ -93,6 +100,7 @@ export function createRoundRoomRadiusSession({
 			const length = Math.hypot(dx, dz);
 			gesture = {
 				roomId: selected.roomId,
+				baseY,
 				evaluationId: intent.evaluationId,
 				revision: services.authoring.acceptedRevision().revisionId,
 				pressCss: intent.css,
@@ -134,7 +142,7 @@ export function createRoundRoomRadiusSession({
 				services.stage.notifySurfaceChange();
 				return true;
 			}
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, active.baseY);
 			if (point === null) return true;
 			const drafted = snapRadius(active.center, point, ctx);
 			const radius = drafted.radius;
@@ -149,7 +157,7 @@ export function createRoundRoomRadiusSession({
 			}
 			const knob: [number, number, number] = [
 				active.center[0] + active.direction[0] * radius,
-				ctx.snapshot.domain.datumMeters,
+				active.baseY,
 				active.center[1] + active.direction[1] * radius,
 			];
 			active.snap = drafted.snapped ? { world: knob, name: 'Grid' } : null;
@@ -189,6 +197,7 @@ export function createRoundRoomRadiusSession({
 				subject: { kind: 'room', roomId },
 				contentRevision,
 				point: [current.center[0], current.center[1]],
+				baseY: current.baseY,
 				text: current.refusal,
 			});
 		}
@@ -215,9 +224,11 @@ export function createRoundRoomRadiusSession({
 	}
 
 	/** The complete candidate as one cobalt proposal, plus the live radius tag. */
-	function previews(datumMeters: number): readonly StageCandidatePreview[] | null {
+	function previews(_workingY: number): readonly StageCandidatePreview[] | null {
 		const current = gesture;
 		if (current === null) return null;
+		// ML6b: the candidate stands on the Room's own base.
+		const datumMeters = current.baseY;
 		const knob = current.radius ?? 0;
 		const point: [number, number, number] = [
 			current.center[0] + current.direction[0] * knob,

@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 122,
+		"filesOver600": 121,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 95,
@@ -77,7 +77,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/wall-gesture-session.ts",
-			"lines": 990,
+			"lines": 986,
 			"reason": "One claimed wall gesture: press, preview and release share the captured Wall, station map and one lease."
 		},
 		{
@@ -182,7 +182,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/open-side-gesture-session.ts",
-			"lines": 801,
+			"lines": 797,
 			"reason": "One claimed open-side gesture: candidate, preview and release share the selected Space and one planner request."
 		},
 		{
@@ -222,7 +222,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
-			"lines": 799,
+			"lines": 795,
 			"reason": "The route's unfold gestures: pin, peel and Opening offset share one Wall sheet session and one acceptance port."
 		},
 		{
@@ -352,7 +352,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/opening-gesture-session.ts",
-			"lines": 721,
+			"lines": 719,
 			"reason": "One claimed Opening mark: slide and width share the captured Opening and one planner."
 		},
 		{
@@ -362,7 +362,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/junction-gesture-session.ts",
-			"lines": 711,
+			"lines": 709,
 			"reason": "One unselected Junction gesture: hover admission, preview and release share the same junction candidate."
 		},
 		{
@@ -372,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 822,
+			"lines": 820,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -467,7 +467,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-geometry.ts",
-			"lines": 670,
+			"lines": 660,
 			"reason": "Plan pick geometry is one reading family: compiled surfaces, slice/cutaway clipping and screen-space distance share the same geometry and slice types."
 		},
 		{
@@ -532,7 +532,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 630,
+			"lines": 628,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -569,11 +569,6 @@
 			"path": "apps/editor/src/lib/authoring/stage/route/light-look-through.svelte.ts",
 			"lines": 622,
 			"reason": "One Spot look-through: eye, aim and commit share one session-only inspection posture."
-		},
-		{
-			"path": "apps/editor/src/lib/authoring/adapters/layout/wall-scalar-session.ts",
-			"lines": 618,
-			"reason": "One Wall scalar gesture: height, thickness and top knobs share the captured Wall, scalars and one lease."
 		},
 		{
 			"path": "packages/layout-core/src/room/reconciliation.ts",
@@ -703,7 +698,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
 			"name": "createStageUnfoldGestures",
 			"line": 148,
-			"lines": 618,
+			"lines": 614,
 			"reason": "The route's unfold gestures over one Wall sheet session and one acceptance port."
 		},
 		{
@@ -731,7 +726,7 @@
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 585,
+			"lines": 582,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{
@@ -1221,7 +1216,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/light/light-gesture-session.ts",
 			"name": "createLightGestureSession",
 			"line": 101,
-			"lines": 216,
+			"lines": 207,
 			"reason": "One light gesture over the captured light and planner."
 		},
 		{

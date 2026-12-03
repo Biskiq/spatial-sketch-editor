@@ -56,6 +56,8 @@ function snapshotOf(entity: SceneLightEntity): StageReadSnapshot {
 			sourceVersion: UNIT_SOURCE_VERSION,
 			domain: {
 				scene: { entities: [entity] },
+				// ML6b: no compiled Level, so readouts measure from the working datum.
+				geometry: { floors: [] },
 				unitRevisions: {
 					layout: 'sha256-layout',
 					scene: 'sha256-scene',

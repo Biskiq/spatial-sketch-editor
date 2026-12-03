@@ -67,6 +67,7 @@ import type { StageFacade } from '../stage-facade';
 import type { StageAcceptOutcome } from '../host-acceptance';
 import type { StagePressTracker } from '../stage-input';
 import type { StageTask } from '../stage-session';
+import { wallBaseY } from '../subject-base';
 
 export type UnfoldPinContext = {
 	readonly wallId: string;
@@ -79,7 +80,7 @@ export type UnfoldPinHit = { readonly css: readonly [number, number] };
 
 export type StageSelectedCurvedWall = {
 	readonly wall: CompiledPhysicalWall;
-	readonly datumMeters: number;
+	readonly baseY: number;
 	readonly defaultStation: number;
 };
 
@@ -161,7 +162,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 		const candidate = input.selectedCurvedWall();
 		if (candidate === null) return null;
 		const station = wallUnfold.anchorForWall(candidate.wall) ?? candidate.defaultStation;
-		const point = wallUnfoldTopPoint(candidate.wall, station, candidate.datumMeters);
+		const point = wallUnfoldTopPoint(candidate.wall, station, candidate.baseY);
 		return point === null ? null : { wallId: candidate.wall.wallId, station, point };
 	});
 
@@ -169,12 +170,10 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 	function pinContext(stage: StageFacade): UnfoldPinContext | null {
 		const state = wallUnfold.state;
 		if (state !== null) {
-			const snapshot = stage.snapshot();
-			const wall = snapshot.domain.geometry.walls.find(
-				(candidate) => candidate.wallId === state.wallId,
-			);
+			const { domain } = stage.snapshot();
+			const wall = domain.geometry.walls.find((candidate) => candidate.wallId === state.wallId);
 			if (wall === undefined) return null;
-			const point = wallUnfoldTopPoint(wall, state.anchorStation, snapshot.domain.datumMeters);
+			const point = wallUnfoldTopPoint(wall, state.anchorStation, wallBaseY(domain, wall.wallId));
 			return point === null
 				? null
 				: { wallId: wall.wallId, station: state.anchorStation, point, active: true };
@@ -182,7 +181,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 		const candidate = input.selectedCurvedWall();
 		if (candidate === null) return null;
 		const station = wallUnfold.anchorForWall(candidate.wall) ?? candidate.defaultStation;
-		const point = wallUnfoldTopPoint(candidate.wall, station, candidate.datumMeters);
+		const point = wallUnfoldTopPoint(candidate.wall, station, candidate.baseY);
 		return point === null ? null : { wallId: candidate.wall.wallId, station, point, active: false };
 	}
 
@@ -286,7 +285,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 					}
 				: wall;
 		const display = buildWallUnfoldDisplay(displayWall, state, {
-			floorY: snapshot.domain.datumMeters,
+			floorY: wallBaseY(snapshot.domain, wall.wallId),
 			spans,
 			sideAngle: wallUnfold.presentationAngle,
 		});
@@ -367,7 +366,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			// Measure each jamb at the height the pointer actually picked, not the
 			// void's mid-height. On a tall Opening those are visibly different points.
 			const height =
-				snapshot.domain.datumMeters +
+				wallBaseY(snapshot.domain, wall.wallId) +
 				Math.max(band.sillHeight, Math.min(band.headHeight, pick.height));
 			const projectionId = stage.evaluationId();
 			const edgeAt = (station: number): number => {
@@ -472,12 +471,10 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			active.moved = true;
 			pinHovered = false;
 		}
-		const snapshot = stage.snapshot();
-		const wall = snapshot.domain.geometry.walls.find(
-			(candidate) => candidate.wallId === active.wallId,
-		);
+		const { domain } = stage.snapshot();
+		const wall = domain.geometry.walls.find((candidate) => candidate.wallId === active.wallId);
 		if (wall === undefined) return;
-		const station = wallStationAtPointer(wall, snapshot.domain.datumMeters, stage, event);
+		const station = wallStationAtPointer(wall, wallBaseY(domain, wall.wallId), stage, event);
 		if (station !== null) wallUnfold.setAnchor(wall, station);
 	}
 
@@ -527,7 +524,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 					}
 				: wall;
 		const display = buildWallUnfoldDisplay(displayWall, state, {
-			floorY: snapshot.domain.datumMeters,
+			floorY: wallBaseY(snapshot.domain, wall.wallId),
 			spans: wallUnfoldSourceSpans(layout, wall.wallId, wall.length),
 			sideAngle: wallUnfold.presentationAngle,
 		});
@@ -772,8 +769,7 @@ export function selectedCurvedWallOf(
 			readonly subject: { readonly kind: string; readonly id: string };
 		};
 	} | null,
-	geometry: { readonly walls: readonly CompiledPhysicalWall[] },
-	datumMeters: number,
+	domain: Parameters<typeof wallBaseY>[0],
 	viewTarget: readonly [number, number, number] | null,
 	viewCentreStation: (
 		wall: CompiledPhysicalWall,
@@ -786,14 +782,14 @@ export function selectedCurvedWallOf(
 		selection.reference.subject.kind !== 'wall'
 	)
 		return null;
-	const wall = geometry.walls.find(
+	const wall = domain.geometry.walls.find(
 		(candidate) => candidate.wallId === selection.reference.subject.id,
 	);
 	if (wall === undefined || isStraightCompiledWall(wall)) return null;
 	const viewCentre = viewTarget === null ? null : viewCentreStation(wall, viewTarget);
 	return {
 		wall,
-		datumMeters,
+		baseY: wallBaseY(domain, wall.wallId),
 		defaultStation: wallUnfoldAnchor({ wall, pinStation: viewCentre }),
 	};
 }

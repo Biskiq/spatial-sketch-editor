@@ -14,6 +14,7 @@ import type {
 	StageHandleDescriptor,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { sizeDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
+import { roomBaseY, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	planNumericEntryField,
 	type PlanNumericEntryState,
@@ -54,7 +55,10 @@ export type ActiveKnot = { readonly wallId: string; readonly knotId: string };
 export type LayoutMarkState = {
 	readonly curve: {
 		readonly activeKnot: ActiveKnot | null;
-		readonly idleBendHint: { readonly wallId: string; readonly station: number } | null;
+		readonly idleBendHint: {
+			readonly wallId: string;
+			readonly station: number;
+		} | null;
 		readonly radiusRefusal: string | null;
 		/** The Room-owned radius writer's own refusal, for the Round Room ray. */
 		readonly roomRadiusRefusal: string | null;
@@ -113,7 +117,13 @@ export function layoutMarkDescriptors(input: {
 			: null;
 	if (wall === null && curved === null && closed === null && opening === null && roundRoom === null)
 		return [];
-	const y = adapterContext.snapshot.domain.datumMeters;
+	// ML6b: every mark below stands on its own subject's base, never on the
+	// working datum, so a subject on another Level is edited where it stands.
+	const domain = adapterContext.snapshot.domain;
+	const y =
+		roundRoom !== null
+			? roomBaseY(domain, roundRoom.roomId)
+			: wallBaseY(domain, (wall ?? curved ?? closed)?.wallId ?? opening!.wallId);
 	// The unrolled sheet is the editing surface: its Wall's canonical marks
 	// (including a closed Wall's radius grip) are not drawn or hit while it
 	// is open. Card fields remain available.

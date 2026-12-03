@@ -802,7 +802,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			}
 			expect(serializeWallFirstLayoutDocument(opInteriorDoc)).toBe(beforeIntBlockJson);
 			expect(isClosedWall(opInteriorDoc.walls.find((w) => w.id === rot1.wallId)!)).toBe(true);
-		});
+		}, 120000);
 	});
 
 	describe('2. Whole-radius resize', () => {

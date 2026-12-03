@@ -37,6 +37,8 @@ import {
 	segmentIntervalInHalfPlanes,
 } from '../stage/slice/slice-clip-2d';
 import { type ResolvedCutaway } from '../stage/cutaway/cutaway-resolved';
+import { junctionBaseY, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
+import { cutawayCapSurfacesOf } from '../stage/cutaway/cutaway-resolved';
 
 /** The aperture faces and the reveals between them are pickable, but never drawn. */
 export function openingRayHit(ray: Ray, faces: readonly Vector3[][]): Vector3 | null {
@@ -382,13 +384,15 @@ export function pickSurfacesOf(
 	if (fragment.ref.sourceKind !== 'wall') return [flat];
 	const wall = indexedCompiledWall(geometry, fragment.ref.sourceId);
 	if (wall === undefined) return [flat];
+	// ML6b: a Wall's floor-local spans are lifted by its own base, so it is picked where drawn.
+	const baseY = wallBaseY({ geometry, datumMeters }, wall.wallId);
 	const faceAtWallHeight = (): readonly StagePickSurface[] =>
 		planSegments(fragment.geometry).map(([start, end]) => ({
 			kind: 'face' as const,
 			start,
 			end,
-			bottomMeters: datumMeters,
-			topMeters: datumMeters + wall.height,
+			bottomMeters: baseY,
+			topMeters: baseY + wall.height,
 		}));
 
 	// **Correspondence first.** A Wall fragment names one compiled span through its
@@ -415,42 +419,28 @@ export function pickSurfacesOf(
 		kind: 'face' as const,
 		start: span.start,
 		end: span.end,
-		bottomMeters: datumMeters + span.bottomY,
-		topMeters: datumMeters + span.topY,
+		bottomMeters: baseY + span.bottomY,
+		topMeters: baseY + span.topY,
 	}));
 	const stubTopY = cutaway !== null && cutaway.wallIds.has(wall.wallId) ? cutaway.stubTopY : null;
 	return [
 		...faces,
-		...(stubTopY === null ? [] : cutawayCapSurfacesOf(wall, matching, stubTopY, datumMeters)),
+		...(stubTopY === null ? [] : cutawayCapSurfacesOf(wall, matching, stubTopY, baseY)),
 		...capSurfacesOf(fragment, wall, slice, interval),
 	];
 }
 
 /**
- * The stub's horizontal top as a pick surface.
- *
- * A ray that lands on the cap from above selects the Wall, exactly like a ray on
- * the stub's face. The band is `cutWallBandsOf` — the same compiled centreline and
- * thickness Paper's cut uses — over the spans solid at the stub height; it is
- * never drawn here.
+ * The base a Plan pick snaps to: the subject's own Level, never the working
+ * datum (ML6b). One reader for the Wall ends and the Junctions between them.
  */
-function cutawayCapSurfacesOf(
-	wall: NonNullable<ReturnType<typeof indexedCompiledWall>>,
-	/** The fragment's own compiled spans, so a cap cannot answer for a sibling interval. */
-	matching: NonNullable<ReturnType<typeof indexedCompiledWall>>['solidSpans'],
-	stubTopY: number,
-	datumMeters: number,
-): readonly StagePickSurface[] {
-	const localStub = stubTopY - datumMeters;
-	const spans: CutWallSpan[] = matching
-		.filter((span) => span.bottomY <= localStub + 1e-6 && localStub <= span.topY - 1e-6)
-		.map((span) => ({ startDistance: span.startDistance, endDistance: span.endDistance }));
-	if (spans.length === 0) return [];
-	return cutWallBandsOf(wall, spans).map((polygon) => ({
-		kind: 'flat' as const,
-		elevationMeters: stubTopY,
-		geometry: { kind: 'polygon' as const, polygon },
-	}));
+export function planPickBaseY(
+	domain: { readonly geometry: CompiledLayoutGeometry; readonly datumMeters: number },
+	subject: { readonly kind: 'wall' | 'junction'; readonly id: string },
+): number {
+	return subject.kind === 'wall'
+		? wallBaseY(domain, subject.id)
+		: junctionBaseY(domain, subject.id);
 }
 
 /**

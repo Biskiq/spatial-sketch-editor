@@ -404,6 +404,22 @@ export type {
 } from './record-scope';
 
 export {
+	levelDatumMovement,
+	planArchitecturalMovement,
+	rootContactOf,
+	type ArchitecturalMovement,
+	type ArchitecturalMovementHost,
+	type ArchitecturalMovementPlan,
+	type ArchitecturalMovementStay,
+	type ArchitecturalMovementWarning,
+	type ArchitecturalStayReason,
+	type ArchitecturalSupportRef,
+	type MovementBounds,
+	type PlanArchitecturalMovementInput,
+	type RootContact,
+} from './architectural-movement';
+
+export {
 	countSceneRootsOnFloorRegion,
 	sceneRootContactMinY,
 } from './region-contact';

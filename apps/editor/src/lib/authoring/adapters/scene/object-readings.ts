@@ -10,12 +10,18 @@
  * yields `null` rather than a guess (the missing-model fallback is "withhold").
  */
 
-import type { SceneEntity } from '@portfolio/project-model/scene';
+import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
 import type {
 	StageAdapterContext,
 	StageAdapterServices,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
+import {
+	stageEnvelope,
+	sceneEntityBaseY,
+	sceneEntityLevel,
+	stageScene,
+	type StageHeightTick,
+} from '$lib/authoring/stage/stage-adapter-host';
 import { getAssetById } from '$lib/content/assets';
 import { catalogueModelContactMinY } from '$lib/authoring/scene/object-definition-policy';
 import {
@@ -123,3 +129,31 @@ export type ObjectMarkRefusalReading = {
 	readonly markId: SceneObjectEditMarkId;
 	readonly message: string;
 };
+
+/**
+ * The Height Sheet's tick for one standing Scene entity (ML6b).
+ *
+ * "Standing" is measured, not authored: an entity whose evaluated bounds start
+ * within 5 cm of its own Level datum is standing on it, and the tick names that
+ * Level, exactly as Layout's found surfaces do.
+ */
+export function standingSceneTick(
+	entity: SceneEntity,
+	bounds: { readonly min: Vec3; readonly max: Vec3 },
+	domain: Parameters<typeof sceneEntityBaseY>[0],
+): StageHeightTick | null {
+	const level = sceneEntityLevel(domain, bounds.min);
+	const base = sceneEntityBaseY(domain, bounds.min);
+	if (Math.abs(bounds.min[1] - base) > 0.05) return null;
+	const heightMeters = bounds.max[1] - base;
+	if (!Number.isFinite(heightMeters) || heightMeters <= 0) return null;
+	const name = 'name' in entity && typeof entity.name === 'string' ? entity.name : entity.id;
+	return {
+		kind: 'found',
+		heightMeters,
+		label: name,
+		bounds,
+		role: 'object',
+		...(level === null ? {} : { levelId: level.levelId }),
+	};
+}

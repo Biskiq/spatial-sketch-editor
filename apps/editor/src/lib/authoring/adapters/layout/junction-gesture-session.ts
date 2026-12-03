@@ -1,4 +1,4 @@
-import { planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
+import { junctionBaseY, planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	mintLayoutIdCapture,
 	type LayoutSurfaceLineage,
@@ -27,7 +27,7 @@ import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host
 
 import { dissolveRefusalWords, wallJoinRefusalWords, wallRefusalWords } from './refusals';
 import { LAYOUT_WALL_JOIN_KIND, wallJoinIntent } from './join-planners';
-import { pointerDatumPoint } from './stage-pointer';
+import { junctionMarkDistance, pointerWorkingPlanePoint } from './stage-pointer';
 import type { StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	planNumericEntryField,
@@ -69,6 +69,8 @@ type JunctionHoverGesture = {
 	readonly wallIds: readonly string[];
 	readonly startPoint: LayoutVec2;
 	readonly pressPoint: LayoutVec2;
+	/** The Junction's own subject base, captured at press (ML6b, §6.7). */
+	readonly baseY: number;
 	readonly lease: GestureAcquisition | null;
 	numeric: PlanNumericEntryState | null;
 	request: Extract<WallManipulationRequest, { readonly kind: 'junction' }> | null;
@@ -251,18 +253,8 @@ export function createJunctionGestureSession({
 			const wallIds = incidentWallIds(junctionId);
 			const wallId = wallIds[0];
 			if (wallId === undefined) continue;
-			const projected = adapterContext.project([
-				junction.point[0],
-				adapterContext.snapshot.domain.datumMeters,
-				junction.point[1],
-			]);
-			if (projected === null) continue;
-			const local: LayoutVec2 = [
-				projected[0] - adapterContext.evaluation.rect.left,
-				projected[1] - adapterContext.evaluation.rect.top,
-			];
-			const distanceCss = Math.hypot(intent.css[0] - local[0], intent.css[1] - local[1]);
-			if (distanceCss > 10) continue;
+			const distanceCss = junctionMarkDistance(adapterContext, intent.css, junction);
+			if (distanceCss === null || distanceCss > 10) continue;
 			const value = {
 				junctionId,
 				point: [junction.point[0], junction.point[1]] as LayoutVec2,
@@ -302,6 +294,7 @@ export function createJunctionGestureSession({
 		const source = document.junctions.find((candidate) => candidate.id === junctionId);
 		if (source === undefined) return [];
 		const point = active?.request?.point ?? active?.startPoint ?? hover!.point;
+		const baseY = active?.baseY ?? junctionBaseY(adapterContext.snapshot.domain, junctionId);
 		const numericValue =
 			active?.numeric === null || active === null
 				? null
@@ -318,7 +311,7 @@ export function createJunctionGestureSession({
 				id: 'layout-junction-hover',
 				kind: 'point',
 				role: 'edit',
-				anchor: [point[0], adapterContext.snapshot.domain.datumMeters, point[1]],
+				anchor: [point[0], baseY, point[1]],
 				// The armed mark is the join's own operation, not a Junction move with a
 				// different caption: label, verb and planner all name the join it will
 				// accept. The handle id is unchanged, so gesture ownership is untouched.
@@ -381,7 +374,8 @@ export function createJunctionGestureSession({
 			idleJunctionHover = null;
 			return false;
 		}
-		const point = pointerDatumPoint(adapterContext, intent.css);
+		const baseY = junctionBaseY(adapterContext.snapshot.domain, hovered.junctionId);
+		const point = pointerWorkingPlanePoint(adapterContext, intent.css, baseY);
 		if (point === null) return false;
 		const acquisition = services.stage.acquireGesture({
 			owner: 'layout-precision',
@@ -398,6 +392,7 @@ export function createJunctionGestureSession({
 			wallIds: hovered.wallIds,
 			startPoint: current.point,
 			pressPoint: [point[0], point[1]],
+			baseY,
 			lease: acquisition,
 			numeric: null,
 			request: null,
@@ -429,7 +424,7 @@ export function createJunctionGestureSession({
 			services.stage.notifySurfaceChange();
 			return true;
 		}
-		const point = pointerDatumPoint(adapterContext, intent.css);
+		const point = pointerWorkingPlanePoint(adapterContext, intent.css, junctionGesture.baseY);
 		if (point === null) {
 			services.stage.notifySurfaceChange();
 			return true;
@@ -443,7 +438,8 @@ export function createJunctionGestureSession({
 		const snap =
 			draftingSnapIncrementMeters(drafting) !== null &&
 			Math.hypot(gridPoint[0] - aimed[0], gridPoint[1] - aimed[1]) <= DRAFTING_SNAP_METERS / 4 &&
-			datumSnapDistance(adapterContext, gridPoint, aimed) <= DRAG_GRID_SNAP_CSS_PX;
+			datumSnapDistance(adapterContext, gridPoint, aimed, junctionGesture.baseY) <=
+				DRAG_GRID_SNAP_CSS_PX;
 		const free = snapDraftingPlacement(aimed, null);
 		const snappedPoint = snap ? gridPoint : [free.x, free.z];
 		junctionGesture.pointerPoint = [point[0], point[1]];
@@ -547,12 +543,13 @@ export function createJunctionGestureSession({
 		const attemptGeometry =
 			junctionGesture.attempt === null
 				? null
-				: wallProposalPaper(junctionGesture.attempt, adapterContext.snapshot.domain.datumMeters);
+				: wallProposalPaper(junctionGesture.attempt, junctionGesture.baseY);
 		if (dragged && pending === null && refusal !== null && junctionGesture.pointerPoint !== null) {
 			settleRefusal({
 				subject: { kind: 'junction' },
 				contentRevision: adapterContext.snapshot.domain.unitRevisions.layout,
 				point: junctionGesture.refusalPoint ?? junctionGesture.pointerPoint,
+				baseY: junctionGesture.baseY,
 				text: refusal,
 				...(attemptGeometry === null ? {} : { geometry: attemptGeometry }),
 			});
@@ -611,7 +608,8 @@ export function createJunctionGestureSession({
 	function setNumeric(next: PlanNumericEntryState | null) {
 		if (junctionGesture !== null) junctionGesture.numeric = next;
 	}
-	function previews(y: number, refusal: string | null) {
+	function previews(workingY: number, refusal: string | null) {
+		const y = junctionGesture?.baseY ?? workingY;
 		const { world, snapOf } = previewCoordinates(y);
 		const activeJunction = junctionGesture;
 		if (activeJunction !== null) {

@@ -46,6 +46,18 @@ import {
 	artworkWallIsCurved,
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
+import { sceneEntityBaseY, wallBaseY } from '../subject-base';
+
+/**
+ * The base a new Artwork stands on: the hit Wall's own Level base, or the
+ * working datum when it is created in free air (ML6b).
+ */
+function artworkBaseY(
+	domain: Parameters<typeof wallBaseY>[0],
+	hit: { readonly wallId?: string } | null,
+): number {
+	return hit?.wallId === undefined ? domain.datumMeters : wallBaseY(domain, hit.wallId);
+}
 import type { ProjectApi } from '$lib/platform/project-persistence';
 import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import type { StageAdapterServices } from '../stage-adapter-host';
@@ -253,7 +265,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 					const pose = artworkPlacement(
 						ray.ray,
 						hit,
-						snapshot.domain.datumMeters,
+						artworkBaseY(snapshot.domain, hit),
 						reading.eye,
 						forward,
 						snapshot.domain.geometry,
@@ -263,7 +275,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 						const guides = artworkHangingGuides(
 							snapshot.domain.scene,
 							placed,
-							snapshot.domain.datumMeters,
+							sceneEntityBaseY(snapshot.domain, drag.entity.position),
 						);
 						const candidate = {
 							...placed,
@@ -307,7 +319,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			const guides = artworkHangingGuides(
 				snapshot.domain.scene,
 				candidate,
-				snapshot.domain.datumMeters,
+				sceneEntityBaseY(snapshot.domain, drag.entity.position),
 			);
 			return { ...candidate, position: snapArtworkHeight(candidate.position, guides).position };
 		}
@@ -360,7 +372,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		return artworkPlacement(
 			ray.ray,
 			hit,
-			snapshot.domain.datumMeters,
+			artworkBaseY(snapshot.domain, hit),
 			reading.eye,
 			forward,
 			snapshot.domain.geometry,

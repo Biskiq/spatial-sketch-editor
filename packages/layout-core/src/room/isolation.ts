@@ -440,8 +440,7 @@ export function resolveIsolatedRoomSubgraph(
  * 1. the Room does not exist (`unknown_room`);
  * 2. a boundary Wall does not resolve (`invalid_reference`);
  * 3. an explicitly associated object is a read-only `profile`
- *  (`profile_object_read_only`).
- *
+ *  (`profile_object_read_only`), unless the copy states `objects: false`.
  * A hosted Opening's `connectsRoomIds` is not a rejection here: the copy keeps
  * the Door and drops the relation, and the relation is reported so the calling
  * surface can name it before the copy is committed.
@@ -449,6 +448,7 @@ export function resolveIsolatedRoomSubgraph(
 export function resolveRoomCopyEnclosure(
 	document: LayoutDocumentWallFirst,
 	roomId: string,
+	policy: { readonly objects?: boolean } = {},
 ): RoomCopyEnclosureResult {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
 	if (!room) {
@@ -458,8 +458,8 @@ export function resolveRoomCopyEnclosure(
 	const collected = collectBoundaryGraph(document, [room]);
 	if (collected.kind === 'rejected') return collected;
 	const { graph } = collected;
-
-	const profileObjectIds = readOnlyProfileObjectIds(graph.associatedObjects);
+	const profileObjectIds =
+		policy.objects === false ? [] : readOnlyProfileObjectIds(graph.associatedObjects);
 	if (profileObjectIds.length > 0) {
 		return reject(
 			'profile_object_read_only',

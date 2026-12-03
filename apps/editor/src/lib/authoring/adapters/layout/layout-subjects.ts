@@ -1,4 +1,5 @@
 import { roomLabelFacts } from '$lib/authoring/stage/stage-adapter-host';
+import { curvedWallPointAt } from './precision-frames';
 import { readClosedWallCircle, roundRoomSeamJunctionId } from '@portfolio/layout-core/room';
 import {
 	isClosedWall,
@@ -9,6 +10,7 @@ import type { LayoutVec2, CompiledRegion } from '@portfolio/layout-core/geometry
 
 import { type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+import { wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 
 import {
 	wallFrame,
@@ -43,9 +45,12 @@ export function selectedOpenWall(
 	return frame === null ? null : { wallId: primary.subject.id, frame };
 }
 /** The selected closed Wall's persisted circle facts, or `null`. */
-export function selectedClosedWall(
-	adapterContext: StageAdapterContext,
-): { wallId: string; center: LayoutVec2; radius: number; seam: LayoutVec2 } | null {
+export function selectedClosedWall(adapterContext: StageAdapterContext): {
+	wallId: string;
+	center: LayoutVec2;
+	radius: number;
+	seam: LayoutVec2;
+} | null {
 	const primary = adapterContext.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'wall')
 		return null;
@@ -69,7 +74,12 @@ export function selectedClosedWall(
 export function selectedRoundRoom(
 	document: LayoutDocumentWallFirst,
 	adapterContext: StageAdapterContext,
-): { roomId: string; center: LayoutVec2; radius: number; seam: LayoutVec2 } | null {
+): {
+	roomId: string;
+	center: LayoutVec2;
+	radius: number;
+	seam: LayoutVec2;
+} | null {
 	const primary = adapterContext.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'room')
 		return null;
@@ -148,9 +158,10 @@ export function selectedRegion(
 	if (compiled === undefined) return null;
 	return { region, compiled };
 }
-export function selectedRoomLabel(
-	ctx: StageAdapterContext,
-): { readonly roomId: string; readonly world: [number, number, number] } | null {
+export function selectedRoomLabel(ctx: StageAdapterContext): {
+	readonly roomId: string;
+	readonly world: [number, number, number];
+} | null {
 	const primary = ctx.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'room')
 		return null;
@@ -192,7 +203,7 @@ export function projectWallHandles(
 	frame: WallFrame,
 	space: 'stage' | 'viewport' = 'viewport',
 ): WallHandlePoints | null {
-	const y = context.snapshot.domain.datumMeters;
+	const y = wallBaseY(context.snapshot.domain, frame.wallId);
 	const project = (point: readonly [number, number]) => {
 		const css = context.project([point[0], y, point[1]]);
 		if (css === null) return null;
@@ -254,4 +265,39 @@ export function openingSpanOf(
 		angleRadians: Math.atan2(station.direction[1], station.direction[0]),
 	};
 	return station.length > 0 ? { frame, length: station.length, station } : null;
+}
+
+/** The selected Wall's cap and local tangent, for straight, curved or closed. */
+export function selectedScalarTarget(
+	document: Parameters<typeof selectedCurvedWall>[0],
+	adapterContext: StageAdapterContext,
+): {
+	readonly wallId: string;
+	readonly cap: NonNullable<ReturnType<typeof selectedWall>>['frame']['end'];
+	readonly tangent: NonNullable<ReturnType<typeof wallDirection>>;
+} | null {
+	const wall = selectedWall(adapterContext);
+	const tangent = wall === null ? null : wallDirection(wall.frame);
+	if (wall !== null) {
+		return tangent === null
+			? null
+			: { wallId: wall.wallId, cap: wall.frame.end, tangent: [tangent[0], tangent[1]] };
+	}
+	const curved = selectedCurvedWall(document, adapterContext);
+	if (curved !== null) {
+		const end = curvedWallPointAt(curved.frame, curved.frame.length);
+		return end === null ? null : { wallId: curved.wallId, cap: end.point, tangent: end.tangent };
+	}
+	const closed = selectedClosedWall(adapterContext);
+	if (closed === null) return null;
+	const radius = Math.hypot(closed.seam[0] - closed.center[0], closed.seam[1] - closed.center[1]);
+	if (!(radius > 0)) return null;
+	return {
+		wallId: closed.wallId,
+		cap: closed.seam,
+		tangent: [
+			-(closed.seam[1] - closed.center[1]) / radius,
+			(closed.seam[0] - closed.center[0]) / radius,
+		],
+	};
 }

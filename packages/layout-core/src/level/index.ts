@@ -21,3 +21,26 @@ export {
 	runLevelPlanner,
 	spliceLevel,
 } from './projection';
+export {
+	formatLevelElevation,
+	levelContents,
+	levelStoreyHeight,
+	nextLevelName,
+	planCreateLevel,
+	planRemoveLevel,
+	planSetLevel,
+	planSetLevelElevation,
+	type LevelContents,
+	type LevelPlan,
+	type LevelPlanExtras,
+	type LevelPlanRejection,
+	type LevelPlanRejectionCode,
+} from './planners';
+export {
+	FLOOR_ABOVE_DEFAULT_SLAB_THICKNESS,
+	FLOOR_ABOVE_LEVEL_REUSE_METERS,
+	overheadRegionsOverRoom,
+	planAddFloorAbove,
+	roomOuterEnvelope,
+	type OverheadOverRoomChoice,
+} from './add-floor-above';

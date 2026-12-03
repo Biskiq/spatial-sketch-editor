@@ -27,7 +27,7 @@ import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
 import { wallFaceFrame, wallSheetFaceFrame } from '$lib/layout/wall-face';
 import type { LayoutSessionPorts } from './session-ports';
 import type { ActiveKnot } from './layout-marks';
-import { stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { interiorLift } from '$lib/authoring/layout/interior-lift-store.svelte';
 import {
 	droppedRoomRelationWords,
@@ -448,7 +448,7 @@ export function layoutCardActions(
 							wall,
 							state: session,
 							sideAngle: wallUnfold.presentationAngle,
-							floorY: context.snapshot.domain.datumMeters,
+							floorY: wallBaseY(context.snapshot.domain, wall.wallId),
 						})
 					: wallFaceFrame(wall, {
 							pose: evaluation.pose,
