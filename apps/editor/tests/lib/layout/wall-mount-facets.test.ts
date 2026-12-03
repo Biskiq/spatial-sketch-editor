@@ -11,12 +11,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	compileWallFirstLayoutGeometry,
 	type CompiledLayoutGeometry,
+	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	legJoinsByWall,
 	type LayoutDocumentWallFirst,
-	type LayoutVec2,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import {

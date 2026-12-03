@@ -136,7 +136,7 @@ describe('fixture requalification — refusals', () => {
 		const verdict = requalifyFixtureCandidate({
 			...candidate,
 			provenance: { ...candidate.provenance, licence: 'CC-BY-4.0' },
-		} as FixtureCandidate);
+		} as unknown as FixtureCandidate);
 		expect(verdict).toMatchObject({ kind: 'unavailable', code: 'licence-not-admitted' });
 	});
 
