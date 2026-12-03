@@ -39,6 +39,8 @@ export type ExperienceRegionViewDeps = {
 	readonly navigateLevel: (levelId: string) => void;
 	/** §6.5: the Level menu's Add actions accept through this seam. */
 	readonly services: () => StageAdapterServices | null;
+	/** §6.5: the Level menu arms the existing Slice Level cut here. */
+	readonly revealLevel: () => void;
 	readonly studioWhileEditing: () => boolean;
 	readonly setStudioWhileEditing: DraftingView['onStudioWhileEditing'];
 	readonly liftControl: () => DraftingView['lift'];
@@ -172,6 +174,10 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 										qualifier: chip.qualifier,
 										services: deps.services(),
 										index: levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
+										offerRevealInterior:
+											working !== undefined &&
+											levels.some((level) => level.elevationMeters > working.elevationMeters),
+										onRevealInterior: deps.revealLevel,
 										onNavigate: (levelId: string) => deps.navigateLevel(levelId),
 									};
 								})(),

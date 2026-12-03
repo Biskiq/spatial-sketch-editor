@@ -58,6 +58,12 @@
 		control.onNavigate(levelId);
 	}
 
+	/** `Reveal interior`: arms the existing Slice Level cut at the Plan cut. */
+	function revealInterior(): void {
+		close();
+		control.onRevealInterior?.();
+	}
+
 	/** `Add level above/below`: one Layout write, then an explicit return. */
 	async function add(direction: 'above' | 'below'): Promise<void> {
 		const services = control.services;
@@ -117,6 +123,10 @@
 			<span class="divider" role="separator"></span>
 			<button type="button" role="menuitem" onclick={() => void add('above')}>Add level above</button>
 			<button type="button" role="menuitem" onclick={() => void add('below')}>Add level below</button>
+		{/if}
+		{#if control.offerRevealInterior === true}
+			<span class="divider" role="separator"></span>
+			<button type="button" role="menuitem" onclick={revealInterior}>Reveal interior</button>
 		{/if}
 	</div>
 </div>

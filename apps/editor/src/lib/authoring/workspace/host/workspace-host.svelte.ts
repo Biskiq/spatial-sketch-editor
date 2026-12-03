@@ -119,7 +119,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const modelAnalyses = createModelAnalysisCache();
 	const lightPreview = createStageLightPreview();
 	const scenePick = createScenePickSource();
-
 	/*
 	 * SL1: the Stage's one hit path, with the cut folded in. The reading is read on the
 	 * pointer, so arming, dragging and putting a Slice back change what a click can
@@ -342,6 +341,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			armWorldTool: (tool) => commands.armWorldTool(tool),
 			services: () => stageEpoch.services,
 			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
+			revealLevel: () => readings.ports.levelSlice(),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
 			liftControl: () => readings.liftControl,

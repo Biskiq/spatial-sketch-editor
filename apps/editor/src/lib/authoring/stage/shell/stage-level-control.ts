@@ -23,5 +23,9 @@ export type StageLevelControl = {
 	readonly index: number;
 	/** The one authoring seam the menu's Add actions dispatch through. */
 	readonly services?: StageAdapterServices | null;
+	/** §6.5: a Level above the working Level exists to look inside. */
+	readonly offerRevealInterior?: boolean;
 	onNavigate(levelId: string): void;
+	/** Arm the existing Slice Level cut at the Plan cut height. */
+	onRevealInterior?(): void;
 };
