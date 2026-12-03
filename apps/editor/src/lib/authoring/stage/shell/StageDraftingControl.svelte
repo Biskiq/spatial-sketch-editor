@@ -229,6 +229,12 @@
 	</div>
 
 	{#if levelControl !== null}
+		{@const workingLevel = levelControl.levels.find((level) => level.id === levelControl?.levelId)}
+		{#if workingLevel !== undefined}
+			<span class="sr-only" role="status" aria-live="polite">Level: {workingLevel.name}, {workingLevel
+					.elevationMeters.toFixed(2)} m</span
+			>
+		{/if}
 		<span class="divider" aria-hidden="true"></span>
 		<StageLevelControl control={levelControl} />
 	{/if}

@@ -22,6 +22,7 @@ import {
 	levelContents,
 	planSetLevelElevation,
 	type LevelContents,
+	type OverheadOverRoomChoice,
 } from '@portfolio/layout-core/level';
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentWallFirst, LayoutLevel } from '@portfolio/layout-core/wall';
@@ -281,14 +282,24 @@ export function levelElevationIntent(
  */
 export function roomFloorAboveIntent(
 	services: StageAdapterServices,
-	input: { readonly roomId: string; readonly capture?: LayoutIdCapture },
+	input: {
+		readonly roomId: string;
+		readonly slabThickness?: number;
+		readonly overhead?: Readonly<Record<string, OverheadOverRoomChoice>>;
+		readonly capture?: LayoutIdCapture;
+	},
 ): AuthoringIntent {
 	return capturedLayoutRoomIntent(services, input);
 }
 
 function capturedLayoutRoomIntent(
 	services: StageAdapterServices,
-	input: { readonly roomId: string; readonly capture?: LayoutIdCapture },
+	input: {
+		readonly roomId: string;
+		readonly slabThickness?: number;
+		readonly overhead?: Readonly<Record<string, OverheadOverRoomChoice>>;
+		readonly capture?: LayoutIdCapture;
+	},
 ): AuthoringIntent {
 	const snapshot = services.stage.snapshot();
 	return buildLayoutIntent({
@@ -308,7 +319,11 @@ function capturedLayoutRoomIntent(
 					snapshot.domain.layoutLevelId,
 			}),
 		],
-		payload: { roomId: input.roomId },
+		payload: {
+			roomId: input.roomId,
+			...(input.slabThickness === undefined ? {} : { slabThickness: input.slabThickness }),
+			...(input.overhead === undefined ? {} : { overhead: input.overhead }),
+		},
 		capture: input.capture ?? mintLayoutIdCapture(),
 	});
 }

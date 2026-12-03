@@ -15,6 +15,7 @@
 	import { indexLabels, stageLayout, stageUnitRevision, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import { resolveLayoutSurface } from '@portfolio/layout-core/plan';
 	import FinishCardSection, { type FinishCardPart } from '$lib/authoring/look/FinishCardSection.svelte';
+	import LayoutRoomFloorAbove from './LayoutRoomFloorAbove.svelte';
 	import { layoutRoomFacts } from './precision-facts';
 	import { roundRoomRadiusIntent } from './round-room-planners';
 
@@ -155,6 +156,7 @@
 				{#if refusal !== null}<p class="refusal" role="alert">{refusal}</p>{/if}
 			</div>
 		{/if}
+		<LayoutRoomFloorAbove {services} roomId={room.roomId} />
 		<FinishCardSection {services} {parts} subjectLabel={room.label} />
 		{#if footer}{@render footer()}{/if}
 		{#if more}{@render more()}{/if}
