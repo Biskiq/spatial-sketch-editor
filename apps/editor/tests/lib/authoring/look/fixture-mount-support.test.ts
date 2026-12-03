@@ -67,6 +67,26 @@ function withOverhead(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
+function withRotatedOverhead(): LayoutDocumentWallFirst {
+	const planned = planCreateRegion({
+		baseline: supportedLayout(),
+		capture: freshCapture(),
+		intent: {
+			role: 'overhead',
+			footprint: [
+				[2.6, 3],
+				[3, 2.6],
+				[3.4, 3],
+				[3, 3.4],
+			],
+			elevation: 2.2,
+			thickness: 0.2,
+		},
+	});
+	if (planned.kind !== 'success') throw new Error('the rotated overhead was refused: ');
+	return planned.document;
+}
+
 function withRaisedFloor(): LayoutDocumentWallFirst {
 	const planned = planCreateRegion({
 		baseline: withOverhead(),
@@ -110,7 +130,7 @@ function ceilingFacts(): ArmedFixtureMount {
 			depth: verification.footprint.depth,
 			outline: verification.footprint.outline,
 		},
-		body: { minY: verification.contactMinY, maxY: 0 },
+		body: { minY: verification.contactMinY, maxY: verification.contactMaxY },
 	};
 }
 
@@ -140,6 +160,23 @@ describe('ceiling fixture mount evidence', () => {
 		// The body descends 1.355 m from the canopy and clears the room floor.
 		expect(evidence.witness.body.minY).toBeCloseTo(2.2 - 1.3553501134738326, 9);
 		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(3 - 0.2748381542580497, 9);
+	});
+
+	it('turns the fixture body with a rotated overhead host', () => {
+		const evidence = ceilingEvidence(withRotatedOverhead(), [3, 2.1, 3]);
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		const frame = evidence.witness.frame;
+		expect(Math.abs(frame.tangent[0])).toBeGreaterThan(0.2);
+		expect(Math.abs(frame.tangent[2])).toBeGreaterThan(0.2);
+		const outline = evidence.witness.footprint.outline;
+		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(
+			frame.origin[0] + frame.tangent[0] * outline[0]![0] + frame.up[0] * outline[0]![1],
+			9,
+		);
+		expect(evidence.witness.body.footprint[0]![1]).toBeCloseTo(
+			frame.origin[2] + frame.tangent[2] * outline[0]![0] + frame.up[2] * outline[0]![1],
+			9,
+		);
 	});
 
 	it('refuses a canopy that reaches past the soffit edge', () => {

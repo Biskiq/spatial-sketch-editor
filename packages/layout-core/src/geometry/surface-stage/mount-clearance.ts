@@ -125,6 +125,18 @@ function contactAllows(contact: MountContact, facet: MountFacet, body: MountBody
 		maximum[0] + MOUNT_CERTIFICATION.marginMeters,
 		maximum[1] + MOUNT_CERTIFICATION.marginMeters,
 	];
+	let elevationLow = Infinity;
+	let elevationHigh = -Infinity;
+	for (const vertex of facet.polygon) {
+		elevationLow = Math.min(elevationLow, vertex[1]);
+		elevationHigh = Math.max(elevationHigh, vertex[1]);
+	}
+	if (!Number.isFinite(elevationLow) || !Number.isFinite(elevationHigh)) return false;
+	// The contact may cross its host plane by at most ±10 mm; beyond that the
+	// canopy itself is penetrating the floor or overhead.
+	const down = facet.normal[1] < 0;
+	const depth = MOUNT_CERTIFICATION.depthMeters;
+	if (down ? body.maxY > elevationHigh + depth : body.minY < elevationLow - depth) return false;
 	for (const point of body.footprint) {
 		const relative = sub([point[0], frame.origin[1], point[1]], frame.origin);
 		const u = dot(relative, frame.tangent);
@@ -185,12 +197,13 @@ export function certifyBodyClearance(input: {
 		if (!footprintsOverlap(body.footprint, polygon, bodyBounds, boundsOf(polygon))) {
 			continue;
 		}
-		const tolerance = MOUNT_CERTIFICATION.depthMeters;
-		// A surface is a boundary, not an infinite solid on one side. A body
-		// wholly below a higher floor, or wholly above a lower overhead, never
-		// reaches it. Only a body interval that overlaps the facet's own
-		// elevation range is a penetration; the intended canopy is exempt.
-		const overlaps = body.minY < elevationHigh - tolerance && body.maxY > elevationLow + tolerance;
+		// A surface is a boundary, not an infinite solid on one side. Only a
+		// body interval that overlaps the facet's own elevation range is a
+		// penetration; the intended canopy is exempt separately and by depth.
+		// The arithmetic epsilon is a comparison guard, not body slack.
+		const overlaps =
+			body.minY < elevationHigh - MOUNT_CERTIFICATION.arithmeticMeters &&
+			body.maxY > elevationLow + MOUNT_CERTIFICATION.arithmeticMeters;
 		if (!overlaps) continue;
 		witnesses += 1;
 		const down = facet.normal[1] < 0;

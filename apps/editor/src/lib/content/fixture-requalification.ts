@@ -286,6 +286,19 @@ export function requalifyFixtureCandidate(
 			`${production.id}'s recorded contact is not its measured lowest bound.`,
 		);
 	}
+	if (
+		production.bounds.max[1] === undefined ||
+		!close(
+			production.contactMinY < 0 ? 0 : production.bounds.max[1],
+			production.bounds.max[1],
+			1e-6,
+		)
+	) {
+		return defer(
+			'contact-mismatch',
+			`${production.id}'s body top is not its measured highest bound.`,
+		);
+	}
 	if (!closePoint(production.mountDatum, measured.mountDatum)) {
 		return defer(
 			'contact-mismatch',
@@ -331,12 +344,14 @@ export function requalifyFixtureCandidate(
 	}
 
 	// Every gate passed: emit the admission record the catalogue reads.
+	const measuredTop = Math.max(0, production.bounds.max[1]!);
 	const verification: CuratedFixtureVerification = {
 		assetId: production.id,
 		mount: production.mount,
 		verificationId: production.verificationId,
 		mountDatum: [...production.mountDatum],
 		contactMinY: production.contactMinY,
+		contactMaxY: measuredTop,
 		footprint: {
 			width: production.footprint.width,
 			depth: production.footprint.depth,

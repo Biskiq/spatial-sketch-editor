@@ -23,6 +23,8 @@ export type CuratedFixtureVerification = {
 	/** The production asset frame's mount datum; always the origin after ingestion. */
 	mountDatum: readonly [number, number, number];
 	contactMinY: number;
+	/** The body's measured top above the mount datum (0 for a hanging fixture). */
+	contactMaxY: number;
 	footprint: {
 		readonly width: number;
 		readonly depth: number;
@@ -49,6 +51,7 @@ export const CURATED_FIXTURE_VERIFICATIONS: readonly CuratedFixtureVerification[
 		verificationId: 'd8c2-hanging-industrial-production-v1',
 		mountDatum: [0, 0, 0],
 		contactMinY: -1.3553501134738326,
+		contactMaxY: 0,
 		footprint: {
 			width: 0.5496764323237942,
 			depth: 0.5496764323237942,
@@ -75,6 +78,7 @@ export const CURATED_FIXTURE_VERIFICATIONS: readonly CuratedFixtureVerification[
 		verificationId: 'd8c2-lantern-chandelier-01-production-v1',
 		mountDatum: [0, 0, 0],
 		contactMinY: -0.8775878466629905,
+		contactMaxY: 0,
 		footprint: {
 			width: 0.5792020866095106,
 			depth: 0.574595466851033,

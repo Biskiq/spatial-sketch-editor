@@ -323,6 +323,16 @@ describe('mount certification — body clearance', () => {
 		expect(verdict.kind).toBe('clear');
 	});
 
+	it('refuses a body five millimetres through a floor', () => {
+		const verdict = certifyBodyClearance({
+			body: body(-0.005, 1.5),
+			facets: [floor, lid],
+			contact: null,
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('floor-penetration');
+	});
+
 	it('refuses a body through a floor', () => {
 		const verdict = certifyBodyClearance({
 			body: body(-0.02, 1.5),
@@ -343,7 +353,20 @@ describe('mount certification — body clearance', () => {
 		if (verdict.kind === 'refused') expect(verdict.code).toBe('overhead-penetration');
 	});
 
-	it('permits only the certified canopy contact', () => {
+	it('permits only the certified canopy contact within its depth', () => {
+		const verdict = certifyBodyClearance({
+			body: body(0.5, LID + 0.005),
+			facets: [floor, lid],
+			contact: {
+				surface: 'room-lid:room-1',
+				frame: overheadFrame(),
+				footprint: { outline: rectangle(0.3) },
+			},
+		});
+		expect(verdict.kind).toBe('clear');
+	});
+
+	it('refuses a body twenty millimetres through the lid even at the contact', () => {
 		const verdict = certifyBodyClearance({
 			body: body(0.5, LID + 0.02),
 			facets: [floor, lid],
@@ -353,7 +376,8 @@ describe('mount certification — body clearance', () => {
 				footprint: { outline: rectangle(0.3) },
 			},
 		});
-		expect(verdict.kind).toBe('clear');
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('overhead-penetration');
 	});
 
 	it('keeps Wall solids out of body clearance', () => {

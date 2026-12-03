@@ -53,7 +53,7 @@ export function armCuratedFixture(services: StageAdapterServices, fixture: Curat
 							depth: verification.footprint.depth,
 							outline: verification.footprint.outline,
 						},
-						body: { minY: verification.contactMinY, maxY: 0 },
+						body: { minY: verification.contactMinY, maxY: verification.contactMaxY },
 					},
 				}),
 	});

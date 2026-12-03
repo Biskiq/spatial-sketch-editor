@@ -128,10 +128,14 @@ export function ceilingFixtureMountWitness(input: {
 	const footprint: MountFootprint = {
 		outline: rotateOutline(facts.footprint.outline, input.yaw ?? 0),
 	};
-	// Clearance reads the body's world X/Z polygon; only the contact is in the
-	// mount frame. A ceiling frame's local X/Z is world X/Z, shifted to its origin.
+	// Clearance reads the body's world X/Z polygon. The contact polygon is in
+	// the host plane, so map its local u/v through the frame's own in-plane
+	// tangent/up: a rotated lid must rotate the fixture's body with it.
 	const bodyOutline = footprint.outline.map(
-		([u, v]): LayoutVec2 => [frame.origin[0] + u, frame.origin[2] + v],
+		([u, v]): LayoutVec2 => [
+			frame.origin[0] + frame.tangent[0] * u + frame.up[0] * v,
+			frame.origin[2] + frame.tangent[2] * u + frame.up[2] * v,
+		],
 	);
 	const body: MountBody = {
 		footprint: bodyOutline,
