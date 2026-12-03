@@ -47,6 +47,17 @@ import {
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
 import { sceneEntityBaseY, wallBaseY } from '../subject-base';
+
+/**
+ * The base a new Artwork stands on: the hit Wall's own Level base, or the
+ * working datum when it is created in free air (ML6b).
+ */
+function artworkBaseY(
+	domain: Parameters<typeof wallBaseY>[0],
+	hit: { readonly wallId?: string } | null,
+): number {
+	return hit?.wallId === undefined ? domain.datumMeters : wallBaseY(domain, hit.wallId);
+}
 import type { ProjectApi } from '$lib/platform/project-persistence';
 import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import type { StageAdapterServices } from '../stage-adapter-host';
@@ -251,12 +262,10 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 						.sub(new Vector3(...reading.eye))
 						.normalize()
 						.toArray();
-					// ML6b: a hung Artwork reads the base of the Wall it hangs on.
-					const hangBaseY = wallBaseY(snapshot.domain, hit.wallId);
 					const pose = artworkPlacement(
 						ray.ray,
 						hit,
-						hangBaseY,
+						artworkBaseY(snapshot.domain, hit),
 						reading.eye,
 						forward,
 						snapshot.domain.geometry,
@@ -312,10 +321,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 				candidate,
 				sceneEntityBaseY(snapshot.domain, drag.entity.position),
 			);
-			return {
-				...candidate,
-				position: snapArtworkHeight(candidate.position, guides).position,
-			};
+			return { ...candidate, position: snapArtworkHeight(candidate.position, guides).position };
 		}
 		return resizeArtworkAtRay(drag.entity, drag.mode, ray.ray);
 	}
@@ -342,10 +348,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 				? { rotation: candidate.rotation }
 				: drag.mode === 'move'
 					? { position: candidate.position }
-					: {
-							position: candidate.position,
-							widthMeters: candidate.widthMeters,
-						},
+					: { position: candidate.position, widthMeters: candidate.widthMeters },
 			{ target: candidate.id, expectedRevision: drag.lease.acceptedRevision },
 		);
 		if (input.services() === services && result.kind === 'refused') input.onNotice(result.message);
@@ -366,13 +369,10 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			.sub(new Vector3(...reading.eye))
 			.normalize()
 			.toArray();
-		// A new Artwork hangs on the hit Wall's base; in free air it is created on the working datum.
 		return artworkPlacement(
 			ray.ray,
 			hit,
-			hit?.wallId !== undefined
-				? wallBaseY(snapshot.domain, hit.wallId)
-				: snapshot.domain.datumMeters,
+			artworkBaseY(snapshot.domain, hit),
 			reading.eye,
 			forward,
 			snapshot.domain.geometry,

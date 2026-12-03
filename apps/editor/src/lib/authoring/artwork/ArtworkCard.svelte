@@ -4,7 +4,7 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRANSFORM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
+	import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 	import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
 	import { artworkCommand } from './artwork-command';
 

@@ -14,7 +14,7 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { LookCardStratum } from '../look/look-authoring.svelte';
 import { sceneMemberEraseNotice } from '../scene/selection-target';
-import { sceneEntityBaseY } from '../stage/subject-base';
+import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import ArtworkCard from './ArtworkCard.svelte';
 import { artworkCommand } from './artwork-command';
 import { artworkHangingGuides, snapArtworkHeight } from './artwork-hanging';
@@ -40,9 +40,7 @@ function pickArtworkFile(): Promise<File | null> {
 			input.remove();
 			resolve(file);
 		};
-		input.addEventListener('change', () => finish(input.files?.[0] ?? null), {
-			once: true,
-		});
+		input.addEventListener('change', () => finish(input.files?.[0] ?? null), { once: true });
 		input.addEventListener('cancel', () => finish(null), { once: true });
 		timer = window.setTimeout(() => finish(null), 60_000);
 		input.click();
@@ -212,11 +210,7 @@ export function createArtworkAuthoring(host: {
 			const result = await artworkCommand(
 				services,
 				ARTWORK_PLACE,
-				{
-					assetId: entry.assetId,
-					position: candidate.position,
-					rotation: candidate.rotation,
-				},
+				{ assetId: entry.assetId, position: candidate.position, rotation: candidate.rotation },
 				{ create: id },
 			);
 			if (host.services() !== services) return;
@@ -291,10 +285,7 @@ export function createArtworkAuthoring(host: {
 		if (!entity || !services) return null;
 		return {
 			facts: [
-				{
-					label: 'Source',
-					value: `${entity.source.pixelWidth} × ${entity.source.pixelHeight} px`,
-				},
+				{ label: 'Source', value: `${entity.source.pixelWidth} × ${entity.source.pixelHeight} px` },
 			],
 			writer: {
 				adapterId: 'scene',

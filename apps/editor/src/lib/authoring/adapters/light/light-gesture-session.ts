@@ -19,7 +19,7 @@ import type {
 	StageAdapterServices,
 	StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
+import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { acceptFormCommand } from '../scene/form-card-command';
 import { lightForward, rotationForLightDirection } from '../../look/light-aim';
 import {
@@ -71,11 +71,34 @@ type Gesture = {
 /** How a mark press resolved: started, refused by the lease, or not a Light mark. */
 export type LightGestureBegin = 'started' | 'blocked' | 'none';
 
+/** The captured edit a mark handle names, or `null` for any other mark. */
+function lightGestureKind(handleId: string | undefined): GestureKind | null {
+	switch (handleId) {
+		case 'light-body':
+			return 'move';
+		case 'light-height':
+			return 'height';
+		case 'light-aim':
+			return 'aim';
+		case 'light-range':
+		case 'light-reach':
+			return 'range';
+		case 'light-angle':
+			return 'angle';
+		case 'light-penumbra':
+			return 'penumbra';
+		default:
+			return null;
+	}
+}
+
 export type LightGestureSession = {
 	/** A mark gesture is captured. */
 	readonly active: boolean;
 	/** The dragged copy of the light, while captured; the marks and guides read it. */
 	readonly entity: Light | null;
+	/** The captured Level base, so marks and guides never re-base mid-drag (ML6b). */
+	readonly baseY: number | null;
 	/** Press on a mark: capture the selected light, then take the lease. */
 	begin(
 		intent: StagePointerIntent,
@@ -112,20 +135,7 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 	): Gesture | null {
 		const entity = selectedLight(adapterContext);
 		if (entity === null) return null;
-		const kind: GestureKind | null =
-			handleId === 'light-body'
-				? 'move'
-				: handleId === 'light-height'
-					? 'height'
-					: handleId === 'light-aim'
-						? 'aim'
-						: handleId === 'light-range' || handleId === 'light-reach'
-							? 'range'
-							: handleId === 'light-angle'
-								? 'angle'
-								: handleId === 'light-penumbra'
-									? 'penumbra'
-									: null;
+		const kind = lightGestureKind(handleId);
 		if (kind === null) return null;
 		refusal.clear();
 		const baseY = sceneEntityBaseY(adapterContext.snapshot.domain, entity.position);
@@ -252,17 +262,11 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 					: current.kind === 'aim'
 						? { rotation: [...entity.rotation] }
 						: current.kind === 'range'
-							? {
-									range: lightRange(entity) ?? (entity.light === 'point' ? 3 : 5),
-								}
+							? { range: lightRange(entity) ?? (entity.light === 'point' ? 3 : 5) }
 							: current.kind === 'penumbra'
-								? {
-										penumbra: entity.light === 'spot' ? (entity.penumbra ?? 0) : 0,
-									}
+								? { penumbra: entity.light === 'spot' ? (entity.penumbra ?? 0) : 0 }
 								: current.kind === 'angle'
-									? {
-											angle: entity.light === 'spot' ? entity.angle : LIGHT_DEFAULT_SPOT_ANGLE,
-										}
+									? { angle: entity.light === 'spot' ? entity.angle : LIGHT_DEFAULT_SPOT_ANGLE }
 									: { rotation: [...entity.rotation] };
 		install.open();
 		try {
@@ -289,6 +293,9 @@ export function createLightGestureSession(deps: LightGestureDeps): LightGestureS
 		},
 		get entity() {
 			return gesture?.entity ?? null;
+		},
+		get baseY() {
+			return gesture?.baseY ?? null;
 		},
 		begin(intent, adapterContext, shift) {
 			const next = beginGesture(intent.handleId, adapterContext, shift);

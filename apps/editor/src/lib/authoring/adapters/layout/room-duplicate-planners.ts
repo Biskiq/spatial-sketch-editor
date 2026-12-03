@@ -67,6 +67,12 @@ import {
 } from '@portfolio/project-model/units';
 
 import { layoutSubjectReference } from './drawing-planners';
+import { pointerWorkingPlanePoint } from './stage-pointer';
+import {
+	roomBaseY,
+	type StageAdapterContext,
+	type StageAdapterServices,
+} from '$lib/authoring/stage/stage-adapter-host';
 import { layoutPlanner, registerLayoutSurfaceLineage } from './precision';
 import { ROOM_DUPLICATE_COINCIDENT_MESSAGE, roomDuplicateRefusalWords } from './refusals';
 
@@ -270,4 +276,19 @@ function roomDuplicatePlanner(): DomainPlanner<ProjectEnvelope> {
 
 export function createRoomDuplicatePlanners(): readonly DomainPlanner<ProjectEnvelope>[] {
 	return [roomDuplicatePlanner()];
+}
+
+/** The pointer on a source Room's own base: a copy stays on that Room's Level (ML6b). */
+export function roomDuplicatePoint(
+	ctx: StageAdapterContext,
+	css: readonly [number, number],
+	roomId: string | undefined,
+): readonly [number, number] | null {
+	if (roomId === undefined) return null;
+	return pointerWorkingPlanePoint(ctx, css, roomBaseY(ctx.snapshot.domain, roomId));
+}
+
+/** Whether the live task is the Duplicate journey. */
+export function roomDuplicateTaskSelected(services: StageAdapterServices): boolean {
+	return services.stage.session.task()?.kind === LAYOUT_ROOM_DUPLICATE_KIND;
 }

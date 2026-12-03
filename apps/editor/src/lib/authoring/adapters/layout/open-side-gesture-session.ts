@@ -49,7 +49,7 @@ import {
 	type StageKeyboardIntent,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { roomBaseY, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 
 import { openSideRefusalWords } from './refusals';
@@ -58,6 +58,7 @@ import {
 	LAYOUT_OPEN_SIDE_SLIDE_KIND,
 	openSideOffsetIntent,
 	openSideSlideIntent,
+	sameEdge,
 } from './open-side-planners';
 import {
 	datumSnapDistance,
@@ -65,7 +66,6 @@ import {
 	type LayoutManipulationPorts,
 } from './manipulation-support';
 import { pointerWorkingPlanePoint } from './stage-pointer';
-import { roomBaseY } from '$lib/authoring/stage/subject-base';
 import { candidatePreviewOf } from './candidate-preview';
 import { resolvePlanarDragSnap, type LayoutSnapWinner } from './snap';
 import { wallStationFrame, type WallStationFrame } from './precision-frames';
@@ -120,15 +120,6 @@ type SlideGesture = {
 };
 
 type OpenSideGesture = OffsetGesture | SlideGesture;
-
-function sameEdge(
-	first: { readonly startJunctionId: string; readonly endJunctionId: string },
-	second: { readonly startJunctionId: string; readonly endJunctionId: string },
-): boolean {
-	return (
-		first.startJunctionId === second.startJunctionId && first.endJunctionId === second.endJunctionId
-	);
-}
 
 function clean(value: number): number {
 	return Number(value.toFixed(9));
@@ -389,10 +380,7 @@ export function createOpenSideGestureSession({
 	function beginOffset(
 		intent: StagePointerIntent,
 		ctx: StageAdapterContext,
-		addressed: {
-			readonly startJunctionId: string;
-			readonly endJunctionId: string;
-		},
+		addressed: { readonly startJunctionId: string; readonly endJunctionId: string },
 	): boolean {
 		const roomId = selectedOpenRoomId(ctx);
 		if (roomId === null) return false;
@@ -618,10 +606,7 @@ export function createOpenSideGestureSession({
 			const handleId =
 				intent.handleId ??
 				(() => {
-					const hit = services.stage.hitMark({
-						css: intent.css,
-						coarse: intent.coarse === true,
-					});
+					const hit = services.stage.hitMark({ css: intent.css, coarse: intent.coarse === true });
 					return hit !== null && hit.adapterId === 'layout' && hit.role === 'edit'
 						? hit.id
 						: undefined;
@@ -763,7 +748,6 @@ export function createOpenSideGestureSession({
 	function previews(_workingY: number): readonly StageCandidatePreview[] | null {
 		const current = openSideGesture;
 		if (current === null) return null;
-		// ML6b: the candidate stands on its Room's own base.
 		const y = roomBaseY(services.stage.snapshot().domain, current.roomId);
 		if (current.kind === 'offset') {
 			if (current.offset === 0) return [];
@@ -795,10 +779,7 @@ export function createOpenSideGestureSession({
 			candidatePreviewOf({
 				id: PREVIEW_ID,
 				role: current.refusal === null ? 'subject' : 'refused',
-				geometry: {
-					polygons: [previewPolygon(source, current.roomId, y)],
-					segments: [],
-				},
+				geometry: { polygons: [previewPolygon(source, current.roomId, y)], segments: [] },
 				labels: [label],
 				snap: current.snap === null ? undefined : { world: label.world, name: current.snap.name },
 			}),

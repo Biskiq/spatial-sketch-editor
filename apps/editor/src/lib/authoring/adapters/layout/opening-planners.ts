@@ -469,3 +469,24 @@ export function openingResizeIntent(
 		input,
 	);
 }
+
+/** One claimed Opening mark's bounded operation: a move or a coupled edge/corner. */
+export type OpeningMarkAction =
+	| { readonly kind: 'slide' }
+	| { readonly kind: 'edge'; readonly edge: OpeningResizeEdge }
+	| { readonly kind: 'corner'; readonly corner: OpeningResizeCorner };
+
+/** The bounded Opening operation a cursor mark names, or `null` for another mark. */
+export function openingMarkAction(markId: string): OpeningMarkAction | null {
+	if (markId === 'layout-opening-position') return { kind: 'slide' };
+	if (markId === 'layout-opening-width-start') return { kind: 'edge', edge: 'left' };
+	if (markId === 'layout-opening-width-end') return { kind: 'edge', edge: 'right' };
+	if (markId === 'layout-opening-height-top') return { kind: 'edge', edge: 'top' };
+	if (markId === 'layout-opening-sill-bottom') return { kind: 'edge', edge: 'bottom' };
+	const corner = markId.startsWith('layout-opening-corner-')
+		? markId.slice('layout-opening-corner-'.length)
+		: '';
+	return ['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(corner)
+		? { kind: 'corner', corner: corner as OpeningResizeCorner }
+		: null;
+}

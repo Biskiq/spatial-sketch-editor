@@ -37,7 +37,8 @@ import {
 	segmentIntervalInHalfPlanes,
 } from '../stage/slice/slice-clip-2d';
 import { type ResolvedCutaway } from '../stage/cutaway/cutaway-resolved';
-import { wallBaseY } from '../stage/subject-base';
+import { junctionBaseY, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
+import { cutawayCapSurfacesOf } from '../stage/cutaway/cutaway-resolved';
 
 /** The aperture faces and the reveals between them are pickable, but never drawn. */
 export function openingRayHit(ray: Ray, faces: readonly Vector3[][]): Vector3 | null {
@@ -77,10 +78,7 @@ export function closestOnCssSegment(
 	const dy = end[1] - start[1];
 	const squared = dx * dx + dy * dy;
 	if (squared === 0) {
-		return {
-			distance: Math.hypot(point[0] - start[0], point[1] - start[1]),
-			amount: 0,
-		};
+		return { distance: Math.hypot(point[0] - start[0], point[1] - start[1]), amount: 0 };
 	}
 	const raw = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / squared;
 	const amount = Math.min(1, Math.max(0, raw));
@@ -112,10 +110,7 @@ type StagePickSurface =
 			readonly geometry: PlanFragmentGeometry;
 	  };
 
-export type StagePick = {
-	readonly distanceCss: number;
-	readonly surface: StagePickSurface;
-};
+export type StagePick = { readonly distanceCss: number; readonly surface: StagePickSurface };
 
 /** The surface kinds, for the Slice-aware tests (they never need the whole type graph). */
 export type { StagePickSurface };
@@ -389,8 +384,7 @@ export function pickSurfacesOf(
 	if (fragment.ref.sourceKind !== 'wall') return [flat];
 	const wall = indexedCompiledWall(geometry, fragment.ref.sourceId);
 	if (wall === undefined) return [flat];
-	// ML6b: the Wall's floor-local spans are lifted by its own base, never the
-	// working datum, so a Wall on another Level is picked where it is drawn.
+	// ML6b: a Wall's floor-local spans are lifted by its own base, so it is picked where drawn.
 	const baseY = wallBaseY({ geometry, datumMeters }, wall.wallId);
 	const faceAtWallHeight = (): readonly StagePickSurface[] =>
 		planSegments(fragment.geometry).map(([start, end]) => ({
@@ -437,33 +431,16 @@ export function pickSurfacesOf(
 }
 
 /**
- * The stub's horizontal top as a pick surface.
- *
- * A ray that lands on the cap from above selects the Wall, exactly like a ray on
- * the stub's face. The band is `cutWallBandsOf` — the same compiled centreline and
- * thickness Paper's cut uses — over the spans solid at the stub height; it is
- * never drawn here.
+ * The base a Plan pick snaps to: the subject's own Level, never the working
+ * datum (ML6b). One reader for the Wall ends and the Junctions between them.
  */
-function cutawayCapSurfacesOf(
-	wall: NonNullable<ReturnType<typeof indexedCompiledWall>>,
-	/** The fragment's own compiled spans, so a cap cannot answer for a sibling interval. */
-	matching: NonNullable<ReturnType<typeof indexedCompiledWall>>['solidSpans'],
-	stubTopY: number,
-	baseY: number,
-): readonly StagePickSurface[] {
-	const localStub = stubTopY - baseY;
-	const spans: CutWallSpan[] = matching
-		.filter((span) => span.bottomY <= localStub + 1e-6 && localStub <= span.topY - 1e-6)
-		.map((span) => ({
-			startDistance: span.startDistance,
-			endDistance: span.endDistance,
-		}));
-	if (spans.length === 0) return [];
-	return cutWallBandsOf(wall, spans).map((polygon) => ({
-		kind: 'flat' as const,
-		elevationMeters: stubTopY,
-		geometry: { kind: 'polygon' as const, polygon },
-	}));
+export function planPickBaseY(
+	domain: { readonly geometry: CompiledLayoutGeometry; readonly datumMeters: number },
+	subject: { readonly kind: 'wall' | 'junction'; readonly id: string },
+): number {
+	return subject.kind === 'wall'
+		? wallBaseY(domain, subject.id)
+		: junctionBaseY(domain, subject.id);
 }
 
 /**
@@ -484,10 +461,7 @@ function capSurfacesOf(
 	if (slice === null || slice.kind === 'drawn') return [];
 	if (fragment.ref.stream !== 'cut') return [];
 	if (interval === null) return [];
-	const span: CutWallSpan = {
-		startDistance: interval.start,
-		endDistance: interval.end,
-	};
+	const span: CutWallSpan = { startDistance: interval.start, endDistance: interval.end };
 	return cutWallBandsOf(wall, [span]).map((polygon) => ({
 		kind: 'flat' as const,
 		elevationMeters: slice.cutY,

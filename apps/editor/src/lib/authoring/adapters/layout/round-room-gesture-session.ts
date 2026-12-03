@@ -29,7 +29,7 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { candidatePreviewOf, wallCenterlinePaper } from './candidate-preview';
 import { snapRadius } from './snap';
 import { pointerWorkingPlanePoint } from './stage-pointer';
-import { roomBaseY } from '$lib/authoring/stage/subject-base';
+import { roomBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { selectedRoundRoom } from './layout-subjects';
 import { roundRoomRadiusIntent } from './round-room-planners';
 import { isPointerDrag, type LayoutManipulationPorts } from './manipulation-support';

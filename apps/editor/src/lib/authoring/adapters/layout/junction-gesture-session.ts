@@ -1,4 +1,4 @@
-import { planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
+import { junctionBaseY, planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	mintLayoutIdCapture,
 	type LayoutSurfaceLineage,
@@ -27,8 +27,7 @@ import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host
 
 import { dissolveRefusalWords, wallJoinRefusalWords, wallRefusalWords } from './refusals';
 import { LAYOUT_WALL_JOIN_KIND, wallJoinIntent } from './join-planners';
-import { pointerWorkingPlanePoint } from './stage-pointer';
-import { junctionBaseY } from '$lib/authoring/stage/subject-base';
+import { junctionMarkDistance, pointerWorkingPlanePoint } from './stage-pointer';
 import type { StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	planNumericEntryField,
@@ -242,10 +241,7 @@ export function createJunctionGestureSession({
 			return false;
 		}
 		const selected = selectedWall(adapterContext);
-		let nearest: {
-			readonly value: IdleJunctionHover;
-			readonly distanceCss: number;
-		} | null = null;
+		let nearest: { readonly value: IdleJunctionHover; readonly distanceCss: number } | null = null;
 		for (const junction of adapterContext.snapshot.domain.geometry.junctions ?? []) {
 			const junctionId = junction.junctionId;
 			if (
@@ -257,18 +253,8 @@ export function createJunctionGestureSession({
 			const wallIds = incidentWallIds(junctionId);
 			const wallId = wallIds[0];
 			if (wallId === undefined) continue;
-			const projected = adapterContext.project([
-				junction.point[0],
-				junctionBaseY(adapterContext.snapshot.domain, junctionId),
-				junction.point[1],
-			]);
-			if (projected === null) continue;
-			const local: LayoutVec2 = [
-				projected[0] - adapterContext.evaluation.rect.left,
-				projected[1] - adapterContext.evaluation.rect.top,
-			];
-			const distanceCss = Math.hypot(intent.css[0] - local[0], intent.css[1] - local[1]);
-			if (distanceCss > 10) continue;
+			const distanceCss = junctionMarkDistance(adapterContext, intent.css, junction);
+			if (distanceCss === null || distanceCss > 10) continue;
 			const value = {
 				junctionId,
 				point: [junction.point[0], junction.point[1]] as LayoutVec2,
@@ -308,6 +294,7 @@ export function createJunctionGestureSession({
 		const source = document.junctions.find((candidate) => candidate.id === junctionId);
 		if (source === undefined) return [];
 		const point = active?.request?.point ?? active?.startPoint ?? hover!.point;
+		const baseY = active?.baseY ?? junctionBaseY(adapterContext.snapshot.domain, junctionId);
 		const numericValue =
 			active?.numeric === null || active === null
 				? null
@@ -324,11 +311,7 @@ export function createJunctionGestureSession({
 				id: 'layout-junction-hover',
 				kind: 'point',
 				role: 'edit',
-				anchor: [
-					point[0],
-					active?.baseY ?? junctionBaseY(adapterContext.snapshot.domain, junctionId),
-					point[1],
-				],
+				anchor: [point[0], baseY, point[1]],
 				// The armed mark is the join's own operation, not a Junction move with a
 				// different caption: label, verb and planner all name the join it will
 				// accept. The handle id is unchanged, so gesture ownership is untouched.
@@ -525,10 +508,7 @@ export function createJunctionGestureSession({
 				point: request.point,
 			}) ?? null;
 		junctionGesture.attempt = attempted;
-		const planned = junctionGesture.readPreview({
-			...request,
-			kind: 'junction-move',
-		});
+		const planned = junctionGesture.readPreview({ ...request, kind: 'junction-move' });
 		if (planned.kind === 'refused') {
 			junctionGesture.request = null;
 			junctionGesture.proposal = null;
@@ -629,8 +609,6 @@ export function createJunctionGestureSession({
 		if (junctionGesture !== null) junctionGesture.numeric = next;
 	}
 	function previews(workingY: number, refusal: string | null) {
-		// An active gesture draws on its Junction's own base; the working datum
-		// remains only for a preview with no subject.
 		const y = junctionGesture?.baseY ?? workingY;
 		const { world, snapOf } = previewCoordinates(y);
 		const activeJunction = junctionGesture;

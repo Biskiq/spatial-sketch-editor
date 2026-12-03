@@ -23,7 +23,7 @@
 	import { restingObjectsOnFloorRegion } from './region-resting';
 	import {
 		compactMeasure,
-		indexLabels,
+		indexLabels, levelBaseY,
 		stageLayout,
 		type StageAdapterServices
 	} from '$lib/authoring/stage/stage-adapter-host';
@@ -46,7 +46,6 @@
 	} from './region-planners';
 	import { regionSectionFrame, regionSectionKey, regionSectionOf } from './region-section';
 	import { regionFitRefusalWords } from './refusals';
-	import { levelBaseY } from '../../stage/subject-base';
 
 	let {
 		services,
@@ -101,7 +100,6 @@
 		)
 	);
 	const READING_LABELS = { crosses: 'Crosses', meets: 'Meets', unavailable: 'Not certified on this roof' };
-	// ML6b: the Region's own Level base, never the working datum.
 	const datum = $derived(levelBaseY(snapshot.domain, region?.levelId));
 	const restingObjects = $derived(
 		region === null ? 0 : restingObjectsOnFloorRegion(snapshot, region.id)

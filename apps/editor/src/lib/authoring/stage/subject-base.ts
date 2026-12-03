@@ -61,9 +61,13 @@ const SCENE_LEVEL_TOLERANCE_METERS = 1e-6;
  */
 export function sceneEntityBaseY(
 	domain: SubjectBaseDomain,
-	position: readonly [number, number, number],
+	/** An absent entity (a Card with no Light) is drawn where it would be created. */
+	position: readonly [number, number, number] | undefined,
 ): number {
-	return sceneEntityLevel(domain, position)?.baseY ?? domain.datumMeters;
+	return (
+		(position === undefined ? undefined : sceneEntityLevel(domain, position)?.baseY) ??
+		domain.datumMeters
+	);
 }
 
 /** The compiled Level a Scene entity stands in and its base, or `null` with no compiled Level. */

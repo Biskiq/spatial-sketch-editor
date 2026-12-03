@@ -16,8 +16,7 @@
 	 */
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { wallFirstWallLength, type FixedWallEndpoint } from '@portfolio/layout-core/wall';
-	import { compactMeasure, stageLayout } from '$lib/authoring/stage/stage-adapter-host';
-	import { wallBaseY } from '$lib/authoring/stage/subject-base';
+	import { compactMeasure, stageLayout, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 	import { layoutDisplayLabels, wallSideNames } from '$lib/authoring/look/finish-target-labels';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import type { LayoutFieldState, LayoutInstrument } from './instrument';

@@ -21,17 +21,7 @@ import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
 import { wallRefusalWords } from './refusals';
 import { circleRadiusIntent, circleTranslateIntent } from './drawing-planners';
-import { pointerWorkingPlanePoint } from './stage-pointer';
-import { wallBaseY } from '$lib/authoring/stage/subject-base';
-
-/** The pointer on an existing Wall's own base plane (ML6b). */
-function wallPointer(
-	context: StageAdapterContext,
-	css: readonly [number, number],
-	wallId: string,
-): readonly [number, number] | null {
-	return pointerWorkingPlanePoint(context, css, wallBaseY(context.snapshot.domain, wallId));
-}
+import { planPointOnBase, subjectBaseOf, wallBaseOf, wallPointer } from './stage-pointer';
 import {
 	curvedWallPointAt,
 	previewWallKnotDelete,
@@ -219,7 +209,7 @@ export function createCurveGestureSession({
 				subject: { kind: 'wall', wallId: current.wallId },
 				contentRevision,
 				point: current.attemptPoint ?? current.anchor,
-				baseY: wallBaseY(services.stage.snapshot().domain, current.wallId),
+				baseY: wallBaseOf(services.stage.snapshot(), current.wallId),
 				text:
 					outcome.code === 'planner-rejected'
 						? outcome.message
@@ -347,10 +337,7 @@ export function createCurveGestureSession({
 			if (intent.handleId !== undefined) return false;
 			const selected = selectedClosedWall(adapterContext);
 			if (selected === null) return false;
-			const hit = services.stage.hitMark({
-				css: intent.css,
-				coarse: intent.coarse === true,
-			});
+			const hit = services.stage.hitMark({ css: intent.css, coarse: intent.coarse === true });
 			if (hit !== null) return false;
 			const picked = services.stage.resolvePick({
 				css: intent.css,
@@ -493,10 +480,7 @@ export function createCurveGestureSession({
 			// Wall reaches the bend — straight and curved alike.
 			let effectiveHandle = handle;
 			if (effectiveHandle === undefined) {
-				const hit = services.stage.hitMark({
-					css: intent.css,
-					coarse: intent.coarse === true,
-				});
+				const hit = services.stage.hitMark({ css: intent.css, coarse: intent.coarse === true });
 				if (hit !== null) {
 					const bendMark =
 						hit.adapterId === 'layout' &&
@@ -521,16 +505,13 @@ export function createCurveGestureSession({
 					return false;
 			}
 			const resolvedKnotMark = effectiveHandle?.startsWith('layout-wall-knot:') === true;
+			const knotBase = wallBaseOf(adapterContext.snapshot, source.id);
 			// Reuse a stored knot only when it is within the visible 10 CSS px mark
 			// promotion radius. The 0.35 m body fallback is not a mark radius.
 			const nearestKnot =
 				!resolvedKnotMark && effectiveHandle === undefined && source.centerline.kind !== 'line'
 					? source.centerline.knots.find((candidate) => {
-							const projected = adapterContext.project([
-								candidate.point[0],
-								wallBaseY(adapterContext.snapshot.domain, source.id),
-								candidate.point[1],
-							]);
+							const projected = adapterContext.project(planPointOnBase(candidate.point, knotBase));
 							return (
 								projected !== null &&
 								Math.hypot(
@@ -838,13 +819,8 @@ export function createCurveGestureSession({
 	}
 
 	function previews(workingY: number) {
-		// ML6b: the active gesture's candidate stands on its Wall's own base.
-		const subjectWallId =
-			circleRadiusGesture?.wallId ?? circleTranslateGesture?.wallId ?? bendGesture?.wallId;
-		const y =
-			subjectWallId === undefined
-				? workingY
-				: wallBaseY(services.stage.snapshot().domain, subjectWallId);
+		const id = bendGesture?.wallId ?? circleRadiusGesture?.wallId ?? circleTranslateGesture?.wallId;
+		const y = subjectBaseOf(services.stage, id, workingY);
 		const { world } = previewCoordinates(y);
 		// The radius grip's candidate is the same resized closed Wall the
 		// release writes. A refused radius draws no geometry and names its reason.
@@ -898,35 +874,18 @@ export function createCurveGestureSession({
 							: 'layout-candidate-wall-bend',
 						role: 'subject',
 						geometry: wallProposalPaper(
-							[
-								{
-									wallId: activeBend.wallId,
-									points: [...activeBend.previewPoints],
-								},
-							],
+							[{ wallId: activeBend.wallId, points: [...activeBend.previewPoints] }],
 							y,
 						),
 						...(activeBend.removal
-							? {
-									labels: [
-										{
-											world: world(activeBend.anchor),
-											text: 'Remove bend point',
-										},
-									],
-								}
+							? { labels: [{ world: world(activeBend.anchor), text: 'Remove bend point' }] }
 							: {}),
 					}),
 				];
 			}
 			if (activeBend.attemptPoints.length >= 2) {
 				const geometry = wallProposalPaper(
-					[
-						{
-							wallId: activeBend.wallId,
-							points: [...activeBend.attemptPoints],
-						},
-					],
+					[{ wallId: activeBend.wallId, points: [...activeBend.attemptPoints] }],
 					y,
 				);
 				return [
@@ -940,12 +899,7 @@ export function createCurveGestureSession({
 						...(activeBend.refusal === null || activeBend.attemptPoint === null
 							? {}
 							: {
-									labels: [
-										{
-											world: world(activeBend.attemptPoint),
-											text: activeBend.refusal,
-										},
-									],
+									labels: [{ world: world(activeBend.attemptPoint), text: activeBend.refusal }],
 								}),
 					}),
 				];

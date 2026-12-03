@@ -2,7 +2,7 @@ import type {
 	StageAdapterContext,
 	StageHandleDescriptor,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { sceneEntityBaseY } from '$lib/authoring/stage/subject-base';
+import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { lightForward } from '../../look/light-aim';
 import { radiansToDegrees } from '../../look/light-units';
 import {
@@ -24,10 +24,12 @@ export function lightMarkDescriptors(
 	light: Light,
 	adapterContext: StageAdapterContext,
 	refusalNow: string | null,
+	/** The captured gesture base: a live drag never re-bases its own readout. */
+	baseY?: number,
 ): readonly StageHandleDescriptor[] {
 	const forward = lightForward(light.rotation);
 	// ML6b: the Light's own Level base, never the working datum.
-	const datum = sceneEntityBaseY(adapterContext.snapshot.domain, light.position);
+	const datum = baseY ?? sceneEntityBaseY(adapterContext.snapshot.domain, light.position);
 	const range = lightRange(light);
 	const height = Math.max(0, light.position[1] - datum);
 	const handles: StageHandleDescriptor[] = [

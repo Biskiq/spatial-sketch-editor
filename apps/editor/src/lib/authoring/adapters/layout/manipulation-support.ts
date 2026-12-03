@@ -35,6 +35,20 @@ export function datumSnapDistance(
 	const b = ctx.project([to[0], y, to[1]]);
 	return a === null || b === null ? Infinity : Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
+
+/** The same displacement along a Wall's axis, on that Wall's own base (ML6b). */
+export function wallAxisSnapDistance(
+	ctx: StageAdapterContext,
+	origin: Readonly<LayoutVec2>,
+	axis: Readonly<LayoutVec2>,
+	baseY: number,
+): (from: number, to: number) => number {
+	const at = (distance: number): LayoutVec2 => [
+		origin[0] + axis[0] * distance,
+		origin[1] + axis[1] * distance,
+	];
+	return (from, to) => datumSnapDistance(ctx, at(from), at(to), baseY);
+}
 export function createWallDragReader(baseline: LayoutDocumentWallFirst) {
 	const sampling = createWallSamplingDerivation();
 	const scope = createWallFirstArchitectureVerdictScope(baseline);

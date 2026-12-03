@@ -14,19 +14,18 @@ import {
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
-import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
+import { wallBaseY, type GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import { perfMark } from '$lib/platform/perf-marks';
 
 import {
 	openingResizeIntent,
 	openingResizePatch,
 	openingRefusalWords,
-	type OpeningResizeCorner,
-	type OpeningResizeEdge,
+	openingMarkAction,
+	type OpeningMarkAction,
 	type OpeningResizePayload,
 } from './opening-planners';
 import { pointerWorkingPlanePoint } from './stage-pointer';
-import { wallBaseY } from '$lib/authoring/stage/subject-base';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import {
 	planNumericEntrySubmit,
@@ -71,10 +70,7 @@ type OpeningMarkGesture = {
 	readonly widthAtStart: number;
 	readonly heightAtStart: number;
 	readonly sillAtStart: number;
-	readonly action:
-		| { readonly kind: 'slide' }
-		| { readonly kind: 'edge'; readonly edge: OpeningResizeEdge }
-		| { readonly kind: 'corner'; readonly corner: OpeningResizeCorner };
+	readonly action: OpeningMarkAction;
 	/** Preserve the pointer's grab offset from the specific moving edge/corner. */
 	readonly grabOffsetAlong: number;
 	readonly grabOffsetY: number;
@@ -112,20 +108,6 @@ export function createOpeningGestureSession({
 	planCandidate,
 }: OpeningGesturePorts) {
 	let openingGesture: OpeningMarkGesture | null = null;
-	/** The bounded Opening operation a cursor mark names, or `null`. */
-	function openingMarkAction(markId: string): OpeningMarkGesture['action'] | null {
-		if (markId === 'layout-opening-position') return { kind: 'slide' };
-		if (markId === 'layout-opening-width-start') return { kind: 'edge', edge: 'left' };
-		if (markId === 'layout-opening-width-end') return { kind: 'edge', edge: 'right' };
-		if (markId === 'layout-opening-height-top') return { kind: 'edge', edge: 'top' };
-		if (markId === 'layout-opening-sill-bottom') return { kind: 'edge', edge: 'bottom' };
-		const corner = markId.startsWith('layout-opening-corner-')
-			? markId.slice('layout-opening-corner-'.length)
-			: '';
-		return ['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(corner)
-			? { kind: 'corner', corner: corner as OpeningResizeCorner }
-			: null;
-	}
 	/** The canonical reference an Opening mark's intent addresses. */
 	function openingReference(openingId: string): SemanticReference {
 		const snapshot = services.stage.snapshot();
@@ -133,10 +115,7 @@ export function createOpeningGestureSession({
 			version: 1,
 			domain: 'layout',
 			subject: { kind: 'opening', id: openingId },
-			revision: {
-				kind: 'exact',
-				contentRevision: stageUnitRevision(snapshot, 'layout'),
-			},
+			revision: { kind: 'exact', contentRevision: stageUnitRevision(snapshot, 'layout') },
 			instancePath: [],
 			location: {
 				kind: 'layout-location',
@@ -213,7 +192,6 @@ export function createOpeningGestureSession({
 		frame: WallFrame,
 		station: WallStationFrame,
 	): readonly [number, number, number] | null {
-		// ML6b: the host Wall's own base, never the working datum.
 		const datum = wallBaseY(adapterContext.snapshot.domain, frame.wallId);
 		if (adapterContext.evaluation.settledReading === 'plan') {
 			const point = pointerWorkingPlanePoint(adapterContext, css, datum);
@@ -553,11 +531,7 @@ export function createOpeningGestureSession({
 		}
 		endOpeningGesture();
 		if (pendingOpening?.kind === 'slide') {
-			void commitMarkOpening({
-				openingId,
-				field: 'offset',
-				value: pendingOpening.value,
-			});
+			void commitMarkOpening({ openingId, field: 'offset', value: pendingOpening.value });
 		} else if (pendingOpening?.kind === 'resize') {
 			void commitOpeningResize(pendingOpening.payload);
 		}
@@ -572,10 +546,7 @@ export function createOpeningGestureSession({
 			host: opening.numericHost,
 			field: opening.numericField,
 			ownerId: opening.openingId,
-			candidates: {
-				offset: opening.offsetAtStart,
-				width: opening.widthAtStart,
-			},
+			candidates: { offset: opening.offsetAtStart, width: opening.widthAtStart },
 		};
 	}
 

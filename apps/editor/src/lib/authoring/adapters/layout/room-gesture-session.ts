@@ -28,10 +28,11 @@ import {
 	LAYOUT_ROOM_DUPLICATE_KIND,
 	roomDuplicateIntent,
 	roomDuplicateIsCoincident,
+	roomDuplicatePoint,
+	roomDuplicateTaskSelected,
 } from './room-duplicate-planners';
 import { pointerWorkingPlanePoint } from './stage-pointer';
-import { roomBaseY } from '$lib/authoring/stage/subject-base';
-import type { StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
+import { roomBaseY, type StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
 import { LAYOUT_ROOM_MOVE_KIND, buildLayoutIntent } from './precision';
 import { resolvePlanarDragSnap, type LayoutSnapWinner } from './snap';
 import {
@@ -59,7 +60,6 @@ export function createRoomGestureSession({
 		readonly revision: string;
 		readonly pressCss: readonly [number, number];
 		readonly pressPoint: readonly [number, number];
-		/** The Room's own subject base, captured at press (ML6b, §6.7). */
 		readonly baseY: number;
 		readonly labelWorld: [number, number, number];
 		readonly lease: Extract<GestureAcquisition, { kind: 'granted' }>;
@@ -211,20 +211,12 @@ export function createRoomGestureSession({
 						subject: { kind: 'room', id: current.roomId },
 						revision: { kind: 'exact', contentRevision },
 						instancePath: [],
-						location: {
-							kind: 'layout-location',
-							levelId,
-							structureInstancePath: [],
-						},
+						location: { kind: 'layout-location', levelId, structureInstancePath: [] },
 						componentId: null,
 						capabilityId: null,
 					},
 				],
-				payload: {
-					roomId: current.roomId,
-					deltaX: current.delta[0],
-					deltaZ: current.delta[1],
-				},
+				payload: { roomId: current.roomId, deltaX: current.delta[0], deltaZ: current.delta[1] },
 			}),
 		);
 		if (
@@ -450,28 +442,15 @@ export function createRoomGestureSession({
 		current.snap = snapped.winner;
 	}
 
-	/** The pointer on the source Room's own base: the copy stays on that Level (ML6b). */
-	function roomDuplicatePoint(
-		ctx: StageAdapterContext,
-		css: readonly [number, number],
-	): readonly [number, number] | null {
-		if (roomDuplicate === null) return null;
-		return pointerWorkingPlanePoint(ctx, css, roomBaseY(ctx.snapshot.domain, roomDuplicate.roomId));
-	}
-
-	function roomDuplicateSelected(): boolean {
-		return services.stage.session.task()?.kind === LAYOUT_ROOM_DUPLICATE_KIND;
-	}
-
 	function roomDuplicatePointer(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
-		if (!roomDuplicateSelected()) return false;
+		if (!roomDuplicateTaskSelected(services)) return false;
 		if (intent.phase === 'cancel') {
 			endRoomDuplicate();
 			services.stage.notifySurfaceChange();
 			return true;
 		}
 		if (intent.phase === 'down') {
-			const point = roomDuplicatePoint(ctx, intent.css);
+			const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 			if (point !== null) moveRoomDuplicate(ctx, [point[0], point[1]]);
 			const current = roomDuplicate;
 			if (current === null) {
@@ -488,7 +467,7 @@ export function createRoomGestureSession({
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = roomDuplicatePoint(ctx, intent.css);
+			const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 			if (point !== null) {
 				moveRoomDuplicate(ctx, [point[0], point[1]]);
 				services.stage.notifySurfaceChange();
@@ -500,8 +479,8 @@ export function createRoomGestureSession({
 	}
 
 	function roomDuplicateHover(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
-		if (intent.phase !== 'move' || !roomDuplicateSelected() || roomDuplicate === null) return false;
-		const point = roomDuplicatePoint(ctx, intent.css);
+		if (intent.phase !== 'move' || !roomDuplicateTaskSelected(services)) return false;
+		const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 		if (point === null) return false;
 		moveRoomDuplicate(ctx, [point[0], point[1]]);
 		services.stage.notifySurfaceChange();
@@ -653,7 +632,6 @@ export function createRoomGestureSession({
 	}
 
 	function previews(ctx: StageAdapterContext, _workingY: number) {
-		// ML6b: each preview draws on its source Room's own base.
 		if (roomDuplicate !== null)
 			return roomDuplicatePreviews(ctx, roomBaseY(ctx.snapshot.domain, roomDuplicate.roomId));
 		return roomMove === null ? null : roomMovePreviews(ctx, roomMove.baseY);

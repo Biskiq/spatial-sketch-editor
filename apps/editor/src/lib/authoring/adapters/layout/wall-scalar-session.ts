@@ -26,12 +26,7 @@ import {
 	type PlanNumericEntryState,
 } from '$lib/authoring/layout/plan-numeric-entry';
 import { candidatePreviewOf, openingIdsOnWalls, wallHeightGhostPaper } from './candidate-preview';
-import {
-	selectedClosedWall,
-	selectedCurvedWall,
-	selectedWall,
-	wallDirection,
-} from './layout-subjects';
+import { selectedScalarTarget } from './layout-subjects';
 import { isPointerDrag, type LayoutManipulationPorts } from './manipulation-support';
 import { openingRefusalWords } from './opening-planners';
 import {
@@ -41,13 +36,12 @@ import {
 	LAYOUT_WALL_TOP_KIND,
 	buildLayoutIntent,
 } from './precision';
-import { curvedWallPointAt } from './precision-frames';
 import { wallEditRejectionWords } from './refusals';
 import type { LayoutSessionPorts } from './session-ports';
 import { wallTopForKnobDrag, type WallTopKnob } from './wall-top-edits';
 import { wallHeightKnobSpot, wallTopBreakpointSpots } from './wall-top-frame';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
-import { wallBaseY } from '$lib/authoring/stage/subject-base';
+import { wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 
 /** One captured Wall measure edit, shared by the grip and its numeric entry. */
 export function createWallScalarSession({
@@ -70,7 +64,6 @@ export function createWallScalarSession({
 			/** The Wall's span, captured with the spec for the top's normalization. */
 			length: number;
 			value: number;
-			/** ML6b: the host Wall's own base, captured with the spec. */
 			baseY: number;
 			anchor: [number, number, number];
 			axis: [number, number, number];
@@ -98,43 +91,8 @@ export function createWallScalarSession({
 		scalarGesture = null;
 		if (current?.lease.lease.active) current.lease.lease.release();
 	}
-	/** The selected Wall's cap and local tangent, for straight, curved or closed. */
-	function selectedScalarTarget(adapterContext: StageAdapterContext): {
-		readonly wallId: string;
-		readonly cap: LayoutVec2;
-		readonly tangent: LayoutVec2;
-	} | null {
-		const wall = selectedWall(adapterContext);
-		if (wall !== null) {
-			const tangent = wallDirection(wall.frame);
-			return tangent === null
-				? null
-				: {
-						wallId: wall.wallId,
-						cap: wall.frame.end,
-						tangent: [tangent[0], tangent[1]],
-					};
-		}
-		const curved = selectedCurvedWall(document, adapterContext);
-		if (curved !== null) {
-			const end = curvedWallPointAt(curved.frame, curved.frame.length);
-			return end === null ? null : { wallId: curved.wallId, cap: end.point, tangent: end.tangent };
-		}
-		const closed = selectedClosedWall(adapterContext);
-		if (closed === null) return null;
-		const radius = Math.hypot(closed.seam[0] - closed.center[0], closed.seam[1] - closed.center[1]);
-		if (!(radius > 0)) return null;
-		return {
-			wallId: closed.wallId,
-			cap: closed.seam,
-			tangent: [
-				-(closed.seam[1] - closed.center[1]) / radius,
-				(closed.seam[0] - closed.center[0]) / radius,
-			],
-		};
-	}
 	function scalarSpecs(ctx: StageAdapterContext): ScalarGesture['spec'][] {
-		const target = selectedScalarTarget(ctx);
+		const target = selectedScalarTarget(document, ctx);
 		if (target === null) return [];
 		const source = document.walls.find((wall) => wall.id === target.wallId);
 		if (source === undefined) return [];
@@ -142,7 +100,6 @@ export function createWallScalarSession({
 		if (compiled === undefined) return [];
 		const length = wallFirstWallLength(document, source.id);
 		if (length === undefined) return [];
-		// ML6b: the Wall's own base, so a Wall on another Level is edited where it stands.
 		const y = wallBaseY(ctx.snapshot.domain, source.id);
 		const planReading = ctx.evaluation.settledReading === 'plan';
 		const normal: LayoutVec2 = [-target.tangent[1], target.tangent[0]];
@@ -161,11 +118,7 @@ export function createWallScalarSession({
 		// Height (the eave) stays reachable in both readings; while unrolled it sits
 		// on the sheet top edge instead of the hidden Wall face, so it needs no size
 		// chip disclosure.
-		const heightSpot = wallHeightKnobSpot({
-			...frame,
-			top: source.top,
-			height: source.height,
-		});
+		const heightSpot = wallHeightKnobSpot({ ...frame, top: source.top, height: source.height });
 		if (heightSpot !== null) {
 			specs.push({
 				baseY: y,
@@ -367,11 +320,7 @@ export function createWallScalarSession({
 					subject === 'opening'
 						? { openingId: id, field: 'height', value }
 						: field === 'top'
-							? {
-									wallId: id,
-									height: current.top!.height,
-									top: current.top!.top,
-								}
+							? { wallId: id, height: current.top!.height, top: current.top!.top }
 							: { wallId: id, [field]: value },
 			}),
 		);
@@ -481,11 +430,7 @@ export function createWallScalarSession({
 			if (current.numeric === null) {
 				const numericField = current.spec.field === 'top' ? 'height' : current.spec.field;
 				const opened = planNumericEntryOpen(
-					{
-						host: numericField,
-						fieldId: numericField,
-						ownerId: current.spec.subjectId,
-					},
+					{ host: numericField, fieldId: numericField, ownerId: current.spec.subjectId },
 					{ [numericField]: current.value ?? current.spec.value },
 				);
 				current.numeric = planNumericEntryInput(opened, key);

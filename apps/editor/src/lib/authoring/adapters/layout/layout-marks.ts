@@ -14,7 +14,7 @@ import type {
 	StageHandleDescriptor,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { sizeDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
-import { roomBaseY, wallBaseY } from '$lib/authoring/stage/subject-base';
+import { roomBaseY, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	planNumericEntryField,
 	type PlanNumericEntryState,

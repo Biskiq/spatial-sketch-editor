@@ -42,6 +42,8 @@ import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { wallSheetFaceFrame } from '$lib/layout/wall-face';
 import { createWallUnfoldState } from '$lib/layout/wall-unfold';
 import { compiledOpeningFaceLoops } from '$lib/authoring/layout/opening-faces';
+import { lightMarkDescriptors } from '$lib/authoring/adapters/light/light-marks';
+import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { artworkHangingGuides, ARTWORK_EYE_LINE_METERS } from '$lib/authoring/artwork/artwork-hanging';
 import {
 	junctionBaseY,
@@ -490,14 +492,16 @@ describe('ML6b subject base — two-Level read', () => {
 
 	it('keeps the Opening sill on the Upper Wall base through a sill drag', () => {
 		const opening = wall.openings[0]!;
-		const loops = compiledOpeningFaceLoops(wall, opening, wallBaseY(domain, 'w1'));
-		const bottom = Math.min(...loops.flat().map((point) => point[1]));
-		expect(Math.abs(bottom - (SUBJECT_BASE + 0.9))).toBeLessThan(TOLERANCE);
-		// The gesture reads the sill as pointer height minus that same base.
-		for (const pointerY of [SUBJECT_BASE + 0.9, SUBJECT_BASE + 0.75, SUBJECT_BASE + 0.6]) {
-			const sill = pointerY - wallBaseY(domain, 'w1');
-			expect(Math.abs(sill - (pointerY - SUBJECT_BASE))).toBeLessThan(TOLERANCE);
-		}
+		// The compiled Opening is the production read a sill drag resizes: its sill
+		// is the authored height above whichever base it is given.
+		const sillAt = (floorY: number): number =>
+			Math.min(...compiledOpeningFaceLoops(wall, opening, floorY).flat().map((point) => point[1]));
+		expect(Math.abs(sillAt(wallBaseY(domain, 'w1')) - (SUBJECT_BASE + 0.9))).toBeLessThan(TOLERANCE);
+		// Reading the working datum would draw the whole Opening a storey too low.
+		expect(Math.abs(sillAt(domain.datumMeters) - 0.9)).toBeLessThan(TOLERANCE);
+		expect(
+			Math.abs(sillAt(wallBaseY(domain, 'w1')) - sillAt(domain.datumMeters) - SUBJECT_BASE),
+		).toBeLessThan(TOLERANCE);
 	});
 
 	it('holds a Junction drag and measure snaps on the Junction own Level', () => {
@@ -545,11 +549,35 @@ describe('ML6b subject base — two-Level read', () => {
 		expect(Math.abs(spot.anchor[1] - (SUBJECT_BASE + source.height))).toBeLessThan(TOLERANCE);
 	});
 
+	/** The production Light marks read only the snapshot domain off the context. */
+	const context = { snapshot: { domain } } as unknown as StageAdapterContext;
+	/**
+	 * The height mark the production Light marks publish at `position`: the
+	 * provisional stem plus its knob, exactly what the Stage draws and drags.
+	 */
+	function heightMark(position: readonly [number, number, number], baseY?: number) {
+		const light = {
+			kind: 'light',
+			light: 'point',
+			id: 'light-witness',
+			name: 'Witness light',
+			color: '#ffffff',
+			intensity: Math.PI,
+			castShadow: false,
+			rotation: [0, 0, 0] as [number, number, number],
+			position: [...position] as [number, number, number],
+		};
+		return lightMarkDescriptors(light as never, context, null, baseY).find(
+			(handle) => handle.id === 'light-height',
+		)!;
+	}
+
 	it('reads Light and Artwork heights above their own Level through a drag', () => {
 		for (const height of [0.05, 0.8, 1.7, 2.45]) {
 			const position: [number, number, number] = [2, SUBJECT_BASE + height, 1.5];
 			expect(sceneEntityLevel(domain, position)).toEqual({ levelId: 'upper', baseY: SUBJECT_BASE });
-			expect(Math.abs(position[1] - sceneEntityBaseY(domain, position) - height)).toBeLessThan(
+			// Height is the production mark's own stem, never helper arithmetic.
+			expect(Math.abs(heightMark(position).extent! - (Math.max(0.05, height) + 0.25))).toBeLessThan(
 				TOLERANCE,
 			);
 		}
@@ -569,5 +597,15 @@ describe('ML6b subject base — two-Level read', () => {
 			)!;
 			expect(Math.abs(eye.y - (SUBJECT_BASE + ARTWORK_EYE_LINE_METERS))).toBeLessThan(TOLERANCE);
 		}
+	});
+
+	it('keeps the base a drag captured when the Light crosses a Level datum', () => {
+		// Pressed on Ground at 3.4 m and dragged up past Upper's 3.5 m datum, the
+		// live position reads Upper; the gesture keeps the base it captured, so the
+		// Height mark never jumps by a storey mid-drag.
+		const crossed: [number, number, number] = [2, 3.8, 1.5];
+		expect(sceneEntityLevel(domain, crossed)).toEqual({ levelId: 'upper', baseY: SUBJECT_BASE });
+		expect(Math.abs(heightMark(crossed).extent! - (0.3 + 0.25))).toBeLessThan(TOLERANCE);
+		expect(Math.abs(heightMark(crossed, 0).extent! - (3.8 + 0.25))).toBeLessThan(TOLERANCE);
 	});
 });

@@ -10,13 +10,12 @@ import {
 	type StageAdapterContext,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { stageLayout, stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import { perfInstall, perfMark } from '$lib/platform/perf-marks';
 
 import { wallRefusalWords } from './refusals';
 import { pointerWorkingPlanePoint } from './stage-pointer';
-import { wallBaseY } from '$lib/authoring/stage/subject-base';
 import {
 	planNumericEntryField,
 	planNumericEntrySubmit,
@@ -52,6 +51,7 @@ import {
 	isPointerDrag,
 	numericWords,
 	previewCoordinates,
+	wallAxisSnapDistance,
 	wallProposalPaper,
 	type LayoutManipulationPorts,
 	type NumericGestureTarget,
@@ -59,18 +59,6 @@ import {
 import type { LayoutSessionPorts } from './session-ports';
 import { createWallScalarSession } from './wall-scalar-session';
 
-function wallAxisSnapDistance(
-	ctx: StageAdapterContext,
-	origin: Readonly<LayoutVec2>,
-	axis: Readonly<LayoutVec2>,
-	baseY: number,
-): (from: number, to: number) => number {
-	const at = (distance: number): LayoutVec2 => [
-		origin[0] + axis[0] * distance,
-		origin[1] + axis[1] * distance,
-	];
-	return (from, to) => datumSnapDistance(ctx, at(from), at(to), baseY);
-}
 /**
  * The shape the hand is asking for, before validation. It is display evidence
  * only: it is never submitted, compiled, admitted to history or serialized.
@@ -159,7 +147,6 @@ type WallGesture = {
 	/** Numeric entry opened by typing at the gesture; `null` while pointer-driven. */
 	numeric: PlanNumericEntryState | null;
 	readonly frame: WallFrame;
-	/** The Wall's own subject base, captured at press (ML6b, §6.7). */
 	readonly baseY: number;
 	readonly startPoint: readonly [number, number];
 	/** The exact lease this gesture was granted, never whichever lease is live. */
@@ -194,9 +181,7 @@ export function createWallGestureSession({
 	candidatePaper,
 	junctionActive,
 }: LayoutManipulationPorts &
-	Pick<LayoutSessionPorts, 'candidatePaper'> & {
-		readonly junctionActive: () => boolean;
-	}) {
+	Pick<LayoutSessionPorts, 'candidatePaper'> & { readonly junctionActive: () => boolean }) {
 	let gesture: WallGesture | null = null;
 	const scalar = createWallScalarSession({
 		services,
@@ -722,10 +707,7 @@ export function createWallGestureSession({
 			let request: WallManipulationRequest | null = null;
 			if (wall.numericHost === 'wall-normal') {
 				const distance = (values.distance ?? 0) * wall.normalSign;
-				request = {
-					kind: 'move',
-					delta: [wall.normal[0] * distance, wall.normal[1] * distance],
-				};
+				request = { kind: 'move', delta: [wall.normal[0] * distance, wall.normal[1] * distance] };
 			} else if (wall.numericHost === 'junction' && wall.junctionId !== null) {
 				request = {
 					kind: 'junction',
@@ -735,10 +717,7 @@ export function createWallGestureSession({
 			} else if (wall.numericField.id === 'length' && values.length !== undefined) {
 				request = { kind: 'length', length: values.length };
 			} else if (wall.numericField.id === 'angle' && values.angle !== undefined) {
-				request = {
-					kind: 'angle',
-					angleRadians: (values.angle * Math.PI) / 180,
-				};
+				request = { kind: 'angle', angleRadians: (values.angle * Math.PI) / 180 };
 			}
 			const fixed = wall.fixed;
 			const wallId = wall.frame.wallId;
@@ -775,10 +754,7 @@ export function createWallGestureSession({
 							? { polygons: [], segments: [] }
 							: wallProposalPaper(activeWall.attempt, y),
 					labels: [
-						{
-							world: world(activeWall.refusalPoint ?? activeWall.pointerPoint),
-							text: refusal,
-						},
+						{ world: world(activeWall.refusalPoint ?? activeWall.pointerPoint), text: refusal },
 					],
 				}),
 			];
@@ -787,7 +763,6 @@ export function createWallGestureSession({
 	}
 
 	function previews(workingY: number) {
-		// ML6b: an active gesture draws on its Wall's own base.
 		const y = gesture?.baseY ?? workingY;
 		const { world, snapOf } = previewCoordinates(y);
 		const activeWall = gesture;
@@ -819,9 +794,7 @@ export function createWallGestureSession({
 			const text =
 				activeWall.numeric !== null
 					? `${planNumericEntryField(activeWall.numeric).label} ${activeWall.numeric.text}`
-					: wallRequestLabel(activeWall.request, activeWall.fixed, {
-							baseline: activeWall.frame,
-						});
+					: wallRequestLabel(activeWall.request, activeWall.fixed, { baseline: activeWall.frame });
 			return [
 				candidatePreviewOf({
 					id: 'layout-candidate-wall',

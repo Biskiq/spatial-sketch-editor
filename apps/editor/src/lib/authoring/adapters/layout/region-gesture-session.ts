@@ -21,7 +21,7 @@ import {
 } from './manipulation-support';
 import { datumSnapDistance, isPointerDrag, previewCoordinates } from './manipulation-support';
 import { resolvePlanarDragSnap, type LayoutSnapWinner } from './snap';
-import { levelBaseY } from '$lib/authoring/stage/subject-base';
+import { regionBaseOf, regionBaseY } from './region-plane';
 import { pointerWorkingPlanePoint, pointerViewportRay } from './stage-pointer';
 import type { RegionEdgePick } from './session-ports';
 import { candidatePreviewOf } from './candidate-preview';
@@ -157,14 +157,6 @@ type ShapeGesture = {
 };
 
 type RegionGesture = CornerGesture | MoveGesture | RotateGesture | HeightGesture | ShapeGesture;
-
-/** A Region's own Level base (ML6b): its floor-local `elevation` is measured from here. */
-function regionBaseY(
-	ctx: StageAdapterContext,
-	region: { readonly levelId: string | undefined },
-): number {
-	return levelBaseY(ctx.snapshot.domain, region.levelId);
-}
 
 function pointsOf(points: readonly LayoutVec2[]): LayoutVec2[] {
 	return points.map(([x, z]): LayoutVec2 => [x, z]);
@@ -352,7 +344,7 @@ export function createRegionGestureSession(
 		const selected = selectedRegion(document, ctx);
 		if (selected === null) return [];
 		const { region } = selected;
-		const y = regionBaseY(ctx, region);
+		const y = regionBaseY(ctx.snapshot.domain, region);
 		const live = gesture?.regionId === region.id ? gesture : null;
 		if (regionShape.isActive(region.id) && region.form.kind !== 'flat') {
 			const section = regionSectionOf(shapeCandidate(region, live), y);
@@ -375,10 +367,7 @@ export function createRegionGestureSession(
 				role: 'edit',
 				anchor: [point[0], y + elevation, point[1]],
 				axis: [1, 0, 0],
-				draw: {
-					pointRadius: cornerActive ? 6.8 : 4.6,
-					...(cornerActive ? { bend: true } : {}),
-				},
+				draw: { pointRadius: cornerActive ? 6.8 : 4.6, ...(cornerActive ? { bend: true } : {}) },
 				label: `Region corner ${index + 1}`,
 				fact: 'corner',
 				verb: 'Move corner',
@@ -531,7 +520,7 @@ export function createRegionGestureSession(
 		if (selected === null || selected.region.id !== regionId) return false;
 		// The body is drawn on the slab's face, not the floor datum: in perspective
 		// a datum press grabs a point metres behind the Region and scales the drag.
-		const elevation = regionBaseY(ctx, selected.region) + selected.region.elevation;
+		const elevation = regionBaseY(ctx.snapshot.domain, selected.region) + selected.region.elevation;
 		const point = pointerWorkingPlanePoint(ctx, intent.css, elevation);
 		if (point === null) return false;
 		const lease = leaseFor('layout-region-move', intent);
@@ -570,7 +559,7 @@ export function createRegionGestureSession(
 				: pointerWorkingPlanePoint(
 						ctx,
 						intent.css,
-						regionBaseY(ctx, selected.region) + selected.region.elevation,
+						regionBaseY(ctx.snapshot.domain, selected.region) + selected.region.elevation,
 					);
 		if (
 			selected === null ||
@@ -621,7 +610,7 @@ export function createRegionGestureSession(
 				role: 'edit',
 				anchor: [
 					midpoint[0],
-					regionBaseY(ctx, selected.region) + selected.region.elevation,
+					regionBaseY(ctx.snapshot.domain, selected.region) + selected.region.elevation,
 					midpoint[1],
 				],
 				axis: [1, 0, 0],
@@ -650,7 +639,7 @@ export function createRegionGestureSession(
 			edgeHover = null;
 			return false;
 		}
-		const y = regionBaseY(ctx, selected.region) + selected.region.elevation;
+		const y = regionBaseY(ctx.snapshot.domain, selected.region) + selected.region.elevation;
 		const points = selected.region.footprint.points.map((point) => {
 			const projected = ctx.project([point[0], y, point[1]]);
 			return projected === null
@@ -699,7 +688,7 @@ export function createRegionGestureSession(
 	): boolean {
 		const selected = selectedRegion(document, ctx);
 		if (selected === null || selected.region.id !== regionId) return false;
-		const elevation = regionBaseY(ctx, selected.region) + selected.region.elevation;
+		const elevation = regionBaseY(ctx.snapshot.domain, selected.region) + selected.region.elevation;
 		const point = pointerWorkingPlanePoint(ctx, intent.css, elevation);
 		if (point === null) return false;
 		const pivot = centroidOf(selected.region.footprint.points);
@@ -735,7 +724,7 @@ export function createRegionGestureSession(
 		const ray = pointerViewportRay(ctx, intent.css);
 		if (centroid === null || ray === null) return false;
 		const travel = axisTravelFromRay({
-			origin: [centroid[0], regionBaseY(ctx, selected.region), centroid[1]],
+			origin: [centroid[0], regionBaseY(ctx.snapshot.domain, selected.region), centroid[1]],
 			direction: [0, 1, 0],
 			rayOrigin: ray.origin,
 			rayDirection: ray.direction,
@@ -778,7 +767,7 @@ export function createRegionGestureSession(
 		const selected = selectedRegion(document, ctx);
 		if (selected === null || selected.region.id !== regionId) return false;
 		if (selected.region.form.kind === 'flat') return false;
-		const floorElevation = regionBaseY(ctx, selected.region);
+		const floorElevation = regionBaseY(ctx.snapshot.domain, selected.region);
 		const section = regionSectionOf(selected.region, floorElevation);
 		if (section === null) return false;
 		const anchor =
@@ -805,12 +794,7 @@ export function createRegionGestureSession(
 		const source = selected.region.form;
 		const startForm: LayoutRegionForm =
 			joint === 'add' && source.kind === 'shed'
-				? {
-						kind: 'gable',
-						rise: source.rise,
-						azimuth: source.azimuth,
-						ridgeOffset: 0,
-					}
+				? { kind: 'gable', rise: source.rise, azimuth: source.azimuth, ridgeOffset: 0 }
 				: source;
 		ports.settleRefusal(null);
 		gesture = {
@@ -940,15 +924,11 @@ export function createRegionGestureSession(
 	): void {
 		const region = document.regions.find((candidate) => candidate.id === current.regionId);
 		if (region === undefined) return;
-		const point = pointerWorkingPlanePoint(
-			ctx,
-			intent.css,
-			regionBaseY(ctx, region) + region.elevation,
-		);
+		const elevation = regionBaseY(ctx.snapshot.domain, region) + region.elevation;
+		const point = pointerWorkingPlanePoint(ctx, intent.css, elevation);
 		if (point === null) return;
-		const faceY = regionBaseY(ctx, region) + region.elevation;
 		const snapped = resolvePlanarDragSnap(current.pressPoint, point, ctx.drafting(), (from, to) =>
-			datumSnapDistance(ctx, from, to, faceY),
+			datumSnapDistance(ctx, from, to, elevation),
 		);
 		current.snap = snapped.winner;
 		const points = [...current.baseline];
@@ -990,14 +970,9 @@ export function createRegionGestureSession(
 	): void {
 		const ray = pointerViewportRay(ctx, intent.css);
 		if (ray === null) return;
+		const baseY = regionBaseOf(ctx, document, current.regionId);
 		const travel = axisTravelFromRay({
-			origin: [
-				current.anchor[0],
-				regionBaseY(ctx, {
-					levelId: document.regions.find((region) => region.id === current.regionId)?.levelId,
-				}),
-				current.anchor[1],
-			],
+			origin: [current.anchor[0], baseY, current.anchor[1]],
 			direction: [0, 1, 0],
 			rayOrigin: ray.origin,
 			rayDirection: ray.direction,
@@ -1153,7 +1128,7 @@ export function createRegionGestureSession(
 			subject: { kind: 'region', regionId },
 			contentRevision,
 			point: centroid,
-			baseY: levelBaseY(services.stage.snapshot().domain, region.levelId),
+			baseY: regionBaseY(services.stage.snapshot().domain, region),
 			text,
 		};
 		ports.settleRefusal(refusal);
@@ -1176,29 +1151,20 @@ export function createRegionGestureSession(
 
 	/** The live proposal: the candidate footprint, with its adopted snap named. */
 	function previews(
-		_ctx: StageAdapterContext,
+		ctx: StageAdapterContext,
 		workingY: number,
 	): readonly StageCandidatePreview[] | null {
 		const current = gesture;
-		// ML6b: the candidate stands on the Region's own Level base.
-		const subject =
-			current !== null
-				? document.regions.find((region) => region.id === current.regionId)
-				: selectedRegion(document, _ctx)?.region;
-		const y = subject === undefined ? workingY : regionBaseY(_ctx, subject);
+		const selected =
+			current === null
+				? selectedRegion(document, ctx)?.region
+				: document.regions.find((region) => region.id === current.regionId);
+		const y = selected === undefined ? workingY : regionBaseY(ctx.snapshot.domain, selected);
 		if (current === null) {
-			const selected = selectedRegion(document, _ctx);
-			if (
-				selected === null ||
-				!regionShape.isActive(selected.region.id) ||
-				selected.region.form.kind === 'flat'
-			) {
-				return null;
-			}
-			const section = regionSectionOf(selected.region, y);
+			if (selected === undefined || !regionShape.isActive(selected.id)) return null;
+			const section = selected.form.kind === 'flat' ? null : regionSectionOf(selected, y);
 			return section === null ? null : [sectionPreview(section)];
 		}
-		const selected = document.regions.find((region) => region.id === current.regionId);
 		if (selected === undefined) return null;
 		if (current.mode === 'shape') {
 			const section = regionSectionOf(shapeCandidate(selected, current), y);
