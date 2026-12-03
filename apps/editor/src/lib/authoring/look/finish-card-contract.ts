@@ -145,6 +145,12 @@ export type FinishCardHost = {
 	readonly services: () => StageAdapterServices | null;
 	readonly labelForMaterial: (id: MaterialId) => string;
 	readonly facts: FinishTreatmentFacts;
+	/**
+	 * A verified project texture's storing channel count, or `null` until the
+	 * route scope has inspected those exact bytes. An assigned Cutout refuses a
+	 * verified RGB-only carrier before its recipe revision is accepted.
+	 */
+	readonly carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null;
 	/** The curated entry's swatch colour, for the head tile's fallback. */
 	readonly swatchOf?: (id: MaterialId) => string;
 	readonly isFavourite?: (finishKey: string) => boolean;

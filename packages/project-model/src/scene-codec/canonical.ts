@@ -61,6 +61,11 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			// The project-Scene link is part of the canonical entity bytes, so an
+			// accepted Scene and its canonical spelling cannot disagree about it.
+			...(entity.fixtureGlow === undefined
+				? {}
+				: { fixtureGlow: { emitterId: entity.fixtureGlow.emitterId } }),
 		};
 	}
 	if (entity.kind === 'primitive') {

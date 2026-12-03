@@ -2,16 +2,13 @@
 
 import { resolveLayoutSurface, surfaceKey, surfaceLevelId } from '@portfolio/layout-core/plan';
 import { qualifyAcrossTargets } from '../../../materials/bind';
-import { readMaterialDefinition } from '../../../materials/definition';
-import { EMPTY_MATERIAL_PROOF, verifyMaterialDigest } from '../../../materials/proof';
-import { readRecipe } from '../../../materials/read';
 import {
 	resolveFinish,
 	mergeImageIndexes,
 	shippedImageIndex,
 	materialImageIndex,
 } from '../../../materials/resolve';
-import { MATERIAL_CAPABILITY, type TargetFacts } from '../../../materials/types';
+import { type TargetFacts } from '../../../materials/types';
 import {
 	type SceneMaterialInstance,
 	type SceneSurfaceFinish,
@@ -20,6 +17,7 @@ import {
 } from '../../../scene';
 import { assignOne, collectPristine, materialCandidateScopeProblem } from '../assignment';
 import { type Result, type FinishPlanContext } from '../context';
+import { isStagedDefinition, stageMaterialDefinition } from '../definition';
 import { planEdit } from '../edit-plan';
 import { finishOf, finishRefOfKey, isFinishPaintable } from '../model';
 import { FINISH_NAME_MAX_LENGTH, readTexturePin, readEntityIdList } from '../payload';
@@ -27,7 +25,6 @@ import { materialRecipesOf, refuse } from '../shared';
 import {
 	readTargetFacts,
 	readRegisterImages,
-	stageMaterialImage,
 	readSurfaceRefs,
 	surfaceTargetComponent,
 	sameTargetFacts,
@@ -104,128 +101,23 @@ export function planSceneFinishRegister(context: FinishPlanContext): Result {
 	if (before.materials.some((instance) => instance.id === finishId)) {
 		return refuse('That Finish id is already in use.', 'unexpected-allocation');
 	}
-	const recipeRead = readRecipe(payload.recipe);
-	if (!recipeRead.success) {
-		return refuse(
-			recipeRead.issues[0]?.action ?? 'The material recipe is not admissible.',
-			'invalid-value',
-		);
-	}
-	const recipe = recipeRead.recipe;
-	const proof = options.materialProof?.(request) ?? EMPTY_MATERIAL_PROOF;
-	const verification = verifyMaterialDigest(proof, recipeHash, recipe);
-	if (!verification.ok) {
-		return refuse(
-			verification.issue.action ??
-				'That recipe digest was not verified for these exact canonical bytes. Re-import the material.',
-			'material-digest-mismatch',
-		);
-	}
-	const definitionRead = readMaterialDefinition({
-		recipe,
-		images: rawImages.map((image) => ({ hash: image.hash, source: image.source })),
-	});
-	if (!definitionRead.success) {
-		return refuse(
-			definitionRead.issues[0]?.action ?? 'The material definition is not admissible.',
-			'invalid-value',
-		);
-	}
-	const definition = definitionRead.definition;
-
 	const resources = [...envelope.units.resources.data.resources];
 	const textures = [...before.textures];
 	const addedTextureResources: TypedResource[] = [];
-	const existingMaterial = resources.find(
-		(resource) => resource.kind === 'material' && resource.id === recipeHash,
-	);
-	// A digest already vendored under different local IDs reuses its verified
-	// mapping: the recipe bytes are the same, and the existing definition
-	// already covers exactly those digests with closure-checked pins. The new
-	// request's local IDs are destination hints, not a second definition.
-	let effectiveDefinition = definition;
-	const reusesDefinition = existingMaterial !== undefined;
-	if (reusesDefinition) {
-		if (existingMaterial.material === undefined) {
-			return refuse(
-				'That material identity is already used by another resource kind.',
-				'material-definition-conflict',
-			);
-		}
-		if (JSON.stringify(existingMaterial.material.recipe) !== JSON.stringify(recipe)) {
-			return refuse(
-				'That material identity already has a different definition.',
-				'material-definition-conflict',
-			);
-		}
-		const existingHashes = new Set(existingMaterial.material.images.map((image) => image.hash));
-		if (definition.images.some((image) => !existingHashes.has(image.hash))) {
-			return refuse(
-				'That material identity does not cover these image digests.',
-				'material-definition-conflict',
-			);
-		}
-		effectiveDefinition = existingMaterial.material;
-	}
-	for (const image of rawImages) {
-		const staged = stageMaterialImage(
-			image,
-			textures,
-			resources,
-			addedTextureResources,
-			!reusesDefinition,
-		);
-		if (staged !== null) return refuse(staged.message, staged.code);
-	}
-
-	const requestedDefinition = { recipe, images: effectiveDefinition.images };
-	let materialResource: TypedResource;
-	let addedMaterial = false;
-	if (existingMaterial === undefined) {
-		materialResource = {
-			kind: 'material',
-			id: recipeHash,
-			contentRevision: recipeHash,
-			pin: null,
-			unresolved: null,
-			material: requestedDefinition,
-		};
-		resources.push(materialResource);
-		addedMaterial = true;
-	} else {
-		if (existingMaterial.material === undefined) {
-			return refuse(
-				'That material identity is already used by another resource kind.',
-				'material-definition-conflict',
-			);
-		}
-		if (JSON.stringify(existingMaterial.material) !== JSON.stringify(requestedDefinition)) {
-			return refuse(
-				'That material identity already has a different definition.',
-				'material-definition-conflict',
-			);
-		}
-		materialResource = existingMaterial;
-	}
-	const materialLock: import('../../../units/types').DependencyLockEntry = {
-		domain: 'resource:material',
-		subjectKind: 'resource',
-		subjectId: recipeHash,
-		instancePath: [],
-		contentRevision: recipeHash,
-		requiredCapabilities: [MATERIAL_CAPABILITY],
-		pin: null,
-	};
-	const existingLock = envelope.dependencyLock.entries.find(
-		(entry) => entry.domain === 'resource:material' && entry.subjectId === recipeHash,
-	);
-	const addedLock = existingLock === undefined;
-	if (existingLock !== undefined && JSON.stringify(existingLock) !== JSON.stringify(materialLock)) {
-		return refuse(
-			'That material identity already has a different dependency lock.',
-			'lock-conflict',
-		);
-	}
+	const staged = stageMaterialDefinition({
+		request,
+		options,
+		recipeHash,
+		rawRecipe: payload.recipe,
+		rawImages,
+		resources,
+		textures,
+		addedTextureResources,
+		lockEntries: envelope.dependencyLock.entries,
+	});
+	if (!isStagedDefinition(staged)) return staged;
+	const { recipe, materialResource, addedMaterial, materialLock, addedLock } = staged;
+	const effectiveDefinition = materialResource.material!;
 
 	const entityIds =
 		payload.entityIds === undefined

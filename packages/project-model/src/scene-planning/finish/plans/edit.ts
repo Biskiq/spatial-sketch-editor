@@ -17,7 +17,7 @@ import {
 	type SceneMaterialInstance,
 	type SceneSurfaceRef,
 } from '../../../scene';
-import { collectPristine, materialCandidateScopeProblem } from '../assignment';
+import { collectPristine } from '../assignment';
 import { type Result, type FinishPlanContext } from '../context';
 import { planEdit } from '../edit-plan';
 import { analysisRequestOf, analysisSubjectOf, finishUsersWithLifecycle } from '../inspect';
@@ -33,6 +33,13 @@ import { applyFinishPatch, baseRecipeOf } from '../patch';
 import { readFinishRef, readFinishEdit } from '../payload';
 import { materialRecipesOf, refuse, labelOf, nameContextOf, allocationOf } from '../shared';
 import { readRegisterImages, stageMaterialImage, readPatchEdits, readUserKeys } from '../targets';
+import {
+	isPatchBaseRead,
+	isSettledResources,
+	readPatchBase,
+	settlePatchResources,
+	stagePatchBase,
+} from '../patch-base';
 import { generatedFinishName, isGeneratedFinishName, uniqueFinishName } from '../treatment';
 import { sceneEntityTargetProblem } from '../../intent-payload';
 import { sameSceneValues } from '../../record-scope';
@@ -134,22 +141,10 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 	]);
 	if (payload === null)
 		return refuse(reader.issues[0]?.message ?? 'A Finish patch must be an object.');
-	// Swap: an optional catalogue base the patched Finish takes; the
-	// treatment edits travel alongside it in the same patch.
-	let swapBase: { catalogue: MaterialId } | null = null;
-	if (payload.base !== undefined) {
-		const baseRecord = reader.object(payload.base, '$.payload.base', ['catalogue']);
-		const catalogue =
-			baseRecord === null
-				? null
-				: reader.opaqueId(baseRecord.catalogue, '$.payload.base.catalogue');
-		if (catalogue === null || reader.issues.length > 0) {
-			return refuse(reader.issues[0]?.message ?? 'A swap names one catalogue base.');
-		}
-		if (catalogueRecipe(catalogue) === undefined)
-			return refuse('That curated material does not exist.', 'unknown-catalogue');
-		swapBase = { catalogue: catalogue as MaterialId };
-	}
+	// A catalogue Swap or a revised immutable definition, beside the edits.
+	const baseRead = readPatchBase(reader, payload.base);
+	if (!isPatchBaseRead(baseRead)) return baseRead;
+	const swapBase = baseRead.swapBase;
 	const finish = readFinishRef(reader, payload.finish, '$.payload.finish');
 	const mode = reader.tag(payload.mode, '$.payload.mode', ['in-place', 'all', 'just-this']) as
 		| 'in-place'
@@ -255,7 +250,17 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		const staged = stageMaterialImage(image, textures, resources, addedTextureResources, true);
 		if (staged !== null) return refuse(staged.message, staged.code);
 	}
-	const recipes = materialRecipesOf(envelope);
+	const stagedBase = stagePatchBase({
+		read: baseRead,
+		request,
+		options,
+		envelope,
+		resources,
+		textures,
+		addedTextureResources,
+	});
+	if ('kind' in stagedBase) return stagedBase;
+	const { staged, recipes } = stagedBase;
 	const copy: SceneMaterialInstance = !needsNew
 		? project!
 		: curated
@@ -298,7 +303,8 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		if (wasGenerated) {
 			// The material half of a resource-backed name comes from the source's
 			// name, never from a copy's free-name suffix ("Rough Oak 2").
-			const label = generatedFinishName(curated ? next : { ...next, name: project!.name }, context);
+			const source = curated ? labelOf(options, (finish as { curated: MaterialId }).curated) : null;
+			const label = generatedFinishName({ ...next, name: source ?? project!.name }, context);
 			next = {
 				...next,
 				name: uniqueFinishName(label, before.materials, needsNew ? null : next.id),
@@ -556,16 +562,16 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 		resources = [...released.resources];
 		after.textures = textures;
 	}
-	const scopeProblem = materialCandidateScopeProblem(
-		envelope.units.resources.data.resources,
+	const settled = settlePatchResources({
+		envelope,
 		resources,
-		envelope.dependencyLock.entries,
-		envelope.dependencyLock.entries,
-		new Set(addedTextureResources.map((resource) => resource.id)),
-		[],
-		new Set(released.removed),
-	);
-	if (scopeProblem !== null) return refuse(scopeProblem, 'resource-scope');
+		staged,
+		addedTextureIds: addedTextureResources.map((resource) => resource.id),
+		releasedTextureIds: released.removed,
+		leftBase: baseChanges && !needsNew ? project! : null,
+		materials: after.materials,
+	});
+	if (!isSettledResources(settled)) return settled;
 	return withResources(
 		after,
 		{
@@ -582,9 +588,9 @@ export function planSceneFinishPatch(context: FinishPlanContext): Result {
 				removed: removedMaterials,
 			}),
 		},
-		addedTextureResources.length === 0 && released.removed.length === 0 ? null : resources,
-		null,
+		settled.resources,
+		settled.lockEntries,
 		[next.id, ...affected.map((user) => user.key)],
-		['materials', 'textures', 'surfaceFinishes', 'finish', 'resources'],
+		['materials', 'textures', 'surfaceFinishes', 'finish', 'resources', 'dependencyLock'],
 	);
 }

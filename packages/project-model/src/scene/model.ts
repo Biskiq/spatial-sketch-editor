@@ -134,6 +134,11 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			// The link is a value, not a shared object: a runtime clone and its
+			// accepted source never alias one referent record.
+			...(entity.fixtureGlow === undefined
+				? {}
+				: { fixtureGlow: { emitterId: entity.fixtureGlow.emitterId } }),
 		};
 	}
 

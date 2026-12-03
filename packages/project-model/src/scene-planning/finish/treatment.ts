@@ -26,7 +26,7 @@
  */
 import type { MaterialId, SceneColor, SceneMaterialInstance, ScenePaletteSlot } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
-import { pruneOverrides } from '../../materials/read';
+import { pruneOverrides } from '../../materials/read-finish';
 import {
 	MATERIAL_MAP_ROLES,
 	type FinishBase,

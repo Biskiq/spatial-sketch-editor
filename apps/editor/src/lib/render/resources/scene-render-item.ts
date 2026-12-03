@@ -265,6 +265,22 @@ export type SceneModelLook = {
 };
 
 /**
+ * One model's Glow emission, as a uniform the drawn instance owns.
+ *
+ * `identity` is the owner of the uniform and is part of the model style key; the
+ * `linear` value is not. A linked fixture's identity is its emitter, so moving,
+ * dimming or recolouring the Point writes a uniform and nothing else. `receiver`
+ * says where that uniform applies: the exact pinned emitting primitives of an
+ * admitted fixture, or every primitive of a model wearing an authored Glow
+ * Finish. No primitive is inferred from a name, a shadow role or proximity.
+ */
+export type SceneModelGlow = {
+	readonly identity: string;
+	readonly receiver: 'fixture' | 'model';
+	readonly linear: readonly [number, number, number];
+};
+
+/**
  * One approved model, resolved: what to draw, never how.
  *
  * The description resolves the catalogue record, the fallback body and the look
@@ -303,6 +319,8 @@ export type SceneModelItem = {
 	};
 	/** The resolved remap, or null to keep the asset's own materials. */
 	readonly look: SceneModelLook | null;
+	/** This model's Glow emission, when it has an admitted source. */
+	readonly glow?: SceneModelGlow;
 	/** The resolve-time Treatment for the asset's own materials (ignored with a remap). */
 	readonly treatment?: 'flat-colour' | 'clay';
 	readonly wireframe: boolean;

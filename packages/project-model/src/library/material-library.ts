@@ -337,7 +337,11 @@ export function readMaterialLibraryPayload(input: unknown): MaterialLibraryReadR
 			issues.push(
 				issue(
 					problem.path === '$' ? '$.recipe' : `$.recipe${problem.path.slice(1)}`,
-					problem.code,
+					// A nested discriminator this build does not admit is a format
+					// refusal at the recipe's own profile path, never an opaque read.
+					problem.path === '$.profile' && problem.code === 'unknown-profile'
+						? 'unsupported_format_version'
+						: problem.code,
 					problem.action ?? 'The material recipe is not admissible',
 				),
 			);

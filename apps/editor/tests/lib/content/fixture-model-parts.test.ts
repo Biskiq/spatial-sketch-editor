@@ -88,6 +88,15 @@ describe('P6 — fixture draw-role inventory', () => {
 			expect(new Set(named), entry.assetId).toEqual(new Set(expected));
 			expect(new Set(named).size, entry.assetId).toBe(entry.parts.length);
 
+			// The emission receiver is a subset of the named draws: the diffuser and
+			// the bulb, never the shade or the glass.
+			const keys = entry.parts.map((part) => `${part.node}:${part.mesh}:${part.primitive}`);
+			for (const emitting of entry.emitting) {
+				expect(keys, entry.assetId).toContain(
+					`${emitting.node}:${emitting.mesh}:${emitting.primitive}`,
+				);
+			}
+
 			for (const part of entry.parts) {
 				const primitive = actual.parts.find(
 					(candidate) =>
@@ -114,6 +123,13 @@ describe('P6 — fixture draw-role inventory', () => {
 			['lantern_chandelier_01_glass', 'noncaster'],
 			['lantern_chandelier_01_lamp', 'noncaster'],
 		]);
+	});
+
+	it('names only the diffuser and the bulb as emission receivers', () => {
+		const hanging = fixtureModelParts('fixture-hanging-industrial')!;
+		expect(hanging.emitting).toEqual([{ node: 0, mesh: 0, primitive: 1 }]);
+		const lantern = fixtureModelParts('fixture-lantern-chandelier-01')!;
+		expect(lantern.emitting).toEqual([{ node: 0, mesh: 0, primitive: 2 }]);
 	});
 
 	it('names nothing for an unqualified model', () => {

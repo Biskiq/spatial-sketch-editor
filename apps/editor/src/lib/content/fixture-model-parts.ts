@@ -43,6 +43,23 @@ export type FixtureModelParts = {
 	/** The exact production GLB digest this inventory was measured from. */
 	readonly sha256: string;
 	readonly parts: readonly FixtureDrawPart[];
+	/**
+	 * The exact primitives a linked Glow emits on: the emitting bulb or diffuser
+	 * the pin admitted, by glTF node/mesh/primitive index.
+	 *
+	 * Shadow role and emission receiver are different facts. `noncaster` says the
+	 * primitive must not occlude its own emitter's light; it does not say the
+	 * primitive emits. Only a primitive named here receives the linked emission,
+	 * so a qualified glass pane never glows merely because it does not cast.
+	 */
+	readonly emitting: readonly FixtureDrawPartIdentity[];
+};
+
+/** One pinned primitive identity, without its shadow role. */
+export type FixtureDrawPartIdentity = {
+	readonly node: number;
+	readonly mesh: number;
+	readonly primitive: number;
 };
 
 /**
@@ -74,6 +91,9 @@ export const FIXTURE_MODEL_PARTS: readonly FixtureModelParts[] = [
 				role: 'noncaster',
 			},
 		],
+		// The diffuser is this derivative's emitting surface; its bulb is not a
+		// separate primitive.
+		emitting: [{ node: 0, mesh: 0, primitive: 1 }],
 	},
 	{
 		assetId: 'fixture-lantern-chandelier-01',
@@ -101,6 +121,8 @@ export const FIXTURE_MODEL_PARTS: readonly FixtureModelParts[] = [
 				role: 'noncaster',
 			},
 		],
+		// The bulb emits; the qualified blended glass transmits but does not glow.
+		emitting: [{ node: 0, mesh: 0, primitive: 2 }],
 	},
 ];
 
@@ -109,4 +131,11 @@ const BY_ASSET = new Map(FIXTURE_MODEL_PARTS.map((entry) => [entry.assetId, entr
 /** The qualified inventory for an asset id, or `undefined` for an unqualified model. */
 export function fixtureModelParts(assetId: string): FixtureModelParts | undefined {
 	return BY_ASSET.get(assetId);
+}
+
+/** The exact emitting primitives of one admitted receiver, by identity. */
+export function fixtureEmittingParts(
+	assetId: string,
+): readonly FixtureDrawPartIdentity[] | undefined {
+	return BY_ASSET.get(assetId)?.emitting;
 }

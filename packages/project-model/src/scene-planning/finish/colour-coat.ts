@@ -18,7 +18,7 @@ import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { MaterialId, SceneColor, SceneMaterialInstance } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
-import { pruneOverrides } from '../../materials/read';
+import { pruneOverrides } from '../../materials/read-finish';
 import type { FinishBase, FinishOverrides, Recipe } from '../../materials/types';
 import {
 	isFinishPaintable,

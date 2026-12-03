@@ -43,6 +43,7 @@ export type {
 	SceneEntityBase,
 	SceneRenderableEntityBase,
 	SceneModelEntity,
+	SceneFixtureGlowLink,
 	SceneBoxDimensions,
 	ScenePlaneDimensions,
 	SceneCylinderDimensions,

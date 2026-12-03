@@ -8,11 +8,18 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-model/scene';
-import { SHIPPED_MATERIAL_IMAGES } from '@portfolio/project-model/materials';
+import {
+	MATERIAL_CAPABILITY,
+	SHIPPED_MATERIAL_IMAGES,
+	recipeHash,
+	type Hash,
+	type Recipe,
+} from '@portfolio/project-model/materials';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	RESOURCE_UNIT_FORMAT_VERSION,
+	materialRuntimeIndexOf,
 	SCENE_UNIT_FORMAT_VERSION,
 	type CameraFreeSceneDocument,
 	type ProjectEnvelope,
@@ -25,6 +32,7 @@ import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
 import type { MaterialId } from '$lib/types/materials';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+import { createMaterialProofRegistry } from '$lib/authoring/material-proof';
 import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
 import {
 	admitUnitProject,
@@ -51,10 +59,23 @@ function box(id: string, finish?: string): SceneEntity {
 async function harness(input: {
 	readonly entities: readonly SceneEntity[];
 	readonly materials?: readonly SceneMaterialInstance[];
-	readonly surfaces?: readonly { surface: LayoutSurfaceRef; finish: unknown }[];
+	readonly surfaces?: readonly { surface: LayoutSurfaceRef; finish: unknown; alignment?: unknown }[];
 	readonly textures?: CameraFreeSceneDocument['textures'];
 	readonly resources?: ProjectEnvelope['units']['resources']['data'];
+	readonly carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null;
 }) {
+	// A vendored definition always carries its one `resource:material` lock.
+	const materialLocks = (input.resources?.resources ?? [])
+		.filter((resource) => resource.kind === 'material')
+		.map((resource) => ({
+			domain: 'resource:material',
+			subjectKind: 'resource',
+			subjectId: resource.id,
+			instancePath: [],
+			contentRevision: resource.id,
+			requiredCapabilities: [MATERIAL_CAPABILITY],
+			pin: null,
+		}));
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = [{ id: 'a', point: [0, 0] }, { id: 'b', point: [4, 0] }];
 	layout.walls = [{ levelId: 'floor',  id: 'wall', startJunctionId: 'a', endJunctionId: 'b', thickness: 0.2, height: 3,
@@ -68,14 +89,23 @@ async function harness(input: {
 		},
 		...(input.resources === undefined ? {} : { resources: input.resources })
 	});
-	const revision = unitRevision(project.id);
-	const admitted = await admitUnitProject(project, revision);
+	const locked = {
+		...project,
+		dependencyLock: {
+			...project.dependencyLock,
+			entries: [...project.dependencyLock.entries, ...materialLocks],
+		},
+	} as ProjectEnvelope;
+	const revision = unitRevision(locked.id);
+	const admitted = await admitUnitProject(locked, revision);
 	if (admitted.kind !== 'admitted') throw new Error(`fixture not admitted: ${admitted.message}`);
+	const materialProofs = createMaterialProofRegistry();
 	const coordinator = await createUnitCoordinator({
 		baseline: { revision, source: admitted.project, canonicalJson: admitted.canonicalJson, sourceContentId: admitted.sourceContentId },
 		planners: createFinishPlanners({
 			labelForMaterial: label,
 			treatmentFacts: facts,
+			materialProof: () => materialProofs.proof(),
 			// Host geometry analysis stand-in: every user draws one metric UV set.
 			targetAnalysis: (requests) => requests.map((request) => ({
 				subject: request.subject,
@@ -90,15 +120,22 @@ async function harness(input: {
 	/** A one-shot refusal the next accept returns instead of writing (a race stand-in). */
 	const race: { next: { code: string; reason?: string | null; message: string } | null } = { next: null };
 	const services = {
+		materialProofs,
 		stage: {
 			snapshot: () => {
 				const source = coordinator.current().source;
 				return attachUnitStageSource({
 					...admitted.snapshot,
 					acceptedRevision: coordinator.acceptedRevision(),
-					domain: {
+											domain: {
 						...admitted.snapshot.domain,
-						scene: source.units.scene.data,
+						scene: {
+							...source.units.scene.data,
+							// The resources unit's read projection, as the runtime derives it.
+							...(materialRuntimeIndexOf(source.units.resources.data) === undefined
+								? {}
+								: { materialIndex: materialRuntimeIndexOf(source.units.resources.data) }),
+						},
 						unitRevisions: { ...admitted.snapshot.domain.unitRevisions, scene: source.units.scene.header.contentRevision, layout: source.units.layout.header.contentRevision }
 					}
 				} as never, source);
@@ -119,7 +156,14 @@ async function harness(input: {
 			}
 		}
 	} as unknown as StageAdapterServices;
-	const card = createFinishCard({ services: () => services, labelForMaterial: label, facts });
+	const card = createFinishCard({
+		services: () => services,
+		labelForMaterial: label,
+		facts,
+		...(input.carrierChannelsOf === undefined
+			? {}
+			: { carrierChannelsOf: input.carrierChannelsOf }),
+	});
 	const scene = () => coordinator.current().source.units.scene.data;
 	return { coordinator, card, accepted, scene, race };
 }
@@ -653,5 +697,321 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 		expect(
 			coordinator.current().source.units.resources.data.resources.map((resource) => resource.id)
 		).toEqual([OLD_ASSET]);
+	});
+
+	it('P7 — an All Glow revision keeps the Finish, its overrides and its mixed Scene/Layout reach and Align', async () => {
+		const ALIGN = { scale: 2, angle: 0.5, offsetMeters: [0.25, -0.5] } as const;
+		const shared: SceneMaterialInstance = {
+			id: 'oak',
+			name: 'Walnut Glow',
+			base: { catalogue: 'wood-walnut' },
+			overrides: { roughness: 0.42 },
+		};
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'oak'), box('b', 'oak')],
+			materials: [shared],
+			surfaces: [{ surface: LEFT, finish: { materialInstanceId: 'oak' }, alignment: ALIGN }],
+		});
+		card.setReach(entity('a'), 'all');
+		const glow = (emissionStrength: number) => ({
+			profile: 'pbr-glow/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ff7a36',
+			emissionStrength,
+		});
+		const definitions = () =>
+			coordinator
+				.current()
+				.source.units.resources.data.resources.filter((resource) => resource.kind === 'material');
+		const materialLocks = () =>
+			coordinator
+				.current()
+				.source.dependencyLock.entries.filter((entry) => entry.domain === 'resource:material');
+		const assertRetained = () => {
+			// One Finish: same id, same sparse overrides, every user and the
+			// surface's own alignment untouched. The Glow owner stays `project:oak`.
+			expect(scene().materials.map((material) => material.id)).toEqual(['oak']);
+			expect(scene().materials[0]!.overrides).toEqual({ roughness: 0.42 });
+			for (const id of ['a', 'b']) expect(finishOfEntity(scene(), id)).toBe('oak');
+			expect(scene().surfaceFinishes).toEqual([
+				{ surface: LEFT, finish: { materialInstanceId: 'oak' }, alignment: ALIGN },
+			]);
+		};
+
+		expect(await card.reviseOptical(entity('a'), glow(0.25))).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		assertRetained();
+		const firstBase = scene().materials[0]!.base;
+		if (!('material' in firstBase)) throw new Error('expected a material base');
+		expect(definitions().map((resource) => resource.id)).toEqual([firstBase.material]);
+		expect(materialLocks().map((entry) => entry.subjectId)).toEqual([firstBase.material]);
+		const first = definitions()[0]!;
+		if (first.kind !== 'material' || first.material?.recipe.profile !== 'pbr-glow/v1') {
+			throw new Error('the revised definition is not Glow');
+		}
+		expect(first.material.recipe.emissionStrength).toBe(0.25);
+		// The base is revised, not flattened: the instance's roughness stays an override.
+		expect(first.material.recipe.roughness).not.toBe(0.42);
+
+		// A second strength edit moves the same Finish again; the superseded
+		// definition and its lock leave with their last Finish.
+		const secondOk = await card.reviseOptical(entity('a'), glow(0.6));
+		expect(card.refusalFor(entity('a'))).toBeNull();
+		expect(secondOk).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch', 'scene-finish-patch']);
+		assertRetained();
+		const secondBase = scene().materials[0]!.base;
+		if (!('material' in secondBase)) throw new Error('expected a material base');
+		expect(secondBase.material).not.toBe(firstBase.material);
+		expect(definitions().map((resource) => resource.id)).toEqual([secondBase.material]);
+		expect(materialLocks().map((entry) => entry.subjectId)).toEqual([secondBase.material]);
+
+		expect((await coordinator.undo()).kind).toBe('restored');
+		assertRetained();
+		expect(scene().materials[0]!.base).toEqual(firstBase);
+		expect(definitions().map((resource) => resource.id)).toEqual([firstBase.material]);
+		expect((await coordinator.undo()).kind).toBe('restored');
+		assertRetained();
+		expect(scene().materials[0]!.base).toEqual({ catalogue: 'wood-walnut' });
+		expect(definitions()).toEqual([]);
+		expect(materialLocks()).toEqual([]);
+	});
+
+	it('P7 — This reach forks an independent revised Finish that keeps its surface alignment', async () => {
+		const ALIGN = { scale: 1.5, angle: 1, offsetMeters: [0.4, 0.1] } as const;
+		const shared: SceneMaterialInstance = {
+			id: 'oak',
+			name: 'Walnut',
+			base: { catalogue: 'wood-walnut' },
+			overrides: { roughness: 0.42 },
+		};
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'oak')],
+			materials: [shared],
+			surfaces: [{ surface: LEFT, finish: { materialInstanceId: 'oak' }, alignment: ALIGN }],
+		});
+		card.setReach(surface(LEFT), 'this');
+		expect(
+			await card.reviseOptical(surface(LEFT), {
+				profile: 'pbr-glow/v1',
+				alphaCutoff: 0.5,
+				emissionColor: '#ff7a36',
+				emissionStrength: 0.4,
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		const [assignment] = scene().surfaceFinishes ?? [];
+		const forkId = (assignment?.finish as { materialInstanceId?: string }).materialInstanceId;
+		expect(forkId).toBeDefined();
+		expect(forkId).not.toBe('oak');
+		expect(assignment?.alignment).toEqual(ALIGN);
+		const fork = scene().materials.find((material) => material.id === forkId)!;
+		expect('material' in fork.base).toBe(true);
+		expect(fork.overrides).toEqual({ roughness: 0.42 });
+		// The rest keep the shared Finish exactly as it was.
+		expect(finishOfEntity(scene(), 'a')).toBe('oak');
+		expect(scene().materials.find((material) => material.id === 'oak')).toEqual(shared);
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(scene().materials).toEqual([shared]);
+		expect(scene().surfaceFinishes).toEqual([
+			{ surface: LEFT, finish: { materialInstanceId: 'oak' }, alignment: ALIGN },
+		]);
+	});
+
+	it('P7 — a revision keeps a definition another Finish still uses, and refuses an unproved digest', async () => {
+		const glowRecipe: Recipe = {
+			profile: 'pbr-glow/v1',
+			color: '#dddddd',
+			roughness: 0.6,
+			metalness: 0,
+			occlusionStrength: 1,
+			normalScale: 1,
+			mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+			maps: {},
+			emissionColor: '#ffaa00',
+			emissionStrength: 0.25,
+		} as Recipe;
+		const shared = await recipeHash(glowRecipe);
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'glow-a'), box('b', 'glow-b')],
+			materials: [
+				{ id: 'glow-a', name: 'Sign A', base: { material: shared } },
+				{ id: 'glow-b', name: 'Sign B', base: { material: shared } },
+			],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'material',
+						id: shared,
+						contentRevision: shared,
+						pin: null,
+						unresolved: null,
+						material: { recipe: glowRecipe, images: [] },
+					},
+				],
+			},
+		});
+		const definitionIds = () =>
+			coordinator
+				.current()
+				.source.units.resources.data.resources.filter((resource) => resource.kind === 'material')
+				.map((resource) => resource.id)
+				.sort();
+
+		// An unproved digest never lands: the patch admits a definition exactly
+		// as registration does.
+		const bogus = { ...glowRecipe, emissionStrength: 0.9 } as Recipe;
+		const unproved = await coordinator.accept({
+			version: 1,
+			kind: 'scene-finish-patch',
+			operationId: crypto.randomUUID(),
+			expectedRevision: coordinator.acceptedRevision(),
+			targets: [],
+			payload: {
+				finish: { project: 'glow-a' },
+				edits: [],
+				mode: 'in-place',
+				selectedUsers: ['entity:a'],
+				expectedUsers: ['entity:a'],
+				base: { material: { recipeHash: await recipeHash(bogus), recipe: bogus, images: [] } },
+			} as never,
+			capturedInputs: [],
+			allocatedIds: [],
+		});
+		expect(unproved.kind).toBe('rejected');
+		expect(JSON.stringify(unproved)).toContain('material-digest-mismatch');
+		expect(definitionIds()).toEqual([shared]);
+
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-glow/v1',
+				alphaCutoff: 0.5,
+				emissionColor: '#ffaa00',
+				emissionStrength: 0.6,
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-patch']);
+		const revised = scene().materials.find((material) => material.id === 'glow-a')!.base;
+		if (!('material' in revised)) throw new Error('expected a material base');
+		expect(revised.material).not.toBe(shared);
+		// Sign B still names the original immutable definition, so it stays.
+		expect(scene().materials.find((material) => material.id === 'glow-b')!.base).toEqual({
+			material: shared,
+		});
+		expect(definitionIds()).toEqual([shared, revised.material].sort());
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(definitionIds()).toEqual([shared]);
+		expect(scene().materials.map((material) => material.base)).toEqual([
+			{ material: shared },
+			{ material: shared },
+		]);
+	});
+
+	it('P7 — Cutout refuses a verified RGB-only carrier bound by an override, not only by the base', async () => {
+		const RGB_ASSET = '00000000-0000-4000-8000-0000000000d2';
+		const RGB_HASH = `sha256-${'3'.repeat(64)}` as Hash;
+		const { card, accepted, scene } = await harness({
+			entities: [box('a', 'printed')],
+			materials: [
+				{
+					id: 'printed',
+					name: 'Printed',
+					base: { catalogue: 'wood-walnut' },
+					overrides: { maps: { color: { image: { textureId: RGB_ASSET } } } },
+				},
+			],
+			textures: [{ id: RGB_ASSET, name: 'rgb.png', uri: `/project-assets/${RGB_ASSET}` }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'texture',
+						id: RGB_ASSET,
+						contentRevision: RGB_HASH,
+						pin: {
+							hash: RGB_HASH,
+							mime: 'image/png',
+							size: 1024,
+							locator: `/project-assets/${RGB_ASSET}`,
+						},
+						unresolved: null,
+					},
+				],
+			},
+			carrierChannelsOf: (textureId) => (textureId === RGB_ASSET ? 3 : null),
+		});
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.4,
+				emissionColor: '#ffffff',
+				emissionStrength: 0,
+			})
+		).toBe(false);
+		expect(accepted).toEqual([]);
+		expect(card.refusalFor(entity('a'))).toMatch(/RGBA base-colour image/);
+		expect(scene().materials[0]!.base).toEqual({ catalogue: 'wood-walnut' });
+	});
+
+	it('P7 — a verified RGB-only carrier refuses Cutout before an assignment is accepted', async () => {
+		const RGB_ASSET = '00000000-0000-4000-8000-0000000000d1';
+		const RGB_HASH = `sha256-${'2'.repeat(64)}` as Hash;
+		const baseRecipe: Recipe = {
+			profile: 'pbr-metallic-roughness/v1',
+			color: '#ffffff',
+			roughness: 0.55,
+			metalness: 0,
+			occlusionStrength: 1,
+			normalScale: 1,
+			mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+			maps: { color: { image: RGB_HASH } },
+		};
+		const baseHash = await recipeHash(baseRecipe);
+		const { card, accepted, scene } = await harness({
+			entities: [box('a', 'rgb-finish')],
+			materials: [{ id: 'rgb-finish', name: 'RGB only', base: { material: baseHash } }],
+			textures: [{ id: RGB_ASSET, name: 'rgb.png', uri: `/project-assets/${RGB_ASSET}` }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'material',
+						id: baseHash,
+						contentRevision: baseHash,
+						pin: null,
+						unresolved: null,
+						material: {
+							recipe: baseRecipe,
+							images: [{ hash: RGB_HASH, source: { textureId: RGB_ASSET } }],
+						},
+					},
+					{
+						kind: 'texture',
+						id: RGB_ASSET,
+						contentRevision: RGB_HASH,
+						pin: {
+							hash: RGB_HASH,
+							mime: 'image/png',
+							size: 1024,
+							locator: `/project-assets/${RGB_ASSET}`,
+						},
+						unresolved: null,
+					},
+				],
+			},
+			carrierChannelsOf: () => 3,
+		});
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.4,
+				emissionColor: '#ffffff',
+				emissionStrength: 0,
+			})
+		).toBe(false);
+		expect(accepted).toEqual([]);
+		expect(card.refusalFor(entity('a'))).toMatch(/RGBA base-colour image/);
+		expect(finishOfEntity(scene(), 'a')).toBe('rgb-finish');
 	});
 });

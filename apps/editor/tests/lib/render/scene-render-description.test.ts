@@ -321,6 +321,45 @@ describe('E7/R4 — resolved Scene description', () => {
 		expect(alone.castShadow).toBe(false);
 	});
 
+	it('P7 — a linked fixture glows without an assigned Finish, and an emission edit changes no style key', () => {
+		const ANCHOR = [0, -1.07433720549196, 0] as const;
+		const body = (): SceneEntity => ({
+			kind: 'model',
+			id: 'fixture-body',
+			name: 'Hanging Industrial Lamp',
+			assetId: 'fixture-hanging-industrial',
+			fallback: 'lamp',
+			position: [0, 0, 0],
+			rotation: [0, 0, 0],
+			fixtureGlow: { emitterId: 'emitter' },
+		}) as SceneEntity;
+		const emitter = (intensity: number): SceneEntity => ({
+			kind: 'light',
+			id: 'emitter',
+			name: 'Emitter',
+			light: 'point',
+			position: [ANCHOR[0], ANCHOR[1], ANCHOR[2]],
+			rotation: [0, 0, 0],
+			color: '#ffd6a5',
+			intensity,
+			range: 6,
+			castShadow: false,
+		}) as SceneEntity;
+
+		const nominal = describeSceneRender(scene([body(), emitter(Math.PI)])).models[0]!;
+		// No material instance: the shipped fixture keeps its GLB materials, and
+		// the link still lights its exact emitting primitive.
+		expect(nominal.look).toBeNull();
+		expect(nominal.glow).toMatchObject({ identity: 'fixture:emitter', receiver: 'fixture' });
+		expect(nominal.glow!.linear[0]).toBeGreaterThan(0);
+
+		const dimmer = describeSceneRender(scene([body(), emitter(Math.PI / 4)])).models[0]!;
+		// The owner is identity; the value is a uniform, so the drawn style does not
+		// change and no material is reacquired on an emitter edit.
+		expect(dimmer.styleKey).toBe(nominal.styleKey);
+		expect(dimmer.glow!.linear[0]).toBeLessThan(nominal.glow!.linear[0]);
+	});
+
 	it('resolves one RuntimeScene identically for the Stage and visitor, with and without Treatment', () => {
 		const entities = [
 			primitive('box-a', 'box', [0, 0, 0], LOOK_TEXTURED),

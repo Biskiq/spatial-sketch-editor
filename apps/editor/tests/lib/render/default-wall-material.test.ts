@@ -80,8 +80,8 @@ describe('the default Wall surface', () => {
 		expect(shell).toMatch(
 			/createWallRepresentation\(\s*materials,\s*undefined,\s*null,\s*null,\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\),\s*reflections\?\.forSurface\s*\)/
 		);
-		expect(shell).toContain('walls.setScene(scene, textureScope)');
-		expect(shell).toContain('rooms.setScene(scene, textureScope)');
+		expect(shell).toContain('walls.setScene(scene, textureScope, textureRevision)');
+		expect(shell).toContain('rooms.setScene(scene, textureScope, textureRevision)');
 		expect(source('src/lib/authoring/stage/shell/StageCanvas.svelte')).toContain(
 			'<VisitorLayoutShell {geometry} {scene} textureScope={textureScope}'
 		);

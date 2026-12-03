@@ -53,6 +53,7 @@ export type {
 	SceneEntityBase,
 	SceneEntityTransform,
 	SceneEnvironment,
+	SceneFixtureGlowLink,
 	SceneFormAnchor,
 	SceneFormEntity,
 	SceneFormPlane,
@@ -97,3 +98,10 @@ export {
 } from '../scene/surface-alignment';
 
 export type { SceneValidationOptions } from '../scene-validation';
+
+export {
+	FIXTURE_GLOW_RECEIVERS,
+	fixtureGlowReceiverPin,
+	isAdmittedFixtureGlowReceiver,
+	type FixtureGlowReceiver,
+} from '../fixture-glow-receivers';

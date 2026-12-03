@@ -24,6 +24,11 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import { pruneOverrides, type Recipe } from '@portfolio/project-model/materials';
+import {
+	opticalEditChanged,
+	opticalEditFromRecipe,
+	type LibraryOpticalEdit,
+} from '@portfolio/project-model/library';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
 import type { MaterialLibraryImageDependency } from '@portfolio/project-model/library';
 import type { LibraryFinishEntry } from './library-catalogue';
@@ -97,6 +102,13 @@ export type LibraryDraft = {
 	readonly users: readonly string[];
 	/** Present only for a saved item's draft. */
 	readonly item?: LibraryItemDraft;
+	/**
+	 * The saved item's family and normalized optical fields. Recipe-level values
+	 * (not sparse overrides), so the one composition writes them before the
+	 * canonical recipe hash is recomputed. Absent for a project Finish draft: its
+	 * recipe identity is owned by the project, not by this editor.
+	 */
+	readonly optical?: LibraryOpticalEdit;
 };
 
 export type DerivedAssignPrediction =
@@ -160,6 +172,9 @@ export function beginItemLibraryDraft(item: LibraryItemDraft): LibraryDraft {
 		edits: [],
 		users: [],
 		item,
+		// The item's own family and values initialize the draft; the approved
+		// defaults are ready for a family the creator selects later.
+		optical: opticalEditFromRecipe(item.originalRecipe),
 	};
 }
 
@@ -225,7 +240,11 @@ export function predictDerivedAssign(input: {
 /** Whether the draft has any edits relative to its source. */
 export function libraryDraftChanged(draft: LibraryDraft): boolean {
 	if (draft.edits.length > 0) return true;
-	return draft.item !== undefined && draft.name !== draft.item.originalName;
+	if (draft.item === undefined) return false;
+	if (draft.name !== draft.item.originalName) return true;
+	return (
+		draft.optical !== undefined && opticalEditChanged(draft.optical, draft.item.originalRecipe)
+	);
 }
 
 /** A user-facing label for one step. */

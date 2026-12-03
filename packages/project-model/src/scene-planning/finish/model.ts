@@ -22,7 +22,7 @@ import {
 	type ScenePaletteSlot,
 } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
-import { pruneOverrides } from '../../materials/read';
+import { pruneOverrides } from '../../materials/read-finish';
 import { NEUTRAL_RECIPE } from '../../materials/recipe';
 import { MATERIAL_NEUTRAL_BASE_ID } from '../../materials/types';
 import type { Finish, FinishOverrides, Mapping, Metric, Recipe } from '../../materials/types';

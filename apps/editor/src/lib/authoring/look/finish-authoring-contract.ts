@@ -85,6 +85,8 @@ export type LibrarySwapRequest = {
 export type FinishAuthoringHost = {
 	readonly services: () => StageAdapterServices | null;
 	readonly onNotice: (message: string) => void;
+	/** The verified storing channels of one project texture, from the route scope. */
+	readonly carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null;
 	/** Open Library › Finishes, scrolled to the current tile. */
 	readonly openFinishes: () => void;
 	/** Open the Library on Materials in Swap mode for the request just captured. */

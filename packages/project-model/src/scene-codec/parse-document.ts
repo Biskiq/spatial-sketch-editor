@@ -29,7 +29,8 @@ import type {
 	ScenePathAnchor,
 	SceneWaypoint,
 } from '../scene';
-import { finishTextureBindings } from '../materials/read';
+import { finishTextureBindings } from '../materials/read-finish';
+import { validateFixtureGlowLinks } from './fixture-glow';
 import type { SceneDocumentIssue } from './types';
 import type { ResolvedSceneValidationOptions } from '../scene-validation';
 import type { JsonRecord } from './readers';
@@ -607,7 +608,7 @@ export function distance(a: Vec3, b: Vec3) {
 export function validateSemantics(
 	document: SceneDocument,
 	issues: SceneDocumentIssue[],
-	options: Pick<ResolvedSceneValidationOptions, 'connectivity'>,
+	options: Pick<ResolvedSceneValidationOptions, 'connectivity' | 'projectSceneLinks'>,
 ) {
 	const entities = document.entities;
 	assertUnique(entities, 'scene entity', '$.entities', issues);
@@ -643,8 +644,8 @@ export function validateSemantics(
 			);
 		}
 	}
-
 	const entityById = new Map(entities.map((entity) => [entity.id, entity]));
+	if (options.projectSceneLinks) validateFixtureGlowLinks(entities, document.clusters, issues);
 	const clusteredIds = new Set<string>();
 	for (const [clusterIndex, cluster] of (document.clusters ?? []).entries()) {
 		if (cluster.memberIds.length < 2)
@@ -683,7 +684,6 @@ export function validateSemantics(
 			clusteredIds.add(memberId);
 		}
 	}
-
 	// Authoring-empty is a valid state: the editor boots into a blank scene
 	// before the first navigation node is authored. The graph/cycle checks below
 	// assume at least one node, so skip them here; the runtime tour/preview
