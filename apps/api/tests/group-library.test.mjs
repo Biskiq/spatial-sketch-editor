@@ -172,7 +172,7 @@ test('Save stores one canonical owner group item that lists, reads and removes',
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers['content-type'], 'application/json; charset=utf-8');
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '1');
+	assert.equal(read.headers['x-library-format-version'], '2');
 	assert.equal(read.headers['x-library-kind'], 'group');
 	assert.equal(read.headers['cache-control'], 'private, no-store');
 
@@ -183,7 +183,7 @@ test('Save stores one canonical owner group item that lists, reads and removes',
 	assert.equal(stored.rows[0].kind, 'group');
 	assert.equal(Buffer.compare(stored.rows[0].canonical_bytes, expected), 0);
 	assert.equal(stored.rows[0].content_id, summary.contentId);
-	assert.equal(stored.rows[0].format_version, 1);
+	assert.equal(stored.rows[0].format_version, 2);
 
 	const removed = await app.inject({
 		method: 'DELETE',
@@ -323,7 +323,7 @@ test('an item stored by another development format lists, reads and removes', as
 	await pool.query(
 		`INSERT INTO form_library_items
 			(id, owner_id, kind, name, format_version, content_id, canonical_bytes)
-		 VALUES ($1::uuid, $2, 'group', 'Older', 2, $3, $4)`,
+		 VALUES ($1::uuid, $2, 'group', 'Older', 1, $3, $4)`,
 		[id, owner.id, contentId, bytes]
 	);
 
