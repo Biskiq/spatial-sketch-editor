@@ -36,12 +36,14 @@ import {
 import type { NormalizedPlacementDefinition } from '@portfolio/project-model/scene-planning';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import { sceneClusterReference } from '../../scene/selection-target';
+import { fixtureMountEvidenceAtPointer } from '$lib/authoring/look/fixture-mount-support';
 import {
 	armGroupCopy,
 	createGroupCopyPlacementSession,
 	groupCopyPointerAt,
 	peekArmedGroupCopy,
 	type ArmedGroupCopy,
+	type GroupCopyMountEvidence,
 	type GroupCopyPlacementSession,
 	type GroupCopyPointer,
 } from './group-copy-placement-session';
@@ -118,12 +120,15 @@ function previewArmedAt(
 	context: StageAdapterContext,
 	session: GroupCopyPlacementSession,
 	memory: PointerMemory,
+	mountFor: (pointer: GroupCopyPointer | null) => GroupCopyMountEvidence | undefined,
 ): void {
 	if (!memory.needsPreview || memory.lastCss === null) return;
 	memory.needsPreview = false;
+	const pointer = pointerAt(context, memory.lastCss);
 	session.preview(
-		pointerAt(context, memory.lastCss),
+		pointer,
 		draftingSnapIncrementMeters(context.drafting()),
+		mountFor(pointer),
 	);
 }
 
@@ -144,6 +149,26 @@ export function createGroupCopyBinding(
 
 	const notify = (): void => {
 		if (!quiet) services.stage.notifySurfaceChange();
+	};
+
+	/**
+	 * Measure the armed fixture's mount evidence at this pointer.
+	 *
+	 * A saved group carries no mount facts, so this is `undefined` and the
+	 * session never asks the fixture predicate for it. The evidence is built from
+	 * the accepted snapshot and the same emitted/compiled host facts the Stage
+	 * draws; it is re-run by the session's predicate, never trusted here.
+	 */
+	const mountFor = (
+		context: StageAdapterContext,
+		pointer: GroupCopyPointer | null,
+	): GroupCopyMountEvidence | undefined => {
+		const fixture = peekArmedGroupCopy(projectId)?.fixture;
+		if (fixture === undefined) return undefined;
+		if (pointer === null) {
+			return { kind: 'refused', code: 'no-pointer', message: 'Point at the Stage.' };
+		}
+		return fixtureMountEvidenceAtPointer({ fixture, pointer, context });
 	};
 
 	const session: GroupCopyPlacementSession = createGroupCopyPlacementSession({
@@ -230,12 +255,17 @@ export function createGroupCopyBinding(
 					pointer,
 					intent.evaluationId,
 					draftingSnapIncrementMeters(context.drafting()),
+					mountFor(context, pointer),
 				);
 				notify();
 				return true;
 			}
 			if (intent.phase === 'move') {
-				session.preview(pointer, draftingSnapIncrementMeters(context.drafting()));
+				session.preview(
+					pointer,
+					draftingSnapIncrementMeters(context.drafting()),
+					mountFor(context, pointer),
+				);
 				notify();
 				return true;
 			}
@@ -266,10 +296,14 @@ export function createGroupCopyBinding(
 			}
 			memory.lastCss = intent.css;
 			memory.needsPreview = false;
-			session.preview(
-				pointerAt(context, intent.css),
-				draftingSnapIncrementMeters(context.drafting()),
-			);
+			{
+				const pointer = pointerAt(context, intent.css);
+				session.preview(
+					pointer,
+					draftingSnapIncrementMeters(context.drafting()),
+					mountFor(context, pointer),
+				);
+			}
 			notify();
 			return true;
 		},
@@ -280,10 +314,14 @@ export function createGroupCopyBinding(
 			memory.lastCss = intent.css;
 			if (!isArmed()) return false;
 			memory.needsPreview = false;
-			session.preview(
-				pointerAt(context, intent.css),
-				draftingSnapIncrementMeters(context.drafting()),
-			);
+			{
+				const pointer = pointerAt(context, intent.css);
+				session.preview(
+					pointer,
+					draftingSnapIncrementMeters(context.drafting()),
+					mountFor(context, pointer),
+				);
+			}
 			notify();
 			return true;
 		},
@@ -296,17 +334,17 @@ export function createGroupCopyBinding(
 		},
 		candidatePreviews(context) {
 			synchronize();
-			previewArmedAt(context, session, memory);
+			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
 			return session.previews(context);
 		},
 		ghosts(context) {
 			synchronize();
-			previewArmedAt(context, session, memory);
+			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
 			return session.ghosts();
 		},
 		overlays(context) {
 			synchronize();
-			previewArmedAt(context, session, memory);
+			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
 			return session.overlays(context);
 		},
 		dispose() {

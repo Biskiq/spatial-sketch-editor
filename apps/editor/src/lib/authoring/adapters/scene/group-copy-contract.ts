@@ -11,6 +11,7 @@ import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
 import type {
 	GroupTemplate,
 	NormalizedPlacementDefinition,
+	SceneFixtureMountWitness,
 	SceneGroupCopyOrigin,
 	SceneSupportChoice,
 	SceneSupportResolution,
@@ -88,6 +89,12 @@ export type GroupCopyCandidate = {
 	};
 	/** The composed member records, in cluster member order. */
 	readonly members: readonly SceneEntity[];
+	/**
+	 * The qualified fixture mount this copy may install (T2 P8). Command
+	 * evidence only: the one support predicate re-runs it at press, and it is
+	 * never written into an intent, a copy template or a history payload.
+	 */
+	readonly mountWitness?: SceneFixtureMountWitness;
 };
 
 export type GroupCopyOutcome =
@@ -96,6 +103,11 @@ export type GroupCopyOutcome =
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string }
 	| { readonly kind: 'failed'; readonly code: 'accept-failed'; readonly message: string }
 	| { readonly kind: 'idle' };
+
+/** One armed fixture's measured mount evidence, or its typed refusal. */
+export type GroupCopyMountEvidence =
+	| { readonly kind: 'witness'; readonly witness: SceneFixtureMountWitness }
+	| { readonly kind: 'refused'; readonly code: string; readonly message: string };
 
 export type GroupCopyPlacementSession = {
 	/** Resolve and hold one template; `null` disarms. No intent, no history. */
@@ -107,9 +119,14 @@ export type GroupCopyPlacementSession = {
 		pointer: GroupCopyPointer | null,
 		evaluationId: string,
 		snappedStep?: number | null,
+		mount?: GroupCopyMountEvidence,
 	): GroupCopyOutcome;
 	/** Derive the candidate the ghost shows; a new pointer move clears a refusal. */
-	preview(pointer: GroupCopyPointer | null, snappedStep?: number | null): GroupCopyOutcome;
+	preview(
+		pointer: GroupCopyPointer | null,
+		snappedStep?: number | null,
+		mount?: GroupCopyMountEvidence,
+	): GroupCopyOutcome;
 	/** Submit the shown candidate as exactly one `place-group-copy`. */
 	commit(): Promise<GroupCopyOutcome>;
 	/** Escape: release the lease and disarm without writing. */

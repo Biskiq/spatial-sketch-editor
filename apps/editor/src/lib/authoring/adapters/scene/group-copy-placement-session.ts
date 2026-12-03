@@ -32,7 +32,9 @@ import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
 import type { SceneGroupCopyOrigin } from '@portfolio/project-model/scene-planning';
 import {
 	prepareGroupCopyCandidate,
+	qualifySceneFixtureMount,
 	shippedAssetGrantRefusal,
+	type SceneFixtureMountWitness,
 } from '@portfolio/project-model/scene-planning';
 import type {
 	GestureAcquisition,
@@ -45,6 +47,7 @@ import { nextGroupName } from './group-names';
 import type { ArmedGroupCopy } from './group-copy-arm';
 import type {
 	GroupCopyCandidate,
+	GroupCopyMountEvidence,
 	GroupCopyOutcome,
 	GroupCopyPlacementPorts,
 	GroupCopyPlacementSession,
@@ -70,6 +73,7 @@ export {
 } from './group-copy-arm';
 export type {
 	GroupCopyCandidate,
+	GroupCopyMountEvidence,
 	GroupCopyOutcome,
 	GroupCopyPlacementPorts,
 	GroupCopyPlacementSession,
@@ -162,6 +166,7 @@ function buildCandidate(
 	arm: ResolvedArm,
 	pointer: GroupCopyPointer,
 	snappedStep: number | null,
+	mount: GroupCopyMountEvidence | undefined,
 ): GroupCopyOutcome {
 	const source = state.ports.read();
 	const preparedFor = {
@@ -171,6 +176,35 @@ function buildCandidate(
 	const mode = arm.copy.origin;
 	const visibleSupport = mode === 'support' ? pointer.support : null;
 	const step = snappedStep !== null && snappedStep > 0 ? snappedStep : null;
+	// A fixture is admitted only by the one support predicate, run here on the
+	// exact evidence the Stage measured and re-run again at press. A saved group
+	// carries no fixture facts, so none of this applies to it.
+	let mountWitness: SceneFixtureMountWitness | undefined;
+	const installed = arm.copy.fixture;
+	if (installed !== undefined) {
+		if (mount === undefined) {
+			return refuse(
+				state,
+				'mount-unqualified',
+				'This Stage cannot measure a fixture mount.',
+				pointer.point,
+			);
+		}
+		if (mount.kind === 'refused') return refuse(state, mount.code, mount.message, pointer.point);
+		if (mount.witness.fixtureId !== installed.id) {
+			return refuse(
+				state,
+				'mount-unqualified',
+				'The mount evidence names another fixture.',
+				pointer.point,
+			);
+		}
+		const qualified = qualifySceneFixtureMount(mount.witness);
+		if (qualified.kind === 'refused') {
+			return refuse(state, qualified.code, qualified.message, pointer.point);
+		}
+		mountWitness = mount.witness;
+	}
 	let origin: SceneGroupCopyOrigin;
 	let yaw = 0;
 	if (mode === 'wall') {
@@ -182,8 +216,21 @@ function buildCandidate(
 		) {
 			return refuse(state, 'not-a-wall', 'Point at a wall', pointer.point);
 		}
-		origin = { kind: 'wall', position: [pointer.point[0], pointer.point[1], pointer.point[2]] };
-		yaw = Math.atan2(normal[0], normal[2]);
+		origin =
+			mountWitness === undefined
+				? { kind: 'wall', position: [pointer.point[0], pointer.point[1], pointer.point[2]] }
+				: {
+						kind: 'wall',
+						position: [
+							mountWitness.frame.origin[0],
+							mountWitness.frame.origin[1],
+							mountWitness.frame.origin[2],
+						],
+					};
+		yaw =
+			mountWitness === undefined
+				? Math.atan2(normal[0], normal[2])
+				: Math.atan2(mountWitness.frame.normal[0], mountWitness.frame.normal[2]);
 	} else if (mode === 'support') {
 		// The visible support Place would commit: already snapped and pinned to
 		// the witness the creator saw, never the raw ray hit or a re-snap.
@@ -201,13 +248,34 @@ function buildCandidate(
 		// refusal when no unique floor can be chosen beneath it.
 		const floor = pointer.overheadFloor;
 		if (floor?.kind === 'refused') return refuse(state, floor.code, floor.message, pointer.point);
-		const snapped = snapDraftingPlacement([pointer.point[0], pointer.point[2]], step);
-		const choice = floor ?? pointer.support?.choice;
-		origin = {
-			kind: 'overhead',
-			worldXZ: [snapped.x, snapped.z],
-			...(choice === undefined ? {} : { choice }),
-		};
+		if (mountWitness !== undefined) {
+			const support = mountWitness.support;
+			if (support === null) {
+				return refuse(
+					state,
+					'mount-unqualified',
+					'The ceiling fixture resolved no support witness.',
+					pointer.point,
+				);
+			}
+			origin = {
+				kind: 'overhead',
+				worldXZ: [mountWitness.frame.origin[0], mountWitness.frame.origin[2]],
+				choice: {
+					kind: 'order-key',
+					orderKey: support.orderKey,
+					generationId: support.generationId,
+				},
+			};
+		} else {
+			const snapped = snapDraftingPlacement([pointer.point[0], pointer.point[2]], step);
+			const choice = floor ?? pointer.support?.choice;
+			origin = {
+				kind: 'overhead',
+				worldXZ: [snapped.x, snapped.z],
+				...(choice === undefined ? {} : { choice }),
+			};
+		}
 	}
 	const identities = capturedIdentities(state, arm.template.members.length);
 	const name = nextGroupName(source.scene, arm.name);
@@ -264,25 +332,31 @@ function buildCandidate(
 		return { kind: 'refused', code: grantRefusal.code, message: words };
 	}
 	const anchor: Vec3 =
-		origin.kind === 'wall'
-			? [origin.position[0], origin.position[1], origin.position[2]]
-			: [
-					origin.worldXZ[0],
-					prepared.support?.elevation ?? visibleSupport?.elevation ?? pointer.point[1],
-					origin.worldXZ[1],
-				];
+		mountWitness !== undefined
+			? [mountWitness.frame.origin[0], mountWitness.frame.origin[1], mountWitness.frame.origin[2]]
+			: origin.kind === 'wall'
+				? [origin.position[0], origin.position[1], origin.position[2]]
+				: [
+						origin.worldXZ[0],
+						prepared.support?.elevation ?? visibleSupport?.elevation ?? pointer.point[1],
+						origin.worldXZ[1],
+					];
 	const next: GroupCopyCandidate = {
 		template: arm.template,
 		name,
 		origin,
 		yaw,
 		anchor,
-		mount: mountLabel({ mode, layout: source.layout, anchor, evidence: prepared.support }),
+		mount:
+			mountWitness === undefined
+				? mountLabel({ mode, layout: source.layout, anchor, evidence: prepared.support })
+				: `${mountWitness.basis === 'wall' ? 'Rests on' : 'Hangs from'} ${mountWitness.surface}`,
 		entityIds: [...identities.entityIds],
 		clusterId: identities.clusterId,
 		contacts: [...arm.contacts],
 		preparedFor,
 		members,
+		...(mountWitness === undefined ? {} : { mountWitness }),
 	};
 	state.candidate = next;
 	state.proposal = null;
@@ -317,6 +391,7 @@ function beginCopy(
 	pointer: GroupCopyPointer | null,
 	evaluationId: string,
 	snappedStep: number | null,
+	mount: GroupCopyMountEvidence | undefined,
 ): GroupCopyOutcome {
 	const armedOutcome = armCopy(state, copy);
 	if (armedOutcome.kind === 'refused') return armedOutcome;
@@ -337,7 +412,9 @@ function beginCopy(
 		};
 	}
 	state.lease = acquisition;
-	if (pointer !== null) return buildCandidate(state, state.resolved!, pointer, snappedStep);
+	if (pointer !== null) {
+		return buildCandidate(state, state.resolved!, pointer, snappedStep, mount);
+	}
 	const words = pointerRefusal(copy.origin);
 	return refuse(state, words.code, words.message, null);
 }
@@ -346,6 +423,7 @@ function previewCopy(
 	state: SessionState,
 	pointer: GroupCopyPointer | null,
 	snappedStep: number | null,
+	mount: GroupCopyMountEvidence | undefined,
 ): GroupCopyOutcome {
 	// A gesture whose lease ended (a reading change) must not keep showing a
 	// candidate that `commit` would refuse.
@@ -364,7 +442,7 @@ function previewCopy(
 		const words = pointerRefusal(arm.copy.origin);
 		return refuse(state, words.code, words.message, null);
 	}
-	return buildCandidate(state, arm, pointer, snappedStep);
+	return buildCandidate(state, arm, pointer, snappedStep, mount);
 }
 
 function intentOf(state: SessionState, shown: GroupCopyCandidate): AuthoringIntent {
@@ -455,6 +533,19 @@ async function commitCopy(state: SessionState): Promise<GroupCopyOutcome> {
 			code: 'stale-revision',
 			message: 'The Scene changed since this preview. Preview again.',
 		};
+	}
+	if (shown.mountWitness !== undefined) {
+		// Re-run the one support predicate against the exact revisions this
+		// press installs. A witness prepared for another source or revision, or
+		// whose host no longer covers it, refuses before any project write.
+		const qualified = qualifySceneFixtureMount(shown.mountWitness, {
+			sourceContentId: current.sourceContentId,
+			revisionId: state.ports.acceptedRevisionId(),
+		});
+		if (qualified.kind === 'refused') {
+			withdraw(state);
+			return { kind: 'refused', code: qualified.code, message: qualified.message };
+		}
 	}
 	let outcome: SceneWriteOutcome;
 	try {
@@ -555,9 +646,10 @@ export function createGroupCopyPlacementSession(
 	return {
 		arm: (copy) => armCopy(state, copy),
 		armed: () => state.armed,
-		begin: (copy, pointer, evaluationId, snappedStep = null) =>
-			beginCopy(state, copy, pointer, evaluationId, snappedStep),
-		preview: (pointer, snappedStep = null) => previewCopy(state, pointer, snappedStep),
+		begin: (copy, pointer, evaluationId, snappedStep = null, mount) =>
+			beginCopy(state, copy, pointer, evaluationId, snappedStep, mount),
+		preview: (pointer, snappedStep = null, mount) =>
+			previewCopy(state, pointer, snappedStep, mount),
 		commit: () => commitCopy(state),
 		cancel() {
 			disarm(state);

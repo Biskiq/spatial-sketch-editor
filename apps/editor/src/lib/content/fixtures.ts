@@ -51,9 +51,10 @@ function fixture(
 	provenance: CuratedFixtureProvenance,
 ): CuratedFixture {
 	const record = verification(id);
-	if (record.mount !== 'ceiling') {
-		throw new Error(`Only qualified ceiling fixtures ship; ${id} is ${record.mount}`);
-	}
+	// A wall fixture is admitted the same way once its own requalification
+	// record ships. Until then `CURATED_FIXTURE_VERIFICATIONS` contains no
+	// wall entry, so nothing is offered and the mount stays visibly
+	// unavailable (E17/P7). The admission is per record, never relaxed here.
 	if (record.emitter.light !== 'point') {
 		throw new Error(`${id} qualified with a ${record.emitter.light} emitter, not a point emitter`);
 	}
