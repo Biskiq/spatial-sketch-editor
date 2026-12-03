@@ -1,4 +1,6 @@
 import type { LayoutVec2 } from '../geometry/coordinates';
+import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
+import { ringOverlapArea } from '../geometry/surface-stage/contact-area';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall, CompiledRoom } from '../geometry/types';
 import type { LayoutIdCapture } from '../plan/id-capture';
 import { allocateCapturedId } from '../plan/id-capture';
@@ -52,14 +54,20 @@ function distanceToPolyline(point: LayoutVec2, line: readonly LayoutVec2[]): num
 /**
  * A Room's outer envelope (§6.9): its compiled centerline outline with every
  * edge pushed out to the outer face of the boundary Wall that owns it, the
- * corners meeting as the compiled Junction corners do (mitred). A stated open
- * side has no Wall and stays on its centerline.
+ * corners meeting as the compiled Junction corners do (mitred). Only the Room's
+ * own boundary Walls (`boundaryWallIds`) can own an edge: an unrelated Wall on
+ * the Level never widens it. A stated open side has no Wall and stays on its
+ * centerline.
  */
 export function roomOuterEnvelope(
 	room: CompiledRoom,
 	walls: readonly CompiledPhysicalWall[],
+	boundaryWallIds: readonly string[],
 ): LayoutVec2[] {
-	const levelWalls = walls.filter((wall) => wall.floorId === room.floorId);
+	const owned = new Set(boundaryWallIds);
+	const levelWalls = walls.filter(
+		(wall) => wall.floorId === room.floorId && owned.has(wall.wallId),
+	);
 	const outline = room.floorPolygon;
 	const n = outline.length;
 	if (n < 3) return [];
@@ -109,20 +117,19 @@ export function roomOuterEnvelope(
 
 const snap = (value: number): number => Math.round(value * 1e9) / 1e9 + 0;
 
-function boxOf(ring: readonly LayoutVec2[]): [number, number, number, number] {
-	let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
-	for (const [x, z] of ring) {
-		x0 = Math.min(x0, x);
-		z0 = Math.min(z0, z);
-		x1 = Math.max(x1, x);
-		z1 = Math.max(z1, z);
-	}
-	return [x0, z0, x1, z1];
+/** Positive area, by the stage's own measure (ML4). */
+const POSITIVE_AREA = LAYOUT_GEOMETRY_EPSILON * LAYOUT_GEOMETRY_EPSILON;
+
+function boundaryWallIdsOf(document: LayoutDocument, roomId: string): string[] {
+	const room = document.rooms.find((candidate) => candidate.id === roomId);
+	return room === undefined ? [] : room.boundary.map(({ wallId }) => wallId);
 }
 
 /**
  * The overhead Regions over a Room on its Level, each with its default (§6.9):
  * `lift` when its footprint lies inside the Room's outer envelope, else `leave`.
+ * A Region is over the Room only when its footprint shares positive area with
+ * the envelope; touching edges or overlapping bounding boxes are not enough.
  */
 export function overheadRegionsOverRoom(
 	document: LayoutDocument,
@@ -134,14 +141,10 @@ export function overheadRegionsOverRoom(
 }[] {
 	const room = geometry.rooms.find((candidate) => candidate.roomId === roomId);
 	if (room === undefined) return [];
-	const envelope = roomOuterEnvelope(room, geometry.walls);
-	const box = boxOf(envelope);
+	const envelope = roomOuterEnvelope(room, geometry.walls, boundaryWallIdsOf(document, roomId));
 	return document.regions
 		.filter((region) => region.levelId === room.floorId && region.role === 'overhead')
-		.filter((region) => {
-			const other = boxOf(region.footprint.points);
-			return other[0] < box[2] && box[0] < other[2] && other[1] < box[3] && box[1] < other[3];
-		})
+		.filter((region) => ringOverlapArea(envelope, region.footprint.points) > POSITIVE_AREA)
 		.map((region) => ({
 			regionId: region.id,
 			choice: polygonContainsPolygon(envelope, region.footprint.points) ? 'lift' : 'leave',
@@ -153,6 +156,8 @@ export function overheadRegionsOverRoom(
  *
  * - The new datum is the Room's compiled `ceilingElevation` plus the slab
  *   thickness; a Level within 1 mm is reused, otherwise one is inserted in order.
+ *   On a reused Level the slab's effective thickness is that Level's datum less
+ *   the ceiling, so no gap or overlap opens against either contact.
  * - The slab is a floor Region on that Level at elevation 0, with the Room's outer
  *   envelope as its footprint, so the Room's Walls meet its underside and the
  *   underside claims the Room's lid (ML4). Thickness 0 means no slab.
@@ -180,8 +185,12 @@ export function planAddFloorAbove(
 	if (!Number.isFinite(thickness) || thickness < 0) {
 		return levelReject('invalid_value', 'A slab thickness must be 0 or more metres');
 	}
-	const datum = room.ceilingElevation + thickness;
-	const envelope = roomOuterEnvelope(room, geometry.walls);
+	const requestedDatum = room.ceilingElevation + thickness;
+	const envelope = roomOuterEnvelope(
+		room,
+		geometry.walls,
+		source.boundary.map(({ wallId }) => wallId),
+	);
 	if (envelope.length < 3) {
 		return levelReject('invalid_room_outline', `Room '${intent.roomId}' has no usable outline`);
 	}
@@ -191,7 +200,8 @@ export function planAddFloorAbove(
 			`Room '${intent.roomId}' outline has ${envelope.length} points; a slab stores at most ${MAX_LAYOUT_REGION_POINTS}`,
 		);
 	}
-	const enclosure = resolveRoomCopyEnclosure(document, intent.roomId);
+	// No Object is copied, so a read-only profile Object is not this operation's concern.
+	const enclosure = resolveRoomCopyEnclosure(document, intent.roomId, { objects: false });
 	if (enclosure.kind === 'rejected') {
 		return levelReject(enclosure.rejection.code, enclosure.rejection.message);
 	}
@@ -205,16 +215,29 @@ export function planAddFloorAbove(
 	return guardedLevelPlan(() => {
 		let candidate = document;
 		const reused = document.levels.find(
-			(level) => Math.abs(level.elevation - datum) <= FLOOR_ABOVE_LEVEL_REUSE_METERS,
+			(level) => Math.abs(level.elevation - requestedDatum) <= FLOOR_ABOVE_LEVEL_REUSE_METERS,
 		);
 		let levelId: string;
+		// The slab spans exactly from the Room's ceiling to the Level datum, so a
+		// reused Level within 1 mm keeps both contacts: the copied floor stands on
+		// the slab top and the slab underside claims the Room's lid.
+		let slabThickness = thickness;
 		if (reused !== undefined) {
 			if (reused.id === room.floorId) {
 				return levelReject('level_order', 'A floor above needs a slab or a room with height');
 			}
+			if (thickness > 0) {
+				slabThickness = snap(reused.elevation - room.ceilingElevation);
+				if (!(slabThickness > 0)) {
+					return levelReject(
+						'level_order',
+						`Level '${reused.id}' does not leave room for a slab above this room`,
+					);
+				}
+			}
 			levelId = reused.id;
 		} else {
-			const inserted = insertLevel(candidate, datum, capture);
+			const inserted = insertLevel(candidate, requestedDatum, capture);
 			candidate = inserted.document;
 			levelId = inserted.level.id;
 		}
@@ -231,7 +254,7 @@ export function planAddFloorAbove(
 				levelId,
 				role: 'floor',
 				elevation: 0,
-				thickness,
+				thickness: slabThickness,
 				// Stored source carries no float residue from the corner solve.
 				footprint: {
 					kind: 'polygon',

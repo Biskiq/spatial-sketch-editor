@@ -384,4 +384,44 @@ describe('A1 · planArchitecturalMovement over stage surfaces', () => {
 		} as unknown as SceneEntity;
 		expect(shapes([ball]).carried).toEqual(['ball']);
 	});
+
+	it('reads ML4 support eligibility: an overhead Region top is never a floor', () => {
+		const fixture = world();
+		const canopy = {
+			...slab(
+				'canopy',
+				fixture.levelId,
+				'overhead',
+				2.5,
+				[
+					[1, 1],
+					[3, 1],
+					[3, 3],
+					[1, 3],
+				],
+				0.2,
+			),
+			name: 'Canopy',
+		};
+		const document = { ...fixture.document, regions: [...fixture.document.regions, canopy] };
+		const gate = validateLayoutDocument(document);
+		if (!gate.success) throw new Error(gate.issues[0]!.message);
+		const geometry = compileLayoutDocumentFreshly(document as LayoutDocument).geometry;
+		const top = FLOOR + 2.7;
+		expect(
+			geometry.surfaces!.some(({ owner, facing }) => owner.id === 'canopy' && facing === 'up'),
+		).toBe(true);
+		const plan = planArchitecturalMovement({
+			geometry,
+			scene: {
+				entities: [
+					box('on-canopy', [2, top, 2], [0.4, 0.2, 0.4]),
+					box('on-floor', [6, FLOOR, 2], [0.4, 0.2, 0.4]),
+				],
+			},
+			movement: levelDatumMovement(fixture.levelId, 0.5),
+		});
+		expect(plan.carried).toEqual(['on-floor']);
+		expect(plan.carried).not.toContain('on-canopy');
+	});
 });

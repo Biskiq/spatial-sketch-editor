@@ -3,7 +3,7 @@
  * footprint classification and the moved-architecture warnings. Positive area
  * means area above `LAYOUT_GEOMETRY_EPSILON²`.
  */
-import { FLOOR_SUPPORT_TOLERANCES } from '@portfolio/layout-core/room';
+import { FLOOR_SUPPORT_TOLERANCES, stageSurfaceOffersSupport } from '@portfolio/layout-core/room';
 import {
 	LAYOUT_GEOMETRY_EPSILON,
 	ringOverlapArea,
@@ -43,6 +43,8 @@ export function supportFacesOf(
 ): SupportFace[] {
 	const faces: SupportFace[] = [];
 	for (const surface of geometry.surfaces ?? []) {
+		// Carry reads the same support eligibility as ML4's floor query.
+		if (!stageSurfaceOffersSupport(geometry, surface)) continue;
 		const moving = movement.movesOwner(surface.owner);
 		const flat = new Map<number, LayoutVec2[][]>();
 		const banded = new Map<string, LayoutVec2[][]>();

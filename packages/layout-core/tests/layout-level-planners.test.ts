@@ -243,6 +243,25 @@ describe('ML5 · Add a floor above', () => {
 		expect(reused.floorAbove!.levelCreated).toBe(false);
 		expect(reused.levelId).toBe('near');
 		expect(reused.document.levels).toHaveLength(2);
+		// The slab spans the Room's ceiling to the reused datum: no 0.9 mm gap,
+		// so its underside still claims the lid and its top still carries the floor.
+		const reusedSlab = reused.document.regions.find(
+			({ id }) => id === reused.floorAbove!.slabRegionId,
+		)!;
+		expect(reusedSlab.thickness).toBe(0.2509);
+		const reusedGeometry = compile(reused.document);
+		expect(
+			reusedGeometry
+				.surfaces!.filter(({ ref }) => ref.kind === 'room-lid' && ref.roomId === roomId)
+				.map(({ owner }) => owner.id),
+		).toEqual([reusedSlab.id]);
+		expect(
+			reusedGeometry
+				.surfaces!.filter(
+					({ ref }) => ref.kind === 'room-floor' && ref.roomId === reused.floorAbove!.roomId,
+				)
+				.map(({ owner }) => owner.id),
+		).toEqual([reusedSlab.id]);
 		const far = {
 			...doc,
 			levels: [...doc.levels, { id: 'far', name: 'Far', elevation: 3.2511 }],
@@ -286,6 +305,62 @@ describe('ML5 · Add a floor above', () => {
 		}
 	});
 
+	it('qualifies an overhead Region by shared footprint area, not by bounding boxes', () => {
+		const doc = ground();
+		const roomId = doc.rooms[0]!.id;
+		// An L that wraps the Room's corner: its box covers the Room, its area does not.
+		const wrap = slab(
+			'roof-wrap',
+			'ground',
+			'overhead',
+			3,
+			[
+				[-2, 6],
+				[-2, 5],
+				[14, 5],
+				[14, -2],
+				[16, -2],
+				[16, 6],
+			],
+			0.2,
+		);
+		const withWrap = { ...doc, regions: [wrap] } as LayoutDocument;
+		expect(overheadRegionsOverRoom(withWrap, compile(withWrap), roomId)).toEqual([]);
+	});
+
+	it('copies the enclosure without Objects, so a read-only profile Object does not refuse it', () => {
+		const doc = ground();
+		const roomId = doc.rooms[0]!.id;
+		const withProfile = {
+			...doc,
+			objects: [
+				{
+					id: 'obj-profile',
+					levelId: 'ground',
+					kind: 'profile',
+					position: [3, 0, 2],
+					rotation: [0, 0, 0],
+					dimensions: [1, 1, 1],
+					profile: {
+						closed: true,
+						segments: [{ id: 'seg-1', kind: 'line', start: [0, 0], end: [1, 0] }],
+					},
+					roomId,
+				},
+			],
+		} as unknown as LayoutDocument;
+		expect(validateLayoutDocument(withProfile).success).toBe(true);
+		const plan = planned(
+			planAddFloorAbove(
+				withProfile,
+				compile(withProfile),
+				{ roomId },
+				captureFor('ml5-nonce-profile'),
+			),
+		);
+		expect(plan.document.objects).toEqual(withProfile.objects);
+	});
+
 	it('creates no slab at thickness 0 and refuses a negative thickness', () => {
 		const doc = ground();
 		const roomId = doc.rooms[0]!.id;
@@ -314,10 +389,17 @@ describe('ML5 · Add a floor above', () => {
 		const geometry = compile(doc);
 		const room = geometry.rooms[0]!;
 		const half = doc.walls[0]!.thickness / 2;
-		const envelope = roomOuterEnvelope(room, geometry.walls);
+		const boundary = doc.rooms[0]!.boundary.map(({ wallId }) => wallId);
+		// A thick unrelated Wall on the same Level and centerline is listed first,
+		// so a nearest-Wall search would take it; only the Room's own Walls count.
+		const stranger = { ...geometry.walls[0]!, wallId: 'stranger', thickness: 2 };
+		const envelope = roomOuterEnvelope(room, [stranger, ...geometry.walls], boundary);
 		expect(envelope).toHaveLength(4);
 		const xs = envelope.map(([x]) => x);
+		const zs = envelope.map(([, z]) => z);
 		expect(Math.min(...xs)).toBeCloseTo(-half, 12);
 		expect(Math.max(...xs)).toBeCloseTo(12 + half, 12);
+		expect(Math.min(...zs)).toBeCloseTo(-half, 12);
+		expect(Math.max(...zs)).toBeCloseTo(4 + half, 12);
 	});
 });

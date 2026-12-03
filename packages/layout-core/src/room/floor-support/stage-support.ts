@@ -30,6 +30,20 @@ function slopedAt(region: CompiledRegion, point: LayoutVec2): { elevation: numbe
 	};
 }
 
+/**
+ * Whether a stage surface may support anything at all (ML4): an up-facing face
+ * a Region owns supports only when that Region is a floor-role Region, so an
+ * overhead Region's top is never a floor. Every other face is eligible.
+ */
+export function stageSurfaceOffersSupport(
+	compiled: Pick<CompiledLayoutGeometry, 'regions'>,
+	surface: Pick<PhysicalSurface, 'owner' | 'facing'>,
+): boolean {
+	const { owner, facing } = surface;
+	if (facing !== 'up' || owner.kind !== 'region') return true;
+	return compiled.regions.find((entry) => entry.regionId === owner.id)?.role === 'floor';
+}
+
 function supportHit(
 	compiled: CompiledLayoutGeometry,
 	surface: PhysicalSurface,
@@ -41,7 +55,7 @@ function supportHit(
 		owner.kind === 'region'
 			? compiled.regions.find((entry) => entry.regionId === owner.id)
 			: undefined;
-	if (facing === 'up' && owner.kind === 'region' && region?.role !== 'floor') return null;
+	if (!stageSurfaceOffersSupport(compiled, surface)) return null;
 	const room =
 		ref.kind !== 'region-face'
 			? compiled.rooms.find((entry) => entry.roomId === ref.roomId)

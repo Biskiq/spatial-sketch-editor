@@ -8,8 +8,9 @@
  *
  * Multilevel stays behind the production capability gate until ML8, so these
  * tests admit through a test adapter that runs the Layout document gate in
- * place of the single-Level payload check. Everything else is the production
- * profile, registry and coordinator.
+ * place of the single-Level payload check and every other unit through its
+ * production payload reader. Everything else is the production profile,
+ * registry and coordinator.
  */
 import { describe, expect, it } from 'vitest';
 import { compileLayoutDocumentFreshly } from '@portfolio/layout-core/geometry';
@@ -24,6 +25,8 @@ import {
 	normalizeUnitEnvelope,
 	replaceUnitData,
 	serializeValidatedProjectEnvelope,
+	UNIT_DOMAINS,
+	validateUnitPayload,
 	type ProjectEnvelope,
 } from '@portfolio/project-model/units';
 import { createUnitAcceptanceProfile } from '@portfolio/project-model/units/planning';
@@ -41,7 +44,11 @@ import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { storey } from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
-/** The production adapter with the Layout document gate standing in for the capability gate. */
+/**
+ * The production adapter with only the Layout capability gate bypassed: the
+ * Layout document gate admits several Levels, and every other unit (Scene
+ * included) is read by its production payload reader.
+ */
 function multilevelAdapter(
 	base: AcceptanceSourceAdapter<ProjectEnvelope>,
 ): AcceptanceSourceAdapter<ProjectEnvelope> {
@@ -57,6 +64,18 @@ function multilevelAdapter(
 					message: gate.issues[0]!.message,
 					issues: [],
 				};
+			}
+			for (const domain of UNIT_DOMAINS) {
+				if (domain === 'layout') continue;
+				const read = validateUnitPayload(domain, envelope.units[domain].data);
+				if (!read.success) {
+					return {
+						kind: 'rejected',
+						code: 'invalid-envelope',
+						message: `${domain}: ${read.issues[0]!.message}`,
+						issues: [],
+					};
+				}
 			}
 			const normalized = await normalizeUnitEnvelope(envelope);
 			return {
@@ -79,7 +98,7 @@ function bench(id: string, [x, base, z]: readonly number[]): SceneEntity {
 		dimensions: { width: 1, height: 0.5, depth: 0.4 },
 		position: [x!, base! + 0.25, z!],
 		rotation: [0, 0, 0],
-		materialId: 'neutral',
+		materialId: 'plaster-warm',
 		castShadow: true,
 		receiveShadow: true,
 	} as unknown as SceneEntity;
@@ -237,6 +256,40 @@ describe('ML5 · Level planners through F.4', () => {
 		expect(refused).toMatchObject({ kind: 'rejected' });
 		expect(JSON.stringify(refused)).toContain('Level 1 must stay above ground (0.00 m)');
 		expect(s.coordinator.acceptedRevision()).toEqual(revision);
+	});
+
+	it('refuses the whole compound movement when the carried Scene fails Scene validation', async () => {
+		const { document, galleryId } = twoStoreys();
+		// The carried bench names a material instance the Scene does not hold;
+		// only the production Scene reader can refuse it.
+		const broken = {
+			...bench('gallery-bench', [2, 3.25, 1]),
+			materialInstanceId: 'no-such-instance',
+		} as SceneEntity;
+		const s = await boot(document, [broken]);
+		const before = units(s.now());
+		const revision = s.coordinator.acceptedRevision();
+		const depth = s.coordinator.history().depth;
+		const built = s.intent(
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			{ kind: 'level', id: galleryId, levelId: galleryId },
+			{ levelId: galleryId, elevation: 3.5, carry: true },
+		);
+		// The candidate is compound: a valid Layout edit and the carried root.
+		const candidate = s.preview(built);
+		expect(candidate.changes.map(({ kind }) => kind)).toEqual([
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			`${LAYOUT_LEVEL_ELEVATION_KIND}.carry`,
+		]);
+		expect(validateLayoutDocument(candidate.source.units.layout.data).success).toBe(true);
+
+		const refused = await s.coordinator.accept(built);
+		expect(refused).toMatchObject({ kind: 'rejected' });
+		expect(JSON.stringify(refused)).toContain('Unknown material instance: no-such-instance');
+		// Neither unit moved: the Level keeps its datum and the bench its place.
+		expect(units(s.now())).toEqual(before);
+		expect(s.coordinator.acceptedRevision()).toEqual(revision);
+		expect(s.coordinator.history().depth).toBe(depth);
 	});
 
 	it('adds a floor above with copied Finish lineage in one entry, and one Undo removes it all', async () => {
