@@ -19,7 +19,20 @@ import type { DuplicatePlan, RoomCopyCorrespondence, RoomDuplicateIntent } from 
 import { cloneObject, finalizeCandidate } from './objects';
 import { allocateId, guardedDuplicatePlan, reject } from './shared';
 
-type ClonedRoomEnclosure = {
+/**
+ * What one enclosure copy carries. A duplicate copies everything on its own
+ * Level; `Add a floor above` (§6.9) copies only the enclosure onto a new Level.
+ */
+export type RoomEnclosureCopyPolicy = {
+	/** Copy hosted Openings (default `true`). */
+	readonly openings?: boolean;
+	/** Copy explicitly associated Layout objects (default `true`). */
+	readonly objects?: boolean;
+	/** The Level every copied Wall belongs to (default: the source Wall's). */
+	readonly levelId?: string;
+};
+
+export type ClonedRoomEnclosure = {
 	readonly candidate: LayoutDocumentWallFirst;
 	readonly createdObjectIds: readonly string[];
 	readonly createdOpeningIds: readonly string[];
@@ -51,17 +64,21 @@ type ClonedRoomEnclosure = {
  * This is the ONE clone/remap implementation for both Room planners, so the
  * isolated A4 path and the general A5 path cannot drift in what they copy.
  */
-function cloneRoomEnclosure(
+export function cloneRoomEnclosure(
 	document: LayoutDocumentWallFirst,
 	source: LayoutWallFirstRoom,
 	boundaryWallIds: readonly string[],
 	delta: LayoutVec2,
 	capture: LayoutIdCapture,
+	policy: RoomEnclosureCopyPolicy = {},
 ): ClonedRoomEnclosure {
 	const [dx, dz] = delta;
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall]));
 	const boundaryWallSet = new Set(boundaryWallIds);
-	const hostedOpenings = document.openings.filter((opening) => boundaryWallSet.has(opening.wallId));
+	const hostedOpenings =
+		policy.openings === false
+			? []
+			: document.openings.filter((opening) => boundaryWallSet.has(opening.wallId));
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 
 	// Round Rooms rebuild copied geometry from the certified centre-local
@@ -112,7 +129,7 @@ function cloneRoomEnclosure(
 		const rebuiltCenterline = roundRebuild?.wallCenterlines.get(wallId);
 		clonedWalls.push({
 			id: newId,
-			levelId: wall.levelId,
+			levelId: policy.levelId ?? wall.levelId,
 			startJunctionId: junctionIdMap.get(wall.startJunctionId)!,
 			endJunctionId: junctionIdMap.get(wall.endJunctionId)!,
 			thickness: wall.thickness,
@@ -203,7 +220,7 @@ function cloneRoomEnclosure(
 	const clonedObjects: LayoutObject[] = [];
 	const createdObjectIds: string[] = [];
 	const objectIdMap = new Map<string, string>();
-	for (const object of document.objects) {
+	for (const object of policy.objects === false ? [] : document.objects) {
 		if (object.roomId !== source.id) continue;
 		const newId = allocateId(objectTaken, `${object.id}-copy`, capture);
 		objectTaken.add(newId);
@@ -235,10 +252,22 @@ function cloneRoomEnclosure(
 		droppedRoomRelations,
 		roomCopyCorrespondence: {
 			room: { sourceId: source.id, copyId: newRoomId },
-			junctions: Array.from(junctionIdMap, ([sourceId, copyId]) => ({ sourceId, copyId })),
-			walls: Array.from(wallIdMap, ([sourceId, copyId]) => ({ sourceId, copyId })),
-			openings: Array.from(openingIdMap, ([sourceId, copyId]) => ({ sourceId, copyId })),
-			objects: Array.from(objectIdMap, ([sourceId, copyId]) => ({ sourceId, copyId })),
+			junctions: Array.from(junctionIdMap, ([sourceId, copyId]) => ({
+				sourceId,
+				copyId,
+			})),
+			walls: Array.from(wallIdMap, ([sourceId, copyId]) => ({
+				sourceId,
+				copyId,
+			})),
+			openings: Array.from(openingIdMap, ([sourceId, copyId]) => ({
+				sourceId,
+				copyId,
+			})),
+			objects: Array.from(objectIdMap, ([sourceId, copyId]) => ({
+				sourceId,
+				copyId,
+			})),
 		},
 	};
 }

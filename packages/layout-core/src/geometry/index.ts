@@ -267,6 +267,8 @@ export type { DraftPath, DraftSegment, LayoutInteriorAnchor } from './path';
 
 export { orientXZ } from './robust-orientation';
 
+export { ringOverlapArea } from './surface-stage/contact-area';
+
 export type {
 	CarrierMaterial,
 	CarrierEdge,

@@ -1,0 +1,376 @@
+/**
+ * ML5 exit: Level operations through the one F.4 acceptance port.
+ *
+ * - A datum edit with carry is one compound candidate: its preview is the
+ *   commit, and one Undo restores both the Layout and Scene units.
+ * - Add a floor above copies Finish lineage into the Scene in the same entry.
+ * - Gate refusals install nothing.
+ *
+ * Multilevel stays behind the production capability gate until ML8, so these
+ * tests admit through a test adapter that runs the Layout document gate in
+ * place of the single-Level payload check and every other unit through its
+ * production payload reader. Everything else is the production profile,
+ * registry and coordinator.
+ */
+import { describe, expect, it } from 'vitest';
+import { compileLayoutDocumentFreshly } from '@portfolio/layout-core/geometry';
+import { planAddFloorAbove, validateLayoutDocument } from '@portfolio/layout-core/level';
+import { layoutIdCaptureInput, type LayoutIdCapture } from '@portfolio/layout-core/plan';
+import type { LayoutDocument } from '@portfolio/layout-core/wall';
+import type { AcceptanceSourceAdapter, AuthoringIntent } from '@portfolio/project-model/f4';
+import type { SceneEntity } from '@portfolio/project-model/scene';
+import {
+	canonicalUnitJson,
+	computeEnvelopeSourceContentId,
+	normalizeUnitEnvelope,
+	replaceUnitData,
+	serializeValidatedProjectEnvelope,
+	UNIT_DOMAINS,
+	validateUnitPayload,
+	type ProjectEnvelope,
+} from '@portfolio/project-model/units';
+import { createUnitAcceptanceProfile } from '@portfolio/project-model/units/planning';
+
+import { createAcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
+import {
+	createLevelPlanners,
+	LAYOUT_LEVEL_ELEVATION_KIND,
+	LAYOUT_LEVEL_REMOVE_KIND,
+	LAYOUT_ROOM_FLOOR_ABOVE_KIND,
+	levelElevationHistoryLabel,
+} from '$lib/authoring/adapters/layout/level-planners';
+import { layoutSubjectReference } from '$lib/authoring/adapters/layout/precision';
+import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
+import { storey } from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
+import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
+
+/**
+ * The production adapter with only the Layout capability gate bypassed: the
+ * Layout document gate admits several Levels, and every other unit (Scene
+ * included) is read by its production payload reader.
+ */
+function multilevelAdapter(
+	base: AcceptanceSourceAdapter<ProjectEnvelope>,
+): AcceptanceSourceAdapter<ProjectEnvelope> {
+	return {
+		...base,
+		async admit(candidate) {
+			const envelope = structuredClone(candidate) as ProjectEnvelope;
+			const gate = validateLayoutDocument(envelope.units.layout.data);
+			if (!gate.success) {
+				return {
+					kind: 'rejected',
+					code: 'invalid-envelope',
+					message: gate.issues[0]!.message,
+					issues: [],
+				};
+			}
+			for (const domain of UNIT_DOMAINS) {
+				if (domain === 'layout') continue;
+				const read = validateUnitPayload(domain, envelope.units[domain].data);
+				if (!read.success) {
+					return {
+						kind: 'rejected',
+						code: 'invalid-envelope',
+						message: `${domain}: ${read.issues[0]!.message}`,
+						issues: [],
+					};
+				}
+			}
+			const normalized = await normalizeUnitEnvelope(envelope);
+			return {
+				kind: 'admitted',
+				source: normalized,
+				canonicalJson: serializeValidatedProjectEnvelope(normalized),
+				sourceContentId: await computeEnvelopeSourceContentId(normalized),
+				blockingIssues: [],
+			};
+		},
+	};
+}
+
+function bench(id: string, [x, base, z]: readonly number[]): SceneEntity {
+	return {
+		id,
+		name: id,
+		kind: 'primitive',
+		primitive: 'box',
+		dimensions: { width: 1, height: 0.5, depth: 0.4 },
+		position: [x!, base! + 0.25, z!],
+		rotation: [0, 0, 0],
+		materialId: 'plaster-warm',
+		castShadow: true,
+		receiveShadow: true,
+	} as unknown as SceneEntity;
+}
+
+async function boot(
+	layout: LayoutDocument,
+	entities: SceneEntity[] = [],
+	surfaceFinishes: readonly unknown[] = [],
+) {
+	// The fixture builder admits through the capability gate, so the Levels and
+	// the Scene content enter by unit replacement, exactly as a candidate would.
+	const project = await createUnitProject({ id: 'ml5-project', name: 'ML5' });
+	const withLayout = replaceUnitData(project, 'layout', layout as never);
+	const scene = withLayout.units.scene.data;
+	const source = await normalizeUnitEnvelope(
+		replaceUnitData(withLayout, 'scene', {
+			...scene,
+			entities: [...scene.entities, ...entities],
+			...(surfaceFinishes.length > 0 ? { surfaceFinishes: surfaceFinishes as never } : {}),
+		}),
+	);
+	const profile = createUnitAcceptanceProfile({
+		compound: true,
+		sessionEpoch: 'session-ml5',
+	});
+	const coordinator = createAcceptanceCoordinator<ProjectEnvelope>({
+		adapter: multilevelAdapter(profile.adapter),
+		sessionEpoch: 'session-ml5',
+		baseline: {
+			revision: source.acceptedRevision,
+			source,
+			canonicalJson: serializeValidatedProjectEnvelope(source),
+			sourceContentId: await computeEnvelopeSourceContentId(source),
+		},
+		mintRevisionId: (ordinal) => `revision-${ordinal + 1}`,
+		preparation: { registry: profile.registry, prepare: profile.prepare },
+	});
+	for (const planner of createLevelPlanners()) {
+		expect(coordinator.register(planner).kind).toBe('registered');
+	}
+	const now = () => coordinator.acceptedSnapshot().domain.source;
+	const intent = (
+		kind: string,
+		target: { kind: 'level' | 'room'; id: string; levelId: string },
+		payload: AuthoringIntent['payload'],
+		capture?: LayoutIdCapture,
+	): AuthoringIntent => ({
+		version: 1,
+		kind,
+		operationId: `op-${kind}-${coordinator.history().depth}`,
+		expectedRevision: coordinator.acceptedRevision(),
+		targets: [
+			layoutSubjectReference({
+				...target,
+				contentRevision: now().units.layout.header.contentRevision,
+			}),
+		],
+		payload,
+		capturedInputs: capture ? [layoutIdCaptureInput(capture)] : [],
+		allocatedIds: [],
+	});
+	const preview = (built: AuthoringIntent) => {
+		const prepared = profile.prepare(coordinator.acceptedSnapshot(), built, built.capturedInputs);
+		if (prepared.kind !== 'prepared') throw new Error(JSON.stringify(prepared));
+		return prepared.candidate;
+	};
+	return { coordinator, now, intent, preview };
+}
+
+function twoStoreys() {
+	const ground = storey('ground', 0, 3);
+	const raised = planAddFloorAbove(
+		ground,
+		compileLayoutDocumentFreshly(ground).geometry,
+		{ roomId: ground.rooms[0]!.id },
+		captureFor('ml5-editor-floor'),
+	);
+	if (raised.kind !== 'planned') throw new Error(raised.message);
+	return {
+		document: raised.document,
+		galleryId: raised.levelId,
+		groundRoomId: ground.rooms[0]!.id,
+	};
+}
+
+const units = (source: ProjectEnvelope) => ({
+	layout: canonicalUnitJson(source.units.layout.data),
+	scene: canonicalUnitJson(source.units.scene.data),
+});
+
+describe('ML5 · Level planners through F.4', () => {
+	it('moves a Level and carries what rests on it in one entry; preview equals commit; one Undo restores both units', async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document, [
+			bench('gallery-bench', [2, 3.25, 1]),
+			bench('ground-bench', [2, 0, 1]),
+		]);
+		const before = units(s.now());
+		const depth = s.coordinator.history().depth;
+		const built = s.intent(
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			{ kind: 'level', id: galleryId, levelId: galleryId },
+			{ levelId: galleryId, elevation: 3.5, carry: true },
+		);
+		const candidate = s.preview(built);
+		expect(candidate.changes.map(({ kind }) => kind)).toEqual([
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			`${LAYOUT_LEVEL_ELEVATION_KIND}.carry`,
+		]);
+		expect(levelElevationHistoryLabel(candidate.changes[1]!.subjectIds.length)).toBe(
+			'Move level and what rests on it',
+		);
+
+		const outcome = await s.coordinator.accept(built);
+		expect(outcome.kind).toBe('accepted');
+		expect(s.coordinator.history().depth).toBe(depth + 1);
+		expect(units(s.now())).toEqual(units(candidate.source));
+		const after = new Map(
+			s.now().units.scene.data.entities.map((entity) => [entity.id, entity.position]),
+		);
+		expect(after.get('gallery-bench')).toEqual([2, 3.75, 1]);
+		expect(after.get('ground-bench')).toEqual([2, 0.25, 1]);
+		expect(s.now().units.layout.data.levels.find(({ id }) => id === galleryId)!.elevation).toBe(
+			3.5,
+		);
+
+		expect((await s.coordinator.undo()).kind).toBe('restored');
+		expect(units(s.now())).toEqual(before);
+		expect((await s.coordinator.redo()).kind).toBe('restored');
+		expect(units(s.now())).toEqual(units(candidate.source));
+	});
+
+	it('leaves content where it is when carry is off, and refuses a gate failure without installing', async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document, [bench('gallery-bench', [2, 3.25, 1])]);
+		const off = s.preview(
+			s.intent(
+				LAYOUT_LEVEL_ELEVATION_KIND,
+				{ kind: 'level', id: galleryId, levelId: galleryId },
+				{ levelId: galleryId, elevation: 3.5, carry: false },
+			),
+		);
+		expect(off.changes.map(({ kind }) => kind)).toEqual([LAYOUT_LEVEL_ELEVATION_KIND]);
+		expect(units(off.source).scene).toBe(units(s.now()).scene);
+
+		const revision = s.coordinator.acceptedRevision();
+		const refused = await s.coordinator.accept(
+			s.intent(
+				LAYOUT_LEVEL_ELEVATION_KIND,
+				{ kind: 'level', id: galleryId, levelId: galleryId },
+				{ levelId: galleryId, elevation: -1, carry: true },
+			),
+		);
+		expect(refused).toMatchObject({ kind: 'rejected' });
+		expect(JSON.stringify(refused)).toContain('Level 1 must stay above ground (0.00 m)');
+		expect(s.coordinator.acceptedRevision()).toEqual(revision);
+	});
+
+	it('refuses the whole compound movement when the carried Scene fails Scene validation', async () => {
+		const { document, galleryId } = twoStoreys();
+		// The carried bench names a material instance the Scene does not hold;
+		// only the production Scene reader can refuse it.
+		const broken = {
+			...bench('gallery-bench', [2, 3.25, 1]),
+			materialInstanceId: 'no-such-instance',
+		} as SceneEntity;
+		const s = await boot(document, [broken]);
+		const before = units(s.now());
+		const revision = s.coordinator.acceptedRevision();
+		const depth = s.coordinator.history().depth;
+		const built = s.intent(
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			{ kind: 'level', id: galleryId, levelId: galleryId },
+			{ levelId: galleryId, elevation: 3.5, carry: true },
+		);
+		// The candidate is compound: a valid Layout edit and the carried root.
+		const candidate = s.preview(built);
+		expect(candidate.changes.map(({ kind }) => kind)).toEqual([
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			`${LAYOUT_LEVEL_ELEVATION_KIND}.carry`,
+		]);
+		expect(validateLayoutDocument(candidate.source.units.layout.data).success).toBe(true);
+
+		const refused = await s.coordinator.accept(built);
+		expect(refused).toMatchObject({ kind: 'rejected' });
+		expect(JSON.stringify(refused)).toContain('Unknown material instance: no-such-instance');
+		// Neither unit moved: the Level keeps its datum and the bench its place.
+		expect(units(s.now())).toEqual(before);
+		expect(s.coordinator.acceptedRevision()).toEqual(revision);
+		expect(s.coordinator.history().depth).toBe(depth);
+	});
+
+	it('adds a floor above with copied Finish lineage in one entry, and one Undo removes it all', async () => {
+		const ground = storey('ground', 0, 3);
+		const finish = { materialId: 'marble-light' };
+		const s = await boot(
+			ground,
+			[],
+			[
+				{
+					surface: {
+						kind: 'wall-side',
+						wallId: ground.walls[0]!.id,
+						side: 'left',
+					},
+					finish,
+				},
+			],
+		);
+		const before = units(s.now());
+		const roomId = ground.rooms[0]!.id;
+		const built = s.intent(
+			LAYOUT_ROOM_FLOOR_ABOVE_KIND,
+			{ kind: 'room', id: roomId, levelId: 'ground' },
+			{ roomId },
+			captureFor('ml5-editor-above'),
+		);
+		const candidate = s.preview(built);
+		expect(candidate.changes.map(({ kind }) => kind)).toEqual([
+			LAYOUT_ROOM_FLOOR_ABOVE_KIND,
+			'scene-surface-lineage',
+		]);
+		const outcome = await s.coordinator.accept(built);
+		expect(outcome.kind).toBe('accepted');
+		expect(units(s.now())).toEqual(units(candidate.source));
+		// The upper copy of the Wall carries the same Finish on the same side.
+		const finishes = s.now().units.scene.data.surfaceFinishes ?? [];
+		expect(finishes).toHaveLength(2);
+		const copied = finishes.find(
+			(entry) => entry.surface.kind === 'wall-side' && entry.surface.wallId !== ground.walls[0]!.id,
+		)!;
+		expect(copied).toMatchObject({
+			surface: { kind: 'wall-side', side: 'left' },
+			finish,
+		});
+		const created = s
+			.now()
+			.units.layout.data.walls.find(
+				({ id }) => id === (copied.surface as { wallId: string }).wallId,
+			)!;
+		expect(created.levelId).not.toBe('ground');
+		const layout = s.now().units.layout.data;
+		expect(layout.levels.map(({ elevation }) => elevation)).toEqual([0, 3.25]);
+		expect(layout.rooms).toHaveLength(2);
+		expect(layout.regions).toHaveLength(1);
+		expect((await s.coordinator.undo()).kind).toBe('restored');
+		expect(units(s.now())).toEqual(before);
+	});
+
+	it('deletes a Level with its contents in one entry and keeps the last one', async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document);
+		const before = units(s.now());
+		const removed = await s.coordinator.accept(
+			s.intent(
+				LAYOUT_LEVEL_REMOVE_KIND,
+				{ kind: 'level', id: galleryId, levelId: galleryId },
+				{ levelId: galleryId },
+			),
+		);
+		expect(removed.kind).toBe('accepted');
+		expect(s.now().units.layout.data.levels.map(({ id }) => id)).toEqual(['ground']);
+		const last = await s.coordinator.accept(
+			s.intent(
+				LAYOUT_LEVEL_REMOVE_KIND,
+				{ kind: 'level', id: 'ground', levelId: 'ground' },
+				{ levelId: 'ground' },
+			),
+		);
+		expect(JSON.stringify(last)).toContain('A project keeps at least one level');
+		expect((await s.coordinator.undo()).kind).toBe('restored');
+		expect(units(s.now())).toEqual(before);
+	});
+});
