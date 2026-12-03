@@ -254,7 +254,9 @@ export function regionsOverSpace(
 				bounds.max[1] <= regionBounds.min[1]
 			)
 				return false;
-			return polygonsShareInteriorArea(region.footprint, room.floorPolygon);
+			return (region.material?.pieces ?? [region.footprint]).some((ring) =>
+				polygonsShareInteriorArea(ring, room.floorPolygon),
+			);
 		})
 		.sort((left, right) =>
 			left.regionId < right.regionId ? -1 : left.regionId > right.regionId ? 1 : 0,

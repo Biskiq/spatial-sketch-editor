@@ -197,14 +197,16 @@ function buildCandidate(
 			choice: visibleSupport.choice,
 		};
 	} else {
-		// Overhead keeps the deliberate any-hit X/Z: the pointer may be over a body
-		// while the face above it resolves, and only the visible floor choice is
-		// carried so the planner reads the same datum.
+		// A picked underside qualifies its own floor context. Preserve its
+		// refusal when no unique floor can be chosen beneath it.
+		const floor = pointer.overheadFloor;
+		if (floor?.kind === 'refused') return refuse(state, floor.code, floor.message, pointer.point);
 		const snapped = snapDraftingPlacement([pointer.point[0], pointer.point[2]], step);
+		const choice = floor ?? pointer.support?.choice;
 		origin = {
 			kind: 'overhead',
 			worldXZ: [snapped.x, snapped.z],
-			...(pointer.support === null ? {} : { choice: pointer.support.choice }),
+			...(choice === undefined ? {} : { choice }),
 		};
 	}
 	const identities = capturedIdentities(state, arm.template.members.length);

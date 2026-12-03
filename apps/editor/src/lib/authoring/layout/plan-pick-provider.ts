@@ -1,4 +1,5 @@
 import { Box3, Ray, Vector3 } from 'three';
+import { planSurfaceHit } from './plan-surface-ref';
 import { compiledOpeningFaceLoops } from './opening-faces';
 import {
 	projectWorld,
@@ -385,10 +386,11 @@ export function createPlanPickProvider(
 				sourceId = drawn.wallId ?? drawn.layoutId;
 				if (drawn.wallSide !== undefined)
 					subRef = { kind: 'component', componentId: `side:${drawn.wallSide}` };
-			} else if (drawn.layoutKind === 'floor') {
-				sourceKind = 'room-floor';
-			} else if (drawn.layoutKind === 'lid') {
-				sourceKind = 'room-lid';
+			} else if (drawn.surfaceRef?.kind === 'room-floor' || drawn.surfaceRef?.kind === 'room-lid') {
+				sourceKind = drawn.surfaceRef.kind;
+				sourceId = drawn.surfaceRef.roomId;
+			} else if (drawn.layoutKind === 'floor' || drawn.layoutKind === 'lid') {
+				sourceKind = drawn.layoutKind === 'floor' ? 'room-floor' : 'room-lid';
 			} else if (drawn.layoutKind === 'region') {
 				sourceKind = 'region';
 				if (drawn.region !== undefined)
@@ -403,6 +405,10 @@ export function createPlanPickProvider(
 					generationId: context.snapshot.compileGeneration,
 					stream: 'projected',
 					subRef,
+					...(drawn.region && drawn.surfaceRef?.kind !== 'region-face'
+						? { carrierId: drawn.region.regionId }
+						: {}),
+					...(drawn.surfaceRef ? { surfaceRef: drawn.surfaceRef } : {}),
 					worldPoint: drawn.worldPoint,
 				},
 				refusal: null,
@@ -472,6 +478,8 @@ export function createPlanPickProvider(
 						generationId: context.snapshot.compileGeneration,
 						stream: 'projected',
 						subRef: { kind: 'component', componentId: drawn.region.face },
+						carrierId: drawn.region.regionId,
+						...(drawn.surfaceRef ? { surfaceRef: drawn.surfaceRef } : {}),
 						worldPoint: drawn.worldPoint,
 					},
 					refusal:
@@ -487,40 +495,12 @@ export function createPlanPickProvider(
 		const openingOverHost =
 			erasing ||
 			(evaluation.renderedReading === 'plan' && query.purpose === 'select' && query.tool === null);
-		const roomAreaOf = (roomId: string): number | null => {
-			const room = context.snapshot.domain.geometry.rooms.find(
-				(candidate) => candidate.roomId === roomId,
-			);
-			if (room === undefined) return null;
-			let twice = 0;
-			for (let index = 0; index < room.floorPolygon.length; index += 1) {
-				const current = room.floorPolygon[index]!;
-				const next = room.floorPolygon[(index + 1) % room.floorPolygon.length]!;
-				twice += current[0] * next[1] - next[0] * current[1];
-			}
-			return Math.abs(twice) / 2;
-		};
 		type Ranked = {
 			readonly fragment: PlanFragment;
 			readonly pick: NonNullable<ReturnType<typeof cssDistanceToSurfaces>>;
-			/** A Room floor's compiled area, for innermost containment. */
-			readonly roomArea: number | null;
 		};
 		let winner: Ranked | null = null;
-		// A Room floor is the last source rank, so it can never outrank a Wall,
-		// Opening or object. It is tracked separately: two floors that both contain
-		// the pointer must be compared (innermost wins), and the first floor must
-		// not end the scan before that comparison can run.
 		let floorWinner: Ranked | null = null;
-		const innermost = (candidate: Ranked, incumbent: Ranked): boolean => {
-			if (candidate.roomArea === null || incumbent.roomArea === null) return false;
-			if (candidate.pick.distanceCss > incumbent.pick.distanceCss + 1e-9) return false;
-			return (
-				candidate.roomArea < incumbent.roomArea - 1e-9 ||
-				(Math.abs(candidate.roomArea - incumbent.roomArea) <= 1e-9 &&
-					candidate.fragment.ref.sourceId < incumbent.fragment.ref.sourceId)
-			);
-		};
 		for (const index of retained.index.candidates(css, PLAN_HIT_TOLERANCE_CSS_PX, project)) {
 			const fragment = retained.fragments[index];
 			if (
@@ -546,17 +526,19 @@ export function createPlanPickProvider(
 				.flatMap((surface) => clipSurfaceToSlice(surface, slice));
 			const pick = cssDistanceToSurfaces(css, surfaces, project);
 			if (pick === null || pick.distanceCss > PLAN_HIT_TOLERANCE_CSS_PX) continue;
-			const roomArea =
-				fragment.ref.sourceKind === 'room-floor' ? roomAreaOf(fragment.ref.sourceId) : null;
-			if (roomArea !== null) {
-				// Two Room floors can both contain the pointer at the same depth. The
-				// innermost Space wins: a booth inside a hall selects the booth.
-				const ranked = { fragment, pick, roomArea };
-				if (floorWinner === null || innermost(ranked, floorWinner)) floorWinner = ranked;
+			if (fragment.ref.sourceKind === 'room-floor') {
+				if (
+					floorWinner === null ||
+					pick.distanceCss < floorWinner.pick.distanceCss ||
+					(pick.distanceCss === floorWinner.pick.distanceCss &&
+						fragment.elevationMeters > floorWinner.fragment.elevationMeters)
+				) {
+					floorWinner = { fragment, pick };
+				}
 				continue;
 			}
 			if (winner === null) {
-				winner = { fragment, pick, roomArea };
+				winner = { fragment, pick };
 				// Plan Select and Eraser name an Opening over its own host Wall.
 				if (!openingOverHost || fragment.ref.sourceKind !== 'wall') break;
 				continue;
@@ -570,7 +552,7 @@ export function createPlanPickProvider(
 						wall.openings.some((opening) => opening.openingId === fragment.ref.sourceId),
 				)
 			) {
-				winner = { fragment, pick, roomArea };
+				winner = { fragment, pick };
 				break;
 			}
 		}
@@ -628,14 +610,12 @@ export function createPlanPickProvider(
 				}
 			}
 			return {
-				hit: {
-					sourceId: fragment.ref.sourceId,
-					sourceKind: fragment.ref.sourceKind,
-					generationId: fragment.ref.generationId,
-					stream: fragment.ref.stream,
-					subRef: fragment.ref.subRef,
+				hit: planSurfaceHit(
+					fragment.ref,
+					context.snapshot.domain.geometry,
 					worldPoint,
-				},
+					query.purpose === 'tool' && query.tool?.kind === 'paint',
+				),
 				refusal:
 					query.purpose === 'tool' && query.tool?.kind === 'erase'
 						? eraseRefusal(fragment.ref.sourceKind)

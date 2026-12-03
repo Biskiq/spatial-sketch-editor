@@ -7,6 +7,8 @@
  * faces. The geometry resolver retains V1d's compiled region/Space behavior;
  * lifecycle and membership queries read the authored Layout document.
  */
+import { carrierPlanRings } from '../geometry/surface-stage/material';
+import { flatFace } from '../geometry/surface-stage/evaluate';
 import type { LayoutDocumentWallFirst } from '../wall/types';
 import type { CompiledLayoutGeometry, CompiledRegion, CompiledRoom } from '../geometry/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
@@ -172,7 +174,11 @@ function resolveRegionSurface(
 		};
 	}
 	const faces = region.faces
-		.filter((face) => face.surface === reference.face)
+		.filter(
+			(face) =>
+				face.surface === reference.face &&
+				(face.ref === undefined || face.ref.kind === 'region-face'),
+		)
 		.map(
 			(face): LayoutSurfaceFace => ({
 				surface: face.surface,
@@ -210,15 +216,43 @@ function resolveSpaceSurface(
 			message: `Space "${reference.roomId}" is not part of this compiled Layout.`,
 		};
 	}
-	if (reference.kind === 'room-lid') {
-		if (room.overhead === 'open-to-sky') {
+	if (reference.kind === 'room-lid' && room.overhead === 'open-to-sky') {
+		return {
+			kind: 'unresolved',
+			reference,
+			code: 'open-to-sky',
+			message: `Space "${reference.roomId}" is open to the sky, so it has no lid.`,
+		};
+	}
+	if (compiled.surfaces) {
+		const matching = compiled.surfaces.filter(
+			({ ref }) =>
+				(ref.kind === 'room-floor' || ref.kind === 'room-lid') &&
+				ref.kind === reference.kind &&
+				ref.roomId === reference.roomId,
+		);
+		const faces: LayoutSurfaceFace[] = matching.flatMap((entry) =>
+			entry.pieces.map((piece) => ({
+				...flatFace(entry, piece),
+				surface: reference.kind === 'room-floor' ? ('floor' as const) : ('lid' as const),
+			})),
+		);
+		if (!faces.length)
 			return {
 				kind: 'unresolved',
 				reference,
-				code: 'open-to-sky',
-				message: `Space "${reference.roomId}" is open to the sky, so it has no lid.`,
+				code: 'missing-face',
+				message: `Space "${room.roomId}" has no exposed ${reference.kind}.`,
 			};
-		}
+		return {
+			kind: 'resolved',
+			reference,
+			subject: { kind: 'room', id: room.roomId },
+			faces,
+			elevation: faces[0]!.polygon[0]![1],
+		};
+	}
+	if (reference.kind === 'room-lid') {
 		return horizontalSpaceFace(
 			room,
 			reference,
@@ -363,6 +397,16 @@ export function regionFootprintSpaceRelation(
 		: 'outside';
 }
 
+function materialSpaceRelation(
+	outline: readonly LayoutVec2[],
+	rings: readonly LayoutVec2[][],
+): ReturnType<typeof regionFootprintSpaceRelation> {
+	const relations = rings.map((ring) => regionFootprintSpaceRelation(outline, ring));
+	if (relations.length === 0 || relations.every((relation) => relation === 'outside'))
+		return 'outside';
+	return relations.every((relation) => relation === 'inside') ? 'inside' : 'spans';
+}
+
 /** The same expansion over one accepted compiled reading. */
 function surfacesOfSpaceFrom(
 	document: LayoutDocumentWallFirst,
@@ -389,8 +433,9 @@ function surfacesOfSpaceFrom(
 			regionId: region.id,
 			face: region.role === 'floor' ? 'top' : 'underside',
 		};
-		const footprint = region.footprint.points;
-		const relation = regionFootprintSpaceRelation(outline, footprint);
+		const carrier = compiled.regions.find(({ regionId }) => region.id === regionId);
+		if (!carrier) continue;
+		const relation = materialSpaceRelation(outline, carrierPlanRings(carrier));
 		if (relation === 'inside') surfaces.push(reference);
 		else if (relation === 'spans') {
 			excluded.push({ ref: reference, reason: 'spans-spaces' });
@@ -434,12 +479,12 @@ function membershipOf(
 			: { kind: 'none' };
 	}
 	if (reference.kind === 'region-face') {
-		const region = document.regions.find((candidate) => candidate.id === reference.regionId);
-		if (region === undefined) return { kind: 'none' };
-		const roomIds = compiled()
-			.rooms.filter((room) =>
-				regionFootprintWhollyInsideSpace(room.floorPolygon, region.footprint.points),
-			)
+		const geometry = compiled();
+		const carrier = geometry.regions.find(({ regionId }) => regionId === reference.regionId);
+		if (!carrier) return { kind: 'none' };
+		const rings = carrierPlanRings(carrier);
+		const roomIds = geometry.rooms
+			.filter((room) => materialSpaceRelation(room.floorPolygon, rings) === 'inside')
 			.map((room) => room.roomId);
 		if (roomIds.length === 0) return { kind: 'none' };
 		if (roomIds.length > 1) return { kind: 'ambiguous', roomIds };

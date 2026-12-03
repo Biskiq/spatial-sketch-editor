@@ -234,7 +234,7 @@ function mergeIntervals(intervals: Array<[number, number]>): Array<[number, numb
 }
 
 /** Pairwise intersections of two merged interval lists, positive length only. */
-function commonIntervals(
+export function commonIntervals(
 	left: readonly [number, number][],
 	right: readonly [number, number][],
 ): Array<[number, number]> {

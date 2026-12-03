@@ -90,7 +90,13 @@ describe('T-P1 · a level Wall compiles and meshes byte-identically to the pre-b
 						junctions: geometry.junctions?.map(
 							({ floorId: _floorId, ...junction }) => junction
 						),
-						queries: geometry.queries,
+						// ML4 adds each polygon query's published elevation and rings.
+						queries: {
+							...geometry.queries,
+							polygons: geometry.queries.polygons.map(
+								({ elevation: _elevation, rings: _rings, ...polygon }) => polygon
+							)
+						},
 						bounds: geometry.bounds
 					})
 				)

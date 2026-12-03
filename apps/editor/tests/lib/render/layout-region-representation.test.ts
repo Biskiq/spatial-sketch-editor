@@ -8,10 +8,32 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
-import { Mesh, MeshBasicMaterial, MeshStandardMaterial, type Material } from 'three';
+import {
+	Group,
+	Mesh,
+	MeshBasicMaterial,
+	MeshStandardMaterial,
+	Raycaster,
+	ShadowMaterial,
+	Vector3,
+	type Material,
+} from 'three';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
-import { g1DocumentWithRooms, g1RoomPolygon } from '../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
+import {
+	g1DocumentWithRooms,
+	g1RoomPolygon,
+} from '../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
+import {
+	box,
+	nestedHall,
+	slab,
+	storey,
+} from '../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
+import { planSurfaceRef } from '$lib/authoring/layout/plan-surface-ref';
+import { sectionMeshes } from '$lib/authoring/stage/slice/mesh-plane-section';
+import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
+import { createRoomRepresentation } from '$lib/render/layout-room-representation';
 import { createRegionRepresentation } from '$lib/render/layout-region-representation';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 import { createMaterialStore } from '$lib/render/resources/material-store';
@@ -22,17 +44,30 @@ import { DEFAULT_FLOOR_COLOR } from '$lib/visitor/room-presentation';
 
 function regionDocument(): LayoutDocumentWallFirst {
 	const document = g1DocumentWithRooms([
-		g1RoomPolygon('room', [[0, 0], [8, 0], [8, 6], [0, 6]])
+		g1RoomPolygon('room', [
+			[0, 0],
+			[8, 0],
+			[8, 6],
+			[0, 6],
+		]),
 	]);
 	document.regions.push({
 		id: 'terrace',
 		levelId: document.levels[0]!.id,
 		role: 'floor',
-		footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
+		footprint: {
+			kind: 'polygon',
+			points: [
+				[1, 1],
+				[7, 1],
+				[7, 5],
+				[1, 5],
+			],
+		},
 		elevation: 0.2,
 		thickness: 0.2,
 		form: { kind: 'flat' },
-		intendedGaps: []
+		intendedGaps: [],
 	});
 	return document;
 }
@@ -45,22 +80,38 @@ function slabsDocument(): LayoutDocumentWallFirst {
 			id: 'mat',
 			levelId: document.levels[0]!.id,
 			role: 'floor',
-			footprint: { kind: 'polygon', points: [[1, 1], [3, 1], [3, 2], [1, 2]] },
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[1, 1],
+					[3, 1],
+					[3, 2],
+					[1, 2],
+				],
+			},
 			elevation: 0,
 			thickness: 0.05,
 			form: { kind: 'flat' },
-			intendedGaps: []
+			intendedGaps: [],
 		},
 		{
 			id: 'canopy',
 			levelId: document.levels[0]!.id,
 			role: 'overhead',
-			footprint: { kind: 'polygon', points: [[1, 1], [7, 1], [7, 5], [1, 5]] },
+			footprint: {
+				kind: 'polygon',
+				points: [
+					[1, 1],
+					[7, 1],
+					[7, 5],
+					[1, 5],
+				],
+			},
 			elevation: 2.6,
 			thickness: 0.15,
 			form: { kind: 'flat' },
-			intendedGaps: []
-		}
+			intendedGaps: [],
+		},
 	);
 	return document;
 }
@@ -88,9 +139,15 @@ function paintedScene(): RuntimeScene {
 		entities: [],
 		objects: [],
 		surfaceFinishes: [
-			{ surface: { kind: 'region-face', regionId: 'terrace', face: 'top' }, finish: { materialId: 'marble-light' } },
-			{ surface: { kind: 'region-face', regionId: 'terrace', face: 'underside' }, finish: { materialId: 'velvet-dark' } }
-		]
+			{
+				surface: { kind: 'region-face', regionId: 'terrace', face: 'top' },
+				finish: { materialId: 'marble-light' },
+			},
+			{
+				surface: { kind: 'region-face', regionId: 'terrace', face: 'underside' },
+				finish: { materialId: 'velvet-dark' },
+			},
+		],
 	};
 }
 
@@ -113,8 +170,10 @@ describe('S5b — retained Region face materials', () => {
 		for (const group of mesh.geometry.groups) {
 			expect(surfaces[group.start / 3]).toBe(expected[group.materialIndex!]);
 		}
-		expect(new Set(mesh.geometry.groups.map((group) => group.materialIndex))).toEqual(new Set([0, 1, 2]));
-		expect(store.stats().created).toBe(3);
+		expect(new Set(mesh.geometry.groups.map((group) => group.materialIndex))).toEqual(
+			new Set([0, 1, 2]),
+		);
+		expect(store.stats().created).toBe(4);
 		representation.dispose();
 		store.dispose();
 		expect(store.stats().live).toBe(0);
@@ -128,7 +187,7 @@ describe('S5b — retained Region face materials', () => {
 			store,
 			null,
 			() => {},
-			(surface) => resolveSceneSurfaceLook(scene, surface, undefined)
+			(surface) => resolveSceneSurfaceLook(scene, surface, undefined),
 		);
 		representation.update(geometry);
 		const mesh = oneMesh(representation);
@@ -151,7 +210,7 @@ describe('S5b — retained Region face materials', () => {
 			store,
 			null,
 			() => {},
-			(surface) => resolveSceneSurfaceLook(scene, surface, undefined)
+			(surface) => resolveSceneSurfaceLook(scene, surface, undefined),
 		);
 		representation.update(geometry);
 		const mesh = oneMesh(representation);
@@ -165,8 +224,8 @@ describe('S5b — retained Region face materials', () => {
 		expect(defaults[0]).not.toBe(painted[0]);
 		expect(defaults[1]).not.toBe(painted[1]);
 		expect(colorOf(defaults[0]!)).not.toBe(getMaterial('marble-light').fallbackColor.slice(1));
-		// Three defaults remain; the two painted leases were released.
-		expect(store.stats().live).toBe(3);
+		// The physical and claimed Room defaults remain; the painted leases were released.
+		expect(store.stats().live).toBe(4);
 		expect(representation.setScene(scene, null)).toBe(false);
 
 		representation.dispose();
@@ -181,7 +240,7 @@ describe('S5b — retained Region face materials', () => {
 			store,
 			null,
 			() => {},
-			(surface) => resolveSceneSurfaceLook(scene, surface, undefined)
+			(surface) => resolveSceneSurfaceLook(scene, surface, undefined),
 		);
 		representation.update(geometry);
 
@@ -194,11 +253,11 @@ describe('S5b — retained Region face materials', () => {
 		expect(colorOf(terraceUnderside)).toBe('111018');
 		expect(terraceEdge).toBe(terraceUnderside);
 
-		// A floor Region on the datum keeps its polygon-offset top and draw order.
+		// The membrane is cut under this inlay, so the top has ordinary depth.
 		const mat = representation.objectOf('mat') as Mesh;
 		const [matTop, matUnderside, matEdge] = faceMaterials(mat);
-		expect(mat.renderOrder).toBe(1);
-		expect((matTop as MeshStandardMaterial).polygonOffset).toBe(true);
+		expect(mat.renderOrder).toBe(0);
+		expect((matTop as MeshStandardMaterial).polygonOffset).toBe(false);
 		expect(colorOf(matTop)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
 		expect(matEdge).toBe(matUnderside);
 
@@ -208,23 +267,6 @@ describe('S5b — retained Region face materials', () => {
 		expect(colorOf(canopyTop)).toBe('111018');
 		expect(colorOf(canopyUnderside)).toBe('111018');
 		expect(canopyEdge).toBe(canopyUnderside);
-
-		representation.dispose();
-		store.dispose();
-	});
-
-	it('reads the datum bias from the Region own Level floor, never floors[0] (ML0)', () => {
-		const geometry = compileWallFirstLayoutGeometry(slabsDocument()).geometry;
-		// A second Level's floor sorts first. A Region on the raised storey must keep
-		// its datum-aligned top even though the first compiled floor is elsewhere.
-		const decoyFloor = { ...geometry.floors[0]!, floorId: 'floor-decoy', elevation: 100 };
-		const twoLevels = { ...geometry, floors: [decoyFloor, ...geometry.floors] };
-		const store = createMaterialStore();
-		const representation = createRegionRepresentation(store);
-		representation.update(twoLevels);
-
-		expect((representation.objectOf('mat') as Mesh).renderOrder).toBe(1);
-		expect((representation.objectOf('terrace') as Mesh).renderOrder).toBe(0);
 
 		representation.dispose();
 		store.dispose();
@@ -251,4 +293,222 @@ describe('S5b — retained Region face materials', () => {
 		store.dispose();
 		expect(store.stats().live).toBe(0);
 	});
+});
+
+describe('ML4 — nested Room Finishes and picking', () => {
+	it.each([false, true])(
+		'picks the independently painted floor on both sides of the Booth outline (carrier: %s)',
+		(carried) => {
+			const { doc, hallId, boothId, carrier } = nestedHall();
+			const compiled = compileWallFirstLayoutGeometry({
+				...doc,
+				regions: carried ? [carrier] : [],
+			});
+			expect(compiled.issues).toEqual([]);
+			const scene: RuntimeScene = {
+				...paintedScene(),
+				surfaceFinishes: [
+					{
+						surface: { kind: 'room-floor', roomId: hallId },
+						finish: { materialId: 'marble-light' },
+					},
+					{
+						surface: { kind: 'room-floor', roomId: boothId },
+						finish: { materialId: 'velvet-dark' },
+					},
+				],
+			};
+			const store = createMaterialStore();
+			const resolver = (surface: Parameters<typeof resolveSceneSurfaceLook>[1]) =>
+				resolveSceneSurfaceLook(scene, surface, undefined);
+			const rooms = createRoomRepresentation(store, undefined, scene, null, undefined, resolver);
+			const regions = createRegionRepresentation(store, null, undefined, resolver);
+			rooms.update(compiled.geometry);
+			regions.update(compiled.geometry);
+			const root = new Group();
+			root.add(rooms.object3d, regions.object3d);
+			const picks = createScenePickSource();
+			picks.setSource(scene);
+			const unregister = picks.registerLayout(root);
+			const cast = (x: number) => ({
+				origin: [x, 1, 3] as [number, number, number],
+				direction: [0, -1, 0] as [number, number, number],
+			});
+
+			for (const { x, roomId, finish } of [
+				{ x: 3, roomId: boothId, finish: 'velvet-dark' },
+				{ x: 8, roomId: hallId, finish: 'marble-light' },
+			] as const) {
+				const hit = picks.pick(cast(x), scene);
+				expect(hit?.worldPoint[0]).toBeCloseTo(x, 10);
+				expect(hit?.worldPoint[1]).toBeCloseTo(0, 10);
+				expect(hit?.worldPoint[2]).toBeCloseTo(3, 10);
+				expect(hit?.surfaceRef).toEqual({ kind: 'room-floor', roomId });
+				expect(hit?.region?.regionId).toBe(carried ? carrier.id : undefined);
+				const ray = cast(x);
+				const rendered = new Raycaster(
+					new Vector3(...ray.origin),
+					new Vector3(...ray.direction),
+				).intersectObject(root, true)[0]!;
+				const mesh = rendered.object as Mesh;
+				const material = Array.isArray(mesh.material)
+					? mesh.material[rendered.face!.materialIndex]!
+					: mesh.material;
+				expect(colorOf(material)).toBe(getMaterial(finish).fallbackColor.slice(1));
+
+				if (carried) {
+					expect(
+						planSurfaceRef(
+							{
+								sourceId: carrier.id,
+								sourceKind: 'region',
+								generationId: 'paint',
+								stream: 'projected',
+								subRef: { kind: 'component', componentId: 'top' },
+							},
+							compiled.geometry,
+							[x, 0, 3],
+						),
+					).toEqual({ kind: 'room-floor', roomId });
+				}
+			}
+			unregister();
+			rooms.dispose();
+			regions.dispose();
+			store.dispose();
+		},
+	);
+});
+
+it('catches shadows only on the unpainted Room floor claimed by a carrier', () => {
+	const hall = storey('floor', 0, 3);
+	const { geometry } = compileWallFirstLayoutGeometry({
+		...hall,
+		regions: [slab('slab', 'floor', 'floor', 0, box(-1, -1, 13, 5))],
+	});
+	const roomId = hall.rooms[0]!.id;
+	const claimedFloor = { kind: 'room-floor' as const, roomId };
+	const unpainted: RuntimeScene = { ...paintedScene(), surfaceFinishes: [] };
+	let scene = unpainted;
+	const store = createMaterialStore();
+	const rep = createRegionRepresentation(store, null, undefined, (ref) =>
+		resolveSceneSurfaceLook(scene, ref, undefined),
+	);
+	const rooms = createRoomRepresentation(store);
+	rep.update(geometry);
+	rooms.update(geometry);
+	const carrier = rep.objectOf('slab')!;
+	const shadow = carrier.children.find((child): child is Mesh => child instanceof Mesh)!;
+	expect(shadow.receiveShadow).toBe(true);
+	expect(shadow.castShadow).toBe(false);
+	expect(shadow.visible).toBe(true);
+	expect((shadow.material as Material[])[0]).toBeInstanceOf(ShadowMaterial);
+	expect(renderIdentityOf(shadow)).toBeNull();
+	expect(shadow.geometry.getAttribute('position')).toBe(carrier.geometry.getAttribute('position'));
+	const claimedSlot = carrier.geometry.userData.materialRefs.findIndex(
+		(ref: { kind: string }) => ref.kind === 'room-floor',
+	);
+	expect(shadow.geometry.groups).toEqual(
+		carrier.geometry.groups
+			.filter(({ materialIndex }) => materialIndex === claimedSlot)
+			.map(({ start, count }) => ({ start, count, materialIndex: 0 })),
+	);
+	const membrane = rooms.objectOf(roomId);
+	expect(membrane).toBeInstanceOf(Mesh);
+	expect((membrane as Mesh).geometry.getAttribute('position').count).toBe(0);
+	rep.object3d.updateMatrixWorld(true);
+	const ray = new Raycaster(new Vector3(6, 1, 2), new Vector3(0, -1, 0));
+	expect(ray.intersectObject(shadow)).toEqual([]);
+	expect(ray.intersectObject(carrier, true)[0]?.object).toBe(carrier);
+	rep.setLifted(new Set(['slab']));
+	expect(shadow.layers.mask).toBe(carrier.layers.mask);
+	rep.setLifted(new Set());
+	expect(shadow.layers.mask).toBe(carrier.layers.mask);
+
+	scene = {
+		...unpainted,
+		surfaceFinishes: [{ surface: claimedFloor, finish: { materialId: 'velvet-dark' } }],
+	};
+	rep.setScene(scene, null);
+	expect(rep.objectOf('slab')).toBe(carrier);
+	expect((carrier.material as Material[])[claimedSlot]).toBeInstanceOf(MeshStandardMaterial);
+	expect(shadow.visible).toBe(false);
+	scene = unpainted;
+	rep.setScene(scene, null);
+	expect(shadow.visible).toBe(true);
+	rooms.dispose();
+	rep.dispose();
+	store.dispose();
+});
+
+it('keeps one Finish and UV phase across two carriers and slices their combined solid', () => {
+	const hall = storey('floor', 0, 3);
+	const compiled = compileWallFirstLayoutGeometry({
+		...hall,
+		regions: [
+			slab('west', 'floor', 'floor', 0, box(0, 0, 6, 4), 0.25),
+			slab('east', 'floor', 'floor', 0, box(6, 0, 12, 4), 0.5),
+			slab('island', 'floor', 'floor', 0, box(12, 4, 14, 6), 0.25),
+		],
+	});
+	expect(compiled.issues).toEqual([]);
+	const roomId = hall.rooms[0]!.id;
+	const scene: RuntimeScene = {
+		...paintedScene(),
+		surfaceFinishes: [
+			{ surface: { kind: 'room-floor', roomId }, finish: { materialId: 'velvet-dark' } },
+		],
+	};
+	const store = createMaterialStore();
+	const rep = createRegionRepresentation(store, null, undefined, (ref) =>
+		resolveSceneSurfaceLook(scene, ref, undefined),
+	);
+	rep.update(compiled.geometry);
+	for (const regionId of ['west', 'east']) {
+		const mesh = rep.objectOf(regionId)!;
+		mesh.updateMatrixWorld(true);
+		const position = mesh.geometry.getAttribute('position');
+		const uv = mesh.geometry.getAttribute('uv');
+		const ray = new Raycaster(
+			new Vector3(regionId === 'west' ? 3 : 9, 1, 2),
+			new Vector3(0, -1, 0),
+		);
+		const hit = ray.intersectObject(mesh)[0]!;
+		const material = (mesh.material as Material[])[hit.face!.materialIndex]!;
+		expect(colorOf(material)).toBe(getMaterial('velvet-dark').fallbackColor.slice(1));
+		const slot = hit.face!.materialIndex;
+		let seamVertices = 0;
+		for (const { materialIndex, count, start } of mesh.geometry.groups) {
+			if (materialIndex !== slot) continue;
+			for (let index = start; index < start + count; index++) {
+				const vertex = new Vector3()
+					.fromBufferAttribute(position, index)
+					.applyMatrix4(mesh.matrixWorld);
+				if (Math.abs(vertex.x - 6) > 1e-6) continue;
+				expect(uv.getX(index)).toBeCloseTo(6, 8);
+				expect(uv.getY(index)).toBeCloseTo(-vertex.z, 8);
+				seamVertices++;
+			}
+		}
+		expect(seamVertices).toBeGreaterThanOrEqual(2);
+	}
+	const picks = createScenePickSource();
+	const unregister = picks.registerLayout(rep.object3d);
+	const sources = picks.sectionSources();
+	const groups = new Map(sources.map(({ identity, group }) => [identity, group]));
+	expect(groups.get('region:east')).toBe('layout-contacting-carriers');
+	expect(groups.get('region:west')).toBe(groups.get('region:east'));
+	// The island only touches one corner, so it has its own closed cap group.
+	expect(groups.get('region:island')).toBe('layout-region:island');
+	const section = sectionMeshes(sources, { normal: [0, -1, 0], constant: -0.125 });
+	expect(section.issues).toEqual([]);
+	expect(section.groups).toHaveLength(2);
+	const areas = section.groups
+		.flatMap(({ loops }) => loops.map(({ signedArea }) => signedArea))
+		.sort((a, b) => a - b);
+	expect(areas[0]).toBeCloseTo(4, 6);
+	expect(areas[1]).toBeCloseTo(48, 6);
+	unregister();
+	rep.dispose();
+	store.dispose();
 });

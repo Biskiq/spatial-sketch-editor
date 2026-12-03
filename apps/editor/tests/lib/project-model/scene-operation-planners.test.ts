@@ -1813,7 +1813,9 @@ describe('scene record-scope guard', () => {
 		expect(onRoomFloor).toMatchObject({ kind: 'resolved', support: { elevation: 0 } });
 	});
 
-	it('merges a coplanar Room floor and region top into one Scene support with both witnesses', () => {
+	it('resolves a datum Region inlay over a Room floor as one Scene support on the Region', () => {
+		// ML4 (§3.4): the inlay keeps its own ref and suppresses the coincident Room
+		// membrane under its footprint, so the Room floor is no longer a second witness.
 		const { geometry, regionId } = raisedTerrace(false);
 		const scene = resolveSceneSupportOnGeometry({
 			geometry,
@@ -1823,7 +1825,7 @@ describe('scene record-scope guard', () => {
 		});
 		expect(scene).toMatchObject({ kind: 'resolved', support: { elevation: 0 } });
 		if (scene.kind !== 'resolved') return;
-		expect(scene.support.witnesses.map((witness) => witness.source.kind).sort()).toEqual(['region', 'room']);
+		expect(scene.support.witnesses.map((witness) => witness.source.kind)).toEqual(['region']);
 		expect(scene.support.witnesses).toContainEqual(
 			expect.objectContaining({ source: { kind: 'region', regionId } })
 		);

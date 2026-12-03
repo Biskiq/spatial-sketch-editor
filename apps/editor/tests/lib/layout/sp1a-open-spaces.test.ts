@@ -206,10 +206,30 @@ describe('SP1a — format 9 and canonical composition', () => {
 		// Layout 9 removes Room padding. The digest covers the resulting compiled geometry.
 		// ML0 adds the additive compiled `floorId` (C2) and promises G0 byte-identical
 		// output apart from it, so the pre-ML0 digest stays comparable.
+		// ML4 publishes the physical surface stage additively: the stage surfaces and
+		// revision, Room cover and owned rings, and each polygon query's elevation and rings.
+		const {
+			surfaces: _surfaces,
+			surfaceRevision: _surfaceRevision,
+			...withoutStage
+		} = compiled.geometry;
 		const withoutNewField = {
-			...compiled.geometry,
+			...withoutStage,
+			queries: {
+				...compiled.geometry.queries,
+				polygons: compiled.geometry.queries.polygons.map(
+					({ elevation: _elevation, rings: _rings, ...polygon }) => polygon
+				)
+			},
 			rooms: compiled.geometry.rooms.map(
-				({ overhead: _overhead, floorId: _floorRoomId, ...room }) => room
+				({
+					overhead: _overhead,
+					floorId: _floorRoomId,
+					cover: _cover,
+					floorRings: _floorRings,
+					lidRings: _lidRings,
+					...room
+				}) => room
 			),
 			junctions: compiled.geometry.junctions?.map(
 				({ floorId: _floorJunctionId, ...junction }) => junction

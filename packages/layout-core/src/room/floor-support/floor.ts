@@ -1,3 +1,4 @@
+import { stageSupportHits } from './stage-support';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { geometryId } from '../../geometry/types';
 import { pointInPolygon } from '../../geometry/objects';
@@ -133,6 +134,33 @@ export function queryFloorSupports(
 		};
 	}
 
+	if (
+		snapshot.stage &&
+		snapshot.queryPolygons === snapshot.stage.queries.polygons &&
+		snapshot.floors === snapshot.stage.floors &&
+		snapshot.rooms === snapshot.stage.rooms &&
+		snapshot.regions === snapshot.stage.regions
+	) {
+		const hits = stageSupportHits(snapshot.stage, 'up', input);
+		if (!hits.length) return { kind: 'none' };
+		return {
+			kind: 'candidates',
+			candidates: groupSupportCandidates(
+				input,
+				new Map(hits.map(({ witness }) => [witness.orderKey, witness])),
+			),
+		};
+	}
+
+	return queryFloorPolygons(snapshot, input);
+}
+
+/** Structural snapshots and their contradictions are still valid query inputs. */
+function queryFloorPolygons(
+	snapshot: FloorSupportSnapshot,
+	input: FloorSupportQueryInput,
+): FloorSupportQueryResult {
+	const scopeFloorId = input.scope?.floorId;
 	const point: LayoutVec2 = [input.x, input.z];
 	const floorByFloorId = new Map(snapshot.floors.map((floor) => [floor.floorId, floor]));
 	const roomByRoomId = new Map(snapshot.rooms.map((room) => [room.roomId, room]));
@@ -161,7 +189,6 @@ export function queryFloorSupports(
 	}
 	if (containing.length === 0) return { kind: 'none' };
 
-	const elevationBySource = new Map<string, number>();
 	const witnessByKey = new Map<string, FloorSupportWitness>();
 
 	for (const polygon of containing) {
@@ -227,18 +254,6 @@ export function queryFloorSupports(
 					message: `Compiled Room "${room.roomId}" reports floor elevation ${room.floorElevation} and its floor "${floor.floorId}" reports datum ${floor.elevation}.`,
 				};
 			}
-			const known = elevationBySource.get(`room:${room.roomId}`);
-			if (
-				known !== undefined &&
-				Math.abs(known - room.floorElevation) > FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters
-			) {
-				return {
-					kind: 'unsupported',
-					code: 'contradictory-support-facts',
-					message: `Room "${room.roomId}" appears in two containing compiled records with elevations ${known} and ${room.floorElevation}.`,
-				};
-			}
-			elevationBySource.set(`room:${room.roomId}`, room.floorElevation);
 			const orderKey = geometryId([polygon.sourceId, room.roomId, floorId, polygon.id]);
 			const witnessKey = geometryId([floorId, 'room', room.roomId, polygon.id]);
 			const witness: FloorSupportWitness = {
@@ -292,18 +307,6 @@ export function queryFloorSupports(
 				message: `Compiled region-top record "${polygon.id}" reports elevation ${String(polygon.elevation)} and region "${region.regionId}" has top ${region.topY}.`,
 			};
 		}
-		const known = elevationBySource.get(`region:${region.regionId}`);
-		if (
-			known !== undefined &&
-			Math.abs(known - region.topY) > FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters
-		) {
-			return {
-				kind: 'unsupported',
-				code: 'contradictory-support-facts',
-				message: `Region "${region.regionId}" appears in two containing compiled records with elevations ${known} and ${region.topY}.`,
-			};
-		}
-		elevationBySource.set(`region:${region.regionId}`, region.topY);
 		const orderKey = geometryId([polygon.sourceId, region.regionId, floorId, polygon.id]);
 		const witnessKey = geometryId([floorId, 'region', region.regionId, polygon.id]);
 		const witness: FloorSupportWitness = {

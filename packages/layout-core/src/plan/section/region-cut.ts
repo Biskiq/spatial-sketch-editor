@@ -19,6 +19,7 @@ import type { LayoutRegionForm } from '../../wall/types';
 import {
 	counterClockwise,
 	lineIntervalsInRing,
+	type LineInterval,
 	SECTION_CONTACT_METERS,
 	SECTION_STATION_EPSILON,
 	signedArea,
@@ -82,6 +83,25 @@ function cutFragment(
 	};
 }
 
+function materialIntervals(region: CompiledRegion, frame: SectionFrame): readonly LineInterval[] {
+	const intervals = regionBody(region).flatMap((ring) =>
+		lineIntervalsInRing(ring, frame.lineOrigin, frame.parameters.along),
+	);
+	if (intervals.length < 2) return intervals;
+	intervals.sort((a, b) => a.start - b.start || a.end - b.end);
+	const merged: LineInterval[] = [];
+	for (const interval of intervals) {
+		const previous = merged.at(-1);
+		if (previous && interval.start <= previous.end + SECTION_STATION_EPSILON)
+			merged[merged.length - 1] = {
+				start: previous.start,
+				end: Math.max(previous.end, interval.end),
+			};
+		else merged.push(interval);
+	}
+	return merged;
+}
+
 function regionCut(
 	region: CompiledRegion,
 	frame: SectionFrame,
@@ -96,11 +116,7 @@ function regionCut(
 	const alongDot =
 		frame.parameters.along[0] * direction[0] + frame.parameters.along[1] * direction[1];
 	const originQ = frame.lineOrigin[0] * direction[0] + frame.lineOrigin[1] * direction[1];
-	for (const interval of lineIntervalsInRing(
-		region.footprint,
-		frame.lineOrigin,
-		frame.parameters.along,
-	)) {
+	for (const interval of materialIntervals(region, frame)) {
 		const stations = [interval.start, interval.end];
 		if (profile !== null && form.kind === 'gable' && Math.abs(alongDot) > 1e-9) {
 			const atRidge = (profile.qRidge - originQ) / alongDot;
@@ -182,6 +198,8 @@ export function regionSectionGeometry(
 
 /** The Region's plan body for membership. */
 export function regionBody(region: CompiledRegion): LayoutVec2[][] {
+	if (region.material && (!region.form || region.form.kind === 'flat'))
+		return region.material.pieces;
 	if (region.footprint.length < 3) return [];
 	return [[...region.footprint]];
 }

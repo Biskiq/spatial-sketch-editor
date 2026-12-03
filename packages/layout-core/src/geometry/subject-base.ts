@@ -51,6 +51,13 @@ export function floorDatumMap(compiled: SubjectBaseFloors): Map<string, number> 
 	return map;
 }
 
+/** Lowest compiled datum, used to decide whether an exposed floor has a soffit. */
+export function lowestFloorDatum(compiled: SubjectBaseFloors): number {
+	let lowest = Infinity;
+	for (const elevation of floorDatumMap(compiled).values()) lowest = Math.min(lowest, elevation);
+	return lowest;
+}
+
 /**
  * One compiled Floor's datum in world metres, or `null` when this geometry does
  * not carry that Floor or carries a non-finite datum for it.

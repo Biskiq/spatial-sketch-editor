@@ -1,3 +1,7 @@
+import { pointStrictlyInsidePolygon } from '@portfolio/layout-core/geometry';
+import { type FloorSupportSurface, type UpwardSupportFace } from './upward-support-faces';
+export { upwardSupportFaces } from './upward-support-faces';
+export type { FloorSupportSurface, UpwardSupportFace } from './upward-support-faces';
 /**
  * Floor support, resolved against the geometry the Stage draws.
  *
@@ -79,22 +83,6 @@ export type SupportOccluder =
 			readonly topY: number;
 	  };
 
-/** Where a visible upward support came from. */
-export type FloorSupportSurface =
-	| { readonly kind: 'room-floor'; readonly roomId: string }
-	| { readonly kind: 'region-top'; readonly regionId: string }
-	| { readonly kind: 'datum' };
-
-/** One compiled upward face a pointer ray may stand on. */
-export type UpwardSupportFace = {
-	readonly id: string;
-	readonly kind: 'room-floor' | 'region-top';
-	readonly polygon: readonly LayoutVec2[];
-	readonly elevation: number;
-	readonly roomId?: string;
-	readonly regionId?: string;
-};
-
 export type FloorSupport =
 	| {
 			readonly kind: 'floor';
@@ -104,38 +92,6 @@ export type FloorSupport =
 	  }
 	| { readonly kind: 'occluded'; readonly occluderId: string; readonly distanceMeters: number }
 	| { readonly kind: 'none'; readonly reason: 'parallel' | 'behind' | 'degenerate' };
-
-/**
- * The compiled upward faces of one Layout, in no priority order.
- *
- * Only a Room floor and a floor-role region top offer upward support. A face
- * with no usable boundary is skipped rather than guessed at.
- */
-export function upwardSupportFaces(geometry: CompiledLayoutGeometry): readonly UpwardSupportFace[] {
-	const faces: UpwardSupportFace[] = [];
-	for (const room of geometry.rooms) {
-		if (room.floorPolygon.length < 3 || !Number.isFinite(room.floorElevation)) continue;
-		faces.push({
-			id: `room-floor:${room.roomId}`,
-			kind: 'room-floor',
-			polygon: room.floorPolygon,
-			elevation: room.floorElevation,
-			roomId: room.roomId,
-		});
-	}
-	for (const region of geometry.regions) {
-		if (region.role !== 'floor') continue;
-		if (region.footprint.length < 3 || !Number.isFinite(region.topY)) continue;
-		faces.push({
-			id: `region-top:${region.regionId}`,
-			kind: 'region-top',
-			polygon: region.footprint,
-			elevation: region.topY,
-			regionId: region.regionId,
-		});
-	}
-	return faces;
-}
 
 /** The yaw that turns a box's local +X onto a horizontal span. */
 function spanYaw(start: readonly [number, number], end: readonly [number, number]): number {
@@ -276,13 +232,15 @@ export function supportOccluders(
 		) {
 			continue;
 		}
-		occluders.push({
-			id: `layout-region:${region.regionId}`,
-			kind: 'polygon-prism',
-			polygon: region.footprint,
-			bottomY: region.bottomY,
-			topY: region.topY,
-		});
+		for (const polygon of region.material?.pieces ?? [region.footprint]) {
+			occluders.push({
+				id: `layout-region:${region.regionId}`,
+				kind: 'polygon-prism',
+				polygon,
+				bottomY: region.bottomY,
+				topY: region.topY,
+			});
+		}
 	}
 	for (const entity of scene.entities) {
 		if (entity.id === exceptEntityId) continue;
@@ -592,6 +550,7 @@ type SupportCandidate = {
 	readonly distance: number;
 	readonly worldPoint: Vec3;
 	readonly surface: FloorSupportSurface;
+	readonly inside: boolean;
 };
 
 /**
@@ -636,13 +595,16 @@ export function floorSupport(
 			candidates.push({
 				distance,
 				worldPoint: [x, face.elevation, z],
+				inside: pointStrictlyInsidePolygon(face.polygon, [x, z]),
 				surface:
 					face.kind === 'room-floor'
 						? { kind: 'room-floor', roomId: face.roomId! }
 						: { kind: 'region-top', regionId: face.regionId! },
 			});
 		}
-		candidates.sort((left, right) => left.distance - right.distance);
+		candidates.sort(
+			(left, right) => left.distance - right.distance || Number(right.inside) - Number(left.inside),
+		);
 	}
 	for (const candidate of candidates) {
 		if (nearestOccluder !== null && nearestOccluder.distance < candidate.distance - EPSILON) {

@@ -101,9 +101,10 @@ export function countSceneRootsOnFloorRegion(input: {
 		const supported = queried.candidates.some(
 			(candidate) =>
 				Math.abs(candidate.elevation - base) <= FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters &&
-				candidate.witnesses.some(
-					(witness) =>
-						witness.source.kind === 'region' && witness.source.regionId === input.regionId,
+				candidate.witnesses.some((witness) =>
+					witness.owner?.kind === 'region'
+						? witness.owner.id === input.regionId
+						: witness.source.kind === 'region' && witness.source.regionId === input.regionId,
 				),
 		);
 		if (supported) count += 1;

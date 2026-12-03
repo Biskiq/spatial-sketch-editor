@@ -177,6 +177,11 @@ describe('S03 recorded pre-change selection differential', () => {
 			// unchanged. Every winner, point and pick field is unchanged (16
 			// contentRevision values; 0 other diffs across 2,400
 			// samples).
+			// ML4 updates generation IDs, because the compile now carries the physical
+			// surface revision, and adds the published `surfaceRef` to every pick
+			// that already hit a Room floor. Every winner, point and other pick field
+			// is unchanged (266 generationId values; 100 added room-floor surfaceRef
+			// values; 0 other diffs across 2,400 samples).
 			expect(actual).toEqual(expected);
 		}
 	});

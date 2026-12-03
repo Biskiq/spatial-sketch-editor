@@ -373,9 +373,10 @@ first cause.
    class (§8).
 7. **Physical:**
    - G5 `region_overlap` over canonical evaluated material in world bands (§5.3);
-   - from ML10, `void_consumes_region`;
-   - from ML11b and SP3, `coincident_spaces` for two Spaces with equal floor and lid sharing plan
-     area.
+   - from ML10, `void_consumes_region`.
+
+   Overlapping Spaces are admitted, including at one elevation (owner decision, 2026-12-02). No
+   slice adds a coincident-Space refusal without owner approval.
 
 Callers: the codec, project-model `validateLayoutPayload` (then the capability gate), editor
 acceptance, and every Level planner and document operation.
@@ -485,13 +486,20 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
      `ε = LAYOUT_GEOMETRY_EPSILON`).
    - It is also cut inside every void whose span strictly contains `y`.
    - The uncut footprint keeps a membrane from reappearing in a void (E3).
-   - **Coincident membranes.** Same-facing membranes can coincide only across Levels: lids now,
-     and floors too from ML11b and SP3. Where they share interior area, the innermost Room's
-     membrane is kept:
-     - for downward lids, the Room with the highest floor;
-     - for upward floors, the Room with the lowest lid.
-
-     Fully coincident volumes are refused as `coincident_spaces` (§4.1).
+   - **Coincident membranes.** On the same Level, the innermost eligible contained Room owns
+     the semantic surface inside its outline. Enclosing Rooms keep the remainder. This covers
+     floors and closed lids, including the admitted booth inside a hall. Containment must be
+     strict in at least one direction.
+   - **Ambiguous overlaps.** Independent Rooms may overlap, including at one elevation. Where neither
+     containment nor the cross-Level order below decides, the Room with the lower id owns the shared
+     piece. This deterministic fallback keeps physical coverage whole, keeps each Room's identity and
+     Finish on its remaining surface, and never refuses the compile. It adds no shared-surface record,
+     topology reconciliation or Finish merge.
+   - Across Levels, the Room with the highest floor owns a coincident downward lid. Coincident
+     upward floors share one datum, so Levels at the same elevation and fully coincident volumes
+     use the ambiguous-overlap fallback.
+   - These rules form one total order (higher Level, then deeper same-Level nesting, then lower
+     Room id), so pairwise decisions cannot cycle and drop shared area.
 3. **Carrier contact.**
    - Where one carrier's face coincides within ε with the opposite face of another carrier's
      **material** (an underside resting on a top), both faces are internal there and publish
@@ -515,8 +523,10 @@ elevation is evaluated, and no scalar elevation ever stands for a sloped surface
    - G5 forbids shared plan area with overlapping bands, so claiming carriers are interior-disjoint
      and no piece has two refs.
    - Claims use uncut footprints, so a void never flips a claim. Claimed area reads material.
-   - The ref belongs to the Room, while the material, and the `owner` that movement and carry read,
-     stays the carrier's.
+   - Apply the same-Level containment and cross-Level vertical precedence above to eligible
+     claims. The ref belongs to the Room, while material and the physical `owner` stay the
+     carrier's. A semantic boundary introduces no physical edge or duplicate face. Finishes,
+     picking and both support queries read the same partition.
 5. **Soffits.**
    - A remaining floor membrane above the lowest datum has a derived downward soffit.
    - It is suppressed where a coincident closed lid below claims the same piece.
@@ -1006,7 +1016,6 @@ before the edit):
 | Gesture whose captured Level was removed | Nothing written; "Gallery no longer exists" |
 | Working Level removed | Horizon re-homes at the same world height; announced (§6.2) |
 | Removing a void would expose a carrier overlap | Refusal naming both carriers (§4.2) |
-| Two Spaces with equal floor and lid share plan area (from ML11b and SP3) | `coincident_spaces`, naming both |
 
 ## 7. Capability gate and intermediate admission [P]
 

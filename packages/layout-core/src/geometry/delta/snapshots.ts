@@ -287,3 +287,23 @@ export function sealCompiledLayoutSnapshot(geometry: CompiledLayoutGeometry): bo
 	countWork('snapshot:generated-root-seal');
 	return true;
 }
+
+/** A one-Level physical projection retains the raw Wall and query indexes. */
+export function registerPhysicalProjection(
+	raw: CompiledLayoutGeometry,
+	projected: CompiledLayoutGeometry,
+	/** Freezes lazy published outputs now, or when a reader first materializes them. */
+	sealLazy: (freeze: (records: unknown) => void) => void,
+): void {
+	const world = COMPILE_WORLD_BY_GEOMETRY.get(raw);
+	if (!world) return;
+	COMPILE_WORLD_BY_GEOMETRY.set(projected, world);
+	LAZY_GEOMETRY_SEAL.set(projected, () => {
+		sealCompiledLayoutSnapshot(raw);
+		freezeGeneratedGraph(projected.regions);
+		freezeGeneratedGraph(projected.surfaces);
+		sealLazy(freezeGeneratedGraph);
+		Object.freeze(projected.queries);
+		Object.freeze(projected);
+	});
+}

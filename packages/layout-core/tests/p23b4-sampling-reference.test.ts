@@ -228,8 +228,15 @@ function compiledDigest(document: LayoutDocumentWallFirst): string {
 		),
 		// Format 8 adds authored `overhead` to each compiled Room; the geometry
 		// projection keeps the pre-format-8 digest comparable.
-		rooms: geometry.rooms.map(({ overhead: _overhead, floorId: _floorId, ...rest }) => rest),
-		queries: geometry.queries
+		// ML4 publishes the physical surface stage additively: Room cover and owned
+		// floor/lid rings, and each polygon query's elevation and rings.
+		rooms: geometry.rooms.map(
+			({ overhead: _overhead, floorId: _floorId, cover: _cover, floorRings: _floor, lidRings: _lid, ...rest }) => rest
+		),
+		queries: {
+			...geometry.queries,
+			polygons: geometry.queries.polygons.map(({ elevation: _elevation, rings: _rings, ...rest }) => rest)
+		}
 	};
 	return sha(JSON.stringify(payload));
 }

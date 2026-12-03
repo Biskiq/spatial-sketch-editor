@@ -1,3 +1,4 @@
+import type { HorizontalSurfaceRef, SurfaceOwner } from '../../geometry/surface-stage/types';
 import type { Vec3 } from '../../kernel/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type {
@@ -58,6 +59,7 @@ export type FloorSupportRegionFacts = Pick<
  * `queryPolygons` to `kind: 'room-floor'` and passes `regions: []`.
  */
 export type FloorSupportSnapshot = {
+	stage?: CompiledLayoutGeometry;
 	floors: readonly Pick<CompiledFloor, 'floorId' | 'elevation'>[];
 	rooms: readonly Pick<CompiledRoom, 'roomId' | 'floorElevation'>[];
 	regions: readonly FloorSupportRegionFacts[];
@@ -66,6 +68,7 @@ export type FloorSupportSnapshot = {
 
 export function floorSupportSnapshotOf(compiled: CompiledLayoutGeometry): FloorSupportSnapshot {
 	return {
+		stage: compiled.surfaces === undefined ? undefined : compiled,
 		floors: compiled.floors,
 		rooms: compiled.rooms,
 		regions: compiled.regions,
@@ -106,6 +109,9 @@ export type FloorSupportWitnessSource =
 export type FloorSupportWitness = {
 	/** The typed source of this witness: a Room floor or a floor-role region top. */
 	source: FloorSupportWitnessSource;
+	/** Semantic and physical correspondence when the identities differ. */
+	ref?: HorizontalSurfaceRef;
+	owner?: SurfaceOwner;
 	floorId: string;
 	/** Compiled record identity of the containing support polygon. */
 	recordId: string;

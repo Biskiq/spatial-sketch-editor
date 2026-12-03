@@ -1,9 +1,10 @@
+import type { CompiledRegion } from './surface-stage/region-types';
+import type { PhysicalSurface, RoomCover } from './surface-stage/types';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
 import type {
 	LayoutObject,
 	LayoutDerivedWallRole,
-	LayoutRegionForm,
 	LayoutWallTop,
 	WallTopProfile,
 } from '../wall/types';
@@ -264,6 +265,9 @@ export type CompiledRoom = CompiledIdentity & {
 	floorId: string;
 	/** Authored overhead intent of this Space. */
 	overhead: 'closed' | 'open-to-sky';
+	cover?: RoomCover;
+	floorRings?: LayoutVec2[][];
+	lidRings?: LayoutVec2[][];
 	/**
 	 * The Space's stated open sides. They contribute to the outline and area but
 	 * are never Walls, never pick targets and never visitor geometry; an editor
@@ -363,6 +367,8 @@ export type CompiledQuerySpan = CompiledIdentity & {
 };
 export type CompiledQueryPolygon = CompiledIdentity & {
 	kind: 'room-floor' | 'object-footprint' | 'region-top' | 'region-underside';
+	/** Material rings within this one source. */
+	rings?: LayoutVec2[][];
 	elevation?: number;
 	polygon: LayoutVec2[];
 	aabb: LayoutBounds2;
@@ -626,30 +632,12 @@ export type CompiledJunction = CompiledIdentity & {
 	bounds3: LayoutBounds3;
 };
 
-export type CompiledRegion = CompiledIdentity & {
-	regionId: string;
-	/**
-	 * The compiled Floor — the Level — this Region's authored `elevation` is
-	 * relative to. Additive in ML0 (C2); the compiled band is already world.
-	 */
-	floorId: string;
-	role: 'floor' | 'overhead';
-	footprint: LayoutVec2[];
-	/** Authored form; absent means flat (a hand-built record). */
-	form?: LayoutRegionForm;
-	/** Datum-face world Y (floor top or overhead eave); absent derives it. */
-	datumY?: number;
-	thickness?: number;
-	/** Conservative band: lowest underside to highest top over the footprint. */
-	bottomY: number;
-	topY: number;
-	faces: { surface: 'top' | 'underside' | 'edge'; polygon: Vec3[]; normal: Vec3 }[];
-	bounds2: LayoutBounds2;
-	bounds3: LayoutBounds3;
-};
-
+export type { CompiledRegion } from './surface-stage/region-types';
 export type CompiledLayoutGeometry = {
 	regions: CompiledRegion[];
+	/** One compiled physical partition, published on canonical document reads. */
+	surfaces?: readonly PhysicalSurface[];
+	surfaceRevision?: string;
 	floors: CompiledFloor[];
 	rooms: CompiledRoom[];
 	/** Canonical physical Walls keyed by `wallId`, independent of Room ownership. */

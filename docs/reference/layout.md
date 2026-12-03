@@ -298,7 +298,9 @@ datum-relative elevation and positive thickness. Its authored `form` is **flat**
 (G7). **A floor region's elevation is its top; an overhead region's elevation is its underside at
 its lowest point, the eave.** The distinction is the elevation datum, not a second kind. A Region
 can span Spaces or sit outside them; its volume may touch another region at a boundary. Generated
-Room planes remain derived at their own elevations and may coincide with a Region surface.
+Room planes are derived at their own elevations. The physical surface stage resolves contact and
+publishes the exposed pieces shared by the renderer, picking, Plan and Section, floor support, and
+overhead queries.
 
 A sloped form is one profile extruded across the footprint and clipped by it: no hips, valleys,
 dormers or further joints. Let `d = (cos azimuth, sin azimuth)`, `q(p) = p · d`, and `qMin`/`qMax`
@@ -319,16 +321,20 @@ A flat Region has no form parameters and evaluates at its datum everywhere. `reg
 all read the same functions. `regionUndersideNormalAt` derives the true downward normal from the same
 profile, including the slope reversal across an off-centre ridge.
 
-Layout compiles each Region once into bounds, Plan records and a closed slab shared by Stage and
-Visitor representations. A sloped slab's top and underside are emitted as maximal planar faces on
+Layout compiles each Region into bounds and material rings under one physical owner, shared by Stage
+and Visitor. The stage hides internal carrier contact faces and cuts coincident Room membranes.
+When the union of coplanar carrier footprints covers a Room outline, the exposed carrier pieces
+inside that outline use the Room floor or lid reference. Nested eligible Rooms on the same Level
+own their own outlines. A claim boundary does not create an edge, and the carrier keeps its Region
+identity. Partial coplanar inlays keep their Region face reference. A sloped slab's top and underside are emitted as maximal planar faces on
 each side of the ridge; every crossing is shared exactly, perimeter faces are vertical, and every
 top vertex is exactly `thickness` above its underside. A concave footprint or a ridge through a
 notch may produce several faces per side. `bounds3` is conservative over the whole footprint
 (`[eave, eave + rise + thickness]`); Plan records and pick polygons keep the authored footprint. A
-flat Region keeps its format-11 face order, winding, cache key and mesh buffers byte for byte. A
-Region wins a coincident generated floor pick.
+flat Region without cuts, claims or contact keeps its original face order, winding and mesh buffers.
+Room cover is derived from the remaining lids and solid carrier material.
 
-Slabs with overlapping footprint interiors and elevation intervals refuse. An overhead Region's
+Slabs with overlapping material interiors and elevation intervals refuse. An overhead Region's
 overlap interval is the same conservative rise band; an overlap under the high side still refuses
 even where the true underside is above the other slab. Declared intentional gaps keep their Wall references through
 topology splits and dissolves and lose the reference when that Wall is removed. No Room edit creates

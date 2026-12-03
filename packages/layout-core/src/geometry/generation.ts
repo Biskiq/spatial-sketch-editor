@@ -19,8 +19,7 @@
  * Every compiled record's digest is memoized in a WeakMap keyed by the record.
  * Compiled records are immutable by construction, and an edit replaces only the
  * records whose output changed, so a one-Wall edit rehashes only those records:
- * the Level digest still walks every record, but it adds one cached 36-character
- * digest per unchanged record instead of every record's `cacheKey`. Its cost is
+ * the Level digest still walks every record, but it adds one cached digest's binary payload per unchanged record instead of every record's `cacheKey`. Its cost is
  * O(records) at a small constant plus the characters of what changed, never
  * O(document characters).
  *
@@ -41,6 +40,8 @@ const PREFIX = 'lg1-';
 export type GenerationDigest = {
 	/** Add one framed text part (a tag, id, cache key or digest). */
 	add(part: string): void;
+	/** Add the binary payload of one digest produced by this writer. */
+	addDigest(digest: string): void;
 	/** Add one framed number; `-0` stays distinct from `0`. */
 	addNumber(value: number): void;
 	/** Finish the digest; later adds are ignored. */
@@ -78,6 +79,13 @@ export function createGenerationDigest(
 			update(String(part.length));
 			update(':');
 			update(part);
+		},
+		addDigest(digest: string): void {
+			if (finished !== null) return;
+			let binary = 'h';
+			for (let start = PREFIX.length; start < digest.length; start += 4)
+				binary += String.fromCharCode(Number.parseInt(digest.slice(start, start + 4), 16));
+			update(binary);
 		},
 		addNumber(value: number): void {
 			if (finished !== null) return;
@@ -142,7 +150,7 @@ function recordGeneration(record: object, fill: (digest: GenerationDigest) => vo
 /**
  * The fixed-size digest of one Level's compiled output, from the records' own
  * identities. Each record's digest is cached, so an untouched record contributes
- * one 36-character value rather than its full `cacheKey`; only the records whose
+ * one binary digest rather than its full `cacheKey`; only the records whose
  * output changed are hashed again.
  */
 export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelId: string): string {
@@ -152,7 +160,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	addBounds(digest, geometry.bounds);
 	for (const floor of geometry.floors) {
 		digest.add('floor');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(floor, (record) => {
 				record.add(floor.floorId);
 				record.addNumber(floor.elevation);
@@ -163,7 +171,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	}
 	for (const room of geometry.rooms) {
 		digest.add('room');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(room, (record) => {
 				record.add(room.roomId);
 				record.add(room.floorId);
@@ -173,7 +181,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	}
 	for (const wall of geometry.walls) {
 		digest.add('wall');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(wall, (record) => {
 				record.add(wall.wallId);
 				record.add(wall.floorId);
@@ -183,7 +191,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	}
 	for (const junction of geometry.junctions ?? []) {
 		digest.add('junction');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(junction, (record) => {
 				record.add(junction.junctionId);
 				record.add(junction.floorId);
@@ -193,7 +201,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	}
 	for (const region of geometry.regions) {
 		digest.add('region');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(region, (record) => {
 				record.add(region.regionId);
 				record.add(region.floorId);
@@ -203,7 +211,7 @@ export function compiledLevelGeneration(geometry: CompiledLayoutGeometry, levelI
 	}
 	for (const object of geometry.objects) {
 		digest.add('object');
-		digest.add(
+		digest.addDigest(
 			recordGeneration(object, (record) => {
 				record.add(object.objectId);
 				record.add(object.cacheKey);

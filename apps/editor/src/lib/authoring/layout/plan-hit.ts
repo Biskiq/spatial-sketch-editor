@@ -464,47 +464,28 @@ export function resolvePlanHit(
 	return room ? { kind: 'room', roomId: room.roomId } : null;
 }
 
-/** The shoelace area of one planar ring, always positive. */
-function ringArea(points: readonly LayoutVec2[]): number {
-	let twice = 0;
-	for (let index = 0; index < points.length; index += 1) {
-		const current = points[index]!;
-		const next = points[(index + 1) % points.length]!;
-		twice += current[0] * next[1] - next[0] * current[1];
-	}
-	return Math.abs(twice) / 2;
-}
-
-/**
- * Room containment only — no vertex/anchor/opening/object/wall priority. Used by
- * primitive placement so a point near a wall still resolves to the containing
- * room, unlike the full selection priority in `resolvePlanHit`.
- *
- * The **innermost** containing Space wins: a booth inside a hall must belong to
- * the booth, not to the hall that also contains the point. Equal areas break by
- * Room id, so query-array order is never authority.
- */
+/** Resolve the topmost physical Room floor at a Plan point. */
 export function findPlanHitRoom(
 	queries: CompiledLayoutQueryGeometry,
 	point: LayoutVec2,
 	options?: { allowedRoomIds?: ReadonlySet<string> },
 ): { roomId: string } | null {
-	let best: { roomId: string; area: number } | null = null;
+	let elevation = -Infinity;
+	const rooms = new Set<string>();
 	for (const polygon of queries.polygons) {
 		if (polygon.kind !== 'room-floor' || polygon.roomId === undefined) continue;
 		if (options?.allowedRoomIds !== undefined && !options.allowedRoomIds.has(polygon.roomId))
 			continue;
-		if (!pointInPolygon(point, polygon.polygon)) continue;
-		const area = ringArea(polygon.polygon);
-		if (
-			best === null ||
-			area < best.area - 1e-9 ||
-			(Math.abs(area - best.area) <= 1e-9 && polygon.roomId < best.roomId)
-		) {
-			best = { roomId: polygon.roomId, area };
+		if (!(polygon.rings ?? [polygon.polygon]).some((ring) => pointInPolygon(point, ring))) continue;
+		const y = polygon.elevation ?? 0;
+		if (y < elevation) continue;
+		if (y > elevation) {
+			elevation = y;
+			rooms.clear();
 		}
+		rooms.add(polygon.roomId);
 	}
-	return best === null ? null : { roomId: best.roomId };
+	return rooms.size === 1 ? { roomId: rooms.values().next().value! } : null;
 }
 
 /**

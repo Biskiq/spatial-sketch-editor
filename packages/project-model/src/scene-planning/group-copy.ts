@@ -23,6 +23,7 @@
  */
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+import { overheadHostFacets } from '@portfolio/layout-core/room';
 import type { SceneEntity, SceneObjectCluster, Vec3 } from '../scene';
 import { cloneEntityWithId } from './operations/finalization';
 import { refusal } from './operations/refusals';
@@ -206,6 +207,11 @@ function resolveOrigin(input: {
 			: { evidenceGenerationId: input.origin.choice.generationId }),
 	});
 	if (overhead.kind === 'refused') return overheadRefusal(overhead);
+	const host = overhead.support.witnesses[0];
+	const facets = host ? overheadHostFacets(geometry, host) : [];
+	if (facets.length === 0 || facets.some(({ normal }) => normal[0] !== 0 || normal[2] !== 0)) {
+		return refusal('unsupported-surface', 'This overhead placement requires a flat underside.', []);
+	}
 	return {
 		kind: 'resolved',
 		origin: [point[0], overhead.support.elevation, point[1]],

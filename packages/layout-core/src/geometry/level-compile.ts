@@ -13,7 +13,12 @@ import { sameProjectionContent, sharesLevelRecords } from './level-reuse';
 import { countWork } from '../kernel/work-observer';
 import { aabbRecord } from './query-records';
 import type { LayoutCompileReuse, LayoutCompileStats } from './reuse';
-import { createLayoutCompileSession, type LayoutCompileSession } from './session';
+import {
+	createLocalLayoutCompileSession,
+	publishLayoutCompileSession,
+	type LayoutCompileSession,
+} from './session';
+import { createPhysicalCompileRetention, localGeometryOf } from './surface-stage/compiled';
 import type {
 	CompiledFloor,
 	CompiledJunction,
@@ -54,8 +59,8 @@ import type {
  * arrays over the records themselves, so a reused Level hands out the very
  * objects it handed out last time.
  *
- * `generationId` is a fixed-size digest of the per-Level generations and, from
- * ML4, the physical surface stage's revision. A Level's generation is a
+ * `generationId` is a fixed-size digest of the per-Level generations and the physical surface
+ * stage's revision. A Level's generation is a
  * fixed-size digest of its compiled output's own identities, combined from
  * memoized per-record digests: an unchanged compiled record contributes one
  * short digest instead of having its full key rehashed. It is equal exactly when
@@ -93,23 +98,9 @@ export type CompiledLayoutDocument = {
 	readonly releasedLevelIds: readonly string[];
 };
 
-export type LayoutDocumentCompileOptions = {
-	/**
-	 * The physical surface stage's revision (§5.2).
-	 *
-	 * ML4 owns the stage and supplies this; until then a compile has no stage,
-	 * so the document generation is the per-Level generations alone.
-	 */
-	readonly stageRevision?: string;
-};
-
 export type LayoutDocumentCompileSession = {
 	/** Compile every Level of `document` and merge the results. */
-	compile(
-		document: LayoutDocument,
-		sampling?: WallSamplingDerivation,
-		options?: LayoutDocumentCompileOptions,
-	): CompiledLayoutDocument;
+	compile(document: LayoutDocument, sampling?: WallSamplingDerivation): CompiledLayoutDocument;
 	/** One Level's retained store, for a caller that compiles that Level alone. */
 	sessionForLevel(levelId: string): LayoutCompileSession | undefined;
 	/**
@@ -296,6 +287,8 @@ function mergeLevels(levels: readonly CompiledLayoutLevel[]): {
 /** Create one document compile store: one per-Level session, keyed by Level id. */
 export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSession {
 	const sessions = new Map<string, LayoutCompileSession>();
+	const localSessions = new Map<string, LayoutCompileSession>();
+	const physical = createPhysicalCompileRetention();
 	const retained = new Map<string, RetainedLevel>();
 	// A Level seeded from a passive record has a store before it has a retained
 	// entry. Its seeded projection is the lineage a bare compile must name to be
@@ -305,10 +298,11 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 	let disposed = false;
 
 	function sessionOf(levelId: string): LayoutCompileSession {
-		const existing = sessions.get(levelId);
+		const existing = localSessions.get(levelId);
 		if (existing) return existing;
-		const session = createLayoutCompileSession();
-		sessions.set(levelId, session);
+		const session = createLocalLayoutCompileSession();
+		localSessions.set(levelId, session);
+		sessions.set(levelId, publishLayoutCompileSession(session));
 		return session;
 	}
 
@@ -341,11 +335,11 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 	}
 
 	return {
-		compile(document, sampling, options = {}) {
+		compile(document, sampling) {
 			// A host can be disposed while an admission is suspended at a task
 			// boundary. The compile that resumes must still answer canonically; it
 			// must not repopulate the store this lifetime already released.
-			if (disposed) return compileLayoutDocumentFreshly(document, sampling, options);
+			if (disposed) return compileLayoutDocumentFreshly(document, sampling);
 			const present = new Set(document.levels.map((level) => level.id));
 			const releasedLevelIds: string[] = [];
 			// A Level seeded from an accepted document has a session before it
@@ -356,6 +350,7 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 				seeded.delete(levelId);
 				sessions.get(levelId)?.reset();
 				sessions.delete(levelId);
+				localSessions.delete(levelId);
 				releasedLevelIds.push(levelId);
 			}
 			const levels: CompiledLayoutLevel[] = [];
@@ -368,13 +363,14 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 				});
 				levels.push(compiled);
 			}
-			const merged = mergeLevels(levels);
+			const local = mergeLevels(levels);
+			const merged = physical.publish(local);
 			stats = sumDocumentStats(levels);
 			return {
 				geometry: merged.geometry,
 				issues: merged.issues,
 				levels,
-				generationId: documentGeneration(merged.geometry, levels, options.stageRevision),
+				generationId: documentGeneration(merged.geometry, levels, merged.geometry.surfaceRevision),
 				stats,
 				releasedLevelIds,
 			};
@@ -424,11 +420,14 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 			if (!session) return false;
 			session.reset();
 			sessions.delete(levelId);
+			localSessions.delete(levelId);
 			return true;
 		},
 		reset() {
 			for (const session of sessions.values()) session.reset();
 			sessions.clear();
+			localSessions.clear();
+			physical.reset();
 			retained.clear();
 			seeded.clear();
 			stats = emptyDocumentStats();
@@ -439,6 +438,8 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 			seeded.clear();
 			for (const session of sessions.values()) session.reset();
 			sessions.clear();
+			localSessions.clear();
+			physical.reset();
 		},
 	};
 }
@@ -503,19 +504,18 @@ const PASSIVE_DOCUMENT_COMPILE = new WeakMap<LayoutDocument, PassiveDocumentComp
 export function compileLayoutDocument(
 	document: LayoutDocument,
 	sampling?: WallSamplingDerivation,
-	options?: LayoutDocumentCompileOptions,
 ): CompiledLayoutDocument {
 	const active = boundDocumentSession;
-	if (active) return active.compile(document, sampling, options);
-	if (!isCanonicalWallSampling(sampling) || options?.stageRevision !== undefined) {
-		return compileLayoutDocumentFreshly(document, sampling, options);
+	if (active) return active.compile(document, sampling);
+	if (!isCanonicalWallSampling(sampling)) {
+		return compileLayoutDocumentFreshly(document, sampling);
 	}
 	const recorded = PASSIVE_DOCUMENT_COMPILE.get(document);
 	if (recorded?.sealed === true) {
 		countWork('compile:passive-read');
 		return { ...recorded.compiled, issues: [...recorded.compiled.issues] };
 	}
-	const compiled = compileLayoutDocumentFreshly(document, sampling, options);
+	const compiled = compileLayoutDocumentFreshly(document, sampling);
 	PASSIVE_DOCUMENT_COMPILE.set(document, {
 		compiled,
 		sealed: verifiedFrozenSource(document),
@@ -527,11 +527,10 @@ export function compileLayoutDocument(
 export function compileLayoutDocumentFreshly(
 	document: LayoutDocument,
 	sampling?: WallSamplingDerivation,
-	options?: LayoutDocumentCompileOptions,
 ): CompiledLayoutDocument {
 	const session = createLayoutDocumentCompileSession();
 	try {
-		return session.compile(document, sampling, options);
+		return session.compile(document, sampling);
 	} finally {
 		session.dispose();
 	}
@@ -545,13 +544,12 @@ export function compileLayoutDocumentFreshly(
 export function layoutDocumentGenerationOf(
 	document: LayoutDocumentWallFirst,
 	geometry: CompiledLayoutGeometry,
-	stageRevision?: string,
 ): string {
 	const levelId = firstLevel(document).id;
 	return documentGeneration(
 		geometry,
-		[{ levelId, generation: compiledLevelGeneration(geometry, levelId) }],
-		stageRevision,
+		[{ levelId, generation: compiledLevelGeneration(localGeometryOf(geometry), levelId) }],
+		geometry.surfaceRevision,
 	);
 }
 

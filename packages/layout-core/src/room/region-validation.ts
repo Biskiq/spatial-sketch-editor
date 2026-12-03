@@ -3,6 +3,7 @@ import { polygonsShareInteriorArea } from '../geometry/face-extraction';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../geometry/limits';
 import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import type { LayoutDocumentIssue } from '../plan/issue';
+import { evaluateCarrierMaterial } from '../geometry/surface-stage/material';
 import { orientXZ } from '../geometry/robust-orientation';
 import { spaceOutlineSelfIntersects, spaceOutlineSignedArea } from './space-outline';
 import type { LayoutRegion } from '../wall/types';
@@ -216,7 +217,17 @@ export function regionOverlapIssue(
 		Math.min(a.band[1], b.band[1]) - Math.max(a.band[0], b.band[0]) <= LAYOUT_GEOMETRY_EPSILON
 	)
 		return undefined;
-	if (!polygonsShareInteriorArea(a.region.footprint.points, b.region.footprint.points)) {
+	const material = ({ region, band }: RegionGeometryCandidate) =>
+		region.form.kind === 'flat'
+			? evaluateCarrierMaterial({
+					footprint: region.footprint.points,
+					bottomY: band[0],
+					topY: band[1],
+				}).pieces
+			: [region.footprint.points];
+	const left = material(a);
+	const right = material(b);
+	if (!left.some((ring) => right.some((other) => polygonsShareInteriorArea(ring, other)))) {
 		return undefined;
 	}
 	return {
@@ -244,12 +255,19 @@ export function regionGeometryIssues(
 		issues.push(...admission.issues);
 		if (admission.candidate) candidates.push(admission.candidate);
 	}
-	for (const [index, a] of candidates.entries()) {
-		for (let next = index + 1; next < candidates.length; next += 1) {
-			const issue = regionOverlapIssue(a, candidates[next]!);
-			if (issue) issues.push(issue);
+	const ordered = candidates.sort((a, b) => a.bounds.minX - b.bounds.minX || a.index - b.index);
+	const overlaps: { first: number; second: number; issue: LayoutDocumentIssue }[] = [];
+	for (const [index, a] of ordered.entries()) {
+		for (let next = index + 1; next < ordered.length; next += 1) {
+			const b = ordered[next]!;
+			if (b.bounds.minX >= a.bounds.maxX) break;
+			const [first, second] = a.index < b.index ? [a, b] : [b, a];
+			const issue = regionOverlapIssue(first, second);
+			if (issue) overlaps.push({ first: first.index, second: second.index, issue });
 		}
 	}
+	overlaps.sort((a, b) => a.first - b.first || a.second - b.second);
+	issues.push(...overlaps.map(({ issue }) => issue));
 	return issues;
 }
 
