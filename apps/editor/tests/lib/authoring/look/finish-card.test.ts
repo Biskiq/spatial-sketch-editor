@@ -8,7 +8,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-model/scene';
-import { SHIPPED_MATERIAL_IMAGES } from '@portfolio/project-model/materials';
+import {
+	SHIPPED_MATERIAL_IMAGES,
+	recipeHash,
+	type Hash,
+	type Recipe,
+} from '@portfolio/project-model/materials';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
@@ -25,6 +30,7 @@ import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
 import type { MaterialId } from '$lib/types/materials';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+import { createMaterialProofRegistry } from '$lib/authoring/material-proof';
 import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
 import {
 	admitUnitProject,
@@ -54,6 +60,7 @@ async function harness(input: {
 	readonly surfaces?: readonly { surface: LayoutSurfaceRef; finish: unknown }[];
 	readonly textures?: CameraFreeSceneDocument['textures'];
 	readonly resources?: ProjectEnvelope['units']['resources']['data'];
+	readonly carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null;
 }) {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = [{ id: 'a', point: [0, 0] }, { id: 'b', point: [4, 0] }];
@@ -71,11 +78,13 @@ async function harness(input: {
 	const revision = unitRevision(project.id);
 	const admitted = await admitUnitProject(project, revision);
 	if (admitted.kind !== 'admitted') throw new Error(`fixture not admitted: ${admitted.message}`);
+	const materialProofs = createMaterialProofRegistry();
 	const coordinator = await createUnitCoordinator({
 		baseline: { revision, source: admitted.project, canonicalJson: admitted.canonicalJson, sourceContentId: admitted.sourceContentId },
 		planners: createFinishPlanners({
 			labelForMaterial: label,
 			treatmentFacts: facts,
+			materialProof: () => materialProofs.proof(),
 			// Host geometry analysis stand-in: every user draws one metric UV set.
 			targetAnalysis: (requests) => requests.map((request) => ({
 				subject: request.subject,
@@ -90,15 +99,21 @@ async function harness(input: {
 	/** A one-shot refusal the next accept returns instead of writing (a race stand-in). */
 	const race: { next: { code: string; reason?: string | null; message: string } | null } = { next: null };
 	const services = {
+		materialProofs,
 		stage: {
 			snapshot: () => {
 				const source = coordinator.current().source;
 				return attachUnitStageSource({
 					...admitted.snapshot,
 					acceptedRevision: coordinator.acceptedRevision(),
-					domain: {
+											domain: {
 						...admitted.snapshot.domain,
-						scene: source.units.scene.data,
+						scene: {
+							...source.units.scene.data,
+							...(admitted.snapshot.domain.scene.materialIndex === undefined
+								? {}
+								: { materialIndex: admitted.snapshot.domain.scene.materialIndex }),
+						},
 						unitRevisions: { ...admitted.snapshot.domain.unitRevisions, scene: source.units.scene.header.contentRevision, layout: source.units.layout.header.contentRevision }
 					}
 				} as never, source);
@@ -119,7 +134,14 @@ async function harness(input: {
 			}
 		}
 	} as unknown as StageAdapterServices;
-	const card = createFinishCard({ services: () => services, labelForMaterial: label, facts });
+	const card = createFinishCard({
+		services: () => services,
+		labelForMaterial: label,
+		facts,
+		...(input.carrierChannelsOf === undefined
+			? {}
+			: { carrierChannelsOf: input.carrierChannelsOf }),
+	});
 	const scene = () => coordinator.current().source.units.scene.data;
 	return { coordinator, card, accepted, scene, race };
 }
@@ -653,5 +675,138 @@ describe('T2.S8 U6 — role-aware Replace image…', () => {
 		expect(
 			coordinator.current().source.units.resources.data.resources.map((resource) => resource.id)
 		).toEqual([OLD_ASSET]);
+	});
+
+	it('P7 — an assigned Finish revises its Glow recipe for All with one register and one Undo', async () => {
+		const shared: SceneMaterialInstance = {
+			id: 'oak',
+			name: 'Walnut Glow',
+			base: { catalogue: 'wood-walnut' },
+			overrides: { roughness: 0.42 },
+		};
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'oak'), box('b', 'oak'), box('c', 'oak')],
+			materials: [shared],
+		});
+		const initialView = card.view(entity('a'), 'a');
+		if (initialView?.kind !== 'finish') throw new Error('expected a Finish');
+		expect(initialView.reach.choice).toBe('all');
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-glow/v1',
+				alphaCutoff: 0.5,
+				emissionColor: '#ff7a36',
+				emissionStrength: 0.25,
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-register']);
+		const next = scene().materials.find((material) => material.id !== 'oak');
+		expect(next).toBeDefined();
+		const nextBase = next!.base;
+		if (!('material' in nextBase)) throw new Error('expected a material base');
+		const nextId = next!.id;
+		for (const id of ['a', 'b', 'c']) expect(finishOfEntity(scene(), id)).toBe(nextId);
+		const definition = coordinator
+			.current()
+			.source.units.resources.data.resources.find(
+				(resource) => resource.kind === 'material' && resource.id === nextBase.material,
+			);
+		if (definition?.kind !== 'material' || definition.material === undefined) {
+			throw new Error('the registered Glow has no material definition');
+		}
+		expect(definition.material.recipe.profile).toBe('pbr-glow/v1');
+		if (definition.material.recipe.profile !== 'pbr-glow/v1') return;
+		expect(definition.material.recipe.emissionStrength).toBe(0.25);
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(scene().materials.map((material) => material.id)).toEqual(['oak']);
+		for (const id of ['a', 'b', 'c']) expect(finishOfEntity(scene(), id)).toBe('oak');
+	});
+
+	it('P7 — This reach writes an independent revised Finish and leaves the shared one for the rest', async () => {
+		const shared: SceneMaterialInstance = {
+			id: 'oak',
+			name: 'Walnut',
+			base: { catalogue: 'wood-walnut' },
+		};
+		const { card, accepted, scene, coordinator } = await harness({
+			entities: [box('a', 'oak'), box('b', 'oak')],
+			materials: [shared],
+		});
+		card.setReach(entity('a'), 'this');
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-glow/v1',
+				alphaCutoff: 0.5,
+				emissionColor: '#ff7a36',
+				emissionStrength: 0.4,
+			})
+		).toBe(true);
+		expect(accepted).toEqual(['scene-finish-register']);
+		const independent = finishOfEntity(scene(), 'a');
+		expect(independent).not.toBe('oak');
+		expect(finishOfEntity(scene(), 'b')).toBe('oak');
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(finishOfEntity(scene(), 'a')).toBe('oak');
+	});
+
+	it('P7 — a verified RGB-only carrier refuses Cutout before an assignment is accepted', async () => {
+		const RGB_ASSET = '00000000-0000-4000-8000-0000000000d1';
+		const RGB_HASH = `sha256-${'2'.repeat(64)}` as Hash;
+		const baseRecipe: Recipe = {
+			profile: 'pbr-metallic-roughness/v1',
+			color: '#ffffff',
+			roughness: 0.55,
+			metalness: 0,
+			occlusionStrength: 1,
+			normalScale: 1,
+			mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+			maps: { color: { image: RGB_HASH } },
+		};
+		const baseHash = await recipeHash(baseRecipe);
+		const { card, accepted, scene } = await harness({
+			entities: [box('a', 'rgb-finish')],
+			materials: [{ id: 'rgb-finish', name: 'RGB only', base: { material: baseHash } }],
+			textures: [{ id: RGB_ASSET, name: 'rgb.png', uri: `/project-assets/${RGB_ASSET}` }],
+			resources: {
+				formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+				resources: [
+					{
+						kind: 'material',
+						id: baseHash,
+						contentRevision: baseHash,
+						pin: null,
+						unresolved: null,
+						material: {
+							recipe: baseRecipe,
+							images: [{ hash: RGB_HASH, source: { textureId: RGB_ASSET } }],
+						},
+					},
+					{
+						kind: 'texture',
+						id: RGB_ASSET,
+						contentRevision: RGB_HASH,
+						pin: {
+							hash: RGB_HASH,
+							mime: 'image/png',
+							size: 1024,
+							locator: `/project-assets/${RGB_ASSET}`,
+						},
+						unresolved: null,
+					},
+				],
+			},
+			carrierChannelsOf: () => 3,
+		});
+		expect(
+			await card.reviseOptical(entity('a'), {
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.4,
+				emissionColor: '#ffffff',
+				emissionStrength: 0,
+			})
+		).toBe(false);
+		expect(accepted).toEqual([]);
+		expect(card.refusalFor(entity('a'))).toMatch(/RGBA base-colour image/);
+		expect(finishOfEntity(scene(), 'a')).toBe('rgb-finish');
 	});
 });

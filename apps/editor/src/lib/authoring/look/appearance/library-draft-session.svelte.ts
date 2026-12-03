@@ -265,6 +265,22 @@ export function createLibraryDraftSession(input: {
 		const selected = input.selection();
 		const draftTarget: WorldAnchorSubject | null =
 			selected === null ? null : { kind: 'subject', sourceId: selected.reference.subject.id };
+		// Cutout coverage is admitted on the native representations only. An
+		// imported model's remap keeps the opaque route, so the family selector
+		// says why before the creator selects it.
+		const target = finishes.libraryDraftTarget();
+		const targetEntity =
+			target !== null && target.kind === 'entity'
+				? scene.entities.find((entity) => entity.id === target.entityId)
+				: undefined;
+		const cutoutUnavailable =
+			targetEntity?.kind === 'model'
+				? 'Cutout needs a native surface; this imported model keeps the opaque route.'
+				: null;
+		const optical =
+			draft.item !== undefined && draft.optical !== undefined
+				? { ...draft.optical, cutoutUnavailable }
+				: null;
 		return {
 			...editorControls(),
 			mode: 'draft',
@@ -282,6 +298,8 @@ export function createLibraryDraftSession(input: {
 			recipes: scene.materialIndex?.definitions ?? new Map(),
 			palette: scene.palette ?? [],
 			draftStatus: libraryDraftStatus,
+			optical,
+			onOptical: (next) => finishes.setLibraryDraftOptical(next),
 			previewing: libraryDraftPreview !== null,
 			busy: finishes.busy,
 			onCommit: (_field, edits) => finishes.patchLibraryDraft(edits),
@@ -340,6 +358,17 @@ export function createLibraryDraftSession(input: {
 			recipes: scene.materialIndex?.definitions ?? new Map(),
 			palette: scene.palette ?? [],
 			fieldRefusal: finishes.editor.fieldRefusal,
+			optical:
+				view.optical === null
+					? null
+					: {
+							...view.optical,
+							refusal:
+								finishes.editor.fieldRefusal?.field === 'optical'
+									? finishes.editor.fieldRefusal.message
+									: null,
+						},
+			onOptical: (next) => void finishes.editor.setOptical(next),
 			world: input.worldSample?.(view.target) ?? null,
 			usersCount: view.usersCount,
 			reach: view.reach,

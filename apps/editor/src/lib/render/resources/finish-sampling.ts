@@ -25,7 +25,12 @@
  * multiply or decode a second time. `colorNode`, `roughnessNode`,
  * `metalnessNode`, `aoNode` and `normalNode` carry the whole plan.
  */
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Texture } from 'three/webgpu';
+import {
+	LinearSRGBColorSpace,
+	MeshBasicNodeMaterial,
+	MeshStandardNodeMaterial,
+	type Texture,
+} from 'three/webgpu';
 import {
 	bitangentView,
 	color,
@@ -41,6 +46,7 @@ import {
 	uv,
 	vec2,
 	vec3,
+	vec4,
 } from 'three/tsl';
 import type {
 	FinishMapRole,
@@ -61,6 +67,50 @@ type TslNode = any;
  * bug, not a silent untextured surface: the material key would otherwise claim a
  * sample it cannot draw.
  */
+/**
+ * Set a Glow surface's exact linear emission on a constructed material.
+ *
+ * This is the one uniform write: it is called when a material is constructed
+ * and, unchanged, when an owning representation applies a new emitter value to
+ * the lease it already holds. A material without an emissive channel (a shader
+ * or shadow material) is left alone rather than given a field it cannot use.
+ */
+export type EmissiveMaterial = {
+	emissive?: { setRGB(r: number, g: number, b: number, colorSpace: string): void };
+	emissiveIntensity?: number;
+};
+
+export function applyLinkedEmission(
+	material: EmissiveMaterial,
+	descriptor: { readonly emissiveLinear?: readonly [number, number, number] },
+): void {
+	if (descriptor.emissiveLinear === undefined) return;
+	if (material.emissive === undefined) return;
+	const [r, g, b] = descriptor.emissiveLinear;
+	material.emissive.setRGB(r, g, b, LinearSRGBColorSpace);
+	// The factor is already inside the value for both authored and linked Glow;
+	// an authored intensity must not multiply it a second time.
+	material.emissiveIntensity = 1;
+}
+
+/**
+ * Whether two descriptors carry a different emission value.
+ *
+ * The emitted colour is deliberately outside every material identity, so an
+ * owning representation compares values before writing the uniform. Equal
+ * values are a no-op; a changed value is one uniform write on the instance the
+ * retained lease already draws.
+ */
+export function emissionChanged(
+	left: { readonly emissiveLinear?: readonly [number, number, number] },
+	right: { readonly emissiveLinear?: readonly [number, number, number] },
+): boolean {
+	const a = left.emissiveLinear;
+	const b = right.emissiveLinear;
+	if (a === undefined || b === undefined) return a !== b;
+	return a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2];
+}
+
 export function missingFinishViews(
 	descriptor: StandardMaterialDescriptor,
 	views: FinishTextureViews | undefined,
@@ -172,6 +222,23 @@ export function finishSampleNode(
 	cache?: SampleCache,
 ): TslNode {
 	return convertSample(entry, rawSample(entry, view, cache));
+}
+
+/**
+ * One colour role's sampled texel with its alpha channel intact.
+ *
+ * A cutout decides coverage from the same transformed-UV fetch as its colour, so
+ * the plan's one sample point, origin conversion and clip state serve both. The
+ * returned RGB is the texel before the descriptor tint; alpha is linear and
+ * never sRGB-decoded.
+ */
+export function finishAlphaSample(
+	entry: FinishSamplingPlanEntry,
+	view: Texture,
+	cache?: SampleCache,
+): { readonly rgb: TslNode; readonly alpha: TslNode } {
+	const texel = rawSample(entry, view, cache);
+	return { rgb: texel.rgb, alpha: texel.a };
 }
 
 /** A safe normalize: a degenerate frame returns the geometric normal, never NaN. */
@@ -292,14 +359,32 @@ export function createFinishMaterial(
 				}),
 	});
 
+	applyLinkedEmission(material, descriptor);
+
 	const samples: SampleCache = new Map();
 	const colorEntry = entryFor(plan, 'color');
 	if (colorEntry !== undefined) {
 		// `colorNode` replaces `material.color`; multiply the resolved tint here so
 		// a creator's literal or palette follower still applies exactly once.
-		material.colorNode = color(descriptor.color).mul(
-			finishSampleNode(colorEntry, views[colorEntry.view]!, samples),
-		);
+		if (descriptor.alphaTest !== undefined) {
+			// The cutout's coverage and its colour come from one texel. `alphaTest`
+			// discards below the threshold in this pass, and r187's shadow nodes read
+			// this same `colorNode.a` with the copied `alphaTest`, so the cast
+			// silhouette is exactly the drawn coverage.
+			const texel = finishAlphaSample(colorEntry, views[colorEntry.view]!, samples);
+			// Under Flat/Clay the carrier is a silhouette only: its alpha survives
+			// but its decorative RGB must not tint the treated colour. One branch,
+			// one texel and one transform still serve colour, depth and shadow.
+			material.colorNode =
+				(plan.carrierAlphaOnly as boolean | undefined) === true
+					? vec4(color(descriptor.color), texel.alpha)
+					: vec4(color(descriptor.color).mul(texel.rgb), texel.alpha);
+			material.alphaTest = descriptor.alphaTest;
+		} else {
+			material.colorNode = color(descriptor.color).mul(
+				finishSampleNode(colorEntry, views[colorEntry.view]!, samples),
+			);
+		}
 	}
 	const roughnessEntry = entryFor(plan, 'roughness');
 	if (roughnessEntry !== undefined) {

@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FinishSheenReading } from '@portfolio/project-model/scene-planning';
 import type { SceneMaterialInstance } from '@portfolio/project-model/scene';
+import type { Recipe } from '@portfolio/project-model/materials';
 import {
 	beginItemLibraryDraft,
 	beginLibraryDraft,
@@ -183,5 +184,56 @@ describe('T2 P3 — saved item drafts', () => {
 		const reopened = beginItemLibraryDraft(item);
 		expect(reopened.edits).toEqual([]);
 		expect(reopened.item).toBe(item);
+	});
+
+	it('initializes the optical draft from the item and counts a family change', () => {
+		const draft = beginItemLibraryDraft(item);
+		// An opaque item opens on its own family with the approved defaults ready.
+		expect(draft.optical).toEqual({
+			profile: 'pbr-metallic-roughness/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ffffff',
+			emissionStrength: 0
+		});
+		expect(libraryDraftChanged(draft)).toBe(false);
+		expect(
+			libraryDraftChanged({
+				...draft,
+				optical: { ...draft.optical!, profile: 'pbr-glow/v1' }
+			})
+		).toBe(true);
+		// Switching back to the item's own family is unchanged again.
+		expect(
+			libraryDraftChanged({
+				...draft,
+				optical: { ...draft.optical!, profile: 'pbr-glow/v1', emissionStrength: 0.4 }
+			})
+		).toBe(true);
+		expect(
+			libraryDraftChanged({
+				...draft,
+				optical: {
+					...draft.optical!,
+					profile: 'pbr-cutout/v1',
+					alphaCutoff: 0.2
+				}
+			})
+		).toBe(true);
+		// The same family and values as the item still reads unchanged.
+		expect(libraryDraftChanged(draft)).toBe(false);
+	});
+
+	it('opens a saved cutout on its authored cutoff', () => {
+		const cutoutItem: LibraryItemDraft = {
+			...item,
+			originalRecipe: {
+				...recipe,
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.42
+			} as Recipe
+		};
+		const draft = beginItemLibraryDraft(cutoutItem);
+		expect(draft.optical).toMatchObject({ profile: 'pbr-cutout/v1', alphaCutoff: 0.42 });
+		expect(libraryDraftChanged(draft)).toBe(false);
 	});
 });

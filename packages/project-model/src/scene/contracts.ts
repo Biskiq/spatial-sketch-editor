@@ -275,6 +275,21 @@ export type SceneModelEntity = SceneRenderableEntityBase & {
 	kind: 'model';
 	assetId: AssetId;
 	fallback: SceneObjectFallback;
+	/**
+	 * The optional linked Glow referent: one Point emitter in the same group.
+	 *
+	 * It is project-Scene truth only. Standalone world-local Scene 1, a group
+	 * template member and every other consumer keep their current grammar; the
+	 * private project-Scene projection admits it after the unit's own version
+	 * check. Absence means unlinked, and a dangling or cross-group referent is a
+	 * structural refusal at admission.
+	 */
+	fixtureGlow?: SceneFixtureGlowLink;
+};
+
+/** One model's linked Glow referent: an exact Point light entity id. */
+export type SceneFixtureGlowLink = {
+	readonly emitterId: string;
 };
 
 export type SceneBoxDimensions = {

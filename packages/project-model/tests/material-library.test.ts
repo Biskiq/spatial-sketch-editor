@@ -11,11 +11,16 @@ import {
 	materialLibraryRecipeHash,
 	materialLibraryRecipeImages,
 	materialLibraryRecipeSubset,
+	opticalEditFromRecipe,
 	readMaterialLibraryBytes,
 	readMaterialLibraryPayload,
 	type MaterialLibraryPayload
 } from '@portfolio/project-model/library';
-import { materialImageIndex, shippedImageIndex } from '@portfolio/project-model/materials';
+import {
+	materialImageIndex,
+	shippedImageIndex,
+	type Recipe
+} from '@portfolio/project-model/materials';
 
 const baseRecipe = {
 	profile: 'pbr-metallic-roughness/v1' as const,
@@ -366,5 +371,218 @@ describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', (
 			materialLibraryContentId(edited.payload)
 		]);
 		expect(editedId).not.toBe(sourceId);
+	});
+});
+
+describe('T2 P7 — the saved-item optical draft', () => {
+	const imageIndex = materialImageIndex([{ hash: hashA, source: { textureId: 't-a' } }]);
+
+	test('an untouched opaque item composes the exact recipe it was saved with', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Opaque',
+			recipe: { ...baseRecipe, maps: { color: { image: hashA } } }
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+		const composed = composeFinishLibraryRecipe({
+			name: stored.payload.name,
+			base: { material: stored.payload.recipe },
+			imageIndex
+		});
+		expect(composed.ok).toBe(true);
+		if (!composed.ok) return;
+		expect(composed.recipe).toEqual(stored.payload.recipe);
+		expect(await materialLibraryRecipeHash(composed.payload)).toBe(
+			await materialLibraryRecipeHash(stored.payload)
+		);
+	});
+
+	test('saving an existing cutout or Glow Finish keeps its family fields', async () => {
+		const cutout = composeFinishLibraryRecipe({
+			name: 'Existing cutout',
+			base: { material: { ...baseRecipe, profile: 'pbr-cutout/v1', alphaCutoff: 0.42 } as Recipe },
+			imageIndex: materialImageIndex([])
+		});
+		expect(cutout.ok).toBe(true);
+		if (!cutout.ok || cutout.recipe.profile !== 'pbr-cutout/v1') return;
+		expect(cutout.recipe.alphaCutoff).toBe(0.42);
+		const glow = composeFinishLibraryRecipe({
+			name: 'Existing glow',
+			base: {
+				material: {
+					...baseRecipe,
+					profile: 'pbr-glow/v1',
+					emissionColor: '#ffd6a5',
+					emissionStrength: 0.75
+				} as Recipe
+			},
+			imageIndex: materialImageIndex([])
+		});
+		expect(glow.ok).toBe(true);
+		if (!glow.ok || glow.recipe.profile !== 'pbr-glow/v1') return;
+		expect(glow.recipe.emissionColor).toBe('#ffd6a5');
+		expect(glow.recipe.emissionStrength).toBe(0.75);
+	});
+
+	test('an unadmitted nested profile refuses as a format version at the recipe profile path', async () => {
+		const read = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Pane',
+			recipe: { profile: 'pbr-thin-pane/v1', color: '#ffffff', roughness: 0.1 }
+		});
+		expect(read.success).toBe(false);
+		if (read.success) return;
+		expect(read.issues).toContainEqual(
+			expect.objectContaining({
+				code: 'unsupported_format_version',
+				path: '$.recipe.profile'
+			})
+		);
+	});
+
+	test('a cutout optical edit writes the required cutoff and keeps every other signal', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Leaves',
+			recipe: {
+				...baseRecipe,
+				maps: {
+					color: { image: hashA },
+					normal: { image: hashB, convention: '-Y' }
+				}
+			}
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+		const composed = composeFinishLibraryRecipe({
+			name: 'Leaves, cutout',
+			base: { material: stored.payload.recipe },
+			optical: {
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.35,
+				emissionColor: '#ffffff',
+				emissionStrength: 0
+			},
+			imageIndex: materialImageIndex([
+				{ hash: hashA, source: { textureId: 't-a' } },
+				{ hash: hashB, source: { textureId: 't-b' } }
+			])
+		});
+		expect(composed.ok).toBe(true);
+		if (!composed.ok) return;
+		if (composed.recipe.profile !== 'pbr-cutout/v1') throw new Error('expected cutout');
+		expect(composed.recipe.alphaCutoff).toBe(0.35);
+		expect(composed.recipe.color).toBe(baseRecipe.color);
+		expect(composed.recipe.roughness).toBe(baseRecipe.roughness);
+		expect(composed.recipe.metalness).toBe(baseRecipe.metalness);
+		expect(composed.recipe.maps.color?.image).toBe(hashA);
+		expect(composed.recipe.maps.normal?.image).toBe(hashB);
+		expect([...materialLibraryRecipeImages(composed.recipe)].sort()).toEqual([hashA, hashB]);
+		const sourceHash = await materialLibraryRecipeHash(stored.payload);
+		const editedHash = await materialLibraryRecipeHash(composed.payload);
+		expect(editedHash).not.toBe(sourceHash);
+	});
+
+	test('a Glow optical edit writes the canonical colour and normalized strength', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Opal',
+			recipe: baseRecipe
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+		const composed = composeFinishLibraryRecipe({
+			name: 'Opal glow',
+			base: { material: stored.payload.recipe },
+			optical: {
+				profile: 'pbr-glow/v1',
+				alphaCutoff: 0.5,
+				emissionColor: '#ffd6a5',
+				emissionStrength: 0.6
+			},
+			imageIndex: materialImageIndex([])
+		});
+		expect(composed.ok).toBe(true);
+		if (!composed.ok) return;
+		if (composed.recipe.profile !== 'pbr-glow/v1') throw new Error('expected glow');
+		expect(composed.recipe.emissionColor).toBe('#ffd6a5');
+		expect(composed.recipe.emissionStrength).toBe(0.6);
+		expect('alphaCutoff' in composed.recipe).toBe(false);
+	});
+
+	test('switching a cutout item back to opaque removes the family field', async () => {
+		const stored = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Cut leaves',
+			recipe: { ...baseRecipe, profile: 'pbr-cutout/v1', alphaCutoff: 0.4 }
+		});
+		expect(stored.success).toBe(true);
+		if (!stored.success) return;
+		const composed = composeFinishLibraryRecipe({
+			name: 'Cut leaves',
+			base: { material: stored.payload.recipe },
+			optical: {
+				profile: 'pbr-metallic-roughness/v1',
+				alphaCutoff: 0.4,
+				emissionColor: '#ffffff',
+				emissionStrength: 0
+			},
+			imageIndex: materialImageIndex([])
+		});
+		expect(composed.ok).toBe(true);
+		if (!composed.ok) return;
+		expect(composed.recipe.profile).toBe('pbr-metallic-roughness/v1');
+		expect('alphaCutoff' in composed.recipe).toBe(false);
+	});
+
+	test('refuses an out-of-range cutoff through the owning reader', () => {
+		const composed = composeFinishLibraryRecipe({
+			name: 'Bad cutoff',
+			base: { material: baseRecipe },
+			optical: {
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0,
+				emissionColor: '#ffffff',
+				emissionStrength: 0
+			},
+			imageIndex: materialImageIndex([])
+		});
+		expect(composed.ok).toBe(false);
+		if (composed.ok) return;
+		expect(composed.issues.some((problem) => problem.code === 'out-of-range')).toBe(true);
+	});
+
+	test('initializes from the item recipe, with the approved defaults for a new family', () => {
+		expect(opticalEditFromRecipe(baseRecipe)).toEqual({
+			profile: 'pbr-metallic-roughness/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ffffff',
+			emissionStrength: 0
+		});
+		expect(
+			opticalEditFromRecipe({
+				...baseRecipe,
+				profile: 'pbr-cutout/v1',
+				alphaCutoff: 0.42
+			} as Recipe)
+		).toMatchObject({ profile: 'pbr-cutout/v1', alphaCutoff: 0.42 });
+		expect(
+			opticalEditFromRecipe({
+				...baseRecipe,
+				profile: 'pbr-glow/v1',
+				emissionColor: '#ffd6a5',
+				emissionStrength: 0.25
+			} as Recipe)
+		).toMatchObject({
+			profile: 'pbr-glow/v1',
+			emissionColor: '#ffd6a5',
+			emissionStrength: 0.25
+		});
 	});
 });

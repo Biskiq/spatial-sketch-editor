@@ -1,4 +1,4 @@
-import { readFinish } from '../../materials/read';
+import { readFinish } from '../../materials/read-finish';
 import type {
 	SceneBoxDimensions,
 	SceneColor,

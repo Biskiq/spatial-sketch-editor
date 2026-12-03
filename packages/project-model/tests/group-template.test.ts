@@ -32,11 +32,11 @@ import {
 	canonicalGroupTemplate,
 	canonicalGroupTemplateBytes,
 	canonicalGroupTemplateJson,
-	groupTemplateFromCluster,
 	readGroupTemplate,
 	type GroupTemplate,
 	type GroupTemplateMember,
 } from '../src/scene-planning/group-template';
+import { groupTemplateFromCluster } from '../src/scene-planning/group-template-extract';
 
 const LAYOUT = createEmptyWallFirstLayoutDocument();
 const SOURCE = 'content-group-template';

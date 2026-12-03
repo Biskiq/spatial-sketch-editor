@@ -8,6 +8,11 @@
  * producing a recipe a destination cannot reproduce.
  */
 import { recipeImageDigests, type MaterialResourceImage } from '../materials/definition';
+import {
+	MATERIAL_CUTOUT_PROFILE,
+	MATERIAL_GLOW_PROFILE,
+	materialFamily,
+} from '../materials/family';
 import { dedupeMaterialIssues } from '../materials/issues';
 import { readRecipe } from '../materials/read';
 import {
@@ -52,7 +57,113 @@ export type FinishLibraryCapture = {
 	readonly overrides?: FinishOverrides;
 	readonly palette?: readonly PaletteSlot[];
 	readonly imageIndex: ImageIndex;
+	/**
+	 * The portable draft's optical edit: the profile and its normalized family
+	 * fields. Absent keeps the resolved recipe's own profile and keys, so an
+	 * untouched opaque item composes the exact bytes it was saved with.
+	 */
+	readonly optical?: LibraryOpticalEdit;
 };
+
+/**
+ * One optical edit of a saved item.
+ *
+ * A family's fields are recipe-level grammar, not sparse overrides, so the
+ * portable draft carries them beside the override edits and the one composition
+ * writes them into the recipe before `readRecipe` proves the result. Every
+ * field is normalized: an unselected family's values are kept only so moving
+ * between families does not lose what the creator typed.
+ */
+export type LibraryOpticalEdit = {
+	/** The admitted profile discriminator the draft currently selects. */
+	readonly profile: string;
+	/** Finite, in (0, 1]; used only by `pbr-cutout/v1`. */
+	readonly alphaCutoff: number;
+	/** Canonical sRGB `#rrggbb`; used only by `pbr-glow/v1`. */
+	readonly emissionColor: string;
+	/** Finite, in [0, 1]; used only by `pbr-glow/v1`. */
+	readonly emissionStrength: number;
+};
+
+/** The approved draft initial values, per the P7 plan. */
+export const LIBRARY_OPTICAL_DEFAULTS = {
+	alphaCutoff: 0.5,
+	emissionColor: '#ffffff',
+	emissionStrength: 0,
+} as const;
+
+/**
+ * The optical edit an item's own recipe initializes.
+ *
+ * Opening a saved item must show its current family and values: a cutout starts
+ * at its authored cutoff, a Glow at its authored colour and strength, and an
+ * opaque item starts with the approved defaults ready if a creator selects a
+ * new family.
+ */
+export function opticalEditFromRecipe(recipe: Recipe): LibraryOpticalEdit {
+	return {
+		profile: recipe.profile,
+		alphaCutoff:
+			recipe.profile === MATERIAL_CUTOUT_PROFILE
+				? recipe.alphaCutoff
+				: LIBRARY_OPTICAL_DEFAULTS.alphaCutoff,
+		emissionColor:
+			recipe.profile === MATERIAL_GLOW_PROFILE
+				? recipe.emissionColor
+				: LIBRARY_OPTICAL_DEFAULTS.emissionColor,
+		emissionStrength:
+			recipe.profile === MATERIAL_GLOW_PROFILE
+				? recipe.emissionStrength
+				: LIBRARY_OPTICAL_DEFAULTS.emissionStrength,
+	};
+}
+
+/** Whether an optical edit differs from the item's own recipe family values. */
+export function opticalEditChanged(edit: LibraryOpticalEdit, recipe: Recipe): boolean {
+	const original = opticalEditFromRecipe(recipe);
+	return (
+		edit.profile !== original.profile ||
+		(edit.profile === MATERIAL_CUTOUT_PROFILE && edit.alphaCutoff !== original.alphaCutoff) ||
+		(edit.profile === MATERIAL_GLOW_PROFILE &&
+			(edit.emissionColor.toLowerCase() !== original.emissionColor.toLowerCase() ||
+				edit.emissionStrength !== original.emissionStrength))
+	);
+}
+
+/** The family fields one profile writes, from the edit or the resolved inputs. */
+function opticalFields(input: {
+	readonly optical: LibraryOpticalEdit | undefined;
+	readonly inputs: import('../materials/types').BoundInputs;
+}): Record<string, unknown> {
+	const profile = input.optical?.profile ?? input.inputs.profile;
+	const family = materialFamily(profile);
+	if (family === 'cutout') {
+		return {
+			alphaCutoff:
+				input.optical?.alphaCutoff ??
+				(input.inputs.profile === MATERIAL_CUTOUT_PROFILE
+					? input.inputs.alphaCutoff
+					: LIBRARY_OPTICAL_DEFAULTS.alphaCutoff),
+		};
+	}
+	if (family === 'glow') {
+		return {
+			emissionColor:
+				input.optical?.emissionColor ??
+				(input.inputs.profile === MATERIAL_GLOW_PROFILE
+					? input.inputs.emissionColor
+					: LIBRARY_OPTICAL_DEFAULTS.emissionColor),
+			emissionStrength:
+				input.optical?.emissionStrength ??
+				(input.inputs.profile === MATERIAL_GLOW_PROFILE
+					? input.inputs.emissionStrength
+					: LIBRARY_OPTICAL_DEFAULTS.emissionStrength),
+		};
+	}
+	// An unadmitted profile writes no family field; `readRecipe` refuses it with
+	// the one typed problem rather than this helper guessing a grammar.
+	return {};
+}
 
 export type FinishLibraryDraft = {
 	readonly payload: MaterialLibraryPayload;
@@ -156,8 +267,9 @@ export function composeFinishLibraryRecipe(capture: FinishLibraryCapture): Finis
 		const binding = bindingFor(role, inputs.maps[role], inputs.mapping, images);
 		if (binding !== undefined) maps[role] = binding;
 	}
+	const profile = capture.optical?.profile ?? inputs.profile;
 	const recipeInput = {
-		profile: inputs.profile,
+		profile,
 		color: inputs.color,
 		roughness: inputs.roughness,
 		metalness: inputs.metalness,
@@ -165,6 +277,7 @@ export function composeFinishLibraryRecipe(capture: FinishLibraryCapture): Finis
 		normalScale: inputs.normalScale,
 		mapping: inputs.mapping,
 		maps,
+		...opticalFields({ optical: capture.optical, inputs }),
 	};
 	const read = readRecipe(recipeInput);
 	if (!read.success) {
@@ -249,6 +362,12 @@ export function finishLibraryDraftFromScene(input: {
 	readonly definitionImages: readonly MaterialResourceImage[];
 	readonly textureImages: readonly MaterialLibraryImageBinding[];
 	readonly palette?: readonly PaletteSlot[];
+	/**
+	 * A recipe-level optical edit for an assigned Finish. It is composed by the
+	 * same path as Save, so the resulting digest proves exactly the bytes the
+	 * caller may register.
+	 */
+	readonly optical?: LibraryOpticalEdit;
 }): Promise<FinishLibraryDraftResult> {
 	if ('material' in input.finish.base && input.definition === null) {
 		return Promise.resolve({
@@ -276,6 +395,7 @@ export function finishLibraryDraftFromScene(input: {
 		base,
 		...(input.finish.overrides === undefined ? {} : { overrides: input.finish.overrides }),
 		...(input.palette === undefined ? {} : { palette: input.palette }),
+		...(input.optical === undefined ? {} : { optical: input.optical }),
 		imageIndex,
 	});
 }

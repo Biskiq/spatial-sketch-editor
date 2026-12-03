@@ -181,6 +181,10 @@ function modelFacts(
 		return {
 			subject,
 			geometryRevision: revision,
+			// A model's own geometry is an imported representation even when it
+			// cannot be read: a family that needs a native chart must refuse it
+			// for the representation reason, not send the creator to repair bytes.
+			representation: 'imported',
 			analysis: derivative.status,
 			...(derivative.reason === undefined ? {} : { analysisReason: derivative.reason }),
 			draws: [],
@@ -191,7 +195,10 @@ function modelFacts(
 		subject,
 		geometryRevision: revision,
 		// A model remap keeps the model's own UV chart; a metric tile has no
-		// basis it can claim. Explicit `uv` mapping remains available.
+		// basis it can claim. Explicit `uv` mapping remains available. The
+		// retained representation is imported, so a cutout's native-chart
+		// requirement is refused here rather than assumed satisfied.
+		representation: 'imported',
 		draws: derivative.draws.map((draw) => summarizeDrawGeometry(draw.drawKey, draw.geometry)),
 	};
 }

@@ -58,7 +58,8 @@ export type SceneOperationRefusalCode =
 	| 'missing-support-facts'
 	| 'contradictory-support-facts'
 	| 'unknown_asset'
-	| 'incompatible-resource';
+	| 'incompatible-resource'
+	| 'fixture_glow_cross_group';
 
 export type SceneOperationRefusal = {
 	readonly kind: 'rejected';

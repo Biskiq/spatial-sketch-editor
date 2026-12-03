@@ -17,6 +17,7 @@
  * image must be in the frozen shipped manifest.
  */
 import { shippedImage } from './catalogue';
+import { familyMapRoles, materialFamily, materialFamilyCapability } from './family';
 import { dedupeMaterialIssues, type MaterialIssue } from './issues';
 import {
 	materialImageIndex,
@@ -25,7 +26,16 @@ import {
 	shippedImageIndex,
 	type ImageIndex,
 } from './resolve';
-import type { Finish, Hash, MapRole, Mapping, PaletteSlot, Recipe, ResolvedImage } from './types';
+import {
+	boundInputsMaps,
+	type Finish,
+	type Hash,
+	type MapRole,
+	type Mapping,
+	type PaletteSlot,
+	type Recipe,
+	type ResolvedImage,
+} from './types';
 
 export type MaterialDeliveryImagePin = {
 	readonly hash: Hash;
@@ -193,11 +203,15 @@ export function materialDeliveryContribution(
 		issues.push(...resolution.issues);
 		if (resolution.inputs === null) continue;
 		const requirements: MaterialDeliveryMappingRequirement[] = [];
-		for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-			const binding = resolution.inputs.maps[role];
-			if (binding === undefined || binding.image === null) continue;
-			addPin(binding.image);
-			requirements.push(mappingRequirement(role, binding.mapping));
+		const inputsFamily = materialFamily(resolution.inputs.profile);
+		const maps = boundInputsMaps(resolution.inputs);
+		if (inputsFamily !== null && maps !== undefined) {
+			for (const role of familyMapRoles(inputsFamily)) {
+				const binding = maps[role];
+				if (binding === undefined || binding.image === null) continue;
+				addPin(binding.image);
+				requirements.push(mappingRequirement(role, binding.mapping));
+			}
 		}
 		uses.push({
 			subject: subject.subject,
@@ -216,8 +230,15 @@ export function materialDeliveryContribution(
 			issues: dedupeMaterialIssues(issues),
 		};
 	}
+	const profiles = new Map<string, { id: string; version: string }>();
+	for (const use of uses) {
+		const capability = materialFamilyCapability(use.resolvedInputs.profile);
+		if (capability !== null) profiles.set(`${capability.id}@${capability.version}`, capability);
+	}
 	return {
-		profiles: [{ id: 'pbr-metallic-roughness', version: '1' }],
+		profiles: [...profiles.entries()]
+			.sort((left, right) => compareText(left[0], right[0]))
+			.map(([, capability]) => capability),
 		definitions: [...definitions.entries()]
 			.map(([hash, recipe]) => ({ hash, recipe }))
 			.sort((left, right) => compareText(left.hash, right.hash)),

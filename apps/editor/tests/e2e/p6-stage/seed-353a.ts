@@ -222,7 +222,7 @@ for (const backend of ['webgpu', 'webgl2']) {
 			},
 			camera,
 			experience,
-			resources: { formatVersion: 3, resources: [catalogue.resource] }
+			resources: { formatVersion: 4, resources: [catalogue.resource] }
 		});
 
 		const register = await fetch(`${api}/auth/register`, {

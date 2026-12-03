@@ -124,7 +124,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		isSaved: () => host.isSaved?.() ?? true,
 		onNotice: (message) => host.onNotice(message),
 	});
-
 	const servicesNow = (): StageAdapterServices | null => host.services();
 
 	function scene() {
@@ -1007,6 +1006,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		services: servicesNow,
 		labelForMaterial: catalogueLabel,
 		facts: treatmentFacts,
+		...(host.carrierChannelsOf === undefined ? {} : { carrierChannelsOf: host.carrierChannelsOf }),
 		swatchOf,
 		isFavourite: isFavouriteMaterial,
 		toggleFavourite: toggleFavouriteMaterial,
@@ -1230,6 +1230,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		saveLibraryDraftItem: library.saveLibraryDraftItem,
 		setLibraryDraftStep: library.setLibraryDraftStep,
 		patchLibraryDraft: library.patchLibraryDraft,
+		setLibraryDraftOptical: library.setLibraryDraftOptical,
 		setLibraryDraftEdits: library.setLibraryDraftEdits,
 		libraryDraftFields: library.libraryDraftFields,
 		cancelLibraryDraft: library.cancelLibraryDraft,

@@ -15,6 +15,8 @@
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
 	import type { LayoutIdentityIndex } from '$lib/render/render-identity';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
+	import type { ProjectTextureScope } from '$lib/render/resources/project-texture-scope';
+	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { SceneTreatment } from '@portfolio/project-model/units';
 	import RoomPortal from '$lib/render/layout/RoomPortal.svelte';
@@ -95,8 +97,15 @@
 	const { invalidate } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const viewGeneration = rendererState === null ? undefined : () => rendererState.viewGeneration;
-	const resolveSurfaceLook: SceneSurfaceLookResolver = (surface) =>
-		scene === null ? null : resolveSceneSurfaceLook(scene, surface, treatment);
+	const resolveSurfaceLook: SceneSurfaceLookResolver = (surface) => {
+		if (scene === null) return null;
+		const carrierScope = textureScope as ProjectTextureScope | null;
+		const channelsOf =
+			carrierScope === null || typeof carrierScope.carrierChannelsOf !== 'function'
+				? undefined
+				: carrierChannelsForScene(scene, (assetId) => carrierScope.carrierChannelsOf(assetId));
+		return resolveSceneSurfaceLook(scene, surface, treatment, channelsOf);
+	};
 
 	/**
 	 * The retained Wall representation: one imperative subtree for every compiled
@@ -188,16 +197,18 @@
 		if (walls.setTreatment(treatment)) invalidate();
 	});
 	$effect(() => {
-		if (walls.setScene(scene, textureScope)) invalidate();
+		// A verified carrier fact is a new resolve input, and a same-scope Scene
+		// edit re-resolves through retained looks.
+		if (walls.setScene(scene, textureScope, textureRevision)) invalidate();
 	});
 	$effect(() => {
 		if (rooms.setTreatment(treatment)) invalidate();
 	});
 	$effect(() => {
-		if (rooms.setScene(scene, textureScope)) invalidate();
+		if (rooms.setScene(scene, textureScope, textureRevision)) invalidate();
 	});
 	$effect(() => {
-		if (regions.setScene(scene, textureScope)) invalidate();
+		if (regions.setScene(scene, textureScope, textureRevision)) invalidate();
 	});
 	$effect(() => {
 		if (regions.setTreatment(treatment)) invalidate();

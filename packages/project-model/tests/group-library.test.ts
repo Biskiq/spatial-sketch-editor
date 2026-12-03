@@ -81,7 +81,7 @@ function template(overrides: Partial<GroupTemplate> = {}): GroupTemplate {
 
 function payload(overrides: Partial<GroupLibraryPayload> = {}): GroupLibraryPayload {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'group',
 		name: 'Saved sconce',
 		members: template().members,
@@ -122,7 +122,7 @@ describe('group library payload — canonical identity', () => {
 			`sha256-${createHash('sha256').update(bytes).digest('hex')}`,
 		);
 		// The envelope is part of the identity, not a side channel.
-		expect(item.formatVersion).toBe(1);
+		expect(item.formatVersion).toBe(2);
 		expect(item.kind).toBe('group');
 		expect(item.name).toBe('Saved sconce');
 		expect(item.members).toHaveLength(2);
@@ -188,7 +188,7 @@ describe('group library payload — strict refusals', () => {
 			expect(unknown.issues.map((issue) => issue.code)).toContain('unknown_property');
 		}
 
-		const other = readGroupLibraryPayload({ ...payload(), formatVersion: 2 });
+		const other = readGroupLibraryPayload({ ...payload(), formatVersion: 1 });
 		expect(other.success).toBe(false);
 		if (!other.success) {
 			expect(other.issues[0]?.code).toBe('unsupported_format_version');

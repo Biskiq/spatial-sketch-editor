@@ -104,12 +104,23 @@ export type FinishSamplingPlanEntry = {
  * constructor and its exact canonical key.
  */
 export type StandardFinishPlan = {
-	readonly profile: 'pbr-metallic-roughness/v1';
+	/** The family discriminator the plan was bound under. */
+	readonly profile: string;
 	readonly entries: readonly FinishSamplingPlanEntry[];
 	/** `1 + strength × (sample − 1)` on indirect lighting. */
 	readonly occlusionStrength: number;
 	/** The normalized signed normal strength; the convention supplies the Y sign. */
 	readonly normalScale: number;
+	/**
+	 * The plan is a carrier-alpha silhouette only.
+	 *
+	 * A Flat/Clay Treatment replaces every appearance signal, but a cutout's
+	 * coverage is geometry, not appearance: the colour role's alpha must still
+	 * decide the drawn, depth and shadow silhouette. When set, the colour sample
+	 * contributes only its alpha; its decorative RGB never tints the treated
+	 * colour.
+	 */
+	readonly carrierAlphaOnly?: true;
 };
 
 export type StandardMaterialDescriptor = {
@@ -122,6 +133,29 @@ export type StandardMaterialDescriptor = {
 	readonly emissive?: MaterialColor;
 	/** How much of `emissive` shows unlit; absent means 1. */
 	readonly emissiveIntensity?: number;
+	/**
+	 * Emitted **linear-light** RGB for a Glow surface.
+	 *
+	 * Authored Glow and a linked Glow both compute their emission once, in linear
+	 * light, and hand it to the constructor without a second sRGB round trip.
+	 *
+	 * The value is deliberately **not** part of `materialKey`: an emission edit is
+	 * a uniform change on the surface that already exists, never a new identity.
+	 * Which surface owns the uniform is `glowKey`; the current value is applied on
+	 * acquire and updated in place by the representation that owns the lease.
+	 * `emissiveIntensity` is not applied to this field — the factor is already
+	 * inside the value.
+	 */
+	readonly emissiveLinear?: readonly [number, number, number];
+	/**
+	 * The stable owner of this surface's emission uniform.
+	 *
+	 * Two surfaces with different owners must never share one material, or an
+	 * emission edit on one fixture would relight another. Because only the owner —
+	 * not the emitted value — participates in the key, a linked fixture keeps one
+	 * material while its emitter moves, dims or changes colour.
+	 */
+	readonly glowKey?: string;
 	/** Absent means `true`, as Three's default. */
 	readonly toneMapped?: boolean;
 	/** Absent means `false`, as Three's default. */
@@ -137,6 +171,17 @@ export type StandardMaterialDescriptor = {
 	 * and the stock map slots stay empty to prevent a second multiply or decode.
 	 */
 	readonly finish?: StandardFinishPlan;
+	/**
+	 * The cutout coverage threshold: a fragment is covered when the carrier's
+	 * sampled alpha is above this value.
+	 *
+	 * It is the same number the colour, depth and shadow passes read, because
+	 * r187's shadow nodes already sample `colorNode.a` and copy `alphaTest` to the
+	 * shadow-pass material. Blend stays off and depth writes stay on, so a covered
+	 * fragment writes depth exactly as an opaque one does. Absent keeps the opaque
+	 * key byte for byte.
+	 */
+	readonly alphaTest?: number;
 	/**
 	 * Bound texture variants by slot; absent means an untextured surface. A
 	 * descriptor that names a slot is constructed with that slot's maps, so an
@@ -249,6 +294,14 @@ export type ImportedMaterialDescriptor = {
 	 * carries its Treatment in the resolved look instead, so it is never set here.
 	 */
 	readonly treatment?: MaterialTreatment;
+	/**
+	 * A per-owner emission uniform on the asset's own material, for the exact
+	 * primitive a linked Glow emits on. Present only for a receiver primitive; the
+	 * other primitives keep the shared asset key and their authored appearance.
+	 */
+	readonly glowKey?: string;
+	/** The current linear emission, applied to the clone; not part of the key. */
+	readonly emissiveLinear?: readonly [number, number, number];
 	/** The approved asset bytes' identity (the URL the loader was given). */
 	readonly asset: string;
 	/** The mesh's index in the source hierarchy's depth-first Mesh order. */
@@ -360,6 +413,12 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				`metalness=${num(descriptor.metalness)}`,
 				`emissive=${canonicalColor(descriptor.emissive ?? 0x000000)}`,
 				`emissiveIntensity=${num(descriptor.emissiveIntensity ?? 1)}`,
+				// Only the owner is identity. The emitted value is a uniform the
+				// owning surface updates in place, so an emission edit allocates no
+				// material, uploads no texture and builds no pipeline.
+				...(descriptor.glowKey === undefined
+					? []
+					: [`glow=${encodeURIComponent(descriptor.glowKey)}`]),
 				`toneMapped=${bool(descriptor.toneMapped, true)}`,
 				`wireframe=${bool(descriptor.wireframe, false)}`,
 				`normalScale=${num(descriptor.normalScale?.[0] ?? 1)},${num(
@@ -373,6 +432,8 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when sampled: an untextured descriptor keeps its exact
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
+				// Appended only for a cutout: an opaque descriptor keeps its key.
+				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct
 				// lease, never a second use of the same instance.
 				...(descriptor.clip === false ? ['clip=0'] : []),
@@ -427,6 +488,11 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when present: a Natural imported surface keeps the
 				// exact pre-S6 canonical key.
 				...(descriptor.treatment === undefined ? [] : [`treatment=${descriptor.treatment}`]),
+				// A receiver primitive's own material is owned per emission site; the
+				// remap carries its own owner nested in the standard key.
+				...(descriptor.remap === undefined && descriptor.glowKey !== undefined
+					? [`glow=${encodeURIComponent(descriptor.glowKey)}`]
+					: []),
 				`remap=${remap}`,
 			].join('|');
 		}

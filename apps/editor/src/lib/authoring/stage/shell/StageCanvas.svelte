@@ -69,6 +69,7 @@ import StageMatGround from './StageMatGround.svelte';
 	import StageCelestialDial from './StageCelestialDial.svelte';
 	import type { CelestialDialModel } from '../../look/celestial-dial';
 	import StageShadowTriggers from './StageShadowTriggers.svelte';
+	import StagePerfBridge from './StagePerfBridge.svelte';
 	import StageSnapshotRenderer from './StageSnapshotRenderer.svelte';
 	import FinishTileRenderer from './FinishTileRenderer.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
@@ -429,6 +430,7 @@ import StageMatGround from './StageMatGround.svelte';
 <CanvasHost surface="stage" {capturedPointers}>
 	{#snippet children()}
 	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null}>
+	<StagePerfBridge />
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />
 	<!--

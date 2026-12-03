@@ -28,7 +28,7 @@
  */
 import { isArtworkAssetId } from './artwork';
 import { shippedImage } from './materials/catalogue';
-import { finishTextureBindings } from './materials/read';
+import { finishTextureBindings } from './materials/read-finish';
 import { ARTWORK_MAX_BYTES } from './artwork-image';
 import { isAllowedShippedTextureUri } from './shipped-static';
 import type { ProjectEnvelope, ResourcePin, TypedResource } from './units/types';

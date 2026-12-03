@@ -44,7 +44,8 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import { type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
+import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
@@ -52,18 +53,19 @@ import { layoutSurfaceTarget } from './colour-coat-port';
 import { createFinishCardAlign } from './finish-card-align';
 import { inspectFinishTarget } from './finish-card-inspect';
 import { materialFamilies, materialFamilyOf } from '$lib/content/material-presentation';
-import type {
-	FinishCardColour,
-	FinishCardHost,
-	FinishCardPattern,
-	FinishCardReach,
-	FinishCardTarget,
-	FinishCardView,
-	FinishReachChoice,
-	FinishRoleImage,
-	FinishWritePlan,
-	Inspected,
+import {
+	type FinishCardColour,
+	type FinishCardHost,
+	type FinishCardPattern,
+	type FinishCardReach,
+	type FinishCardTarget,
+	type FinishCardView,
+	type FinishReachChoice,
+	type FinishRoleImage,
+	type FinishWritePlan,
+	type Inspected,
 } from './finish-card-contract';
+import { reviseFinishOptical } from './finish-optical-revision';
 import {
 	RATIO,
 	defaultReach,
@@ -106,6 +108,7 @@ export {
 } from './finish-card-contract';
 
 export function createFinishCard(host: FinishCardHost) {
+	const carrierChannelsOf = host.carrierChannelsOf;
 	/** The open target's reach choice; Card-local session state. */
 	let focusKey = $state<string | null>(null);
 	let openTarget = $state.raw<FinishCardTarget | null>(null);
@@ -817,6 +820,46 @@ export function createFinishCard(host: FinishCardHost) {
 		}
 	}
 
+	/**
+	 * Revise one Finish's recipe-level optical family through the shared Finish
+	 * write plan. A family is recipe grammar, not a sparse override, so this is
+	 * one immutable registration with the same reach/Ask choice and the same
+	 * verified image records as Save. The old Finish stays for independent
+	 * users; every reached user receives the new one in one Undo step.
+	 */
+	async function reviseOptical(
+		target: FinishCardTarget,
+		next: LibraryOpticalEdit,
+	): Promise<boolean> {
+		const services = host.services();
+		const inspected = inspect(target);
+		if (services === null || inspected === null || !('ref' in inspected)) return false;
+		const found = inspected as Inspected;
+		clearPreview();
+		busy = true;
+		try {
+			const outcome = await reviseFinishOptical({
+				services,
+				found,
+				reached: planOf(found).reached,
+				next,
+				...(carrierChannelsOf === undefined ? {} : { carrierChannelsOf }),
+			});
+			if (outcome.kind === 'installed') {
+				refusal = null;
+				reopenAfterInstall(found.targetKey);
+				host.onAccepted?.(`project:${outcome.finishId}`);
+				return true;
+			}
+			if (outcome.kind === 'refused') {
+				refusal = { targetKey: found.targetKey, message: outcome.message };
+			}
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
 	/** Select all users of this Finish and set reach to All. */
 	async function selectAllUsers(target: FinishCardTarget): Promise<boolean> {
 		const inspected = inspect(target);
@@ -1166,6 +1209,7 @@ export function createFinishCard(host: FinishCardHost) {
 		swap,
 		resetToOriginal,
 		giveOwnCopy,
+		reviseOptical,
 		selectAllUsers,
 		rename,
 		replaceImage,

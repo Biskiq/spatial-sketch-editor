@@ -26,6 +26,7 @@ import type { Mesh, Object3D } from 'three';
 import {
 	type FixtureDrawRole,
 	type FixtureModelParts,
+	fixtureEmittingParts,
 	fixtureModelParts,
 } from '$lib/content/fixture-model-parts';
 
@@ -42,6 +43,17 @@ export type ModelPartIdentity = {
 /** The canonical key of one primitive identity. */
 export function modelPartKey(identity: ModelPartIdentity): string {
 	return `${identity.node}:${identity.mesh}:${identity.primitive}`;
+}
+
+/**
+ * The exact primitive keys a linked Glow emits on, for an admitted receiver.
+ *
+ * Empty for an asset with no pinned emitting primitive: no primitive is guessed
+ * from its shadow role, its material name or its position in the hierarchy.
+ */
+export function fixtureGlowReceiverKeys(assetId: string): ReadonlySet<string> {
+	const emitting = fixtureEmittingParts(assetId) ?? [];
+	return new Set(emitting.map((part) => modelPartKey(part)));
 }
 
 /** The stamped identity of a template or drawn mesh, or null. */

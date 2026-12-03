@@ -40,7 +40,9 @@ import {
 	type ProjectTextureScope,
 } from '$lib/render/resources/project-texture-scope';
 import {
+	carrierChannelsForScene,
 	sceneFinishFor,
+	type CarrierChannelsOf,
 	type LookSource,
 	type ResolveTarget,
 	type SceneFinishGeometry,
@@ -390,6 +392,7 @@ function channelPlan(
 	target: ResolveTarget,
 	metric: SceneFinishGeometry,
 	look: SceneFinishLook,
+	carrierChannelsOf?: CarrierChannelsOf,
 ): { channels: StandardMaterialDescriptor; views: readonly FinishViewSource[] } {
 	const whole = { channels: look.material, views: look.textures?.views ?? [] };
 	const { inputs } = look;
@@ -421,6 +424,9 @@ function channelPlan(
 			},
 			{ ...target, materialInstanceId: id },
 			metric,
+			undefined,
+			'native',
+			carrierChannelsOf,
 		);
 		const entry = alone.material.finish?.entries.find((candidate) => candidate.role === role);
 		const view = alone.textures?.views?.find((candidate) => candidate.view === entry?.view);
@@ -463,13 +469,38 @@ export function resolveInspectionSubject(
 		uvMeters: [facts.uvMeters[0], facts.uvMeters[1]] as const,
 		surfaceMeters: [facts.surfaceMeters[0], facts.surfaceMeters[1]] as const,
 	};
+	// A Finish inspection draws through the same verified-byte bridge as the
+	// Stage: its own scope is the only channel authority, so a preview settles
+	// to the same admitted or repaired look.
+	const carrierScope = subject.kind === 'finish' ? (subject.scope as ProjectTextureScope) : null;
+	const carrierChannelsOf =
+		carrierScope !== null && typeof carrierScope.carrierChannelsOf === 'function'
+			? carrierChannelsForScene(
+					subject.kind === 'finish' ? subject.document : EMPTY_DOCUMENT,
+					(assetId) => carrierScope.carrierChannelsOf(assetId),
+				)
+			: undefined;
 	const natural = withTreatment(document, undefined);
-	const untreatedLook = sceneFinishFor(natural, target, metric);
+	const untreatedLook = sceneFinishFor(
+		natural,
+		target,
+		metric,
+		undefined,
+		'native',
+		carrierChannelsOf,
+	);
 	const litLook =
 		treatment === undefined
 			? untreatedLook
-			: sceneFinishFor(withTreatment(document, treatment), target, metric);
-	const plan = channelPlan(natural, target, metric, untreatedLook);
+			: sceneFinishFor(
+					withTreatment(document, treatment),
+					target,
+					metric,
+					undefined,
+					'native',
+					carrierChannelsOf,
+				);
+	const plan = channelPlan(natural, target, metric, untreatedLook, carrierChannelsOf);
 	const views: FinishViewSource[] = plan.views.map((view) => ({
 		view: view.view,
 		uri: view.uri,

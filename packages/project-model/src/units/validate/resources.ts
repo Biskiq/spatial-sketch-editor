@@ -272,7 +272,11 @@ export function readMaterialResourceDetail(
 		for (const issue of read.issues) {
 			reader.problem(
 				issue.path === '$' ? path : `${path}${issue.path.slice(1)}`,
-				issue.code,
+				// A nested discriminator this build does not admit refuses as a
+				// format version at the recipe's own profile path.
+				issue.path === '$.recipe.profile' && issue.code === 'unknown-profile'
+					? 'unsupported_format_version'
+					: issue.code,
 				issue.action ?? issue.code,
 			);
 		}

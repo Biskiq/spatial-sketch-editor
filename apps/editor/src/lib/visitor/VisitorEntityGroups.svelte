@@ -22,6 +22,7 @@
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { isSceneFormEntity } from '@portfolio/project-model/scene';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
+	import type { ProjectTextureScope } from '$lib/render/resources/project-texture-scope';
 	import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
 	import { useRenderResources } from '$lib/render/resources/render-resources';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
@@ -34,6 +35,7 @@
 	import type { ArtworkScope } from '$lib/render/artwork/artwork-scope';
 	import { createSceneLightRepresentation } from '$lib/render/scene-light-representation';
 	import { describeSceneLights, EMPTY_SCENE_LIGHT_DESCRIPTION } from '$lib/render/scene-light-description';
+	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 
 	let {
 		scene,
@@ -150,7 +152,15 @@
 	 * same description and the representation does nothing.
 	 */
 	$effect(() => {
-		const description = describeSceneRender(scene, formSupport);
+		// A verified carrier channel count is a new description input: a Cutout
+		// that was waiting on byte facts can now admit or repair itself.
+		void textureRevision;
+		const carrierScope = textureScope as ProjectTextureScope | null;
+		const channelsOf =
+			carrierScope === null || typeof carrierScope.carrierChannelsOf !== 'function'
+				? undefined
+				: carrierChannelsForScene(scene, (assetId) => carrierScope.carrierChannelsOf(assetId));
+		const description = describeSceneRender(scene, formSupport, channelsOf, textureRevision);
 		const stats = entities.update(description);
 		if (stats.forms > 0) onFormRendererReady?.();
 		const art = stats.artworks;

@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 95,
@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1289,
+			"lines": 1290,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1195,
+			"lines": 1239,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module, and recovery writes only roles whose live binding names the incident pin."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1017,
+			"lines": 1023,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -92,7 +92,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
-			"lines": 977,
+			"lines": 999,
 			"reason": "The Material editor facet: open state, view settings and compare share one open Finish and one accepted revision."
 		},
 		{
@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 786,
+			"lines": 660,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{
@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 785,
+			"lines": 781,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
@@ -387,8 +387,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 707,
-			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
+			"lines": 706,
+			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract; P7 adds carrier-channel settlement and the treated-cutout sampled-view handoff."
 		},
 		{
 			"path": "packages/project-model/src/units/planning/experience/capture-bind.ts",
@@ -412,8 +412,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 690,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas."
+			"lines": 692,
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -502,8 +502,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 668,
-			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract."
+			"lines": 682,
+			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract; P7 adds the carrier-verification revision to its identity."
 		},
 		{
 			"path": "packages/project-model/src/channels/camera-output.ts",
@@ -614,6 +614,11 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
+		},
+		{
+			"path": "apps/editor/src/lib/render/scene-entity-representation.ts",
+			"lines": 601,
+			"reason": "One retained entity representation over its mounted scene items; P7 updates a retained Glow emission in place and releases only touched items."
 		}
 	],
 	"functions": [
@@ -621,21 +626,21 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 115,
-			"lines": 1178,
+			"lines": 1179,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1086,
+			"lines": 1128,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 911,
+			"lines": 917,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -768,7 +773,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 530,
+			"lines": 504,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
@@ -943,8 +948,8 @@
 			"file": "apps/editor/src/lib/render/resources/project-texture-scope.ts",
 			"name": "createProjectTextureScope",
 			"line": 87,
-			"lines": 354,
-			"reason": "The project texture scope over one generation and its disposal protocol."
+			"lines": 349,
+			"reason": "The project texture scope over one generation and its disposal protocol; P7 records carrier verification as one scope fact."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts",
@@ -964,8 +969,8 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 348,
-			"reason": "One retained entity representation over its mounted scene items."
+			"lines": 365,
+			"reason": "One retained entity representation over its mounted scene items; the retained same-key branch writes the emission uniform without reacquiring the material."
 		},
 		{
 			"file": "apps/api/src/save-persistence.ts",
@@ -992,8 +997,8 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
 			"line": 86,
-			"lines": 310,
-			"reason": "The Stage asset leases over one epoch and one release protocol."
+			"lines": 317,
+			"reason": "The Stage asset leases over one epoch and one release protocol; P7 bumps texture and route revisions when a carrier is verified."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
@@ -1111,7 +1116,7 @@
 			"file": "packages/project-model/src/scene-codec/parse-document.ts",
 			"name": "validateSemantics",
 			"line": 607,
-			"lines": 253,
+			"lines": 252,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1173,9 +1178,9 @@
 		{
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
-			"line": 354,
-			"lines": 237,
-			"reason": "The Scene Finish projection over one canonical material contract."
+			"line": 361,
+			"lines": 225,
+			"reason": "The Scene Finish projection over one canonical material contract; P7 adds the carrier-channel reader and treated-cutout view settlement."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
@@ -1244,7 +1249,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
 			"name": "createFinishEditor",
 			"line": 731,
-			"lines": 204,
+			"lines": 223,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

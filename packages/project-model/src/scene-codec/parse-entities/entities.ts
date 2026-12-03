@@ -78,6 +78,7 @@ export function parseModelEntity(
 			'rotation',
 			'scale',
 			...(options.allowMaterialInstance ? ['materialInstanceId'] : []),
+			...(options.projectSceneLinks ? ['fixtureGlow'] : []),
 		],
 		path,
 		issues,
@@ -85,6 +86,10 @@ export function parseModelEntity(
 	const id = readRequiredString(input, 'id', path, issues);
 	const name = readRequiredString(input, 'name', path, issues);
 	const assetId = readRequiredString(input, 'assetId', path, issues);
+	const fixtureGlow = options.projectSceneLinks
+		? readFixtureGlowLink(input.fixtureGlow, `${path}.fixtureGlow`, issues)
+		: undefined;
+	if (options.projectSceneLinks && 'fixtureGlow' in input && fixtureGlow === null) return undefined;
 	if (assetId && !options.isKnownAssetId(assetId)) {
 		addIssue(issues, `${path}.assetId`, 'unknown_asset', `Unknown asset: ${assetId}`);
 	}
@@ -114,7 +119,31 @@ export function parseModelEntity(
 		fallback: fallback as SceneModelEntity['fallback'],
 		...transform,
 		...(materialInstanceId === undefined ? {} : { materialInstanceId }),
+		...(fixtureGlow === undefined || fixtureGlow === null ? {} : { fixtureGlow }),
 	};
+}
+
+/**
+ * One linked Glow referent: exactly `{ emitterId }`, an opaque entity id.
+ *
+ * The referent's existence, its Point kind and its group membership are
+ * semantic checks the document validator owns; this reader only fixes the
+ * shape, so a foreign key or a second field is a structural refusal.
+ */
+function readFixtureGlowLink(
+	input: unknown,
+	path: string,
+	issues: SceneDocumentIssue[],
+): import('../../scene').SceneFixtureGlowLink | null | undefined {
+	if (input === undefined) return undefined;
+	if (!isRecord(input)) {
+		addIssue(issues, path, 'invalid_type', 'Expected a linked Glow referent object');
+		return null;
+	}
+	assertAllowedKeys(input, ['emitterId'], path, issues);
+	const emitterId = readRequiredString(input, 'emitterId', path, issues);
+	if (emitterId === undefined) return null;
+	return { emitterId };
 }
 
 export function parsePrimitiveEntity(

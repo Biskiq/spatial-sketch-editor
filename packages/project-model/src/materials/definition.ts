@@ -14,8 +14,9 @@
  */
 import { dedupeMaterialIssues, type MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
+import { familyMapRoles, materialFamily, recipeMapBindings } from './family';
 import { readRecipe, type RecipeReadResult } from './read';
-import { MATERIAL_MAP_ROLES, type Hash, type LocalImage, type MapRole, type Recipe } from './types';
+import { type Hash, type LocalImage, type MapRole, type Recipe } from './types';
 
 export type MaterialResourceImage = {
 	readonly hash: Hash;
@@ -86,11 +87,20 @@ function readLocalImage(input: unknown, path: string, issues: MaterialIssue[]): 
 	return hasTexture ? { textureId: value } : { shipped: value };
 }
 
-/** The exact set of map digests one recipe binds, with the role that names it. */
+/**
+ * The exact set of map digests one recipe binds, with the role that names it.
+ *
+ * The family owns the enumeration: a family that reads no maps declares no
+ * image dependency at all, so a pane can never be held to a carrier clause its
+ * own grammar cannot spell.
+ */
 export function recipeImageDigests(recipe: Recipe): Map<Hash, readonly MapRole[]> {
 	const byHash = new Map<Hash, MapRole[]>();
-	for (const role of MATERIAL_MAP_ROLES) {
-		const binding = recipe.maps[role];
+	const family = materialFamily(recipe.profile);
+	const maps = recipeMapBindings(recipe);
+	if (family === null || maps === undefined) return byHash;
+	for (const role of familyMapRoles(family)) {
+		const binding = maps[role];
 		if (binding === undefined) continue;
 		const roles = byHash.get(binding.image) ?? [];
 		roles.push(role);

@@ -109,6 +109,13 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 				next.set(uri, message);
 				textureFailures = next;
 			},
+			onCarrierVerified: () => {
+				// The verified channel count can settle a pending Cutout binding. This
+				// is the same route revision a targeted Retry uses, so the Scene
+				// description and Layout surfaces re-resolve against the new fact.
+				textureRevision += 1;
+				textureAssetsRevision += 1;
+			},
 			onSuccess: (uri) => {
 				textureAssetsRevision += 1;
 				if (!textureFailures.has(uri)) return;

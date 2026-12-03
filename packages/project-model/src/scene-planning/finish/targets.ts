@@ -546,6 +546,9 @@ export function sameSequence(left: readonly string[], right: readonly string[]):
 export function sameTargetFacts(left: TargetFacts, right: TargetFacts): boolean {
 	if (left.subject !== right.subject || left.geometryRevision !== right.geometryRevision)
 		return false;
+	// The retained representation is part of what a Finish may draw on, so an
+	// echo that omits or changes it is a disagreement, not a native default.
+	if ((left.representation ?? 'native') !== (right.representation ?? 'native')) return false;
 	if (JSON.stringify(left.metricBasis ?? null) !== JSON.stringify(right.metricBasis ?? null))
 		return false;
 	if (left.draws.length !== right.draws.length) return false;
