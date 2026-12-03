@@ -40,13 +40,15 @@ import { artworkCommand } from '$lib/authoring/artwork/artwork-command';
 import { artworkPlacement, isArtworkWallFace } from '$lib/authoring/artwork/artwork-placement';
 import {
 	artworkBackWallHit,
+	artworkBaseAfterWallFit,
 	artworkFitsWall,
 	artworkIsHung,
 	artworkOuterSize,
 	artworkWallIsCurved,
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
-import { sceneEntityBaseY, wallBaseY } from '../subject-base';
+import { sceneEntitySurfaceBaseY } from '../scene-subject-base';
+import { wallBaseY } from '../subject-base';
 
 /**
  * The base a new Artwork stands on: the hit Wall's own Level base, or the
@@ -72,6 +74,7 @@ export type StageArtworkResizeDrag = {
 	readonly startPoint: Vector3 | null;
 	readonly shift: boolean;
 	readonly hung: boolean;
+	baseY: number;
 	lastPassing: SceneArtworkEntity | null;
 	blocked: boolean;
 	readonly lease: Extract<ReturnType<StageFacade['acquireGesture']>, { kind: 'granted' }>['lease'];
@@ -99,6 +102,19 @@ export type StageArtworkInteractionInput = {
 };
 
 export type StageArtworkInteraction = ReturnType<typeof createStageArtworkInteraction>;
+
+function hangingBaseYFor(
+	facade: () => StageFacade | null,
+	resize: StageArtworkResizeDrag | null,
+	ghost: SceneArtworkEntity | null,
+): number {
+	const snapshot = facade()?.snapshot();
+	if (resize !== null) return resize.baseY;
+	if (snapshot === undefined) return 0;
+	return ghost === null
+		? snapshot.domain.datumMeters
+		: sceneEntitySurfaceBaseY(snapshot.domain, ghost.position);
+}
 
 export function createStageArtworkInteraction(input: StageArtworkInteractionInput) {
 	const authoring = createArtworkAuthoring({
@@ -224,6 +240,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		// An already-overhanging Artwork starts in free move (fix.md §7.3), while a
 		// hung Artwork that still fits follows its wall.
 		const hung = mode === 'move' && startsWallBound(entity);
+		const baseY = sceneEntitySurfaceBaseY(stage.snapshot().domain, entity.position);
 		resize = {
 			entity,
 			mode,
@@ -232,6 +249,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			pointerId: event.pointerId,
 			shift: event.shiftKey,
 			hung,
+			baseY,
 			lastPassing: hung ? entity : null,
 			blocked: false,
 			lease: acquired.lease,
@@ -262,21 +280,18 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 						.sub(new Vector3(...reading.eye))
 						.normalize()
 						.toArray();
+					const nextBaseY = artworkBaseY(snapshot.domain, hit);
 					const pose = artworkPlacement(
 						ray.ray,
 						hit,
-						artworkBaseY(snapshot.domain, hit),
+						nextBaseY,
 						reading.eye,
 						forward,
 						snapshot.domain.geometry,
 					);
 					if (pose !== null) {
 						const placed = { ...drag.entity, ...pose };
-						const guides = artworkHangingGuides(
-							snapshot.domain.scene,
-							placed,
-							sceneEntityBaseY(snapshot.domain, drag.entity.position),
-						);
+						const guides = artworkHangingGuides(snapshot.domain.scene, placed, nextBaseY);
 						const candidate = {
 							...placed,
 							position: snapArtworkHeight(placed.position, guides).position,
@@ -289,14 +304,13 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 							wallHit,
 							{ curved: artworkWallIsCurved(hit, snapshot.domain.geometry) },
 						);
+						drag.baseY = artworkBaseAfterWallFit(drag.baseY, nextBaseY, fits);
 						if (fits) {
 							drag.lastPassing = candidate;
 							drag.blocked = false;
 							return candidate;
 						}
 						drag.blocked = true;
-						// A hung Artwork never leaves its wall: freeze at the last pose
-						// whose whole outer frame fitted and refuse when there is none.
 						return drag.lastPassing;
 					}
 				}
@@ -316,11 +330,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 					.add(new Vector3(...drag.entity.position))
 					.toArray() as SceneArtworkEntity['position'],
 			};
-			const guides = artworkHangingGuides(
-				snapshot.domain.scene,
-				candidate,
-				sceneEntityBaseY(snapshot.domain, drag.entity.position),
-			);
+			const guides = artworkHangingGuides(snapshot.domain.scene, candidate, drag.baseY);
 			return { ...candidate, position: snapArtworkHeight(candidate.position, guides).position };
 		}
 		return resizeArtworkAtRay(drag.entity, drag.mode, ray.ray);
@@ -490,6 +500,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		get hangingCandidate(): SceneArtworkEntity | null {
 			return hangingCandidate;
 		},
+		hangingBaseY: () => hangingBaseYFor(input.facade, resize, authoring.ghost),
 		get placementCandidate(): StageCandidatePreviewView | null {
 			return placementCandidate;
 		},

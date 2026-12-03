@@ -44,6 +44,7 @@ export {
 	sceneEntityLevel,
 	wallBaseY,
 } from './subject-base';
+export { sceneEntitySurfaceBaseY } from './scene-subject-base';
 export { scopeAdmitsEntity } from './subject-scope';
 export { stageEnvelope, stageLayout, stageScene, stageUnitRevision } from './unit-stage-source';
 export { PAPER_LAYER, buildPaperPlan, unionOutline } from './paper-plan';

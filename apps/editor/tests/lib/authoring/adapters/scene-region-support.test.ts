@@ -253,12 +253,8 @@ describe('V1d snapped Place support', () => {
 			hitSurface: { kind: 'region-top', regionId },
 			snapStep: 1
 		});
-		expect(support).toEqual({
-			x: 3,
-			z: 3,
-			elevation: 0.6,
-			choice: { kind: 'elevation', elevation: 0.6, generationId: GENERATION }
-		});
+		expect(support).toMatchObject({ x: 3, z: 3, elevation: 0.6 });
+		expect(support?.choice).toMatchObject({ kind: 'order-key', generationId: GENERATION });
 		const resolved = resolveSceneSupportOnGeometry({
 			geometry,
 			generationId: GENERATION,
@@ -271,6 +267,7 @@ describe('V1d snapped Place support', () => {
 		expect(resolved.support.witnesses).toContainEqual(
 			expect.objectContaining({ source: { kind: 'region', regionId } })
 		);
+		expect(support?.choice).toMatchObject({ orderKey: resolved.support.orderKey });
 	});
 
 	it('refuses when snapping moves the pose off the raised top instead of dropping to the floor below', () => {
@@ -312,7 +309,7 @@ describe('V1d snapped Place support', () => {
 				hitSurface: { kind: 'room-floor', roomId },
 				snapStep: null
 			})
-		).toMatchObject({ x: 1.2, z: 1.4, elevation: 0, choice: { kind: 'elevation', elevation: 0 } });
+		).toMatchObject({ x: 1.2, z: 1.4, elevation: 0, choice: { kind: 'order-key' } });
 		expect(
 			snappedPlaceSupport({
 				geometry,
@@ -323,7 +320,7 @@ describe('V1d snapped Place support', () => {
 				hitSurface: { kind: 'datum' },
 				snapStep: null
 			})
-		).toMatchObject({ elevation: 0, choice: { kind: 'elevation', elevation: 0 } });
+		).toMatchObject({ elevation: 0, choice: { kind: 'order-key' } });
 	});
 
 	it('refuses a snap that lands on a different floor region at the same elevation', () => {

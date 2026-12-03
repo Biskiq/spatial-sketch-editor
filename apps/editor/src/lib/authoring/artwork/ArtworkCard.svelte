@@ -4,7 +4,7 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRANSFORM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
+	import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/stage-adapter-host';
 	import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
 	import { artworkCommand } from './artwork-command';
 
@@ -48,7 +48,9 @@
 	// ML6b: Hang and Elevation measure from the accepted Artwork's own Level,
 	// never the working datum.
 	const datum = $derived(
-		entity === null ? Number.NaN : sceneEntityBaseY(services.stage.snapshot().domain, entity.position)
+		entity === null
+			? Number.NaN
+			: sceneEntitySurfaceBaseY(services.stage.snapshot().domain, entity.position)
 	);
 	const _framed = $derived.by(() => {
 		if (entity === null) return null;

@@ -1,7 +1,9 @@
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { roomBoundaryPolygon } from '@portfolio/layout-core/room';
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
-	resolveSceneSupport,
+	resolveSceneSupportAtOrBelowOnGeometry,
+	resolveSceneSupportOnGeometry,
 	sceneSupportGenerationId,
 } from '@portfolio/project-model/scene-planning';
 import { localContactMinY, sceneModelContactMinY, sceneComposeSupport } from './placement';
@@ -38,11 +40,14 @@ export function innermostRoomId(
 
 export function acceptedSceneRoomMembership(
 	envelope: ProjectEnvelope,
+	/** The accepted Stage read's compiled Layout; this projection never compiles. */
+	geometry: CompiledLayoutGeometry,
 ): ReadonlyMap<string, string> {
 	const rooms = new Map<string, string>();
-	// Area is read from the authored boundary outline (open sides included); this
-	// projection never re-composes or compiles geometry.
+	// Area is read from the authored boundary outline (open sides included); the
+	// compiled geometry is the accepted Stage read's, shared with support.
 	const layout = envelope.units.layout.data;
+	const generationId = sceneSupportGenerationId(envelope.units.layout.header.contentRevision);
 	const floorArea = (roomId: string): number => {
 		const polygon = roomBoundaryPolygon(layout, roomId);
 		if (polygon === null) return Infinity;
@@ -62,24 +67,23 @@ export function acceptedSceneRoomMembership(
 		if (contact === null || !sceneComposeSupport(entity, contact).duplicate) continue;
 		const scale = entity.kind === 'form' ? 1 : (entity.scale ?? 1);
 		const base = entity.position[1] + contact * scale;
-		const support = (requiredElevation: number | null) =>
-			resolveSceneSupport({
-				layout: envelope.units.layout.data,
-				sourceContentId: envelope.units.layout.header.contentRevision,
-				point: [entity.position[0], entity.position[2]],
-				requiredElevation,
-			});
-		let resolved = support(base);
+		const point: [number, number] = [entity.position[0], entity.position[2]];
+		let resolved = resolveSceneSupportOnGeometry({
+			geometry,
+			generationId,
+			point,
+			requiredElevation: base,
+		});
 		if (resolved.kind !== 'resolved') {
-			const beneath = support(null);
+			const beneath = resolveSceneSupportAtOrBelowOnGeometry({
+				geometry,
+				generationId,
+				point,
+				ceiling: base,
+			});
 			if (beneath.kind === 'resolved' && base > beneath.support.elevation) resolved = beneath;
 		}
-		if (
-			resolved.kind !== 'resolved' ||
-			resolved.generationId !==
-				sceneSupportGenerationId(envelope.units.layout.header.contentRevision)
-		)
-			continue;
+		if (resolved.kind !== 'resolved' || resolved.generationId !== generationId) continue;
 		const identities = new Set(
 			resolved.support.witnesses.flatMap((witness) =>
 				witness.source.kind === 'room' ? [witness.source.roomId] : [],

@@ -2,7 +2,11 @@
 	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { untrack } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
-	import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import {
+		lowestFloorDatum,
+		subjectBaseReader,
+		type CompiledLayoutGeometry
+	} from '@portfolio/layout-core/geometry';
 	import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 	import type { SceneSurfaceLookResolver } from '$lib/render/layout/surface-look';
 	import type { FinishOutcomeSink } from '$lib/render/resources/finish-outcome-sink';
@@ -259,11 +263,17 @@
 	function isFramedDoor(opening: { kind: string; profile: string }): boolean {
 		return doorFrames && opening.kind === 'door' && opening.profile === 'rectangular';
 	}
+
+	/** The visitor plinth sits under the lowest Level, not the origin. */
+	const groundY = $derived.by(() => {
+		const lowest = lowestFloorDatum(geometry);
+		return Number.isFinite(lowest) ? lowest : 0;
+	});
 </script>
 
 <T.Group name="VisitorLayoutShell">
 	{#if plinth}
-		<GroundPlinth />
+		<GroundPlinth y={groundY} />
 	{/if}
 	<!--
 		The retained Room subtree. Mounted once; `update` patches rooms inside it

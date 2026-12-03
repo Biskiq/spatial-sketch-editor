@@ -551,8 +551,8 @@ describe('X7 object-mark gesture lifetimes', () => {
 		expect(intent.kind).toBe('place-object');
 		expect(intent.payload).toMatchObject({
 			supportChoice: {
-				kind: 'elevation',
-				elevation: 0.6,
+				kind: 'order-key',
+				orderKey: expect.any(String),
 				generationId: sceneSupportGenerationId(before.sourceContentId)
 			}
 		});
@@ -592,7 +592,7 @@ describe('X7 object-mark gesture lifetimes', () => {
 		expect(placed.position[1]).toBeCloseTo(0.85, 9);
 		expect(accepted).toHaveLength(1);
 		expect(accepted[0]!.payload).toMatchObject({
-			supportChoice: { kind: 'elevation', elevation: 0.6 },
+			supportChoice: { kind: 'order-key', orderKey: expect.any(String) },
 			modelResource: { id: 'model-terrace' }
 		});
 		expect(stageEnvelope(facade.snapshot()).units.resources.data.resources.map((resource) => resource.id)).toContain(
@@ -623,7 +623,7 @@ describe('X7 object-mark gesture lifetimes', () => {
 		expect(accepted).toHaveLength(1);
 		expect(accepted[0]!.kind).toBe('place-form-copy');
 		expect(accepted[0]!.payload).toMatchObject({
-			supportChoice: { kind: 'elevation', elevation: 0.6 }
+			supportChoice: { kind: 'order-key', orderKey: expect.any(String) }
 		});
 	});
 

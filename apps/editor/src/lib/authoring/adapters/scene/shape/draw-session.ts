@@ -22,21 +22,31 @@
  * Nothing here is document state, a second selection, history or writer.
  */
 import type { Vec3 } from '@portfolio/camera-core/camera';
-import { planCreateForm, type SceneOperationResult } from '@portfolio/project-model/scene-planning';
-import type { SceneFormEntity } from '@portfolio/project-model/scene';
+import {
+	planCreateForm,
+	type SceneOperationResult,
+	type SceneSupportChoice,
+} from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import {
-	datumWorkingPlane,
 	type StageAdapterContext,
 	type StageGhostMesh,
 	type StageKeyboardIntent,
 	type StageOverlayContribution,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { snapDraftingPoint } from '$lib/authoring/stage/stage-adapter-host';
 import { stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
+import { pointerPlanePoint } from '../pointer-support';
+import { supportPoint, type PointerSupport } from './draw-support';
 import {
-	MIN_SHAPE_EDGE_METERS,
+	drawingElevation,
+	nearStart,
+	retainedPoint,
+	snapped,
+	worldPointOnSupport,
+} from './draw-plane';
+import { presentDrawPreview, type DrawPreview } from './draw-preview';
+import {
 	freeOutline,
 	shapeOutline,
 	standardOutline,
@@ -48,6 +58,15 @@ import {
 
 /** The material every native primitive is created with. */
 export const SHAPE_DEFAULT_MATERIAL = 'plaster-painted' as const;
+
+/** The drawing plane's Y, with the working datum as its only fallback. */
+function drawElevation(
+	context: StageAdapterContext,
+	planeElevation: number | null,
+	hover: PointerSupport | null,
+): number {
+	return drawingElevation(planeElevation, hover, context.snapshot.domain.datumMeters);
+}
 /** The creator-visible name pattern native primitives use: one plain noun. */
 export const SHAPE_DEFAULT_NAME = 'Shape';
 /** The height a tile creates; the Card and the Height ray change it afterwards. */
@@ -56,8 +75,6 @@ export const DEFAULT_SHAPE_HEIGHT_METERS = 1;
 const PREVIEW_ENTITY_ID = 'shape-preview';
 /** Above this travel a press is a drag; exactly this travel is still a click. */
 const TAP_TRAVEL_CSS_PX = 4;
-const CLOSE_CSS_PX = 12;
-const CLOSE_COARSE_CSS_PX = 22;
 const SIMPLIFY_CSS_PX = 6;
 
 type Candidate = Extract<SceneOperationResult, { kind: 'candidate' }>;
@@ -69,6 +86,8 @@ type Press = {
 	readonly css: readonly [number, number];
 	readonly start: ShapePoint;
 	readonly raw: ShapePoint;
+	/** The support elevation the press resolved; the whole gesture stays on it. */
+	readonly elevation: number;
 	/** Unsnapped samples of a Free run; empty until the press becomes a drag. */
 	samples: ShapePoint[];
 	dragging: boolean;
@@ -82,11 +101,6 @@ type Plan = {
 
 export type ObjectDrawHooks = {
 	readonly tile: () => ShapeKind;
-	/** The words for a press the drawn geometry hides, or `null` when it lands. */
-	readonly pressRefusal: (
-		context: StageAdapterContext,
-		css: readonly [number, number],
-	) => string | null;
 	/** Called at commit start; its result completes the install that follows. */
 	readonly beginCommit: () => (entityId: string) => void;
 	readonly drawingStarted: () => void;
@@ -111,13 +125,7 @@ export type ObjectDrawSession = {
 	cancel(): void;
 };
 
-export type DrawPreview = {
-	readonly entity: SceneFormEntity | null;
-	readonly refused: boolean;
-	readonly segments: readonly (readonly [Vec3, Vec3])[];
-	readonly label: { readonly world: Vec3; readonly text: string } | null;
-	readonly snap: Vec3 | null;
-};
+export type { DrawPreview } from './draw-preview';
 
 function sharp(point: ShapePoint): ShapeOutlineAnchor {
 	return { u: point.u, v: point.v, smooth: false };
@@ -130,8 +138,13 @@ export function createObjectDrawSession(
 	/** Free's clicked corners and drawn runs, in drawing order; Backspace removes one. */
 	let runs: (readonly ShapeOutlineAnchor[])[] = [];
 	let press: Press | null = null;
-	/** The latest pointer point on the datum, snapped unless Alt suspends it. */
+	/** The latest pointer point on its visible support, snapped unless Alt suspends it. */
 	let pointer: ShapePoint | null = null;
+	/** The support under a hovering pointer, before a press fixes the plane. */
+	let hover: PointerSupport | null = null;
+	/** The one support surface a press or the first Free corner fixed. */
+	let planeElevation: number | null = null;
+	let planeChoice: SceneSupportChoice | null = null;
 	let refused: string | null = null;
 	let plan: Plan | null = null;
 	let commitInFlight = false;
@@ -142,30 +155,8 @@ export function createObjectDrawSession(
 		press = null;
 	}
 
-	function datumPoint(
-		context: StageAdapterContext,
-		css: readonly [number, number],
-	): ShapePoint | null {
-		const ray = context.ray([
-			css[0] + context.evaluation.rect.left,
-			css[1] + context.evaluation.rect.top,
-		]);
-		if (ray === null) return null;
-		const hit = context.intersect(ray, datumWorkingPlane(context.snapshot.domain.datumMeters));
-		return hit.kind === 'intersected' ? { u: hit.worldPoint[0], v: hit.worldPoint[2] } : null;
-	}
-
-	function snapped(context: StageAdapterContext, point: ShapePoint): ShapePoint {
-		const [u, v] = snapDraftingPoint([point.u, point.v], context.drafting());
-		return { u, v };
-	}
-
-	function worldOf(context: StageAdapterContext, point: ShapePoint): Vec3 {
-		return [point.u, context.snapshot.domain.datumMeters, point.v];
-	}
-
 	/** The one planner answer for one outline; `plan` is what preview and commit read. */
-	function planFor(conversion: ShapeOutlineResult): Plan {
+	function planFor(conversion: ShapeOutlineResult, choice: SceneSupportChoice | undefined): Plan {
 		if (conversion.kind === 'refused')
 			return { conversion, candidate: null, refusal: conversion.message };
 		const snapshot = services.stage.snapshot();
@@ -184,6 +175,7 @@ export function createObjectDrawSession(
 			yaw: 0,
 			materialId: SHAPE_DEFAULT_MATERIAL,
 			name: SHAPE_DEFAULT_NAME,
+			...(choice === undefined ? {} : { choice }),
 		});
 		return result.kind === 'candidate'
 			? { conversion, candidate: result, refusal: null }
@@ -209,7 +201,8 @@ export function createObjectDrawSession(
 
 	function refresh(): void {
 		const conversion = liveConversion();
-		plan = conversion === null ? null : planFor(conversion);
+		plan =
+			conversion === null ? null : planFor(conversion, planeChoice ?? hover?.choice ?? undefined);
 		hooks.changed();
 		services.stage.notifySurfaceChange();
 	}
@@ -222,7 +215,8 @@ export function createObjectDrawSession(
 			services.stage.notifySurfaceChange();
 			return null;
 		}
-		const checked = planFor(conversion);
+		const choice = planeChoice ?? hover?.choice ?? undefined;
+		const checked = planFor(conversion, choice);
 		if (checked.candidate === null) {
 			refused = checked.refusal;
 			hooks.changed();
@@ -248,6 +242,7 @@ export function createObjectDrawSession(
 					yaw: 0,
 					materialId: SHAPE_DEFAULT_MATERIAL,
 					name: SHAPE_DEFAULT_NAME,
+					...(choice === undefined ? {} : { supportChoice: choice }),
 				},
 				capturedInputs: [],
 				allocatedIds: [{ kind: 'scene-entity', id: newId }],
@@ -261,6 +256,9 @@ export function createObjectDrawSession(
 			}
 			runs = [];
 			pointer = null;
+			hover = null;
+			planeElevation = null;
+			planeChoice = null;
 			plan = null;
 			refused = null;
 			complete(newId);
@@ -276,35 +274,27 @@ export function createObjectDrawSession(
 		void commit(conversion);
 	}
 
-	/** Whether a Stage-local point closes on the Free start. */
-	function nearStart(
-		context: StageAdapterContext,
-		css: readonly [number, number],
-		coarse: boolean,
-	): boolean {
-		const start = runs[0]?.[0];
-		if (start === undefined) return false;
-		const projected = context.project(worldOf(context, start));
-		if (projected === null) return false;
-		const x = projected[0] - context.evaluation.rect.left;
-		const y = projected[1] - context.evaluation.rect.top;
-		return Math.hypot(css[0] - x, css[1] - y) <= (coarse ? CLOSE_COARSE_CSS_PX : CLOSE_CSS_PX);
-	}
-
 	function release(
 		intent: StagePointerIntent,
 		context: StageAdapterContext,
 		current: Press,
 	): boolean {
 		const travel = Math.hypot(intent.css[0] - current.css[0], intent.css[1] - current.css[1]);
-		const raw = datumPoint(context, intent.css) ?? current.raw;
+		const planePoint = pointerPlanePoint(context, intent.css, current.elevation);
+		const raw = planePoint === null ? current.raw : { u: planePoint[0], v: planePoint[2] };
 		const end = snapped(context, raw);
 		const tile = hooks.tile();
 		// Snapping can hold the start farther from the pointer than the close radius,
 		// so landing on the start's own snapped point closes too.
 		const first = runs[0]?.[0];
 		const closes =
-			nearStart(context, intent.css, intent.coarse === true) ||
+			nearStart(
+				context,
+				intent.css,
+				intent.coarse === true,
+				first,
+				drawElevation(context, planeElevation, hover),
+			) ||
 			(first !== undefined && end.u === first.u && end.v === first.v);
 		releasePress();
 		refused = null;
@@ -333,6 +323,9 @@ export function createObjectDrawSession(
 				: standardOutline(tile, current.start);
 		void commit(conversion);
 		pointer = null;
+		hover = null;
+		planeElevation = null;
+		planeChoice = null;
 		refresh();
 		return true;
 	}
@@ -344,16 +337,16 @@ export function createObjectDrawSession(
 					? context.evaluation.targetPlaneMetersPerCssPixel
 					: metersPerCssPixel;
 			if (intent.phase === 'down') {
-				const occluded = hooks.pressRefusal(context, intent.css);
-				if (occluded !== null) {
-					refused = occluded;
-					hooks.changed();
-					services.stage.notifySurfaceChange();
-					return false;
-				}
-				const raw = datumPoint(context, intent.css);
-				if (raw === null) {
-					refused = 'That press does not land on the Stage datum.';
+				const tile = hooks.tile();
+				// A Free run keeps its first plane; only that first press reads the face,
+				// so a later corner cannot be rebased or refused by a nearer visible face.
+				const retained = tile === 'free' && runs.length > 0 && planeElevation !== null;
+				const support =
+					retained && planeElevation !== null
+						? retainedPoint(context, intent.css, planeElevation, planeChoice)
+						: supportPoint(context, intent.css, services.stage);
+				if (support === null) {
+					refused = 'That press does not land on a visible Stage support.';
 					hooks.changed();
 					services.stage.notifySurfaceChange();
 					return false;
@@ -369,17 +362,22 @@ export function createObjectDrawSession(
 					services.stage.notifySurfaceChange();
 					return false;
 				}
-				const start = snapped(context, raw);
 				press = {
 					evaluationId: intent.evaluationId,
 					lease,
 					css: intent.css,
-					start,
-					raw,
-					samples: [hooks.tile() === 'free' ? start : raw],
+					start: support.point,
+					raw: support.raw,
+					elevation: support.elevation,
+					samples: [tile === 'free' ? support.point : support.raw],
 					dragging: false,
 				};
-				pointer = start;
+				pointer = support.point;
+				hover = null;
+				if (!retained) {
+					planeElevation = support.elevation;
+					planeChoice = support.choice;
+				}
 				refused = null;
 				hooks.drawingStarted();
 				refresh();
@@ -389,6 +387,11 @@ export function createObjectDrawSession(
 			if (intent.phase === 'cancel') {
 				releasePress();
 				pointer = null;
+				hover = null;
+				if (runs.length === 0) {
+					planeElevation = null;
+					planeChoice = null;
+				}
 				refresh();
 				return true;
 			}
@@ -397,12 +400,18 @@ export function createObjectDrawSession(
 				// A reading flip re-evaluated the projection; the press is stale.
 				releasePress();
 				pointer = null;
+				hover = null;
+				if (runs.length === 0) {
+					planeElevation = null;
+					planeChoice = null;
+				}
 				refresh();
 				return true;
 			}
 			if (intent.phase === 'up') return release(intent, context, current);
-			const raw = datumPoint(context, intent.css);
-			if (raw !== null) {
+			const planePoint = pointerPlanePoint(context, intent.css, current.elevation);
+			if (planePoint !== null) {
+				const raw = { u: planePoint[0], v: planePoint[2] };
 				pointer = snapped(context, raw);
 				const travel = Math.hypot(intent.css[0] - current.css[0], intent.css[1] - current.css[1]);
 				if (travel > TAP_TRAVEL_CSS_PX) current.dragging = true;
@@ -413,11 +422,31 @@ export function createObjectDrawSession(
 		},
 		hover(intent, context) {
 			if (press !== null) return false;
-			const occluded = hooks.pressRefusal(context, intent.css);
-			const raw = occluded === null ? datumPoint(context, intent.css) : null;
-			const next = raw === null ? null : snapped(context, raw);
-			if (next?.u === pointer?.u && next?.v === pointer?.v) return false;
+			if (hooks.tile() === 'free' && runs.length > 0 && planeElevation !== null) {
+				const retained = retainedPoint(context, intent.css, planeElevation, planeChoice);
+				const next = retained?.point ?? null;
+				if (
+					next?.u === pointer?.u &&
+					next?.v === pointer?.v &&
+					retained?.elevation === hover?.elevation
+				)
+					return false;
+				pointer = next;
+				hover = retained;
+				refused = null;
+				refresh();
+				return false;
+			}
+			const supported = supportPoint(context, intent.css, services.stage);
+			const next = supported?.point ?? null;
+			if (
+				next?.u === pointer?.u &&
+				next?.v === pointer?.v &&
+				supported?.elevation === hover?.elevation
+			)
+				return false;
 			pointer = next;
+			hover = supported;
 			refused = null;
 			refresh();
 			return false;
@@ -431,6 +460,10 @@ export function createObjectDrawSession(
 			if (intent.kind === 'backtrack') {
 				if (runs.length === 0) return false;
 				runs = runs.slice(0, -1);
+				if (runs.length === 0) {
+					planeElevation = null;
+					planeChoice = null;
+				}
 				refused = null;
 				refresh();
 				return true;
@@ -439,6 +472,10 @@ export function createObjectDrawSession(
 				if (press === null && runs.length === 0) return false;
 				releasePress();
 				runs = [];
+				pointer = null;
+				hover = null;
+				planeElevation = null;
+				planeChoice = null;
 				refused = null;
 				refresh();
 				return true;
@@ -460,7 +497,9 @@ export function createObjectDrawSession(
 			const words = refused ?? (press !== null || runs.length > 0 ? (plan?.refusal ?? null) : null);
 			const at = pointer ?? runs.flat().at(-1) ?? null;
 			if (words === null || at === null) return [];
-			const css = context.project(worldOf(context, at));
+			const css = context.project(
+				worldPointOnSupport(at, drawElevation(context, planeElevation, hover)),
+			);
 			return css === null ? [] : [{ id: 'scene-draw-refusal', css, label: words }];
 		},
 		ghosts() {
@@ -478,58 +517,18 @@ export function createObjectDrawSession(
 			];
 		},
 		candidatePreview(context) {
-			const tile = hooks.tile();
 			const found = plan?.candidate?.scene.entities.find((entry) => entry.id === PREVIEW_ENTITY_ID);
-			const entity = found?.kind === 'form' ? found : null;
-			const segments: (readonly [Vec3, Vec3])[] = [];
-			let label: DrawPreview['label'] = null;
-			if (tile === 'free') {
-				const drawn = runs.flat();
-				for (let index = 1; index < drawn.length; index += 1) {
-					segments.push([worldOf(context, drawn[index - 1]!), worldOf(context, drawn[index]!)]);
-				}
-				const last = drawn.at(-1);
-				if (last !== undefined && pointer !== null) {
-					segments.push([worldOf(context, last), worldOf(context, pointer)]);
-					const dx = pointer.u - last.u;
-					const dz = pointer.v - last.v;
-					const length = Math.hypot(dx, dz);
-					if (length >= MIN_SHAPE_EDGE_METERS) {
-						const degrees = (Math.atan2(-dz, dx) * 180) / Math.PI;
-						label = {
-							world: worldOf(context, pointer),
-							text: `${length.toFixed(2)} m · ${degrees.toFixed(0)}°`,
-						};
-					}
-				}
-			} else if (press?.dragging && pointer !== null) {
-				const width = Math.abs(pointer.u - press.start.u);
-				const depth = Math.abs(pointer.v - press.start.v);
-				label = {
-					world: worldOf(context, pointer),
-					text: `${width.toFixed(2)} × ${depth.toFixed(2)} m`,
-				};
-			}
-			if (entity === null && segments.length === 0 && label === null) return null;
-			const invalid = plan !== null && plan.candidate === null;
-			if (
-				invalid &&
-				plan?.refusal != null &&
-				pointer !== null &&
-				(press !== null || runs.length > 0)
-			) {
-				label = { world: worldOf(context, pointer), text: plan.refusal };
-			}
-			return {
-				entity,
-				refused: invalid,
-				segments,
-				label,
-				snap:
-					pointer === null || context.drafting().snapSuspended || !context.drafting().snap
-						? null
-						: worldOf(context, pointer),
-			};
+			return presentDrawPreview({
+				context,
+				tile: hooks.tile(),
+				runs,
+				press: press === null ? null : { start: press.start, dragging: press.dragging },
+				pointer,
+				elevation: drawElevation(context, planeElevation, hover),
+				entity: found?.kind === 'form' ? found : null,
+				invalid: plan !== null && plan.candidate === null,
+				refusal: plan?.refusal ?? null,
+			});
 		},
 		hasWork() {
 			return press !== null || runs.length > 0;
@@ -541,6 +540,9 @@ export function createObjectDrawSession(
 			releasePress();
 			runs = [];
 			pointer = null;
+			hover = null;
+			planeElevation = null;
+			planeChoice = null;
 			plan = null;
 			refused = null;
 		},

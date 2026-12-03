@@ -33,7 +33,10 @@ export function createStageSelectionReadout(input: {
 	const selectionView = createStageSelectionView();
 	const sceneRooms = $derived.by(() => {
 		const envelope = input.envelope();
-		return envelope === null ? new Map<string, string>() : acceptedSceneRoomMembership(envelope);
+		const snapshot = input.ready.snapshot();
+		return envelope === null || snapshot === null
+			? new Map<string, string>()
+			: acceptedSceneRoomMembership(envelope, snapshot.domain.geometry);
 	});
 	const subjects = $derived.by(() => {
 		void input.shell.contributionsVersion;

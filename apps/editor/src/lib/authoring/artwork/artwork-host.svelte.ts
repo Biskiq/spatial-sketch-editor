@@ -7,7 +7,6 @@ import type {
 import type { ResolvedSlice } from '../stage/slice/slice-cut';
 import { pickVisibleFaceThroughSlice } from '../stage/slice/stage-slice-pick';
 import type { StageLens } from '../stage/stage-session';
-import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import { activeArtworkHangGuide, artworkHangingGuides } from './artwork-hanging';
 import type { ArtworkOverlay, ArtworkScope, HangingOverlay } from './artwork-view';
 
@@ -33,11 +32,10 @@ export function createArtworkHost(input: ArtworkDependencies) {
 		const guides = $derived.by(() => {
 			const stage = input.interaction.facade();
 			if (stage === null || candidate === null) return [];
-			const snapshot = stage.snapshot();
 			return artworkHangingGuides(
-				snapshot.domain.scene,
+				stage.snapshot().domain.scene,
 				candidate,
-				sceneEntityBaseY(snapshot.domain, candidate.position),
+				interaction.hangingBaseY(),
 			);
 		});
 		const activeGuideId = $derived(

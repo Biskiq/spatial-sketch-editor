@@ -16,11 +16,20 @@
  */
 
 import { datumWorkingPlane, isStageDrag } from '$lib/authoring/stage/stage-adapter-host';
-import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
-import { DATUM_SUPPORT_ORDER_KEY } from '@portfolio/layout-core/room';
-import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type {
+	StageAdapterContext,
+	StageAdapterPort,
+	StagePointerIntent,
+} from '$lib/authoring/stage/stage-adapter-host';
+import { DATUM_SUPPORT_ORDER_KEY, FLOOR_SUPPORT_TOLERANCES } from '@portfolio/layout-core/room';
+import type {
+	CompiledLayoutGeometry,
+	HorizontalSurfaceRef,
+	SurfaceOwner,
+} from '@portfolio/layout-core/geometry';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import {
+	resolveSceneSupportAtOrBelowOnGeometry,
 	resolveSceneSupportOnGeometry,
 	sceneSupportGenerationId,
 	type SceneSupportChoice,
@@ -173,6 +182,14 @@ export function moveSupportRefusal(
 	};
 }
 
+export type PointerPlacementSupport = {
+	readonly x: number;
+	readonly z: number;
+	readonly elevation: number;
+	/** The exact support the preview stood on, qualified and pinned for commit. */
+	readonly choice: SceneSupportChoice;
+};
+
 /**
  * The Place support at the pointer's snapped X/Z, or `null` when snapping moved
  * the pose off the elevation the creator actually saw.
@@ -199,13 +216,7 @@ export function snappedPlaceSupport(input: {
 	readonly hitZ: number;
 	readonly hitSurface: FloorSupportSurface;
 	readonly snapStep: number | null;
-}): {
-	readonly x: number;
-	readonly z: number;
-	readonly elevation: number;
-	/** The exact support the preview stood on, qualified and pinned for commit. */
-	readonly choice: SceneSupportChoice;
-} | null {
+}): PointerPlacementSupport | null {
 	if (
 		!Number.isFinite(input.hitElevation) ||
 		!Number.isFinite(input.hitX) ||
@@ -230,9 +241,12 @@ export function snappedPlaceSupport(input: {
 		x: snapped.x,
 		z: snapped.z,
 		elevation: resolved.support.elevation,
+		// Order-key pins the exact witness, not merely a coplanar elevation. The
+		// planner re-resolves at the form's base origin, where an elevation-only
+		// choice can otherwise land on a different coplanar surface.
 		choice: {
-			kind: 'elevation',
-			elevation: resolved.support.elevation,
+			kind: 'order-key',
+			orderKey: resolved.support.orderKey,
 			generationId: input.generationId,
 		},
 	};
@@ -245,22 +259,72 @@ function hitSurfaceSurvives(
 		readonly source:
 			| { readonly kind: 'room'; readonly roomId: string }
 			| { readonly kind: 'region'; readonly regionId: string };
+		readonly ref?: HorizontalSurfaceRef;
+		readonly owner?: SurfaceOwner;
+		readonly floorId?: string;
 	}[],
 	orderKey: string,
 ): boolean {
 	switch (hitSurface.kind) {
 		case 'room-floor':
 			return witnesses.some(
-				(witness) => witness.source.kind === 'room' && witness.source.roomId === hitSurface.roomId,
+				(witness) =>
+					witness.source.kind === 'room' &&
+					witness.source.roomId === hitSurface.roomId &&
+					sameSurfaceProvenance(hitSurface, witness),
 			);
 		case 'region-top':
 			return witnesses.some(
 				(witness) =>
-					witness.source.kind === 'region' && witness.source.regionId === hitSurface.regionId,
+					witness.source.kind === 'region' &&
+					witness.source.regionId === hitSurface.regionId &&
+					sameSurfaceProvenance(hitSurface, witness),
 			);
 		case 'datum':
 			return witnesses.length === 0 && orderKey === DATUM_SUPPORT_ORDER_KEY;
 	}
+}
+
+/**
+ * The ML4 surface a pointer saw survives only when the canonical witness still
+ * names the same owner and ref. A witness from a compiled geometry without ML4
+ * provenance has only its Room/region source to compare, which is the legacy
+ * shape `hitSurfaceSurvives` has always accepted.
+ */
+function sameSurfaceProvenance(
+	hitSurface: Extract<FloorSupportSurface, { readonly kind: 'room-floor' | 'region-top' }>,
+	witness: {
+		readonly ref?: HorizontalSurfaceRef;
+		readonly owner?: SurfaceOwner;
+		readonly floorId?: string;
+	},
+): boolean {
+	if (hitSurface.owner === undefined || witness.owner === undefined) return true;
+	if (witness.owner.kind !== hitSurface.owner.kind || witness.owner.id !== hitSurface.owner.id)
+		return false;
+	if (witness.floorId !== hitSurface.owner.floorId) return false;
+	return (
+		hitSurface.ref === undefined ||
+		witness.ref === undefined ||
+		sameRef(hitSurface.ref, witness.ref)
+	);
+}
+
+function sameRef(left: HorizontalSurfaceRef, right: HorizontalSurfaceRef): boolean {
+	if (left.kind !== right.kind) return false;
+	if (left.kind === 'room-floor' && right.kind === 'room-floor') {
+		return left.roomId === right.roomId;
+	}
+	if (left.kind === 'region-face' && right.kind === 'region-face') {
+		return left.regionId === right.regionId && left.face === right.face;
+	}
+	if (left.kind === 'room-lid' && right.kind === 'room-lid') {
+		return left.roomId === right.roomId;
+	}
+	if (left.kind === 'room-soffit' && right.kind === 'room-soffit') {
+		return left.roomId === right.roomId;
+	}
+	return false;
 }
 
 /**
@@ -278,12 +342,7 @@ export function pointerPlaceSupport(
 	css: readonly [number, number],
 	snapStep: number | null,
 	freeHorizonMeters: number | null = null,
-): {
-	readonly x: number;
-	readonly z: number;
-	readonly elevation: number;
-	readonly choice: SceneSupportChoice;
-} | null {
+): PointerPlacementSupport | null {
 	const visible = pointerFloorSupport(context, css, null);
 	if (visible.kind === 'floor') {
 		const supported = snappedPlaceSupport({
@@ -296,6 +355,85 @@ export function pointerPlaceSupport(
 			snapStep,
 		});
 		if (supported !== null) return supported;
+	}
+	return freeHorizonMeters === null
+		? null
+		: pointerFreePlacement(context, css, freeHorizonMeters, snapStep);
+}
+
+/** Place's creation support: the visible face in 3D, the Plan cut downward. */
+export function placementSupportAt(
+	context: StageAdapterContext,
+	intent: Pick<StagePointerIntent, 'css' | 'altKey'>,
+	snapStep: number | null,
+	stage: Pick<StageAdapterPort, 'plan' | 'heightSheet'>,
+): PointerPlacementSupport | null {
+	const horizon =
+		intent.altKey === true ? (stage.heightSheet?.().worldHeightMeters() ?? null) : null;
+	if (context.evaluation.renderedReading !== 'plan') {
+		return pointerPlaceSupport(context, intent.css, snapStep, horizon);
+	}
+	const plan = stage.plan();
+	if (plan.kind !== 'evaluated') return null;
+	const cut = plan.plan.cutElevationMeters;
+	return planPlaceSupport(context, intent.css, cut, cut - plan.plan.depthMeters, snapStep, horizon);
+}
+
+/**
+ * Plan's creation support: the highest support at or below the derived cut.
+ *
+ * Plan has no visible upward face to read: the reading is a horizontal slice,
+ * so a top-down ray would otherwise hit an elevated surface that the slice does
+ * not show. The pointer's cut-plane X/Z is snapped and the canonical Layout
+ * query runs downward from the cut. A support below the slice's bottom is not
+ * visible in Plan either, so it refuses; holding Alt is the explicit request for
+ * free placement at the working horizon instead.
+ *
+ * `pickPlanSceneSubject` stays the separate Plan subject-selection policy: it
+ * decides which existing Scene footprint the pointer names, not where a new
+ * object is created.
+ */
+export function planPlaceSupport(
+	context: StageAdapterContext,
+	css: readonly [number, number],
+	cutElevationMeters: number,
+	bottomElevationMeters: number,
+	snapStep: number | null,
+	freeHorizonMeters: number | null = null,
+): PointerPlacementSupport | null {
+	if (
+		!Number.isFinite(cutElevationMeters) ||
+		!Number.isFinite(bottomElevationMeters) ||
+		bottomElevationMeters > cutElevationMeters + FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters
+	) {
+		return null;
+	}
+	const point = pointerPlanePoint(context, css, cutElevationMeters);
+	if (point === null) return null;
+	const snapped = snapFreePlacement([point[0], point[2]], snapStep);
+	if (!Number.isFinite(snapped.x) || !Number.isFinite(snapped.z)) return null;
+	const generationId = sceneSupportGenerationId(context.snapshot.sourceContentId);
+	const resolved = resolveSceneSupportAtOrBelowOnGeometry({
+		geometry: context.snapshot.domain.geometry,
+		generationId,
+		point: [snapped.x, snapped.z],
+		ceiling: cutElevationMeters,
+	});
+	if (
+		resolved.kind === 'resolved' &&
+		resolved.support.elevation >=
+			bottomElevationMeters - FLOOR_SUPPORT_TOLERANCES.coplanarElevationMeters
+	) {
+		return {
+			x: snapped.x,
+			z: snapped.z,
+			elevation: resolved.support.elevation,
+			choice: {
+				kind: 'order-key',
+				orderKey: resolved.support.orderKey,
+				generationId,
+			},
+		};
 	}
 	return freeHorizonMeters === null
 		? null
@@ -316,12 +454,7 @@ function pointerFreePlacement(
 	css: readonly [number, number],
 	horizonMeters: number,
 	snapStep: number | null,
-): {
-	readonly x: number;
-	readonly z: number;
-	readonly elevation: number;
-	readonly choice: SceneSupportChoice;
-} | null {
+): PointerPlacementSupport | null {
 	if (!Number.isFinite(horizonMeters)) return null;
 	const point = pointerPlanePoint(context, css, horizonMeters);
 	if (point === null) return null;

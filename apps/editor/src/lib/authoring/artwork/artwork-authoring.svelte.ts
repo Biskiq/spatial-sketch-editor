@@ -14,7 +14,7 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { LookCardStratum } from '../look/look-authoring.svelte';
 import { sceneMemberEraseNotice } from '../scene/selection-target';
-import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
+import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import ArtworkCard from './ArtworkCard.svelte';
 import { artworkCommand } from './artwork-command';
 import { artworkHangingGuides, snapArtworkHeight } from './artwork-hanging';
@@ -173,7 +173,7 @@ export function createArtworkAuthoring(host: {
 		const guides = artworkHangingGuides(
 			stageScene(snapshot),
 			candidate,
-			sceneEntityBaseY(snapshot.domain, candidate.position),
+			sceneEntitySurfaceBaseY(snapshot.domain, candidate.position),
 		);
 		const snap = snapArtworkHeight(candidate.position, guides);
 		return snap.guideId === null ? candidate : { ...candidate, position: snap.position };

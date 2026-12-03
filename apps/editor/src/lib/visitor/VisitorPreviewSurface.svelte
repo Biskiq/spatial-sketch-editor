@@ -7,7 +7,7 @@
 	import { T } from '@threlte/core';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { NavigationGraph } from '@portfolio/project-model/scene';
-	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import { physicalGroundDatum, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import type { ExecutionProgram, ExperienceInterpreterOptions } from '@portfolio/project-model/units';
 	import { createVisitorRuntimeState } from './visitor-runtime-state.svelte';
 	import { visitorProgressFor } from './visitor-progress';
@@ -387,12 +387,12 @@
 				<T.AmbientLight intensity={0.45} />
 				<T.DirectionalLight position={[6, 12, 8]} intensity={1.1} />
 				<T.DirectionalLight position={[-8, 6, -6]} intensity={0.35} />
-				<T.Mesh rotation.x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow>
+				<T.Mesh rotation.x={-Math.PI / 2} position={[0, physicalGroundDatum(geometry) - 0.02, 0]} receiveShadow>
 					<T.CircleGeometry args={[90, 48]} />
 					<StoreMaterial descriptor={PAPER_GROUND} />
 				</T.Mesh>
 			{:else}
-				<WorldEnvironment {sky} bounds={geometry.bounds ?? null} />
+				<WorldEnvironment {sky} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
 			{/if}
 			{#if visitorState}
 				<VisitorCameraDirector

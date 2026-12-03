@@ -47,6 +47,18 @@ export function artworkFrameSamples(
 }
 
 /**
+ * The base a wall drag adopts: the captured base until the candidate pose fits,
+ * then the hit Wall's own base. A refused Wall hit cannot rebase the ghost.
+ */
+export function artworkBaseAfterWallFit(
+	capturedBaseY: number,
+	wallBaseY: number,
+	fitted: boolean,
+): number {
+	return fitted ? wallBaseY : capturedBaseY;
+}
+
+/**
  * True when every outer-frame sample still meets the same wall face within
  * 0.07 m. The cast starts 0.05 m in front of the face and runs back along its
  * normal, so a passing sample lands 0.05 m away; the tolerance also covers a
