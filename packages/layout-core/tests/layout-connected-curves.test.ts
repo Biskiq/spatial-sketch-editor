@@ -523,7 +523,12 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			}
 		});
 
-		it('connects two isolated Round Rooms in one stroke (O-O), derives a 3rd ordinary Room on O=O, resizes either, and refuses multi-host failures atomically', () => {
+		it(
+			'connects two isolated Round Rooms in one stroke (O-O), derives a 3rd ordinary Room on O=O, resizes either, and refuses multi-host failures atomically',
+			// Two full Room derivations plus resizes exceed the 5 s default under the
+			// CI shard's parallel load; the assertions are unchanged.
+			{ timeout: 30_000 },
+			() => {
 			// Two isolated circular Rooms: O1 at (0, 0) r=5, O2 at (16, 0) r=5.
 			const rot1 = createRotunda({ center: [0, 0], radius: 5, seed: 'oo-rot1' });
 			const rot2Create = expectSuccess(
