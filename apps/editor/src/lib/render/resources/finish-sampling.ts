@@ -93,6 +93,24 @@ export function applyLinkedEmission(
 	material.emissiveIntensity = 1;
 }
 
+/**
+ * Whether two descriptors carry a different emission value.
+ *
+ * The emitted colour is deliberately outside every material identity, so an
+ * owning representation compares values before writing the uniform. Equal
+ * values are a no-op; a changed value is one uniform write on the instance the
+ * retained lease already draws.
+ */
+export function emissionChanged(
+	left: { readonly emissiveLinear?: readonly [number, number, number] },
+	right: { readonly emissiveLinear?: readonly [number, number, number] },
+): boolean {
+	const a = left.emissiveLinear;
+	const b = right.emissiveLinear;
+	if (a === undefined || b === undefined) return a !== b;
+	return a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2];
+}
+
 export function missingFinishViews(
 	descriptor: StandardMaterialDescriptor,
 	views: FinishTextureViews | undefined,

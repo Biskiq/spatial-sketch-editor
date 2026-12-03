@@ -7,7 +7,8 @@ export type SceneSurfaceRef = LayoutSurfaceRef;
 
 /** Plain resolved look passed from the Scene resolver into retained representations. */
 export type SceneSurfaceLook = {
-	readonly material: StandardMaterialDescriptor;
+	/** The current resolved descriptor; an emission-only edit replaces its value. */
+	material: StandardMaterialDescriptor;
 	readonly textures: SceneTextureSpec | null;
 	/** Canonical Finish key (`project:<id>` or `curated:<id>`) for outcome reporting. */
 	readonly finishKey?: string;

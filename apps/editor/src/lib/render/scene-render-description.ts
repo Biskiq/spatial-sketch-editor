@@ -86,12 +86,18 @@ export type SceneFormSupport = {
 
 const descriptions = new WeakMap<
 	RuntimeScene,
-	Map<SceneFormSupport | null, SceneRenderDescription>
+	Map<SceneFormSupport | null, Map<number, SceneRenderDescription>>
 >();
 
+/**
+ * `carrierRevision` changes when the route verifies a project image's storing
+ * channels. A Cutout binding can therefore settle from unknown to admitted or
+ * repaired without treating a new description as a new Scene.
+ */
 function cached(
 	scene: RuntimeScene,
 	forms: SceneFormSupport | null,
+	carrierRevision: number,
 	build: () => SceneRenderDescription,
 ): SceneRenderDescription {
 	let bySupport = descriptions.get(scene);
@@ -99,10 +105,15 @@ function cached(
 		bySupport = new Map();
 		descriptions.set(scene, bySupport);
 	}
-	const hit = bySupport.get(forms);
+	let byRevision = bySupport.get(forms);
+	if (byRevision === undefined) {
+		byRevision = new Map();
+		bySupport.set(forms, byRevision);
+	}
+	const hit = byRevision.get(carrierRevision);
 	if (hit !== undefined) return hit;
 	const description = build();
-	bySupport.set(forms, description);
+	byRevision.set(carrierRevision, description);
 	return description;
 }
 
@@ -502,6 +513,7 @@ function sceneModelItem(
 	entity: SceneModelEntity,
 	scene: RuntimeScene,
 	fixtureCaster: boolean,
+	carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null,
 ): SceneModelItem {
 	// The resolved look a model's meshes are remapped to; without an instance the
 	// asset keeps its own materials. `paper-aged` is the catalogue fallback the
@@ -522,6 +534,7 @@ function sceneModelItem(
 				{ kind: 'legacy', uvSets: [0, 1], normalFrameSets: [0, 1] },
 				undefined,
 				'imported',
+				carrierChannelsOf,
 			)
 		: null;
 	const glow = glowForSceneModel(scene, entity, effective);
@@ -547,8 +560,10 @@ function sceneModelItem(
 export function describeSceneRender(
 	scene: RuntimeScene,
 	forms: SceneFormSupport | null = null,
+	carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null,
+	carrierRevision = 0,
 ): SceneRenderDescription {
-	return cached(scene, forms, () => {
+	return cached(scene, forms, carrierChannelsOf === undefined ? 0 : carrierRevision, () => {
 		const items: SceneRenderItem[] = [];
 		const artworks: SceneArtworkItem[] = [];
 		const models: SceneModelItem[] = [];
@@ -556,7 +571,7 @@ export function describeSceneRender(
 
 		for (const entity of scene.entities) {
 			if (isSceneModelEntity(entity)) {
-				models.push(sceneModelItem(entity, scene, rigs.casters.has(entity.id)));
+				models.push(sceneModelItem(entity, scene, rigs.casters.has(entity.id), carrierChannelsOf));
 				continue;
 			}
 			if (entity.kind === 'artwork') {
@@ -579,6 +594,9 @@ export function describeSceneRender(
 						uvMeters: [surface[0], surface[1]],
 						surfaceMeters: [surface[0], surface[1]],
 					},
+					undefined,
+					'native',
+					carrierChannelsOf,
 				);
 				const transform = entityTransform(entity, entity.scale ?? 1);
 				items.push({
@@ -621,6 +639,9 @@ export function describeSceneRender(
 				},
 				// Form UVs are metres, so one native unit is one metre.
 				{ kind: 'metric', uvMeters: [1, 1], surfaceMeters: [1, 1] },
+				undefined,
+				'native',
+				carrierChannelsOf,
 			);
 			const geometry: GeometrySpec = {
 				kind: 'form',

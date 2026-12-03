@@ -88,6 +88,8 @@ export type ProjectTextureScopeInput = {
 	readonly pins: () => ReadonlyMap<string, ProjectTexturePin>;
 	readonly onFailure?: (uri: string, message: string) => void;
 	readonly onSuccess?: (uri: string) => void;
+	/** The bytes' storing channels were verified; the preview may now settle. */
+	readonly onCarrierVerified?: (uri: string) => void;
 };
 
 type ProbeRecords = {
@@ -95,6 +97,11 @@ type ProbeRecords = {
 	readonly channels: Map<string, 1 | 2 | 3 | 4>;
 	readonly previews: Map<string, string>;
 };
+
+/** Construct the canonical project URI for one verified asset id. */
+function projectUri(assetId: string): string {
+	return `/project-assets/${assetId}`;
+}
 
 function recordProbe(
 	records: ProbeRecords,
@@ -251,6 +258,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					throw new Error('The project texture scope is closed.');
 				}
 				recordProbe(probeRecords, assetId, probe, blob);
+				input.onCarrierVerified?.(projectUri(assetId));
 				const texture = new ThreeTextureClass(bitmap);
 				(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
 				(texture.userData ??= {}).carrierChannels = probe.channels;
@@ -275,6 +283,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 				throw new Error('The project texture scope is closed.');
 			}
 			recordProbe(probeRecords, assetId, probe, blob);
+			input.onCarrierVerified?.(projectUri(assetId));
 			(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
 			(texture.userData ??= {}).carrierChannels = probe.channels;
 			return texture;

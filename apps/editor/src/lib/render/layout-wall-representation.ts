@@ -112,7 +112,11 @@ export type WallRepresentation = {
 	 */
 	setTreatment(treatment: MaterialTreatment | undefined): boolean;
 	/** Re-resolve Scene-owned surface assignments without rebuilding geometry. */
-	setScene(scene: object | null, scope: TextureLoadScope | null): boolean;
+	setScene(
+		scene: object | null,
+		scope: TextureLoadScope | null,
+		carrierRevision?: number,
+	): boolean;
 	/** Ask again for the surface images that failed, without rebuilding geometry. */
 	reloadTextures(): void;
 	/**
@@ -238,6 +242,8 @@ export function createWallRepresentation(
 	let treatment: MaterialTreatment | undefined = initialTreatment;
 	let activeScene: object | null = initialScene;
 	let activeScope: TextureLoadScope | null = initialScope;
+	/** The channel-fact revision the retained looks were last resolved against. */
+	let carrierRevision = 0;
 
 	// A physical Wall belongs to no Room: the mesh builder resolves its surface
 	// with the Wall's own id as `roomId`, so the tint is always the default
@@ -503,18 +509,30 @@ export function createWallRepresentation(
 			cutawayFactory?.reloadTextures();
 		},
 
-		setScene(nextScene, nextScope) {
+		setScene(nextScene, nextScope, nextCarrierRevision = 0) {
 			if (disposed) throw new Error('the layout wall representation has been disposed');
-			if (nextScene === activeScene && nextScope === activeScope) return false;
-			const previousFactory = factory;
-			const previousCutawayFactory = cutawayFactory;
+			const revisionChanged = nextCarrierRevision !== carrierRevision;
+			if (nextScene === activeScene && nextScope === activeScope && !revisionChanged)
+				return false;
+			const scopeChanged = nextScope !== activeScope;
 			activeScene = nextScene;
-			activeScope = nextScope;
-			factory = createFactory();
-			cutawayFactory = null;
+			carrierRevision = nextCarrierRevision;
+			if (scopeChanged) {
+				// A new texture namespace cannot reuse another scope's variants or views.
+				const previousFactory = factory;
+				const previousCutawayFactory = cutawayFactory;
+				activeScope = nextScope;
+				factory = createFactory();
+				cutawayFactory = null;
+				refreshMaterials();
+				previousFactory.dispose();
+				previousCutawayFactory?.dispose();
+				return true;
+			}
+			// The same scope re-resolves through the retained factory: equal material
+			// identities keep their exact leases, and an emission-only edit is one
+			// uniform write on the material the Wall already draws.
 			refreshMaterials();
-			previousFactory.dispose();
-			previousCutawayFactory?.dispose();
 			return true;
 		},
 

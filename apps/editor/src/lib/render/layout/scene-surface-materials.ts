@@ -7,10 +7,16 @@ import {
 	loadEffectiveTextures,
 	releaseEffectiveVariant,
 } from '$lib/render/resources/texture-store';
-import type {
-	MaterialTextureSlotKey,
-	StandardMaterialDescriptor,
+import {
+	materialKey,
+	type MaterialTextureSlotKey,
+	type StandardMaterialDescriptor,
 } from '$lib/render/resources/material-descriptor';
+import {
+	applyLinkedEmission,
+	emissionChanged,
+	type EmissiveMaterial,
+} from '$lib/render/resources/finish-sampling';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import {
 	acquireFinishViews,
@@ -31,6 +37,8 @@ type SurfaceLook = SceneSurfaceLook & {
 	loaded: boolean;
 	views: FinishViewLease | null;
 	controller: AbortController | null;
+	/** Every store lease taken from this look, so an emission write reaches them. */
+	readonly leases: Set<ReturnType<MaterialStore['acquire']>>;
 	readonly targets: Set<string>;
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
@@ -63,12 +71,18 @@ export function createSceneSurfaceMaterials(input: {
 }): {
 	materialFor(surface: SceneSurfaceRef): Material | null;
 	materialKeys(): readonly string[];
+	/** Start a full refresh: only looks asked for after this are retained. */
+	beginRefresh(): void;
+	/** Release looks no retained surface asked for during the last full refresh. */
+	reconcile(): void;
 	reloadTextures(): void;
 	dispose(): void;
 } {
 	const leases = new Map<string, ReturnType<MaterialStore['acquire']>>();
 	const variants = new Map<string, Variant>();
 	const looks = new Map<string, SurfaceLook>();
+	/** Looks asked for since the last reconcile; a full refresh fills this set. */
+	const touched = new Set<SurfaceLook>();
 	let disposed = false;
 
 	function emitOutcome(
@@ -92,13 +106,27 @@ export function createSceneSurfaceMaterials(input: {
 		}
 	}
 
+	/** Apply a changed emission to every lease the retained look already holds. */
+	function syncEmission(look: SurfaceLook, next: StandardMaterialDescriptor): boolean {
+		if (!emissionChanged(look.material, next)) return false;
+		look.material = next;
+		for (const lease of look.leases) {
+			applyLinkedEmission(lease.material as unknown as EmissiveMaterial, next);
+		}
+		return true;
+	}
+
 	function lookFor(surface: SceneSurfaceRef): SurfaceLook | null {
 		const resolved = input.resolveSurfaceLook?.(surface) ?? null;
 		if (resolved === null) return null;
-		const key = JSON.stringify([resolved.material, resolved.textures, resolved.finishKey ?? null]);
+		// Identity, not a value serialization: the Glow emission is outside
+		// `materialKey`, so an emission-only edit retains this look and its leases.
+		const key = `${materialKey(resolved.material)}|${JSON.stringify(resolved.textures)}|${resolved.finishKey ?? ''}`;
 		const targetKey = `surface:${surfaceKey(surface)}`;
 		const existing = looks.get(key);
 		if (existing !== undefined) {
+			touched.add(existing);
+			syncEmission(existing, resolved.material);
 			if (!existing.targets.has(targetKey)) {
 				existing.targets.add(targetKey);
 				if (existing.lastOutcome !== null && existing.finishKey !== undefined) {
@@ -120,10 +148,12 @@ export function createSceneSurfaceMaterials(input: {
 			loaded: sampled ? false : resolved.textures === null,
 			views: null,
 			controller: null,
+			leases: new Set(),
 			targets: new Set([targetKey]),
 			lastOutcome: null,
 		};
 		looks.set(key, look);
+		touched.add(look);
 		loadLook(look);
 		return look;
 	}
@@ -245,7 +275,7 @@ export function createSceneSurfaceMaterials(input: {
 				resolved.descriptor.kind === 'standard' && resolved.descriptor.metalness >= 0.5
 					? input.reflectionFor?.(surface)
 					: null;
-			const key = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
+			const key = `${materialKey(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
 			let lease = leases.get(key);
 			if (lease === undefined) {
 				lease = input.store.acquire(
@@ -257,10 +287,32 @@ export function createSceneSurfaceMaterials(input: {
 				);
 				leases.set(key, lease);
 			}
+			look.leases.add(lease);
 			return lease.material;
 		},
 		materialKeys() {
 			return [...leases.values()].map((lease) => lease.key);
+		},
+		beginRefresh() {
+			if (disposed) return;
+			touched.clear();
+		},
+		reconcile() {
+			if (disposed) return;
+			for (const [key, look] of looks) {
+				if (touched.has(look)) continue;
+				look.controller?.abort();
+				look.views?.release();
+				for (const lease of look.leases) {
+					for (const [leaseKey, held] of leases) {
+						if (held !== lease) continue;
+						lease.release();
+						leases.delete(leaseKey);
+					}
+				}
+				looks.delete(key);
+			}
+			touched.clear();
 		},
 		reloadTextures() {
 			if (disposed) return;

@@ -70,7 +70,11 @@ export type RoomRepresentation = {
 	 */
 	setTreatment(treatment: MaterialTreatment | undefined): boolean;
 	/** Re-resolve Scene-owned Room floor/lid assignments without rebuilding geometry. */
-	setScene(scene: object | null, scope: TextureLoadScope | null): boolean;
+	setScene(
+		scene: object | null,
+		scope: TextureLoadScope | null,
+		carrierRevision?: number,
+	): boolean;
 	/** Ask again for the surface images that failed, without rebuilding geometry. */
 	reloadTextures(): void;
 	/**
@@ -129,6 +133,8 @@ export function createRoomRepresentation(
 	let disposed = false;
 	let activeScene = initialScene;
 	let activeScope = initialScope;
+	/** The channel-fact revision the retained looks were last resolved against. */
+	let carrierRevision = 0;
 	let surfaceMaterials = createSceneSurfaceMaterials({
 		store,
 		scope: activeScope,
@@ -159,6 +165,7 @@ export function createRoomRepresentation(
 
 	function refreshSurfaceMaterials(): void {
 		if (disposed) return;
+		surfaceMaterials.beginRefresh();
 		for (const entry of retained.values()) {
 			entry.floor.material =
 				surfaceMaterials.materialFor({ kind: 'room-floor', roomId: entry.roomId }) ??
@@ -170,6 +177,9 @@ export function createRoomRepresentation(
 					ceilingLease.material;
 			}
 		}
+		// A full pass has asked every retained Room for its current look; any look
+		// nobody asked for belongs to a replaced assignment and is released now.
+		surfaceMaterials.reconcile();
 		updateMaterialKeys();
 		onMaterialChange();
 	}
@@ -390,12 +400,18 @@ export function createRoomRepresentation(
 			surfaceMaterials.reloadTextures();
 		},
 
-		setScene(next, scope) {
+		setScene(next, scope, nextCarrierRevision = 0) {
 			if (disposed) throw new Error('the layout room representation has been disposed');
-			if (next === activeScene && scope === activeScope) return false;
+			const revisionChanged = nextCarrierRevision !== carrierRevision;
+			if (next === activeScene && scope === activeScope && !revisionChanged) return false;
+			const scopeChanged = scope !== activeScope;
 			activeScene = next;
 			activeScope = scope;
-			replaceSurfaceMaterials();
+			carrierRevision = nextCarrierRevision;
+			if (scopeChanged) replaceSurfaceMaterials();
+			// The same scope re-resolves through retained looks: equal identities keep
+			// their leases and an emission-only edit writes one uniform.
+			else refreshSurfaceMaterials();
 			return true;
 		},
 

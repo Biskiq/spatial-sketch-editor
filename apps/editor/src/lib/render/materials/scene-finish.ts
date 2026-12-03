@@ -25,6 +25,7 @@ import {
 	resolveFinish,
 	shippedImage,
 	shippedImageIndex,
+	MATERIAL_CUTOUT_PROFILE,
 	type BoundInputs,
 	type Finish,
 	type FinishOverrides,
@@ -145,7 +146,45 @@ function findTexture(
  * view key names the same identity, so bytes are shared by record, not by URI
  * spelling alone.
  */
-function sceneImageIndex(document: LookSource, definitionHash?: string): ImageIndex {
+/**
+ * The verified storing channels of one Scene texture, from the route's byte
+ * authority. Absence is "not verified yet", never "RGB only".
+ */
+export type CarrierChannelsOf = (textureId: string) => 1 | 2 | 3 | 4 | null;
+
+const PROJECT_ASSET_PREFIX = '/project-assets/';
+
+/**
+ * Map a Scene texture id to the route scope's verified byte fact. This is the
+ * only production bridge: it reads the scope, never a second decoder or cache.
+ */
+export function carrierChannelsForScene(
+	document: Pick<LookSource, 'textures'>,
+	channelsOfAsset: ((assetId: string) => 1 | 2 | 3 | 4 | null) | undefined,
+): CarrierChannelsOf | undefined {
+	if (channelsOfAsset === undefined) return undefined;
+	return (textureId) => {
+		const uri = document.textures.find((texture) => texture.id === textureId)?.uri;
+		if (uri === undefined || !uri.startsWith(PROJECT_ASSET_PREFIX)) return null;
+		return channelsOfAsset(uri.slice(PROJECT_ASSET_PREFIX.length));
+	};
+}
+
+function withCarrierChannels(
+	image: import('@portfolio/project-model/materials').ResolvedImage,
+	channelsOf: CarrierChannelsOf | undefined,
+): import('@portfolio/project-model/materials').ResolvedImage {
+	if (image.channels !== undefined || channelsOf === undefined) return image;
+	if (!('textureId' in image.source)) return image;
+	const channels = channelsOf(image.source.textureId);
+	return channels === null ? image : { ...image, channels };
+}
+
+function sceneImageIndex(
+	document: LookSource,
+	definitionHash?: string,
+	carrierChannelsOf?: CarrierChannelsOf,
+): ImageIndex {
 	const allImages = document.materialIndex?.images ?? [];
 	const proofImages =
 		definitionHash === undefined
@@ -156,8 +195,8 @@ function sceneImageIndex(document: LookSource, definitionHash?: string): ImageIn
 	// registry remains a fallback rather than being dropped.
 	return mergeImageIndexes(
 		shippedImageIndex(),
-		materialImageIndex(proofImages),
-		materialImageIndex(allImages),
+		materialImageIndex(proofImages.map((image) => withCarrierChannels(image, carrierChannelsOf))),
+		materialImageIndex(allImages.map((image) => withCarrierChannels(image, carrierChannelsOf))),
 	);
 }
 
@@ -329,6 +368,7 @@ export function sceneFinishFor(
 	geometry: SceneFinishGeometry,
 	alignment?: import('@portfolio/project-model/materials').MetricAlignment,
 	representation: SceneFinishRepresentation = 'native',
+	carrierChannelsOf?: CarrierChannelsOf,
 ): SceneFinishLook {
 	countWork('material:resolve');
 	const instance = target.materialInstanceId
@@ -403,13 +443,13 @@ export function sceneFinishFor(
 					{ material: baseRecipe },
 					source?.overrides,
 					document.palette,
-					sceneImageIndex(document, definitionHash ?? undefined),
+					sceneImageIndex(document, definitionHash ?? undefined, carrierChannelsOf),
 				)
 			: resolveFinish(
 					{ catalogue: catalogue!.id },
 					source?.overrides,
 					document.palette,
-					sceneImageIndex(document),
+					sceneImageIndex(document, undefined, carrierChannelsOf),
 				);
 	issues.push(...resolution.issues);
 	warnIssues(target.materialInstanceId ?? catalogueId ?? 'material', resolution.issues);
@@ -427,6 +467,23 @@ export function sceneFinishFor(
 	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry, representation);
 	const binding = bindFinish(resolution, { subject: facts.subject, facts, alignment });
 	issues.push(...binding.issues);
+	if (binding.bound === null && inputs.profile === MATERIAL_CUTOUT_PROFILE) {
+		// A cutout without a qualified carrier has no honest silhouette: its
+		// coverage *is* the alpha the plan could not sample. Keep the visible solid
+		// repair (never the RGB image drawn fully opaque) and the typed issue; a
+		// Retry or a verified RGBA image rebuilds this look with a plan.
+		return repairLook({
+			catalogue: catalogueId,
+			fallback: applyTreatment(document.environment?.treatment, {
+				color: inputs.color,
+				roughness: inputs.roughness,
+				metalness: inputs.metalness,
+				slotUris: {},
+				normalScale: null,
+			}),
+			issues,
+		});
+	}
 	warnIssues(
 		target.materialInstanceId ?? catalogue?.id ?? catalogueId ?? 'material',
 		binding.issues,
