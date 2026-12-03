@@ -16,7 +16,7 @@
  *  another project than the one this host is showing.
  * - `missing` — a project identity reached through an explicit open that the
  *  server does not have. Never silently treated as new.
- * - `forbidden` — the identity exists but this session may not read it.
+ * - `forbidden` — a valid session is required before the API checks the project.
  * - `error` — network or server failure, distinct from `missing`/`forbidden`.
  *
  * The one rule that decides `new` vs `missing` is **how the identity was
@@ -61,7 +61,7 @@ export type BootState =
 			readonly issues: readonly ProjectIssue[];
 	  }
 	| { readonly status: 'missing'; readonly projectId: string }
-	| { readonly status: 'forbidden'; readonly projectId: string }
+	| { readonly status: 'forbidden'; readonly projectId: string; readonly diagnostic?: string }
 	| {
 			readonly status: 'error';
 			readonly projectId: string;
@@ -74,7 +74,7 @@ export type BootState =
 export type BootLoadOutcome =
 	| { readonly kind: 'loaded'; readonly document: unknown }
 	| { readonly kind: 'not-found' }
-	| { readonly kind: 'forbidden' }
+	| { readonly kind: 'forbidden'; readonly diagnostic?: string }
 	| { readonly kind: 'network' }
 	| { readonly kind: 'server'; readonly message: string }
 	| {
@@ -150,7 +150,11 @@ export async function bootFromLoadOutcome(
 				? await bootEmpty(projectId, context)
 				: { status: 'missing', projectId };
 		case 'forbidden':
-			return { status: 'forbidden', projectId };
+			return {
+				status: 'forbidden',
+				projectId,
+				...(outcome.diagnostic ? { diagnostic: outcome.diagnostic } : {}),
+			};
 		case 'network':
 			return { status: 'error', projectId, message: 'Cloud service is unavailable' };
 		case 'server':

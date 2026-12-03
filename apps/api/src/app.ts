@@ -16,7 +16,7 @@ import {
 } from './project-write-lease.js';
 
 import type { TestAuthOptions } from './test-auth.js';
-import { errorBody } from './http.js';
+import { errorBody, sessionCookieStatus } from './http.js';
 import { registerAssetRoutes } from './routes/assets.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import type { RouteDeps } from './routes/deps.js';
@@ -125,6 +125,21 @@ export function createApp({
 	app.addHook('onRequest', async (request, reply) => {
 		if (!request.url.startsWith('/auth/')) return;
 		reply.header('Cache-Control', 'private, no-store').header('X-Auth-Request-Id', randomUUID());
+	});
+	app.addHook('onSend', async (request, reply, payload) => {
+		if (
+			request.method === 'GET' &&
+			request.routeOptions.url === '/projects/:projectId' &&
+			reply.statusCode === 401
+		) {
+			reply
+				.header('X-Auth-Request-Id', randomUUID())
+				.header(
+					'X-Auth-Session',
+					sessionCookieStatus(request, sessionsEnabled, sessionCookieName, null),
+				);
+		}
+		return payload;
 	});
 	app.addHook('onResponse', async (request, reply) => {
 		const id = reply.getHeader('X-Auth-Request-Id');

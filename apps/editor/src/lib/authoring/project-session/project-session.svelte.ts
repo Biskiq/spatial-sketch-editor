@@ -8,6 +8,7 @@ import {
 	type ProjectLifecycleActionResult,
 	type ProjectLifecyclePrepareResult,
 } from '$lib/platform/project-persistence';
+import { authDiagnosticText } from '$lib/platform/project-identity';
 import { perfMark, perfMeasureSync } from '$lib/platform/perf-marks';
 import {
 	discardIncompatiblePendingCapture,
@@ -519,8 +520,6 @@ export function createProjectSession(host: {
 			};
 			return { kind: 'loaded', document: loaded.document };
 		} catch (error) {
-			// An abort is not a cloud answer, so it must not become one: rethrow so the
-			// bound load drops the whole attempt.
 			if (signal.aborted) throw error;
 			if (error instanceof ProjectImageLoadError) {
 				return { kind: 'image-refused', message: error.message, diagnostic: error.diagnostic };
@@ -532,7 +531,8 @@ export function createProjectSession(host: {
 	function loadOutcomeFromError(error: unknown): BootLoadOutcome {
 		if (error instanceof ProjectPersistenceError) {
 			if (error.code === 'not-found') return { kind: 'not-found' };
-			if (error.code === 'auth') return { kind: 'forbidden' };
+			if (error.code === 'auth')
+				return { kind: 'forbidden', diagnostic: authDiagnosticText(error) };
 			if (error.code === 'network') return { kind: 'network' };
 			return { kind: 'server', message: error.message };
 		}

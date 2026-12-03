@@ -16,6 +16,7 @@ import {
 	unauthorized,
 	databaseFailure,
 	sessionUserId,
+	sessionCookieStatus,
 	appSession,
 	authUnavailable,
 } from '../http.js';
@@ -113,16 +114,9 @@ export function registerAuthRoutes(deps: RouteDeps): void {
 
 	app.get('/auth/me', async (request, reply) => {
 		const userId = sessionUserId(request, sessionsEnabled);
-		const hasCookie = Object.hasOwn(request.cookies ?? {}, sessionCookieName);
 		reply.header(
 			'X-Auth-Session',
-			!sessionsEnabled
-				? 'sessions_disabled'
-				: userId
-					? 'authenticated'
-					: hasCookie
-						? 'cookie_invalid_or_expired'
-						: 'cookie_missing',
+			sessionCookieStatus(request, sessionsEnabled, sessionCookieName, userId),
 		);
 		if (!sessionsEnabled) return authUnavailable(reply);
 		return userId ? { authenticated: true, user: { id: userId } } : { authenticated: false };

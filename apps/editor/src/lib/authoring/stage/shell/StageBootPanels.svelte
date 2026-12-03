@@ -31,6 +31,10 @@
 			<h1>Sign-in required</h1>
 			<p>Sign in to open this project.</p>
 			<a href={projectLoginUrl(page.url.searchParams.get('resume-save') === '1' ? 'save' : 'projects', page.url.pathname + page.url.search)}>Sign in</a>
+			{#if boot.diagnostic}
+				<p><code>{boot.diagnostic}</code></p>
+				<button type="button" onclick={() => boot.status === 'forbidden' && boot.diagnostic && navigator.clipboard?.writeText(boot.diagnostic)}>Copy details</button>
+			{/if}
 		{:else if boot.status === 'refused'}
 			<h1>Unsupported project source</h1>
 			<p>

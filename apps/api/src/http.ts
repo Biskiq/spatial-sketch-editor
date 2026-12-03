@@ -70,6 +70,19 @@ export function sessionUserId(request: FastifyRequest, sessionsEnabled: boolean)
 	return isSessionUserId(userId) ? userId : null;
 }
 
+export function sessionCookieStatus(
+	request: FastifyRequest,
+	sessionsEnabled: boolean,
+	cookieName: string,
+	userId: string | null,
+): string {
+	if (!sessionsEnabled) return 'sessions_disabled';
+	if (userId) return 'authenticated';
+	return Object.hasOwn(request.cookies ?? {}, cookieName)
+		? 'cookie_invalid_or_expired'
+		: 'cookie_missing';
+}
+
 export type AppSession = {
 	get(key: string): unknown;
 	set(key: string, value: unknown): void;

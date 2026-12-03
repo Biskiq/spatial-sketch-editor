@@ -17,6 +17,7 @@
  * admission, session, facade, acceptance and Save are the real route graph.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectOpenAuthError } from '$lib/platform/project-identity';
 
 const harness = vi.hoisted(() => ({
 	loadKind: 'document' as 'document' | 'not-found' | 'auth',
@@ -67,7 +68,13 @@ vi.mock('$lib/platform/project-persistence', async (importOriginal) => {
 			async loadProject() {
 				harness.loadCalls += 1;
 				if (harness.loadKind === 'auth') {
-					throw new actual.ProjectPersistenceError('auth', 'sign in');
+					throw projectOpenAuthError(new Response(null, {
+						status: 401,
+						headers: {
+							'X-Auth-Session': 'cookie_invalid_or_expired',
+							'X-Auth-Request-Id': '11111111-1111-4111-8111-111111111111'
+						}
+					}));
 				}
 				if (harness.loadKind === 'not-found') {
 					throw new actual.ProjectPersistenceError('not-found', 'missing');
@@ -313,6 +320,19 @@ afterEach(() => {
 });
 
 describe('spatial route resume Save', () => {
+	it('shows the authentication failure and a project-specific sign-in link', async () => {
+		harness.loadKind = 'auth';
+		await mountPage();
+		await vi.waitFor(() => {
+			expect(target.querySelector('.boot-panel code')?.textContent).toBe(
+				'open project · HTTP 401 · cookie_invalid_or_expired · 11111111-1111-4111-8111-111111111111'
+			);
+		});
+		const link = target.querySelector<HTMLAnchorElement>('.boot-panel a')!;
+		expect(new URL(link.href).searchParams.get('returnTo')).toBe('/project/project-1/spatial');
+		expect(button('Copy details')).not.toBeNull();
+	});
+
 	it('boots minted projects directly into an admitted empty Stage without a cloud read and keeps the starter in Find', async () => {
 		harness.loadKind = 'auth';
 		await mountPage('?create=1');

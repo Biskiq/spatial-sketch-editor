@@ -110,6 +110,27 @@ const SAFE_SESSION_CODES = [
 	'sessions_disabled',
 ];
 
+function responseDiagnostic(stage: string, response: Response) {
+	const requestId = response.headers.get('X-Auth-Request-Id');
+	return {
+		stage,
+		status: response.status,
+		...(requestId && /^[a-f0-9-]{36}$/.test(requestId) ? { requestId } : {}),
+	};
+}
+
+function responseSessionCode(response: Response): string {
+	const code = response.headers.get('X-Auth-Session');
+	return code && SAFE_SESSION_CODES.includes(code) ? code : 'session_unconfirmed';
+}
+
+export function projectOpenAuthError(response: Response): ProjectAuthError {
+	return new ProjectAuthError('Sign-in is required', {
+		...responseDiagnostic('open project', response),
+		code: responseSessionCode(response),
+	});
+}
+
 function record(value: unknown): Record<string, unknown> | null {
 	return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
@@ -141,12 +162,7 @@ async function authRequest(
 			code: 'request_failed',
 		});
 	}
-	const requestId = response.headers.get('X-Auth-Request-Id');
-	const diagnostic = {
-		stage,
-		status: response.status,
-		...(requestId && /^[a-f0-9-]{36}$/.test(requestId) ? { requestId } : {}),
-	};
+	const diagnostic = responseDiagnostic(stage, response);
 	const body: unknown = await response.json().catch(() => null);
 	const serverCode = record(record(body)?.error)?.code;
 	if (!response.ok) {
@@ -165,13 +181,7 @@ async function authRequest(
 			{ ...diagnostic, code },
 		);
 	}
-	const sessionCode = response.headers.get('X-Auth-Session');
-	return {
-		body,
-		diagnostic,
-		sessionCode:
-			sessionCode && SAFE_SESSION_CODES.includes(sessionCode) ? sessionCode : 'session_unconfirmed',
-	};
+	return { body, diagnostic, sessionCode: responseSessionCode(response) };
 }
 
 function readSession(value: unknown): ProjectSession | null {
