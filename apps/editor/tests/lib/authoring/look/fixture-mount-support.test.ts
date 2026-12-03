@@ -29,10 +29,10 @@ import type {
 } from '$lib/authoring/adapters/scene/group-copy-contract';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 
-function supportedLayout(): LayoutDocumentWallFirst {
+function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 	const empty = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
-		baseline: empty,
+		baseline: { ...empty, levels: [{ ...empty.levels[0]!, elevation }] },
 		points: [
 			[0, 0],
 			[7, 0],
@@ -160,6 +160,14 @@ describe('ceiling fixture mount evidence', () => {
 		// footprint, not a local one near the origin, finds it.
 		const evidence = ceilingEvidence(withRaisedFloor(), [3, 2.1, 3]);
 		expect(evidence).toMatchObject({ kind: 'refused', code: 'body-does-not-clear' });
+	});
+
+	it('repeats coverage and clearance on the raised-datum witness', () => {
+		const layout = supportedLayout(3.5);
+		const evidence = ceilingEvidence(layout, [3, 6.4, 3]);
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		expect(evidence.witness.frame.origin).toEqual([3, 6.5, 3]);
+		expect(evidence.witness.body.minY).toBeCloseTo(5.144649886526167, 9);
 	});
 
 	it('builds the same witness at the Stage pointer and refuses the wall pointer path', () => {

@@ -951,20 +951,23 @@ export function certifyMountFootprint(input: {
 	// facets' Y intervals deterministically, and every depth is affine inside
 	// it, so this proves coverage, enclosed holes, narrow gaps and multiply
 	// covered interiors even when all four corners and the centre are covered.
+	// Stations sweep the *footprint* rectangle, not the expanded contact
+	// rectangle: the 1 µm margin is contact slack, never a claim that the host
+	// covers space outside the fixture.
 	const stations = coverageStations(
 		candidates.map((candidate) => candidate.polygon),
-		minimum,
-		maximum,
+		footprintMin,
+		footprintMax,
 	);
 	for (let index = 1; index < stations.length; index += 1) {
 		const from = stations[index - 1]!;
 		const to = stations[index]!;
 		if (to - from <= CLIP_EPSILON) continue;
 		// The contact rectangle's own 1 µm margin is not a coverage claim.
-		if (to < footprintMin[0] - CLIP_EPSILON || from > footprintMax[0] + CLIP_EPSILON) {
-			continue;
-		}
-		const u = (from + to) / 2;
+		const overlapFrom = Math.max(from, footprintMin[0]);
+		const overlapTo = Math.min(to, footprintMax[0]);
+		if (overlapTo - overlapFrom <= CLIP_EPSILON) continue;
+		const u = (overlapFrom + overlapTo) / 2;
 		const intervals = coverageIntervals(candidates, u);
 		// Multiply covered interiors: two compiled facets may share a seam, but
 		// they cannot both claim a nonzero area of the same contact.

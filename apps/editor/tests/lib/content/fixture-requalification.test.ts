@@ -119,6 +119,18 @@ describe('fixture requalification — refusals', () => {
 		expect(verdict).toMatchObject({ kind: 'unavailable', code: 'baked-emission' });
 	});
 
+	it('refuses a baked production derivative even when the candidate claims a strip', () => {
+		const candidate = candidateFor(records[0]!);
+		const verdict = requalifyFixtureCandidate({
+			...candidate,
+			production: {
+				...candidate.production,
+				qualifiedDerivative: { ...candidate.production.qualifiedDerivative, variant: 'baked' },
+			},
+		});
+		expect(verdict).toMatchObject({ kind: 'unavailable', code: 'baked-emission' });
+	});
+
 	it('refuses a non-CC0 source before geometry or budgets', () => {
 		const candidate = candidateFor(records[0]!);
 		const verdict = requalifyFixtureCandidate({

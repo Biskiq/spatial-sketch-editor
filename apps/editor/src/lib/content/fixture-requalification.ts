@@ -217,10 +217,19 @@ export function requalifyFixtureCandidate(
 			`${production.id} has no exact qualified derivative digest.`,
 		);
 	}
-	if (candidate.emissionRecipe === 'baked') {
+	if (
+		candidate.emissionRecipe === 'baked' ||
+		production.qualifiedDerivative.variant === 'baked'
+	) {
 		return unavailable(
 			'baked-emission',
-			`${production.id} bakes emission; only a stripped recipe is admitted.`,
+			`${production.id} bakes emission; only a stripped or linked recipe is admitted.`,
+		);
+	}
+	if (candidate.emissionRecipe !== 'stripped' && candidate.emissionRecipe !== 'graph') {
+		return unavailable(
+			'emission-recipe',
+			`${production.id} has no admitted emission recipe (${candidate.emissionRecipe}).`,
 		);
 	}
 

@@ -20,6 +20,7 @@ import {
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import {
+	g1ElevatedFloorDocument,
 	g1LineRectangleDocument,
 	g1MultipleOpeningsDocument,
 	g1ProfileMatrixDocument,
@@ -69,7 +70,7 @@ function forSide(documentValue: LayoutDocumentWallFirst, side: WallMountSide): W
 		roomId: room.roomId,
 		wallId: wall.segmentId,
 		side,
-		floorElevation: 0,
+		floorElevation: room.floorElevation,
 		wall,
 		mesh: built.mesh,
 		levels: compileWallFirstLayoutGeometry(documentValue).geometry,
@@ -152,6 +153,19 @@ describe('wall mount facets — emitted Room mesh', () => {
 			);
 			expect(shift).toBeCloseTo(evidence.witness.frame.tangent[0] * 0.5, 9);
 		}
+	});
+
+	it('repeats coverage and duplicate on the raised-datum witness', () => {
+		const layout = g1ElevatedFloorDocument();
+		const host = forSide(layout, 'left');
+		expect(host.floorElevation).toBeCloseTo(2.5, 9);
+		const point: [number, number, number] = [3, host.floorElevation + 1.5, 0];
+		const evidence = witnessAt(host, point);
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		expect(evidence.witness.frame.origin[1]).toBeCloseTo(4, 9);
+		expect(evidence.witness.body.minY).toBeCloseTo(3.7, 9);
+		const duplicate = duplicateWallFixtureMount(evidence.witness);
+		expect(duplicate.kind).toBe('witness');
 	});
 
 	it('refuses a footprint that loses the host at a wall end', () => {
