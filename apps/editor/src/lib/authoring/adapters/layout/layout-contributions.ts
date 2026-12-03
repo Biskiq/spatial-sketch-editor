@@ -31,6 +31,8 @@ import LayoutPlacementInstrument from './LayoutPlacementInstrument.svelte';
 import LayoutCardFields from './LayoutCardFields.svelte';
 import LayoutRegionCard from './LayoutRegionCard.svelte';
 import LayoutRoomCard from './LayoutRoomCard.svelte';
+import LayoutLevelCard from './LayoutLevelCard.svelte';
+import { layoutLevelFacts, levelNameTarget } from './level-card';
 import { independentWallOverlapGuides } from './room-overlap-cue';
 import { type WallDeletionPreview } from './drawing-planners';
 import { LAYOUT_ROOM_DUPLICATE_KIND } from './room-duplicate-planners';
@@ -311,6 +313,11 @@ export function createLayoutContributions({
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				return layoutRoomFacts(document, context.snapshot.domain.geometry, cardSubject.sourceId);
 			}
+			// ML8 (§6.8): the Level Card reads its own facts, and its writer
+			// owns Elevation, so that fact is not printed twice.
+			if (cardSubject.sourceKind === 'level') {
+				return layoutLevelFacts(document, context.snapshot.domain.geometry, cardSubject.sourceId);
+			}
 			const subject = layoutSubjectOf({
 				sourceKind: cardSubject.sourceKind,
 				sourceId: cardSubject.sourceId,
@@ -361,6 +368,9 @@ export function createLayoutContributions({
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				return layoutRoomNameTarget(services, cardSubject.sourceId);
 			}
+			if (cardSubject.sourceKind === 'level') {
+				return levelNameTarget(services, cardSubject.sourceId);
+			}
 			if (cardSubject.sourceKind === 'region') {
 				return layoutRegionNameTarget(services, cardSubject.sourceId);
 			}
@@ -378,6 +388,16 @@ export function createLayoutContributions({
 		 * Dimensions task and its Find/keyboard route are retired in this cutover.
 		 */
 		cardWriter(cardSubject: StageCardSubject) {
+			// ML8 (§6.8, §6.10): the Level Card's writer owns Elevation and
+			// previews the datum edit's carry; Height to level above and
+			// Contents stay read-only facts.
+			if (cardSubject.sourceKind === 'level') {
+				return {
+					summary: 'Level fields',
+					fieldIds: ['elevation'],
+					view: { component: LayoutLevelCard, services },
+				};
+			}
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				// A Room's Floor and Ceiling Finishes, plus the Room-owned Radius and
 				// Diameter writer when the Room states Round. The values are facts; the

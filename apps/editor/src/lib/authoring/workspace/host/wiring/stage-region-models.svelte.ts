@@ -241,6 +241,7 @@ export function createStageRegionModels(input: StageRegionInput) {
 		onQuery: (next: string) => input.shell.setQuery(next),
 		onSelect: (sourceId: string, additive = false) =>
 			input.commands.selectSource(sourceId, { additive }),
+		onSelectLevel: (levelId: string) => input.commands.selectLevel(levelId),
 		onBringIntoView: (sourceId: string) => {
 			const target = input.selectionViewView().sourceWorldPoint(sourceId);
 			if (target !== null) input.bringIntoView(target);

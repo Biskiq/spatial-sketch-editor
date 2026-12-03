@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { membershipLabel } from './index-labels';
 	import ShellIcon from './ShellIcon.svelte';
-	import { worldScopeRows, type WorldScope, type WorldIndexModel } from './world-index-model';
+	import {
+		worldLevelGroups,
+		worldScopeRows,
+		type WorldIndexItem,
+		type WorldScope,
+		type WorldIndexModel,
+	} from './world-index-model';
 
-	let { visible, model, scope, onScope, selectionId, query, onSelect, onReveal, onRename, locationsOpen = $bindable() }: {
+	let { visible, model, scope, onScope, selectionId, query, onSelect, onSelectLevel, onReveal, onRename, locationsOpen = $bindable() }: {
 		visible: boolean;
 		model: WorldIndexModel;
 		scope: WorldScope;
@@ -11,6 +17,8 @@
 		selectionId: string | null;
 		query: string;
 		onSelect: (id: string, additive?: boolean) => void;
+		/** §6.8: a Level heading selects its Level and opens that Level's Card. */
+		onSelectLevel: (levelId: string) => void;
 		onReveal: (id: string) => void;
 		onRename: (id: string) => void;
 		locationsOpen: boolean;
@@ -52,6 +60,26 @@
 			count: worldScopeRows(model, scope, id, query, 0).total
 		})).filter((group) => group.rows.length > 0);
 	});
+	/**
+	 * §6.8: with two or more Levels the project scope groups Spaces under
+	 * Level headings, top-down. A Room's scope, an explicit facet and a query
+	 * stay flat, so looking inside one Room still lists that Room first; with
+	 * one Level the Index is unchanged.
+	 */
+	type IndexSection = {
+		readonly label: string;
+		readonly count: number;
+		readonly rows: readonly WorldIndexItem[];
+		readonly levelId?: string;
+		readonly elevationMeters?: number;
+	};
+	const sections = $derived.by((): readonly IndexSection[] => {
+		if (model.levels.length < 2 || scope !== 'project' || facet !== 'all' || query.trim() !== '') {
+			return groups;
+		}
+		return worldLevelGroups(model, facet, query, limit);
+	});
+
 	$effect(() => {
 		void scope;
 		void query;
@@ -149,8 +177,20 @@
 		</div>
 	{/if}
 	<div class="world-list">
-	{#each groups as group (group.label)}
-		{#if group.label}
+	{#each sections as group (group.label)}
+		{@const levelHeading = group.levelId}
+		{#if levelHeading !== undefined}
+			<button
+				type="button"
+				class="group-title world-group level-heading"
+				data-world-level={levelHeading}
+				aria-label={`Level: ${group.label}`}
+				title={`Level: ${group.label} — ${group.elevationMeters?.toFixed(2) ?? '0.00'} m`}
+				onclick={() => onSelectLevel(levelHeading)}
+			>
+				<span>{group.label}</span><span>{group.count}</span>
+			</button>
+		{:else if group.label}
 			<h3 class="group-title world-group"><span>{group.label}</span><span>{group.count}</span></h3>
 		{/if}
 	<ul class="group-items">

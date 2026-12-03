@@ -21,6 +21,7 @@ import type { StageExperienceBinding } from '../stage/route/stage-experience-bin
 import type { StageShellState } from '../stage/route/stage-shell-state.svelte';
 import type { ExperienceController } from './experience-controller.svelte';
 import type { ExperienceToolbarView, ExperienceViewportView } from './experience-view';
+import { horizonChip } from '$lib/authoring/stage/stage-height-sheet';
 
 type DraftingView = NonNullable<RegionProps['toolbars']['viewLine']>['drafting'];
 
@@ -34,6 +35,8 @@ export type ExperienceRegionViewDeps = {
 	readonly setReading: DraftingView['onReading'];
 	readonly patchDrafting: DraftingView['onPatch'];
 	readonly armWorldTool: (tool: 'measure') => void;
+	/** §6.5: explicit Level navigation, by the one Camera lift. */
+	readonly navigateLevel: (levelId: string) => void;
 	readonly studioWhileEditing: () => boolean;
 	readonly setStudioWhileEditing: DraftingView['onStudioWhileEditing'];
 	readonly liftControl: () => DraftingView['lift'];
@@ -139,6 +142,33 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 									shell.updatePreferences({ ...shell.preferences, motionSpeed }),
 								lift: deps.liftControl(),
 								nearWalls: deps.nearWallsControl(),
+								// §6.5: the Level control reads the one horizon fact; it hides
+								// while Preview covers the Stage, exactly as the bar does.
+								levelControl: ((): DraftingView['levelControl'] => {
+									const levels = shell.heightLevels;
+									if (levels.length === 0) return null;
+									const chip = horizonChip({
+										levels,
+										levelId: shell.heightLevelId,
+										heightMeters: shell.heightMeters,
+									});
+									const topDown = [...levels].sort(
+										(a, b) => b.elevationMeters - a.elevationMeters,
+									);
+									return {
+										levelId: shell.heightLevelId,
+										levels: topDown.map((level) => ({
+											id: level.id,
+											name: level.name,
+											elevationMeters: level.elevationMeters,
+										})),
+										chip: chip.primary,
+										qualifier: chip.qualifier,
+										index:
+											levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
+										onNavigate: (levelId: string) => deps.navigateLevel(levelId),
+									};
+								})(),
 							},
 						},
 				experience:

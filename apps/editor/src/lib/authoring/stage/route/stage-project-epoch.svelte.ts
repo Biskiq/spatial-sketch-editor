@@ -88,6 +88,8 @@ export type StageProjectEpochInput = {
 			typeof createStageAdapterServices
 		>['openSpaceCreated'];
 		readonly selectTool?: () => void;
+		/** The route's explicit Level navigation, for the Level Card and control. */
+		readonly levels?: () => { navigate(levelId: string): void } | null;
 	};
 	readonly lifecycle: () => Pick<
 		FeatureLifecycle,
@@ -246,8 +248,10 @@ export function createStageProjectEpoch(input: StageProjectEpochInput) {
 		const studio = input.ports?.objectStudio?.() ?? null;
 		const openSpaceCreated = input.ports?.openSpaceCreated?.();
 		const selectTool = input.ports?.selectTool;
+		const levels = input.ports?.levels?.() ?? null;
 		const mountedServices = {
 			...createdServices,
+			...(levels === null ? {} : { levels }),
 			...(inspection === null ? {} : { lightInspection: inspection }),
 			...(studio === null ? {} : { objectStudio: studio }),
 			...(openSpaceCreated === undefined

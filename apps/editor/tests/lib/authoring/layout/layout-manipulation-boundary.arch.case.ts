@@ -167,6 +167,10 @@ const allowed = new Map<string, readonly string[]>([
 			'./LayoutRegionCard.svelte',
 			// T2.S8 U4 — the Room Card's writer: area facts and the shared Finish section.
 			'./LayoutRoomCard.svelte',
+			// ML8 §6.5/§6.10 — the Level Card's writer and the Level facts it reads:
+			// an Elevation edit, the carry disclosure and Add a floor above.
+			'./LayoutLevelCard.svelte',
+			'./level-card',
 			'./LayoutInkPalette.svelte',
 			'./LayoutPlacementInstrument.svelte',
 			'./adapter-support',
@@ -220,6 +224,9 @@ const allowed = new Map<string, readonly string[]>([
 			'./layout/join-planners',
 			'./layout/junction-gesture-session',
 			'./layout/layout-contributions',
+			// ML8 §6.2–§6.10 — the Level planners are registered beside the Wall and
+			// Room planners; the adapter composes them, the coordinator accepts them.
+			'./layout/level-planners',
 			'./layout/layout-subjects',
 			'./layout/manipulation-support',
 			'./layout/open-side-gesture-session',

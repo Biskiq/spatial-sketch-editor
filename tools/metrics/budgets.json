@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 123,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 95,
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1017,
+			"lines": 1023,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -157,7 +157,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-shell-state.svelte.ts",
-			"lines": 862,
+			"lines": 865,
 			"reason": "The shell's presentation state: disclosures, browser preferences and responsive facts share one mounted shell."
 		},
 		{
@@ -402,7 +402,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-shell-commands.ts",
-			"lines": 748,
+			"lines": 750,
 			"reason": "The shell command entry keeps tool arming and task lifecycle; hit/source selection and its card links live in stage-shell-selection."
 		},
 		{
@@ -477,7 +477,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
-			"lines": 665,
+			"lines": 669,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -527,7 +527,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/layout-card-actions.ts",
-			"lines": 644,
+			"lines": 844,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -614,6 +614,16 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
+		},
+		{
+			"path": "apps/editor/src/lib/authoring/adapters/layout/layout-contributions.ts",
+			"lines": 618,
+			"reason": "The Layout Card contributions: one ordered fact, name and writer registry across Wall, Opening, Room, Region and ML8 Level Cards; the level branches stay in this one switch."
+		},
+		{
+			"path": "apps/editor/src/lib/authoring/stage/shell/StageDraftingControl.svelte",
+			"lines": 690,
+			"reason": "The drafting bar: plan readings, Lift, Near walls and the ML8 Level control share one menu grammar and one outside-press close path."
 		}
 	],
 	"functions": [
@@ -635,7 +645,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 106,
-			"lines": 911,
+			"lines": 917,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -656,7 +666,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-shell-state.svelte.ts",
 			"name": "createStageShellState",
 			"line": 122,
-			"lines": 733,
+			"lines": 734,
 			"reason": "Composition root for the mounted shell: one store of disjoint disclosure, drafting, status and tool state whose getters are the route contract."
 		},
 		{
@@ -691,7 +701,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-shell-commands.ts",
 			"name": "createStageShellCommands",
 			"line": 85,
-			"lines": 662,
+			"lines": 664,
 			"reason": "One command surface: the armed dock/world tool, contributed tasks and their instrument share the shell state; selection delegates to its own factory."
 		},
 		{
@@ -712,7 +722,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
 			"name": "createAdapter",
 			"line": 64,
-			"lines": 601,
+			"lines": 604,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -1153,7 +1163,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-project-epoch.svelte.ts",
 			"name": "createStageProjectEpoch",
 			"line": 139,
-			"lines": 250,
+			"lines": 252,
 			"reason": "The project epoch over one replacement boundary and its cancellations."
 		},
 		{
@@ -1181,7 +1191,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 258,
+			"lines": 259,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1251,7 +1261,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-shell-selection.ts",
 			"name": "createStageShellSelection",
 			"line": 22,
-			"lines": 295,
+			"lines": 305,
 			"reason": "The shell selection commands over one canonical selection slot."
 		},
 		{

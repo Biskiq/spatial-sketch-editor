@@ -17,6 +17,8 @@ export type StageShellStateWiring = Omit<ShellInput, 'onPaintedOne' | 'navigateH
 	 * function. Navigation calls happen after mount, never during construction.
 	 */
 	readonly horizonNavigation: () => ShellInput['navigateHorizon'];
+	/** The route's explicit Level navigation, wired after the camera exists. */
+	readonly levelNavigation: () => { readonly navigate: (levelId: string) => void } | null;
 };
 
 export function wireStageShellState(input: StageShellStateWiring) {
@@ -31,6 +33,7 @@ export function wireStageShellState(input: StageShellStateWiring) {
 		selection: input.selection,
 		finishes: input.finishes,
 		navigateHorizon: (target, kind) => input.horizonNavigation()?.(target, kind),
+		navigateLevel: (levelId) => input.levelNavigation()?.navigate(levelId),
 		onPaintedOne: (target) => {
 			// A Paint click selects what it painted and opens that Finish; Paint stays
 			// armed. The stroke's hit names the pre-write revision, so the subject is

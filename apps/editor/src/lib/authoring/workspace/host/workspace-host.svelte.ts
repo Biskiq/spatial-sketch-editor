@@ -213,6 +213,9 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		objectStudio: () => studioFeature.ports.objectStudio,
 		openSpaceCreated: () => commands.openSpaceCreated,
 		selectTool: () => commands.armWorldTool('select'),
+		// §6.5: a Level Card action, the Level menu and the Index heading all
+		// reach the one Camera lift through the route's own navigation.
+		levels: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
 		projectSession: () => projectSession,
 		preview: () => previewController,
 		createFacade: (snapshot) =>
@@ -265,6 +268,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		finishes: () => finishes,
 		selectSource: (id) => commands.selectSource(id),
 		horizonNavigation: () => viewing.navigateHorizon,
+		levelNavigation: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
 	});
 	const experienceBinding = createStageExperienceBinding({
 		session,
@@ -343,6 +347,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			setReading: (reading) => viewing.setReading(reading),
 			patchDrafting: (patch) => viewing.patchDrafting(patch),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
+			// §6.5: the Level control navigates through the route's one camera lift.
+			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
 			liftControl: () => readings.liftControl,

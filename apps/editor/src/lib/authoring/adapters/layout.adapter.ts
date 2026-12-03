@@ -57,6 +57,7 @@ import { createOpeningGestureSession } from './layout/opening-gesture-session';
 import { createRoomGestureSession } from './layout/room-gesture-session';
 import { createRegionGestureSession } from './layout/region-gesture-session';
 import { createRegionPlanners } from './layout/region-planners';
+import { createLevelPlanners } from './layout/level-planners';
 import { createOpenSideGestureSession } from './layout/open-side-gesture-session';
 import { createOpenSidePlanners } from './layout/open-side-planners';
 import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
@@ -83,6 +84,9 @@ export const createAdapter: StageAdapterFactory = (services) => {
 		// Repeat is one retained planner beside the other Opening
 		// operations, on the same registry, admission and coordinator.
 		...createOpeningRepeatPlanners(),
+		// ML8 lifts the capability, so the Level operations the Card,
+		// the Index and the Level control address join the same registry.
+		...createLevelPlanners(),
 	].map((planner) => plannerInContext(compileContext, planner));
 	for (const planner of planners) {
 		const registration = services.authoring.registerPlanner(planner);

@@ -188,6 +188,12 @@ export type StageFinishCardPort = {
 
 export type StageAdapterServices = {
 	readonly stage: StageAdapterPort;
+	/**
+	 * The route's explicit Level navigation: the Level menu, a Card action, the
+	 * Index heading and PageUp/PageDown all reach the one Camera lift through
+	 * this port. Absent in tests and simple hosts, so the Card omits the action.
+	 */
+	readonly levels?: StageLevelPort;
 	/** The route session's content-addressed material proofs. */
 	readonly materialProofs: import('$lib/authoring/material-proof').MaterialProofRegistry;
 	/**
@@ -220,6 +226,11 @@ export type StageAdapterServices = {
 	readonly objectStudio?: StageObjectStudio;
 	/** Lazy because the adapter services bind the admitted epoch to the Card. */
 	readonly finishCard?: { readonly current: StageFinishCardPort | null };
+};
+
+export type StageLevelPort = {
+	/** Navigate to a Level's own floor: one horizon move and the fit rule (§6.5). */
+	navigate(levelId: string): void;
 };
 
 export type StageAdapterFactory = (services: StageAdapterServices) => StageAdapter;
