@@ -22,6 +22,7 @@
  */
 import type { FormMesh } from '@portfolio/geometry-core';
 import type {
+	MaterialColor,
 	MaterialTextureSlotKey,
 	StandardFinishPlan,
 	StandardMaterialDescriptor,
@@ -256,6 +257,14 @@ export type SceneModelLook = {
 	readonly slotUris: Readonly<Partial<Record<MaterialTextureSlotKey, string>>>;
 	/** The Finish's normal strength and flip; applied only while a normal map binds. */
 	readonly normalScale?: readonly [number, number];
+	/** The authored emission of a Glow Finish, when it has one. */
+	readonly emissive?: MaterialColor;
+	readonly emissiveIntensity?: number;
+	/**
+	 * The linked Glow's exact linear emission, when this model follows a Point.
+	 * Absent keeps an unlinked look's bytes and key exactly.
+	 */
+	readonly emissiveLinear?: readonly [number, number, number];
 	/** The sampled plan for a legacy-UV0 model remap, when one exists. */
 	readonly finish?: StandardFinishPlan;
 	/** The views the sampled plan names. */

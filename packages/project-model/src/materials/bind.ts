@@ -8,6 +8,13 @@
  * satisfied is refused with a code, a path, the role and the target key.
  */
 import { dedupeMaterialIssues, sortMaterialIssues, type MaterialIssue } from './issues';
+import {
+	familyAdmitsRepresentation,
+	familyMapRoles,
+	familyRequiredMapRoles,
+	materialFamily,
+} from './family';
+import { boundInputsMaps } from './types';
 import { composeMetricAlignment, type MetricAlignment } from './alignment';
 import { materialMetricRepeat } from './recipe';
 import {
@@ -27,6 +34,12 @@ import type {
 
 const IDENTITY_REPEAT: readonly [number, number] = [1, 1];
 const ZERO_OFFSET: readonly [number, number] = [0, 0];
+
+function thisFamilyRequiredAction(role: MapRole): string {
+	return role === 'color'
+		? 'Bind an RGBA base-colour image: a cutout needs its alpha carrier.'
+		: 'Bind the map this family requires.';
+}
 
 function issue(
 	code: MaterialIssue['code'],
@@ -266,9 +279,56 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 		);
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}
+	// The family decides what this target must support before any sample is
+	// built: a wrong variant is refused with its own reason and never silently
+	// degraded into an opaque look.
+	const family = materialFamily(inputs.profile);
+	if (family === null) {
+		issues.push(
+			issue(
+				'unknown-profile',
+				'$.profile',
+				'Use an admitted material family.',
+				undefined,
+				target.subject,
+			),
+		);
+		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
+	}
+	if (!familyAdmitsRepresentation(family, facts.representation ?? 'native')) {
+		issues.push(
+			issue(
+				'unsupported-representation',
+				'$.target.representation',
+				'Use an opaque Finish on an imported model; this family needs a native surface.',
+				undefined,
+				target.subject,
+			),
+		);
+		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
+	}
+	const maps = boundInputsMaps(inputs);
+	const required = familyRequiredMapRoles(family);
+	for (const role of required) {
+		const binding = maps?.[role];
+		if (binding === undefined || binding.image === null) {
+			issues.push(
+				issue(
+					'missing-required-map',
+					`$.maps.${role}`,
+					thisFamilyRequiredAction(role),
+					role,
+					target.subject,
+				),
+			);
+		}
+	}
+	if (issues.length > 0) {
+		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
+	}
 	const samples: SamplingEntry[] = [];
-	for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-		const binding = inputs.maps[role];
+	for (const role of familyMapRoles(family)) {
+		const binding = maps?.[role];
 		if (binding === undefined) continue;
 		const sample = samplingFor(role, binding, facts, target.subject, issues, target.alignment);
 		if (sample !== null) samples.push(sample);
@@ -280,6 +340,7 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 	const bound: BoundFinish = {
 		subject: target.subject,
 		geometryRevision: facts.geometryRevision,
+		profile: inputs.profile,
 		samples,
 		draws: facts.draws.map((draw) => draw.drawKey),
 	};

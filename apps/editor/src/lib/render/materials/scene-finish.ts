@@ -49,6 +49,8 @@ import type {
 	SceneTextureSpec,
 } from '$lib/render/resources/scene-render-item';
 import { applyTreatment } from './treatment';
+import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
+import type { SceneFinishRepresentation } from './finish-family';
 
 const SLOT_ORDER: MaterialTextureSlot[] = [
 	'map',
@@ -93,6 +95,8 @@ export type SceneFinishGeometry =
 			readonly uvSets?: readonly (0 | 1)[];
 			readonly normalFrameSets?: readonly (0 | 1)[];
 	  };
+
+export type { SceneFinishRepresentation } from './finish-family';
 
 export type SceneFinishLook = {
 	/** The catalogue base the look resolved through, if any. */
@@ -249,12 +253,14 @@ function targetFacts(
 	instanceId: string | null,
 	catalogueId: string | null,
 	geometry: SceneFinishGeometry,
+	representation: SceneFinishRepresentation,
 ): TargetFacts {
 	const subject = instanceId ?? `catalogue:${catalogueId ?? 'unknown'}`;
 	if (geometry.kind === 'legacy') {
 		return {
 			subject,
 			geometryRevision: `legacy:${(geometry.uvSets ?? [0]).join(',')}`,
+			representation,
 			draws: [
 				{
 					drawKey: 'legacy-draw',
@@ -268,6 +274,7 @@ function targetFacts(
 	return {
 		subject,
 		geometryRevision: revision,
+		representation,
 		metricBasis: {
 			uvMeters: [geometry.uvMeters[0], geometry.uvMeters[1]],
 			surfaceMeters: [geometry.surfaceMeters[0], geometry.surfaceMeters[1]],
@@ -356,6 +363,7 @@ export function sceneFinishFor(
 	target: ResolveTarget,
 	geometry: SceneFinishGeometry,
 	alignment?: import('@portfolio/project-model/materials').MetricAlignment,
+	representation: SceneFinishRepresentation = 'native',
 ): SceneFinishLook {
 	countWork('material:resolve');
 	const instance = target.materialInstanceId
@@ -388,17 +396,9 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
+		return repairLook({
 			catalogue: null,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
+			fallback,
 			issues: [
 				{
 					code: 'missing-definition',
@@ -406,7 +406,7 @@ export function sceneFinishFor(
 					action: 'Re-import the material definition so its recipe and images are available.',
 				},
 			],
-		};
+		});
 	}
 	if (catalogueId === null && baseRecipe === null) {
 		const fallback = applyTreatment(document.environment?.treatment, {
@@ -416,17 +416,9 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
+		return repairLook({
 			catalogue: null,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
+			fallback,
 			issues: [
 				{
 					code: 'unknown-catalogue-base',
@@ -434,7 +426,7 @@ export function sceneFinishFor(
 					action: 'Use an admitted catalogue base.',
 				},
 			],
-		};
+		});
 	}
 
 	const issues: MaterialIssue[] = [];
@@ -465,21 +457,9 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
-			catalogue: catalogueId,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
-			issues,
-		};
+		return repairLook({ catalogue: catalogueId, fallback, issues });
 	}
-	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry);
+	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry, representation);
 	const binding = bindFinish(resolution, { subject: facts.subject, facts, alignment });
 	issues.push(...binding.issues);
 	warnIssues(
@@ -517,15 +497,22 @@ export function sceneFinishFor(
 	const offset: [number, number] =
 		geometry.kind === 'metric' ? [metric.offset[0], metric.offset[1]] : [0, 0];
 
+	const carrierSurvives = carrierSurvivesTreatment(inputs, treatment);
 	const bound = binding.bound;
 	let finish: StandardFinishPlan | undefined;
 	let views: SceneFinishViewSource[] = [];
-	if (bound !== null && treatment === undefined) {
+	// A Treatment is not a textured look: Clay and Flat Colour drop every sample.
+	// The one exception is a cutout's carrier alpha, which is its silhouette and
+	// must survive colour, depth and shadow exactly as authored.
+	if (bound !== null && (treatment === undefined || carrierSurvives)) {
 		const portable = finishSamplingPlan(bound);
-		const entries = portable.entries.map(descriptorEntry);
+		const kept = carrierSurvives
+			? portable.entries.filter((entry) => entry.role === 'color')
+			: portable.entries;
+		const entries = kept.map(descriptorEntry);
 		const unique = new Map<string, SceneFinishViewSource>();
 		let complete = true;
-		for (const entry of portable.entries) {
+		for (const entry of kept) {
 			const uri = uris.get(entry.role);
 			const key = viewKey(entry.role, { hash: entry.hash, source: entry.source });
 			if (uri === undefined) {
@@ -536,10 +523,10 @@ export function sceneFinishFor(
 		}
 		if (complete && entries.length > 0) {
 			finish = {
-				profile: 'pbr-metallic-roughness/v1',
+				profile: portable.profile,
 				entries,
-				occlusionStrength: inputs.occlusionStrength,
-				normalScale: inputs.normalScale,
+				occlusionStrength: carrierSurvives ? 1 : inputs.occlusionStrength,
+				normalScale: carrierSurvives ? 1 : inputs.normalScale,
 			};
 			views = [...unique.values()];
 		}
@@ -554,19 +541,18 @@ export function sceneFinishFor(
 					normalBinding.convention === '-Y' ? -inputs.normalScale : inputs.normalScale,
 				];
 
-	const descriptor: StandardMaterialDescriptor = {
-		kind: 'standard',
+	const descriptor = standardDescriptor({
+		inputs,
+		treatment,
 		color: colorValue,
 		roughness,
 		metalness,
-		toneMapped: true,
-		...(normalScale === null || treatment !== undefined ? {} : { normalScale }),
-		...(finish === undefined ? {} : { finish }),
-	};
+		normalScale,
+		finish,
+	});
 
-	// A Treatment is not a textured look: Clay and Flat Colour drop every sample,
-	// exactly as `applyTreatment` always did. Otherwise keep the legacy slot map
-	// for the frozen projection and the sampled views for the new path.
+	// Keep the legacy slot map for the frozen projection and the sampled views
+	// for the new path.
 	const effectiveSlotUris: Partial<Record<MaterialTextureSlot, string>> = {};
 	if (treatment === undefined) {
 		for (const slot of SLOT_ORDER) {

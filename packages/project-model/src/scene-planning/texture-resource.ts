@@ -23,7 +23,7 @@
  */
 import { ARTWORK_MAX_BYTES } from '../artwork-image';
 import { isArtworkAssetId } from '../artwork';
-import { finishTextureBindings } from '../materials/read';
+import { finishTextureBindings } from '../materials/read-finish';
 import type { SceneMaterialInstance, SceneTextureAsset } from '../scene';
 import type { ProjectEnvelope, ResourcePin, TypedResource } from '../units/types';
 

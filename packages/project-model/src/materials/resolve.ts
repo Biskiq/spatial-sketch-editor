@@ -8,9 +8,11 @@
  * the render layer; these inputs are the untreated value inspection reports.
  */
 import { SHIPPED_MATERIAL_IMAGES, catalogueRecipe, shippedImage } from './catalogue';
+import { MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE } from './family';
 import { dedupeMaterialIssues } from './issues';
 import { deepFreeze } from './immutable';
-import { readOverrides, readRecipe } from './read';
+import { readRecipe } from './read';
+import { readOverrides } from './read-finish';
 import type {
 	BoundInputs,
 	Colour,
@@ -22,7 +24,6 @@ import type {
 	LocalImage,
 	Mapping,
 	MapRole,
-	MaterialProfile,
 	Normal,
 	PaletteSlot,
 	Recipe,
@@ -324,8 +325,7 @@ export function resolveFinish(
 		}
 	}
 
-	const inputs: BoundInputs = {
-		profile: MATERIAL_PROFILE as MaterialProfile,
+	const surface = {
 		color,
 		roughness: normalizedOverrides?.roughness ?? baseRecipe.roughness,
 		metalness: normalizedOverrides?.metalness ?? baseRecipe.metalness,
@@ -352,5 +352,16 @@ export function resolveFinish(
 			maps: provenanceMaps,
 		},
 	};
+	const inputs: BoundInputs =
+		baseRecipe.profile === MATERIAL_CUTOUT_PROFILE
+			? { profile: MATERIAL_CUTOUT_PROFILE, ...surface, alphaCutoff: baseRecipe.alphaCutoff }
+			: baseRecipe.profile === MATERIAL_GLOW_PROFILE
+				? {
+						profile: MATERIAL_GLOW_PROFILE,
+						...surface,
+						emissionColor: baseRecipe.emissionColor,
+						emissionStrength: baseRecipe.emissionStrength,
+					}
+				: { profile: MATERIAL_PROFILE, ...surface };
 	return { inputs: deepFreeze(inputs), issues: dedupeMaterialIssues(issues) };
 }

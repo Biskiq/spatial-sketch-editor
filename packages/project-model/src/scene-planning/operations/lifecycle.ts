@@ -22,6 +22,7 @@ import {
 	SCENE_NAME_LIMIT,
 } from './types';
 import { finalizeSceneCandidate, sameSceneValues } from '../record-scope';
+import { clearInvalidFixtureGlow, withoutFixtureGlow } from '../fixture-links';
 import { type SceneSupportChoice } from '../support';
 import { type CameraFreeSceneDocument as SceneDocument } from '../../units/types';
 
@@ -101,14 +102,16 @@ export function planDuplicateOne(input: {
 	});
 	if (support.kind !== 'resolved') return support;
 
-	const duplicate: SceneEntity = {
+	// The copy is independent and ungrouped, so it owns no emitter: the source's
+	// linked Glow is cleared rather than left pointing at another group's Point.
+	const duplicate: SceneEntity = withoutFixtureGlow({
 		...cloneEntityWithId(target.entity, input.newEntityId),
 		position: [
 			target.entity.position[0] + DUPLICATE_OFFSET_METERS,
 			target.entity.position[1],
 			target.entity.position[2] + DUPLICATE_OFFSET_METERS,
 		],
-	};
+	});
 	const after: SceneDocument = { ...scene, entities: [...scene.entities, duplicate] };
 	const finalized = finalizeSceneCandidate({
 		before: scene,
@@ -156,8 +159,17 @@ export function planDeleteOne(input: {
 			[input.entityId],
 		);
 	}
-	const entities = scene.entities.filter((entity) => entity.id !== input.entityId);
+	const remaining = scene.entities.filter((entity) => entity.id !== input.entityId);
 	const clusters = cleanupClusters(scene.clusters, [input.entityId]);
+	// Deleting an emitter (or pruning its group below two members) invalidates
+	// every link that named it. Clearing happens in this same candidate, so the
+	// accepted result is always one the codec would admit again.
+	const cleared = clearInvalidFixtureGlow({
+		...scene,
+		entities: remaining,
+		...(clusters === undefined ? { clusters: undefined } : { clusters }),
+	} as SceneDocument);
+	const entities = cleared.entities;
 	const after: SceneDocument = {
 		...scene,
 		entities,
@@ -176,8 +188,8 @@ export function planDeleteOne(input: {
 		after,
 		scope: {
 			operationKind: 'delete-one',
-			changedEntityIds: [],
-			changedEntityFields: [],
+			changedEntityIds: cleared.clearedEntityIds,
+			changedEntityFields: cleared.clearedEntityIds.map(() => 'fixtureGlow'),
 			createdEntityIds: [],
 			removedEntityIds: [input.entityId],
 			...(prunedClusterIds.length === 0

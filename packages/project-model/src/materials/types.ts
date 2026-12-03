@@ -19,8 +19,17 @@
  * recipe revision.
  */
 
-/** The one admitted material family and evaluator version. */
-export const MATERIAL_PROFILE = 'pbr-metallic-roughness/v1' as const;
+import {
+	MATERIAL_CUTOUT_PROFILE,
+	MATERIAL_GLOW_PROFILE,
+	MATERIAL_PROFILE,
+	MATERIAL_THIN_PANE_PROFILE,
+	materialFamily,
+	type MaterialFamily,
+} from './family';
+
+/** The one frozen material family and evaluator version. */
+export { MATERIAL_PROFILE };
 export type MaterialProfile = typeof MATERIAL_PROFILE;
 
 /** The capability a consumer declares for a material resource. */
@@ -117,11 +126,12 @@ export type Maps<I> = {
 };
 
 /**
- * One normalized recipe. Every field is present after `readRecipe`; `maps` is
- * an empty object when no map is bound.
+ * The opaque PBR surface signals every physical family shares.
+ *
+ * A family variant adds only its own keys to this set; the readers reuse the
+ * same clauses, so a recipe that is opaque today keeps exactly its bytes.
  */
-export type Recipe = {
-	readonly profile: MaterialProfile;
+export type PbrSurfaceRecipe = {
 	readonly color: string;
 	readonly roughness: number;
 	readonly metalness: number;
@@ -130,6 +140,50 @@ export type Recipe = {
 	readonly mapping: Mapping;
 	readonly maps: Maps<Hash>;
 };
+
+/** The frozen opaque family: exactly the pre-P7 grammar and identity. */
+export type OpaqueRecipe = PbrSurfaceRecipe & {
+	readonly profile: typeof MATERIAL_PROFILE;
+};
+
+/** Opaque PBR plus a required finite coverage threshold in (0, 1]. */
+export type CutoutRecipe = PbrSurfaceRecipe & {
+	readonly profile: typeof MATERIAL_CUTOUT_PROFILE;
+	readonly alphaCutoff: number;
+};
+
+/** Opaque PBR plus the declared linear emission (colour once converted). */
+export type GlowRecipe = PbrSurfaceRecipe & {
+	readonly profile: typeof MATERIAL_GLOW_PROFILE;
+	/** Canonical sRGB `#rrggbb`; converted once at evaluation. */
+	readonly emissionColor: string;
+	/** Finite, in [0, 1]. */
+	readonly emissionStrength: number;
+};
+
+/**
+ * The conditional thin-pane grammar: literal colour and roughness only.
+ *
+ * It has no maps, metalness, alpha blending, volume, shadow tint or nesting, so
+ * a pane cannot become a general glass authoring surface. The reader refuses it
+ * until the optical lane is admitted.
+ */
+export type ThinPaneRecipe = {
+	readonly profile: typeof MATERIAL_THIN_PANE_PROFILE;
+	readonly color: string;
+	/** Finite, in [0, 0.2]. */
+	readonly roughness: number;
+};
+
+/**
+ * One normalized recipe. Every field is present after `readRecipe`; `maps` is
+ * an empty object when no map is bound.
+ *
+ * The conditional pane grammar is deliberately outside this union: it is not
+ * admitted to any persisted or user-facing path until its optical lane passes,
+ * so no consumer can accidentally read a pane as a physical surface.
+ */
+export type Recipe = OpaqueRecipe | CutoutRecipe | GlowRecipe;
 
 export type CatalogueBaseRef = { readonly catalogue: string };
 export type MaterialBaseRef = { readonly material: Hash };
@@ -226,13 +280,8 @@ export type FinishProvenance = {
 	readonly maps: Readonly<Record<MapRole, FieldProvenance>>;
 };
 
-/**
- * The effective, untreated inputs of one Finish. Treatment is a render-layer
- * concern; these values are what a Treatment starts from and what inspection
- * reports before treatment.
- */
-export type BoundInputs = {
-	readonly profile: MaterialProfile;
+/** The effective PBR surface signals every physical family shares. */
+export type PbrBoundSurface = {
 	readonly color: string;
 	readonly roughness: number;
 	readonly metalness: number;
@@ -242,6 +291,40 @@ export type BoundInputs = {
 	readonly maps: ResolvedMaps;
 	readonly provenance: FinishProvenance;
 };
+
+export type OpaqueBoundInputs = PbrBoundSurface & {
+	readonly profile: typeof MATERIAL_PROFILE;
+};
+
+export type CutoutBoundInputs = PbrBoundSurface & {
+	readonly profile: typeof MATERIAL_CUTOUT_PROFILE;
+	readonly alphaCutoff: number;
+};
+
+export type GlowBoundInputs = PbrBoundSurface & {
+	readonly profile: typeof MATERIAL_GLOW_PROFILE;
+	readonly emissionColor: string;
+	readonly emissionStrength: number;
+};
+
+/**
+ * The effective, untreated inputs of one Finish, discriminated by family.
+ * Treatment is a render-layer concern; these values are what a Treatment starts
+ * from and what inspection reports before treatment.
+ */
+export type BoundInputs = OpaqueBoundInputs | CutoutBoundInputs | GlowBoundInputs;
+
+/** The family of one resolved input, from the same authority as its recipe. */
+export function boundInputsFamily(inputs: BoundInputs): MaterialFamily {
+	const family = materialFamily(inputs.profile);
+	if (family === null) throw new Error(`unadmitted material profile ${inputs.profile}`);
+	return family;
+}
+
+/** A resolved input's map bindings, or `undefined` for a family with none. */
+export function boundInputsMaps(inputs: BoundInputs): ResolvedMaps {
+	return inputs.maps;
+}
 
 /** The metric UV basis and surface dimensions a `target`/`surface` mapping needs. */
 export type TargetMetricBasis = {
@@ -279,6 +362,14 @@ export type TargetFacts = {
 	/** The geometry or asset revision these facts were derived from. */
 	readonly geometryRevision: string;
 	readonly metricBasis?: TargetMetricBasis;
+	/**
+	 * The retained representation that owns the resolved Finish. `native` is a
+	 * primitive, a native Form or a Layout surface whose transformed UV0 is the
+	 * same chart in the colour, depth and shadow passes; `imported` is an
+	 * imported model's own geometry or remap. Absent means `native`, which is
+	 * every pre-P7 caller.
+	 */
+	readonly representation?: 'native' | 'imported';
 	/**
 	 * A terminal qualification outcome from the host's analysis. `unsupported`
 	 * means the approved bytes were read but cannot be represented by this
@@ -334,6 +425,8 @@ export type SamplingEntry = {
 export type BoundFinish = {
 	readonly subject: string;
 	readonly geometryRevision: string;
+	/** The family discriminator the binding was qualified under. */
+	readonly profile: string;
 	readonly samples: readonly SamplingEntry[];
 	readonly draws: readonly string[];
 };

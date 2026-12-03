@@ -74,8 +74,8 @@ function snapshotOf(entity: SceneArtworkEntity): StageReadSnapshot {
 					data: sceneData
 				},
 				resources: {
-					header: { formatVersion: 3, contentRevision: 'sha256-resources' },
-					data: { formatVersion: 3, resources: [] }
+					header: { formatVersion: 4, contentRevision: 'sha256-resources' },
+					data: { formatVersion: 4, resources: [] }
 				}
 			}
 		} as unknown as ProjectEnvelope

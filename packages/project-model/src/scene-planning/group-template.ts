@@ -57,12 +57,27 @@ const GROUP_SURFACES = ['floor', 'ceiling', 'wall'] as const;
 type DistributiveOmit<T, Key extends PropertyKey> = T extends unknown ? Omit<T, Key> : never;
 
 /**
+ * One model member keeps its linked Glow as a member **index**, never as a
+ * captured entity id: the template travels between projects, so the referent is
+ * the emitter's position in this template's own member order. Placement maps
+ * that index onto the Point id it allocates, and nothing is ever inferred from a
+ * name, a member order or proximity.
+ */
+export type GroupTemplateModelMember = DistributiveOmit<
+	SceneModelEntity,
+	'id' | 'materialInstanceId' | 'fixtureGlow'
+> & {
+	/** A distinct Point member's index in `[0, memberCount)`. */
+	readonly fixtureGlowEmitterMemberIndex?: number;
+};
+
+/**
  * One member is a Scene entity record without its captured id and without a
  * project Finish. `scale` is carried exactly; a form's size is its own source.
  */
 export type GroupTemplateMember =
 	| DistributiveOmit<SceneLightEntity, 'id'>
-	| DistributiveOmit<SceneModelEntity, 'id' | 'materialInstanceId'>
+	| GroupTemplateModelMember
 	| DistributiveOmit<SceneFormEntity, 'id' | 'materialInstanceId'>
 	| DistributiveOmit<ScenePrimitiveEntity, 'id' | 'materialInstanceId'>;
 
@@ -85,7 +100,7 @@ export type GroupTemplateReadResult =
 	| { readonly success: false; readonly issues: readonly GroupTemplateIssue[] };
 
 /** The member source the canonical writer and the parser share. */
-type TemplateMemberSource = GroupTemplateMember | SceneEntity;
+export type TemplateMemberSource = GroupTemplateMember | SceneEntity;
 
 function copyVec3(value: readonly [number, number, number]): Vec3 {
 	return [value[0], value[1], value[2]];
@@ -95,7 +110,7 @@ function copyVec3(value: readonly [number, number, number]): Vec3 {
  * The canonical shape of one admitted member: explicit fields only, so a
  * captured id or project Finish is dropped. Artwork has no template shape.
  */
-function templateMemberOf(source: TemplateMemberSource): GroupTemplateMember | null {
+export function templateMemberOf(source: TemplateMemberSource): GroupTemplateMember | null {
 	switch (source.kind) {
 		case 'artwork':
 			return null;
@@ -136,6 +151,10 @@ function templateMemberOf(source: TemplateMemberSource): GroupTemplateMember | n
 				position: copyVec3(source.position),
 				rotation: copyVec3(source.rotation),
 				...(source.scale === undefined ? {} : { scale: source.scale }),
+				...('fixtureGlowEmitterMemberIndex' in source &&
+				source.fixtureGlowEmitterMemberIndex !== undefined
+					? { fixtureGlowEmitterMemberIndex: source.fixtureGlowEmitterMemberIndex }
+					: {}),
 			};
 		case 'form':
 			return {
@@ -203,6 +222,75 @@ export function canonicalGroupTemplateBytes(template: GroupTemplate): Uint8Array
 	return new TextEncoder().encode(canonicalGroupTemplateJson(template));
 }
 
+/**
+ * Validate the template's own linked-Glow indices once every member is read.
+ *
+ * The index is the only legal spelling: it must be an integer inside the member
+ * list, it must name a **distinct** Point member, and it must sit on a model.
+ * Everything else is a structural refusal, because an invalid template that got
+ * as far as placement would allocate a referent nothing guarantees.
+ */
+function validateFixtureGlowIndices(
+	members: readonly GroupTemplateMember[],
+	issues: SceneDocumentIssue[],
+): void {
+	for (const [index, member] of members.entries()) {
+		if (member.kind !== 'model' || member.fixtureGlowEmitterMemberIndex === undefined) continue;
+		const path = `$.members[${index}].fixtureGlowEmitterMemberIndex`;
+		const referent = member.fixtureGlowEmitterMemberIndex;
+		if (!Number.isInteger(referent) || referent < 0 || referent >= members.length) {
+			addIssue(
+				issues,
+				path,
+				'invalid_fixture_glow_index',
+				`${path} must be an integer in [0, ${members.length})`,
+			);
+			continue;
+		}
+		if (referent === index) {
+			addIssue(
+				issues,
+				path,
+				'invalid_fixture_glow_index',
+				`${path} must name a distinct emitter member`,
+			);
+			continue;
+		}
+		const emitter = members[referent]!;
+		if (emitter.kind !== 'light' || emitter.light !== 'point') {
+			addIssue(
+				issues,
+				path,
+				'fixture_glow_not_point',
+				`${path} must name a Point light member`,
+			);
+		}
+	}
+}
+
+/**
+ * Map one template member's Glow index onto the ids one placement allocated.
+ *
+ * Allocation is the only place an index becomes an entity id: the caller passes
+ * the exact ids it captured in member order, so two copies of one template own
+ * two different Points and never share a referent. `undefined` means the member
+ * carries no link; the template validator has already fixed the referent's kind
+ * and distinctness.
+ */
+export function fixtureGlowForMember(
+	member: GroupTemplateMember,
+	entityIds: readonly string[],
+): { readonly emitterId: string } | undefined {
+	if (member.kind !== 'model') return undefined;
+	const index = member.fixtureGlowEmitterMemberIndex;
+	if (index === undefined) return undefined;
+	const emitterId = entityIds[index];
+	if (emitterId === undefined) {
+		throw new Error(`fixtureGlowEmitterMemberIndex ${index} has no allocated member id`);
+	}
+	return { emitterId };
+}
+
 const TEMPLATE_MEMBER_ID = '__group-template-member__';
 
 const memberParserOptions = {
@@ -261,6 +349,7 @@ export function readGroupTemplate(input: unknown): GroupTemplateReadResult {
 			if (member !== null) members.push(member);
 		}
 	}
+	if (issues.length === 0) validateFixtureGlowIndices(members, issues);
 	if (issues.length > 0 || rawName === undefined) return { success: false, issues };
 	const template = canonicalGroupTemplate({ name: rawName, members });
 	return { success: true, template, canonicalJson: canonicalGroupTemplateJson(template) };
@@ -286,8 +375,20 @@ function readGroupTemplateMember(
 			return null;
 		}
 	}
+	if ('fixtureGlow' in input) {
+		addIssue(
+			issues,
+			`${path}.fixtureGlow`,
+			'unknown-key',
+			'A group template member spells its linked Glow as fixtureGlowEmitterMemberIndex',
+		);
+		return null;
+	}
+	const rawGlowIndex = input.fixtureGlowEmitterMemberIndex;
+	const memberInput: Record<string, unknown> = { ...input };
+	delete memberInput.fixtureGlowEmitterMemberIndex;
 	const parsed = parseEntity(
-		{ ...input, id: TEMPLATE_MEMBER_ID },
+		{ ...memberInput, id: TEMPLATE_MEMBER_ID },
 		path,
 		issues,
 		memberParserOptions,
@@ -324,6 +425,26 @@ function readGroupTemplateMember(
 		);
 		return null;
 	}
+	if (rawGlowIndex !== undefined) {
+		if (member.kind !== 'model') {
+			addIssue(
+				issues,
+				`${path}.fixtureGlowEmitterMemberIndex`,
+				'invalid_fixture_glow_index',
+				'Only a model member may link a Glow emitter',
+			);
+			return null;
+		}
+		if (typeof rawGlowIndex !== 'number' || !Number.isInteger(rawGlowIndex)) {
+			addIssue(
+				issues,
+				`${path}.fixtureGlowEmitterMemberIndex`,
+				'invalid_fixture_glow_index',
+				'fixtureGlowEmitterMemberIndex must be an integer member index',
+			);
+			return null;
+		}
+	}
 	if (member.kind === 'model' && pinnedShippedModel(member.assetId) === null) {
 		addIssue(
 			issues,
@@ -333,7 +454,9 @@ function readGroupTemplateMember(
 		);
 		return null;
 	}
-	return member;
+	return typeof rawGlowIndex === 'number' && member.kind === 'model'
+		? { ...member, fixtureGlowEmitterMemberIndex: rawGlowIndex }
+		: member;
 }
 
 /** The pinned production record of one shipped model, or `null`. */
@@ -414,186 +537,3 @@ export function admittedModelContact(input: {
 	return { kind: 'contact', value: definition.contactMinY };
 }
 
-export type GroupTemplateExtraction =
-	| {
-			readonly kind: 'template';
-			readonly template: GroupTemplate;
-			/** The frame origin each member's stored position is relative to. */
-			readonly origin: Vec3;
-			/** The admitted contact used per member; `null` for a light. */
-			readonly contacts: readonly (number | null)[];
-	  }
-	| SceneOperationRefusal;
-
-/**
- * Extract one accepted cluster as a template frame. Read-only: nothing is
- * mutated, minted or written. The origin X/Z is the rigid pivot; the origin Y is
- * the highest support at or below the group's lowest point, resolved there.
- */
-export function groupTemplateFromCluster(input: {
-	readonly scene: SceneDocument;
-	readonly layout: LayoutDocumentWallFirst;
-	readonly sourceContentId: string;
-	readonly clusterId: string;
-	readonly definitions?: readonly NormalizedPlacementDefinition[];
-}): GroupTemplateExtraction {
-	const cluster = (input.scene.clusters ?? []).find(
-		(candidate) => candidate.id === input.clusterId,
-	);
-	if (cluster === undefined) {
-		return refusal(
-			'missing-target',
-			`No Scene cluster "${input.clusterId}" exists in the accepted source.`,
-			[input.clusterId],
-		);
-	}
-	const name = cluster.name.trim();
-	if (name.length === 0 || name.length > GROUP_TEMPLATE_NAME_MAX_LENGTH) {
-		return refusal(
-			'invalid-template',
-			`Group "${cluster.name}" has a name outside the template limit.`,
-			[input.clusterId],
-		);
-	}
-	if (cluster.memberIds.length < GROUP_TEMPLATE_MIN_MEMBERS) {
-		return refusal(
-			'invalid-template',
-			`Group "${cluster.name}" has fewer than ${GROUP_TEMPLATE_MIN_MEMBERS} members.`,
-			[input.clusterId],
-		);
-	}
-	if (cluster.memberIds.length > GROUP_TEMPLATE_MAX_MEMBERS) {
-		return refusal(
-			'invalid-template',
-			`Group "${cluster.name}" has more than ${GROUP_TEMPLATE_MAX_MEMBERS} members.`,
-			[input.clusterId, 'group-too-large'],
-		);
-	}
-	const definitions = new Map(
-		(input.definitions ?? []).map((definition) => [definition.definitionKey, definition]),
-	);
-	const members: GroupTemplateMember[] = [];
-	const contacts: (number | null)[] = [];
-	const positions: Vec3[] = [];
-	let lowest = Infinity;
-	for (const memberId of cluster.memberIds) {
-		const entity = input.scene.entities.find((candidate) => candidate.id === memberId);
-		if (entity === undefined) {
-			return refusal(
-				'missing-target',
-				`Group "${cluster.name}" names Scene entity "${memberId}", which does not exist.`,
-				[input.clusterId, memberId],
-			);
-		}
-		const contact = memberContact(entity, definitions);
-		if (contact.kind === 'rejected') return contact;
-		const member = templateMemberOf(entity);
-		if (member === null) {
-			return refusal(
-				'ineligible-member',
-				`"${entity.name}" cannot be saved in a group: Artwork stays in its project.`,
-				[memberId],
-			);
-		}
-		// A form already carries its per-axis size in its source, and the contact
-		// read below includes it, so only a whole-entity scale multiplies it.
-		const base =
-			contact.value === null
-				? entity.position[1]
-				: entity.position[1] + entityScale(entity) * contact.value;
-		lowest = Math.min(lowest, base);
-		members.push(member);
-		contacts.push(contact.value);
-		positions.push(entity.position);
-	}
-	if (!Number.isFinite(lowest)) {
-		return refusal('invalid-value', 'A group needs finite member positions.', [cluster.id]);
-	}
-	const pivot = rigidPivot(positions);
-	if (pivot === null) {
-		return refusal('invalid-value', 'A group needs finite member positions.', [cluster.id]);
-	}
-	const support = resolveSceneSupportAtOrBelow({
-		layout: input.layout,
-		sourceContentId: input.sourceContentId,
-		point: [pivot.x, pivot.z],
-		ceiling: lowest,
-	});
-	if (support.kind === 'refused') {
-		return refusal(
-			support.code,
-			`Group "${cluster.name}" has no support beneath it: ${support.message}`,
-			support.candidates.map((candidate) => candidate.orderKey),
-		);
-	}
-	const origin: Vec3 = [pivot.x, support.support.elevation, pivot.z];
-	const framed = members.map((member): GroupTemplateMember => {
-		const local: Vec3 = [
-			member.position[0] - origin[0],
-			member.position[1] - origin[1],
-			member.position[2] - origin[2],
-		];
-		return templateMemberOf({ ...member, position: local } as GroupTemplateMember) ?? member;
-	});
-	return {
-		kind: 'template',
-		template: canonicalGroupTemplate({ name, members: framed }),
-		origin,
-		contacts,
-	};
-}
-
-function memberContact(
-	entity: SceneEntity,
-	definitions: ReadonlyMap<string, NormalizedPlacementDefinition>,
-): { readonly kind: 'contact'; readonly value: number | null } | SceneOperationRefusal {
-	if (entity.kind === 'light') return { kind: 'contact', value: null };
-	if (entity.kind === 'artwork') {
-		return refusal(
-			'ineligible-member',
-			`"${entity.name}" cannot be saved in a group: Artwork stays in its project.`,
-			[entity.id],
-		);
-	}
-	const support = floorTransformSupport(entity);
-	if (!support.supported) {
-		return refusal(
-			'ineligible-member',
-			`"${entity.name}" cannot be saved in a group: ${support.message}`,
-			[entity.id],
-		);
-	}
-	if (entity.kind === 'model') {
-		const admitted = admittedModelContact({
-			assetId: entity.assetId,
-			name: entity.name,
-			definitions,
-		});
-		if (admitted.kind === 'rejected') {
-			return refusal(
-				'ineligible-member',
-				`"${entity.name}" cannot be saved yet: ${admitted.message}`,
-				[entity.id, ...admitted.diagnostics.map((diagnostic) => diagnostic.message)],
-			);
-		}
-		return { kind: 'contact', value: admitted.value };
-	}
-	const analytical =
-		entity.kind === 'form' ? sceneFormContactMinY(entity.form) : analyticalContactMinY(entity);
-	if (analytical === null) {
-		return refusal(
-			'ineligible-member',
-			`"${entity.name}" has no honest floor contact and cannot be saved in a group.`,
-			[entity.id],
-		);
-	}
-	const read = readContactMinY(entity, analytical);
-	if (read.kind === 'rejected') {
-		return refusal(
-			'ineligible-member',
-			`"${entity.name}" cannot be saved in a group: ${read.message}`,
-			[entity.id],
-		);
-	}
-	return { kind: 'contact', value: read.value };
-}

@@ -19,12 +19,8 @@
  *  keep an image untinted is removed with the image when no other map override
  *  remains and the patch does not itself author the colour.
  */
-import {
-	normalizeOffset,
-	normalizeRotation,
-	pruneOverrides,
-	readOverrides,
-} from '../../materials/read';
+import { pruneOverrides, readOverrides } from '../../materials/read-finish';
+import { normalizeOffset, normalizeRotation } from '../../materials/read';
 import { catalogueRecipe } from '../../materials/catalogue';
 import { NEUTRAL_RECIPE } from '../../materials/neutral';
 import {

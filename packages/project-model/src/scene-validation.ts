@@ -9,6 +9,15 @@ export type SceneValidationOptions = {
 	 * their named policy; no authored field carries this choice.
 	 */
 	connectivity?: SceneConnectivityPolicy;
+	/**
+	 * Whether the private project-Scene entity projection is in force.
+	 *
+	 * Only the owning Scene unit (after its own version check) and the admitted
+	 * project runtime set this. Standalone world-local Scene 1 leaves it off, so
+	 * the project-only `fixtureGlow` key is an unknown key there, exactly as the
+	 * format contract requires.
+	 */
+	projectSceneLinks?: boolean;
 	/** Catalogue seam: the model cannot know which asset IDs a host ships. */
 	isKnownAssetId?: (assetId: string) => boolean;
 	/** Catalogue seam for material definitions. */
@@ -19,6 +28,7 @@ export type SceneValidationOptions = {
 
 export type ResolvedSceneValidationOptions = {
 	connectivity: SceneConnectivityPolicy;
+	projectSceneLinks: boolean;
 	isKnownAssetId: (assetId: string) => boolean;
 	isKnownMaterialId: (materialId: string) => boolean;
 	isSceneObjectFallback: (value: unknown) => value is SceneObjectFallback;
@@ -79,6 +89,7 @@ export function withSceneValidationOptions(
 ): ResolvedSceneValidationOptions {
 	return {
 		connectivity: options.connectivity ?? 'single-component',
+		projectSceneLinks: options.projectSceneLinks ?? false,
 		isKnownAssetId: options.isKnownAssetId ?? (() => true),
 		isKnownMaterialId: options.isKnownMaterialId ?? ((id) => MATERIAL_IDS.has(id)),
 		isSceneObjectFallback:

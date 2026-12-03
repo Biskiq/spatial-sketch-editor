@@ -59,6 +59,7 @@ import {
 	type MaterialTreatment,
 } from './material-descriptor';
 import {
+	applyLinkedEmission,
 	createFinishMaterial,
 	missingFinishViews,
 	type FinishTextureViews,
@@ -310,7 +311,8 @@ function construct(
 				}
 				return createFinishMaterial(descriptor, views);
 			}
-			return new MeshStandardMaterial({
+			{
+			const material = new MeshStandardMaterial({
 				color: descriptor.color,
 				...(descriptor.polygonOffset
 					? {
@@ -335,6 +337,9 @@ function construct(
 					: { normalScale: new Vector2(descriptor.normalScale[0], descriptor.normalScale[1]) }),
 				...(bound === null ? {} : bound),
 			});
+			applyLinkedEmission(material, descriptor);
+			return material;
+			}
 		case 'basic':
 			return new MeshBasicMaterial({
 				color: descriptor.color,

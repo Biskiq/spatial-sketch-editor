@@ -251,16 +251,17 @@ export {
 	canonicalGroupTemplate,
 	canonicalGroupTemplateBytes,
 	canonicalGroupTemplateJson,
-	groupTemplateFromCluster,
 	GROUP_TEMPLATE_MAX_MEMBERS,
 	GROUP_TEMPLATE_MIN_MEMBERS,
 	GROUP_TEMPLATE_NAME_MAX_LENGTH,
 	readGroupTemplate,
 } from './group-template';
 
+export { groupTemplateFromCluster } from './group-template-extract';
+export type { GroupTemplateExtraction } from './group-template-extract';
+
 export type {
 	GroupTemplate,
-	GroupTemplateExtraction,
 	GroupTemplateIssue,
 	GroupTemplateMember,
 	GroupTemplateReadResult,

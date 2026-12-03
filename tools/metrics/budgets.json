@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 786,
+			"lines": 667,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{
@@ -387,7 +387,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 707,
+			"lines": 693,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
 		},
 		{
@@ -502,7 +502,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 668,
+			"lines": 661,
 			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract."
 		},
 		{
@@ -1116,7 +1116,7 @@
 			"file": "packages/project-model/src/scene-codec/parse-document.ts",
 			"name": "validateSemantics",
 			"line": 607,
-			"lines": 253,
+			"lines": 252,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1178,8 +1178,8 @@
 		{
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
-			"line": 354,
-			"lines": 237,
+			"line": 361,
+			"lines": 216,
 			"reason": "The Scene Finish projection over one canonical material contract."
 		},
 		{

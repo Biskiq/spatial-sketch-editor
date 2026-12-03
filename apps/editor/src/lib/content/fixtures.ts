@@ -72,6 +72,10 @@ function fixture(
 					fallback: 'lamp',
 					position: [0, 0, 0],
 					rotation: [0, 0, 0],
+					// P7: the qualified receiver follows this template's Point member.
+					// Placement maps the index onto the id that copy allocates, so two
+					// placements (or two copies) never share an emitter.
+					fixtureGlowEmitterMemberIndex: 1,
 				},
 				{
 					kind: 'light',

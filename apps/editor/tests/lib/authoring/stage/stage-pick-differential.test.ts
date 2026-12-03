@@ -158,7 +158,7 @@ describe('S03 recorded pre-change selection differential', () => {
 			// unchanged (266 generationId values; 16 contentRevision values; 0
 			// other diffs across 2,400 samples).
 			// ML1 Layout 13 updates only identifiers because the canonical Layout
-			// document now serializes `formatVersion: 14`: 266 generationId values
+			// document now serializes `formatVersion: 15`: 266 generationId values
 			// plus 132 references derived from them (100 subRef, 16 componentId, 16
 			// capabilityId). Every winner, point and pick field is unchanged (0
 			// non-identifier diffs across 2,400 samples).

@@ -1,7 +1,7 @@
 /** The shared Finish plan context, built once per call. */
 
 import { type PlannerOutcome, type PlannerRequest } from '../../f4/types';
-import { pruneOverrides } from '../../materials/read';
+import { pruneOverrides } from '../../materials/read-finish';
 import { type MaterialId, type SceneMaterialInstance } from '../../scene';
 import { type Kind } from './kinds';
 import {

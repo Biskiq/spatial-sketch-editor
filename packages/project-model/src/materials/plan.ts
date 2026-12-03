@@ -55,7 +55,8 @@ export type FinishSamplingPlanEntry = {
  * scalar edit cannot disagree with the sampling graph.
  */
 export type FinishSamplingPlan = {
-	readonly profile: 'pbr-metallic-roughness/v1';
+	/** The family discriminator this plan was bound for. */
+	readonly profile: string;
 	readonly version: typeof FINISH_SAMPLING_PLAN_VERSION;
 	readonly entries: readonly FinishSamplingPlanEntry[];
 };
@@ -100,6 +101,7 @@ export function finishSamplingPlanKey(plan: FinishSamplingPlan): string {
 
 /** The plan for one bound Finish, in canonical role order. */
 export function finishSamplingPlan(bound: {
+	readonly profile: string;
 	readonly samples: readonly SamplingEntry[];
 }): FinishSamplingPlan {
 	const entries = [...bound.samples]
@@ -120,7 +122,7 @@ export function finishSamplingPlan(bound: {
 			}),
 		);
 	return Object.freeze({
-		profile: 'pbr-metallic-roughness/v1',
+		profile: bound.profile,
 		version: FINISH_SAMPLING_PLAN_VERSION,
 		entries: Object.freeze(entries),
 	});

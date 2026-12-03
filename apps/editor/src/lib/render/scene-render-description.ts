@@ -45,6 +45,8 @@ import type {
 	ScenePrimitiveEntity,
 } from '@portfolio/project-model/scene';
 import type { FormMesh } from '@portfolio/geometry-core';
+import { linkedGlowFor } from './materials/finish-glow';
+import { modelLook } from './materials/finish-family';
 import { materialKey } from './resources/material-descriptor';
 import {
 	geometryKeyOf,
@@ -457,6 +459,11 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 			look?.roughness ?? '-',
 			look?.metalness ?? '-',
 			look?.normalScale?.join(',') ?? '-',
+			// Emission is a drawn-result input: an authored Glow stop or a linked
+			// emitter's changed colour/intensity must restyle this one fixture.
+			look?.emissive === undefined ? '-' : String(look.emissive),
+			look?.emissiveIntensity === undefined ? '-' : String(look.emissiveIntensity),
+			look?.emissiveLinear === undefined ? '-' : look.emissiveLinear.join(','),
 			// The legacy variant seed predates Finish, so two structurally
 			// different plans can share it. Include the plan and its resolved image
 			// sources so a restyle cannot retain the previous graph or bytes.
@@ -515,25 +522,11 @@ function sceneModelItem(
 				{ kind: 'legacy', uvSets: [0, 1], normalFrameSets: [0, 1] },
 			)
 		: null;
-	const look: SceneModelLook | null =
-		effective === null
-			? null
-			: {
-					color:
-						typeof effective.material.color === 'string' ? effective.material.color : '#ffffff',
-					roughness: effective.material.roughness,
-					metalness: effective.material.metalness,
-					variantSeed: effective.textures?.variantSeed ?? 'v-legacy',
-					slotUris: effective.textures?.slotUris ?? {},
-					...(effective.material.normalScale === undefined
-						? {}
-						: { normalScale: effective.material.normalScale }),
-					...(effective.material.finish === undefined ? {} : { finish: effective.material.finish }),
-					...(effective.textures?.views === undefined ? {} : { views: effective.textures.views }),
-					...(entity.materialInstanceId !== undefined
-						? { finishKey: `project:${entity.materialInstanceId}` }
-						: {}),
-				};
+	// The linked Glow is resolved once here, against the shared light evaluation,
+	// and carried as linear emission. An authored Glow (no link) keeps its own
+	// descriptor values; nothing is derived from a neighbour or a name.
+	const linkedGlow = linkedGlowFor(scene, entity, effective?.inputs?.profile ?? null);
+	const look = modelLook({ effective, materialInstanceId: entity.materialInstanceId, linkedGlow });
 	const footprint = scene.modelFootprints?.get(entity.assetId);
 	return describeSceneModel({
 		id: entity.id,

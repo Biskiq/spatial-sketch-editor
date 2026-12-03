@@ -6,6 +6,7 @@ import {
 } from '../../scene';
 import { validateArtworkLibrary, validateSceneDocument } from '../../scene-codec/validate';
 import { withSceneValidationOptions } from '../../scene-validation';
+
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import { sameSky, SCENE_SKY_DEFAULT } from '../sky-presets';
 import {
@@ -428,15 +429,21 @@ export function validateCameraFreeScenePayload(
 	const environment =
 		record.environment === undefined ? undefined : readEnvironment(reader, record.environment);
 	if (reader.issues.length > 0) return failed(reader);
-	const delegated = validateSceneDocument({
-		formatVersion: SCENE_WORLD_LOCAL_FORMAT_VERSION,
-		textures: record.textures,
-		materials: record.materials,
-		entities: record.entities,
-		...(record.clusters === undefined ? {} : { clusters: record.clusters }),
-		navigationNodes: [],
-		connections: [],
-	});
+	// The unit has already checked its own version above, so this is the one
+	// private project-Scene entity projection: `fixtureGlow` is admitted here and
+	// nowhere else. Standalone world-local Scene 1 keeps its exact grammar.
+	const delegated = validateSceneDocument(
+		{
+			formatVersion: SCENE_WORLD_LOCAL_FORMAT_VERSION,
+			textures: record.textures,
+			materials: record.materials,
+			entities: record.entities,
+			...(record.clusters === undefined ? {} : { clusters: record.clusters }),
+			navigationNodes: [],
+			connections: [],
+		},
+		{ projectSceneLinks: true },
+	);
 	if (!delegated.success) return { success: false, issues: delegatedIssues(delegated.issues) };
 	const document = delegated.document;
 	const surfaceFinishes = readSurfaceFinishes(reader, record.surfaceFinishes, document.materials);

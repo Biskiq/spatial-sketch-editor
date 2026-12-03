@@ -53,6 +53,7 @@ export type {
 	SceneEntityBase,
 	SceneEntityTransform,
 	SceneEnvironment,
+	SceneFixtureGlowLink,
 	SceneFormAnchor,
 	SceneFormEntity,
 	SceneFormPlane,

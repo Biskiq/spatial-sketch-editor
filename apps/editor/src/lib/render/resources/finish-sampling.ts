@@ -25,7 +25,12 @@
  * multiply or decode a second time. `colorNode`, `roughnessNode`,
  * `metalnessNode`, `aoNode` and `normalNode` carry the whole plan.
  */
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Texture } from 'three/webgpu';
+import {
+	LinearSRGBColorSpace,
+	MeshBasicNodeMaterial,
+	MeshStandardNodeMaterial,
+	type Texture,
+} from 'three/webgpu';
 import {
 	bitangentView,
 	color,
@@ -41,6 +46,7 @@ import {
 	uv,
 	vec2,
 	vec3,
+	vec4,
 } from 'three/tsl';
 import type {
 	FinishMapRole,
@@ -61,6 +67,19 @@ type TslNode = any;
  * bug, not a silent untextured surface: the material key would otherwise claim a
  * sample it cannot draw.
  */
+/** Set a linked Glow's exact linear emission on a constructed standard material. */
+export function applyLinkedEmission(
+	material: { emissive: { setRGB(r: number, g: number, b: number, colorSpace: string): void }; emissiveIntensity: number },
+	descriptor: StandardMaterialDescriptor,
+): void {
+	if (descriptor.emissiveLinear === undefined) return;
+	const [r, g, b] = descriptor.emissiveLinear;
+	material.emissive.setRGB(r, g, b, LinearSRGBColorSpace);
+	// The linked factor is already inside the value; an authored intensity must
+	// not multiply it a second time.
+	material.emissiveIntensity = 1;
+}
+
 export function missingFinishViews(
 	descriptor: StandardMaterialDescriptor,
 	views: FinishTextureViews | undefined,
@@ -172,6 +191,23 @@ export function finishSampleNode(
 	cache?: SampleCache,
 ): TslNode {
 	return convertSample(entry, rawSample(entry, view, cache));
+}
+
+/**
+ * One colour role's sampled texel with its alpha channel intact.
+ *
+ * A cutout decides coverage from the same transformed-UV fetch as its colour, so
+ * the plan's one sample point, origin conversion and clip state serve both. The
+ * returned RGB is the texel before the descriptor tint; alpha is linear and
+ * never sRGB-decoded.
+ */
+export function finishAlphaSample(
+	entry: FinishSamplingPlanEntry,
+	view: Texture,
+	cache?: SampleCache,
+): { readonly rgb: TslNode; readonly alpha: TslNode } {
+	const texel = rawSample(entry, view, cache);
+	return { rgb: texel.rgb, alpha: texel.a };
 }
 
 /** A safe normalize: a degenerate frame returns the geometric normal, never NaN. */
@@ -292,14 +328,26 @@ export function createFinishMaterial(
 				}),
 	});
 
+	applyLinkedEmission(material, descriptor);
+
 	const samples: SampleCache = new Map();
 	const colorEntry = entryFor(plan, 'color');
 	if (colorEntry !== undefined) {
 		// `colorNode` replaces `material.color`; multiply the resolved tint here so
 		// a creator's literal or palette follower still applies exactly once.
-		material.colorNode = color(descriptor.color).mul(
-			finishSampleNode(colorEntry, views[colorEntry.view]!, samples),
-		);
+		if (descriptor.alphaTest !== undefined) {
+			// The cutout's coverage and its colour come from one texel. `alphaTest`
+			// discards below the threshold in this pass, and r187's shadow nodes read
+			// this same `colorNode.a` with the copied `alphaTest`, so the cast
+			// silhouette is exactly the drawn coverage.
+			const texel = finishAlphaSample(colorEntry, views[colorEntry.view]!, samples);
+			material.colorNode = vec4(color(descriptor.color).mul(texel.rgb), texel.alpha);
+			material.alphaTest = descriptor.alphaTest;
+		} else {
+			material.colorNode = color(descriptor.color).mul(
+				finishSampleNode(colorEntry, views[colorEntry.view]!, samples),
+			);
+		}
 	}
 	const roughnessEntry = entryFor(plan, 'roughness');
 	if (roughnessEntry !== undefined) {

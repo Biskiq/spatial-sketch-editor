@@ -104,7 +104,8 @@ export type FinishSamplingPlanEntry = {
  * constructor and its exact canonical key.
  */
 export type StandardFinishPlan = {
-	readonly profile: 'pbr-metallic-roughness/v1';
+	/** The family discriminator the plan was bound under. */
+	readonly profile: string;
 	readonly entries: readonly FinishSamplingPlanEntry[];
 	/** `1 + strength × (sample − 1)` on indirect lighting. */
 	readonly occlusionStrength: number;
@@ -122,6 +123,18 @@ export type StandardMaterialDescriptor = {
 	readonly emissive?: MaterialColor;
 	/** How much of `emissive` shows unlit; absent means 1. */
 	readonly emissiveIntensity?: number;
+	/**
+	 * Emitted **linear-light** RGB for a linked Glow.
+	 *
+	 * A fixture receiver's emission is the paired Point's resolved linear colour
+	 * times the approved 0.35·√(min(4, I/π)) factor, so it is computed in linear
+	 * light and handed to the constructor without a second sRGB round trip. It is
+	 * transport only: absent keeps every authored descriptor's key exactly, and a
+	 * linked surface's key names the exact linear value so two fixtures can never
+	 * share one uniform by accident. `emissiveIntensity` is not applied to this
+	 * field — the factor is already inside the value.
+	 */
+	readonly emissiveLinear?: readonly [number, number, number];
 	/** Absent means `true`, as Three's default. */
 	readonly toneMapped?: boolean;
 	/** Absent means `false`, as Three's default. */
@@ -137,6 +150,17 @@ export type StandardMaterialDescriptor = {
 	 * and the stock map slots stay empty to prevent a second multiply or decode.
 	 */
 	readonly finish?: StandardFinishPlan;
+	/**
+	 * The cutout coverage threshold: a fragment is covered when the carrier's
+	 * sampled alpha is above this value.
+	 *
+	 * It is the same number the colour, depth and shadow passes read, because
+	 * r187's shadow nodes already sample `colorNode.a` and copy `alphaTest` to the
+	 * shadow-pass material. Blend stays off and depth writes stay on, so a covered
+	 * fragment writes depth exactly as an opaque one does. Absent keeps the opaque
+	 * key byte for byte.
+	 */
+	readonly alphaTest?: number;
 	/**
 	 * Bound texture variants by slot; absent means an untextured surface. A
 	 * descriptor that names a slot is constructed with that slot's maps, so an
@@ -360,6 +384,10 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				`metalness=${num(descriptor.metalness)}`,
 				`emissive=${canonicalColor(descriptor.emissive ?? 0x000000)}`,
 				`emissiveIntensity=${num(descriptor.emissiveIntensity ?? 1)}`,
+				// Appended only for a linked Glow: an authored descriptor keeps its key.
+				...(descriptor.emissiveLinear === undefined
+					? []
+					: [`emissiveLinear=${descriptor.emissiveLinear.map(num).join(',')}`]),
 				`toneMapped=${bool(descriptor.toneMapped, true)}`,
 				`wireframe=${bool(descriptor.wireframe, false)}`,
 				`normalScale=${num(descriptor.normalScale?.[0] ?? 1)},${num(
@@ -373,6 +401,10 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when sampled: an untextured descriptor keeps its exact
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
+				// Appended only for a cutout: an opaque descriptor keeps its key.
+				...(descriptor.alphaTest === undefined
+					? []
+					: [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct
 				// lease, never a second use of the same instance.
 				...(descriptor.clip === false ? ['clip=0'] : []),

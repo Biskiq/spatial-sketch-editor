@@ -39,6 +39,7 @@ import { buildLightEntity } from './light-operations';
 import { readGroupName } from './group-operations';
 import {
 	admittedModelContact,
+	fixtureGlowForMember,
 	readGroupTemplate,
 	type GroupTemplateMember,
 } from './group-template';
@@ -233,6 +234,7 @@ function buildMember(
 	entityId: string,
 	position: Vec3,
 	rotation: Vec3,
+	entityIds: readonly string[],
 ): { readonly kind: 'entity'; readonly entity: SceneEntity } | SceneOperationRefusal {
 	if (member.kind === 'light') {
 		// The one light gate a `create-light` also passes; the template already
@@ -265,7 +267,19 @@ function buildMember(
 		});
 		if (built.kind === 'rejected') return built;
 	}
-	const source = { ...member, id: entityId, position, rotation } as SceneEntity;
+	// A template spells its linked Glow as a member index; placement is the one
+	// place that index becomes the Point id this copy allocates. The template
+	// validator already fixed the referent's kind and distinctness.
+	const link = fixtureGlowForMember(member, entityIds);
+	const glow = link === undefined ? {} : { fixtureGlow: link };
+	// The template's member index is planning vocabulary; the Scene entity it
+	// becomes carries the resolved referent, never the index.
+	let body: GroupTemplateMember = member;
+	if (member.kind === 'model') {
+		const { fixtureGlowEmitterMemberIndex: _memberIndex, ...rest } = member;
+		body = rest;
+	}
+	const source = { ...body, id: entityId, position, rotation, ...glow } as SceneEntity;
 	return { kind: 'entity', entity: cloneEntityWithId(source, entityId) };
 }
 
@@ -429,7 +443,7 @@ export function prepareGroupCopyCandidate(input: {
 				[entityId],
 			);
 		}
-		const built = buildMember(member, entityId, position, rotation);
+		const built = buildMember(member, entityId, position, rotation, entityIds);
 		if (built.kind === 'rejected') return built;
 		if (member.kind === 'model' && !assets.includes(member.assetId)) assets.push(member.assetId);
 		composed.push({ entity: built.entity, position });
