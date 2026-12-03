@@ -2,7 +2,8 @@
 #
 #   npm run dev:local        # starts this stack, migrates, initializes storage
 #                             # and runs the API and Vite editor in the foreground
-#   npm run dev:local:stop   # stop services; database and object data are kept
+#   npm run dev:local:stop   # remove containers; database and object data are kept
+#   npm run dev:local:prune  # delete stacks whose worktree no longer exists
 #   npm run dev:local:reset  # stop and delete both local data volumes
 #
 # `dev:local` supplies every interpolation value below from its per-worktree
@@ -31,7 +32,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-    restart: unless-stopped
+    restart: 'no'
 
   storage:
     image: chrislusf/seaweedfs:4.53
@@ -55,7 +56,7 @@ services:
       timeout: 3s
       retries: 60
       start_period: 5s
-    restart: unless-stopped
+    restart: 'no'
 
 volumes:
   # Project-scoped: <BISKIQ_LOCAL_STACK>_pgdata and _s3data.

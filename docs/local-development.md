@@ -41,8 +41,9 @@ images. Later runs reuse them.
 | `npm run dev:local` | Start the stack and sign the browser into the worktree’s developer account. |
 | `npm run dev:local -- --manual-auth` | Use the normal username/password flow. Clears the automatic developer session on first entry and keeps existing manual sessions. |
 | `npm run dev:local -- --guest` | Start each browser signed out on first entry. You can then sign in or register to test guest Save recovery. |
-| `Ctrl+C` | Stop the API, the editor and the Compose services. Data is preserved. |
-| `npm run dev:local:stop` | Same stop from another terminal; data is preserved. |
+| `Ctrl+C` | Stop the API and the editor and remove the Compose containers. Data is preserved in the named volumes. |
+| `npm run dev:local:stop` | Same stop from another terminal; data is preserved. Run it before ending any session that started the stack. |
+| `npm run dev:local:prune` | **Destructive.** Delete the containers and data volumes of every stack whose worktree Git no longer lists. `-- --dry-run` only reports. |
 | `npm run dev:local:reset` | **Destructive.** Stop and delete the local PostgreSQL and object-storage volumes and the local stack state. |
 | `npm run dev:local:logs` | Follow the PostgreSQL and SeaweedFS logs; `Ctrl+C` stops following only. |
 | `npm run dev:local:status` | Print the stack identity, container status and HTTP readiness. |
@@ -56,7 +57,8 @@ Use `npm run dev:local:stop` instead when you only want to stop the services and
 keep your accounts, projects and asset bytes.
 
 Startup is idempotent: migrations, bucket creation and service startup may be
-repeated. A lock file prevents two supervisors from racing on one worktree; a
+repeated. The services have no restart policy, so a stack that was never
+stopped does not come back when Docker or the machine restarts. A lock file prevents two supervisors from racing on one worktree; a
 stale lock from a crashed process is reclaimed. `stop` and `reset` are safe to
 repeat when nothing is running.
 
@@ -90,7 +92,8 @@ they are still free. The Compose volumes are named
 `npm run dev:local:logs` to follow the service logs.
 
 `npm run dev:local:reset` deletes both volumes, so the next start creates a fresh
-database and bucket. Delete `.local/` only through that command (or after
+database and bucket. Run it before deleting a worktree; `npm run dev:local:prune`
+cleans up the stacks of worktrees that were removed without it. Delete `.local/` only through that command (or after
 stopping), because the state file is how a restart finds its existing data.
 
 ### No production configuration is read
