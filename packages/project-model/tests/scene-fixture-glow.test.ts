@@ -69,7 +69,7 @@ function payload(
 	clusters?: readonly { id: string; name: string; memberIds: readonly string[] }[],
 ): Record<string, unknown> {
 	return {
-		formatVersion: 15,
+		formatVersion: 16,
 		textures: [],
 		materials: [],
 		entities,
@@ -184,7 +184,7 @@ describe('project Scene — linked Glow referent', () => {
 	it('refuses the previous Scene version even in the current shape', () => {
 		const result = validateCameraFreeScenePayload({
 			...payload([model('model-a', { emitterId: 'point-a' }), point('point-a')], [GROUP[0]!]),
-			formatVersion: 14,
+			formatVersion: 15,
 		});
 		expect(result.success).toBe(false);
 		if (result.success) return;

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { ArtworkThumbnailLoader } from './artwork-thumbnails';
+	import ArtworkShelf from './ArtworkShelf.svelte';
 	import type { Snippet } from 'svelte';
 	import type { ArtworkLibraryEntry } from '@portfolio/project-model/artwork';
 	import type { MaterialId } from '@portfolio/project-model/scene';
@@ -47,6 +49,9 @@
 		onToggleFavourite,
 		onObject,
 		onArtwork,
+		onArtworkAsFinish,
+		loadArtworkThumbnail,
+		artworkThumbnailGeneration = '',
 		onLook,
 		openArtworkImport,
 		onShowProject,
@@ -86,6 +91,9 @@
 		onToggleFavourite: (key: string) => void;
 		onObject: (assetId: string) => void;
 		onArtwork: (entry: ArtworkLibraryEntry) => void;
+		loadArtworkThumbnail?: ArtworkThumbnailLoader;
+		artworkThumbnailGeneration?: string;
+		onArtworkAsFinish?: (entry: ArtworkLibraryEntry) => void;
 		onLook: (id: string) => void;
 		openArtworkImport: () => void;
 		onShowProject: () => void;
@@ -314,28 +322,8 @@
 					<article class="mc simple"><button type="button" class="choose" data-library-show-my-objects onclick={() => { myObjectsReveal.request(); onObject(''); }}><span class="th glyph" aria-hidden="true">☆</span><span class="mt"><span class="mn"><span class="mnt">Show My objects</span></span><span class="ms">Saved forms, groups</span></span></button></article>
 				</div>
 			{:else if kind === 'artwork'}
-				{#if filteredArtwork.length === 0}
-					<div class="lb-empty">
-						<strong>{artwork === null || artwork.length === 0 ? 'No artwork in this project.' : 'No artwork matches.'}</strong>
-						<span>{artwork === null || artwork.length === 0 ? 'Import an image to pin it in this World.' : 'Clear the search to see every artwork.'}</span>
-						{#if artwork === null || artwork.length === 0}
-							<button type="button" onclick={openArtworkImport}>Import artwork</button>
-						{:else}
-							<button type="button" onclick={onClearSearch}>Clear search</button>
-						{/if}
-					</div>
-				{:else}
-					<div class="lb-grid">
-						{#each filteredArtwork as entry (entry.assetId)}
-							<article class="mc simple">
-								<button type="button" class="choose" data-library-simple data-library-artwork={entry.assetId} onclick={() => onArtwork(entry)}>
-									<span class="th glyph artwork" aria-hidden="true">{entry.name.slice(0, 1).toUpperCase()}</span>
-									<span class="mt"><span class="mn"><span class="mnt">{entry.name}</span></span><span class="ms">Project artwork</span></span>
-								</button>
-							</article>
-						{/each}
-					</div>
-				{/if}
+				<ArtworkShelf {artwork} entries={filteredArtwork} {openArtworkImport} {onClearSearch}
+					{onArtwork} {onArtworkAsFinish} {loadArtworkThumbnail} {artworkThumbnailGeneration} />
 			{:else}
 				{#if filteredLooks.length === 0}
 					<div class="lb-empty"><strong>No lights match.</strong><span>Clear the search to see every light.</span><button type="button" onclick={onClearSearch}>Clear search</button></div>

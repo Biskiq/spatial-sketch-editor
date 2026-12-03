@@ -6,6 +6,11 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
+import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { raisedDatumLayout } from '../../../../../../packages/layout-core/tests/__fixtures__/raised-datum';
+import { artworkBaseY } from '$lib/authoring/artwork/artwork-base';
+import { artworkHangingGuides } from '$lib/authoring/artwork/artwork-hanging';
+import { artworkLightRectangle } from '$lib/authoring/look/light-recipes';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 import {
@@ -102,10 +107,11 @@ function actions(): StageCardActionRecord[] {
 	] as unknown as StageCardActionRecord[];
 }
 
-async function mountCard(entity = artwork()) {
+async function mountCard(entity = artwork(), baseY = () => 0.2) {
 	const snapshot = snapshotOf(entity);
 	const accept = vi.fn(async (_intent: unknown) => ({ kind: 'installed' as const }));
 	const services = {
+		artworkBaseY: baseY,
 		stage: {
 			snapshot: () => snapshot,
 			selectionState: () => ({
@@ -157,6 +163,24 @@ describe('Artwork Card', () => {
 		expect(field(target, 'width').value).toBe('180');
 		expect(field(target, 'height').value).toBe('101.25');
 		expect(field(target, 'hang').value).toBe('130');
+	});
+
+	it('measures the eye line, Hang and Light it on the raised host Wall', async () => {
+		const geometry = compileWallFirstLayoutGeometry(raisedDatumLayout()).geometry;
+		const entity = artwork({ position: [4.102, 5, 2], rotation: [0, Math.PI / 2, 0] });
+		const snapshot = snapshotOf(entity);
+		const compiled = {
+			...snapshot,
+			domain: { ...snapshot.domain, geometry, datumMeters: 8 },
+		};
+		const base = artworkBaseY(compiled, entity.position, 'w2');
+		expect(base).toBe(3.5);
+		expect(artworkHangingGuides({ entities: [] }, entity, base)[0]?.y).toBe(5);
+		expect(artworkLightRectangle(entity).center[1]).toBe(5);
+		const { target, accept } = await mountCard(entity, () => base);
+		expect(field(target, 'hang').value).toBe('150');
+		await enter(target, 'hang', '160');
+		expect(accept.mock.calls[0]![0]).toMatchObject({ payload: { position: [4.102, 5.1, 2] } });
 	});
 
 	it('writes Width and Height in cm, keeping the image aspect locked', async () => {

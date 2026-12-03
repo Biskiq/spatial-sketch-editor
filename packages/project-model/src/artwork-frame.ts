@@ -130,7 +130,7 @@ export type ArtworkFramePlate = {
 	readonly z: number;
 };
 
-export type ArtworkFrameLayout = {
+export type ArtworkFrameGeometry = {
 	readonly style: ArtworkFrameStyle;
 	readonly imageWidth: number;
 	readonly imageHeight: number;
@@ -141,9 +141,6 @@ export type ArtworkFrameLayout = {
 	readonly matMeters: number;
 	readonly revealMeters: number;
 	readonly borderMeters: number;
-	readonly frameColor: string | null;
-	readonly matColor: string;
-	readonly backingColor: string | null;
 	readonly rails: readonly ArtworkFrameRail[];
 	readonly mat: ArtworkFramePlate | null;
 	readonly backing: ArtworkFramePlate | null;
@@ -154,32 +151,22 @@ export type ArtworkFrameLayout = {
  * centre at z = 0; the moulding projects forward, the Mat sits just in front of
  * the image edge and the backing sits behind the image so alpha still reads.
  */
-export function artworkFrameLayout(
+export function artworkFrameGeometry(
 	widthMeters: number,
 	heightMeters: number,
-	frame: ArtworkFrame | undefined,
-): ArtworkFrameLayout {
-	const normalized = normalizeArtworkFrame(frame);
-	const style = normalized?.style ?? 'none';
+	frame: Pick<ArtworkFrame, 'style' | 'mat'> | undefined,
+): ArtworkFrameGeometry {
+	const style = frame?.style ?? 'none';
 	const spec = ARTWORK_FRAME_SPECS[style];
 	const faceMeters = style === 'none' ? 0 : spec.faceMeters;
 	const depth = style === 'none' ? 0 : spec.depthMeters;
-	const matMeters = normalized?.mat ? ARTWORK_MAT_METERS : 0;
+	const matMeters = frame?.mat ? ARTWORK_MAT_METERS : 0;
 	const revealMeters = style === 'float' ? spec.revealMeters : 0;
 	const borderMeters = faceMeters + matMeters + revealMeters;
 	const outerWidth = widthMeters + 2 * borderMeters;
 	const outerHeight = heightMeters + 2 * borderMeters;
 	const openingWidth = widthMeters + 2 * (matMeters + revealMeters);
 	const openingHeight = heightMeters + 2 * (matMeters + revealMeters);
-
-	const backingColor =
-		faceMeters > 0
-			? style === 'float'
-				? ARTWORK_FLOAT_BACKING_COLOR
-				: ARTWORK_MAT_COLOR
-			: matMeters > 0
-				? ARTWORK_MAT_COLOR
-				: null;
 
 	const rails: ArtworkFrameRail[] = [];
 	if (faceMeters > 0) {
@@ -205,10 +192,6 @@ export function artworkFrameLayout(
 		matMeters,
 		revealMeters,
 		borderMeters,
-		frameColor:
-			faceMeters > 0 && normalized !== undefined ? artworkFrameColorHex(normalized.color) : null,
-		matColor: ARTWORK_MAT_COLOR,
-		backingColor,
 		rails,
 		mat:
 			matMeters > 0
@@ -221,7 +204,7 @@ export function artworkFrameLayout(
 					}
 				: null,
 		backing:
-			backingColor !== null
+			faceMeters > 0 || matMeters > 0
 				? {
 						width: openingWidth,
 						height: openingHeight,
@@ -231,4 +214,31 @@ export function artworkFrameLayout(
 					}
 				: null,
 	};
+}
+
+export function artworkFrameAppearance(
+	geometry: ArtworkFrameGeometry,
+	color: ArtworkFrameColor = 'black',
+) {
+	return {
+		frameColor: geometry.rails.length > 0 ? artworkFrameColorHex(color) : null,
+		matColor: ARTWORK_MAT_COLOR,
+		backingColor:
+			geometry.backing === null
+				? null
+				: geometry.style === 'float'
+					? ARTWORK_FLOAT_BACKING_COLOR
+					: ARTWORK_MAT_COLOR,
+	};
+}
+
+export type ArtworkFrameLayout = ArtworkFrameGeometry & ReturnType<typeof artworkFrameAppearance>;
+
+export function artworkFrameLayout(
+	widthMeters: number,
+	heightMeters: number,
+	frame: ArtworkFrame | undefined,
+): ArtworkFrameLayout {
+	const geometry = artworkFrameGeometry(widthMeters, heightMeters, frame);
+	return { ...geometry, ...artworkFrameAppearance(geometry, frame?.color) };
 }

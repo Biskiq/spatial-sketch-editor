@@ -94,6 +94,7 @@ export type SliceFacePick = (
 	ray: PointerRay,
 	scene: RuntimeScene,
 	accept: Parameters<ScenePickSource['pickVisibleFace']>[2],
+	options?: PickOptions,
 ) => ReturnType<ScenePickSource['pickVisibleFace']>;
 
 export function pickVisibleFaceThroughSlice(
@@ -102,8 +103,11 @@ export function pickVisibleFaceThroughSlice(
 	scope: () => SubjectScope | null = () => null,
 	cutaway: () => ResolvedCutaway | null = resolvedCutawayNow,
 ): SliceFacePick {
-	return (ray, scene, accept) =>
-		source.pickVisibleFace(ray, scene, accept, optionsOf(resolved, scope, cutaway));
+	return (ray, scene, accept, options) =>
+		source.pickVisibleFace(ray, scene, accept, {
+			...options,
+			...optionsOf(resolved, scope, cutaway),
+		});
 }
 
 /** One options object for both rays: scoping and both cuts are independent. */

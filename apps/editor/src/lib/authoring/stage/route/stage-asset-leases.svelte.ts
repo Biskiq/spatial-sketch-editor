@@ -88,7 +88,10 @@ export type StageAssetLeases = ReturnType<typeof createStageAssetLeases>;
 
 export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	const resolveModels = input.resolveModels ?? resolveApprovedModels;
-	const artworkScope = (input.createScope ?? createArtworkScope)(input.resolveArtwork);
+	const createStageArtworkScope = () =>
+		(input.createScope ?? createArtworkScope)(input.resolveArtwork, true);
+	let artworkScope = createStageArtworkScope();
+	let artworkToken = input.session.token();
 	/** Pins from the accepted Scene's `texture` resources; never from a client hint. */
 	let texturePins = new Map<string, ProjectTexturePin>();
 	let texturePinsSignature = '';
@@ -311,20 +314,12 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		}
 	}
 
-	/**
-	 * Release the Stage artwork scope at the route's existing teardown point.
-	 *
-	 * The scope is created with the route and disposed before the facade, as the
-	 * baseline route did from its effect cleanup. Idempotent: `dispose` also
-	 * releases it, so a teardown path that reaches this twice releases once.
-	 */
 	function disposeArtwork(): void {
 		if (artworkDisposed) return;
 		artworkDisposed = true;
 		artworkScope.dispose();
 	}
 
-	/** Release every lease this controller acquired. Idempotent. */
 	/**
 	 * One targeted texture Retry: drop that source failure, reload the URI and ask
 	 * the Stage to re-bind the items whose textures never arrived.
@@ -370,6 +365,11 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 			return modelFailures;
 		},
 		get artworkScope(): ArtworkScope {
+			if (!artworkDisposed && !input.session.isCurrent(artworkToken)) {
+				queueMicrotask(artworkScope.dispose);
+				artworkToken = input.session.token();
+				artworkScope = createStageArtworkScope();
+			}
 			return artworkScope;
 		},
 		get textureScope(): ProjectTextureScope {

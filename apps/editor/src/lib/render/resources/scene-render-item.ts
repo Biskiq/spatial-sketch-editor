@@ -60,6 +60,10 @@ export type FormGeometrySpec = {
  */
 export type ArtworkGeometrySpec =
 	| {
+			readonly kind: 'artwork-image';
+			readonly uv: readonly [number, number, number, number, number, number, number, number];
+	  }
+	| {
 			/** The frame ring, extruded `depth` back from the face. */
 			readonly kind: 'artwork-frame';
 			readonly outerWidth: number;
@@ -122,6 +126,7 @@ export function geometryKeyOf(spec: GeometrySpec): string {
 	if (spec.kind === 'artwork-mat') {
 		return `artwork-mat:${spec.width}x${spec.height}:inner=${spec.innerWidth}x${spec.innerHeight}`;
 	}
+	if (spec.kind === 'artwork-image') return `artwork-image:${spec.uv.join('/')}`;
 	if (spec.kind === 'artwork-backing') return `artwork-backing:${spec.width}x${spec.height}`;
 	if (spec.kind === 'frustum') {
 		return `frustum:${spec.radiusTop}/${spec.radiusBottom}x${spec.height}:${spec.radialSegments}${spec.openEnded ? ':open' : ''}`;
@@ -225,11 +230,13 @@ export type SceneArtworkItem = {
 	readonly image: SceneArtworkImage;
 	readonly sourceKey: string;
 	readonly bodyKey: string;
+	readonly appearanceKey?: string;
 	readonly placementKey: string;
 	readonly position: SceneVec3;
 	readonly rotation: SceneVec3;
 	/** The image surface size: `unit:plane` scaled by `(width, height, 1)`. */
 	readonly imageSize: readonly [number, number];
+	readonly imageGeometry?: Extract<ArtworkGeometrySpec, { kind: 'artwork-image' }>;
 	readonly frame: SceneArtworkBody<'artwork-frame'> | null;
 	readonly mat: SceneArtworkBody<'artwork-mat'> | null;
 	readonly backing: SceneArtworkBody<'artwork-backing'> | null;

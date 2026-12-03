@@ -57,6 +57,7 @@ export const REGION_KEY_OWNER = {
 		textureRevision: 'core',
 		artworkScope: 'artwork',
 		artworkGhost: 'artwork',
+		artworkTrimPreview: 'artwork',
 		onArtworkError: 'artwork',
 		plan: 'core',
 		planAppearance: 'core',

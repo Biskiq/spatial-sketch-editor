@@ -40,6 +40,8 @@ export type PickOptions = {
 	 * `null` walks nothing. Absent means today's behaviour exactly.
 	 */
 	readonly only?: string | null;
+	/** An accepted subject may inspect its host through its own draw. */
+	readonly except?: string;
 };
 
 export type SceneRenderedHit = {
@@ -93,8 +95,22 @@ export function hasVisibleAncestor(node: Object3D): boolean {
 	return true;
 }
 
+function visibleHit(
+	hit: Intersection,
+	options: PickOptions,
+	acceptHit: ((hit: Intersection) => boolean) | undefined,
+): boolean {
+	return (
+		hit.object instanceof Mesh &&
+		hasVisibleAncestor(hit.object) &&
+		options.hiddenAt?.(hit.point.toArray(), hit.object) !== true &&
+		(acceptHit?.(hit) ?? true)
+	);
+}
+
 export function createScenePickSource() {
 	const roots = new Map<string, Object3D>();
+	const hitFilters = new WeakMap<Object3D, (hit: Intersection) => boolean>();
 	let layoutRoot: Object3D | null = null;
 	/** The Layout shell's owned id → object index; never a subtree search. */
 	let layoutIdentity: LayoutIdentityIndex | null = null;
@@ -297,12 +313,14 @@ export function createScenePickSource() {
 				}
 			};
 		},
-		register(id: string, root: Object3D) {
+		register(id: string, root: Object3D, acceptHit?: (hit: Intersection) => boolean) {
+			if (acceptHit) hitFilters.set(root, acceptHit);
 			roots.set(id, root);
 			refresh();
 			return () => {
 				if (roots.get(id) === root) {
 					roots.delete(id);
+					hitFilters.delete(root);
 					notify();
 				}
 			};
@@ -342,6 +360,7 @@ export function createScenePickSource() {
 			if (!prepare(ray, expected)) return null;
 			let result: SceneRenderedHit | null = null;
 			for (const target of targetsFor(expected, options.only)) {
+				if (target.id === options.except) continue;
 				const root = target.root;
 				if (root === undefined) continue;
 				// Exact hierarchy/matrix/geometry stamps invalidate conservative bounds
@@ -349,19 +368,7 @@ export function createScenePickSource() {
 				if (!raycaster.ray.intersectsBox(boundsOf(root))) continue;
 				let closest: SceneRenderedHit | null = null;
 				for (const hit of raycaster.intersectObject(root, true)) {
-					if (!(hit.object instanceof Mesh)) continue;
-					let visible = true;
-					for (let node: Object3D | null = hit.object; node !== null; node = node.parent) {
-						if (!node.visible) {
-							visible = false;
-							break;
-						}
-					}
-					if (!visible) continue;
-					// A Slice's cut is display geometry, not a document change: the point is
-					// still in the world, but it is not what the creator can see or aim at,
-					// so the ray continues to the next hit behind it (test 10).
-					if (options.hiddenAt?.(hit.point.toArray(), hit.object) === true) continue;
+					if (!visibleHit(hit, options, hitFilters.get(root))) continue;
 					const candidate = describeHit(hit, target.id);
 					closest = candidate;
 					break;
@@ -450,24 +457,12 @@ export function createScenePickSource() {
 			let accepted: SceneRenderedHit | null = null;
 			let blockedAt: number | null = null;
 			for (const target of targetsFor(expected, options.only)) {
+				if (target.id === options.except) continue;
 				const root = target.root;
 				if (root === undefined) continue;
 				if (!raycaster.ray.intersectsBox(boundsOf(root))) continue;
 				for (const hit of raycaster.intersectObject(root, true)) {
-					if (!(hit.object instanceof Mesh)) continue;
-					let visible = true;
-					for (let node: Object3D | null = hit.object; node !== null; node = node.parent) {
-						if (!node.visible) {
-							visible = false;
-							break;
-						}
-					}
-					if (!visible) continue;
-					// Artwork placement and Layout's occlusion test aim where the creator
-					// looks: a face a Slice does not draw is not a place to hang anything,
-					// and it must not block the face behind it either (test 10's rule,
-					// applied to the placement ray rather than to selection).
-					if (options.hiddenAt?.(hit.point.toArray(), hit.object) === true) continue;
+					if (!visibleHit(hit, options, hitFilters.get(root))) continue;
 					const candidate = describeHit(hit, target.id);
 					if (accept(candidate)) accepted = nearest(candidate, accepted);
 					else if (candidate.kind === 'entity' || candidate.kind === 'floor') {

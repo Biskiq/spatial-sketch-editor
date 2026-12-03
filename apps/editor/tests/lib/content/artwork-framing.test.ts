@@ -282,3 +282,56 @@ describe('Artwork framing history and Replace image', () => {
 		expect(sceneData().data.artworkLibrary).toEqual([OLD_ENTRY]);
 	});
 });
+
+describe('Project Scene Trim', () => {
+	const image = { ...OLD_IMAGE, pixelWidth: 800, pixelHeight: 600 };
+	const entry = { ...image, name: OLD_ENTRY.name };
+	const original = artwork({ source: { kind: 'image', ...image } });
+	const trim = { center: [0.5, 0.5], size: [0.5, 0.75], angle: 0 } as const;
+
+	it('admits Trim only through Scene 16 and normalizes the identity rectangle', async () => {
+		const { validateSceneDocument } = await import('@portfolio/project-model/scene-codec');
+		const input = scene([{ ...original, trim }], [entry]);
+		const current = validateCameraFreeScenePayload(input);
+		expect(current.success).toBe(true);
+		expect(validateCameraFreeScenePayload({ ...input, formatVersion: 15 })).toMatchObject({
+			success: false, issues: expect.arrayContaining([expect.objectContaining({ code: 'unsupported_format_version' })]),
+		});
+		expect(validateSceneDocument({ ...input, formatVersion: 1, navigationNodes: [], connections: [] })).toMatchObject({
+			success: false, issues: expect.arrayContaining([expect.objectContaining({ path: '$.entities[0].trim', code: 'unknown_property' })]),
+		});
+		const identity = validateCameraFreeScenePayload(scene([
+			{ ...original, trim: { center: [0.5, 0.5], size: [1, 1], angle: -0 } }
+		], [entry]));
+		expect(identity.success && identity.value.entities[0]).not.toHaveProperty('trim');
+		expect(validateCameraFreeScenePayload(scene([
+			{ ...original, frame: { ...GALLERY, glazing: 'clear' } as ArtworkFrame }
+		], [entry])).success).toBe(false);
+	});
+
+	it('applies one Trim, clears it on a source swap, and restores both through Undo', async () => {
+		const { ARTWORK_REPLACE, ARTWORK_TRIM } = await import('@portfolio/project-model/scene-planning');
+		const coordinator = await acceptedCoordinator(original, [entry]);
+		const sceneUnit = () => coordinator.current().source.units.scene;
+		const accept = (kind: string, payload: { assetId: string; trim: unknown } | { entry: typeof NEW_ENTRY }) =>
+			coordinator.accept({
+				version: 1, kind, operationId: crypto.randomUUID(),
+				expectedRevision: coordinator.acceptedRevision(), payload: JSON.parse(JSON.stringify(payload)),
+				targets: [{
+					version: 1, domain: 'scene',
+					revision: { kind: 'exact', contentRevision: sceneUnit().header.contentRevision },
+					subject: { kind: 'entity', id: original.id }, instancePath: [],
+					location: { kind: 'project-root' }, componentId: null, capabilityId: null
+				}], allocatedIds: [], capturedInputs: []
+			});
+		expect((await accept(ARTWORK_TRIM, { assetId: NEW_IMAGE.assetId, trim })).kind).toBe('rejected');
+		expect((await accept(ARTWORK_TRIM, { assetId: image.assetId, trim })).kind).toBe('accepted');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect((await accept(ARTWORK_REPLACE, { entry: NEW_ENTRY })).kind).toBe('accepted');
+		expect(sceneUnit().data.entities[0]).not.toHaveProperty('trim');
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual(original);
+	});
+});

@@ -1,3 +1,4 @@
+import type { ArtworkTrim } from '../artwork-trim';
 import type { ArtworkFrame } from '../artwork-frame';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import type { SceneSurfaceAlignment } from './surface-alignment';
@@ -415,6 +416,7 @@ export type SceneArtworkEntity = Omit<SceneEntityBase, 'scale'> & {
 	kind: 'artwork';
 	source: import('../artwork').ArtworkImageSource;
 	widthMeters: number;
+	trim?: ArtworkTrim;
 	/** Optional generated framing presentation; absent means no frame and no Mat. */
 	frame?: ArtworkFrame;
 	scale?: never;

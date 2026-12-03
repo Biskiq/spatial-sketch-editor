@@ -4,7 +4,7 @@
 		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 95,
+		"functionsOver200": 94,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -12,7 +12,7 @@
 	"files": [
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
-			"lines": 1290,
+			"lines": 1274,
 			"reason": "The Paint entry composes the Card, editor, align and Library sub-owners and keeps one accepted-revision write path for the active pick, dropper, palette and surface painting; recovery revalidates the live colour binding and carries the explicit release."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1023,
+			"lines": 1022,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -342,7 +342,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/library/StageLibrary.svelte",
-			"lines": 742,
+			"lines": 730,
 			"reason": "The Library sheet root: search, filters and selection share one sheet session and one route into the Material editor."
 		},
 		{
@@ -502,7 +502,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 682,
+			"lines": 612,
 			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract; P7 adds the carrier-verification revision to its identity."
 		},
 		{
@@ -625,8 +625,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
-			"line": 115,
-			"lines": 1179,
+			"line": 111,
+			"lines": 1163,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
@@ -639,8 +639,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
-			"line": 106,
-			"lines": 917,
+			"line": 105,
+			"lines": 916,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -793,8 +793,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
-			"line": 243,
-			"lines": 553,
+			"line": 274,
+			"lines": 547,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -863,7 +863,7 @@
 		{
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-artwork-interaction.svelte.ts",
 			"name": "createStageArtworkInteraction",
-			"line": 91,
+			"line": 106,
 			"lines": 417,
 			"reason": "The Artwork interaction controller over one captured resize and one lease."
 		},
@@ -919,8 +919,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/scene/scene-pick-source.ts",
 			"name": "createScenePickSource",
-			"line": 71,
-			"lines": 388,
+			"line": 109,
+			"lines": 368,
 			"reason": "The Scene pick source over one snapshot and one eligibility rule."
 		},
 		{
@@ -1139,13 +1139,6 @@
 			"line": 170,
 			"lines": 248,
 			"reason": "The shown-Card projection over one Experience selection."
-		},
-		{
-			"file": "apps/editor/src/lib/render/scene-artwork-representation.ts",
-			"name": "createSceneArtworkRepresentation",
-			"line": 123,
-			"lines": 248,
-			"reason": "One retained Artwork representation over its mounted surface."
 		},
 		{
 			"file": "packages/layout-core/src/geometry/validation.ts",

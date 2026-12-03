@@ -1,8 +1,14 @@
 import { SRGBColorSpace, TextureLoader, type Texture } from 'three';
 import { probeArtworkImage, type ArtworkImage } from '@portfolio/project-model/artwork';
 
+import { createArtworkAlphaCache, type ArtworkAlphaResult } from './artwork-alpha';
+
 export type ArtworkBytes = { bytes: Uint8Array; mime: string };
-type Loaded = { texture: Texture; transparent: boolean };
+type Loaded = {
+	texture: Texture;
+	transparent: boolean;
+	alpha?: { hit(u: number, v: number): ArtworkAlphaResult; release(): void };
+};
 type Entry = { references: number; loaded: Loaded | null; ready: Promise<Loaded> };
 
 export type ArtworkScope = {
@@ -10,10 +16,33 @@ export type ArtworkScope = {
 	dispose(): void;
 };
 
+function artworkMayBeTransparent(decoded: HTMLImageElement): boolean {
+	const canvas = document.createElement('canvas');
+	try {
+		canvas.width = decoded.naturalWidth;
+		canvas.height = decoded.naturalHeight;
+		const context = canvas.getContext('2d', { willReadFrequently: true });
+		if (context === null) return true;
+		context.drawImage(decoded, 0, 0);
+		const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+		for (let i = 3; i < rgba.length; i += 4) {
+			if (rgba[i] !== 255) return true;
+		}
+		return false;
+	} catch {
+		// A failed opacity proof leaves the image eligible for exact tile sampling.
+		return true;
+	} finally {
+		canvas.width = canvas.height = 0;
+	}
+}
+
 /** One lifecycle per Stage, Preview or release. Raw source stays outside renderer state. */
 export function createArtworkScope(
 	resolve: (image: ArtworkImage, signal: AbortSignal) => Promise<ArtworkBytes>,
+	picking = false,
 ): ArtworkScope {
+	const alpha = picking ? createArtworkAlphaCache() : null;
 	const entries = new Map<string, Entry>();
 	const abort = new AbortController();
 	const loader = new TextureLoader();
@@ -41,26 +70,12 @@ export function createArtworkScope(
 					throw new Error('Artwork decoded dimensions differ from the saved source.');
 				}
 				texture.colorSpace = SRGBColorSpace;
-				let transparent = false;
-				if (mime !== 'image/jpeg') {
-					const canvas = document.createElement('canvas');
-					canvas.width = image.pixelWidth;
-					canvas.height = image.pixelHeight;
-					const context = canvas.getContext('2d', { willReadFrequently: true });
-					if (context === null) transparent = true;
-					else {
-						context.drawImage(decoded, 0, 0);
-						const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
-						for (let i = 3; i < rgba.length; i += 4) {
-							if (rgba[i] !== 255) {
-								transparent = true;
-								break;
-							}
-						}
-						canvas.width = canvas.height = 0;
-					}
-				}
-				return { texture, transparent };
+				const transparent = mime !== 'image/jpeg' && artworkMayBeTransparent(decoded);
+				return {
+					texture,
+					transparent,
+					...(transparent && alpha !== null ? { alpha: alpha.source(decoded) } : {}),
+				};
 			} catch (error) {
 				texture.dispose();
 				throw error;
@@ -70,10 +85,14 @@ export function createArtworkScope(
 		}
 	}
 
+	function releaseLoaded(loaded: Loaded | null) {
+		loaded?.alpha?.release();
+		loaded?.texture.dispose();
+	}
 	function retire(key: string, entry: Entry) {
 		if (entries.get(key) !== entry) return;
 		entries.delete(key);
-		entry.loaded?.texture.dispose();
+		releaseLoaded(entry.loaded);
 	}
 	return {
 		acquire(image) {
@@ -85,7 +104,7 @@ export function createArtworkScope(
 					loaded: null,
 					ready: load(image).then((loaded) => {
 						if (entries.get(key) === pending) pending.loaded = loaded;
-						else loaded.texture.dispose();
+						else releaseLoaded(loaded);
 						return loaded;
 					}),
 				};
@@ -107,6 +126,7 @@ export function createArtworkScope(
 		dispose() {
 			abort.abort();
 			for (const [key, entry] of entries) retire(key, entry);
+			alpha?.dispose();
 		},
 	};
 }

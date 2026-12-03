@@ -50,7 +50,7 @@
 		onEntityRenderable?: () => void;
 		scenePick: ScenePickSource;
 		/** Optional registration wrapper; Paper redraws when a Scene root arrives. */
-		onEntityRoot?: (id: string, root: Parameters<ScenePickSource['register']>[1]) => () => void;
+		onEntityRoot?: ScenePickSource['register'];
 		includeLights?: boolean;
 		onFinishOutcome?: FinishOutcomeSink;
 	} = $props();

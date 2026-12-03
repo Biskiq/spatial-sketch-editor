@@ -3,7 +3,7 @@ import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import type { SceneRenderedHit } from '../scene/scene-pick-source';
 
-export type ArtworkPose = { position: Vec3; rotation: Vec3 };
+export type ArtworkPose = { position: Vec3; rotation: Vec3; baseY?: number };
 
 /**
  * A wall-hung image needs a *side* face. The wall mesh tags a free end's

@@ -211,7 +211,14 @@ describe('render-layer-boundary: representations consume compiled output and sto
 		it(`${path.basename(file)} takes its materials from the store it is given`, () => {
 			const code = readFileSync(absolute(file), 'utf8');
 			expect(code).toMatch(/MaterialStore/);
-			expect(code).toContain('store.acquire(');
+			if (file === SCENE_ARTWORK) {
+				expect(code).toMatch(/buildArtworkBody\([^;]+, store, geometry, ghost\)/);
+				const body = readFileSync(absolute(`${LIB}/render/artwork/artwork-render-body.ts`), 'utf8');
+				expect(body).toContain('store.acquire(');
+				expect(body).not.toContain('createMaterialStore(');
+			} else {
+				expect(code).toContain('store.acquire(');
+			}
 			// A representation never creates a store of its own.
 			expect(code).not.toContain('createMaterialStore(');
 		});

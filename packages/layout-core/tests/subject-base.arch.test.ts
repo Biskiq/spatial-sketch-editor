@@ -112,7 +112,6 @@ const WORKING_DATUM_OWNERS = new Set([
 	'apps/editor/src/lib/authoring/stage/readings/slice-host.svelte.ts',
 	'apps/editor/src/lib/authoring/stage/route/core-region-views.ts',
 	'apps/editor/src/lib/authoring/stage/route/project-ready-port.svelte.ts',
-	'apps/editor/src/lib/authoring/stage/route/stage-artwork-interaction.svelte.ts',
 	'apps/editor/src/lib/authoring/stage/stage-facade.ts',
 	'apps/editor/src/lib/authoring/stage/subject-base.ts',
 ]);

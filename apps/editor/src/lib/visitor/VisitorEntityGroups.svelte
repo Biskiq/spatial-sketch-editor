@@ -17,7 +17,7 @@
 	 * it arrives every model draws its fallback. Geometry and material resolution
 	 * have exactly one implementation, so editor and visitor cannot drift.
 	 */
-	import type { Object3D } from 'three';
+	import type { SceneRootRegistration } from '$lib/render/scene-artwork-representation';
 	import { T, useThrelte } from '@threlte/core';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { isSceneFormEntity } from '@portfolio/project-model/scene';
@@ -67,7 +67,7 @@
 		/** Optional Stage-only notification after a Form body has been built. */
 		onFormRendererReady?: () => void;
 		/** Optional renderer lifecycle observer; no authoring behavior lives here. */
-		onEntityRoot?: (id: string, root: Object3D) => (() => void) | void;
+		onEntityRoot?: SceneRootRegistration;
 		/** The model support; `null` until a lazy host has fetched it. */
 		modelSupport: SceneModelSupport | null;
 		/** Optional Stage-only notification after a model instance was drawn or restyled. */
@@ -93,7 +93,7 @@
 		geometry: resources.geometry,
 		scope: () => textureScope,
 		viewGeneration: rendererState === null ? undefined : () => rendererState.viewGeneration,
-		onRoot: (id, root) => onEntityRoot?.(id, root),
+		onRoot: (id, root, acceptHit) => onEntityRoot?.(id, root, acceptHit),
 		// Read inside the update effect, so a replaced scope re-runs it.
 		artworkScope: () => artworkScope,
 		onArtworkArrival: () => {

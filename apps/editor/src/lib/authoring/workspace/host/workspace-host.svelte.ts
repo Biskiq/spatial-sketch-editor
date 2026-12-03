@@ -132,12 +132,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		subjectScope.get,
 	);
 
-	/**
-	 * The cold-load scope's verified bytes. `verifyProjectImageClosure` fills this
-	 * before the candidate installs; the Stage consumes each entry once instead of
-	 * downloading the same image again. A miss falls back to the normal verified
-	 * route, so the cache is an optimisation, never a second authority.
-	 */
 	const verifiedImages = createVerifiedProjectImageCache();
 	// The Stage's Finish pictures: the shelf asks, the Stage-mounted host draws.
 	const finishTiles = provideFinishTiles();
@@ -556,6 +550,11 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		previewing: () => previewController.openState,
 		available: () => stageEpoch.services !== null,
 		finishTileSource: appearance.ports.finishTileSource,
+		loadArtworkThumbnail: (entry, signal) => {
+			if (api === null) return Promise.reject(new Error('Artwork storage is unavailable.'));
+			return readVerifiedArtwork(api, projectId, entry, signal);
+		},
+		artworkThumbnailGeneration: () => ready.snapshot()?.sessionEpoch ?? '',
 		armArtwork: (entry) => artwork.ports.arm(entry),
 		importArtwork: (files) => artwork.ports.importFiles(files),
 		importMaterial: (files, invoker) => appearance.ports.importMaterial(files, invoker),

@@ -4,12 +4,12 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRANSFORM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/stage-adapter-host';
 	import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
+	import ArtworkTrimControls from './ArtworkTrimControls.svelte';
 	import { artworkCommand } from './artwork-command';
 
 	let { services, secondary, actions = [], onAction, actionControl }: {
-		services: StageAdapterServices;
+		services: StageAdapterServices & { artworkBaseY?: (entity: SceneArtworkEntity) => number; artworkTrimPreview?: (entity: SceneArtworkEntity | null) => void };
 		secondary?: Snippet<[Snippet?]>;
 		/** The subject's scoped actions, so Light it and Replace image sit in the foot. */
 		actions?: readonly StageCardActionRecord[];
@@ -45,18 +45,12 @@
 	const replaceAction = $derived(actions.find((action) => action.id === 'artwork-replace') ?? null);
 	const duplicateAction = $derived(actions.find((action) => action.id === 'artwork-duplicate') ?? null);
 	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
-	// ML6b: Hang and Elevation measure from the accepted Artwork's own Level,
-	// never the working datum.
-	const datum = $derived(
-		entity === null
-			? Number.NaN
-			: sceneEntitySurfaceBaseY(services.stage.snapshot().domain, entity.position)
-	);
+	const datum = $derived(entity === null ? 0 : (services.artworkBaseY?.(entity) ?? 0));
 	const _framed = $derived.by(() => {
 		if (entity === null) return null;
 		return artworkFrameLayout(
 			entity.widthMeters,
-			artworkHeight(entity.widthMeters, entity.source),
+			artworkHeight(entity.widthMeters, entity.source, entity.trim),
 			entity.frame
 		);
 	});
@@ -76,7 +70,7 @@
 	});
 	function reading(field: FieldId, item: SceneArtworkEntity): string {
 		const value = field === 'width' ? item.widthMeters * 100
-			: field === 'height' ? artworkHeight(item.widthMeters, item.source) * 100
+			: field === 'height' ? artworkHeight(item.widthMeters, item.source, item.trim) * 100
 			: field === 'hang' ? (item.position[1] - datum) * 100
 			: field === 'elevation' ? item.position[1] - datum
 			: field === 'x' ? item.position[0]
@@ -89,7 +83,7 @@
 	function framedReading(item: SceneArtworkEntity): string {
 		const layout = artworkFrameLayout(
 			item.widthMeters,
-			artworkHeight(item.widthMeters, item.source),
+			artworkHeight(item.widthMeters, item.source, item.trim),
 			item.frame
 		);
 		const size = `${(layout.outerWidth * 100).toFixed(1)} × ${(layout.outerHeight * 100).toFixed(1)} cm`;
@@ -137,7 +131,7 @@
 	function payloadFor(field: FieldId, value: number, current: SceneArtworkEntity): Parameters<typeof artworkCommand>[2] {
 		if (field === 'width') return { widthMeters: value / 100 };
 		if (field === 'height') {
-			return { widthMeters: value / 100 * current.source.pixelWidth / current.source.pixelHeight };
+			return { widthMeters: value / 100 / artworkHeight(1, current.source, current.trim) };
 		}
 		if (field === 'hang' || field === 'x' || field === 'elevation' || field === 'z') {
 			const position: [number, number, number] = [...current.position];
@@ -200,6 +194,11 @@
 			</div>
 			{#if error?.field === 'width' || error?.field === 'height'}<span class="error" role="alert">{error.message}</span>{/if}
 			<p class="reading" data-artwork-framed>Framed {framedReading(entity)}</p>
+			{#if services.artworkTrimPreview}
+				{#key entity.id}
+					<ArtworkTrimControls {entity} {services} preview={services.artworkTrimPreview} />
+				{/key}
+			{/if}
 		</section>
 
 		<section class="group" aria-labelledby="artwork-hang">

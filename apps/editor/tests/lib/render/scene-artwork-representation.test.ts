@@ -530,6 +530,55 @@ describe('E9/R5 — retained edits', () => {
 		representation.dispose();
 	});
 
+	it('edits a swatch on the mounted meshes without reacquiring geometry or the source', async () => {
+		const images = scope();
+		const { geometry, representation } = setup();
+		const entity = artwork(0, { frame: GALLERY_MAT });
+		const original = describeSceneArtwork(entity);
+		representation.update([original], images.source);
+		images.arrive(ASSET);
+		await representation.idle();
+		const root = representation.objectOf(entity.id);
+		const frame = named(root, 'SceneArtworkFrame');
+		const previous = frame.material;
+		const acquired = geometry.stats().acquired;
+		const swatch = describeSceneArtwork({ ...entity, frame: { ...GALLERY_MAT, color: 'ivory' } });
+		expect(swatch.bodyKey).toBe(original.bodyKey);
+		representation.update([swatch], images.source);
+		expect(named(root, 'SceneArtworkFrame')).toBe(frame);
+		expect(frame.material).not.toBe(previous);
+		expect(geometry.stats().acquired).toBe(acquired);
+		expect(images.leases).toHaveLength(1);
+		representation.dispose();
+	});
+
+	it('fits and reverts one hanging without disturbing a second lease on its source', async () => {
+		const images = scope();
+		const { representation } = setup();
+		const first = artwork(0, { frame: GALLERY_MAT, widthMeters: 1 });
+		const second = artwork(1, { frame: GALLERY_MAT, widthMeters: 1 });
+		const original = describeSceneArtwork(first);
+		const neighbour = describeSceneArtwork(second);
+		representation.update([original, neighbour], images.source);
+		images.arrive(ASSET, true);
+		await representation.idle();
+		const otherMesh = named(representation.objectOf(second.id), 'SceneArtworkImage');
+		const textureMaterial = otherMesh.material;
+		const trim = describeSceneArtwork(first, { center: [0.5, 0.5], size: [0.5, 0.75], angle: 0 });
+		expect(trim.imageSize).toEqual([1, 1.125]);
+		expect(trim.imageGeometry?.uv).toEqual([0.25, 0.875, 0.75, 0.875, 0.25, 0.125, 0.75, 0.125]);
+		expect(trim.sourceKey).toBe(original.sourceKey);
+		expect(trim.placementKey).toBe(original.placementKey);
+		representation.update([trim, neighbour], images.source);
+		expect(named(representation.objectOf(first.id), 'SceneArtworkImage').material).toBe(textureMaterial);
+		expect(named(representation.objectOf(second.id), 'SceneArtworkImage')).toBe(otherMesh);
+		expect(images.leases).toHaveLength(2);
+		representation.update([original, neighbour], images.source);
+		expect(named(representation.objectOf(first.id), 'SceneArtworkImage').scale.y).toBe(0.75);
+		expect(images.leases).toHaveLength(2);
+		representation.dispose();
+	});
+
 	it('removing an Artwork releases exactly its leases', async () => {
 		const images = scope();
 		const { store, geometry, representation } = setup();
@@ -554,7 +603,7 @@ describe('E9 — Artwork in the Scene family dispatch', () => {
 		return { entities, materials: [], textures: [] } as unknown as RuntimeScene;
 	}
 
-	it('the Scene description carries Artworks and the root draws them once, unregistered for picking', async () => {
+	it('the Scene description carries Artworks and the root draws them once and registers each draw for picking', async () => {
 		const images = scope();
 		const store = createMaterialStore();
 		const geometry = createGeometryStore();
@@ -574,8 +623,7 @@ describe('E9 — Artwork in the Scene family dispatch', () => {
 		images.arrive(ASSET);
 		await representation.idle();
 		expect(geometry.stats().live).toBe(13);
-		// Artwork was never in the Stage pick index; it still is not.
-		expect(onRoot).not.toHaveBeenCalled();
+		expect(onRoot).toHaveBeenCalledTimes(COUNTING_ARTWORKS);
 		const first = representation.objectOf(scene.entities[0]!.id);
 		expect(first?.name).toBe(`SceneArtwork:${scene.entities[0]!.id}`);
 		// One draw per Artwork: exactly one group under the root per id.

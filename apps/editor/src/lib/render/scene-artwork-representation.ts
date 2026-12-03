@@ -30,18 +30,31 @@
  * mask is realized by the store as r187's `maskShadowNode`, not as a second
  * depth/distance material.
  *
- * **Picking is unchanged.** The component never registered an Artwork with the
- * Stage pick index (Artwork is selected through its frame overlay), so this
- * handler registers nothing. `objectOf` reads the owned index.
  */
-import { Group, Mesh, type Object3D, type Texture } from 'three';
-import type { GeometryLease, GeometryStore } from './resources/geometry-store';
-import type { MaterialLease, MaterialStore } from './resources/material-store';
-import type { LambertMaterialDescriptor } from './resources/material-descriptor';
+import { Group, type Intersection, type Object3D, type Texture } from 'three';
+import type { ArtworkAlphaResult } from './artwork/artwork-alpha';
+import type { GeometryStore } from './resources/geometry-store';
+import type { MaterialStore } from './resources/material-store';
+import {
+	buildArtworkBody,
+	releaseArtworkBody,
+	updateArtworkAppearance,
+	type ArtworkBody,
+} from './artwork/artwork-render-body';
 import type { SceneArtworkImage, SceneArtworkItem } from './resources/scene-render-item';
 
 /** A decoded image, as the artwork scope yields it. */
-export type ArtworkImageLoad = { readonly texture: Texture; readonly transparent: boolean };
+export type ArtworkImageLoad = {
+	readonly texture: Texture;
+	readonly transparent: boolean;
+	readonly alpha?: { hit(u: number, v: number): ArtworkAlphaResult };
+};
+
+export type SceneRootRegistration = (
+	id: string,
+	root: Object3D,
+	acceptHit?: (hit: Intersection) => boolean,
+) => (() => void) | void;
 
 /** One claim on a decoded image. `release` is idempotent. */
 export type ArtworkImageLease = { readonly ready: Promise<ArtworkImageLoad>; release(): void };
@@ -57,6 +70,7 @@ export type SceneArtworkRepresentationOptions = {
 	readonly geometry: GeometryStore;
 	/** The Stage placement ghost: translucent, casts and receives nothing. */
 	readonly ghost?: boolean;
+	readonly onRoot?: SceneRootRegistration;
 	/** An Artwork's image arrived and its body is drawn. */
 	readonly onArrival?: (id: string) => void;
 	/** An Artwork's image could not be drawn. */
@@ -91,12 +105,6 @@ export type SceneArtworkRepresentation = {
 	dispose(): void;
 };
 
-/** The drawn meshes of one Artwork and the leases they hold. */
-type Body = {
-	readonly geometries: GeometryLease[];
-	readonly materials: MaterialLease[];
-};
-
 type Entry = {
 	readonly id: string;
 	readonly sourceKey: string;
@@ -105,15 +113,11 @@ type Entry = {
 	item: SceneArtworkItem;
 	lease: ArtworkImageLease | null;
 	loaded: ArtworkImageLoad | null;
-	body: Body | null;
+	body: ArtworkBody | null;
+	unregister: (() => void) | null;
 	/** Cleared on release, so a late arrival cannot draw a released Artwork. */
 	live: boolean;
 };
-
-/** The ghost's translucency, as the component drew it. */
-const GHOST_OPACITY = 0.65;
-/** The shadow silhouette threshold of the retained alpha exception. */
-const SHADOW_ALPHA_TEST = 0.5;
 
 function placeGroup(group: Group, item: SceneArtworkItem): void {
 	group.position.set(...item.position);
@@ -133,130 +137,48 @@ export function createSceneArtworkRepresentation(
 	let previousScope: ArtworkImageSource | null = null;
 	let disposed = false;
 
-	/** A plain (untextured) body surface: frame, Mat or backing. */
-	function plain(color: string): LambertMaterialDescriptor {
-		return {
-			kind: 'lambert',
-			color,
-			transparent: ghost,
-			opacity: ghost ? GHOST_OPACITY : 1,
-			depthWrite: !ghost,
-			...(ghost ? { fog: false as const } : {}),
-		};
-	}
-
-	function buildBody(entry: Entry, loaded: ArtworkImageLoad): Body {
-		const item = entry.item;
-		const geometries: GeometryLease[] = [];
-		const materials: MaterialLease[] = [];
-		const maps = { map: loaded.texture };
-		const mapKey = `artwork:${loaded.texture.uuid}`;
-		const mesh = (
-			name: string,
-			lease: GeometryLease,
-			material: MaterialLease,
-			z: number,
-			castShadow: boolean,
-		): Mesh => {
-			geometries.push(lease);
-			materials.push(material);
-			const drawn = new Mesh(lease.geometry, material.material);
-			drawn.name = `${name}:${item.id}`;
-			drawn.position.z = z;
-			drawn.castShadow = castShadow && !ghost;
-			drawn.receiveShadow = !ghost;
-			entry.group.add(drawn);
-			return drawn;
-		};
-
-		const image = mesh(
-			'SceneArtworkImage',
-			geometry.acquire({ kind: 'unit', shape: 'plane' }),
-			store.acquire(
-				{
-					kind: 'lambert',
-					map: mapKey,
-					transparent: loaded.transparent || ghost,
-					depthWrite: !loaded.transparent && !ghost,
-					opacity: ghost ? GHOST_OPACITY : 1,
-					...(ghost ? { fog: false as const } : {}),
-					...(loaded.transparent && !ghost ? { shadowAlpha: SHADOW_ALPHA_TEST } : {}),
-				},
-				maps,
-			),
-			0,
-			true,
-		);
-		image.scale.set(item.imageSize[0], item.imageSize[1], 1);
-		if (item.frame !== null) {
-			mesh(
-				'SceneArtworkFrame',
-				geometry.acquire(item.frame.geometry),
-				store.acquire(plain(item.frame.color)),
-				item.frame.z,
-				true,
-			);
-		}
-		if (item.mat !== null) {
-			mesh(
-				'SceneArtworkMat',
-				geometry.acquire(item.mat.geometry),
-				store.acquire(plain(item.mat.color)),
-				item.mat.z,
-				false,
-			);
-		}
-		if (item.backing !== null) {
-			mesh(
-				'SceneArtworkBacking',
-				geometry.acquire(item.backing.geometry),
-				store.acquire(plain(item.backing.color)),
-				item.backing.z,
-				false,
-			);
-		}
-		return { geometries, materials };
-	}
-
-	function releaseLeases(body: Body): void {
-		// Materials go back before the image lease that owns their texture.
-		for (const lease of body.materials) lease.release();
-		for (const lease of body.geometries) lease.release();
-	}
-
-	function releaseBody(entry: Entry): void {
-		if (entry.body === null) return;
+	function detachBody(entry: Entry): ArtworkBody | null {
+		entry.unregister?.();
+		entry.unregister = null;
+		const body = entry.body;
 		entry.group.clear();
-		releaseLeases(entry.body);
 		entry.body = null;
+		return body;
 	}
 
-	/**
-	 * Rebuild around the loaded image. The new leases are taken before the old
-	 * ones go back, so a resize that keeps a colour or a size keeps its material
-	 * and buffer instead of disposing and rebuilding them.
-	 */
 	function rebuild(entry: Entry): void {
-		const previous = entry.body;
-		entry.group.clear();
-		entry.body = null;
+		const previous = detachBody(entry);
 		draw(entry);
-		if (previous !== null) releaseLeases(previous);
+		if (previous !== null) releaseArtworkBody(previous);
 	}
 
 	function release(entry: Entry): void {
 		entry.live = false;
+		const body = detachBody(entry);
 		entry.group.removeFromParent();
-		releaseBody(entry);
+		if (body !== null) releaseArtworkBody(body);
 		entry.loaded = null;
 		entry.lease?.release();
 		entry.lease = null;
 	}
 
 	function draw(entry: Entry): void {
-		if (entry.loaded === null) return;
-		entry.body = buildBody(entry, entry.loaded);
+		const loaded = entry.loaded;
+		if (loaded === null) return;
+		const body = buildArtworkBody(entry.group, entry.item, loaded, store, geometry, ghost);
+		entry.body = body;
 		if (entry.group.parent !== object3d) object3d.add(entry.group);
+		if (!ghost) {
+			entry.unregister =
+				options.onRoot?.(
+					entry.id,
+					entry.group,
+					(hit) =>
+						hit.object !== body.image ||
+						!loaded.transparent ||
+						(hit.uv !== undefined && loaded.alpha?.hit(hit.uv.x, hit.uv.y) === 'visible'),
+				) ?? null;
+		}
 	}
 
 	function source(item: SceneArtworkItem, scope: ArtworkImageSource | null): Entry {
@@ -272,6 +194,7 @@ export function createSceneArtworkRepresentation(
 			lease: null,
 			loaded: null,
 			body: null,
+			unregister: null,
 			live: true,
 		};
 		if (scope === null) return entry;
@@ -326,6 +249,9 @@ export function createSceneArtworkRepresentation(
 							rebuild(existing);
 							rebodied += 1;
 						}
+					} else if (existing.body !== null && previous.appearanceKey !== item.appearanceKey) {
+						updateArtworkAppearance(existing.body, existing.group, item, store, ghost);
+						rebodied += 1;
 					}
 					if (previous.placementKey !== item.placementKey) {
 						placeGroup(existing.group, item);

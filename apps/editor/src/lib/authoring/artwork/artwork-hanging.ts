@@ -101,7 +101,7 @@ export function artworkHangingGuides(
 					entity.position[2] - ntz * half,
 				],
 				end: [entity.position[0] + ntx * half, entity.position[1], entity.position[2] + ntz * half],
-				label: `${entity.name} · ${(entity.position[1] * 100).toFixed(0)} cm`,
+				label: `${entity.name} · ${((entity.position[1] - datumMeters) * 100).toFixed(0)} cm`,
 			},
 		});
 	}
