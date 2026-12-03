@@ -71,6 +71,21 @@ function pngBytes(width: number, height: number, pixel: (x: number, y: number) =
 	return sharp(raw, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
+/** A verified three-channel PNG: the ineligible Cutout carrier witness. */
+function rgbBytes(width: number, height: number, pixel: (x: number, y: number) => [number, number, number]) {
+	const raw = Buffer.alloc(width * height * 3);
+	for (let y = 0; y < height; y += 1) {
+		for (let x = 0; x < width; x += 1) {
+			const [r, g, b] = pixel(x, y);
+			const at = (y * width + x) * 3;
+			raw[at] = r;
+			raw[at + 1] = g;
+			raw[at + 2] = b;
+		}
+	}
+	return sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
 async function main() {
 	const carrier = await pngBytes(128, 128, (x, y) => {
 		const inside = ((x - 64) ** 2 + (y - 64) ** 2) <= 56 ** 2;
@@ -81,6 +96,9 @@ async function main() {
 		const bar = Math.abs(x - y * 0.8) < 9 || Math.abs(x - (96 - y * 0.8)) < 9;
 		return bar ? [36, 92, 156, 210] : [0, 0, 0, 0];
 	});
+	const rgbOnly = await rgbBytes(64, 64, (x, y) =>
+		(Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0 ? [52, 120, 72] : [188, 206, 114],
+	);
 
 	const seeds = [];
 	for (const backend of ['webgpu', 'webgl2']) {
@@ -123,7 +141,12 @@ async function main() {
 		if (!initialSave.ok) throw new Error(`base save ${initialSave.status}: ${await initialSave.text()}`);
 		const baseToken = ((await initialSave.json()) as { savedBaseToken: string }).savedBaseToken;
 
-		const upload = async (name: string, bytes: Buffer): Promise<UploadedImage> => {
+					const upload = async (
+				name: string,
+				bytes: Buffer,
+				width: number,
+				height: number,
+			): Promise<UploadedImage> => {
 			const reserved = await fetch(`${api}/projects/${encodeURIComponent(projectId)}/assets`, {
 				method: 'POST',
 				headers: { ...headers, 'content-type': 'application/json' },
@@ -149,13 +172,14 @@ async function main() {
 				hash: metadata.sha256 as Hash,
 				mime: metadata.mime,
 				size: metadata.byteSize,
-				width: name === 'carrier' ? 128 : 96,
-				height: name === 'carrier' ? 128 : 120,
+				width,
+				height,
 			};
 		};
 
-		const carrierImage = await upload('carrier', carrier);
-		const artworkImage = await upload('artwork-transparent', artwork);
+		const carrierImage = await upload('carrier', carrier, 128, 128);
+		const artworkImage = await upload('artwork-transparent', artwork, 96, 120);
+		const rgbImage = await upload('rgb-only', rgbOnly, 64, 64);
 
 		const recipe = (input: unknown): Recipe => {
 			const read = readRecipe(input);
@@ -192,11 +216,18 @@ async function main() {
 			alphaCutoff: 0.5,
 		});
 		const plainRecipe = recipe({ profile: 'pbr-metallic-roughness/v1', ...common });
-		const [glowId, glowZeroId, cutoutId, plainId] = await Promise.all([
+		const rgbRecipe = recipe({
+			profile: 'pbr-metallic-roughness/v1',
+			...common,
+			color: '#ffffff',
+			maps: { color: { image: rgbImage.hash } },
+		});
+		const [glowId, glowZeroId, cutoutId, plainId, rgbId] = await Promise.all([
 			recipeHash(glowRecipe),
 			recipeHash(glowZeroRecipe),
 			recipeHash(cutoutRecipe),
 			recipeHash(plainRecipe),
+			recipeHash(rgbRecipe),
 		]);
 		const materialResource = (id: Hash, value: Recipe, images: { hash: Hash; assetId: string }[]) => ({
 			kind: 'material' as const,
@@ -214,12 +245,16 @@ async function main() {
 		});
 		const materials: SceneMaterialInstance[] = [
 			{ id: 'finish-glow', name: 'Ember Glow', base: { material: glowId }, overrides: { roughness: 0.4 } },
+			{ id: 'finish-glow-layout', name: 'Ember Glow (Layout)', base: { material: glowId }, overrides: { roughness: 0.4 } },
 			{ id: 'finish-glow-zero', name: 'Ember Glow (zero)', base: { material: glowZeroId }, overrides: { roughness: 0.4 } },
 			{ id: 'finish-cutout', name: 'Carrier Cutout', base: { material: cutoutId }, overrides: { roughness: 0.45 } },
+			{ id: 'finish-cutout-floor', name: 'Carrier Cutout (floor)', base: { material: cutoutId }, overrides: { roughness: 0.45 } },
 			{ id: 'finish-plain', name: 'Plain plaster', base: { material: plainId }, overrides: { roughness: 0.6 } },
+			{ id: 'finish-rgb', name: 'RGB-only Panel', base: { material: rgbId } },
 		];
 		const textures: SceneTextureAsset[] = [
 			{ id: carrierImage.assetId, name: 'Carrier alpha', uri: `/project-assets/${carrierImage.assetId}` },
+			{ id: rgbImage.assetId, name: 'RGB only', uri: `/project-assets/${rgbImage.assetId}` },
 		];
 
 		const layout = twoRoomDocument();
@@ -302,6 +337,19 @@ async function main() {
 			{
 				kind: 'primitive',
 				primitive: 'box',
+				id: 'rgb-only-box',
+				name: 'RGB-only Panel',
+				dimensions: { width: 0.5, height: 0.5, depth: 0.5 },
+				materialId: 'plaster-warm',
+				materialInstanceId: 'finish-rgb',
+				castShadow: true,
+				receiveShadow: true,
+				position: [center[0] + 2.7, 0.28, center[1] + 0.1],
+				rotation: [0, -0.1, 0],
+			},
+			{
+				kind: 'primitive',
+				primitive: 'box',
 				id: 'plain-neighbour',
 				name: 'Plain Neighbour',
 				dimensions: { width: 0.45, height: 0.45, depth: 0.45 },
@@ -361,7 +409,7 @@ async function main() {
 				position: [position[0], position[1] - 0.55, position[2]],
 				rotation: [0, 0, 0],
 				color: '#ffd6a5',
-				intensity: index === 1 ? 0 : index === 2 ? 12 : Math.PI,
+				intensity: index === 1 ? 0 : index === 2 ? 4 * Math.PI : Math.PI,
 				range: 6,
 				castShadow: false,
 			});
@@ -373,9 +421,10 @@ async function main() {
 		}
 
 		const surfaceFinishes = [
-			{ surface: { kind: 'wall-side' as const, wallId, side: 'left' as const }, finish: { materialInstanceId: 'finish-glow' } },
+			{ surface: { kind: 'wall-side' as const, wallId, side: 'left' as const }, finish: { materialInstanceId: 'finish-glow-layout' } },
+			{ surface: { kind: 'wall-side' as const, wallId, side: 'right' as const }, finish: { materialInstanceId: 'finish-glow-layout' } },
 			{ surface: { kind: 'wall-side' as const, wallId: oppositeWallId, side: 'left' as const }, finish: { materialInstanceId: 'finish-glow-zero' } },
-			{ surface: { kind: 'room-floor' as const, roomId }, finish: { materialInstanceId: 'finish-cutout' } },
+			{ surface: { kind: 'room-floor' as const, roomId }, finish: { materialInstanceId: 'finish-cutout-floor' } },
 		].sort((left, right) => surfaceKey(left.surface).localeCompare(surfaceKey(right.surface)));
 
 		const fixtureViews = fixturePositions.map((position, index) => ({
@@ -519,6 +568,9 @@ async function main() {
 						{ hash: carrierImage.hash, assetId: carrierImage.assetId },
 					]),
 					materialResource(plainId, plainRecipe, []),
+					materialResource(rgbId, rgbRecipe, [
+						{ hash: rgbImage.hash, assetId: rgbImage.assetId },
+					]),
 					{
 						kind: 'texture',
 						id: carrierImage.assetId,
@@ -531,12 +583,24 @@ async function main() {
 						},
 						unresolved: null,
 					},
+					{
+						kind: 'texture',
+						id: rgbImage.assetId,
+						contentRevision: rgbImage.hash,
+						pin: {
+							hash: rgbImage.hash,
+							mime: rgbImage.mime,
+							size: rgbImage.size,
+							locator: `/project-assets/${rgbImage.assetId}`,
+						},
+						unresolved: null,
+					},
 					...fixtureResources,
 				],
 			},
 		});
 		const lockEntries: DependencyLockEntry[] = [
-			...[glowId, glowZeroId, cutoutId, plainId].map((id): DependencyLockEntry => ({
+			...[glowId, glowZeroId, cutoutId, plainId, rgbId].map((id): DependencyLockEntry => ({
 				domain: 'resource:material',
 				subjectKind: 'resource',
 				subjectId: id,
@@ -579,6 +643,9 @@ async function main() {
 			roomId,
 			carrierAssetId: carrierImage.assetId,
 			artworkAssetId: artworkImage.assetId,
+			rgbAssetId: rgbImage.assetId,
+			glowSurfaceKey: surfaceKey({ kind: 'wall-side', wallId, side: 'left' }),
+			cutoutFloorKey: surfaceKey({ kind: 'room-floor', roomId }),
 		});
 	}
 	writeFileSync('/tmp/p7-optical-seeds.json', JSON.stringify(seeds, null, 2));

@@ -23,6 +23,7 @@
 		emissionColor,
 		emissionStrength,
 		cutoutUnavailable = null,
+		refusal = null,
 		onChange
 	}: {
 		profile: string;
@@ -31,6 +32,8 @@
 		emissionStrength: number;
 		/** Why Cutout cannot be drawn on the current target, or null. */
 		cutoutUnavailable?: string | null;
+		/** A write refusal for the selected family, or null. */
+		refusal?: string | null;
 		onChange: (next: LibraryOpticalEdit) => void;
 	} = $props();
 
@@ -132,6 +135,10 @@
 			{#if cutoutUnavailable !== null}
 				<p class="field-err" role="alert">{cutoutUnavailable}</p>
 			{/if}
+		{/if}
+
+		{#if refusal !== null}
+			<p class="field-err" role="alert" data-material-editor-optical-refusal>{refusal}</p>
 		{/if}
 
 		{#if profile === MATERIAL_GLOW_PROFILE}

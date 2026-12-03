@@ -431,6 +431,12 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		thumbnailBytes: finishTiles.masterBytes,
 		finishes: {
 			services: () => stageEpoch.services,
+			carrierChannelsOf: (textureId) => {
+				const scene = ready.snapshot()?.domain.scene ?? null;
+				const uri = scene?.textures.find((texture) => texture.id === textureId)?.uri ?? null;
+				if (uri === null || !uri.startsWith('/project-assets/')) return null;
+				return stageAssets.textureScope.carrierChannelsOf(uri.slice('/project-assets/'.length));
+			},
 			api: () => api,
 			projectId: () => projectId,
 			canEdit: () => artwork.ports.canPlace(),

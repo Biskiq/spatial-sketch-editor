@@ -1,15 +1,17 @@
 {
-  "capturedAt": "2026-12-03T14:33:19.538Z",
+  "capturedAt": "2026-12-03T16:42:00.706Z",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "observedBackend": "webgpu",
-      "placed": "f4b4dba8-952f-41ca-848f-aaaba11c544c",
+      "placed": "b53639a5-07c3-4640-ba7f-88823e605ec2",
       "card": {
-        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgpu)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
         "inserted": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | On Authored Glow Box · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow (Layout) | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
         "emitterBefore": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
         "emitterAfter": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 2× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 2× | ⌄ | Delete | Duplicate",
         "undo": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
@@ -19,10 +21,10 @@
       "stats": {
         "startup": {
           "materials": {
-            "live": 16,
-            "created": 18,
+            "live": 18,
+            "created": 20,
             "disposed": 2,
-            "acquired": 40,
+            "acquired": 41,
             "treated": 0,
             "treatmentSkipped": 0,
             "sampled": 1
@@ -30,67 +32,67 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 134
         },
         "beforeEmission": {
           "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
             "treated": 0,
             "treatmentSkipped": 0,
-            "sampled": 1
+            "sampled": 3
           },
           "geometries": 20,
-          "textures": 11,
-          "programs": 22,
+          "textures": 12,
+          "programs": 24,
           "calls": 14
         },
         "afterEmission": {
           "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
             "treated": 0,
             "treatmentSkipped": 0,
-            "sampled": 1
+            "sampled": 3
           },
           "geometries": 20,
-          "textures": 11,
-          "programs": 22,
+          "textures": 12,
+          "programs": 24,
           "calls": 16
         },
         "afterUndo": {
           "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
             "treated": 0,
             "treatmentSkipped": 0,
-            "sampled": 1
+            "sampled": 3
           },
           "geometries": 20,
-          "textures": 11,
-          "programs": 22,
+          "textures": 12,
+          "programs": 24,
           "calls": 18
         },
         "coldLoad": {
           "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
+            "live": 20,
+            "created": 23,
+            "disposed": 3,
+            "acquired": 43,
             "treated": 0,
             "treatmentSkipped": 0,
-            "sampled": 1
+            "sampled": 2
           },
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 10
+          "calls": 102
         }
       },
       "metrics": {
@@ -101,8 +103,8 @@
         },
         "glowCard": {
           "view": "glow-card",
-          "meanLuminance": 0.8674,
-          "brightFraction": 0.9106
+          "meanLuminance": 0.8675,
+          "brightFraction": 0.9113
         },
         "inserted": {
           "view": "insert-independent",
@@ -111,32 +113,57 @@
         },
         "insertUndo": {
           "view": "insert-undo",
-          "meanLuminance": 0.8674,
-          "brightFraction": 0.9106
+          "meanLuminance": 0.8675,
+          "brightFraction": 0.9113
+        },
+        "glowShared": {
+          "view": "glow-shared-edit",
+          "meanLuminance": 0.8676,
+          "brightFraction": 0.9114
+        },
+        "glowLayoutShared": {
+          "view": "glow-layout-before",
+          "meanLuminance": 0.8877,
+          "brightFraction": 0.8844
+        },
+        "glowIndependent": {
+          "view": "glow-layout-independent",
+          "meanLuminance": 0.8649,
+          "brightFraction": 0.9119
+        },
+        "cutoutEdited": {
+          "view": "cutout-threshold",
+          "meanLuminance": 0.8779,
+          "brightFraction": 0.8715
+        },
+        "rgbRefusal": {
+          "view": "rgb-cutout-refusal",
+          "meanLuminance": 0.8803,
+          "brightFraction": 0.8724
         },
         "view-overall": {
           "view": "view-overall",
-          "meanLuminance": 0.4642,
+          "meanLuminance": 0.4521,
           "brightFraction": 0.0001
         },
         "view-authored": {
           "view": "view-authored",
-          "meanLuminance": 0.52,
+          "meanLuminance": 0.5038,
           "brightFraction": 0
         },
         "view-artwork": {
           "view": "view-artwork",
-          "meanLuminance": 0.7525,
+          "meanLuminance": 0.7527,
           "brightFraction": 0
         },
         "view-cutout": {
           "view": "view-cutout",
-          "meanLuminance": 0.257,
+          "meanLuminance": 0.2581,
           "brightFraction": 0
         },
         "view-wall-glow": {
           "view": "view-wall-glow",
-          "meanLuminance": 0.7137,
+          "meanLuminance": 0.6593,
           "brightFraction": 0
         },
         "view-wall-zero": {
@@ -156,8 +183,8 @@
         },
         "view-fixture-saturation": {
           "view": "view-fixture-saturation",
-          "meanLuminance": 0.3884,
-          "brightFraction": 0.0418
+          "meanLuminance": 0.3887,
+          "brightFraction": 0.0422
         },
         "view-fixture-unlinked": {
           "view": "view-fixture-unlinked",
@@ -166,38 +193,43 @@
         },
         "treatment-flat": {
           "view": "treatment-flat",
-          "meanLuminance": 0.5118,
+          "meanLuminance": 0.512,
           "brightFraction": 0
         },
         "treatment-clay": {
           "view": "treatment-clay",
-          "meanLuminance": 0.4357,
+          "meanLuminance": 0.436,
           "brightFraction": 0
         },
         "treatment-natural": {
           "view": "treatment-natural",
-          "meanLuminance": 0.257,
+          "meanLuminance": 0.2581,
           "brightFraction": 0
         },
         "emitterBefore": {
           "view": "emitter-before",
-          "meanLuminance": 0.8667,
+          "meanLuminance": 0.8637,
           "brightFraction": 0.9109
         },
         "emitterAfter": {
           "view": "emitter-after",
-          "meanLuminance": 0.8667,
+          "meanLuminance": 0.8637,
           "brightFraction": 0.9109
         },
         "emitterUndo": {
           "view": "emitter-undo",
-          "meanLuminance": 0.8667,
+          "meanLuminance": 0.8637,
           "brightFraction": 0.9109
         },
         "coldLoad": {
           "view": "cold-load",
-          "meanLuminance": 0.8667,
+          "meanLuminance": 0.8637,
           "brightFraction": 0.9109
+        },
+        "glowPersisted": {
+          "view": "glow-persisted",
+          "meanLuminance": 0.8846,
+          "brightFraction": 0.883
         },
         "coldNominal": {
           "view": "cold-fixture-nominal",
@@ -210,6 +242,11 @@
         "webgpu-glow-card.png",
         "webgpu-insert-independent.png",
         "webgpu-insert-undo.png",
+        "webgpu-glow-shared-edit.png",
+        "webgpu-glow-layout-before.png",
+        "webgpu-glow-layout-independent.png",
+        "webgpu-cutout-threshold.png",
+        "webgpu-rgb-cutout-refusal.png",
         "webgpu-preview-welcome.png",
         "webgpu-view-overall.png",
         "webgpu-view-authored.png",
@@ -228,9 +265,129 @@
         "webgpu-emitter-after.png",
         "webgpu-emitter-undo.png",
         "webgpu-cold-load.png",
+        "webgpu-glow-persisted.png",
         "webgpu-cold-fixture-nominal.png"
       ],
       "steps": [],
+      "opticalEdit": {
+        "retention": {
+          "glow": {
+            "created": 4,
+            "acquired": 5,
+            "textures": 0,
+            "geometry": 0,
+            "programs": 0
+          },
+          "cutout": {
+            "created": 4,
+            "acquired": 4,
+            "textures": 0,
+            "geometry": 0,
+            "programs": 0
+          }
+        },
+        "glowBefore": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "glowShared": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "nativeShared": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutBefore": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutIndependent": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutUndo": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutReapplied": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "cutoutBefore": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.5",
+          "refusal": null
+        },
+        "cutoutAfter": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.65",
+          "refusal": null
+        },
+        "rgbBefore": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        },
+        "rgbRefusal": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": "Bind an RGBA base-colour image: a cutout needs its alpha carrier."
+        },
+        "rgbWrite": {
+          "created": 0,
+          "acquired": 0,
+          "textures": 0
+        },
+        "rgbAfterClose": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedNative": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedLayout": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedCutout": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.65",
+          "refusal": null
+        },
+        "persistedRgb": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        }
+      },
       "retention": {
         "created": 0,
         "acquired": 0,
@@ -242,24 +399,26 @@
       "optical": {
         "nominalLuminance": 0.3804,
         "zeroLuminance": 0.3588,
-        "saturationLuminance": 0.3884,
+        "saturationLuminance": 0.3887,
         "unlinkedLuminance": 0.3525,
         "nominalVsZero": 0.0216,
-        "saturationVsNominal": 0.008,
+        "saturationVsNominal": 0.0083,
         "unlinkedVsNominal": -0.0279,
         "nominalBrightFraction": 0,
-        "saturationBrightFraction": 0.0418
+        "saturationBrightFraction": 0.0422
       }
     },
     "webgl2": {
       "backend": "webgl2",
       "observedBackend": "webgl2",
-      "placed": "97173971-4237-4110-affd-d7e5e53aae38",
+      "placed": "526677f5-85d8-4a05-82a8-d16e76edcb7a",
       "card": {
-        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgl2)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
         "inserted": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | On Authored Glow Box · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
-        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 3 | This object | All 3 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "insertUndo": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowShared": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
+        "glowIndependent": "WALL | Wall 1 | Length | m | Start | End | Height | m | Top | Level | Slope | Gable | ‹ | Ember Glow (Layout) | Imported Finish · from Imported material | On Wall 1 · Inside · only here | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Original | ★ | Save to My library | Edit material… | ⋯ | Advanced | ⌄",
         "emitterBefore": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
         "emitterAfter": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 2× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 2× | ⌄ | Delete | Duplicate",
         "undo": "LIGHT · INFixture 1 | Fixture Emitter 1 | Point light | Brightness | 1× | ¼× | ½× | 1× | 2× | 4× | White | Colour | Warm | Candle | Neutral | Sky | Reach | 6.0 m | 0.5 | 2 | 5 | 20 | ∞ | Shadow | Advanced | 6.0 m · 1× | ⌄ | Delete | Duplicate",
@@ -269,10 +428,10 @@
       "stats": {
         "startup": {
           "materials": {
-            "live": 16,
-            "created": 18,
+            "live": 18,
+            "created": 20,
             "disposed": 2,
-            "acquired": 40,
+            "acquired": 41,
             "treated": 0,
             "treatmentSkipped": 0,
             "sampled": 1
@@ -280,67 +439,67 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 12
+          "calls": 22
         },
         "beforeEmission": {
           "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
             "treated": 0,
             "treatmentSkipped": 0,
-            "sampled": 1
+            "sampled": 3
+          },
+          "geometries": 20,
+          "textures": 12,
+          "programs": 24,
+          "calls": 14
+        },
+        "afterEmission": {
+          "materials": {
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
+            "treated": 0,
+            "treatmentSkipped": 0,
+            "sampled": 3
+          },
+          "geometries": 20,
+          "textures": 12,
+          "programs": 24,
+          "calls": 16
+        },
+        "afterUndo": {
+          "materials": {
+            "live": 20,
+            "created": 24,
+            "disposed": 4,
+            "acquired": 44,
+            "treated": 0,
+            "treatmentSkipped": 0,
+            "sampled": 3
+          },
+          "geometries": 20,
+          "textures": 12,
+          "programs": 24,
+          "calls": 18
+        },
+        "coldLoad": {
+          "materials": {
+            "live": 20,
+            "created": 23,
+            "disposed": 3,
+            "acquired": 43,
+            "treated": 0,
+            "treatmentSkipped": 0,
+            "sampled": 2
           },
           "geometries": 20,
           "textures": 11,
           "programs": 22,
           "calls": 14
-        },
-        "afterEmission": {
-          "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
-            "treated": 0,
-            "treatmentSkipped": 0,
-            "sampled": 1
-          },
-          "geometries": 20,
-          "textures": 11,
-          "programs": 22,
-          "calls": 16
-        },
-        "afterUndo": {
-          "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
-            "treated": 0,
-            "treatmentSkipped": 0,
-            "sampled": 1
-          },
-          "geometries": 20,
-          "textures": 11,
-          "programs": 22,
-          "calls": 18
-        },
-        "coldLoad": {
-          "materials": {
-            "live": 16,
-            "created": 18,
-            "disposed": 2,
-            "acquired": 40,
-            "treated": 0,
-            "treatmentSkipped": 0,
-            "sampled": 1
-          },
-          "geometries": 20,
-          "textures": 11,
-          "programs": 22,
-          "calls": 12
         }
       },
       "metrics": {
@@ -351,8 +510,8 @@
         },
         "glowCard": {
           "view": "glow-card",
-          "meanLuminance": 0.8676,
-          "brightFraction": 0.9109
+          "meanLuminance": 0.8677,
+          "brightFraction": 0.9116
         },
         "inserted": {
           "view": "insert-independent",
@@ -361,32 +520,57 @@
         },
         "insertUndo": {
           "view": "insert-undo",
-          "meanLuminance": 0.8676,
-          "brightFraction": 0.9109
+          "meanLuminance": 0.8677,
+          "brightFraction": 0.9116
+        },
+        "glowShared": {
+          "view": "glow-shared-edit",
+          "meanLuminance": 0.8696,
+          "brightFraction": 0.9116
+        },
+        "glowLayoutShared": {
+          "view": "glow-layout-before",
+          "meanLuminance": 0.8877,
+          "brightFraction": 0.8852
+        },
+        "glowIndependent": {
+          "view": "glow-layout-independent",
+          "meanLuminance": 0.8669,
+          "brightFraction": 0.912
+        },
+        "cutoutEdited": {
+          "view": "cutout-threshold",
+          "meanLuminance": 0.878,
+          "brightFraction": 0.8727
+        },
+        "rgbRefusal": {
+          "view": "rgb-cutout-refusal",
+          "meanLuminance": 0.8803,
+          "brightFraction": 0.8735
         },
         "view-overall": {
           "view": "view-overall",
-          "meanLuminance": 0.4642,
+          "meanLuminance": 0.4522,
           "brightFraction": 0.0001
         },
         "view-authored": {
           "view": "view-authored",
-          "meanLuminance": 0.5202,
+          "meanLuminance": 0.504,
           "brightFraction": 0
         },
         "view-artwork": {
           "view": "view-artwork",
-          "meanLuminance": 0.7529,
+          "meanLuminance": 0.753,
           "brightFraction": 0
         },
         "view-cutout": {
           "view": "view-cutout",
-          "meanLuminance": 0.257,
+          "meanLuminance": 0.2581,
           "brightFraction": 0
         },
         "view-wall-glow": {
           "view": "view-wall-glow",
-          "meanLuminance": 0.7137,
+          "meanLuminance": 0.6593,
           "brightFraction": 0
         },
         "view-wall-zero": {
@@ -406,8 +590,8 @@
         },
         "view-fixture-saturation": {
           "view": "view-fixture-saturation",
-          "meanLuminance": 0.3884,
-          "brightFraction": 0.0418
+          "meanLuminance": 0.3888,
+          "brightFraction": 0.0422
         },
         "view-fixture-unlinked": {
           "view": "view-fixture-unlinked",
@@ -416,38 +600,43 @@
         },
         "treatment-flat": {
           "view": "treatment-flat",
-          "meanLuminance": 0.5119,
+          "meanLuminance": 0.5121,
           "brightFraction": 0
         },
         "treatment-clay": {
           "view": "treatment-clay",
-          "meanLuminance": 0.4358,
+          "meanLuminance": 0.4361,
           "brightFraction": 0
         },
         "treatment-natural": {
           "view": "treatment-natural",
-          "meanLuminance": 0.257,
+          "meanLuminance": 0.2581,
           "brightFraction": 0
         },
         "emitterBefore": {
           "view": "emitter-before",
-          "meanLuminance": 0.8669,
+          "meanLuminance": 0.8639,
           "brightFraction": 0.9112
         },
         "emitterAfter": {
           "view": "emitter-after",
-          "meanLuminance": 0.8669,
+          "meanLuminance": 0.8639,
           "brightFraction": 0.9112
         },
         "emitterUndo": {
           "view": "emitter-undo",
-          "meanLuminance": 0.8669,
+          "meanLuminance": 0.8639,
           "brightFraction": 0.9112
         },
         "coldLoad": {
           "view": "cold-load",
-          "meanLuminance": 0.8669,
+          "meanLuminance": 0.8639,
           "brightFraction": 0.9112
+        },
+        "glowPersisted": {
+          "view": "glow-persisted",
+          "meanLuminance": 0.8846,
+          "brightFraction": 0.8838
         },
         "coldNominal": {
           "view": "cold-fixture-nominal",
@@ -460,6 +649,11 @@
         "webgl2-glow-card.png",
         "webgl2-insert-independent.png",
         "webgl2-insert-undo.png",
+        "webgl2-glow-shared-edit.png",
+        "webgl2-glow-layout-before.png",
+        "webgl2-glow-layout-independent.png",
+        "webgl2-cutout-threshold.png",
+        "webgl2-rgb-cutout-refusal.png",
         "webgl2-preview-welcome.png",
         "webgl2-view-overall.png",
         "webgl2-view-authored.png",
@@ -478,9 +672,129 @@
         "webgl2-emitter-after.png",
         "webgl2-emitter-undo.png",
         "webgl2-cold-load.png",
+        "webgl2-glow-persisted.png",
         "webgl2-cold-fixture-nominal.png"
       ],
       "steps": [],
+      "opticalEdit": {
+        "retention": {
+          "glow": {
+            "created": 4,
+            "acquired": 5,
+            "textures": 0,
+            "geometry": 0,
+            "programs": 0
+          },
+          "cutout": {
+            "created": 4,
+            "acquired": 4,
+            "textures": 0,
+            "geometry": 0,
+            "programs": 0
+          }
+        },
+        "glowBefore": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "glowShared": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "nativeShared": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutBefore": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutIndependent": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutUndo": {
+          "family": "pbr-glow/v1",
+          "strength": "0.7",
+          "cutoff": null,
+          "refusal": null
+        },
+        "layoutReapplied": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "cutoutBefore": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.5",
+          "refusal": null
+        },
+        "cutoutAfter": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.65",
+          "refusal": null
+        },
+        "rgbBefore": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        },
+        "rgbRefusal": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": "Bind an RGBA base-colour image: a cutout needs its alpha carrier."
+        },
+        "rgbWrite": {
+          "created": 0,
+          "acquired": 0,
+          "textures": 0
+        },
+        "rgbAfterClose": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedNative": {
+          "family": "pbr-glow/v1",
+          "strength": "0.25",
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedLayout": {
+          "family": "pbr-glow/v1",
+          "strength": "0.45",
+          "cutoff": null,
+          "refusal": null
+        },
+        "persistedCutout": {
+          "family": "pbr-cutout/v1",
+          "strength": null,
+          "cutoff": "0.65",
+          "refusal": null
+        },
+        "persistedRgb": {
+          "family": "pbr-metallic-roughness/v1",
+          "strength": null,
+          "cutoff": null,
+          "refusal": null
+        }
+      },
       "retention": {
         "created": 0,
         "acquired": 0,
@@ -492,21 +806,21 @@
       "optical": {
         "nominalLuminance": 0.3805,
         "zeroLuminance": 0.3588,
-        "saturationLuminance": 0.3884,
+        "saturationLuminance": 0.3888,
         "unlinkedLuminance": 0.3525,
         "nominalVsZero": 0.0217,
-        "saturationVsNominal": 0.0079,
+        "saturationVsNominal": 0.0083,
         "unlinkedVsNominal": -0.028,
         "nominalBrightFraction": 0,
-        "saturationBrightFraction": 0.0418
+        "saturationBrightFraction": 0.0422
       }
     }
   },
   "limitations": [
-    "The seeded Finish card exposes no emission-strength editor: authored Glow zero/nonzero is observed through two seeded Glow finishes (0 and 0.7) and a Layout wall pair.",
-    "The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are compared from seeded captures, not edited through a product UI.",
+    "Optical fields are edited through the existing Finish editor: authored Glow strength on native objects and a Layout wall, and Cutout threshold on the carrier box. A Finish shared across both Scene objects and Layout surfaces cannot be revised in one register because scene-finish-register declares a Scene-only admission; the seed uses native and Layout instances of the same recipe.",
+    "The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are separately edited through Optical.",
     "Insert is covered by Save to My library plus applying that saved Finish back to its own object, yielding an independent Finish and Undo back to the shared one. Detached reuse was not driven as a separate action: only the Stage canvas and the visitor Preview were opened, never a detached second Stage.",
-    "RGB refusal and unknown-to-verified repair are covered by representation and carrier tests, not by a production capture: the seed has one verified RGBA carrier. No second image authority was introduced.",
+    "Verified RGB-only Cutout refusal is captured in production: choosing Cutout on the RGB-only panel shows the RGBA carrier requirement with no material or texture write, and reopening the editor shows the accepted Metallic-Roughness Finish. Unknown-to-verified repair remains covered by representation and carrier tests.",
     "Cutout binary coverage, equal threshold and colour/depth/shadow alignment are observed from the Cutout floor and box captures; the binary threshold is not numerically probed in the browser.",
     "Flat colour and Clay are captured from the visitor Preview on the real Stage backend; their individual pixel values are not asserted, only retention of the Cutout holes and treatment change."
   ],

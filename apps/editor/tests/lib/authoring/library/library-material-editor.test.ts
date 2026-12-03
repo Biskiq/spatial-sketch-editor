@@ -127,9 +127,40 @@ describe('Material Editor draft actions', () => {
 		expect(fx.q('[data-material-editor-optical]')?.textContent).toMatch(/native surface/);
 	});
 
-	it('P7 — a Finish draft owns no family selector', () => {
-		const fx = editor({}, { mode: 'finish' });
-		expect(fx.q('[data-material-editor-optical]')).toBeNull();
+	it('P7 — an assigned Finish exposes the same family selector and writes through the Card', async () => {
+		const onOptical = vi.fn();
+		const optical = {
+			profile: 'pbr-glow/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ff7a36',
+			emissionStrength: 0.7,
+			cutoutUnavailable: null
+		};
+		const fx = editor({}, { mode: 'finish', optical, onOptical });
+		const family = fx.q<HTMLSelectElement>('[data-material-editor-optical-family]')!;
+		expect(family.value).toBe('pbr-glow/v1');
+		family.value = 'pbr-cutout/v1';
+		family.dispatchEvent(new Event('change', { bubbles: true }));
+		await settle();
+		expect(onOptical).toHaveBeenCalledWith({
+			profile: 'pbr-cutout/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ff7a36',
+			emissionStrength: 0.7
+		});
+	});
+
+	it('P7 — an assigned Finish shows a refused optical write in place', () => {
+		const optical = {
+			profile: 'pbr-metallic-roughness/v1',
+			alphaCutoff: 0.5,
+			emissionColor: '#ffffff',
+			emissionStrength: 0,
+			cutoutUnavailable: null,
+			refusal: 'Bind an RGBA base-colour image: a cutout needs its alpha carrier.'
+		};
+		const fx = editor({}, { mode: 'finish', optical, onOptical: vi.fn() });
+		expect(fx.q('[data-material-editor-optical-refusal]')?.textContent).toMatch(/RGBA base-colour/);
 	});
 
 	it('offers a model its UV sets and disables Metres with the reason, so no raw refusal is reachable', () => {

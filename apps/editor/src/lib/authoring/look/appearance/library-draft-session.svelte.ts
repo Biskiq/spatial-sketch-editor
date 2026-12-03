@@ -358,6 +358,17 @@ export function createLibraryDraftSession(input: {
 			recipes: scene.materialIndex?.definitions ?? new Map(),
 			palette: scene.palette ?? [],
 			fieldRefusal: finishes.editor.fieldRefusal,
+			optical:
+				view.optical === null
+					? null
+					: {
+							...view.optical,
+							refusal:
+								finishes.editor.fieldRefusal?.field === 'optical'
+									? finishes.editor.fieldRefusal.message
+									: null,
+						},
+			onOptical: (next) => void finishes.editor.setOptical(next),
 			world: input.worldSample?.(view.target) ?? null,
 			usersCount: view.usersCount,
 			reach: view.reach,

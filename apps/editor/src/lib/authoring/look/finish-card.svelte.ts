@@ -44,7 +44,17 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import {
+	MATERIAL_CUTOUT_PROFILE,
+	type MapRole,
+	type Mapping,
+	type Recipe,
+} from '@portfolio/project-model/materials';
+import {
+	finishLibraryDraftFromScene,
+	opticalEditChanged,
+	type LibraryOpticalEdit,
+} from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
@@ -52,18 +62,19 @@ import { layoutSurfaceTarget } from './colour-coat-port';
 import { createFinishCardAlign } from './finish-card-align';
 import { inspectFinishTarget } from './finish-card-inspect';
 import { materialFamilies, materialFamilyOf } from '$lib/content/material-presentation';
-import type {
-	FinishCardColour,
-	FinishCardHost,
-	FinishCardPattern,
-	FinishCardReach,
-	FinishCardTarget,
-	FinishCardView,
-	FinishReachChoice,
-	FinishRoleImage,
-	FinishWritePlan,
-	Inspected,
+import {
+	type FinishCardColour,
+	type FinishCardHost,
+	type FinishCardPattern,
+	type FinishCardReach,
+	type FinishCardTarget,
+	type FinishCardView,
+	type FinishReachChoice,
+	type FinishRoleImage,
+	type FinishWritePlan,
+	type Inspected,
 } from './finish-card-contract';
+import { entityReference } from './finish-authoring-contract';
 import {
 	RATIO,
 	defaultReach,
@@ -106,6 +117,7 @@ export {
 } from './finish-card-contract';
 
 export function createFinishCard(host: FinishCardHost) {
+	const carrierChannelsOf = host.carrierChannelsOf;
 	/** The open target's reach choice; Card-local session state. */
 	let focusKey = $state<string | null>(null);
 	let openTarget = $state.raw<FinishCardTarget | null>(null);
@@ -817,6 +829,161 @@ export function createFinishCard(host: FinishCardHost) {
 		}
 	}
 
+	/**
+	 * Revise one Finish's recipe-level optical family through the shared Finish
+	 * write plan. A family is recipe grammar, not a sparse override, so this is
+	 * one immutable registration with the same reach/Ask choice and the same
+	 * verified image records as Save. The old Finish stays for independent
+	 * users; every reached user receives the new one in one Undo step.
+	 */
+	async function reviseOptical(
+		target: FinishCardTarget,
+		next: LibraryOpticalEdit,
+	): Promise<boolean> {
+		const services = host.services();
+		const inspected = inspect(target);
+		if (services === null || inspected === null || !('ref' in inspected)) return false;
+		const found = inspected as Inspected;
+		const baseRecipe = baseRecipeOf(found.instance, found.recipes);
+		if (baseRecipe === undefined) {
+			refusal = {
+				targetKey: found.targetKey,
+				message: 'This Finish has no material recipe to revise.',
+			};
+			return false;
+		}
+		if (!opticalEditChanged(next, baseRecipe)) return false;
+		clearPreview();
+		busy = true;
+		try {
+			const shot = services.stage.snapshot();
+			const envelope = stageEnvelope(shot);
+			const resources = envelope.units.resources.data.resources;
+			const baseMaterial = 'material' in found.instance.base ? found.instance.base.material : null;
+			const definition =
+				baseMaterial === null
+					? undefined
+					: resources.find(
+							(resource) => resource.kind === 'material' && resource.id === baseMaterial,
+						);
+			const textureImages = [];
+			for (const resource of resources) {
+				if (resource.kind !== 'texture' || resource.pin === null) continue;
+				textureImages.push({
+					hash: resource.pin.hash,
+					source: { textureId: resource.id },
+				});
+			}
+			const composed = await finishLibraryDraftFromScene({
+				finish: found.instance,
+				definition: definition?.material?.recipe ?? null,
+				definitionImages: definition?.material?.images ?? [],
+				textureImages,
+				...(envelope.units.scene.data.palette === undefined
+					? {}
+					: { palette: envelope.units.scene.data.palette }),
+				optical: next,
+			});
+			if (!composed.ok) {
+				refusal = {
+					targetKey: found.targetKey,
+					message: composed.issues[0]?.message ?? 'That optical change cannot be composed.',
+				};
+				return false;
+			}
+			const recipe = composed.draft.payload.recipe;
+			// A Cutout's coverage is its carrier's alpha. Refuse a carrier this route
+			// has *verified* as RGB-only before any recipe revision is accepted; an
+			// unverified image is not guessed to be RGB-only here.
+			if (next.profile === MATERIAL_CUTOUT_PROFILE) {
+				const colorHash = recipe.maps.color?.image;
+				const colorBinding =
+					colorHash === undefined
+						? undefined
+						: composed.draft.images.find((image) => image.hash === colorHash);
+				const channels =
+					colorBinding !== undefined && 'textureId' in colorBinding.source
+						? (carrierChannelsOf?.(colorBinding.source.textureId) ?? null)
+						: null;
+				if (channels !== null && channels < 4) {
+					refusal = {
+						targetKey: found.targetKey,
+						message: 'Bind an RGBA base-colour image: a cutout needs its alpha carrier.',
+					};
+					return false;
+				}
+			}
+			const reached = new Set(planOf(found).reached);
+			const entityIds: string[] = [];
+			const surfaces: SceneSurfaceRef[] = [];
+			for (const user of found.users) {
+				if (!reached.has(user.key)) continue;
+				if (user.kind === 'entity') entityIds.push(user.entityId);
+				else if (user.lifecycle === 'present') surfaces.push(user.surface);
+			}
+			const targets = [
+				...entityIds.map((id) => entityReference(services, id)),
+				...surfaces.map((surface) => layoutSurfaceTarget(shot, surface)),
+			];
+			if (targets.some((entry) => entry === null) || targets.length === 0) {
+				refusal = {
+					targetKey: found.targetKey,
+					message: 'The reached Finish users changed. Try again.',
+				};
+				return false;
+			}
+			const prepared = await services.materialProofs.prepareFinishRegistration(recipe);
+			if (!prepared.ok) {
+				refusal = {
+					targetKey: found.targetKey,
+					message: prepared.issues[0]?.action ?? 'That optical recipe is not admissible here.',
+				};
+				return false;
+			}
+			if (prepared.hash !== composed.draft.recipeHash) {
+				refusal = {
+					targetKey: found.targetKey,
+					message: 'The revised recipe does not match its composed identity. Try again.',
+				};
+				return false;
+			}
+			const finishId = `finish:${crypto.randomUUID()}`;
+			const outcome = await services.authoring.accept({
+				version: 1,
+				kind: 'scene-finish-register',
+				operationId: crypto.randomUUID(),
+				expectedRevision: shot.acceptedRevision,
+				targets: targets as never,
+				payload: {
+					name: found.instance.name,
+					recipeHash: composed.draft.recipeHash,
+					recipe,
+					images: composed.draft.images,
+					entityIds,
+					...(surfaces.length === 0 ? {} : { surfaces }),
+					targetFacts: [],
+				} as never,
+				capturedInputs: [],
+				allocatedIds: [{ kind: 'scene-finish', id: finishId }],
+			});
+			if (outcome.kind === 'installed') {
+				refusal = null;
+				reopenAfterInstall(found.targetKey);
+				host.onAccepted?.(`project:${finishId}`);
+				return true;
+			}
+			if (outcome.kind === 'refused') {
+				refusal = {
+					targetKey: found.targetKey,
+					message: outcome.message ?? 'That optical change could not be made.',
+				};
+			}
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
 	/** Select all users of this Finish and set reach to All. */
 	async function selectAllUsers(target: FinishCardTarget): Promise<boolean> {
 		const inspected = inspect(target);
@@ -1166,6 +1333,7 @@ export function createFinishCard(host: FinishCardHost) {
 		swap,
 		resetToOriginal,
 		giveOwnCopy,
+		reviseOptical,
 		selectAllUsers,
 		rename,
 		replaceImage,

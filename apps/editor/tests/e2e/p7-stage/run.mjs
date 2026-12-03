@@ -69,6 +69,13 @@ async function cardText(page) {
 }
 
 async function selectSubject(page, name) {
+	const projectCrumb = page
+		.getByRole('navigation', { name: 'Project locator' })
+		.getByRole('button', { name: 'Project', exact: true });
+	if ((await projectCrumb.count()) > 0) {
+		await projectCrumb.click();
+		await sleep(400);
+	}
 	const filter = page.getByPlaceholder(/Filter places and things/);
 	await filter.fill(name);
 	await sleep(450);
@@ -87,6 +94,80 @@ async function setRange(page, field, value) {
 		el.dispatchEvent(new Event('change', { bubbles: true }));
 	}, value);
 	await sleep(900);
+}
+
+async function openFinishEditor(page) {
+	await page.locator('[data-finish-edit-material]').click();
+	await page.waitForSelector('[data-material-editor-mode="finish"]', { timeout: 10_000 });
+	await sleep(700);
+}
+
+async function closeFinishEditor(page) {
+	await page.locator('[data-material-editor-done]').click();
+	await sleep(700);
+}
+
+async function readOptical(page) {
+	const family = await page.locator('[data-material-editor-optical-family]').inputValue();
+	const strength = page.locator('[data-material-editor-optical-strength]');
+	const cutoff = page.locator('[data-material-editor-optical-cutoff]');
+	return {
+		family,
+		strength: (await strength.count()) > 0 ? await strength.inputValue() : null,
+		cutoff: (await cutoff.count()) > 0 ? await cutoff.inputValue() : null,
+		refusal: (await page.locator('[data-material-editor-optical-refusal]').count()) > 0
+			? await page.locator('[data-material-editor-optical-refusal]').innerText()
+			: null
+	};
+}
+
+async function setOpticalNumber(page, selector, value) {
+	await page.locator(selector).evaluate((el, next) => {
+		el.value = next;
+		el.dispatchEvent(new Event('change', { bubbles: true }));
+	}, String(value));
+	await sleep(1300);
+}
+
+async function setOpticalFamily(page, value) {
+	await page.locator('[data-material-editor-optical-family]').selectOption(value);
+	await sleep(1300);
+}
+
+async function waitForMaterialCreated(page, before) {
+	await page.waitForFunction(
+		(expected) => (window.__BISKIQ_STAGE_STATS__?.().materials.created ?? 0) > expected,
+		before,
+		{ timeout: 12_000 }
+	);
+}
+
+async function selectWallPart(page, wallSourceId, surfaceKey) {
+	await page.getByPlaceholder(/Filter places and things/).fill('');
+	const wallRow = page.locator(`[data-source-id="${wallSourceId}"] .item-row`);
+	if ((await wallRow.count()) === 0) {
+		// Walls live inside their Room's scope; the project index shows rooms.
+		await page.locator('#world-location-toggle').click();
+		await page
+			.locator('#world-locations')
+			.getByText('Draft Room 1', { exact: true })
+			.click();
+		await sleep(600);
+	}
+	await wallRow.click();
+	await sleep(700);
+	const parts = page.locator('[data-finish-part]');
+	const expected = `surface:${surfaceKey}`;
+	const index = await parts.evaluateAll(
+		(elements, value) => elements.findIndex((element) => element.getAttribute('data-finish-part') === value),
+		expected
+	);
+	// A Wall with one Finish shared by its two sides shows that Finish directly;
+	// separate per-side Finishes are expanded through their part rows.
+	if (index >= 0) {
+		await parts.nth(index).click();
+		await sleep(700);
+	}
 }
 
 async function enterPreview(page) {
@@ -202,7 +283,7 @@ async function runBackend(seed) {
 		// Shared Finish reach on a native Glow entity.
 		await selectSubject(page, 'Authored Glow Box');
 		record.card.glow = await cardText(page);
-		if (!record.card.glow.includes('Shared by 3')) fail(backend, 'Glow Finish did not report three share sites');
+		if (!record.card.glow.includes('Shared by 2')) fail(backend, 'Glow Finish did not report its two native share sites');
 		record.metrics.glowCard = await capture(page, backend, 'glow-card', record);
 
 		// Insert: save this Finish to My library, apply it to its own object, and
@@ -228,10 +309,156 @@ async function runBackend(seed) {
 			await selectSubject(page, 'Authored Glow Box');
 		}
 		record.card.insertUndo = await cardText(page);
-		if (!record.card.insertUndo.includes('Shared by 3')) {
+		if (!record.card.insertUndo.includes('Shared by 2')) {
 			fail(backend, `Undo did not restore the shared Finish: ${record.card.insertUndo}`);
 		}
 		record.metrics.insertUndo = await capture(page, backend, 'insert-undo', record);
+		await page.getByPlaceholder(/Filter places and things/).fill('');
+
+		// Assigned Finish optical editing: the same Finish editor now owns the
+		// recipe-level family. All reaches every user; This clones an independent
+		// Finish. Each completed change is one register and one Undo.
+		const wallSourceId = `layout:wall:${seed.wallId}`;
+		record.opticalEdit = { retention: {} };
+		await selectSubject(page, 'Authored Glow Box');
+		await openFinishEditor(page);
+		const glowBefore = await stats(page);
+		record.opticalEdit.glowBefore = await readOptical(page);
+		if (record.opticalEdit.glowBefore.family !== 'pbr-glow/v1') {
+			fail(backend, `authored Glow did not open in its family: ${JSON.stringify(record.opticalEdit.glowBefore)}`);
+		}
+		await setOpticalNumber(page, '[data-material-editor-optical-strength]', 0.25);
+		await waitForMaterialCreated(page, glowBefore.materials.created);
+		record.opticalEdit.glowShared = await readOptical(page);
+		const glowAfter = await stats(page);
+		record.opticalEdit.retention.glow = {
+			created: glowAfter.materials.created - glowBefore.materials.created,
+			acquired: glowAfter.materials.acquired - glowBefore.materials.acquired,
+			textures: glowAfter.textures - glowBefore.textures,
+			geometry: glowAfter.geometries - glowBefore.geometries,
+			programs: glowAfter.programs - glowBefore.programs
+		};
+		if (record.opticalEdit.glowShared.strength !== '0.25') {
+			fail(backend, `shared Glow strength did not reach 0.25: ${JSON.stringify(record.opticalEdit.glowShared)}`);
+		}
+		if (record.opticalEdit.retention.glow.textures !== 0 || record.opticalEdit.retention.glow.geometry !== 0) {
+			fail(backend, `shared Glow edit disturbed textures/geometry: ${JSON.stringify(record.opticalEdit.retention.glow)}`);
+		}
+		await closeFinishEditor(page);
+		record.card.glowShared = await cardText(page);
+		record.metrics.glowShared = await capture(page, backend, 'glow-shared-edit', record);
+
+		// The other native user of the shared Finish received the same revision.
+		await selectSubject(page, 'Authored Glow Form');
+		await openFinishEditor(page);
+		record.opticalEdit.nativeShared = await readOptical(page);
+		if (record.opticalEdit.nativeShared.strength !== '0.25') {
+			fail(backend, `shared native Glow did not reach every object: ${JSON.stringify(record.opticalEdit.nativeShared)}`);
+		}
+		await closeFinishEditor(page);
+		await page.getByPlaceholder(/Filter places and things/).fill('');
+
+		// The Layout wall has its own Finish over the same recipe. Read it through
+		// the ordinary wall-part Card, then make an independent revision on This.
+		await selectWallPart(page, wallSourceId, seed.glowSurfaceKey);
+		await openFinishEditor(page);
+		record.opticalEdit.layoutBefore = await readOptical(page);
+		if (record.opticalEdit.layoutBefore.strength !== '0.7') {
+			fail(backend, `Layout Glow did not open on its own Finish: ${JSON.stringify(record.opticalEdit.layoutBefore)}`);
+		}
+		record.metrics.glowLayoutShared = await capture(page, backend, 'glow-layout-before', record);
+		await closeFinishEditor(page);
+
+		// This on the Layout wall: an independent recipe revision, then Undo back
+		// to the Layout Finish, then reapply so the cold Load has it.
+		await page.locator('[data-finish-reach-this]').click();
+		await sleep(400);
+		await openFinishEditor(page);
+		const layoutBefore = await stats(page);
+		await setOpticalNumber(page, '[data-material-editor-optical-strength]', 0.45);
+		await waitForMaterialCreated(page, layoutBefore.materials.created);
+		record.opticalEdit.layoutIndependent = await readOptical(page);
+		if (record.opticalEdit.layoutIndependent.strength !== '0.45') {
+			fail(backend, `independent Layout Glow did not reach 0.45: ${JSON.stringify(record.opticalEdit.layoutIndependent)}`);
+		}
+		await closeFinishEditor(page);
+		record.card.glowIndependent = await cardText(page);
+		if (!record.card.glowIndependent.includes('only here')) {
+			fail(backend, `Layout Glow did not become independent: ${record.card.glowIndependent}`);
+		}
+		record.metrics.glowIndependent = await capture(page, backend, 'glow-layout-independent', record);
+		await page.getByRole('button', { name: 'Undo' }).click();
+		await sleep(1000);
+		await selectWallPart(page, wallSourceId, seed.glowSurfaceKey);
+		await openFinishEditor(page);
+		record.opticalEdit.layoutUndo = await readOptical(page);
+		if (record.opticalEdit.layoutUndo.strength !== '0.7') {
+			fail(backend, `Undo did not restore the Layout Glow: ${JSON.stringify(record.opticalEdit.layoutUndo)}`);
+		}
+		await closeFinishEditor(page);
+		await page.locator('[data-finish-reach-this]').click();
+		await sleep(400);
+		await openFinishEditor(page);
+		await setOpticalNumber(page, '[data-material-editor-optical-strength]', 0.45);
+		await sleep(800);
+		record.opticalEdit.layoutReapplied = await readOptical(page);
+		await closeFinishEditor(page);
+
+		// Cutout threshold through the creator workflow. The same revised recipe
+		// reaches the shared floor; the carrier texture must not be re-uploaded.
+		await selectSubject(page, 'Cutout Carrier Box');
+		await openFinishEditor(page);
+		const cutoutBefore = await stats(page);
+		record.opticalEdit.cutoutBefore = await readOptical(page);
+		await setOpticalNumber(page, '[data-material-editor-optical-cutoff]', 0.65);
+		await waitForMaterialCreated(page, cutoutBefore.materials.created);
+		record.opticalEdit.cutoutAfter = await readOptical(page);
+		const cutoutAfter = await stats(page);
+		record.opticalEdit.retention.cutout = {
+			created: cutoutAfter.materials.created - cutoutBefore.materials.created,
+			acquired: cutoutAfter.materials.acquired - cutoutBefore.materials.acquired,
+			textures: cutoutAfter.textures - cutoutBefore.textures,
+			geometry: cutoutAfter.geometries - cutoutBefore.geometries,
+			programs: cutoutAfter.programs - cutoutBefore.programs
+		};
+		if (record.opticalEdit.cutoutAfter.cutoff !== '0.65') {
+			fail(backend, `Cutout threshold did not reach 0.65: ${JSON.stringify(record.opticalEdit.cutoutAfter)}`);
+		}
+		if (record.opticalEdit.retention.cutout.textures !== 0) {
+			fail(backend, `Cutout revision re-uploaded its carrier: ${JSON.stringify(record.opticalEdit.retention.cutout)}`);
+		}
+		record.metrics.cutoutEdited = await capture(page, backend, 'cutout-threshold', record);
+		await closeFinishEditor(page);
+
+		// A verified RGB-only carrier must refuse Cutout before an assignment is
+		// written. The family selector stays on the accepted opaque recipe.
+		await selectSubject(page, 'RGB-only Panel');
+		await sleep(900);
+		await openFinishEditor(page);
+		record.opticalEdit.rgbBefore = await readOptical(page);
+		const rgbBeforeStats = await stats(page);
+		await setOpticalFamily(page, 'pbr-cutout/v1');
+		record.opticalEdit.rgbRefusal = await readOptical(page);
+		const rgbAfterStats = await stats(page);
+		record.opticalEdit.rgbWrite = {
+			created: rgbAfterStats.materials.created - rgbBeforeStats.materials.created,
+			acquired: rgbAfterStats.materials.acquired - rgbBeforeStats.materials.acquired,
+			textures: rgbAfterStats.textures - rgbBeforeStats.textures
+		};
+		if (!record.opticalEdit.rgbRefusal.refusal?.includes('RGBA base-colour image')) {
+			fail(backend, `RGB-only Cutout was not refused before write: ${JSON.stringify(record.opticalEdit.rgbRefusal)}`);
+		}
+		if (record.opticalEdit.rgbWrite.created !== 0 || record.opticalEdit.rgbWrite.textures !== 0) {
+			fail(backend, `RGB-only Cutout wrote before refusing: ${JSON.stringify(record.opticalEdit.rgbWrite)}`);
+		}
+		record.metrics.rgbRefusal = await capture(page, backend, 'rgb-cutout-refusal', record);
+		await closeFinishEditor(page);
+		await openFinishEditor(page);
+		record.opticalEdit.rgbAfterClose = await readOptical(page);
+		if (record.opticalEdit.rgbAfterClose.family !== 'pbr-metallic-roughness/v1') {
+			fail(backend, `RGB-only Cutout left a pending family: ${JSON.stringify(record.opticalEdit.rgbAfterClose)}`);
+		}
+		await closeFinishEditor(page);
 		await page.getByPlaceholder(/Filter places and things/).fill('');
 
 		// Preview places: one matched capture per optical witness.
@@ -330,6 +557,40 @@ async function runBackend(seed) {
 		record.card.coldLoad = await cardText(page);
 		if (!record.card.coldLoad.includes('Brightness | 2×')) fail(backend, 'cold Load lost emitter brightness');
 		record.metrics.coldLoad = await capture(page, backend, 'cold-load', record);
+
+		// Cold Load must keep both recipe revisions and their independent/shared
+		// reach, plus the Cutout threshold. The RGB-only Finish stays opaque.
+		await selectSubject(page, 'Authored Glow Box');
+		await openFinishEditor(page);
+		record.opticalEdit.persistedNative = await readOptical(page);
+		if (record.opticalEdit.persistedNative.strength !== '0.25') {
+			fail(backend, `cold Load lost shared native Glow: ${JSON.stringify(record.opticalEdit.persistedNative)}`);
+		}
+		await closeFinishEditor(page);
+		await selectWallPart(page, wallSourceId, seed.glowSurfaceKey);
+		await openFinishEditor(page);
+		record.opticalEdit.persistedLayout = await readOptical(page);
+		if (record.opticalEdit.persistedLayout.strength !== '0.45') {
+			fail(backend, `cold Load lost independent Layout Glow: ${JSON.stringify(record.opticalEdit.persistedLayout)}`);
+		}
+		record.metrics.glowPersisted = await capture(page, backend, 'glow-persisted', record);
+		await closeFinishEditor(page);
+		await selectSubject(page, 'Cutout Carrier Box');
+		await openFinishEditor(page);
+		record.opticalEdit.persistedCutout = await readOptical(page);
+		if (record.opticalEdit.persistedCutout.cutoff !== '0.65') {
+			fail(backend, `cold Load lost Cutout threshold: ${JSON.stringify(record.opticalEdit.persistedCutout)}`);
+		}
+		await closeFinishEditor(page);
+		await selectSubject(page, 'RGB-only Panel');
+		await sleep(800);
+		await openFinishEditor(page);
+		record.opticalEdit.persistedRgb = await readOptical(page);
+		if (record.opticalEdit.persistedRgb.family !== 'pbr-metallic-roughness/v1') {
+			fail(backend, `cold Load wrote an RGB-only Cutout: ${JSON.stringify(record.opticalEdit.persistedRgb)}`);
+		}
+		await closeFinishEditor(page);
+		await page.getByPlaceholder(/Filter places and things/).fill('');
 		await enterPreview(page);
 		await openPlace(page, 'Nominal fixture');
 		record.metrics.coldNominal = await capture(page, backend, 'cold-fixture-nominal', record);
@@ -375,10 +636,10 @@ for (const seed of seeds) {
 
 results.failures = failures;
 	results.limitations.push(
-		'The seeded Finish card exposes no emission-strength editor: authored Glow zero/nonzero is observed through two seeded Glow finishes (0 and 0.7) and a Layout wall pair.',
-		'The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are compared from seeded captures, not edited through a product UI.',
+		'Optical fields are edited through the existing Finish editor: authored Glow strength on native objects and a Layout wall, and Cutout threshold on the carrier box. A Finish shared across both Scene objects and Layout surfaces cannot be revised in one register because scene-finish-register declares a Scene-only admission; the seed uses native and Layout instances of the same recipe.',
+		'The linked-fixture uniform edit is exercised through the real emitter Brightness control; authored-material Glow and Layout Glow are separately edited through Optical.',
 		'Insert is covered by Save to My library plus applying that saved Finish back to its own object, yielding an independent Finish and Undo back to the shared one. Detached reuse was not driven as a separate action: only the Stage canvas and the visitor Preview were opened, never a detached second Stage.',
-	'RGB refusal and unknown-to-verified repair are covered by representation and carrier tests, not by a production capture: the seed has one verified RGBA carrier. No second image authority was introduced.',
+	'Verified RGB-only Cutout refusal is captured in production: choosing Cutout on the RGB-only panel shows the RGBA carrier requirement with no material or texture write, and reopening the editor shows the accepted Metallic-Roughness Finish. Unknown-to-verified repair remains covered by representation and carrier tests.',
 	'Cutout binary coverage, equal threshold and colour/depth/shadow alignment are observed from the Cutout floor and box captures; the binary threshold is not numerically probed in the browser.',
 	'Flat colour and Clay are captured from the visitor Preview on the real Stage backend; their individual pixel values are not asserted, only retention of the Cutout holes and treatment change.'
 );

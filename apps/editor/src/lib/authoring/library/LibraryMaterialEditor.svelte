@@ -399,7 +399,7 @@
 				bind:wheelOpen
 				bind:localError
 			/>
-			{#if mode === 'draft' && optical !== null && onOptical !== undefined}<LibraryOpticalFields {...optical} onChange={onOptical} />{/if}
+			{#if optical !== null && onOptical !== undefined}<LibraryOpticalFields {...optical} refusal={optical.refusal ?? null} onChange={onOptical} />{/if}
 		</div>
 	</div>
 

@@ -1006,6 +1006,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		services: servicesNow,
 		labelForMaterial: catalogueLabel,
 		facts: treatmentFacts,
+		...(host.carrierChannelsOf === undefined ? {} : { carrierChannelsOf: host.carrierChannelsOf }),
 		swatchOf,
 		isFavourite: isFavouriteMaterial,
 		toggleFavourite: toggleFavouriteMaterial,

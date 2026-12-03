@@ -28,6 +28,8 @@ import {
 	type Mapping,
 	type Recipe,
 } from '@portfolio/project-model/materials';
+import { opticalEditFromRecipe, type LibraryOpticalEdit } from '@portfolio/project-model/library';
+import type { LibraryOpticalControls } from '../library/library-material-editor-contract';
 import type {
 	MaterialId,
 	SceneColor,
@@ -850,6 +852,7 @@ export function createFinishEditor(host: FinishEditorHost) {
 		readonly reach: FinishReachChoice;
 		readonly instance: SceneMaterialInstance;
 		readonly fields: EditorFieldsView;
+		readonly optical: LibraryOpticalControls | null;
 		readonly align: { readonly kind: 'wall' | 'floor'; readonly label: string } | null;
 	} | null {
 		const ctx = currentInspected();
@@ -871,6 +874,17 @@ export function createFinishEditor(host: FinishEditorHost) {
 			materialLabel,
 			curated,
 		});
+		const recipe = baseRecipeOf(inspected.instance, inspected.recipes);
+		const optical: LibraryOpticalControls | null =
+			recipe === undefined
+				? null
+				: {
+						...opticalEditFromRecipe(recipe),
+						cutoutUnavailable:
+							inspected.entityKind === 'model'
+								? 'Cutout needs a native surface; this imported model keeps the opaque route.'
+								: null,
+					};
 		const align =
 			ctx.target.kind === 'surface' && ctx.target.surface.kind === 'wall-side'
 				? { kind: 'wall' as const, label: 'Align on wall…' }
@@ -888,6 +902,7 @@ export function createFinishEditor(host: FinishEditorHost) {
 			reach: inspected.reach,
 			instance: inspected.instance,
 			fields,
+			optical,
 			align,
 		};
 	}
@@ -921,6 +936,17 @@ export function createFinishEditor(host: FinishEditorHost) {
 		if (!ok) {
 			const msg = host.card().refusalFor(target);
 			if (msg) fieldRefusal = { field, message: msg };
+		}
+		return ok;
+	}
+
+	async function setOptical(next: LibraryOpticalEdit): Promise<boolean> {
+		if (target === null) return false;
+		fieldRefusal = null;
+		const ok = await host.card().reviseOptical(target, next);
+		if (!ok) {
+			const message = host.card().refusalFor(target);
+			if (message) fieldRefusal = { field: 'optical', message };
 		}
 		return ok;
 	}
@@ -969,6 +995,7 @@ export function createFinishEditor(host: FinishEditorHost) {
 		toggleReach,
 		preview,
 		commit,
+		setOptical,
 		resetAll,
 		cancelPreview,
 	};

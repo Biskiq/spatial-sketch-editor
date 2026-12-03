@@ -22,6 +22,8 @@ export type LibraryOpticalControls = {
 	readonly emissionColor: string;
 	readonly emissionStrength: number;
 	readonly cutoutUnavailable: string | null;
+	/** A refused optical write, shown beside the family fields. */
+	readonly refusal?: string | null;
 };
 
 export type LibraryOpticalHandler = (next: LibraryOpticalEdit) => void;

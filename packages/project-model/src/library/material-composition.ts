@@ -362,6 +362,12 @@ export function finishLibraryDraftFromScene(input: {
 	readonly definitionImages: readonly MaterialResourceImage[];
 	readonly textureImages: readonly MaterialLibraryImageBinding[];
 	readonly palette?: readonly PaletteSlot[];
+	/**
+	 * A recipe-level optical edit for an assigned Finish. It is composed by the
+	 * same path as Save, so the resulting digest proves exactly the bytes the
+	 * caller may register.
+	 */
+	readonly optical?: LibraryOpticalEdit;
 }): Promise<FinishLibraryDraftResult> {
 	if ('material' in input.finish.base && input.definition === null) {
 		return Promise.resolve({
@@ -389,6 +395,7 @@ export function finishLibraryDraftFromScene(input: {
 		base,
 		...(input.finish.overrides === undefined ? {} : { overrides: input.finish.overrides }),
 		...(input.palette === undefined ? {} : { palette: input.palette }),
+		...(input.optical === undefined ? {} : { optical: input.optical }),
 		imageIndex,
 	});
 }
