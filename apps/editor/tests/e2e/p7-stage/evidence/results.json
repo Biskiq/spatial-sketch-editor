@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-12-03T16:42:00.706Z",
+  "capturedAt": "2026-12-03T17:31:50.049Z",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
       "observedBackend": "webgpu",
-      "placed": "b53639a5-07c3-4640-ba7f-88823e605ec2",
+      "placed": "c8c5acfd-50f6-4de4-95ed-0b7f61e16a43",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgpu)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -32,7 +32,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 134
+          "calls": 140
         },
         "beforeEmission": {
           "materials": {
@@ -92,7 +92,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 102
+          "calls": 142
         }
       },
       "metrics": {
@@ -411,7 +411,7 @@
     "webgl2": {
       "backend": "webgl2",
       "observedBackend": "webgl2",
-      "placed": "526677f5-85d8-4a05-82a8-d16e76edcb7a",
+      "placed": "7cafe1a5-d55c-4e9f-8b97-078133f9bd8b",
       "card": {
         "glow": "PRIMITIVE | Authored Glow Box | Ember Glow | Imported Finish · from Imported material | Shared by 2 | This object | All 2 | Material | Imported material | Imported | Swap › | Colour | Natural | Painted | Original | + | Sheen | Matte | Satin | Gloss | Custom · r 0.40 | ★ | Save to My library | Edit material… | ⋯ | Size (uniform) | Advanced | ⌄ | Light it | ⌄",
         "savedToLibrary": "Biskiq\nP7 optical acceptance (webgl2)\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\n\nSaved “Ember Glow” to My library · no project chan",
@@ -439,7 +439,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 22
+          "calls": 14
         },
         "beforeEmission": {
           "materials": {
@@ -499,7 +499,7 @@
           "geometries": 20,
           "textures": 11,
           "programs": 22,
-          "calls": 14
+          "calls": 18
         }
       },
       "metrics": {

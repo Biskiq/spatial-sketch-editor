@@ -28,8 +28,9 @@ import {
 	type Mapping,
 	type Recipe,
 } from '@portfolio/project-model/materials';
-import { opticalEditFromRecipe, type LibraryOpticalEdit } from '@portfolio/project-model/library';
+import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import type { LibraryOpticalControls } from '../library/library-material-editor-contract';
+import { finishOpticalControls } from './finish-optical-view';
 import type {
 	MaterialId,
 	SceneColor,
@@ -874,17 +875,11 @@ export function createFinishEditor(host: FinishEditorHost) {
 			materialLabel,
 			curated,
 		});
-		const recipe = baseRecipeOf(inspected.instance, inspected.recipes);
-		const optical: LibraryOpticalControls | null =
-			recipe === undefined
-				? null
-				: {
-						...opticalEditFromRecipe(recipe),
-						cutoutUnavailable:
-							inspected.entityKind === 'model'
-								? 'Cutout needs a native surface; this imported model keeps the opaque route.'
-								: null,
-					};
+		const optical = finishOpticalControls(
+			inspected.instance,
+			inspected.recipes,
+			inspected.entityKind,
+		);
 		const align =
 			ctx.target.kind === 'surface' && ctx.target.surface.kind === 'wall-side'
 				? { kind: 'wall' as const, label: 'Align on wall…' }
