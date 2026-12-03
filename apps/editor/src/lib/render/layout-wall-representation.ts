@@ -112,11 +112,7 @@ export type WallRepresentation = {
 	 */
 	setTreatment(treatment: MaterialTreatment | undefined): boolean;
 	/** Re-resolve Scene-owned surface assignments without rebuilding geometry. */
-	setScene(
-		scene: object | null,
-		scope: TextureLoadScope | null,
-		carrierRevision?: number,
-	): boolean;
+	setScene(scene: object | null, scope: TextureLoadScope | null, carrierRevision?: number): boolean;
 	/** Ask again for the surface images that failed, without rebuilding geometry. */
 	reloadTextures(): void;
 	/**
@@ -512,8 +508,7 @@ export function createWallRepresentation(
 		setScene(nextScene, nextScope, nextCarrierRevision = 0) {
 			if (disposed) throw new Error('the layout wall representation has been disposed');
 			const revisionChanged = nextCarrierRevision !== carrierRevision;
-			if (nextScene === activeScene && nextScope === activeScope && !revisionChanged)
-				return false;
+			if (nextScene === activeScene && nextScope === activeScope && !revisionChanged) return false;
 			const scopeChanged = nextScope !== activeScope;
 			activeScene = nextScene;
 			carrierRevision = nextCarrierRevision;

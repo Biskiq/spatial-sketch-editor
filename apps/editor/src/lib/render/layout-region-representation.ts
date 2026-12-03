@@ -251,7 +251,11 @@ export function createRegionRepresentation(
 			surfaceMaterials.reloadTextures();
 		},
 		/** Re-resolve Scene-owned Region faces without rebuilding geometry. */
-		setScene(next: object | null, scope: TextureLoadScope | null, nextCarrierRevision = 0): boolean {
+		setScene(
+			next: object | null,
+			scope: TextureLoadScope | null,
+			nextCarrierRevision = 0,
+		): boolean {
 			const revisionChanged = nextCarrierRevision !== carrierRevision;
 			if (next === scene && scope === activeScope && !revisionChanged) return false;
 			const scopeChanged = scope !== activeScope;

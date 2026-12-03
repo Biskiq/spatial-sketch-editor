@@ -573,8 +573,7 @@ export function sceneFinishFor(
 	// carrier view: dropping that view here would leave the descriptor with an
 	// alphaTest and no image to sample, drawing the solid surface instead of its
 	// silhouette. Keep the spec whenever either route needs textures.
-	const boundTextures =
-		Object.keys(effectiveSlotUris).length > 0 || sampled.views.length > 0;
+	const boundTextures = Object.keys(effectiveSlotUris).length > 0 || sampled.views.length > 0;
 	const textures: SceneTextureSpec | null = boundTextures
 		? {
 				variantSeed: legacyVariantSeed(effectiveSlotUris, roughness, metalness, treatment),

@@ -504,10 +504,7 @@ export function createSceneEntityRepresentation(
 					// material identity. Update the uniform on the instance the lease
 					// already draws, and never acquire a second lease or rebuild.
 					const nextBase = baseDescriptor(item.material);
-					const emissionChangedNow = emissionChanged(
-						existing.item.material,
-						item.material,
-					);
+					const emissionChangedNow = emissionChanged(existing.item.material, item.material);
 					if (emissionChangedNow) {
 						applyLinkedEmission(
 							existing.material.material as unknown as EmissiveMaterial,

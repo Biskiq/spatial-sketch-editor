@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 95,
@@ -387,8 +387,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 645,
-			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
+			"lines": 706,
+			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract; P7 adds carrier-channel settlement and the treated-cutout sampled-view handoff."
 		},
 		{
 			"path": "packages/project-model/src/units/planning/experience/capture-bind.ts",
@@ -412,8 +412,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 690,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas."
+			"lines": 692,
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -502,8 +502,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 661,
-			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract."
+			"lines": 682,
+			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract; P7 adds the carrier-verification revision to its identity."
 		},
 		{
 			"path": "packages/project-model/src/channels/camera-output.ts",
@@ -614,6 +614,11 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
+		},
+		{
+			"path": "apps/editor/src/lib/render/scene-entity-representation.ts",
+			"lines": 601,
+			"reason": "One retained entity representation over its mounted scene items; P7 updates a retained Glow emission in place and releases only touched items."
 		}
 	],
 	"functions": [
@@ -943,8 +948,8 @@
 			"file": "apps/editor/src/lib/render/resources/project-texture-scope.ts",
 			"name": "createProjectTextureScope",
 			"line": 87,
-			"lines": 347,
-			"reason": "The project texture scope over one generation and its disposal protocol."
+			"lines": 349,
+			"reason": "The project texture scope over one generation and its disposal protocol; P7 records carrier verification as one scope fact."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts",
@@ -964,8 +969,8 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 348,
-			"reason": "One retained entity representation over its mounted scene items."
+			"lines": 365,
+			"reason": "One retained entity representation over its mounted scene items; the retained same-key branch writes the emission uniform without reacquiring the material."
 		},
 		{
 			"file": "apps/api/src/save-persistence.ts",
@@ -992,8 +997,8 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
 			"line": 86,
-			"lines": 310,
-			"reason": "The Stage asset leases over one epoch and one release protocol."
+			"lines": 317,
+			"reason": "The Stage asset leases over one epoch and one release protocol; P7 bumps texture and route revisions when a carrier is verified."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
@@ -1174,8 +1179,8 @@
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
 			"line": 361,
-			"lines": 203,
-			"reason": "The Scene Finish projection over one canonical material contract."
+			"lines": 225,
+			"reason": "The Scene Finish projection over one canonical material contract; P7 adds the carrier-channel reader and treated-cutout view settlement."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",

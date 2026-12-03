@@ -70,11 +70,7 @@ export type RoomRepresentation = {
 	 */
 	setTreatment(treatment: MaterialTreatment | undefined): boolean;
 	/** Re-resolve Scene-owned Room floor/lid assignments without rebuilding geometry. */
-	setScene(
-		scene: object | null,
-		scope: TextureLoadScope | null,
-		carrierRevision?: number,
-	): boolean;
+	setScene(scene: object | null, scope: TextureLoadScope | null, carrierRevision?: number): boolean;
 	/** Ask again for the surface images that failed, without rebuilding geometry. */
 	reloadTextures(): void;
 	/**

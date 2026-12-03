@@ -475,8 +475,9 @@ export function resolveInspectionSubject(
 	const carrierScope = subject.kind === 'finish' ? (subject.scope as ProjectTextureScope) : null;
 	const carrierChannelsOf =
 		carrierScope !== null && typeof carrierScope.carrierChannelsOf === 'function'
-			? carrierChannelsForScene(subject.kind === 'finish' ? subject.document : EMPTY_DOCUMENT, (assetId) =>
-					carrierScope.carrierChannelsOf(assetId),
+			? carrierChannelsForScene(
+					subject.kind === 'finish' ? subject.document : EMPTY_DOCUMENT,
+					(assetId) => carrierScope.carrierChannelsOf(assetId),
 				)
 			: undefined;
 	const natural = withTreatment(document, undefined);
