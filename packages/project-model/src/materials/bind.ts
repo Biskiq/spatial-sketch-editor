@@ -323,6 +323,26 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 			);
 		}
 	}
+	// A cutout's coverage *is* the carrier's alpha, so the colour image must be
+	// one that actually stores alpha. This is checked only against a verified
+	// channel fact: an image whose bytes this build has not inspected keeps its
+	// existing route and is refused (if at all) by its own draw-time verification,
+	// never guessed to be RGB-only. The approved RGBA carrier is four channels;
+	// a grey + alpha (2) or palette-with-alpha image is still not that carrier.
+	if (family === 'cutout') {
+		const carrier = maps?.color?.image ?? null;
+		if (carrier !== null && carrier.channels !== undefined && carrier.channels < 4) {
+			issues.push(
+				issue(
+					'carrier-without-alpha',
+					'$.maps.color.image',
+					thisFamilyRequiredAction('color'),
+					'color',
+					target.subject,
+				),
+			);
+		}
+	}
 	if (issues.length > 0) {
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}

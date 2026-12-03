@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 665,
+			"lines": 660,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{
@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 785,
+			"lines": 781,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
@@ -387,7 +387,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 693,
+			"lines": 645,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract."
 		},
 		{
@@ -773,7 +773,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 530,
+			"lines": 504,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
@@ -948,7 +948,7 @@
 			"file": "apps/editor/src/lib/render/resources/project-texture-scope.ts",
 			"name": "createProjectTextureScope",
 			"line": 87,
-			"lines": 354,
+			"lines": 347,
 			"reason": "The project texture scope over one generation and its disposal protocol."
 		},
 		{
@@ -1179,7 +1179,7 @@
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
 			"line": 361,
-			"lines": 216,
+			"lines": 203,
 			"reason": "The Scene Finish projection over one canonical material contract."
 		},
 		{

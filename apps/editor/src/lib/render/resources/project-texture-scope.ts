@@ -65,6 +65,12 @@ export type ProjectTextureScope = TextureLoadScope & {
 	retry(uri: string): void;
 	/** Decoded pixel size, or `null` until the image has loaded. */
 	dimensionsOf(assetId: string): TextureDimensions | null;
+	/**
+	 * The storing channel count the verified bytes were read with, or `null`
+	 * until this scope has verified that image. This is the only place a project
+	 * image's alpha availability is proven; a Finish binding must not infer it.
+	 */
+	carrierChannelsOf(assetId: string): 1 | 2 | 3 | 4 | null;
 	/** Width ÷ height, or `null` until the image has loaded. */
 	aspectOf(assetId: string): number | null;
 	/**
@@ -84,11 +90,39 @@ export type ProjectTextureScopeInput = {
 	readonly onSuccess?: (uri: string) => void;
 };
 
+type ProbeRecords = {
+	readonly dimensions: Map<string, TextureDimensions>;
+	readonly channels: Map<string, 1 | 2 | 3 | 4>;
+	readonly previews: Map<string, string>;
+};
+
+function recordProbe(
+	records: ProbeRecords,
+	assetId: string,
+	probe: { pixelWidth: number; pixelHeight: number; channels: 1 | 2 | 3 | 4 },
+	blob: Blob,
+): void {
+	records.dimensions.set(assetId, { width: probe.pixelWidth, height: probe.pixelHeight });
+	records.channels.set(assetId, probe.channels);
+	if (!records.previews.has(assetId)) records.previews.set(assetId, URL.createObjectURL(blob));
+}
+
+function forgetProbe(records: ProbeRecords, assetId: string): void {
+	records.dimensions.delete(assetId);
+	records.channels.delete(assetId);
+	const preview = records.previews.get(assetId);
+	if (preview !== undefined) URL.revokeObjectURL(preview);
+	records.previews.delete(assetId);
+}
+
 export function createProjectTextureScope(input: ProjectTextureScopeInput): ProjectTextureScope {
 	const loader = new TextureLoader();
 	const abort = new AbortController();
 	const dimensions = new Map<string, TextureDimensions>();
+	/** Verified storing channels per project asset, from the probed bytes. */
+	const carrierChannels = new Map<string, 1 | 2 | 3 | 4>();
 	const previewUris = new Map<string, string>();
+	const probeRecords = { dimensions, channels: carrierChannels, previews: previewUris };
 	const prepared = new Set<string>();
 	/** The pin each prepared URI was loaded under, so a changed pin invalidates it. */
 	const preparedPins = new Map<string, string>();
@@ -108,12 +142,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 		invalidateFinishViewsForSource(scope.scopeId, uri);
 		invalidateTextureSource(scope.scopeId, uri);
 		const assetId = PROJECT_ASSET_URI.exec(uri)?.[1];
-		if (assetId !== undefined) {
-			dimensions.delete(assetId);
-			const preview = previewUris.get(assetId);
-			if (preview !== undefined) URL.revokeObjectURL(preview);
-			previewUris.delete(assetId);
-		}
+		if (assetId !== undefined) forgetProbe(probeRecords, assetId);
 		prepared.delete(uri);
 		preparedPins.delete(uri);
 	}
@@ -145,15 +174,6 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 			premultiplyAlpha: 'none',
 			colorSpaceConversion: 'none',
 		});
-	}
-
-	function publish(
-		assetId: string,
-		probe: { pixelWidth: number; pixelHeight: number },
-		blob: Blob,
-	): void {
-		dimensions.set(assetId, { width: probe.pixelWidth, height: probe.pixelHeight });
-		if (!previewUris.has(assetId)) previewUris.set(assetId, URL.createObjectURL(blob));
 	}
 
 	function httpStatusOf(error: unknown): number | undefined {
@@ -230,9 +250,10 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					bitmap.close();
 					throw new Error('The project texture scope is closed.');
 				}
-				publish(assetId, probe, blob);
+				recordProbe(probeRecords, assetId, probe, blob);
 				const texture = new ThreeTextureClass(bitmap);
 				(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
+				(texture.userData ??= {}).carrierChannels = probe.channels;
 				return texture;
 			}
 		}
@@ -253,8 +274,9 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 				texture.dispose();
 				throw new Error('The project texture scope is closed.');
 			}
-			publish(assetId, probe, blob);
+			recordProbe(probeRecords, assetId, probe, blob);
 			(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
+			(texture.userData ??= {}).carrierChannels = probe.channels;
 			return texture;
 		} finally {
 			URL.revokeObjectURL(url);
@@ -412,6 +434,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 			void scope.prepare([uri]);
 		},
 		dimensionsOf: (assetId) => dimensions.get(assetId) ?? null,
+		carrierChannelsOf: (assetId) => carrierChannels.get(assetId) ?? null,
 		aspectOf: (assetId) => {
 			const size = dimensions.get(assetId);
 			return size === undefined ? null : size.width / size.height;
@@ -429,6 +452,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 			releaseTextureScope(scope.scopeId);
 			requested.clear();
 			generations.clear();
+			carrierChannels.clear();
 			for (const url of previewUris.values()) URL.revokeObjectURL(url);
 			previewUris.clear();
 			dimensions.clear();

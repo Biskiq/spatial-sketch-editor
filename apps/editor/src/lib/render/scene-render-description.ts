@@ -45,7 +45,6 @@ import type {
 	ScenePrimitiveEntity,
 } from '@portfolio/project-model/scene';
 import type { FormMesh } from '@portfolio/geometry-core';
-import { linkedGlowFor } from './materials/finish-glow';
 import { modelLook } from './materials/finish-family';
 import { materialKey } from './resources/material-descriptor';
 import {
@@ -53,6 +52,7 @@ import {
 	type GeometrySpec,
 	type SceneArtworkItem,
 	type SceneModelFallbackPart,
+	type SceneModelGlow,
 	type SceneModelItem,
 	type SceneModelLook,
 	type SceneRenderDescription,
@@ -63,6 +63,7 @@ import {
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
 import type { StandardMaterialDescriptor } from './resources/material-descriptor';
 import { fixtureRigAssociations } from './fixture-rigs';
+import { glowForSceneModel } from './scene-model-emission';
 
 /** One canonical Form evaluation, as the lazy form kernel produces it. */
 export type SceneFormGeometry = {
@@ -370,6 +371,7 @@ export type SceneModelInput = {
 	readonly rotation: SceneVec3;
 	readonly scale: number;
 	readonly look: SceneModelLook | null;
+	readonly glow?: SceneModelGlow;
 	/** A resolve-time Treatment for the asset's own materials; a remap carries its own. */
 	readonly treatment?: 'flat-colour' | 'clay';
 	readonly wireframe?: boolean;
@@ -459,11 +461,8 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 			look?.roughness ?? '-',
 			look?.metalness ?? '-',
 			look?.normalScale?.join(',') ?? '-',
-			// Emission is a drawn-result input: an authored Glow stop or a linked
-			// emitter's changed colour/intensity must restyle this one fixture.
-			look?.emissive === undefined ? '-' : String(look.emissive),
-			look?.emissiveIntensity === undefined ? '-' : String(look.emissiveIntensity),
-			look?.emissiveLinear === undefined ? '-' : look.emissiveLinear.join(','),
+			// The Glow owner is styled; its value is a uniform the instance writes.
+			input.glow?.identity ?? '-',
 			// The legacy variant seed predates Finish, so two structurally
 			// different plans can share it. Include the plan and its resolved image
 			// sources so a restyle cannot retain the previous graph or bytes.
@@ -491,6 +490,7 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 			receiveShadow: fallbackReceive,
 		},
 		look,
+		...(input.glow === undefined ? {} : { glow: input.glow }),
 		...(input.treatment === undefined ? {} : { treatment: input.treatment }),
 		wireframe,
 		castShadow,
@@ -518,15 +518,14 @@ function sceneModelItem(
 				// A legacy model remap keeps identity UV0: the model's own chart is the
 				// coordinate owner and the Finish's metric tile does not apply. The
 				// GLB has not arrived yet, so both UV sets are provisionally admitted;
-				// `model-realization` re-checks the actual draw before binding.
+				// The representation is the imported draw, never a native chart.
 				{ kind: 'legacy', uvSets: [0, 1], normalFrameSets: [0, 1] },
+				undefined,
+				'imported',
 			)
 		: null;
-	// The linked Glow is resolved once here, against the shared light evaluation,
-	// and carried as linear emission. An authored Glow (no link) keeps its own
-	// descriptor values; nothing is derived from a neighbour or a name.
-	const linkedGlow = linkedGlowFor(scene, entity, effective?.inputs?.profile ?? null);
-	const look = modelLook({ effective, materialInstanceId: entity.materialInstanceId, linkedGlow });
+	const glow = glowForSceneModel(scene, entity, effective);
+	const look = modelLook({ effective, materialInstanceId: entity.materialInstanceId });
 	const footprint = scene.modelFootprints?.get(entity.assetId);
 	return describeSceneModel({
 		id: entity.id,
@@ -537,6 +536,7 @@ function sceneModelItem(
 		rotation: [entity.rotation[0], entity.rotation[1], entity.rotation[2]],
 		scale: entity.scale ?? 1,
 		look,
+		...(glow === undefined ? {} : { glow }),
 		...(scene.environment?.treatment === undefined
 			? {}
 			: { treatment: scene.environment.treatment }),

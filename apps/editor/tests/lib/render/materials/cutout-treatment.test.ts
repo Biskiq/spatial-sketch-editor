@@ -1,0 +1,101 @@
+/**
+ * T2 P7 — a cutout's carrier survives Flat/Clay, its decorative RGB does not.
+ *
+ * Coverage is the geometry of the cut, so a Treatment that replaces every
+ * appearance signal must still keep the carrier's alpha in colour, depth and
+ * shadow. What it must not keep is the image's colour: the treated colour is
+ * the Treatment's own. These witnesses pin the descriptor decision that
+ * `finish-sampling` renders.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+	readRecipe,
+	type Hash,
+	type LocalImage,
+	type ResolvedImage,
+} from '@portfolio/project-model/materials';
+import type { RuntimeScene } from '@portfolio/project-model/scene';
+import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
+
+const HASH = `sha256-${'a'.repeat(64)}` as Hash;
+const TEXTURE_ID = 'carrier';
+
+function cutoutRecipe(): ReturnType<typeof readRecipe> {
+	return readRecipe({
+		profile: 'pbr-cutout/v1',
+		color: '#ffffff',
+		roughness: 0.5,
+		metalness: 0,
+		occlusionStrength: 1,
+		normalScale: 1,
+		mapping: { kind: 'uv', set: 0, repeat: [1, 1], rotation: 0, offset: [0, 0] },
+		maps: { color: { image: HASH } },
+		alphaCutoff: 0.42,
+	});
+}
+
+function documentWith(
+	treatment: 'flat-colour' | 'clay' | undefined,
+	carrier: boolean,
+): RuntimeScene {
+	const read = cutoutRecipe();
+	if (!read.success) throw new Error(JSON.stringify(read.issues));
+	const images: ResolvedImage[] = carrier
+		? [{ hash: HASH, source: { textureId: TEXTURE_ID }, channels: 4 }]
+		: [];
+	return {
+		materials: [{ id: 'cut', name: 'Cut', base: { material: HASH } }],
+		textures: carrier
+			? [{ id: TEXTURE_ID, name: 'Carrier', uri: '/textures/carrier.png' }]
+			: [],
+		materialIndex: {
+			definitions: new Map([[HASH, read.recipe]]),
+			definitionImages: new Map([[HASH, images]]),
+			images,
+		},
+		...(treatment === undefined ? {} : { environment: { treatment } }),
+	} as unknown as RuntimeScene;
+}
+
+function look(treatment: 'flat-colour' | 'clay' | undefined, carrier = true) {
+	return sceneFinishFor(
+		documentWith(treatment, carrier),
+		{ materialInstanceId: 'cut', fallbackCatalogueId: 'plaster-warm' },
+		{ kind: 'legacy', uvSets: [0, 1], normalFrameSets: [0, 1] },
+	);
+}
+
+describe('P7 — Cutout under Flat/Clay', () => {
+	it('keeps the exact coverage threshold and the colour carrier', () => {
+		const natural = look(undefined);
+		expect(natural.material.alphaTest).toBe(0.42);
+		expect(natural.material.finish?.entries.map((entry) => entry.role)).toEqual(['color']);
+		expect(natural.material.finish?.carrierAlphaOnly).toBeUndefined();
+	});
+
+	it('keeps carrier alpha but not carrier RGB under Clay', () => {
+		const clay = look('clay');
+		expect(clay.material.color).toBe('#d6d3cd');
+		expect(clay.material.alphaTest).toBe(0.42);
+		expect(clay.material.finish?.carrierAlphaOnly).toBe(true);
+		expect(clay.material.finish?.entries.map((entry) => entry.role)).toEqual(['color']);
+	});
+
+	it('keeps carrier alpha under Flat Colour too', () => {
+		const flat = look('flat-colour');
+		expect(flat.material.alphaTest).toBe(0.42);
+		expect(flat.material.finish?.carrierAlphaOnly).toBe(true);
+		expect(flat.material.roughness).toBeGreaterThanOrEqual(0.6);
+		expect(flat.material.metalness).toBe(0);
+	});
+
+	it('falls back to opaque solid colour when the carrier cannot be acquired', () => {
+		const failed = look(undefined, false);
+		expect(failed.material.alphaTest).toBeUndefined();
+		expect(failed.material.finish).toBeUndefined();
+		expect(failed.issues.some((issue) => issue.code === 'missing-pin')).toBe(true);
+	});
+});
+
+/** The unused import is intentional: the type proves the fixture shape. */
+export type _LocalImage = LocalImage;

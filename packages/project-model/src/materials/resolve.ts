@@ -121,9 +121,19 @@ export function shippedImageIndex(): ImageIndex {
 
 /** A resource-backed definition's images as an index. */
 export function materialImageIndex(
-	images: readonly { readonly hash: Hash; readonly source: LocalImage }[],
+	images: readonly {
+		readonly hash: Hash;
+		readonly source: LocalImage;
+		readonly channels?: 1 | 2 | 3 | 4;
+	}[],
 ): ImageIndex {
-	return createImageIndex(images.map((image) => ({ hash: image.hash, source: image.source })));
+	return createImageIndex(
+		images.map((image) => ({
+			hash: image.hash,
+			source: image.source,
+			...(image.channels === undefined ? {} : { channels: image.channels }),
+		})),
+	);
 }
 
 function prefixIssues(issues: readonly MaterialIssue[], prefix: string): MaterialIssue[] {

@@ -1,14 +1,20 @@
 /**
  * The project Scene's linked Glow referent check.
  *
- * A link must name an existing Point in the receiver's own group. A dangling,
- * non-Point or cross-group referent is a structural refusal, never an inferred
- * link, and an ungrouped receiver cannot own one: the association is defined by
- * the group the fixture was placed as.
+ * A link must sit on an **exact admitted receiver**, name an existing Point in
+ * that receiver's own group, and carry no other fact. A dangling, non-Point or
+ * cross-group referent is a structural refusal, never an inferred link, and an
+ * ungrouped receiver cannot own one: the association is defined by the group
+ * the fixture was placed as.
+ *
+ * The receiver check is by asset id against the append-only receiver ledger, so
+ * the id is the pin (`shipped-model-pins.ts`). A name, member order, proximity or
+ * generic non-caster status never admits a receiver.
  */
 import type { SceneDocumentIssue } from './types';
 import { addIssue } from './readers';
 import type { SceneEntity } from '../scene';
+import { isAdmittedFixtureGlowReceiver } from '../fixture-glow-receivers';
 
 export function validateFixtureGlowLinks(
 	entities: readonly SceneEntity[],
@@ -23,6 +29,15 @@ export function validateFixtureGlowLinks(
 	for (const [index, entity] of entities.entries()) {
 		if (entity.kind !== 'model' || entity.fixtureGlow === undefined) continue;
 		const path = `$.entities[${index}].fixtureGlow.emitterId`;
+		if (!isAdmittedFixtureGlowReceiver(entity.assetId)) {
+			addIssue(
+				issues,
+				path,
+				'fixture_glow_receiver_unqualified',
+				`Linked Glow needs an admitted fixture receiver, not "${entity.assetId}"`,
+			);
+			continue;
+		}
 		const emitter = entityById.get(entity.fixtureGlow.emitterId);
 		if (emitter === undefined) {
 			addIssue(

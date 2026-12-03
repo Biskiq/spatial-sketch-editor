@@ -230,10 +230,21 @@ export type PaletteSlot = {
 	readonly color: string;
 };
 
-/** A verified image identity: the content digest plus its local source. */
+/**
+ * A verified image identity: the content digest plus its local source.
+ *
+ * `channels` is a **verified** container fact, not authored data: the storing
+ * channel count the bytes were read with (`1` grey, `2` grey + alpha, `3` RGB,
+ * `4` RGBA). It is recorded only by an authority that has actually inspected
+ * those exact bytes, and it never enters a persisted format or a recipe digest.
+ * Absence means "not verified here" — never "RGB only" — so a consumer that
+ * needs alpha must treat absence as unknown and defer to its own byte check
+ * rather than refusing.
+ */
 export type ResolvedImage = {
 	readonly hash: Hash;
 	readonly source: LocalImage;
+	readonly channels?: 1 | 2 | 3 | 4;
 };
 
 export type ResolvedColour = {

@@ -19,7 +19,6 @@
  */
 import {
 	bindFinish,
-	finishSamplingPlan,
 	materialImageIndex,
 	mergeImageIndexes,
 	pruneOverrides,
@@ -39,15 +38,9 @@ import { computeTextureRepeat, materialById } from '$lib/content/materials';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { MaterialDefinition, MaterialId, MaterialTextureSlot } from '$lib/types/materials';
 import type { RuntimeScene, SceneTextureAsset } from '@portfolio/project-model/scene';
-import type {
-	FinishSamplingPlanEntry as DescriptorPlanEntry,
-	StandardFinishPlan,
-	StandardMaterialDescriptor,
-} from '$lib/render/resources/material-descriptor';
-import type {
-	SceneFinishViewSource,
-	SceneTextureSpec,
-} from '$lib/render/resources/scene-render-item';
+import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import type { SceneTextureSpec } from '$lib/render/resources/scene-render-item';
+import { sampledFinish } from './scene-finish-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
 import type { SceneFinishRepresentation } from './finish-family';
@@ -187,17 +180,6 @@ function imageUri(document: LookSource, image: ImageRef): string | null {
 	return shipped?.uri ?? null;
 }
 
-function imageIdentity(image: ImageRef): string {
-	return 'textureId' in image.source
-		? `texture:${image.source.textureId}`
-		: `shipped:${image.source.shipped}`;
-}
-
-/** The view key: image identity plus the decode policy the role needs. */
-function viewKey(role: MapRole, image: ImageRef): string {
-	return `${imageIdentity(image)}|${role === 'color' ? 'srgb' : 'raw'}`;
-}
-
 /**
  * Drop a map entry whose Scene texture record no longer exists, so the base
  * slot survives exactly as the shipped resolver's fallback did. A disabled
@@ -331,23 +313,6 @@ function legacyVariantSeed(
 	return `v${djb2(
 		`${sortedEntries}|${Math.round(roughness * 1000)}|${Math.round(metalness * 1000)}${treatmentSeed}`,
 	)}`;
-}
-
-function descriptorEntry(
-	entry: ReturnType<typeof finishSamplingPlan>['entries'][number],
-): DescriptorPlanEntry {
-	return {
-		role: entry.role,
-		view: viewKey(entry.role, { hash: entry.hash, source: entry.source }),
-		uvSet: entry.uvSet,
-		origin: entry.origin,
-		repeat: [entry.repeat[0], entry.repeat[1]],
-		rotation: entry.rotation,
-		offset: [entry.offset[0], entry.offset[1]],
-		...(entry.convention === undefined ? {} : { convention: entry.convention }),
-		...(entry.component === undefined ? {} : { component: entry.component }),
-		...(entry.invert === undefined ? {} : { invert: entry.invert }),
-	};
 }
 
 /**
@@ -499,38 +464,14 @@ export function sceneFinishFor(
 
 	const carrierSurvives = carrierSurvivesTreatment(inputs, treatment);
 	const bound = binding.bound;
-	let finish: StandardFinishPlan | undefined;
-	let views: SceneFinishViewSource[] = [];
 	// A Treatment is not a textured look: Clay and Flat Colour drop every sample.
 	// The one exception is a cutout's carrier alpha, which is its silhouette and
 	// must survive colour, depth and shadow exactly as authored.
-	if (bound !== null && (treatment === undefined || carrierSurvives)) {
-		const portable = finishSamplingPlan(bound);
-		const kept = carrierSurvives
-			? portable.entries.filter((entry) => entry.role === 'color')
-			: portable.entries;
-		const entries = kept.map(descriptorEntry);
-		const unique = new Map<string, SceneFinishViewSource>();
-		let complete = true;
-		for (const entry of kept) {
-			const uri = uris.get(entry.role);
-			const key = viewKey(entry.role, { hash: entry.hash, source: entry.source });
-			if (uri === undefined) {
-				complete = false;
-				break;
-			}
-			if (!unique.has(key)) unique.set(key, { view: key, uri, role: entry.role, pin: entry.hash });
-		}
-		if (complete && entries.length > 0) {
-			finish = {
-				profile: portable.profile,
-				entries,
-				occlusionStrength: carrierSurvives ? 1 : inputs.occlusionStrength,
-				normalScale: carrierSurvives ? 1 : inputs.normalScale,
-			};
-			views = [...unique.values()];
-		}
-	}
+	const sampled =
+		bound !== null && (treatment === undefined || carrierSurvives)
+			? sampledFinish({ bound, uris, inputs, carrierSurvives })
+			: { finish: undefined, views: [] };
+	const { finish } = sampled;
 
 	const normalBinding = inputs.maps.normal;
 	const normalScale: [number, number] | null =
@@ -541,6 +482,16 @@ export function sceneFinishFor(
 					normalBinding.convention === '-Y' ? -inputs.normalScale : inputs.normalScale,
 				];
 
+	// The owner of a Glow emission uniform is the Finish itself: every surface
+	// sharing one Finish shares its emission, and two Finishes never collide.
+	const glowKey =
+		instance?.id !== undefined
+			? `project:${instance.id}`
+			: catalogueId !== null
+				? `catalogue:${catalogueId}`
+				: definitionHash !== null
+					? `definition:${definitionHash}`
+					: undefined;
 	const descriptor = standardDescriptor({
 		inputs,
 		treatment,
@@ -549,6 +500,7 @@ export function sceneFinishFor(
 		metalness,
 		normalScale,
 		finish,
+		...(glowKey === undefined ? {} : { glowKey }),
 	});
 
 	// Keep the legacy slot map for the frozen projection and the sampled views
@@ -568,7 +520,7 @@ export function sceneFinishFor(
 				repeat: legacyRepeat,
 				rotation,
 				offset,
-				...(views.length === 0 ? {} : { views }),
+				...(sampled.views.length === 0 ? {} : { views: sampled.views }),
 			}
 		: null;
 

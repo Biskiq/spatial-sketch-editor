@@ -26,20 +26,16 @@
 	} from '$lib/authoring/look/finish-editor.svelte';
 	import type { FinishTreatmentFacts } from '@portfolio/project-model/scene-planning';
 	import LibraryMaterialEditorFields from './LibraryMaterialEditorFields.svelte';
+	import LibraryOpticalFields from './LibraryOpticalFields.svelte';
 	import FinishInspectionView from './FinishInspectionView.svelte';
 	import PrivateLibrarySaveButton from './PrivateLibrarySaveButton.svelte';
 	import type { PrivateLibraryOutcome } from './private-library.svelte';
 	import { LIBRARY_INSPECTION_DEFAULT, type LibraryInspectionSettings } from './library-inspection';
-
-	export type DraftFooterStatus = {
-		readonly canApply: boolean;
-		readonly changed: boolean;
-		readonly targetLabel: string | null;
-		readonly reason: string | null;
-		readonly canPaint: boolean;
-		readonly paintReason: string | null;
-	};
-
+	import type {
+		DraftFooterStatus,
+		LibraryOpticalControls,
+		LibraryOpticalHandler
+	} from './library-material-editor-contract';
 	let {
 		mode,
 		name,
@@ -81,6 +77,8 @@
 		onDone,
 		// Draft-mode props
 		draftStatus = null,
+		optical = null,
+		onOptical,
 		previewing = true,
 		busy = false,
 		onApplyDraft,
@@ -129,6 +127,8 @@
 		onResetAll: () => Promise<boolean> | void;
 		onDone?: () => void;
 		draftStatus?: DraftFooterStatus | null;
+		optical?: LibraryOpticalControls | null;
+		onOptical?: LibraryOpticalHandler;
 		previewing?: boolean;
 		busy?: boolean;
 		onApplyDraft?: () => Promise<boolean>;
@@ -136,7 +136,6 @@
 		onCancelDraft?: () => void;
 		onSaveDraft?: () => Promise<PrivateLibraryOutcome>;
 	} = $props();
-
 
 	let applying = $state(false);
 	let closeButton = $state<HTMLButtonElement>();
@@ -400,6 +399,7 @@
 				bind:wheelOpen
 				bind:localError
 			/>
+			{#if mode === 'draft' && optical !== null && onOptical !== undefined}<LibraryOpticalFields {...optical} onChange={onOptical} />{/if}
 		</div>
 	</div>
 

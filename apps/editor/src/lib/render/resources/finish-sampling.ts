@@ -67,19 +67,29 @@ type TslNode = any;
  * bug, not a silent untextured surface: the material key would otherwise claim a
  * sample it cannot draw.
  */
-/** Set a linked Glow's exact linear emission on a constructed standard material. */
+/**
+ * Set a Glow surface's exact linear emission on a constructed material.
+ *
+ * This is the one uniform write: it is called when a material is constructed
+ * and, unchanged, when an owning representation applies a new emitter value to
+ * the lease it already holds. A material without an emissive channel (a shader
+ * or shadow material) is left alone rather than given a field it cannot use.
+ */
+export type EmissiveMaterial = {
+	emissive?: { setRGB(r: number, g: number, b: number, colorSpace: string): void };
+	emissiveIntensity?: number;
+};
+
 export function applyLinkedEmission(
-	material: {
-		emissive: { setRGB(r: number, g: number, b: number, colorSpace: string): void };
-		emissiveIntensity: number;
-	},
-	descriptor: StandardMaterialDescriptor,
+	material: EmissiveMaterial,
+	descriptor: { readonly emissiveLinear?: readonly [number, number, number] },
 ): void {
 	if (descriptor.emissiveLinear === undefined) return;
+	if (material.emissive === undefined) return;
 	const [r, g, b] = descriptor.emissiveLinear;
 	material.emissive.setRGB(r, g, b, LinearSRGBColorSpace);
-	// The linked factor is already inside the value; an authored intensity must
-	// not multiply it a second time.
+	// The factor is already inside the value for both authored and linked Glow;
+	// an authored intensity must not multiply it a second time.
 	material.emissiveIntensity = 1;
 }
 
@@ -344,7 +354,13 @@ export function createFinishMaterial(
 			// this same `colorNode.a` with the copied `alphaTest`, so the cast
 			// silhouette is exactly the drawn coverage.
 			const texel = finishAlphaSample(colorEntry, views[colorEntry.view]!, samples);
-			material.colorNode = vec4(color(descriptor.color).mul(texel.rgb), texel.alpha);
+			// Under Flat/Clay the carrier is a silhouette only: its alpha survives
+			// but its decorative RGB must not tint the treated colour. One branch,
+			// one texel and one transform still serve colour, depth and shadow.
+			material.colorNode =
+				(plan.carrierAlphaOnly as boolean | undefined) === true
+					? vec4(color(descriptor.color), texel.alpha)
+					: vec4(color(descriptor.color).mul(texel.rgb), texel.alpha);
 			material.alphaTest = descriptor.alphaTest;
 		} else {
 			material.colorNode = color(descriptor.color).mul(

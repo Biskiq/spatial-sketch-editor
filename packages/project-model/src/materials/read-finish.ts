@@ -18,7 +18,7 @@ import {
 	type FinishReadResult,
 	type OverridesReadResult,
 } from './read';
-import { FINISH_KEYS, METRIC_KEYS, OVERRIDE_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
+import { FINISH_KEYS, OVERRIDE_KEYS } from './read-keys';
 
 function readFinishColor(reader: MaterialReader, input: unknown, path: string): FinishColor | null {
 	if (typeof input === 'string') return reader.colour(input, path);

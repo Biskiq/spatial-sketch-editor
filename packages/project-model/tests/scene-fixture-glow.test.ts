@@ -17,12 +17,16 @@ import { validateSceneDocument } from '../src/scene-codec/validate';
 import { clearInvalidFixtureGlow, withoutFixtureGlow } from '../src/scene-planning/fixture-links';
 import type { SceneDocument, SceneEntity } from '../src/scene';
 
-function model(id: string, fixtureGlow?: { emitterId: string }): Record<string, unknown> {
+function model(
+	id: string,
+	fixtureGlow?: { emitterId: string },
+	assetId = 'fixture-hanging-industrial',
+): Record<string, unknown> {
 	return {
 		kind: 'model',
 		id,
 		name: id,
-		assetId: 'fixture-hanging-industrial',
+		assetId,
 		fallback: 'generic',
 		position: [0, 1, 0],
 		rotation: [0, 0, 0],
@@ -130,6 +134,20 @@ describe('project Scene — linked Glow referent', () => {
 		expect(result.success).toBe(false);
 		if (result.success) return;
 		expect(result.issues.map((issue) => issue.code)).toContain('fixture_glow_cross_group');
+	});
+
+	it('refuses a receiver that is not an admitted pinned fixture', () => {
+		const result = validateCameraFreeScenePayload(
+			payload(
+				[model('model-a', { emitterId: 'point-a' }, 'paris-salon-chair'), point('point-a')],
+				[GROUP[0]!],
+			),
+		);
+		expect(result.success).toBe(false);
+		if (result.success) return;
+		expect(result.issues.map((issue) => issue.code)).toContain(
+			'fixture_glow_receiver_unqualified',
+		);
 	});
 
 	it('refuses a second field on the referent', () => {

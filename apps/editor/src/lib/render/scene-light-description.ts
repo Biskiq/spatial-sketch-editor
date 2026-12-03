@@ -29,7 +29,7 @@ import {
 	type SpotLightDescriptor,
 } from './resources/light-descriptor';
 import type { SceneTransform } from './resources/scene-render-item';
-import { EMPTY_FIXTURE_RIGS, fixtureRigAssociations } from './fixture-rigs';
+import { fixtureRigAssociations } from './fixture-rigs';
 
 export type SceneLightItem = {
 	/** The authored entity id. */

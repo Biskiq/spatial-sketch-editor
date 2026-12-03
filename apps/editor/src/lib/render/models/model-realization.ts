@@ -55,7 +55,9 @@ import {
 	type TextureLoadScope,
 } from '../resources/texture-store';
 import type { ModelLook } from './model-presentation';
-import { modelPartKeyOf, type ModelPartResolution } from './model-parts';
+import { fixtureGlowReceiverKeys, modelPartKeyOf, type ModelPartResolution } from './model-parts';
+import type { SceneModelGlow } from '../resources/scene-render-item';
+import { applyLinkedEmission, type EmissiveMaterial } from '../resources/finish-sampling';
 
 export {
 	createArrivalGate,
@@ -73,6 +75,11 @@ export type ModelStyle = {
 	/** The resolved look, or null to keep the asset's own materials. */
 	readonly look: ModelLook | null;
 	/**
+	 * The Glow emission this instance owns. Its identity is the uniform owner and
+	 * its value is written in place, so an emitter edit never rebuilds a surface.
+	 */
+	readonly glow?: SceneModelGlow;
+	/**
 	 * The resolve-time Treatment for the asset's own materials. A resolved look
 	 * already carries its Treatment, so this is read only when `look` is null.
 	 */
@@ -85,7 +92,13 @@ export type ModelStyle = {
 export type ModelRealizationOptions = ModelStyle & {
 	/** The approved asset's identity: the URL its bytes were loaded from. */
 	readonly asset: string;
+	/** The shipped asset id, which names the pinned emitting primitives. */
+	readonly assetId?: string;
 	readonly store: MaterialStore;
+	/** A linked Glow whose exact receiver primitive could not be realized. */
+	readonly onGlowRefused?: (reason: string) => void;
+	/** The exact pinned emitting primitives are bound. */
+	readonly onGlowBound?: () => void;
 	/**
 	 * The arrived template's pinned part roles. Absent or unqualified keeps the
 	 * existing whole-model cast behaviour; only an exact admitted match excludes a
@@ -102,6 +115,12 @@ export type ModelRealization = {
 	 * look that is unchanged never leaves its material unleased for a moment.
 	 */
 	restyle(style: ModelStyle): void;
+	/**
+	 * Write a new linear emission to the surfaces this instance owns. No material
+	 * is acquired, no texture is uploaded and no pipeline changes: the same
+	 * instance and the same shader receive one uniform value.
+	 */
+	setGlow(linear: readonly [number, number, number]): void;
 	/** Give back every lease this instance holds. Idempotent. */
 	release(): void;
 	/** Leases held now: material leases plus at most one texture variant lease. */
@@ -113,6 +132,8 @@ type SurfaceHold = {
 	/** The material slot on an array-material mesh, or -1 for a single material. */
 	readonly slot: number;
 	readonly lease: MaterialLease;
+	/** This surface owns the fixture's emission uniform. */
+	readonly glow: boolean;
 };
 
 type VariantHold = {
@@ -277,6 +298,41 @@ function bindLook(look: ModelLook): {
 	};
 }
 
+/**
+ * Which drawn primitives receive this model's Glow, or none.
+ *
+ * A fixture whose pinned roles did not realize contributes no Glow at all and
+ * reports one diagnostic; it never falls back to a guessed primitive or to
+ * whole-model emission. An authored Glow lights every primitive.
+ */
+function glowPlanFor(
+	glow: SceneModelGlow | undefined,
+	options: ModelRealizationOptions,
+	drawn: readonly Mesh[],
+): {
+	all: boolean;
+	parts: ReadonlySet<string> | null;
+	value: readonly [number, number, number] | null;
+} {
+	if (glow === undefined) return { all: false, parts: null, value: null };
+	if (glow.receiver === 'model') {
+		options.onGlowBound?.();
+		return { all: true, parts: null, value: glow.linear };
+	}
+	const keys =
+		options.assetId === undefined ? new Set<string>() : fixtureGlowReceiverKeys(options.assetId);
+	const realized =
+		options.parts?.kind === 'qualified' &&
+		keys.size > 0 &&
+		drawn.some((mesh) => keys.has(modelPartKeyOf(mesh) ?? ''));
+	if (!realized) {
+		options.onGlowRefused?.('glow-receiver-unqualified');
+		return { all: false, parts: null, value: null };
+	}
+	options.onGlowBound?.();
+	return { all: false, parts: keys, value: glow.linear };
+}
+
 export function realizeModel(
 	template: Object3D,
 	options: ModelRealizationOptions,
@@ -289,6 +345,7 @@ export function realizeModel(
 	const roles = options.parts?.kind === 'qualified' ? options.parts.roles : null;
 	let holds: SurfaceHold[] = [];
 	let variant: VariantHold | null = null;
+	let glowState: readonly [number, number, number] | null = null;
 	let released = false;
 
 	function applyShadows(style: ModelStyle): void {
@@ -309,6 +366,7 @@ export function realizeModel(
 		wireframe: boolean,
 		treatment: 'flat-colour' | 'clay' | undefined,
 		reflection: ReflectionBinding | null | undefined,
+		glow: SceneModelGlow | null,
 	): MaterialLease {
 		// A provisional plan that the arrived mesh cannot actually sample keeps
 		// the resolved constants instead of drawing a half-bound surface. This is
@@ -321,6 +379,10 @@ export function realizeModel(
 			const { finish: _finish, ...constants } = bound.remap;
 			bound = { remap: constants, maps: {}, hold: null, views: undefined };
 		}
+		// A Glow is a per-owner uniform, so the emitting primitive carries the
+		// owner in its material key. Every other primitive keeps its shared key
+		// and its exact authored appearance.
+		const emission = glow === null ? {} : { glowKey: glow.identity, emissiveLinear: glow.linear };
 		const identity = {
 			kind: 'imported' as const,
 			asset: options.asset,
@@ -328,12 +390,13 @@ export function realizeModel(
 			slot,
 			wireframe,
 			...(treatment === undefined ? {} : { treatment }),
+			...(bound === null ? emission : {}),
 		};
 		// Natural (treatment absent) is exactly today's key, clone and lease count.
 		if (bound === null)
 			return options.store.acquire(identity, undefined, templateMaterial, undefined, reflection);
 		return options.store.acquire(
-			{ ...identity, remap: bound.remap },
+			{ ...identity, remap: { ...bound.remap, ...emission } },
 			bound.maps,
 			undefined,
 			bound.views,
@@ -350,10 +413,21 @@ export function realizeModel(
 		const bound = style.look === null ? null : bindLook(style.look);
 		// A remap already carries its Treatment through the resolver.
 		const treatment = style.look === null ? style.treatment : undefined;
+		const {
+			all: glowAll,
+			parts: glowParts,
+			value: glowValue,
+		} = glowPlanFor(style.glow, options, drawnMeshes);
 		const next: SurfaceHold[] = [];
 		templateMeshes.forEach((templateMesh, meshIndex) => {
 			const drawn = drawnMeshes[meshIndex];
 			if (drawn === undefined) return;
+			const partKey = modelPartKeyOf(drawn);
+			const emits =
+				glowValue !== null &&
+				(glowAll || (partKey !== null && glowParts !== null && glowParts.has(partKey)));
+			const glow: SceneModelGlow | null = emits && style.glow !== undefined ? style.glow : null;
+			const glowLinear = glowValue;
 			if (Array.isArray(templateMesh.material)) {
 				templateMesh.material.forEach((templateMaterial, slot) => {
 					next.push({
@@ -368,7 +442,9 @@ export function realizeModel(
 							style.wireframe,
 							treatment,
 							style.reflection,
+							glow,
 						),
+						glow: glow !== null && glowLinear !== null,
 					});
 				});
 				return;
@@ -385,7 +461,9 @@ export function realizeModel(
 					style.wireframe,
 					treatment,
 					style.reflection,
+					glow,
 				),
+				glow: glow !== null && glowLinear !== null,
 			});
 		});
 		for (const hold of next) {
@@ -395,6 +473,7 @@ export function realizeModel(
 		for (const previous of holds) previous.lease.release();
 		holds = next;
 
+		glowState = glowValue;
 		const previousVariant = variant;
 		variant = bound?.hold ?? null;
 		if (previousVariant !== null) {
@@ -410,6 +489,7 @@ export function realizeModel(
 
 	apply({
 		look: options.look,
+		...(options.glow === undefined ? {} : { glow: options.glow }),
 		reflection: options.reflection,
 		...(options.treatment === undefined ? {} : { treatment: options.treatment }),
 		wireframe: options.wireframe,
@@ -422,6 +502,16 @@ export function realizeModel(
 		restyle(style) {
 			if (released) throw new Error('the model instance has been released');
 			apply(style);
+		},
+		setGlow(linear) {
+			if (released || glowState === null) return;
+			glowState = linear;
+			for (const hold of holds) {
+				if (!hold.glow) continue;
+				applyLinkedEmission(hold.lease.material as unknown as EmissiveMaterial, {
+					emissiveLinear: linear,
+				});
+			}
 		},
 		release() {
 			if (released) return;

@@ -87,10 +87,17 @@ describe('linked Glow — descriptor and material', () => {
 		);
 	});
 
-	it('names the exact linear value in the key', () => {
-		const key = materialKey(descriptor({ emissiveLinear: [0.1, 0.2, 0.3] }));
-		expect(key).toContain('emissiveLinear=0.1,0.2,0.3');
-		expect(key).not.toBe(materialKey(descriptor()));
+	it('keeps the owner, not the emitted value, in the key', () => {
+		const first = materialKey(
+			descriptor({ glowKey: 'fixture:e', emissiveLinear: [0.1, 0.2, 0.3] }),
+		);
+		const second = materialKey(
+			descriptor({ glowKey: 'fixture:e', emissiveLinear: [0.9, 0.8, 0.7] }),
+		);
+		// An emission edit is a uniform write on the surface that already exists.
+		expect(first).toBe(second);
+		expect(first).toContain('glow=fixture%3Ae');
+		expect(first).not.toBe(materialKey(descriptor()));
 	});
 
 	it('sets the linear emission and leaves the authored intensity out of it', () => {

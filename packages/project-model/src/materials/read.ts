@@ -13,18 +13,16 @@
  * Every successful value is deeply frozen: a definition's bytes and its
  * identity cannot diverge after admission.
  */
-import { dedupeMaterialIssues, sortMaterialIssues, type MaterialIssue } from './issues';
+import { dedupeMaterialIssues, type MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
 import { MATERIAL_PROFILE, materialFamily } from './family';
 import { completeFamilyRecipe } from './read-families';
-import { METRIC_KEYS, OVERRIDE_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
+import { METRIC_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
 import {
 	MATERIAL_MAP_ROLES,
 	SCALAR_COMPONENTS,
 	type Colour,
 	type Finish,
-	type FinishBase,
-	type FinishColor,
 	type FinishOverrides,
 	type Hash,
 	type LocalImage,
@@ -58,9 +56,6 @@ const CUTOUT_RECIPE_KEYS = [...RECIPE_KEYS, 'alphaCutoff'] as const;
 
 /** `pbr-glow/v1` adds exactly its emission colour and strength. */
 const GLOW_RECIPE_KEYS = [...RECIPE_KEYS, 'emissionColor', 'emissionStrength'] as const;
-
-const ALPHA_CUTOFF_MIN_EXCLUSIVE = 0;
-const ALPHA_CUTOFF_MAX = 1;
 
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/;
 const HASH_IDENTITY = /^sha256-[0-9a-f]{64}$/;

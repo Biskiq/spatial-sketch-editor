@@ -111,6 +111,16 @@ export type StandardFinishPlan = {
 	readonly occlusionStrength: number;
 	/** The normalized signed normal strength; the convention supplies the Y sign. */
 	readonly normalScale: number;
+	/**
+	 * The plan is a carrier-alpha silhouette only.
+	 *
+	 * A Flat/Clay Treatment replaces every appearance signal, but a cutout's
+	 * coverage is geometry, not appearance: the colour role's alpha must still
+	 * decide the drawn, depth and shadow silhouette. When set, the colour sample
+	 * contributes only its alpha; its decorative RGB never tints the treated
+	 * colour.
+	 */
+	readonly carrierAlphaOnly?: true;
 };
 
 export type StandardMaterialDescriptor = {
@@ -124,17 +134,28 @@ export type StandardMaterialDescriptor = {
 	/** How much of `emissive` shows unlit; absent means 1. */
 	readonly emissiveIntensity?: number;
 	/**
-	 * Emitted **linear-light** RGB for a linked Glow.
+	 * Emitted **linear-light** RGB for a Glow surface.
 	 *
-	 * A fixture receiver's emission is the paired Point's resolved linear colour
-	 * times the approved 0.35·√(min(4, I/π)) factor, so it is computed in linear
-	 * light and handed to the constructor without a second sRGB round trip. It is
-	 * transport only: absent keeps every authored descriptor's key exactly, and a
-	 * linked surface's key names the exact linear value so two fixtures can never
-	 * share one uniform by accident. `emissiveIntensity` is not applied to this
-	 * field — the factor is already inside the value.
+	 * Authored Glow and a linked Glow both compute their emission once, in linear
+	 * light, and hand it to the constructor without a second sRGB round trip.
+	 *
+	 * The value is deliberately **not** part of `materialKey`: an emission edit is
+	 * a uniform change on the surface that already exists, never a new identity.
+	 * Which surface owns the uniform is `glowKey`; the current value is applied on
+	 * acquire and updated in place by the representation that owns the lease.
+	 * `emissiveIntensity` is not applied to this field — the factor is already
+	 * inside the value.
 	 */
 	readonly emissiveLinear?: readonly [number, number, number];
+	/**
+	 * The stable owner of this surface's emission uniform.
+	 *
+	 * Two surfaces with different owners must never share one material, or an
+	 * emission edit on one fixture would relight another. Because only the owner —
+	 * not the emitted value — participates in the key, a linked fixture keeps one
+	 * material while its emitter moves, dims or changes colour.
+	 */
+	readonly glowKey?: string;
 	/** Absent means `true`, as Three's default. */
 	readonly toneMapped?: boolean;
 	/** Absent means `false`, as Three's default. */
@@ -273,6 +294,14 @@ export type ImportedMaterialDescriptor = {
 	 * carries its Treatment in the resolved look instead, so it is never set here.
 	 */
 	readonly treatment?: MaterialTreatment;
+	/**
+	 * A per-owner emission uniform on the asset's own material, for the exact
+	 * primitive a linked Glow emits on. Present only for a receiver primitive; the
+	 * other primitives keep the shared asset key and their authored appearance.
+	 */
+	readonly glowKey?: string;
+	/** The current linear emission, applied to the clone; not part of the key. */
+	readonly emissiveLinear?: readonly [number, number, number];
 	/** The approved asset bytes' identity (the URL the loader was given). */
 	readonly asset: string;
 	/** The mesh's index in the source hierarchy's depth-first Mesh order. */
@@ -384,10 +413,12 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				`metalness=${num(descriptor.metalness)}`,
 				`emissive=${canonicalColor(descriptor.emissive ?? 0x000000)}`,
 				`emissiveIntensity=${num(descriptor.emissiveIntensity ?? 1)}`,
-				// Appended only for a linked Glow: an authored descriptor keeps its key.
-				...(descriptor.emissiveLinear === undefined
+				// Only the owner is identity. The emitted value is a uniform the
+				// owning surface updates in place, so an emission edit allocates no
+				// material, uploads no texture and builds no pipeline.
+				...(descriptor.glowKey === undefined
 					? []
-					: [`emissiveLinear=${descriptor.emissiveLinear.map(num).join(',')}`]),
+					: [`glow=${encodeURIComponent(descriptor.glowKey)}`]),
 				`toneMapped=${bool(descriptor.toneMapped, true)}`,
 				`wireframe=${bool(descriptor.wireframe, false)}`,
 				`normalScale=${num(descriptor.normalScale?.[0] ?? 1)},${num(
@@ -457,6 +488,11 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when present: a Natural imported surface keeps the
 				// exact pre-S6 canonical key.
 				...(descriptor.treatment === undefined ? [] : [`treatment=${descriptor.treatment}`]),
+				// A receiver primitive's own material is owned per emission site; the
+				// remap carries its own owner nested in the standard key.
+				...(descriptor.remap === undefined && descriptor.glowKey !== undefined
+					? [`glow=${encodeURIComponent(descriptor.glowKey)}`]
+					: []),
 				`remap=${remap}`,
 			].join('|');
 		}

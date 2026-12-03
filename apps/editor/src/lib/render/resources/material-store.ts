@@ -62,6 +62,7 @@ import {
 	applyLinkedEmission,
 	createFinishMaterial,
 	missingFinishViews,
+	type EmissiveMaterial,
 	type FinishTextureViews,
 } from './finish-sampling';
 
@@ -209,7 +210,20 @@ function constructImported(
 	const clone = source.clone();
 	if ('wireframe' in clone)
 		(clone as Material & { wireframe: boolean }).wireframe = descriptor.wireframe;
+	// The receiver primitive's own material carries the fixture's emission. It is
+	// a clone per emission owner, so the other primitives and other instances keep
+	// their shared key and their exact authored appearance.
+	applyLinkedEmission(clone as unknown as EmissiveMaterial, descriptor);
 	return clone;
+}
+
+/** The emission a descriptor owns, at either descriptor level. */
+function descriptorEmission(
+	descriptor: MaterialDescriptor,
+): { readonly emissiveLinear?: readonly [number, number, number] } | undefined {
+	if (descriptor.kind === 'standard') return descriptor;
+	if (descriptor.kind !== 'imported') return undefined;
+	return descriptor.remap ?? descriptor;
 }
 
 /**
@@ -500,6 +514,12 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				entries.set(key, entry);
 				created += 1;
 			}
+			// The key is the owner, not the value: a reacquire under the same owner
+			// applies the current emission as a uniform write on the instance that
+			// already exists. No material, texture or pipeline is rebuilt.
+			const emission = descriptorEmission(descriptor);
+			if (emission !== undefined)
+				applyLinkedEmission(entry.material as unknown as EmissiveMaterial, emission);
 			entry.refCount += 1;
 			acquired += 1;
 			const held = entry;

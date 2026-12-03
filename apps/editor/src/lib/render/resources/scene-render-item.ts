@@ -22,7 +22,6 @@
  */
 import type { FormMesh } from '@portfolio/geometry-core';
 import type {
-	MaterialColor,
 	MaterialTextureSlotKey,
 	StandardFinishPlan,
 	StandardMaterialDescriptor,
@@ -257,20 +256,28 @@ export type SceneModelLook = {
 	readonly slotUris: Readonly<Partial<Record<MaterialTextureSlotKey, string>>>;
 	/** The Finish's normal strength and flip; applied only while a normal map binds. */
 	readonly normalScale?: readonly [number, number];
-	/** The authored emission of a Glow Finish, when it has one. */
-	readonly emissive?: MaterialColor;
-	readonly emissiveIntensity?: number;
-	/**
-	 * The linked Glow's exact linear emission, when this model follows a Point.
-	 * Absent keeps an unlinked look's bytes and key exactly.
-	 */
-	readonly emissiveLinear?: readonly [number, number, number];
 	/** The sampled plan for a legacy-UV0 model remap, when one exists. */
 	readonly finish?: StandardFinishPlan;
 	/** The views the sampled plan names. */
 	readonly views?: readonly SceneFinishViewSource[];
 	/** Canonical Finish key (`project:<id>` or `curated:<id>`) for outcome reporting. */
 	readonly finishKey?: string;
+};
+
+/**
+ * One model's Glow emission, as a uniform the drawn instance owns.
+ *
+ * `identity` is the owner of the uniform and is part of the model style key; the
+ * `linear` value is not. A linked fixture's identity is its emitter, so moving,
+ * dimming or recolouring the Point writes a uniform and nothing else. `receiver`
+ * says where that uniform applies: the exact pinned emitting primitives of an
+ * admitted fixture, or every primitive of a model wearing an authored Glow
+ * Finish. No primitive is inferred from a name, a shadow role or proximity.
+ */
+export type SceneModelGlow = {
+	readonly identity: string;
+	readonly receiver: 'fixture' | 'model';
+	readonly linear: readonly [number, number, number];
 };
 
 /**
@@ -312,6 +319,8 @@ export type SceneModelItem = {
 	};
 	/** The resolved remap, or null to keep the asset's own materials. */
 	readonly look: SceneModelLook | null;
+	/** This model's Glow emission, when it has an admitted source. */
+	readonly glow?: SceneModelGlow;
 	/** The resolve-time Treatment for the asset's own materials (ignored with a remap). */
 	readonly treatment?: 'flat-colour' | 'clay';
 	readonly wireframe: boolean;

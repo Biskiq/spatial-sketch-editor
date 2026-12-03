@@ -9,14 +9,13 @@
  */
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { sceneFormContactMinY } from '../form';
-import type { SceneEntity, SceneModelEntity, Vec3 } from '../scene';
+import type { SceneEntity, Vec3 } from '../scene';
 import type { CameraFreeSceneDocument as SceneDocument } from '../units/types';
 import {
 	analyticalContactMinY,
 	entityScale,
 	floorTransformSupport,
 	readContactMinY,
-	upright,
 } from './operations/support';
 import type { SceneOperationRefusal } from './operations/types';
 import { refusal } from './operations/refusals';

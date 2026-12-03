@@ -19,6 +19,7 @@ import type {
 import type { MaterialId } from '$lib/types/materials';
 import type { SceneFinishViewSource, SceneModelLook } from '../resources/scene-render-item';
 import type { MaterialIssue } from '@portfolio/project-model/materials';
+import { srgbHexToLinear } from './finish-glow';
 
 /**
  * Which retained representation owns a resolved Finish.
@@ -83,7 +84,6 @@ export function modelLook(input: {
 		} | null;
 	} | null;
 	readonly materialInstanceId: string | undefined;
-	readonly linkedGlow: readonly [number, number, number] | null;
 }): SceneModelLook | null {
 	const effective = input.effective;
 	if (effective === null) return null;
@@ -95,11 +95,6 @@ export function modelLook(input: {
 		variantSeed: effective.textures?.variantSeed ?? 'v-legacy',
 		slotUris: effective.textures?.slotUris ?? {},
 		...(material.normalScale === undefined ? {} : { normalScale: material.normalScale }),
-		...(material.emissive === undefined ? {} : { emissive: material.emissive }),
-		...(material.emissiveIntensity === undefined
-			? {}
-			: { emissiveIntensity: material.emissiveIntensity }),
-		...(input.linkedGlow === null ? {} : { emissiveLinear: input.linkedGlow }),
 		...(material.finish === undefined ? {} : { finish: material.finish }),
 		...(effective.textures?.views === undefined ? {} : { views: effective.textures.views }),
 		...(input.materialInstanceId === undefined
@@ -125,6 +120,8 @@ export function standardDescriptor(input: {
 	readonly metalness: number;
 	readonly normalScale: readonly [number, number] | null;
 	readonly finish: StandardFinishPlan | undefined;
+	/** The stable owner of this surface's emission uniform. */
+	readonly glowKey?: string;
 }): StandardMaterialDescriptor {
 	const cutout = input.inputs.profile === MATERIAL_CUTOUT_PROFILE ? input.inputs : null;
 	const glow = input.inputs.profile === MATERIAL_GLOW_PROFILE ? input.inputs : null;
@@ -142,10 +139,16 @@ export function standardDescriptor(input: {
 		// that samples the carrier actually bound. A failed acquisition keeps the
 		// opaque solid-colour repair and the visible issue instead.
 		...(cutout !== null && input.finish !== undefined ? { alphaTest: cutout.alphaCutoff } : {}),
-		// Natural uses the declared emission. Clay and Flat clear the decorative
-		// emission at evaluation while the authored source stays untouched.
+		// Natural uses the declared emission, converted once to linear light. Clay
+		// and Flat clear the decorative emission at evaluation while the authored
+		// source stays untouched. The owner is identity; the value is a uniform.
 		...(glow !== null && input.treatment === undefined
-			? { emissive: glow.emissionColor, emissiveIntensity: glow.emissionStrength }
+			? {
+					emissiveLinear: srgbHexToLinear(glow.emissionColor).map(
+						(channel) => channel * glow.emissionStrength,
+					) as unknown as readonly [number, number, number],
+					...(input.glowKey === undefined ? {} : { glowKey: input.glowKey }),
+				}
 			: {}),
 	};
 }

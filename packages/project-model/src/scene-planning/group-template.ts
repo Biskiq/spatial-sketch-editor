@@ -1,18 +1,3 @@
-/**
- * T2 D8b — the one reusable group template.
- *
- * A Scene cluster has no frame or closure, so this module supplies the reusable shape: a bounded list of
- * ordinary Scene entity records posed in one frame, with strict read, canonical bytes and read-only
- * extraction. The entity codec decides what a member is; the template refuses what cannot travel (Artwork,
- * a vertical plane, a non-upright body, a model without a shipped pin), and a member carries no `id` or
- * project Finish. Extraction poses members relative to the X/Z rigid pivot at the support beneath their
- * lowest point, so a replay on the same floor reproduces every pose and another floor preserves every
- * height above it. Canonical bytes are the writer's projection: fixed fields and recursively sorted keys.
- *
- * Runtime-safe: no editor, renderer, Svelte or Three import.
- */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
-import { sceneFormContactMinY } from '../form';
 import type {
 	SceneEntity,
 	SceneFormEntity,
@@ -24,22 +9,14 @@ import type {
 import { cloneFormSource } from '../scene';
 import { parseEntity } from '../scene-codec/parse-entities';
 import type { SceneDocumentIssue } from '../scene-codec/types';
+import { isAdmittedFixtureGlowReceiver } from '../fixture-glow-receivers';
 import { addIssue, assertAllowedKeys, isRecord, readRequiredString } from '../scene-codec/readers';
 import { withSceneValidationOptions } from '../scene-validation';
 import { getShippedModelByAssetId } from '../shipped-static';
-import type { CameraFreeSceneDocument as SceneDocument } from '../units/types';
-import {
-	analyticalContactMinY,
-	entityScale,
-	floorTransformSupport,
-	readContactMinY,
-	upright,
-} from './operations/support';
+import { upright } from './operations/support';
 import type { SceneOperationRefusal } from './operations/types';
 import { CONTACT_TOLERANCE_METERS, SCENE_NAME_LIMIT } from './operations/types';
 import { refusal } from './operations/refusals';
-import { rigidPivot } from './rigid';
-import { resolveSceneSupportAtOrBelow } from './support';
 import type { NormalizedPlacementDefinition } from './types';
 
 /** A template needs two members, exactly like a Scene cluster. */
@@ -237,6 +214,15 @@ function validateFixtureGlowIndices(
 	for (const [index, member] of members.entries()) {
 		if (member.kind !== 'model' || member.fixtureGlowEmitterMemberIndex === undefined) continue;
 		const path = `$.members[${index}].fixtureGlowEmitterMemberIndex`;
+		if (!isAdmittedFixtureGlowReceiver(member.assetId)) {
+			addIssue(
+				issues,
+				path,
+				'fixture_glow_receiver_unqualified',
+				`${path} must sit on an admitted fixture receiver, not "${member.assetId}"`,
+			);
+			continue;
+		}
 		const referent = member.fixtureGlowEmitterMemberIndex;
 		if (!Number.isInteger(referent) || referent < 0 || referent >= members.length) {
 			addIssue(

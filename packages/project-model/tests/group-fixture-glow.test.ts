@@ -78,6 +78,23 @@ describe('group template — linked Glow member index', () => {
 		expect(parsed.issues.map((issue) => issue.code)).toContain('invalid_fixture_glow_index');
 	});
 
+	it('refuses a receiver that is not an admitted pinned fixture', () => {
+		const parsed = readGroupTemplate(
+			template([
+				receiver({
+					assetId: 'paris-salon-chair',
+					fixtureGlowEmitterMemberIndex: 1,
+				}),
+				point(),
+			]),
+		);
+		expect(parsed.success).toBe(false);
+		if (parsed.success) return;
+		expect(parsed.issues.map((issue) => issue.code)).toContain(
+			'fixture_glow_receiver_unqualified',
+		);
+	});
+
 	it('refuses an index that names a Spot', () => {
 		const parsed = readGroupTemplate(template([receiver({ fixtureGlowEmitterMemberIndex: 1 }), spot()]));
 		expect(parsed.success).toBe(false);
