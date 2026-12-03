@@ -15,10 +15,7 @@
  * never relaxed to force an item in (E17/P7).
  */
 import type { CuratedFixtureVerification } from '$lib/content/fixture-verifications';
-import {
-	type FixtureDrawPartIdentity,
-	fixtureModelParts,
-} from '$lib/content/fixture-model-parts';
+import { type FixtureDrawPartIdentity, fixtureModelParts } from '$lib/content/fixture-model-parts';
 
 /** D8's admitted content budgets, frozen for every candidate. */
 export const FIXTURE_BUDGET = Object.freeze({
@@ -122,11 +119,7 @@ function close(a: number, b: number, tolerance = 1e-9): boolean {
 	return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance;
 }
 
-function closePoint(
-	a: readonly number[],
-	b: readonly number[],
-	tolerance = 1e-9,
-): boolean {
+function closePoint(a: readonly number[], b: readonly number[], tolerance = 1e-9): boolean {
 	return a.length === b.length && a.every((value, index) => close(value, b[index]!, tolerance));
 }
 
@@ -217,10 +210,7 @@ export function requalifyFixtureCandidate(
 			`${production.id} has no exact qualified derivative digest.`,
 		);
 	}
-	if (
-		candidate.emissionRecipe === 'baked' ||
-		production.qualifiedDerivative.variant === 'baked'
-	) {
+	if (candidate.emissionRecipe === 'baked' || production.qualifiedDerivative.variant === 'baked') {
 		return unavailable(
 			'baked-emission',
 			`${production.id} bakes emission; only a stripped or linked recipe is admitted.`,

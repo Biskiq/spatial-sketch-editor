@@ -301,10 +301,7 @@ export function shiftWallFixtureMount(
 		};
 	}
 	const tangent = witness.frame.tangent;
-	if (
-		!tangent.every(Number.isFinite) ||
-		Math.hypot(tangent[0], tangent[1], tangent[2]) <= 1e-9
-	) {
+	if (!tangent.every(Number.isFinite) || Math.hypot(tangent[0], tangent[1], tangent[2]) <= 1e-9) {
 		return {
 			kind: 'refused',
 			code: 'degenerate-direction',
@@ -330,12 +327,10 @@ export function shiftWallFixtureMount(
 			frame: { ...witness.frame, origin },
 			body: {
 				...witness.body,
-				footprint: witness.body.footprint.map(
-					([x, z]): [number, number] => [
-						x + tangent[0] * meters,
-						z + tangent[2] * meters,
-					],
-				),
+				footprint: witness.body.footprint.map(([x, z]): [number, number] => [
+					x + tangent[0] * meters,
+					z + tangent[2] * meters,
+				]),
 			},
 			// The shifted fixture rests at the same face but not at the same
 			// chainage, so the certified contact point is re-derived by the

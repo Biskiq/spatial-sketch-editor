@@ -200,9 +200,9 @@ export type {
 	RetainedWall,
 } from './reuse';
 
+export { certifyBodyClearance } from './surface-stage/mount-clearance';
+export { certifyMountFootprint } from './surface-stage/mount-coverage';
 export {
-	certifyBodyClearance,
-	certifyMountFootprint,
 	MOUNT_CERTIFICATION,
 	mountSideTangent,
 	mountSurfaceFacets,
@@ -215,13 +215,17 @@ export {
 } from './surface-stage/mount';
 
 export type {
-	MountBasis,
 	MountBody,
 	MountClearanceRefusalCode,
 	MountClearanceVerdict,
 	MountContact,
+} from './surface-stage/mount-clearance';
+export type {
 	MountCoverageRefusalCode,
 	MountCoverageVerdict,
+} from './surface-stage/mount-coverage';
+export type {
+	MountBasis,
 	MountFacet,
 	MountFootprint,
 	MountFrame,

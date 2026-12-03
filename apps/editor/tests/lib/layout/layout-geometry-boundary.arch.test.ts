@@ -249,6 +249,7 @@ describe('[cap:layout.canonical-compiler core] G1 geometry boundary', () => {
 			// V2a's top-face seam: profile values in, one ruled quad out.
 			'layout/wall-mesh-top.ts',
 			'layout/wall-mesh-types.ts',
+			'layout/wall-mount-facets.ts',
 			'layout/wall-unfold-opening-drag.ts',
 			'layout/wall-unfold-pick.ts',
 			'layout/wall-unfold.ts'

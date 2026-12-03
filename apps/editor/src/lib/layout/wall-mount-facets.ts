@@ -46,11 +46,7 @@ function triangleVertices(
 	return a === null || b === null || c === null ? null : [a, b, c];
 }
 
-function triangleNormal(
-	a: MountVec3,
-	b: MountVec3,
-	c: MountVec3,
-): MountVec3 | null {
+function triangleNormal(a: MountVec3, b: MountVec3, c: MountVec3): MountVec3 | null {
 	const ab: MountVec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
 	const ac: MountVec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
 	const normal: MountVec3 = [
@@ -124,4 +120,3 @@ export function wallSideMountFacets(
 	}
 	return facets;
 }
-

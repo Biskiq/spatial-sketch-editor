@@ -45,6 +45,7 @@ import {
 	type ArmedGroupCopy,
 	type GroupCopyMountEvidence,
 	type GroupCopyPlacementSession,
+	type GroupCopyPlacementPorts,
 	type GroupCopyPointer,
 } from './group-copy-placement-session';
 import { liveProjectId } from './object-readings';
@@ -125,53 +126,44 @@ function previewArmedAt(
 	if (!memory.needsPreview || memory.lastCss === null) return;
 	memory.needsPreview = false;
 	const pointer = pointerAt(context, memory.lastCss);
-	session.preview(
-		pointer,
-		draftingSnapIncrementMeters(context.drafting()),
-		mountFor(pointer),
-	);
+	session.preview(pointer, draftingSnapIncrementMeters(context.drafting()), mountFor(pointer));
 }
 
-export function createGroupCopyBinding(
+/**
+ * Measure the armed fixture's mount evidence at this pointer.
+ *
+ * A saved group carries no mount facts, so this is `undefined` and the
+ * session never asks the fixture predicate for it. The evidence is built from
+ * the accepted snapshot and the same emitted/compiled host facts the Stage
+ * draws; the session's predicate re-runs it before acceptance.
+ */
+function mountEvidenceFor(
+	projectId: string,
+	context: StageAdapterContext,
+	pointer: GroupCopyPointer | null,
+): GroupCopyMountEvidence | undefined {
+	const fixture = peekArmedGroupCopy(projectId)?.fixture;
+	if (fixture === undefined) return undefined;
+	if (pointer === null) {
+		return { kind: 'refused', code: 'no-pointer', message: 'Point at the Stage.' };
+	}
+	return fixtureMountEvidenceAtPointer({ fixture, pointer, context });
+}
+
+/** The session's ports: read, acceptance, lease, selection and notification. */
+function placementPorts(
 	services: StageAdapterServices,
 	admitted: readonly NormalizedPlacementDefinition[],
-	outline?: (
-		context: StageAdapterContext,
-		member: SceneEntity,
-		role: StageCandidatePreview['role'],
-	) => StageCandidatePreview | null,
-): GroupCopyBinding {
-	const projectId = liveProjectId(services);
-	const memory: PointerMemory = { lastCss: null, needsPreview: false, pressed: false };
-	let busy = false;
-	/** Store reconciliation clears quietly; the caller owns that render. */
-	let quiet = false;
-
-	const notify = (): void => {
-		if (!quiet) services.stage.notifySurfaceChange();
-	};
-
-	/**
-	 * Measure the armed fixture's mount evidence at this pointer.
-	 *
-	 * A saved group carries no mount facts, so this is `undefined` and the
-	 * session never asks the fixture predicate for it. The evidence is built from
-	 * the accepted snapshot and the same emitted/compiled host facts the Stage
-	 * draws; it is re-run by the session's predicate, never trusted here.
-	 */
-	const mountFor = (
-		context: StageAdapterContext,
-		pointer: GroupCopyPointer | null,
-	): GroupCopyMountEvidence | undefined => {
-		const fixture = peekArmedGroupCopy(projectId)?.fixture;
-		if (fixture === undefined) return undefined;
-		if (pointer === null) {
-			return { kind: 'refused', code: 'no-pointer', message: 'Point at the Stage.' };
-		}
-		return fixtureMountEvidenceAtPointer({ fixture, pointer, context });
-	};
-
-	const session: GroupCopyPlacementSession = createGroupCopyPlacementSession({
+	outline:
+		| ((
+				context: StageAdapterContext,
+				member: SceneEntity,
+				role: StageCandidatePreview['role'],
+		  ) => StageCandidatePreview | null)
+		| undefined,
+	notify: () => void,
+): GroupCopyPlacementPorts {
+	return {
 		read: () => {
 			const snapshot = services.stage.snapshot();
 			return {
@@ -202,7 +194,42 @@ export function createGroupCopyBinding(
 		},
 		notify,
 		...(outline === undefined ? {} : { outline }),
-	});
+	};
+}
+
+export function createGroupCopyBinding(
+	services: StageAdapterServices,
+	admitted: readonly NormalizedPlacementDefinition[],
+	outline?: (
+		context: StageAdapterContext,
+		member: SceneEntity,
+		role: StageCandidatePreview['role'],
+	) => StageCandidatePreview | null,
+): GroupCopyBinding {
+	const projectId = liveProjectId(services);
+	const memory: PointerMemory = { lastCss: null, needsPreview: false, pressed: false };
+	let busy = false;
+	/** Store reconciliation clears quietly; the caller owns that render. */
+	let quiet = false;
+
+	const notify = (): void => {
+		if (!quiet) services.stage.notifySurfaceChange();
+	};
+
+	/**
+	 * Measure the armed fixture's mount evidence at this pointer.
+	 *
+	 * A saved group carries no mount facts, so this is `undefined` and the
+	 * session never asks the fixture predicate for it. The evidence is built from
+	 * the accepted snapshot and the same emitted/compiled host facts the Stage
+	 * draws; it is re-run by the session's predicate, never trusted here.
+	 */
+	const mountFor = (context: StageAdapterContext, pointer: GroupCopyPointer | null) =>
+		mountEvidenceFor(projectId, context, pointer);
+
+	const session = createGroupCopyPlacementSession(
+		placementPorts(services, admitted, outline, notify),
+	);
 
 	const synchronize = (): void =>
 		synchronizeArm(projectId, session, memory, (value) => {

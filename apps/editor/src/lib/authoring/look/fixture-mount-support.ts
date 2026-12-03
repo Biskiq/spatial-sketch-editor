@@ -56,18 +56,13 @@ function refuse(code: string, message: string): GroupCopyMountEvidence {
 	return { kind: 'refused', code, message };
 }
 
-function rotateOutline(
-	outline: readonly (readonly [number, number])[],
-	yaw: number,
-): LayoutVec2[] {
+function rotateOutline(outline: readonly (readonly [number, number])[], yaw: number): LayoutVec2[] {
 	if (!Number.isFinite(yaw) || Math.abs(yaw) <= 1e-12) {
 		return outline.map(([u, v]): LayoutVec2 => [u, v]);
 	}
 	const cosine = Math.cos(yaw);
 	const sine = Math.sin(yaw);
-	return outline.map(
-		([u, v]): LayoutVec2 => [u * cosine - v * sine, u * sine + v * cosine],
-	);
+	return outline.map(([u, v]): LayoutVec2 => [u * cosine - v * sine, u * sine + v * cosine]);
 }
 
 /**
@@ -119,8 +114,7 @@ export function ceilingFixtureMountWitness(input: {
 	const nearest = host.facets[0];
 	if (
 		nearest === undefined ||
-		Math.abs(nearest.elevation - support.support.elevation) >
-			MOUNT_CERTIFICATION.arithmeticMeters
+		Math.abs(nearest.elevation - support.support.elevation) > MOUNT_CERTIFICATION.arithmeticMeters
 	) {
 		return refuse(
 			'overhead-host-disagrees',
@@ -238,12 +232,8 @@ export function wallFixtureMountWitness(input: {
 	// the outward face normal; clearance needs that same rectangle in world X/Z.
 	const bodyOutline = footprint.outline.map(
 		([x, z]): LayoutVec2 => [
-			frame.frame.origin[0] +
-				frame.frame.tangent[0] * x +
-				frame.frame.normal[0] * z,
-			frame.frame.origin[2] +
-				frame.frame.tangent[2] * x +
-				frame.frame.normal[2] * z,
+			frame.frame.origin[0] + frame.frame.tangent[0] * x + frame.frame.normal[0] * z,
+			frame.frame.origin[2] + frame.frame.tangent[2] * x + frame.frame.normal[2] * z,
 		],
 	);
 	const body: MountBody = {
