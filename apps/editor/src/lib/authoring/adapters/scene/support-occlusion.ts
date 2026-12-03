@@ -1,5 +1,9 @@
 import { pointStrictlyInsidePolygon } from '@portfolio/layout-core/geometry';
-import { type FloorSupportSurface, type UpwardSupportFace } from './upward-support-faces';
+import {
+	supportSurface,
+	type FloorSupportSurface,
+	type UpwardSupportFace,
+} from './upward-support-faces';
 export { upwardSupportFaces } from './upward-support-faces';
 export type { FloorSupportSurface, UpwardSupportFace } from './upward-support-faces';
 /**
@@ -31,8 +35,7 @@ export type { FloorSupportSurface, UpwardSupportFace } from './upward-support-fa
  * drawn body, not its bounding box. Unverified shapes are not invented: a model
  * entity has no verified dimensions or contact metadata here and contributes no
  * occluder, which means a model never *fakes* floor support; it can only fail to
- * block one. Imported model meshes remain excluded from this occluder set: this
- * seam does not ray-test model geometry or add imported-mesh intersection.
+ * block one. Imported model meshes remain excluded from this occluder set.
  */
 
 import { subjectBaseReader } from '@portfolio/layout-core/geometry';
@@ -596,22 +599,7 @@ export function floorSupport(
 				distance,
 				worldPoint: [x, face.elevation, z],
 				inside: pointStrictlyInsidePolygon(face.polygon, [x, z]),
-				surface:
-					face.kind === 'room-floor'
-						? {
-								kind: 'room-floor',
-								roomId: face.roomId!,
-								...(face.ref === undefined ? {} : { ref: face.ref }),
-								...(face.owner === undefined ? {} : { owner: face.owner }),
-								...(face.digest === undefined ? {} : { digest: face.digest }),
-							}
-						: {
-								kind: 'region-top',
-								regionId: face.regionId!,
-								...(face.ref === undefined ? {} : { ref: face.ref }),
-								...(face.owner === undefined ? {} : { owner: face.owner }),
-								...(face.digest === undefined ? {} : { digest: face.digest }),
-							},
+				surface: supportSurface(face),
 			});
 		}
 		candidates.sort(

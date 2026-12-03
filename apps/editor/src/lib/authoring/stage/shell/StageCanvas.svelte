@@ -32,11 +32,8 @@
 	import StageClipPlanes from './StageClipPlanes.svelte';
 	import { onDestroy } from 'svelte';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
-	import {
-		lowestFloorDatum,
-		type CompiledLayoutGeometry,
-		type OverheadSource
-	} from '@portfolio/layout-core/geometry';
+	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
+	import type { CompiledLayoutGeometry, OverheadSource } from '@portfolio/layout-core/geometry';
 	import type { PlanEvaluation } from '@portfolio/layout-core/world';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
@@ -87,18 +84,6 @@ import StageMatGround from './StageMatGround.svelte';
 	} from '../stage-light-preview.svelte';
 
 	function _ignoreRaycast(): void {}
-
-	/**
-	 * The physical ground: the lowest compiled Level datum, or the paper origin
-	 * when the source carries no compiled Level. It is not the working horizon, so
-	 * navigating to an upper Level never lifts the mat, environment or shadows
-	 * onto it (§6.12).
-	 */
-	function groundDatum(): number {
-		const lowest = lowestFloorDatum(geometry);
-		return Number.isFinite(lowest) ? lowest : 0;
-	}
-
 
 	let {
 		geometry,
@@ -453,7 +438,7 @@ import StageMatGround from './StageMatGround.svelte';
 	-->
 	{#if environmentShown}
 		<!-- The World's environment replaces the neutral lights, and the mat outside the plate. -->
-		<WorldEnvironment {sky} bounds={snapshotBounds} {shadowBounds} groundY={groundDatum()} flatGround />
+		<WorldEnvironment {sky} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
 	{:else}
 		<T.AmbientLight intensity={STAGE_NEUTRAL_AMBIENT_INTENSITY} />
 		<!-- Neutral illumination only: a cast shadow comes from an authored light. -->
@@ -470,7 +455,7 @@ import StageMatGround from './StageMatGround.svelte';
 		-->
 		<StageMatGround
 			{evaluation}
-			datumMeters={groundDatum()}
+			datumMeters={physicalGroundDatum(geometry)}
 			{gridVisible}
 			{contentBounds}
 			plateInk={paperInk3d}
@@ -497,7 +482,7 @@ import StageMatGround from './StageMatGround.svelte';
 	<!-- The preview projection is a shadow trigger too: an overridden or candidate
 		light must move its cast shadow with its illumination. -->
 	{#if dial}<StageCelestialDial {dial} />{/if}
-	<StageShadowTriggers sunKey={sunShadowKey(environmentShown ? worldEnvironmentLook(sky) : null, { bounds: snapshotBounds, shadowBounds, groundY: groundDatum(), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
+	<StageShadowTriggers sunKey={sunShadowKey(environmentShown ? worldEnvironmentLook(sky) : null, { bounds: snapshotBounds, shadowBounds, groundY: physicalGroundDatum(geometry), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
 	{#if !matStudio}
 	<T.Group oncreate={(group) => {
 		layoutGroup = group;

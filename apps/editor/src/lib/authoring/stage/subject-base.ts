@@ -15,11 +15,9 @@
  * fallback, and it never answers a silent origin.
  */
 import { floorDatumMap, subjectBaseReader } from '@portfolio/layout-core/geometry';
-import { resolveSceneSupportAtOrBelowOnGeometry } from '@portfolio/project-model/scene-planning';
 import type { StageDomainRead } from './accepted-read';
 
 type SubjectBaseDomain = Pick<StageDomainRead, 'geometry' | 'datumMeters'>;
-type SubjectSurfaceDomain = SubjectBaseDomain & Pick<StageDomainRead, 'references'>;
 
 /** The world base of a compiled Level, or the working datum when it is not compiled. */
 export function levelBaseY(domain: SubjectBaseDomain, levelId: string | undefined): number {
@@ -70,35 +68,6 @@ export function sceneEntityBaseY(
 		(position === undefined ? undefined : sceneEntityLevel(domain, position)?.baseY) ??
 		domain.datumMeters
 	);
-}
-
-/** How far above a resting entity's base a Ceiling or hanging reading may look. */
-const SCENE_SURFACE_CEILING_METERS = 0.05;
-
-/**
- * The qualified ML4 surface base under a Scene entity's X/Z, or its Level base.
- *
- * A mark on a mezzanine measures from the slab it stands on, not from the Room
- * floor below it. The support query is the canonical lifted-support rule; the
- * Level reader is the floor when no surface is under the entity (for example a
- * wall face outside every floor outline) or when that query cannot pick one of
- * two coplanar surfaces. The two facts never disagree in elevation for a
- * surface on the entity's own Level, so taking the higher base never lifts a
- * Ground object onto a mezzanine above it.
- */
-export function sceneEntitySurfaceBaseY(
-	domain: SubjectSurfaceDomain,
-	position: readonly [number, number, number] | undefined,
-): number {
-	const levelBase = sceneEntityBaseY(domain, position);
-	if (position === undefined) return levelBase;
-	const resolved = resolveSceneSupportAtOrBelowOnGeometry({
-		geometry: domain.geometry,
-		generationId: domain.references.generationId ?? 'stage-subject-surface',
-		point: [position[0], position[2]],
-		ceiling: position[1] + SCENE_SURFACE_CEILING_METERS,
-	});
-	return resolved.kind === 'resolved' ? Math.max(levelBase, resolved.support.elevation) : levelBase;
 }
 
 /** The compiled Level a Scene entity stands in and its base, or `null` with no compiled Level. */

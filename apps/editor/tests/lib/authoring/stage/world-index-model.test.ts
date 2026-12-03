@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
 	createWorldIndexModel,
 	resolveWorldScope,
@@ -146,12 +147,16 @@ it('groups accepted resting and lifted Scene contacts and restores Free visibili
 		}
 	} as unknown as import('@portfolio/project-model/units').ProjectEnvelope;
 	const before = JSON.stringify(envelope);
-	const rooms = acceptedSceneRoomMembership(envelope);
+	const geometry = compileWallFirstLayoutGeometry(layout).geometry;
+	const rooms = acceptedSceneRoomMembership(envelope, geometry);
 	expect([...rooms.keys()]).toEqual(['native', 'resting', 'floating']);
 	expect(rooms.get('floating')).toBe(rooms.get('resting'));
 	expect(layout.rooms.some(room => room.id === rooms.get('resting'))).toBe(true);
 	expect(JSON.stringify(envelope)).toBe(before);
-	const deleted = { ...envelope, units: { ...envelope.units, layout: { ...envelope.units.layout, data: { ...layout, rooms: [] } } } };
-	expect(acceptedSceneRoomMembership(deleted).size).toBe(0);
+	const deletedLayout = { ...layout, rooms: [] };
+	const deleted = { ...envelope, units: { ...envelope.units, layout: { ...envelope.units.layout, data: deletedLayout } } };
+	expect(
+		acceptedSceneRoomMembership(deleted, compileWallFirstLayoutGeometry(deletedLayout).geometry).size
+	).toBe(0);
 	expect(deleted.units.scene.data.entities).toHaveLength(4);
 });

@@ -15,8 +15,13 @@ import {
 	planWallChain,
 	type LayoutDocumentWallFirst,
 } from '@portfolio/layout-core/wall';
-import { lowestFloorDatum, compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
+	compileWallFirstLayoutGeometry,
+	lowestFloorDatum,
+	physicalGroundDatum,
+} from '@portfolio/layout-core/geometry';
+import {
+	planCreateForm,
 	resolveSceneOverheadSupportOnGeometry,
 	resolveSceneSupportAtOrBelowOnGeometry,
 	resolveSceneSupportOnGeometry,
@@ -24,6 +29,7 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import {
 	SCENE_UNIT_FORMAT_VERSION,
+	createEmptyUnitSceneDocument,
 	type CameraFreeSceneDocument,
 	type ProjectEnvelope,
 } from '@portfolio/project-model/units';
@@ -41,13 +47,17 @@ import { admitSource } from '$lib/authoring/stage/source-admission';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
 import { createStageFacade, type StageFacade } from '$lib/authoring/stage/stage-facade';
 import { createStageAcceptanceHost } from '$lib/authoring/stage/host-acceptance';
-import { createStageAdapterServices, mountStageAdapter } from '$lib/authoring/stage/stage-adapter-host';
+import {
+	createStageAdapterServices,
+	mountStageAdapter,
+	type StageAdapterContext,
+} from '$lib/authoring/stage/stage-adapter-host';
 import { createAdapter as createLayoutAdapter } from '$lib/authoring/adapters/layout.adapter';
 import { createAdapter as createSceneAdapter } from '$lib/authoring/adapters/scene.adapter';
 import { armTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
 import { floorSupport, upwardSupportFaces } from '$lib/authoring/adapters/scene/support-occlusion';
-import { snappedPlaceSupport } from '$lib/authoring/adapters/scene/pointer-support';
-import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/subject-base';
+import { planPlaceSupport, snappedPlaceSupport } from '$lib/authoring/adapters/scene/pointer-support';
+import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/scene-subject-base';
 import { acceptedSceneRoomMembership } from '$lib/authoring/adapters/scene/room-membership';
 import { stageScene } from '$lib/authoring/stage/unit-stage-source';
 import { pickPlanSceneSubject } from '$lib/authoring/scene/plan-scene-hit';
@@ -148,6 +158,41 @@ describe('ML7 — admitted Stage placement', () => {
 		expect(entity.kind).toBe('form');
 		expect(entity.position).toEqual([2.5, 2.4, 2.5]);
 	});
+
+	it('keeps a Free run on its first captured plane off the slab and after backtracking', async () => {
+		const { facade } = await mountStage(mezzanineHall());
+		armTile(projectId, 'free');
+		expect(facade.openContributedTask('scene-place', 'scene').kind).toBe('opened');
+		const evaluationId = facade.evaluationId()!;
+		const corner = (x: number, z: number) => {
+			const at = cssAt(facade, x, 2.4, z);
+			facade.pointerIntent({ phase: 'down', css: at, evaluationId });
+			facade.pointerIntent({ phase: 'up', css: at, evaluationId });
+		};
+		corner(2, 2);
+		corner(3, 2);
+		corner(2, 3);
+		const ghostY = () =>
+			facade.ghosts().find((ghost) => ghost.id === 'scene-draw-preview')?.center[1] ?? null;
+		expect(ghostY()).toBeCloseTo(2.4, 9);
+
+		// This point is on the captured mezzanine plane but past the slab; the
+		// visible face there is the ground, so a rebase would drop the ghost to 0.
+		const offSlab = cssAt(facade, 0.5, 2.4, 3);
+		corner(0.5, 3);
+		const drawnSegments = facade
+			.candidatePreviews()
+			.filter((preview) => preview.id === 'scene-draw-footprint')
+			.flatMap((preview) => preview.segments)
+			.filter(([from, to]) => from[0] !== to[0] || from[1] !== to[1]);
+		expect(drawnSegments.length).toBeGreaterThanOrEqual(3);
+		expect(ghostY()).toBeCloseTo(2.4, 9);
+		expect(facade.keyboardIntent({ kind: 'backtrack' }).claimed).toBe(true);
+		expect(ghostY()).toBeCloseTo(2.4, 9);
+		facade.hoverIntent({ phase: 'move', css: offSlab, evaluationId });
+		expect(ghostY()).toBeCloseTo(2.4, 9);
+		facade.keyboardIntent({ kind: 'cancel' });
+	});
 });
 
 describe('ML7 — two-Level qualified surfaces', () => {
@@ -177,7 +222,10 @@ describe('ML7 — two-Level qualified surfaces', () => {
 			snapStep: null,
 		});
 		expect(place?.elevation).toBeCloseTo(5.9, 9);
-		expect(place?.choice).toMatchObject({ kind: 'elevation', elevation: 5.9 });
+		expect(place?.choice).toMatchObject({
+			kind: 'order-key',
+			generationId: sceneSupportGenerationId('ml7-two-level'),
+		});
 		const supported = resolveSceneSupportOnGeometry({
 			geometry,
 			generationId,
@@ -186,11 +234,48 @@ describe('ML7 — two-Level qualified surfaces', () => {
 		});
 		expect(supported.kind).toBe('resolved');
 		if (supported.kind !== 'resolved') return;
+		expect(place?.choice).toMatchObject({ orderKey: supported.support.orderKey });
 		expect(supported.support.witnesses[0]?.floorId).toBe('upper');
 		expect(supported.support.witnesses[0]?.source).toMatchObject({
 			kind: 'region',
 			regionId: 'mezzanine',
 		});
+	});
+
+	it('resolves Plan creation downward from the cut, never from an invisible raised face', () => {
+		const context = {
+			snapshot: { domain: { geometry, datumMeters: 0 }, sourceContentId: 'ml7-plan' },
+			evaluation: { rect: RECT, renderedReading: 'plan' },
+			ray: (css: readonly [number, number]) => ({
+				origin: [css[0] - RECT.left, 20, css[1] - RECT.top],
+				direction: [0, -1, 0],
+			}),
+			intersect: (
+				ray: { readonly origin: readonly [number, number, number] },
+				plane: { readonly originMeters: readonly [number, number, number] },
+			) => ({
+				kind: 'intersected',
+				worldPoint: [ray.origin[0], plane.originMeters[1], ray.origin[2]],
+				local: { x: 0, y: 0 },
+				distanceMeters: 20 - plane.originMeters[1],
+			}),
+		} as unknown as StageAdapterContext;
+
+		// The mezzanine top is 5.9 m; the upper floor is 3.5 m. With the upper
+		// horizon at 0 the cut is 4.7 m, so the top is above the visible slice and
+		// must not become support.
+		const belowTop = planPlaceSupport(context, [3, 3], 4.7, 3.5, null);
+		expect(belowTop?.elevation).toBeCloseTo(3.5, 9);
+		// Raising the horizon to 2.4 puts the cut at the top; it is now visible.
+		const atTop = planPlaceSupport(context, [3, 3], 5.9, 3.5, null);
+		expect(atTop?.elevation).toBeCloseTo(5.9, 9);
+
+		// Outside every Room the only candidate is the Ground datum below the
+		// slice. Normal Plan placement refuses; Alt is the explicit free path.
+		expect(planPlaceSupport(context, [30, 30], 4.7, 3.5, null)).toBeNull();
+		const free = planPlaceSupport(context, [30, 30], 4.7, 3.5, null, 3.5);
+		expect(free?.elevation).toBeCloseTo(3.5, 9);
+		expect(free?.choice).toMatchObject({ kind: 'free', elevation: 3.5 });
 	});
 
 	it('lifts an object to the highest support below it, and never through a higher storey', () => {
@@ -263,6 +348,8 @@ describe('ML7 — two-Level qualified surfaces', () => {
 	it('sits Visitor ground at the lowest Level datum', () => {
 		expect(lowestFloorDatum(geometry)).toBe(0);
 		expect(lowestFloorDatum({ floors: [] })).toBe(Number.POSITIVE_INFINITY);
+		expect(physicalGroundDatum(geometry)).toBe(0);
+		expect(physicalGroundDatum({ floors: [] })).toBe(0);
 	});
 
 	it('keeps a claimed slab piece distinct from another Room claim at the same elevation', () => {
@@ -308,6 +395,38 @@ describe('ML7 — two-Level qualified surfaces', () => {
 			snapStep: 0.5,
 		});
 		expect(acrossTheSeam).toBeNull();
+
+		// The form planner recentres a drawn outline, so its support query happens at
+		// a different X/Z than the pointer. The captured order key must still select
+		// the claimed piece there, not whichever coplanar Room floor is first.
+		const preview = planCreateForm({
+			context: {
+				layout: claimed,
+				scene: createEmptyUnitSceneDocument(),
+				sourceContentId: 'ml7-claimed',
+			},
+			entityId: 'claimed-form',
+			plane: 'plan',
+			outline: [
+				{ u: -0.8, v: -0.8, smooth: false },
+				{ u: 1.2, v: -0.8, smooth: false },
+				{ u: 0.2, v: 1.2, smooth: false },
+			],
+			extent: 1,
+			position: [3, 0, 3],
+			yaw: 0,
+			materialId: 'plaster-warm',
+			name: 'Shape',
+			...(inside?.choice === undefined ? {} : { choice: inside.choice }),
+		});
+		expect(preview.kind).toBe('candidate');
+		if (preview.kind !== 'candidate') return;
+		expect(preview.worldPose?.position[0]).toBeCloseTo(3.2, 9);
+		expect(preview.worldPose?.position[2]).toBeCloseTo(3.2, 9);
+		expect(preview.support?.orderKey).toBe(
+			inside?.choice?.kind === 'order-key' ? inside.choice.orderKey : null,
+		);
+		expect(preview.support?.orderKey).toContain(carrier.id);
 	});
 
 	it('groups an entity in the upper Room through its support witness', async () => {
@@ -343,7 +462,7 @@ describe('ML7 — two-Level qualified surfaces', () => {
 			...seed,
 			units: { ...seed.units, layout: { ...seed.units.layout, data: layout } },
 		};
-		const rooms = acceptedSceneRoomMembership(project);
+		const rooms = acceptedSceneRoomMembership(project, geometry);
 		const upper = geometry.rooms.find((room) => room.floorId === 'upper');
 		expect(upper).toBeDefined();
 		expect(rooms.get('upper-box')).toBe(upper?.roomId);

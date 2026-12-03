@@ -58,6 +58,12 @@ export function lowestFloorDatum(compiled: SubjectBaseFloors): number {
 	return lowest;
 }
 
+/** The physical ground datum, with the paper origin as the no-Level fallback. */
+export function physicalGroundDatum(compiled: SubjectBaseFloors): number {
+	const lowest = lowestFloorDatum(compiled);
+	return Number.isFinite(lowest) ? lowest : 0;
+}
+
 /**
  * One compiled Floor's datum in world metres, or `null` when this geometry does
  * not carry that Floor or carries a non-finite datum for it.

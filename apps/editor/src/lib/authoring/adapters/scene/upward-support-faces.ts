@@ -31,6 +31,18 @@ export type FloorSupportSurface =
 	  }
 	| { readonly kind: 'datum' };
 
+/** The support surface identity of one compiled face, provenance included. */
+export function supportSurface(face: UpwardSupportFace): FloorSupportSurface {
+	const provenance = {
+		...(face.ref === undefined ? {} : { ref: face.ref }),
+		...(face.owner === undefined ? {} : { owner: face.owner }),
+		...(face.digest === undefined ? {} : { digest: face.digest }),
+	};
+	return face.kind === 'room-floor'
+		? { kind: 'room-floor', roomId: face.roomId!, ...provenance }
+		: { kind: 'region-top', regionId: face.regionId!, ...provenance };
+}
+
 /** One compiled upward face a pointer ray may stand on. */
 export type UpwardSupportFace = {
 	readonly id: string;

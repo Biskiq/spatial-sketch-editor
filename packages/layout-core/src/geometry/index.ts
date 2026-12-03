@@ -254,6 +254,7 @@ export {
 	floorDatumMap,
 	floorDatumOf,
 	lowestFloorDatum,
+	physicalGroundDatum,
 	subjectBaseReader,
 	subjectBaseY,
 } from './subject-base';

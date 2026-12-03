@@ -7,7 +7,7 @@
 	import { T } from '@threlte/core';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { NavigationGraph } from '@portfolio/project-model/scene';
-	import { lowestFloorDatum, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+	import { physicalGroundDatum, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 	import type { ExecutionProgram, ExperienceInterpreterOptions } from '@portfolio/project-model/units';
 	import { createVisitorRuntimeState } from './visitor-runtime-state.svelte';
 	import { visitorProgressFor } from './visitor-progress';
@@ -90,11 +90,6 @@
 
 	const resources = provideRenderResources();
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
-	/** The visitor's physical ground: the lowest datum, or the paper origin. */
-	const groundY = $derived.by(() => {
-		const lowest = lowestFloorDatum(geometry);
-		return Number.isFinite(lowest) ? lowest : 0;
-	});
 	onDestroy(() => resources.dispose());
 
 	const visitorState = $derived.by(() => {
@@ -392,12 +387,12 @@
 				<T.AmbientLight intensity={0.45} />
 				<T.DirectionalLight position={[6, 12, 8]} intensity={1.1} />
 				<T.DirectionalLight position={[-8, 6, -6]} intensity={0.35} />
-				<T.Mesh rotation.x={-Math.PI / 2} position={[0, groundY - 0.02, 0]} receiveShadow>
+				<T.Mesh rotation.x={-Math.PI / 2} position={[0, physicalGroundDatum(geometry) - 0.02, 0]} receiveShadow>
 					<T.CircleGeometry args={[90, 48]} />
 					<StoreMaterial descriptor={PAPER_GROUND} />
 				</T.Mesh>
 			{:else}
-				<WorldEnvironment {sky} bounds={geometry.bounds ?? null} {groundY} />
+				<WorldEnvironment {sky} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
 			{/if}
 			{#if visitorState}
 				<VisitorCameraDirector

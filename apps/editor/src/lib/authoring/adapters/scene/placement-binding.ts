@@ -61,6 +61,7 @@ import type {
 import { liveProjectId, objectContact } from './object-readings';
 import {
 	moveSupportRefusal,
+	placementSupportAt,
 	pointerDatumPoint,
 	pointerFloorSupport,
 	pointerPlaceSupport,
@@ -231,12 +232,6 @@ export function createPlacementBinding(
 			scale: 1,
 			snappedStep: null,
 		};
-	}
-
-	/** The horizon only reaches the support query while Alt is held. */
-	function freeHorizonOf(intent: StagePointerIntent): number | null {
-		if (intent.altKey !== true) return null;
-		return services.stage.heightSheet?.().worldHeightMeters() ?? null;
 	}
 
 	function refusePlaceAtPointer(
@@ -586,12 +581,7 @@ export function createPlacementBinding(
 						gestureSurface = null;
 						return false;
 					}
-					const support = pointerPlaceSupport(
-						adapterContext,
-						intent.css,
-						snapStep,
-						freeHorizonOf(intent),
-					);
+					const support = placementSupportAt(adapterContext, intent, snapStep, services.stage);
 					if (support === null) {
 						// Keep the press so the pointer can move onto a supported floor, while
 						// naming the refusal at its actual position.
@@ -652,12 +642,7 @@ export function createPlacementBinding(
 				// Place follows the pointer on the floor; a move without visible
 				// compiled Room-floor support withdraws the displayed pose so release
 				// cannot install it.
-				const support = pointerPlaceSupport(
-					adapterContext,
-					intent.css,
-					snapStep,
-					freeHorizonOf(intent),
-				);
+				const support = placementSupportAt(adapterContext, intent, snapStep, services.stage);
 				if (support === null) {
 					session.invalidatePreview();
 					refusePlaceAtPointer(session, adapterContext, intent.css);

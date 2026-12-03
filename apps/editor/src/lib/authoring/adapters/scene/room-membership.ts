@@ -1,6 +1,6 @@
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { roomBoundaryPolygon } from '@portfolio/layout-core/room';
-import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
 	resolveSceneSupportAtOrBelowOnGeometry,
 	resolveSceneSupportOnGeometry,
@@ -40,15 +40,13 @@ export function innermostRoomId(
 
 export function acceptedSceneRoomMembership(
 	envelope: ProjectEnvelope,
+	/** The accepted Stage read's compiled Layout; this projection never compiles. */
+	geometry: CompiledLayoutGeometry,
 ): ReadonlyMap<string, string> {
 	const rooms = new Map<string, string>();
-	// Area is read from the authored boundary outline (open sides included); this
-	// projection compiles the Layout once and reuses that geometry for every
-	// support query.
+	// Area is read from the authored boundary outline (open sides included); the
+	// compiled geometry is the accepted Stage read's, shared with support.
 	const layout = envelope.units.layout.data;
-	// One canonical compile for every entity, not one per entity. The support
-	// queries below all read this geometry; they never recompile the source.
-	const geometry = compileWallFirstLayoutGeometry(layout).geometry;
 	const generationId = sceneSupportGenerationId(envelope.units.layout.header.contentRevision);
 	const floorArea = (roomId: string): number => {
 		const polygon = roomBoundaryPolygon(layout, roomId);
