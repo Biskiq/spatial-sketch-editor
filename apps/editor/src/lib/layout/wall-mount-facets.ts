@@ -20,7 +20,7 @@ import {
 	type MountVec3,
 	wallSideFacetSurface,
 } from '@portfolio/layout-core/geometry';
-import type { IndexedWallMesh, Layout3dTriangleRef } from './wall-mesh-types';
+import type { IndexedWallMesh } from './wall-mesh-types';
 
 /** The mount-side surface a Wall-side facet belongs to. */
 export type WallMountSide = 'left' | 'right';
@@ -64,34 +64,25 @@ function triangleNormal(
 }
 
 /**
- * One emitted pick range as a Wall-side surface, or `null` when it is not one.
+ * Is one emitted pick range a solid band on the requested Wall face?
  *
- * A `lintel` exists on both sides of the wall/opening union, so the kind is
- * explicit. A `bridge` is a beveled corner joint and belongs to no face
- * plane; an `opening` range is a reveal, sill or cap. Only the Wall's own
- * `side` and `lintel` bands on the requested paint side qualify.
+ * A `lintel` exists on both sides of the wall/opening union. The solid band
+ * above an opening is tagged `opening`/`lintel` and the band below a window
+ * `opening`/`sill`, but both are part of the Wall's own exposed face and carry
+ * the same paint side. A jamb or arch-reveal is a return, not the face plane;
+ * a bridge is a beveled corner joint. None of those are mount bands.
  */
-function sideSurface(
+function isMountSideRange(
 	range: IndexedWallMesh['pickRanges'][number],
 	side: WallMountSide,
 	wallId: string,
 	roomId: string,
-): Layout3dTriangleRef | null {
-	if (range.kind !== 'wall') return null;
-	if (range.roomId !== roomId) return null;
-	if (range.segmentId !== wallId) return null;
-	const surface = range.surface;
-	if (surface !== 'side' && surface !== 'lintel') return null;
-	if (range.paintSide !== side) return null;
-	const ref: Layout3dTriangleRef = {
-		kind: 'wall',
-		roomId,
-		segmentId: wallId,
-		surface,
-	};
-	return range.paintSide === undefined
-		? ref
-		: { ...ref, paintSide: range.paintSide };
+): boolean {
+	if (range.roomId !== roomId || range.segmentId !== wallId) return false;
+	if (range.paintSide !== side) return false;
+	if (range.kind === 'wall') return range.surface === 'side' || range.surface === 'lintel';
+	if (range.kind === 'opening') return range.surface === 'sill' || range.surface === 'lintel';
+	return false;
 }
 
 /**
@@ -113,7 +104,7 @@ export function wallSideMountFacets(
 	const facets: MountFacet[] = [];
 	const surface = wallSideFacetSurface(input.wallId, input.side);
 	for (const range of mesh.pickRanges) {
-		if (sideSurface(range, input.side, input.wallId, input.roomId) === null) continue;
+		if (!isMountSideRange(range, input.side, input.wallId, input.roomId)) continue;
 		for (let index = range.start; index < range.start + range.count; index += 3) {
 			const triangle = triangleVertices(mesh, index);
 			if (triangle === null) continue;
