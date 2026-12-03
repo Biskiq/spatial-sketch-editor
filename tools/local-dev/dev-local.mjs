@@ -5,14 +5,16 @@
  *  npm run dev:local start PostgreSQL + SeaweedFS, migrate, initialize
  *  the bucket, then run the API and Vite in the
  *  foreground with hot reload
- *  npm run dev:local:stop stop services and keep both data volumes
+ *  npm run dev:local:stop remove the containers and keep both data volumes
+ *  npm run dev:local:prune delete stacks whose worktree Git no longer lists
  *  npm run dev:local:reset stop and delete both data volumes and local state
  *  npm run dev:local:status show container/process readiness
  *
  * The stack is per worktree: identity, ports, credentials and object namespace
  * live in `.local/dev-stack.json`, and Compose names/volumes carry the same
- * short worktree hash. Ctrl+C stops the API, the editor and the containers; it
- * never deletes data.
+ * short worktree hash. Ctrl+C stops the API and the editor and removes the
+ * containers; it never deletes data, which lives in the named volumes. The
+ * services have no restart policy, so Docker never revives an abandoned stack.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -20,7 +22,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
-import { removeProjectContainers, removeProjectVolumes, stopProjectContainers } from './docker.mjs';
+import {
+	listLocalStacks,
+	orphanStacks,
+	removeProjectContainers,
+	removeProjectVolumes,
+} from './docker.mjs';
 import {
 	allocatePorts,
 	authorizeCleanupState,
@@ -429,9 +436,9 @@ async function shutdown(state, { quiet = false } = {}) {
 	await stopAllChildren();
 	if (state) {
 		try {
-			compose(state, ['stop'], { allowFailure: true });
+			compose(state, ['down', '--remove-orphans'], { allowFailure: true });
 		} catch (error) {
-			log(`could not stop Compose services: ${error.message}`);
+			log(`could not remove Compose services: ${error.message}`);
 		}
 	}
 	await killRecordedChildren();
@@ -451,7 +458,7 @@ function printReady(state, authMode) {
 	console.log(`  Objects   http://127.0.0.1:${state.ports.storage} (bucket ${state.bucket})`);
 	console.log(`  Namespace ${state.namespace}`);
 	console.log('');
-	console.log('  Stop      npm run dev:local:stop   (keeps local data)');
+	console.log('  Stop      npm run dev:local:stop   (removes containers, keeps local data)');
 	console.log('  Reset     npm run dev:local:reset  (clears database + object storage)');
 	console.log('  Logs      npm run dev:local:logs');
 	console.log('  Status    npm run dev:local:status');
@@ -560,12 +567,13 @@ async function stop() {
 	let stoppedCompose = false;
 	if (state) {
 		try {
-			stoppedCompose = compose(state, ['stop'], { allowFailure: true }).status === 0;
+			stoppedCompose =
+				compose(state, ['down', '--remove-orphans'], { allowFailure: true }).status === 0;
 		} catch {
 			stoppedCompose = false;
 		}
 	}
-	const stoppedContainers = stoppedCompose ? 0 : stopProjectContainers(identity.stack);
+	const stoppedContainers = stoppedCompose ? 0 : removeProjectContainers(identity.stack);
 	await releaseLock();
 	if (state || mismatch || stoppedSupervisor || stoppedContainers > 0) {
 		log('local stack stopped; database and object storage data are preserved.');
@@ -608,6 +616,45 @@ async function reset() {
 	log('local database and object storage were deleted; the next start recreates them.');
 }
 
+function registeredWorktrees() {
+	const result = spawnSync('git', ['worktree', 'list', '--porcelain'], {
+		cwd: REPO_ROOT,
+		encoding: 'utf8',
+	});
+	if (result.error || result.status !== 0) {
+		throw new Error('git worktree list failed; refusing to prune without the live worktree set');
+	}
+	return result.stdout
+		.split('\n')
+		.filter((line) => line.startsWith('worktree '))
+		.map((line) => line.slice('worktree '.length));
+}
+
+/**
+ * Delete every per-worktree stack whose worktree Git no longer lists. A stack
+ * of any registered worktree, even one whose folder is missing, is kept.
+ * `--dry-run` only reports.
+ */
+async function prune() {
+	assertDocker();
+	const dryRun = process.argv.includes('--dry-run');
+	const live = registeredWorktrees().map((worktree) => stackIdentity(worktree).stack);
+	const orphans = orphanStacks(listLocalStacks(), live);
+	if (orphans.length === 0) {
+		log('no orphaned local stacks.');
+		return;
+	}
+	for (const stack of orphans) {
+		if (dryRun) {
+			log(`would delete ${stack} (containers and data volumes)`);
+			continue;
+		}
+		removeProjectContainers(stack);
+		removeProjectVolumes(stack);
+		log(`deleted ${stack} (containers and data volumes)`);
+	}
+}
+
 async function logs() {
 	const state = await loadExistingState();
 	if (!state) {
@@ -641,11 +688,13 @@ async function status() {
 	console.log(`API    http://localhost:${state.ports.api}`);
 }
 
-const COMMANDS = { start, stop, reset, logs, status };
+const COMMANDS = { start, stop, reset, prune, logs, status };
 const command = process.argv[2] ?? 'start';
 
 if (!Object.hasOwn(COMMANDS, command)) {
-	console.error('Usage: node tools/local-dev/dev-local.mjs [start|stop|reset|logs|status]');
+	console.error(
+		'Usage: node tools/local-dev/dev-local.mjs [start|stop|reset|prune [--dry-run]|logs|status]',
+	);
 	process.exitCode = 1;
 } else {
 	try {

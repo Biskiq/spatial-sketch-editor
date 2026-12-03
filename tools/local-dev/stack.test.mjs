@@ -8,7 +8,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { removeProjectVolumes, stopProjectContainers } from './docker.mjs';
+import {
+	listLocalStacks,
+	orphanStacks,
+	removeProjectContainers,
+	removeProjectVolumes,
+} from './docker.mjs';
 import {
 	allocatePorts,
 	authorizeCleanupState,
@@ -119,13 +124,30 @@ test('cleanup reports a Docker failure instead of treating the stack as gone', (
 	]);
 });
 
-test('container stop failure is reported rather than logged as a clean stop', () => {
+test('container removal failure is reported rather than logged as a clean stop', () => {
 	const run = (args) =>
 		args[0] === 'ps'
 			? { status: 0, stdout: 'container-id\n' }
-			: { status: 1, stderr: 'cannot stop container' };
+			: { status: 1, stderr: 'cannot remove container' };
 
-	assert.throws(() => stopProjectContainers('local', run), /docker stop failed.*cannot stop/);
+	assert.throws(() => removeProjectContainers('local', run), /docker rm failed.*cannot remove/);
+});
+
+test('prune lists local stacks by container or volume and keeps registered worktrees', () => {
+	const run = (args) =>
+		args[0] === 'ps'
+			? { status: 0, stdout: 'biskiq-dev-aaaaaaaa\nbiskiq\n\nbiskiq-dev-bbbbbbbb\n' }
+			: {
+					status: 0,
+					stdout: 'biskiq-dev-cccccccc_pgdata\nbiskiq-dev-aaaaaaaa_s3data\nbiskiq_pgdata\nother\n',
+				};
+
+	const stacks = listLocalStacks(run);
+	assert.deepEqual(stacks, ['biskiq-dev-aaaaaaaa', 'biskiq-dev-bbbbbbbb', 'biskiq-dev-cccccccc']);
+	assert.deepEqual(orphanStacks(stacks, ['biskiq-dev-bbbbbbbb']), [
+		'biskiq-dev-aaaaaaaa',
+		'biskiq-dev-cccccccc',
+	]);
 });
 
 test('stack environment replaces inherited production values with loopback ones', () => {

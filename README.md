@@ -92,7 +92,8 @@ The editor is served at <http://localhost:5173> (or the next free port printed b
 the command). Open that URL to sign in as the worktree's persistent developer
 account. Use `npm run dev:local -- --manual-auth` for username/password sign-in
 or `npm run dev:local -- --guest` to start signed out.
-`npm run dev:local:stop` stops the stack and keeps local data. To
+`npm run dev:local:stop` stops the stack and keeps local data;
+`npm run dev:local:prune` deletes the stacks of removed worktrees. To
 clear the local PostgreSQL database and object storage, run
 `npm run dev:local:reset`; the next start recreates both. Use
 `npm run dev:local:logs` and `npm run dev:local:status` for service logs and
