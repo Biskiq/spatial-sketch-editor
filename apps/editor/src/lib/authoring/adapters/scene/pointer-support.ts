@@ -18,7 +18,11 @@
 import { datumWorkingPlane, isStageDrag } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { DATUM_SUPPORT_ORDER_KEY } from '@portfolio/layout-core/room';
-import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import type {
+	CompiledLayoutGeometry,
+	HorizontalSurfaceRef,
+	SurfaceOwner,
+} from '@portfolio/layout-core/geometry';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import {
 	resolveSceneSupportOnGeometry,
@@ -245,22 +249,72 @@ function hitSurfaceSurvives(
 		readonly source:
 			| { readonly kind: 'room'; readonly roomId: string }
 			| { readonly kind: 'region'; readonly regionId: string };
+		readonly ref?: HorizontalSurfaceRef;
+		readonly owner?: SurfaceOwner;
+		readonly floorId?: string;
 	}[],
 	orderKey: string,
 ): boolean {
 	switch (hitSurface.kind) {
 		case 'room-floor':
 			return witnesses.some(
-				(witness) => witness.source.kind === 'room' && witness.source.roomId === hitSurface.roomId,
+				(witness) =>
+					witness.source.kind === 'room' &&
+					witness.source.roomId === hitSurface.roomId &&
+					sameSurfaceProvenance(hitSurface, witness),
 			);
 		case 'region-top':
 			return witnesses.some(
 				(witness) =>
-					witness.source.kind === 'region' && witness.source.regionId === hitSurface.regionId,
+					witness.source.kind === 'region' &&
+					witness.source.regionId === hitSurface.regionId &&
+					sameSurfaceProvenance(hitSurface, witness),
 			);
 		case 'datum':
 			return witnesses.length === 0 && orderKey === DATUM_SUPPORT_ORDER_KEY;
 	}
+}
+
+/**
+ * The ML4 surface a pointer saw survives only when the canonical witness still
+ * names the same owner and ref. A witness from a compiled geometry without ML4
+ * provenance has only its Room/region source to compare, which is the legacy
+ * shape `hitSurfaceSurvives` has always accepted.
+ */
+function sameSurfaceProvenance(
+	hitSurface: Extract<FloorSupportSurface, { readonly kind: 'room-floor' | 'region-top' }>,
+	witness: {
+		readonly ref?: HorizontalSurfaceRef;
+		readonly owner?: SurfaceOwner;
+		readonly floorId?: string;
+	},
+): boolean {
+	if (hitSurface.owner === undefined || witness.owner === undefined) return true;
+	if (witness.owner.kind !== hitSurface.owner.kind || witness.owner.id !== hitSurface.owner.id)
+		return false;
+	if (witness.floorId !== hitSurface.owner.floorId) return false;
+	return (
+		hitSurface.ref === undefined ||
+		witness.ref === undefined ||
+		sameRef(hitSurface.ref, witness.ref)
+	);
+}
+
+function sameRef(left: HorizontalSurfaceRef, right: HorizontalSurfaceRef): boolean {
+	if (left.kind !== right.kind) return false;
+	if (left.kind === 'room-floor' && right.kind === 'room-floor') {
+		return left.roomId === right.roomId;
+	}
+	if (left.kind === 'region-face' && right.kind === 'region-face') {
+		return left.regionId === right.regionId && left.face === right.face;
+	}
+	if (left.kind === 'room-lid' && right.kind === 'room-lid') {
+		return left.roomId === right.roomId;
+	}
+	if (left.kind === 'room-soffit' && right.kind === 'room-soffit') {
+		return left.roomId === right.roomId;
+	}
+	return false;
 }
 
 /**

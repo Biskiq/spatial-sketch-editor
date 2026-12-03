@@ -46,7 +46,7 @@ import {
 	artworkWallIsCurved,
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
-import { sceneEntityBaseY, wallBaseY } from '../subject-base';
+import { sceneEntitySurfaceBaseY, wallBaseY } from '../subject-base';
 
 /**
  * The base a new Artwork stands on: the hit Wall's own Level base, or the
@@ -275,7 +275,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 						const guides = artworkHangingGuides(
 							snapshot.domain.scene,
 							placed,
-							sceneEntityBaseY(snapshot.domain, drag.entity.position),
+							sceneEntitySurfaceBaseY(snapshot.domain, placed.position),
 						);
 						const candidate = {
 							...placed,
@@ -319,7 +319,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			const guides = artworkHangingGuides(
 				snapshot.domain.scene,
 				candidate,
-				sceneEntityBaseY(snapshot.domain, drag.entity.position),
+				sceneEntitySurfaceBaseY(snapshot.domain, candidate.position),
 			);
 			return { ...candidate, position: snapArtworkHeight(candidate.position, guides).position };
 		}

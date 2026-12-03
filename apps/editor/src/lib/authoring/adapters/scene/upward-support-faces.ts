@@ -1,9 +1,34 @@
-import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
+import type {
+	CompiledLayoutGeometry,
+	HorizontalSurfaceRef,
+	LayoutVec2,
+	SurfaceOwner,
+} from '@portfolio/layout-core/geometry';
 
-/** Where a visible upward support came from. */
+/**
+ * Where a visible upward support came from, qualified by the ML4 physical
+ * surface that published it.
+ *
+ * `ref`, `owner` and `digest` are present for an authored face. They let a
+ * caller that resolves support more than once prove it is looking at the same
+ * surface, including two claimed pieces of one Room plane. The datum fallback
+ * has no authored provenance.
+ */
 export type FloorSupportSurface =
-	| { readonly kind: 'room-floor'; readonly roomId: string }
-	| { readonly kind: 'region-top'; readonly regionId: string }
+	| {
+			readonly kind: 'room-floor';
+			readonly roomId: string;
+			readonly ref?: HorizontalSurfaceRef;
+			readonly owner?: SurfaceOwner;
+			readonly digest?: string;
+	  }
+	| {
+			readonly kind: 'region-top';
+			readonly regionId: string;
+			readonly ref?: HorizontalSurfaceRef;
+			readonly owner?: SurfaceOwner;
+			readonly digest?: string;
+	  }
 	| { readonly kind: 'datum' };
 
 /** One compiled upward face a pointer ray may stand on. */
@@ -14,6 +39,10 @@ export type UpwardSupportFace = {
 	readonly elevation: number;
 	readonly roomId?: string;
 	readonly regionId?: string;
+	/** The ML4 surface's ref, owner and digest; absent on a legacy room floor. */
+	readonly ref?: HorizontalSurfaceRef;
+	readonly owner?: SurfaceOwner;
+	readonly digest?: string;
 };
 
 /**
@@ -43,6 +72,9 @@ export function upwardSupportFaces(geometry: CompiledLayoutGeometry): readonly U
 								roomId: ref.roomId,
 								polygon: ring,
 								elevation: evaluation.elevation,
+								ref,
+								owner: surface.owner,
+								digest: surface.digest,
 							}
 						: {
 								id: surface.digest,
@@ -50,6 +82,9 @@ export function upwardSupportFaces(geometry: CompiledLayoutGeometry): readonly U
 								regionId: ref.regionId,
 								polygon: ring,
 								elevation: evaluation.elevation,
+								ref,
+								owner: surface.owner,
+								digest: surface.digest,
 							},
 				);
 			}
@@ -64,6 +99,7 @@ export function upwardSupportFaces(geometry: CompiledLayoutGeometry): readonly U
 			polygon: room.floorPolygon,
 			elevation: room.floorElevation,
 			roomId: room.roomId,
+			owner: { kind: 'room', id: room.roomId, floorId: room.floorId },
 		});
 	}
 	for (const region of geometry.regions) {
@@ -75,6 +111,7 @@ export function upwardSupportFaces(geometry: CompiledLayoutGeometry): readonly U
 			polygon: region.footprint,
 			elevation: region.topY,
 			regionId: region.regionId,
+			owner: { kind: 'region', id: region.regionId, floorId: region.floorId },
 		});
 	}
 	return faces;

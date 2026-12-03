@@ -250,7 +250,13 @@ export type {
 
 export { geometryId } from './types';
 
-export { floorDatumMap, floorDatumOf, subjectBaseReader, subjectBaseY } from './subject-base';
+export {
+	floorDatumMap,
+	floorDatumOf,
+	lowestFloorDatum,
+	subjectBaseReader,
+	subjectBaseY,
+} from './subject-base';
 
 export type { SubjectBase, SubjectBaseFloors, SubjectBaseReader } from './subject-base';
 

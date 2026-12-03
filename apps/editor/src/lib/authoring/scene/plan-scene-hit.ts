@@ -188,7 +188,9 @@ export function pickPlanSceneSubject(input: {
 		if (hit.reason !== 'edge-halo') return null;
 		const probe = planSceneHaloProbe(hit.footprint, input.point);
 		const projected =
-			probe === null ? null : input.projectWorld([probe[0], input.datumMeters, probe[1]]);
+			probe === null
+				? null
+				: input.projectWorld([probe[0], hit.footprint.worldY ?? input.datumMeters, probe[1]]);
 		const probeRay = projected === null ? null : input.rayAtCss(projected);
 		if (probeRay === null || input.pickScene(probeRay)?.entityId !== hit.entityId) return null;
 	}

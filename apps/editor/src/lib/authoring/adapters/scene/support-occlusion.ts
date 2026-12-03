@@ -598,8 +598,20 @@ export function floorSupport(
 				inside: pointStrictlyInsidePolygon(face.polygon, [x, z]),
 				surface:
 					face.kind === 'room-floor'
-						? { kind: 'room-floor', roomId: face.roomId! }
-						: { kind: 'region-top', regionId: face.regionId! },
+						? {
+								kind: 'room-floor',
+								roomId: face.roomId!,
+								...(face.ref === undefined ? {} : { ref: face.ref }),
+								...(face.owner === undefined ? {} : { owner: face.owner }),
+								...(face.digest === undefined ? {} : { digest: face.digest }),
+							}
+						: {
+								kind: 'region-top',
+								regionId: face.regionId!,
+								...(face.ref === undefined ? {} : { ref: face.ref }),
+								...(face.owner === undefined ? {} : { owner: face.owner }),
+								...(face.digest === undefined ? {} : { digest: face.digest }),
+							},
 			});
 		}
 		candidates.sort(

@@ -22,11 +22,15 @@
  * Nothing here is document state, a second selection, history or writer.
  */
 import type { Vec3 } from '@portfolio/camera-core/camera';
-import { planCreateForm, type SceneOperationResult } from '@portfolio/project-model/scene-planning';
+import {
+	planCreateForm,
+	type SceneOperationResult,
+	type SceneSupportChoice,
+} from '@portfolio/project-model/scene-planning';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import {
-	datumWorkingPlane,
+	draftingSnapIncrementMeters,
 	type StageAdapterContext,
 	type StageGhostMesh,
 	type StageKeyboardIntent,
@@ -35,6 +39,7 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { snapDraftingPoint } from '$lib/authoring/stage/stage-adapter-host';
 import { stageEnvelope } from '$lib/authoring/stage/stage-adapter-host';
+import { pointerFloorSupport, pointerPlaceSupport, pointerPlanePoint } from '../pointer-support';
 import {
 	MIN_SHAPE_EDGE_METERS,
 	freeOutline,
@@ -69,9 +74,18 @@ type Press = {
 	readonly css: readonly [number, number];
 	readonly start: ShapePoint;
 	readonly raw: ShapePoint;
+	/** The support elevation the press resolved; the whole gesture stays on it. */
+	readonly elevation: number;
 	/** Unsnapped samples of a Free run; empty until the press becomes a drag. */
 	samples: ShapePoint[];
 	dragging: boolean;
+};
+
+type PointerSupport = {
+	readonly point: ShapePoint;
+	readonly raw: ShapePoint;
+	readonly elevation: number;
+	readonly choice: SceneSupportChoice;
 };
 
 type Plan = {
@@ -130,8 +144,13 @@ export function createObjectDrawSession(
 	/** Free's clicked corners and drawn runs, in drawing order; Backspace removes one. */
 	let runs: (readonly ShapeOutlineAnchor[])[] = [];
 	let press: Press | null = null;
-	/** The latest pointer point on the datum, snapped unless Alt suspends it. */
+	/** The latest pointer point on its visible support, snapped unless Alt suspends it. */
 	let pointer: ShapePoint | null = null;
+	/** The support under a hovering pointer, before a press fixes the plane. */
+	let hover: PointerSupport | null = null;
+	/** The one support surface a press or the first Free corner fixed. */
+	let planeElevation: number | null = null;
+	let planeChoice: SceneSupportChoice | null = null;
 	let refused: string | null = null;
 	let plan: Plan | null = null;
 	let commitInFlight = false;
@@ -142,17 +161,30 @@ export function createObjectDrawSession(
 		press = null;
 	}
 
-	function datumPoint(
+	/**
+	 * The visible support under one pointer position, resolved exactly as Place
+	 * resolves it: the visible ML4 upward face, the snapped X/Z and the canonical
+	 * Layout support query at that point. The ray hit only says which face is
+	 * visible; its own height is never the drawing plane's Y.
+	 */
+	function supportPoint(
 		context: StageAdapterContext,
 		css: readonly [number, number],
-	): ShapePoint | null {
-		const ray = context.ray([
-			css[0] + context.evaluation.rect.left,
-			css[1] + context.evaluation.rect.top,
-		]);
-		if (ray === null) return null;
-		const hit = context.intersect(ray, datumWorkingPlane(context.snapshot.domain.datumMeters));
-		return hit.kind === 'intersected' ? { u: hit.worldPoint[0], v: hit.worldPoint[2] } : null;
+	): PointerSupport | null {
+		const visible = pointerFloorSupport(context, css, null);
+		if (visible.kind !== 'floor') return null;
+		const support = pointerPlaceSupport(
+			context,
+			css,
+			draftingSnapIncrementMeters(context.drafting()),
+		);
+		if (support === null) return null;
+		return {
+			point: { u: support.x, v: support.z },
+			raw: { u: visible.worldPoint[0], v: visible.worldPoint[2] },
+			elevation: support.elevation,
+			choice: support.choice,
+		};
 	}
 
 	function snapped(context: StageAdapterContext, point: ShapePoint): ShapePoint {
@@ -160,12 +192,16 @@ export function createObjectDrawSession(
 		return { u, v };
 	}
 
+	function drawingElevation(context: StageAdapterContext): number {
+		return planeElevation ?? hover?.elevation ?? context.snapshot.domain.datumMeters;
+	}
+
 	function worldOf(context: StageAdapterContext, point: ShapePoint): Vec3 {
-		return [point.u, context.snapshot.domain.datumMeters, point.v];
+		return [point.u, drawingElevation(context), point.v];
 	}
 
 	/** The one planner answer for one outline; `plan` is what preview and commit read. */
-	function planFor(conversion: ShapeOutlineResult): Plan {
+	function planFor(conversion: ShapeOutlineResult, choice: SceneSupportChoice | undefined): Plan {
 		if (conversion.kind === 'refused')
 			return { conversion, candidate: null, refusal: conversion.message };
 		const snapshot = services.stage.snapshot();
@@ -184,6 +220,7 @@ export function createObjectDrawSession(
 			yaw: 0,
 			materialId: SHAPE_DEFAULT_MATERIAL,
 			name: SHAPE_DEFAULT_NAME,
+			...(choice === undefined ? {} : { choice }),
 		});
 		return result.kind === 'candidate'
 			? { conversion, candidate: result, refusal: null }
@@ -209,7 +246,7 @@ export function createObjectDrawSession(
 
 	function refresh(): void {
 		const conversion = liveConversion();
-		plan = conversion === null ? null : planFor(conversion);
+		plan = conversion === null ? null : planFor(conversion, planeChoice ?? hover?.choice);
 		hooks.changed();
 		services.stage.notifySurfaceChange();
 	}
@@ -222,7 +259,8 @@ export function createObjectDrawSession(
 			services.stage.notifySurfaceChange();
 			return null;
 		}
-		const checked = planFor(conversion);
+		const choice = planeChoice ?? hover?.choice;
+		const checked = planFor(conversion, choice);
 		if (checked.candidate === null) {
 			refused = checked.refusal;
 			hooks.changed();
@@ -248,6 +286,7 @@ export function createObjectDrawSession(
 					yaw: 0,
 					materialId: SHAPE_DEFAULT_MATERIAL,
 					name: SHAPE_DEFAULT_NAME,
+					...(choice === undefined ? {} : { supportChoice: choice }),
 				},
 				capturedInputs: [],
 				allocatedIds: [{ kind: 'scene-entity', id: newId }],
@@ -261,6 +300,9 @@ export function createObjectDrawSession(
 			}
 			runs = [];
 			pointer = null;
+			hover = null;
+			planeElevation = null;
+			planeChoice = null;
 			plan = null;
 			refused = null;
 			complete(newId);
@@ -297,7 +339,8 @@ export function createObjectDrawSession(
 		current: Press,
 	): boolean {
 		const travel = Math.hypot(intent.css[0] - current.css[0], intent.css[1] - current.css[1]);
-		const raw = datumPoint(context, intent.css) ?? current.raw;
+		const planePoint = pointerPlanePoint(context, intent.css, current.elevation);
+		const raw = planePoint === null ? current.raw : { u: planePoint[0], v: planePoint[2] };
 		const end = snapped(context, raw);
 		const tile = hooks.tile();
 		// Snapping can hold the start farther from the pointer than the close radius,
@@ -333,6 +376,9 @@ export function createObjectDrawSession(
 				: standardOutline(tile, current.start);
 		void commit(conversion);
 		pointer = null;
+		hover = null;
+		planeElevation = null;
+		planeChoice = null;
 		refresh();
 		return true;
 	}
@@ -351,9 +397,9 @@ export function createObjectDrawSession(
 					services.stage.notifySurfaceChange();
 					return false;
 				}
-				const raw = datumPoint(context, intent.css);
-				if (raw === null) {
-					refused = 'That press does not land on the Stage datum.';
+				const support = supportPoint(context, intent.css);
+				if (support === null) {
+					refused = 'That press does not land on a visible Stage support.';
 					hooks.changed();
 					services.stage.notifySurfaceChange();
 					return false;
@@ -369,17 +415,20 @@ export function createObjectDrawSession(
 					services.stage.notifySurfaceChange();
 					return false;
 				}
-				const start = snapped(context, raw);
 				press = {
 					evaluationId: intent.evaluationId,
 					lease,
 					css: intent.css,
-					start,
-					raw,
-					samples: [hooks.tile() === 'free' ? start : raw],
+					start: support.point,
+					raw: support.raw,
+					elevation: support.elevation,
+					samples: [hooks.tile() === 'free' ? support.point : support.raw],
 					dragging: false,
 				};
-				pointer = start;
+				pointer = support.point;
+				hover = null;
+				planeElevation = support.elevation;
+				planeChoice = support.choice;
 				refused = null;
 				hooks.drawingStarted();
 				refresh();
@@ -389,6 +438,9 @@ export function createObjectDrawSession(
 			if (intent.phase === 'cancel') {
 				releasePress();
 				pointer = null;
+				hover = null;
+				planeElevation = null;
+				planeChoice = null;
 				refresh();
 				return true;
 			}
@@ -397,12 +449,16 @@ export function createObjectDrawSession(
 				// A reading flip re-evaluated the projection; the press is stale.
 				releasePress();
 				pointer = null;
+				hover = null;
+				planeElevation = null;
+				planeChoice = null;
 				refresh();
 				return true;
 			}
 			if (intent.phase === 'up') return release(intent, context, current);
-			const raw = datumPoint(context, intent.css);
-			if (raw !== null) {
+			const planePoint = pointerPlanePoint(context, intent.css, current.elevation);
+			if (planePoint !== null) {
+				const raw = { u: planePoint[0], v: planePoint[2] };
 				pointer = snapped(context, raw);
 				const travel = Math.hypot(intent.css[0] - current.css[0], intent.css[1] - current.css[1]);
 				if (travel > TAP_TRAVEL_CSS_PX) current.dragging = true;
@@ -414,10 +470,16 @@ export function createObjectDrawSession(
 		hover(intent, context) {
 			if (press !== null) return false;
 			const occluded = hooks.pressRefusal(context, intent.css);
-			const raw = occluded === null ? datumPoint(context, intent.css) : null;
-			const next = raw === null ? null : snapped(context, raw);
-			if (next?.u === pointer?.u && next?.v === pointer?.v) return false;
+			const supported = occluded === null ? supportPoint(context, intent.css) : null;
+			const next = supported?.point ?? null;
+			if (
+				next?.u === pointer?.u &&
+				next?.v === pointer?.v &&
+				supported?.elevation === hover?.elevation
+			)
+				return false;
 			pointer = next;
+			hover = supported;
 			refused = null;
 			refresh();
 			return false;
@@ -431,6 +493,10 @@ export function createObjectDrawSession(
 			if (intent.kind === 'backtrack') {
 				if (runs.length === 0) return false;
 				runs = runs.slice(0, -1);
+				if (runs.length === 0) {
+					planeElevation = null;
+					planeChoice = null;
+				}
 				refused = null;
 				refresh();
 				return true;
@@ -439,6 +505,10 @@ export function createObjectDrawSession(
 				if (press === null && runs.length === 0) return false;
 				releasePress();
 				runs = [];
+				pointer = null;
+				hover = null;
+				planeElevation = null;
+				planeChoice = null;
 				refused = null;
 				refresh();
 				return true;
@@ -541,6 +611,9 @@ export function createObjectDrawSession(
 			releasePress();
 			runs = [];
 			pointer = null;
+			hover = null;
+			planeElevation = null;
+			planeChoice = null;
 			plan = null;
 			refused = null;
 		},

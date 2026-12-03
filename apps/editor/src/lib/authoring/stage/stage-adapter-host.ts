@@ -41,6 +41,7 @@ export {
 	levelBaseY,
 	roomBaseY,
 	sceneEntityBaseY,
+	sceneEntitySurfaceBaseY,
 	sceneEntityLevel,
 	wallBaseY,
 } from './subject-base';

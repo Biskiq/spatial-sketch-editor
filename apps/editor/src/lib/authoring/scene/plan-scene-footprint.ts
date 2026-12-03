@@ -22,6 +22,11 @@ export type PlanSceneFootprint = {
 	key: string;
 	entityId: string;
 	kind: 'model' | 'primitive' | 'form';
+	/**
+	 * The entity's own world Y, used only to project a Plan visibility probe onto
+	 * the body's Level. X/Z stay the footprint's plan position.
+	 */
+	worldY?: number;
 	primitive?: ScenePrimitiveEntity['primitive'];
 	points: LayoutVec2[];
 	/** Projected triangle union for a tilted form; upright forms keep their concave ring. */
@@ -85,6 +90,7 @@ export function buildPlanSceneFootprintProjection(
 				key: geometryId(['plan', 'scene-footprint', entity.id]),
 				entityId: entity.id,
 				kind: 'form',
+				worldY: entity.position[1],
 				points: formPoints,
 				...(entity.rotation[0] !== 0 || entity.rotation[2] !== 0
 					? { polygons: tiltedFormPolygons(entity) }
@@ -104,6 +110,7 @@ export function buildPlanSceneFootprintProjection(
 			key: geometryId(['plan', 'scene-footprint', entity.id]),
 			entityId: entity.id,
 			kind: entity.kind,
+			worldY: entity.position[1],
 			...(entity.kind === 'primitive' ? { primitive: entity.primitive } : {}),
 			points,
 			...(presentation ? { presentation } : {}),
