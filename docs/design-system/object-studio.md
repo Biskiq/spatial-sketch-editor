@@ -211,6 +211,14 @@ the unsupported operation, not Studio. Full-Stage versus inset Section and resha
 remain a bounded later UX/design task. The prototype's mandatory split and first-section choice
 are not approved product requirements.
 
+## Working from a reference
+
+After the Study, begin from a reference in either Studio entry or invoke the same task on an existing part. Choose a drawing plane or mark a rim and axis, then set one known length or choose a working size. Keep the reference on the Stage with an adjustable overlay. The first preview shows what will become solid, empty or left unresolved. On a bottle the creator can drag the shoulder, enter its radius, or edit the profile directly. On an angled photograph, make the fitted view and guessed back visible. A second reference, another measurement or deliberate manual sizing can resolve a poor fit.
+
+Let the creator sketch or correct edges with segmentation off. A suggested mask has add/remove marks. Numeric landmarks, named contours and keyboard-adjustable handles reach the same controls. An experienced artist can start directly with sections, axes, dimensions or existing source. An agent may propose exactly those edits. Inspect the result off-axis with the shared Camera and return to the overlay. A low image residual and a model's mask score describe different evidence. Show concrete uncertainty such as “back rail hidden” or “size chosen”, with the affected control.
+
+For revision, show the source being edited, affected parts, repeated exceptions and any lost bindings. A contour with an inner loop asks whether it is a hole, a material boundary or a guide. Offer only supported targets and direct an appearance choice to the shared Finish editor. Preview, Apply, Discard and pending-task exit use the existing Studio policy. After reopening, edit the actual profile, part or Finish with the reference hidden. An explicitly retained guide can be reopened for another fitting pass. [Sequence and ownership](../plans/t5-expressive-geometry/umbrella-plan.md#after-the-study)
+
 ## Growth of the workspace
 
 The first viewport, single-root task and bounded Parts navigation are initial delivery choices.
