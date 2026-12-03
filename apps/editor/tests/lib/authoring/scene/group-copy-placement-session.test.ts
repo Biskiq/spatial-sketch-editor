@@ -78,7 +78,10 @@ import {
 	nativePlacementDefinition,
 } from '$lib/authoring/scene/object-definition-policy';
 import { curatedFixtureDefinition } from '$lib/authoring/scene/fixture-definitions';
-import { CURATED_FIXTURES } from '$lib/content/fixtures';
+import { CURATED_FIXTURES, type CuratedFixture } from '$lib/content/fixtures';
+import { curatedFixtureVerification } from '$lib/content/fixture-verifications';
+import { ceilingFixtureMountWitness } from '$lib/authoring/look/fixture-mount-support';
+import type { ArmedFixtureMount } from '$lib/authoring/adapters/scene/group-copy-arm';
 import type {
 	GestureAcquisition,
 	StageAdapterContext,
@@ -279,7 +282,9 @@ type Harness = {
 		template: GroupTemplate,
 		name: string,
 		origin: GroupCopyOriginMode,
+		fixture?: ArmedFixtureMount,
 	) => ArmedGroupCopy;
+	readonly armCuratedFixture: (fixture: CuratedFixture) => ArmedGroupCopy;
 	readonly escape: () => void;
 	readonly hold: (owner: string) => void;
 	readonly held: () => string | null;
@@ -413,11 +418,40 @@ async function boot(input: {
 		template: GroupTemplate,
 		name: string,
 		origin: GroupCopyOriginMode,
+		fixture?: ArmedFixtureMount,
 	): ArmedGroupCopy {
-		const copy: ArmedGroupCopy = { template, name, origin };
+		const copy: ArmedGroupCopy = {
+			template,
+			name,
+			origin,
+			...(fixture === undefined ? {} : { fixture }),
+		};
 		armGroupCopy(projectId, copy);
 		session.arm(peekArmedGroupCopy(projectId));
 		return copy;
+	}
+
+	function armCuratedFixture(fixture: CuratedFixture): ArmedGroupCopy {
+		const verification = curatedFixtureVerification(fixture.id);
+		if (verification === undefined) {
+			throw new Error(`the fixture ${fixture.id} has no qualified verification`);
+		}
+		const facts: ArmedFixtureMount = {
+			id: fixture.id,
+			mount: verification.mount,
+			footprint: {
+				width: verification.footprint.width,
+				depth: verification.footprint.depth,
+				outline: verification.footprint.outline,
+			},
+			body: { minY: verification.contactMinY, maxY: 0 },
+		};
+		return armTemplate(
+			fixture.template,
+			fixture.label,
+			fixture.mount === 'ceiling' ? 'overhead' : 'wall',
+			facts,
+		);
 	}
 
 	return {
@@ -427,6 +461,7 @@ async function boot(input: {
 		selections,
 		armFromCluster,
 		armTemplate,
+		armCuratedFixture,
 		escape: () => {
 			clearArmedGroupCopy(projectId);
 			session.cancel();
@@ -749,7 +784,7 @@ describe('group-copy placement session — overhead origin', () => {
 
 	it('hangs a qualified ceiling fixture at its mount datum with its emitter', async () => {
 		const fixture = CURATED_FIXTURES[0]!;
-		const harness = await boot({ layout: overheadLayout('Soffit'), fixtureId: fixture.id });
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
 		const armed = harness.armTemplate(fixture.template, fixture.template.name, 'overhead');
 		const begun = harness.session.begin(armed, pointerAt(3, 3), 'eval-1');
 		expect(begun.kind).toBe('candidate');
@@ -1115,6 +1150,102 @@ describe('group-copy placement session — D8a grant admissibility', () => {
 		expect(accepted.kind).toBe('rejected');
 		if (accepted.kind === 'rejected') expect(accepted.reason).toBe('incompatible-resource');
 		expect(harness.scene().entities).toHaveLength(3);
+	});
+});
+
+describe('group-copy placement session — fixture mount witness (T2 P8)', () => {
+	function ceilingEvidence(
+		harness: Harness,
+		facts: ArmedFixtureMount,
+		point: readonly [number, number, number],
+		revisionId = harness.revisionId(),
+	) {
+		const layout = harness.coordinator.current().source.units.layout.data;
+		return ceilingFixtureMountWitness({
+			facts,
+			snapshot: {
+				sourceContentId: harness.sourceContentId(),
+				revisionId,
+				geometry: compileWallFirstLayoutGeometry(layout).geometry,
+			},
+			point,
+		});
+	}
+
+	it('previews, installs, undoes and redoes one qualified fixture placement', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
+		const armed = harness.armCuratedFixture(fixture);
+		const evidence = ceilingEvidence(harness, armed.fixture!, [3, 2.1, 3]);
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		const begun = harness.session.begin(armed, pointerAt(3, 3), 'eval-1', null, evidence);
+		expect(begun.kind).toBe('candidate');
+		const candidate = harness.session.candidate()!;
+		expect(candidate.anchor).toEqual([3, 2.2, 3]);
+		expect(candidate.mount).toMatch(/^Hangs from region-underside:region\./);
+		expect(candidate.mountWitness).toBe(evidence.witness);
+
+		expect((await harness.session.commit()).kind).toBe('committed');
+		expect(harness.intents).toHaveLength(1);
+		expect(JSON.stringify(harness.intents[0]!.payload)).not.toContain('mountWitness');
+		expect(harness.scene().entities).toHaveLength(5);
+		expect(harness.selections.at(-1)).toBe(candidate.clusterId);
+
+		// One accepted write, one Undo, and Redo restores the exact copy.
+		await harness.coordinator.undo();
+		expect(harness.scene().entities.map((entity) => entity.id)).toEqual([
+			'seat-src',
+			'back-src',
+			'lamp-src',
+		]);
+		expect(harness.scene().clusters).toHaveLength(1);
+		await harness.coordinator.redo();
+		expect(harness.scene().entities).toHaveLength(5);
+		expect(harness.scene().clusters).toHaveLength(2);
+	});
+
+	it('previews a stale witness but refuses the commit with no project write', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
+		const armed = harness.armCuratedFixture(fixture);
+		const evidence = ceilingEvidence(harness, armed.fixture!, [3, 2.1, 3], 'revision-0');
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		expect(
+			harness.session.begin(armed, pointerAt(3, 3), 'eval-1', null, evidence).kind,
+		).toBe('candidate');
+		expect(await harness.session.commit()).toMatchObject({
+			kind: 'refused',
+			code: 'stale-revisions',
+		});
+		expect(harness.intents).toHaveLength(0);
+		expect(harness.scene().entities).toHaveLength(3);
+		expect(harness.session.armed()).not.toBeNull();
+	});
+
+	it('keeps a refused canopy over the soffit edge out of the project', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
+		const armed = harness.armCuratedFixture(fixture);
+		const evidence = ceilingEvidence(harness, armed.fixture!, [3.4, 2.1, 3]);
+		expect(evidence.kind).toBe('refused');
+		expect(
+			harness.session.begin(armed, pointerAt(3.4, 3), 'eval-1', null, evidence),
+		).toMatchObject({ kind: 'refused', code: 'host-does-not-cover' });
+		expect(harness.intents).toHaveLength(0);
+		expect(harness.scene().entities).toHaveLength(3);
+		expect(harness.session.armed()).not.toBeNull();
+	});
+
+	it('refuses a fixture press with no mount evidence before any write', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
+		const armed = harness.armCuratedFixture(fixture);
+		expect(harness.session.begin(armed, pointerAt(3, 3), 'eval-1')).toMatchObject({
+			kind: 'refused',
+			code: 'mount-unqualified',
+		});
+		expect(harness.intents).toHaveLength(0);
+		expect(harness.session.armed()).not.toBeNull();
 	});
 });
 

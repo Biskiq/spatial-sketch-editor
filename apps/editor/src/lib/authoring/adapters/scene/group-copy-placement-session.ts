@@ -83,6 +83,7 @@ export type {
 export { groupCopyPointerAt } from './group-copy-pointer';
 
 const PLACEMENT_OWNER = 'scene-group-copy';
+const MOUNT_ARITHMETIC = 1e-9;
 const WALL_MAX_NORMAL_Y = 0.2;
 
 type CapturedIdentities = {
@@ -258,14 +259,15 @@ function buildCandidate(
 					pointer.point,
 				);
 			}
+			// The planner first resolves the floor under the mount and then the
+			// overhead above it. Its choice input is a floor choice, never the
+			// overhead order key the witness certifies. Prefer the picked floor
+			// context; otherwise let a unique floor resolve.
+			const choice = floor ?? pointer.support?.choice;
 			origin = {
 				kind: 'overhead',
 				worldXZ: [mountWitness.frame.origin[0], mountWitness.frame.origin[2]],
-				choice: {
-					kind: 'order-key',
-					orderKey: support.orderKey,
-					generationId: support.generationId,
-				},
+				...(choice === undefined ? {} : { choice }),
 			};
 		} else {
 			const snapped = snapDraftingPlacement([pointer.point[0], pointer.point[2]], step);
@@ -310,6 +312,24 @@ function buildCandidate(
 		state.proposal = proposed.length === 0 ? null : { members: proposed };
 		state.refusal = { code: prepared.code, message: words, at: pointer.point };
 		return { kind: 'refused', code: prepared.code, message: words };
+	}
+	if (mountWitness !== undefined) {
+		// The planner's own overhead host must be the one the witness certified:
+		// same order key and elevation. A different floor context is not a mount.
+		if (
+			prepared.support === undefined ||
+			(mountWitness.support !== null &&
+				prepared.support.orderKey !== mountWitness.support.orderKey) ||
+			Math.abs(prepared.support.elevation - mountWitness.frame.origin[1]) >
+				MOUNT_ARITHMETIC
+		) {
+			return refuse(
+				state,
+				'mount-unqualified',
+				'The placement resolved a different overhead host than the certified mount.',
+				pointer.point,
+			);
+		}
 	}
 	const members = prepared.entityIds.flatMap((entityId) => {
 		const entity = prepared.scene.entities.find((entry) => entry.id === entityId);

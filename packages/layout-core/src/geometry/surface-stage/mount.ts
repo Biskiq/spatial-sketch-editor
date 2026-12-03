@@ -1282,10 +1282,16 @@ export function certifyBodyClearance(input: {
 		if (!footprintsOverlap(body.footprint, polygon, bodyBounds, boundsOf(polygon))) {
 			continue;
 		}
+		const tolerance = MOUNT_CERTIFICATION.depthMeters;
+		// A surface is a boundary, not an infinite solid on one side. A body
+		// wholly below a higher floor, or wholly above a lower overhead, never
+		// reaches it. Only a body interval that overlaps the facet's own
+		// elevation range is a penetration; the intended canopy is exempt.
+		const overlaps = body.minY < elevationHigh - tolerance && body.maxY > elevationLow + tolerance;
+		if (!overlaps) continue;
 		witnesses += 1;
 		const down = facet.normal[1] < 0;
-		const tolerance = MOUNT_CERTIFICATION.depthMeters;
-		if (!down && body.minY < elevationHigh - tolerance) {
+		if (!down) {
 			if (input.contact !== null && contactAllows(input.contact, facet, body)) continue;
 			return {
 				kind: 'refused',
@@ -1295,16 +1301,14 @@ export function certifyBodyClearance(input: {
 				at: [body.footprint[0]![0], elevationHigh, body.footprint[0]![1]],
 			};
 		}
-		if (down && body.maxY > elevationLow + tolerance) {
-			if (input.contact !== null && contactAllows(input.contact, facet, body)) continue;
-			return {
-				kind: 'refused',
-				code: 'overhead-penetration',
-				message: `The body crosses the underside of "${facet.surface}" above ${elevationLow} m.`,
-				surface: facet.surface,
-				at: [body.footprint[0]![0], elevationLow, body.footprint[0]![1]],
-			};
-		}
+		if (input.contact !== null && contactAllows(input.contact, facet, body)) continue;
+		return {
+			kind: 'refused',
+			code: 'overhead-penetration',
+			message: `The body crosses the underside of "${facet.surface}" above ${elevationLow} m.`,
+			surface: facet.surface,
+			at: [body.footprint[0]![0], elevationLow, body.footprint[0]![1]],
+		};
 	}
 	return { kind: 'clear', witnesses };
 }
