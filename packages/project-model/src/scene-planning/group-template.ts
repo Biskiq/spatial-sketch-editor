@@ -258,12 +258,7 @@ function validateFixtureGlowIndices(
 		}
 		const emitter = members[referent]!;
 		if (emitter.kind !== 'light' || emitter.light !== 'point') {
-			addIssue(
-				issues,
-				path,
-				'fixture_glow_not_point',
-				`${path} must name a Point light member`,
-			);
+			addIssue(issues, path, 'fixture_glow_not_point', `${path} must name a Point light member`);
 		}
 	}
 }
@@ -536,4 +531,3 @@ export function admittedModelContact(input: {
 	}
 	return { kind: 'contact', value: definition.contactMinY };
 }
-

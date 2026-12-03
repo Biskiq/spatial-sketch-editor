@@ -26,7 +26,16 @@ import {
 	shippedImageIndex,
 	type ImageIndex,
 } from './resolve';
-import { boundInputsMaps, type Finish, type Hash, type MapRole, type Mapping, type PaletteSlot, type Recipe, type ResolvedImage } from './types';
+import {
+	boundInputsMaps,
+	type Finish,
+	type Hash,
+	type MapRole,
+	type Mapping,
+	type PaletteSlot,
+	type Recipe,
+	type ResolvedImage,
+} from './types';
 
 export type MaterialDeliveryImagePin = {
 	readonly hash: Hash;

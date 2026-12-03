@@ -62,7 +62,6 @@ const GLOW_RECIPE_KEYS = [...RECIPE_KEYS, 'emissionColor', 'emissionStrength'] a
 const ALPHA_CUTOFF_MIN_EXCLUSIVE = 0;
 const ALPHA_CUTOFF_MAX = 1;
 
-
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/;
 const HASH_IDENTITY = /^sha256-[0-9a-f]{64}$/;
 const TWO_PI = Math.PI * 2;
@@ -664,4 +663,3 @@ export function readRecipe(input: unknown): RecipeReadResult {
 	};
 	return { success: true, recipe: deepFreeze(recipe) };
 }
-

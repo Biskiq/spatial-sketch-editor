@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 667,
+			"lines": 665,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{

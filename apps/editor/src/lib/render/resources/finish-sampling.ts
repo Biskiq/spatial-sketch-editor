@@ -69,7 +69,10 @@ type TslNode = any;
  */
 /** Set a linked Glow's exact linear emission on a constructed standard material. */
 export function applyLinkedEmission(
-	material: { emissive: { setRGB(r: number, g: number, b: number, colorSpace: string): void }; emissiveIntensity: number },
+	material: {
+		emissive: { setRGB(r: number, g: number, b: number, colorSpace: string): void };
+		emissiveIntensity: number;
+	},
 	descriptor: StandardMaterialDescriptor,
 ): void {
 	if (descriptor.emissiveLinear === undefined) return;

@@ -63,7 +63,7 @@ const LIGHT_MEMBER = {
 
 function payload(overrides = {}) {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'group',
 		name: 'Saved sconce',
 		members: [BOX_MEMBER, LIGHT_MEMBER],
@@ -141,7 +141,7 @@ test('Save stores one canonical owner group item that lists, reads and removes',
 	const summary = saved.json();
 	assert.equal(summary.name, 'Saved sconce');
 	assert.equal(summary.kind, 'group');
-	assert.equal(summary.formatVersion, 1);
+	assert.equal(summary.formatVersion, 2);
 	assert.equal(summary.contentId, await groupLibraryContentId(item));
 	// A group has no image dependencies, receipt or thumbnail, so its summary is
 	// the envelope and the client derives member counts after GET.
@@ -255,7 +255,7 @@ test('a canonical mismatch, a malformed body and an unknown kind store nothing',
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 
@@ -315,7 +315,7 @@ test('the stored row refuses more than the 256 KiB canonical ceiling', async () 
 test('an item stored by another development format lists, reads and removes', async () => {
 	const owner = await newOwner('older-format');
 	const bytes = Buffer.from(
-		JSON.stringify({ formatVersion: 2, kind: 'group', name: 'Older', members: [] }),
+		JSON.stringify({ formatVersion: 1, kind: 'group', name: 'Older', members: [] }),
 		'utf8'
 	);
 	const contentId = `sha256-${createHash('sha256').update(bytes).digest('hex')}`;
@@ -330,14 +330,14 @@ test('an item stored by another development format lists, reads and removes', as
 	const listed = await listItems(owner.cookie);
 	const item = listed.find((candidate) => candidate.id === id);
 	assert.ok(item);
-	assert.equal(item.formatVersion, 2);
+	assert.equal(item.formatVersion, 1);
 	const read = await app.inject({
 		method: 'GET',
 		url: `/library/items/${id}`,
 		headers: { cookie: owner.cookie }
 	});
 	assert.equal(read.statusCode, 200);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], '1');
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), bytes), 0);
 
 	const removed = await app.inject({

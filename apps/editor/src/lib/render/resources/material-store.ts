@@ -312,33 +312,33 @@ function construct(
 				return createFinishMaterial(descriptor, views);
 			}
 			{
-			const material = new MeshStandardMaterial({
-				color: descriptor.color,
-				...(descriptor.polygonOffset
-					? {
-							polygonOffset: true,
-							polygonOffsetFactor: descriptor.polygonOffset[0],
-							polygonOffsetUnits: descriptor.polygonOffset[1],
-						}
-					: {}),
-				roughness: descriptor.roughness,
-				metalness: descriptor.metalness,
-				// Three's own defaults for the rest: an unset emissive is black and
-				// an unset intensity is 1, so passing them only when named keeps the
-				// constructed material equal to the descriptor's key.
-				...(descriptor.emissive === undefined ? {} : { emissive: descriptor.emissive }),
-				...(descriptor.emissiveIntensity === undefined
-					? {}
-					: { emissiveIntensity: descriptor.emissiveIntensity }),
-				...(descriptor.toneMapped === undefined ? {} : { toneMapped: descriptor.toneMapped }),
-				...(descriptor.wireframe === undefined ? {} : { wireframe: descriptor.wireframe }),
-				...(descriptor.normalScale === undefined
-					? {}
-					: { normalScale: new Vector2(descriptor.normalScale[0], descriptor.normalScale[1]) }),
-				...(bound === null ? {} : bound),
-			});
-			applyLinkedEmission(material, descriptor);
-			return material;
+				const material = new MeshStandardMaterial({
+					color: descriptor.color,
+					...(descriptor.polygonOffset
+						? {
+								polygonOffset: true,
+								polygonOffsetFactor: descriptor.polygonOffset[0],
+								polygonOffsetUnits: descriptor.polygonOffset[1],
+							}
+						: {}),
+					roughness: descriptor.roughness,
+					metalness: descriptor.metalness,
+					// Three's own defaults for the rest: an unset emissive is black and
+					// an unset intensity is 1, so passing them only when named keeps the
+					// constructed material equal to the descriptor's key.
+					...(descriptor.emissive === undefined ? {} : { emissive: descriptor.emissive }),
+					...(descriptor.emissiveIntensity === undefined
+						? {}
+						: { emissiveIntensity: descriptor.emissiveIntensity }),
+					...(descriptor.toneMapped === undefined ? {} : { toneMapped: descriptor.toneMapped }),
+					...(descriptor.wireframe === undefined ? {} : { wireframe: descriptor.wireframe }),
+					...(descriptor.normalScale === undefined
+						? {}
+						: { normalScale: new Vector2(descriptor.normalScale[0], descriptor.normalScale[1]) }),
+					...(bound === null ? {} : bound),
+				});
+				applyLinkedEmission(material, descriptor);
+				return material;
 			}
 		case 'basic':
 			return new MeshBasicMaterial({

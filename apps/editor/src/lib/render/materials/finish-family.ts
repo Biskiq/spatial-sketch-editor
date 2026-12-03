@@ -36,7 +36,11 @@ export type SceneFinishRepresentation = 'native' | 'imported';
  */
 export function repairLook(input: {
 	readonly catalogue: MaterialId | null;
-	readonly fallback: { readonly color: string; readonly roughness: number; readonly metalness: number };
+	readonly fallback: {
+		readonly color: string;
+		readonly roughness: number;
+		readonly metalness: number;
+	};
 	readonly issues: readonly MaterialIssue[];
 }): {
 	readonly catalogue: MaterialId | null;

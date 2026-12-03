@@ -15,7 +15,11 @@
  * intensity produces zero; no extra light, bloom, texture slot or shadow bypass
  * exists, and the Point remains the only source of incident light.
  */
-import { isSceneModelEntity, type RuntimeScene, type SceneModelEntity } from '@portfolio/project-model/scene';
+import {
+	isSceneModelEntity,
+	type RuntimeScene,
+	type SceneModelEntity,
+} from '@portfolio/project-model/scene';
 import { MATERIAL_GLOW_PROFILE } from '@portfolio/project-model/materials';
 import { isQualifiedFixtureModel } from '../fixture-rigs';
 import { resolveSceneLight } from '../scene-light-description';
@@ -40,11 +44,7 @@ export function srgbHexToLinear(hex: string): readonly [number, number, number] 
 	const match = /^#([0-9a-f]{6})$/i.exec(hex);
 	if (match === null) throw new Error(`linked Glow colour "${hex}" is not #rrggbb`);
 	const packed = Number.parseInt(match[1]!, 16);
-	return [
-		channel((packed >> 16) & 0xff),
-		channel((packed >> 8) & 0xff),
-		channel(packed & 0xff),
-	];
+	return [channel((packed >> 16) & 0xff), channel((packed >> 8) & 0xff), channel(packed & 0xff)];
 }
 
 /** The approved emitted linear RGB for one emitter colour and candela. */
@@ -55,7 +55,8 @@ export function linkedGlowEmission(
 	if (!Number.isFinite(intensityCandela) || intensityCandela <= 0) return [0, 0, 0];
 	const [r, g, b] = srgbHexToLinear(color);
 	const factor =
-		LINKED_GLOW_SCALE * Math.sqrt(Math.min(LINKED_GLOW_INTENSITY_CEILING, intensityCandela / Math.PI));
+		LINKED_GLOW_SCALE *
+		Math.sqrt(Math.min(LINKED_GLOW_INTENSITY_CEILING, intensityCandela / Math.PI));
 	return [r * factor, g * factor, b * factor];
 }
 

@@ -128,7 +128,10 @@ export function groupTemplateFromCluster(input: {
 					[memberId, entity.fixtureGlow.emitterId],
 				);
 			}
-			travelling = { ...member, fixtureGlowEmitterMemberIndex: emitterIndex } as GroupTemplateMember;
+			travelling = {
+				...member,
+				fixtureGlowEmitterMemberIndex: emitterIndex,
+			} as GroupTemplateMember;
 		}
 		// A form already carries its per-axis size in its source, and the contact
 		// read below includes it, so only a whole-entity scale multiplies it.

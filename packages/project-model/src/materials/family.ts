@@ -89,9 +89,7 @@ export function familyReadsMaps(family: MaterialFamily): boolean {
 
 /** The map roles a family may bind. A family with no map reads names none. */
 export function familyMapRoles(family: MaterialFamily): readonly MapRole[] {
-	return familyReadsMaps(family)
-		? ['color', 'normal', 'roughness', 'metalness', 'occlusion']
-		: [];
+	return familyReadsMaps(family) ? ['color', 'normal', 'roughness', 'metalness', 'occlusion'] : [];
 }
 
 /**

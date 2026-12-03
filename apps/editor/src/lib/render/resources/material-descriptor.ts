@@ -402,9 +402,7 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
-				...(descriptor.alphaTest === undefined
-					? []
-					: [`alphaTest=${num(descriptor.alphaTest)}`]),
+				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct
 				// lease, never a second use of the same instance.
 				...(descriptor.clip === false ? ['clip=0'] : []),
