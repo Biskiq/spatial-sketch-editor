@@ -38,6 +38,7 @@ function artwork(overrides: Partial<SceneArtworkEntity> = {}): SceneArtworkEntit
 }
 
 function snapshotOf(entity: SceneArtworkEntity): StageReadSnapshot {
+	const layout = createEmptyWallFirstLayoutDocument();
 	const sceneData = {
 		formatVersion: SCENE_UNIT_FORMAT_VERSION,
 		textures: [],
@@ -54,8 +55,9 @@ function snapshotOf(entity: SceneArtworkEntity): StageReadSnapshot {
 			domain: {
 				scene: { entities: [entity] },
 				// ML6b: no compiled Level, so readouts measure from the working datum.
-				geometry: { floors: [] },
+				geometry: { floors: [], rooms: [], regions: [], queries: { polygons: [] } },
 				datumMeters: 0.2,
+				references: { generationId: 'artwork-card-surface' },
 				unitRevisions: {
 					layout: 'sha256-layout',
 					scene: 'sha256-scene',
@@ -69,7 +71,7 @@ function snapshotOf(entity: SceneArtworkEntity): StageReadSnapshot {
 			units: {
 				layout: {
 					header: { formatVersion: 8, contentRevision: 'sha256-layout' },
-					data: createEmptyWallFirstLayoutDocument()
+					data: layout
 				},
 				scene: {
 					header: { formatVersion: SCENE_UNIT_FORMAT_VERSION, contentRevision: 'sha256-scene' },
