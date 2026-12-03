@@ -16,7 +16,7 @@
 	 */
 	import type { Snippet } from 'svelte';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { ShellIcon, stageScene } from '$lib/authoring/stage/stage-adapter-host';
+	import { sceneEntityBaseY, ShellIcon, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 	import { acceptFormCommand } from '../scene/form-card-command';
 	import type { SceneLightEntity } from '@portfolio/project-model/scene';
 	import { lightKindLabel, radiansToDegrees } from '$lib/authoring/look/light-units';
@@ -96,7 +96,7 @@
 	let dialOpen = $state(false);
 	let shownId: string | null = null;
 
-	const datum = $derived(services.stage.snapshot().domain.datumMeters);
+	const datum = $derived(sceneEntityBaseY(services.stage.snapshot().domain, light?.position));
 	const shown = $derived.by(() => previewLight ?? light);
 	const kind = $derived<LightAdvancedKind | null>(light?.light ?? null);
 	const groups = $derived(kind === null ? [] : advancedGroupsFor(kind));

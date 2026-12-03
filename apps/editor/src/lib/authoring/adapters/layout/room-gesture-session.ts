@@ -28,9 +28,11 @@ import {
 	LAYOUT_ROOM_DUPLICATE_KIND,
 	roomDuplicateIntent,
 	roomDuplicateIsCoincident,
+	roomDuplicatePoint,
+	roomDuplicateTaskSelected,
 } from './room-duplicate-planners';
-import { pointerDatumPoint } from './stage-pointer';
-import type { StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
+import { pointerWorkingPlanePoint } from './stage-pointer';
+import { roomBaseY, type StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
 import { LAYOUT_ROOM_MOVE_KIND, buildLayoutIntent } from './precision';
 import { resolvePlanarDragSnap, type LayoutSnapWinner } from './snap';
 import {
@@ -58,6 +60,7 @@ export function createRoomGestureSession({
 		readonly revision: string;
 		readonly pressCss: readonly [number, number];
 		readonly pressPoint: readonly [number, number];
+		readonly baseY: number;
 		readonly labelWorld: [number, number, number];
 		readonly lease: Extract<GestureAcquisition, { kind: 'granted' }>;
 		delta: readonly [number, number];
@@ -108,8 +111,10 @@ export function createRoomGestureSession({
 		if (intent.phase === 'down') {
 			if (intent.handleId !== ROOM_MOVE_MARK) return false;
 			const label = selectedRoomLabel(ctx);
-			const point = pointerDatumPoint(ctx, intent.css);
-			if (label === null || point === null) return false;
+			if (label === null) return false;
+			const baseY = roomBaseY(ctx.snapshot.domain, label.roomId);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, baseY);
+			if (point === null) return false;
 			const lease = services.stage.acquireGesture({
 				owner: 'layout-room-move',
 				evaluationId: intent.evaluationId,
@@ -120,11 +125,7 @@ export function createRoomGestureSession({
 			const isolation = resolveIsolatedRoomGroupSubgraph(document, label.roomId, ROOM_MOVE_SCOPE);
 			const centerlines =
 				isolation.kind === 'success'
-					? wallCenterlinePaper(
-							document,
-							new Set(isolation.subgraph.wallIds),
-							ctx.snapshot.domain.datumMeters,
-						)
+					? wallCenterlinePaper(document, new Set(isolation.subgraph.wallIds), baseY)
 					: null;
 			roomMove = {
 				roomId: label.roomId,
@@ -132,6 +133,7 @@ export function createRoomGestureSession({
 				revision: services.authoring.acceptedRevision().revisionId,
 				pressCss: intent.css,
 				pressPoint: [point[0], point[1]],
+				baseY,
 				labelWorld: label.world,
 				lease,
 				delta: [0, 0],
@@ -164,10 +166,10 @@ export function createRoomGestureSession({
 				services.stage.notifySurfaceChange();
 				return true;
 			}
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, current.baseY);
 			if (point === null) return true;
 			const snapped = resolvePlanarDragSnap(current.pressPoint, point, ctx.drafting(), (from, to) =>
-				datumSnapDistance(ctx, from, to),
+				datumSnapDistance(ctx, from, to, current.baseY),
 			);
 			const delta: [number, number] = [
 				Number((snapped.point[0] - current.pressPoint[0]).toFixed(9)),
@@ -230,6 +232,7 @@ export function createRoomGestureSession({
 			subject: { kind: 'room', roomId: current.roomId },
 			contentRevision,
 			point: [current.labelWorld[0] + current.delta[0], current.labelWorld[2] + current.delta[1]],
+			baseY: current.baseY,
 			text,
 		});
 	}
@@ -430,7 +433,7 @@ export function createRoomGestureSession({
 		}
 		const origin = current.origin;
 		const snapped = resolvePlanarDragSnap(origin, point, ctx.drafting(), (from, to) =>
-			datumSnapDistance(ctx, from, to),
+			datumSnapDistance(ctx, from, to, roomBaseY(ctx.snapshot.domain, current.roomId)),
 		);
 		current.delta = [
 			Number((current.defaultDelta[0] + snapped.point[0] - origin[0]).toFixed(9)),
@@ -439,19 +442,15 @@ export function createRoomGestureSession({
 		current.snap = snapped.winner;
 	}
 
-	function roomDuplicateSelected(): boolean {
-		return services.stage.session.task()?.kind === LAYOUT_ROOM_DUPLICATE_KIND;
-	}
-
 	function roomDuplicatePointer(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
-		if (!roomDuplicateSelected()) return false;
+		if (!roomDuplicateTaskSelected(services)) return false;
 		if (intent.phase === 'cancel') {
 			endRoomDuplicate();
 			services.stage.notifySurfaceChange();
 			return true;
 		}
 		if (intent.phase === 'down') {
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 			if (point !== null) moveRoomDuplicate(ctx, [point[0], point[1]]);
 			const current = roomDuplicate;
 			if (current === null) {
@@ -468,7 +467,7 @@ export function createRoomGestureSession({
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerDatumPoint(ctx, intent.css);
+			const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 			if (point !== null) {
 				moveRoomDuplicate(ctx, [point[0], point[1]]);
 				services.stage.notifySurfaceChange();
@@ -480,8 +479,8 @@ export function createRoomGestureSession({
 	}
 
 	function roomDuplicateHover(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
-		if (intent.phase !== 'move' || !roomDuplicateSelected() || roomDuplicate === null) return false;
-		const point = pointerDatumPoint(ctx, intent.css);
+		if (intent.phase !== 'move' || !roomDuplicateTaskSelected(services)) return false;
+		const point = roomDuplicatePoint(ctx, intent.css, roomDuplicate?.roomId);
 		if (point === null) return false;
 		moveRoomDuplicate(ctx, [point[0], point[1]]);
 		services.stage.notifySurfaceChange();
@@ -632,9 +631,10 @@ export function createRoomGestureSession({
 		};
 	}
 
-	function previews(ctx: StageAdapterContext, y: number) {
-		if (roomDuplicate !== null) return roomDuplicatePreviews(ctx, y);
-		return roomMove === null ? null : roomMovePreviews(ctx, y);
+	function previews(ctx: StageAdapterContext, _workingY: number) {
+		if (roomDuplicate !== null)
+			return roomDuplicatePreviews(ctx, roomBaseY(ctx.snapshot.domain, roomDuplicate.roomId));
+		return roomMove === null ? null : roomMovePreviews(ctx, roomMove.baseY);
 	}
 
 	return {

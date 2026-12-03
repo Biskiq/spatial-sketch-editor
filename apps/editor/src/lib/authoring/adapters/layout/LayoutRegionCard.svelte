@@ -23,7 +23,7 @@
 	import { restingObjectsOnFloorRegion } from './region-resting';
 	import {
 		compactMeasure,
-		indexLabels,
+		indexLabels, levelBaseY,
 		stageLayout,
 		type StageAdapterServices
 	} from '$lib/authoring/stage/stage-adapter-host';
@@ -100,7 +100,7 @@
 		)
 	);
 	const READING_LABELS = { crosses: 'Crosses', meets: 'Meets', unavailable: 'Not certified on this roof' };
-	const datum = $derived(snapshot.domain.datumMeters);
+	const datum = $derived(levelBaseY(snapshot.domain, region?.levelId));
 	const restingObjects = $derived(
 		region === null ? 0 : restingObjectsOnFloorRegion(snapshot, region.id)
 	);

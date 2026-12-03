@@ -555,10 +555,9 @@ export function createLayoutContributions({
 
 	function settledPreviews(
 		adapterContext: StageAdapterContext,
-		y: number,
+		_workingY: number,
 		settledRefusal: SettledLayoutRefusal | null,
 	): readonly StageCandidatePreview[] | null {
-		const { world } = previewCoordinates(y);
 		// The reason a refused release did not write outlives the gesture; the
 		// tag stays until the next press, with no geometry and no history.
 		if (
@@ -580,7 +579,12 @@ export function createLayoutContributions({
 					id: 'layout-candidate-refused-settled',
 					role: 'refused',
 					geometry: settledRefusal.geometry ?? { polygons: [], segments: [] },
-					labels: [{ world: world(settledRefusal.point), text: settledRefusal.text }],
+					labels: [
+						{
+							world: previewCoordinates(settledRefusal.baseY).world(settledRefusal.point),
+							text: settledRefusal.text,
+						},
+					],
 				}),
 			];
 		}

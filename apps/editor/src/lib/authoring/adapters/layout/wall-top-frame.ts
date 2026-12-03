@@ -39,9 +39,13 @@ export type WallTopKnobSpot = {
 type StationContext = {
 	readonly wall: CompiledPhysicalWall;
 	readonly layout: LayoutDocumentWallFirst;
-	readonly datumMeters: number;
+	/** The Wall's own subject base in world metres (ML6b), never the working datum. */
+	readonly baseY: number;
 	readonly eye: readonly [number, number, number];
-	readonly unfold: { readonly state: WallUnfoldState; readonly sideAngle: number } | null;
+	readonly unfold: {
+		readonly state: WallUnfoldState;
+		readonly sideAngle: number;
+	} | null;
 };
 
 function sideTowardEye(
@@ -58,10 +62,10 @@ function wallStationSpot(
 	context: StationContext,
 	station: number,
 ): { readonly point: LayoutVec2; readonly normal: LayoutVec2 } | null {
-	const { wall, layout, datumMeters, unfold } = context;
+	const { wall, layout, baseY, unfold } = context;
 	if (unfold !== null) {
 		const display = buildWallUnfoldDisplay(wall, unfold.state, {
-			floorY: datumMeters,
+			floorY: baseY,
 			spans: wallUnfoldSourceSpans(layout, wall.wallId, wall.length),
 			sideAngle: unfold.sideAngle,
 		});
@@ -99,14 +103,17 @@ function spotAt(
 		knob,
 		station,
 		topLocal,
-		anchor: [x, context.datumMeters + topLocal, z],
-		stem: [x, context.datumMeters, z],
+		anchor: [x, context.baseY + topLocal, z],
+		stem: [x, context.baseY, z],
 	};
 }
 
 /** Start, apex (gable only) and end knobs; a level top has no shape knobs. */
 export function wallTopBreakpointSpots(
-	context: StationContext & { readonly top: LayoutWallTop; readonly height: number },
+	context: StationContext & {
+		readonly top: LayoutWallTop;
+		readonly height: number;
+	},
 ): WallTopKnobSpot[] {
 	const { top, height } = context;
 	if (top.kind === 'level') return [];
@@ -131,7 +138,10 @@ export function wallTopBreakpointSpots(
  * the authored `height` it rigidly edits. It remains available in both readings.
  */
 export function wallHeightKnobSpot(
-	context: StationContext & { readonly top: LayoutWallTop; readonly height: number },
+	context: StationContext & {
+		readonly top: LayoutWallTop;
+		readonly height: number;
+	},
 ): WallTopKnobSpot | null {
 	const { top, height } = context;
 	const points = wallTopBreakpoints(top, context.wall.length);

@@ -69,6 +69,7 @@ import {
 	objectFootprint,
 	selectedObjectEntity,
 	sizePlannerContext,
+	standingSceneTick,
 	type ObjectMarkGestureReading,
 	type ObjectMarkRefusalReading,
 } from './object-readings';
@@ -204,13 +205,13 @@ function isYawOnly(rotation: Vec3): boolean {
 /**
  * The Height Sheet's found surfaces this domain owns: the tops of
  * floor-standing entities. "Floor-standing" is measured, not authored: an
- * entity whose evaluated bounds start within 5 cm of the datum is standing on
+ * entity whose evaluated bounds start within 5 cm of its own Level datum is standing on
  * it. Prefer the Scene pick source's evaluated bounds for every mounted entity.
  * Analytic/evaluated fallbacks are used only where their local bounds remain
  * valid in world space; tilted entities without drawn bounds have no tick.
  */
 function heightTicksFor(adapterContext: StageAdapterContext): readonly StageHeightTick[] {
-	const datum = adapterContext.snapshot.domain.datumMeters;
+	const domain = adapterContext.snapshot.domain;
 	const ticks: StageHeightTick[] = [];
 	for (const entity of stageScene(adapterContext.snapshot).entities) {
 		let bounds: { readonly min: Vec3; readonly max: Vec3 } | null = null;
@@ -237,11 +238,8 @@ function heightTicksFor(adapterContext: StageAdapterContext): readonly StageHeig
 			bounds = primitiveBounds(entity);
 		}
 		if (bounds === null) continue;
-		if (Math.abs(bounds.min[1] - datum) > 0.05) continue;
-		const heightMeters = bounds.max[1] - datum;
-		if (!Number.isFinite(heightMeters) || heightMeters <= 0) continue;
-		const name = 'name' in entity && typeof entity.name === 'string' ? entity.name : entity.id;
-		ticks.push({ kind: 'found', heightMeters, label: name, bounds, role: 'object' });
+		const tick = standingSceneTick(entity, bounds, domain);
+		if (tick !== null) ticks.push(tick);
 	}
 	return ticks;
 }

@@ -14,6 +14,7 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { LookCardStratum } from '../look/look-authoring.svelte';
 import { sceneMemberEraseNotice } from '../scene/selection-target';
+import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import ArtworkCard from './ArtworkCard.svelte';
 import { artworkCommand } from './artwork-command';
 import { artworkHangingGuides, snapArtworkHeight } from './artwork-hanging';
@@ -59,7 +60,10 @@ export function createArtworkAuthoring(host: {
 	let importing = $state(false);
 	let replacing = $state(false);
 	let placing = $state(false);
-	let refusal = $state<{ readonly message: string; readonly until: number } | null>(null);
+	let refusal = $state<{
+		readonly message: string;
+		readonly until: number;
+	} | null>(null);
 	let refusalTimer: ReturnType<typeof setTimeout> | null = null;
 	let request: AbortController | null = null;
 
@@ -169,7 +173,7 @@ export function createArtworkAuthoring(host: {
 		const guides = artworkHangingGuides(
 			stageScene(snapshot),
 			candidate,
-			snapshot.domain.datumMeters,
+			sceneEntityBaseY(snapshot.domain, candidate.position),
 		);
 		const snap = snapArtworkHeight(candidate.position, guides);
 		return snap.guideId === null ? candidate : { ...candidate, position: snap.position };
@@ -357,7 +361,10 @@ export function createArtworkAuthoring(host: {
 			return placing;
 		},
 		/** The Stage chip for the armed Artwork placement lifecycle. */
-		get placementPrompt(): { readonly text: string; readonly refused: boolean } | null {
+		get placementPrompt(): {
+			readonly text: string;
+			readonly refused: boolean;
+		} | null {
 			if (armed === null) return null;
 			if (placing) return { text: 'Placing…', refused: false };
 			if (refusal !== null) return { text: refusal.message, refused: true };

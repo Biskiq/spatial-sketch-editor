@@ -53,8 +53,8 @@ export type LightContributionDeps = {
 	readonly services: StageAdapterServices;
 	/** The binding context's scene pick; camera-free, so a Card read may use it. */
 	readonly context: StageAdapterContext;
-	/** The captured gesture's dragged copy. */
-	readonly gesture: Pick<LightGestureSession, 'entity'>;
+	/** The captured gesture's dragged copy and its captured Level base. */
+	readonly gesture: Pick<LightGestureSession, 'entity' | 'baseY'>;
 	readonly refusal: LightRefusal;
 };
 
@@ -128,7 +128,12 @@ export function createLightContributions(deps: LightContributionDeps): LightCont
 		handles(adapterContext) {
 			const light = effectiveLight(adapterContext);
 			if (light === null) return [];
-			return lightMarkDescriptors(light, adapterContext, refusal.current());
+			return lightMarkDescriptors(
+				light,
+				adapterContext,
+				refusal.current(),
+				gesture.baseY ?? undefined,
+			);
 		},
 		guides(adapterContext) {
 			const light = effectiveLight(adapterContext);
@@ -139,7 +144,9 @@ export function createLightContributions(deps: LightContributionDeps): LightCont
 				group === null ? [] : sceneClusterMembers(stageScene(adapterContext.snapshot), group);
 			const lights = light === null ? members.filter(isLight) : [light];
 			return lights.map((member) => {
-				const guide = guideSegments(member, adapterContext);
+				const captured =
+					member.id === gesture.entity?.id ? (gesture.baseY ?? undefined) : undefined;
+				const guide = guideSegments(member, adapterContext, captured);
 				return {
 					id: group === null ? 'light-guide' : `light-guide:${member.id}`,
 					role: 'selection' as const,

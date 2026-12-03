@@ -34,6 +34,16 @@ export {
 } from './stage-drafting';
 export { isStageDrag, readingIntentClockSeconds } from './stage-input';
 export { sameSubject } from './semantic-selection';
+// ML6b — the subject's own base. Adapters and authored domains read it here,
+// never from a second subject-base owner.
+export {
+	junctionBaseY,
+	levelBaseY,
+	roomBaseY,
+	sceneEntityBaseY,
+	sceneEntityLevel,
+	wallBaseY,
+} from './subject-base';
 export { scopeAdmitsEntity } from './subject-scope';
 export { stageEnvelope, stageLayout, stageScene, stageUnitRevision } from './unit-stage-source';
 export { PAPER_LAYER, buildPaperPlan, unionOutline } from './paper-plan';

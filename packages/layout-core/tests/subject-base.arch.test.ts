@@ -21,10 +21,12 @@
  * The lists are exact sets, not maxima: a stale entry fails too, so they cannot
  * quietly grow back.
  *
- * Deliberately not ratcheted here: `domain.datumMeters` itself. It is the
- * working datum by design and is read by the Case, marks and instruments that
- * legitimately place things on the working plane; ML6a owns its session split.
- * The rules above catch the compiled-data misread that ML0 closes.
+ * 4. **(ML6b) One working-datum owner list in the editor.** `domain.datumMeters`
+ *    and `pointerDatumPoint` are the working datum — a view fact. A mark, handle,
+ *    readout or gesture on an existing subject reads the subject's own base
+ *    through `stage/subject-base.ts` instead (#460 §8.2). The list below is every
+ *    remaining reader, each a view-fact owner: creation planes and Ink, the Plan
+ *    cut and pick fallbacks, the Camera, the Sky and the Slice. It shrinks only.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,6 +70,51 @@ const ACTIVE_DATUM_OWNERS = new Set([
 	'packages/layout-core/src/room/floor-support.ts',
 	'packages/project-model/src/scene-planning/support.ts',
 	'apps/editor/src/lib/authoring/stage/source-admission.ts',
+]);
+
+/**
+ * Every editor file that reads the working datum, each for a view fact:
+ *
+ * - creation and Ink planes: `ink-*`, `space-create`, `opening-placement`,
+ *   `region-ink`, `light-placement`, `placement-binding`, `draw-session`, the
+ *   Scene candidate and group-copy presenters, and the Artwork free-air fallback;
+ * - the Plan, its cut, pick and Height Sheet ticks (as the fallback when a
+ *   subject is not compiled): `plan-view`, `selection-pick`, `plan-pick-provider`,
+ *   `layout-contributions`, `scene-contributions`, `core-region-views`;
+ * - the per-subject previews' working-datum fallback (`layout.adapter`);
+ * - the Camera, Sky, Slice and readiness reads, the facade that publishes it,
+ *   the pointer helpers that define it, and `subject-base.ts`, whose only
+ *   fallback for an uncompiled subject is the working datum.
+ */
+const WORKING_DATUM_OWNERS = new Set([
+	'apps/editor/src/lib/authoring/adapters/layout.adapter.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/ink-session.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/ink-targeting.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/layout-contributions.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/opening-placement-session.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/region-ink-session.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/space-create-session.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/stage-pointer.ts',
+	'apps/editor/src/lib/authoring/adapters/light/light-placement-session.ts',
+	'apps/editor/src/lib/authoring/adapters/scene.adapter.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/candidate-presenter.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/group-copy-pointer.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/group-preview.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/pointer-support.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts',
+	'apps/editor/src/lib/authoring/adapters/scene/shape/draw-session.ts',
+	'apps/editor/src/lib/authoring/layout/plan-pick-provider.ts',
+	'apps/editor/src/lib/authoring/look/sky/sky-host.svelte.ts',
+	'apps/editor/src/lib/authoring/stage/camera-session.ts',
+	'apps/editor/src/lib/authoring/stage/facade/plan-view.ts',
+	'apps/editor/src/lib/authoring/stage/facade/selection-pick.ts',
+	'apps/editor/src/lib/authoring/stage/readings/slice-host.svelte.ts',
+	'apps/editor/src/lib/authoring/stage/route/core-region-views.ts',
+	'apps/editor/src/lib/authoring/stage/route/project-ready-port.svelte.ts',
+	'apps/editor/src/lib/authoring/stage/route/stage-artwork-interaction.svelte.ts',
+	'apps/editor/src/lib/authoring/stage/stage-facade.ts',
+	'apps/editor/src/lib/authoring/stage/subject-base.ts',
 ]);
 
 function sourceFiles(root: string): string[] {
@@ -137,6 +184,13 @@ describe('ML0 subject-base ratchet', () => {
 		expect(filesReading(/subjectBaseY\([^;]*?\)\s*\?\?\s*0/)).toEqual([]);
 		expect(filesReading(/floorDatumOf\([^;]*?\)\s*\?\?\s*0/)).toEqual([]);
 		expect(filesReading(/baseOf\([^;]*?\)\s*\?\?\s*0/)).toEqual([]);
+	});
+
+	it('reads the editor working datum only in its frozen view-fact owner list', () => {
+		// ML6b: subject marks, readouts and gestures read `stage/subject-base.ts`.
+		// Whitespace is normalized so a wrapped `snapshot.domain\n.datumMeters` counts.
+		const pattern = /domain\s*\.\s*datumMeters|pointerDatumPoint\(/;
+		expect(filesReading(pattern, ['apps/editor/src'])).toEqual([...WORKING_DATUM_OWNERS].sort());
 	});
 
 	it('reads the active datum only in its frozen owner list', () => {

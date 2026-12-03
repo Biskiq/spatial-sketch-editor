@@ -510,3 +510,13 @@ function layoutIntent(input: {
 		allocatedIds: [],
 	};
 }
+
+/** Whether two addressed edges name the same Junction pair, in either order. */
+export function sameEdge(
+	first: { readonly startJunctionId: string; readonly endJunctionId: string },
+	second: { readonly startJunctionId: string; readonly endJunctionId: string },
+): boolean {
+	return (
+		first.startJunctionId === second.startJunctionId && first.endJunctionId === second.endJunctionId
+	);
+}

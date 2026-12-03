@@ -21,7 +21,7 @@ import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
 import { wallRefusalWords } from './refusals';
 import { circleRadiusIntent, circleTranslateIntent } from './drawing-planners';
-import { pointerDatumPoint } from './stage-pointer';
+import { planPointOnBase, subjectBaseOf, wallBaseOf, wallPointer } from './stage-pointer';
 import {
 	curvedWallPointAt,
 	previewWallKnotDelete,
@@ -209,6 +209,7 @@ export function createCurveGestureSession({
 				subject: { kind: 'wall', wallId: current.wallId },
 				contentRevision,
 				point: current.attemptPoint ?? current.anchor,
+				baseY: wallBaseOf(services.stage.snapshot(), current.wallId),
 				text:
 					outcome.code === 'planner-rejected'
 						? outcome.message
@@ -271,7 +272,7 @@ export function createCurveGestureSession({
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerDatumPoint(adapterContext, intent.css);
+			const point = wallPointer(adapterContext, intent.css, active.wallId);
 			if (point === null) return true;
 			const { radius } = snapRadius(active.center, point, adapterContext);
 			const planned = active.proposeRadius(radius);
@@ -351,7 +352,7 @@ export function createCurveGestureSession({
 				picked.hit.sourceId !== selected.wallId
 			)
 				return false;
-			const point = pointerDatumPoint(adapterContext, intent.css);
+			const point = wallPointer(adapterContext, intent.css, selected.wallId);
 			if (point === null) return false;
 			const proposal = prepareClosedCircleProposal(
 				stageLayout(adapterContext.snapshot),
@@ -391,7 +392,7 @@ export function createCurveGestureSession({
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerDatumPoint(adapterContext, intent.css);
+			const point = wallPointer(adapterContext, intent.css, active.wallId);
 			if (point === null) return true;
 			const delta: LayoutVec2 = [point[0] - active.pressPoint[0], point[1] - active.pressPoint[1]];
 			if (Math.hypot(delta[0], delta[1]) < 1e-9) {
@@ -470,7 +471,7 @@ export function createCurveGestureSession({
 			// captured on pointer-down; the visible span rings are the direct
 			// touch/keyboard alternative and need no hidden armed mode.
 			const shapeModifier = intent.metaKey === true || intent.ctrlKey === true;
-			const press = pointerDatumPoint(adapterContext, intent.css);
+			const press = wallPointer(adapterContext, intent.css, selected.wallId);
 			if (press === null) return false;
 			const source = document.walls.find((candidate) => candidate.id === selected.wallId);
 			if (source === undefined) return false;
@@ -504,16 +505,13 @@ export function createCurveGestureSession({
 					return false;
 			}
 			const resolvedKnotMark = effectiveHandle?.startsWith('layout-wall-knot:') === true;
+			const knotBase = wallBaseOf(adapterContext.snapshot, source.id);
 			// Reuse a stored knot only when it is within the visible 10 CSS px mark
 			// promotion radius. The 0.35 m body fallback is not a mark radius.
 			const nearestKnot =
 				!resolvedKnotMark && effectiveHandle === undefined && source.centerline.kind !== 'line'
 					? source.centerline.knots.find((candidate) => {
-							const projected = adapterContext.project([
-								candidate.point[0],
-								adapterContext.snapshot.domain.datumMeters,
-								candidate.point[1],
-							]);
+							const projected = adapterContext.project(planPointOnBase(candidate.point, knotBase));
 							return (
 								projected !== null &&
 								Math.hypot(
@@ -642,7 +640,7 @@ export function createCurveGestureSession({
 				services.stage.notifySurfaceChange();
 				return true;
 			}
-			const point = pointerDatumPoint(adapterContext, intent.css);
+			const point = wallPointer(adapterContext, intent.css, active.wallId);
 			if (point === null) return true;
 			const attempted: LayoutVec2 = [
 				point[0] + active.grabOffset[0],
@@ -763,7 +761,7 @@ export function createCurveGestureSession({
 			return clear();
 		const selected = selectedOpenWall(document, adapterContext);
 		if (selected === null || wallUnfold.isActive(selected.wallId)) return clear();
-		const point = pointerDatumPoint(adapterContext, intent.css);
+		const point = wallPointer(adapterContext, intent.css, selected.wallId);
 		if (point === null) return clear();
 		const station = wallStationNearPoint(
 			document,
@@ -820,7 +818,9 @@ export function createCurveGestureSession({
 		return true;
 	}
 
-	function previews(y: number) {
+	function previews(workingY: number) {
+		const id = bendGesture?.wallId ?? circleRadiusGesture?.wallId ?? circleTranslateGesture?.wallId;
+		const y = subjectBaseOf(services.stage, id, workingY);
 		const { world } = previewCoordinates(y);
 		// The radius grip's candidate is the same resized closed Wall the
 		// release writes. A refused radius draws no geometry and names its reason.

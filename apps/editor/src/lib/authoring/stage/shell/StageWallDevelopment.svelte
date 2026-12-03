@@ -33,6 +33,7 @@
 		type WallUnfoldDisplay
 	} from '$lib/layout/wall-unfold-pick';
 	import StageWallPin from './StageWallPin.svelte';
+	import { wallBaseY } from '../subject-base';
 
 	let {
 		geometry,
@@ -177,6 +178,8 @@
 	function buildReference(wallId: string): void {
 		const wall = geometry.walls.find((candidate) => candidate.wallId === wallId);
 		if (wall === undefined) return;
+		// ML6b: the sheet, hinge, pin and grid stand on the Wall's own base.
+		const baseY = wallBaseY({ geometry, datumMeters }, wall.wallId);
 		const positions: number[] = [];
 		const closed = wall.samples.length > 2 &&
 			Math.hypot(
@@ -187,7 +190,7 @@
 		const edgeCount = closed ? sampleCount : sampleCount - 1;
 		// The floor centreline and its top counterpart read together as one honest
 		// as-built Wall. The top line stays visible above the unfolded sheet.
-		for (const height of [datumMeters + 0.02, datumMeters + wall.height]) {
+		for (const height of [baseY + 0.02, baseY + wall.height]) {
 			for (let index = 0; index < edgeCount; index += 1) {
 				const start = wall.samples[index]!;
 				const end = wall.samples[(index + 1) % sampleCount]!;
@@ -200,8 +203,8 @@
 		for (let index = 0; index < sampleCount; index += verticalStep) {
 			const sample = wall.samples[index]!;
 			positions.push(
-				sample.point[0], datumMeters + 0.02, sample.point[1],
-				sample.point[0], datumMeters + wall.height, sample.point[1]
+				sample.point[0], baseY + 0.02, sample.point[1],
+				sample.point[0], baseY + wall.height, sample.point[1]
 			);
 		}
 		referenceGeometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
@@ -231,6 +234,7 @@
 			invalidate();
 			return;
 		}
+		const baseY = wallBaseY({ geometry, datumMeters }, wall.wallId);
 		const preview = wallUnfold.previewOpening;
 		const previewForWall = preview?.wallId === wall.wallId ? preview : null;
 		const previewKey = previewForWall === null ? '' : `${previewForWall.openingId}:${previewForWall.offset}:${previewForWall.width}`;
@@ -249,7 +253,7 @@
 					? { ...opening, offset: previewForWall.offset, width: previewForWall.width }
 					: opening)
 			};
-			display = buildWallUnfoldDisplay(displayWall, state, { floorY: datumMeters, sideAngle });
+			display = buildWallUnfoldDisplay(displayWall, state, { floorY: baseY, sideAngle });
 			displayKey = nextDisplayKey;
 			if (display === null) {
 				pinPosition = null;
@@ -271,11 +275,11 @@
 		// rotation only: no Camera intent, no document write.
 		const anchorStation = wrapStation(state.anchorStation, display.development.length, display.development.closed);
 		const anchor = unfoldDisplayPointAtStation(display, anchorStation, sideAngle);
-		hinge.position.set(anchor.point[0], datumMeters, anchor.point[1]);
-		content.position.set(-anchor.point[0], -datumMeters, -anchor.point[1]);
+		hinge.position.set(anchor.point[0], baseY, anchor.point[1]);
+		content.position.set(-anchor.point[0], -baseY, -anchor.point[1]);
 		// The pin stays on the canonical top edge while the sheet rotates around
 		// it; the idle pin uses this same point before entry.
-		pinPosition = wallUnfoldTopPoint(wall, state.anchorStation, datumMeters);
+		pinPosition = wallUnfoldTopPoint(wall, state.anchorStation, baseY);
 		// Positions carry the shared presentation angle; the hinge itself stays
 		// identity so the Stage cannot disagree with the pick transform.
 		hinge.rotation.y = 0;
@@ -310,7 +314,7 @@
 			);
 			return [
 				atStation.point[0] + atStation.normal[0] * gridLateral,
-				datumMeters + height,
+				baseY + height,
 				atStation.point[1] + atStation.normal[1] * gridLateral
 			];
 		};
@@ -337,7 +341,7 @@
 			const at = unfoldDisplayPointAtStation(display!, station, sideAngle);
 			const x = at.point[0] + at.normal[0] * gridLateral;
 			const z = at.point[1] + at.normal[1] * gridLateral;
-			gridPositions.push(x, datumMeters + 0.02, z, x, datumMeters + top, z);
+			gridPositions.push(x, baseY + 0.02, z, x, baseY + top, z);
 		};
 		const sheetLength = display.development.length;
 		for (let sheet = 1; sheet < sheetLength - 1e-6; sheet += 1) {
@@ -378,7 +382,7 @@
 				);
 				return [
 					atStation.point[0] + atStation.normal[0] * lateral,
-					datumMeters + height,
+					baseY + height,
 					atStation.point[1] + atStation.normal[1] * lateral
 				];
 			};

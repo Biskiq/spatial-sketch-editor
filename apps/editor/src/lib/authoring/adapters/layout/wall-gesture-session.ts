@@ -10,12 +10,12 @@ import {
 	type StageAdapterContext,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { stageLayout, stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import { perfInstall, perfMark } from '$lib/platform/perf-marks';
 
 import { wallRefusalWords } from './refusals';
-import { pointerDatumPoint } from './stage-pointer';
+import { pointerWorkingPlanePoint } from './stage-pointer';
 import {
 	planNumericEntryField,
 	planNumericEntrySubmit,
@@ -51,6 +51,7 @@ import {
 	isPointerDrag,
 	numericWords,
 	previewCoordinates,
+	wallAxisSnapDistance,
 	wallProposalPaper,
 	type LayoutManipulationPorts,
 	type NumericGestureTarget,
@@ -58,17 +59,6 @@ import {
 import type { LayoutSessionPorts } from './session-ports';
 import { createWallScalarSession } from './wall-scalar-session';
 
-function wallAxisSnapDistance(
-	ctx: StageAdapterContext,
-	origin: Readonly<LayoutVec2>,
-	axis: Readonly<LayoutVec2>,
-): (from: number, to: number) => number {
-	const at = (distance: number): LayoutVec2 => [
-		origin[0] + axis[0] * distance,
-		origin[1] + axis[1] * distance,
-	];
-	return (from, to) => datumSnapDistance(ctx, at(from), at(to));
-}
 /**
  * The shape the hand is asking for, before validation. It is display evidence
  * only: it is never submitted, compiled, admitted to history or serialized.
@@ -157,6 +147,7 @@ type WallGesture = {
 	/** Numeric entry opened by typing at the gesture; `null` while pointer-driven. */
 	numeric: PlanNumericEntryState | null;
 	readonly frame: WallFrame;
+	readonly baseY: number;
 	readonly startPoint: readonly [number, number];
 	/** The exact lease this gesture was granted, never whichever lease is live. */
 	readonly lease: GestureAcquisition | null;
@@ -307,7 +298,8 @@ export function createWallGestureSession({
 		markId: string,
 		bodyPress: boolean,
 	) {
-		const point = pointerDatumPoint(adapterContext, intent.css);
+		const baseY = wallBaseY(adapterContext.snapshot.domain, selected.wallId);
+		const point = pointerWorkingPlanePoint(adapterContext, intent.css, baseY);
 		if (point === null) return false;
 		const acquisition = services.stage.acquireGesture({
 			owner: 'layout-precision',
@@ -370,6 +362,7 @@ export function createWallGestureSession({
 				numericField,
 				numeric: null,
 				frame: selected.frame,
+				baseY,
 				startPoint: point,
 				lease: acquisition,
 				request: null,
@@ -403,7 +396,7 @@ export function createWallGestureSession({
 			services.stage.notifySurfaceChange();
 			return true;
 		}
-		const point = pointerDatumPoint(adapterContext, intent.css);
+		const point = pointerWorkingPlanePoint(adapterContext, intent.css, gesture.baseY);
 		if (point === null) {
 			services.stage.notifySurfaceChange();
 			return true;
@@ -429,7 +422,7 @@ export function createWallGestureSession({
 				point: aimed,
 				anchor: [anchor[0], anchor[1]],
 				pixelsPerMeter: 1 / adapterContext.evaluation.targetPlaneMetersPerCssPixel,
-				distanceCss: (from, to) => datumSnapDistance(adapterContext, from, to),
+				distanceCss: (from, to) => datumSnapDistance(adapterContext, from, to, wallGesture.baseY),
 				drafting,
 			});
 			snappedPoint = snapped?.point ?? aimed;
@@ -464,7 +457,12 @@ export function createWallGestureSession({
 			const { value: distance, snapped } = snapWallDrag(
 				rawDistance,
 				drafting,
-				wallAxisSnapDistance(adapterContext, wallGesture.startPoint, wallGesture.normal),
+				wallAxisSnapDistance(
+					adapterContext,
+					wallGesture.startPoint,
+					wallGesture.normal,
+					wallGesture.baseY,
+				),
 			);
 			moveSnapped = snapped;
 			wallGesture.distance = distance;
@@ -534,7 +532,7 @@ export function createWallGestureSession({
 			const { value: snappedLength, snapped } = snapWallDrag(
 				request.length,
 				drafting,
-				wallAxisSnapDistance(adapterContext, fixedPoint, direction),
+				wallAxisSnapDistance(adapterContext, fixedPoint, direction, wallGesture.baseY),
 				DRAFTING_SNAP_METERS,
 			);
 			if (snappedLength !== request.length) {
@@ -645,14 +643,13 @@ export function createWallGestureSession({
 		const refusedPoint = dragged ? current.pointerPoint : null;
 		const refusedText = dragged ? refusal : null;
 		const attemptGeometry =
-			current.attempt === null
-				? null
-				: wallProposalPaper(current.attempt, adapterContext.snapshot.domain.datumMeters);
+			current.attempt === null ? null : wallProposalPaper(current.attempt, current.baseY);
 		if (pending === null && refusedText !== null && refusedPoint !== null) {
 			settleRefusal({
 				subject: { kind: 'wall', wallId },
 				contentRevision: adapterContext.snapshot.domain.unitRevisions.layout,
 				point: current.refusalPoint ?? refusedPoint,
+				baseY: current.baseY,
 				text: refusedText,
 				...(attemptGeometry === null ? {} : { geometry: attemptGeometry }),
 			});
@@ -735,7 +732,8 @@ export function createWallGestureSession({
 	function setNumeric(next: PlanNumericEntryState | null) {
 		if (gesture !== null) gesture.numeric = next;
 	}
-	function refusedPreviews(y: number, refusal: string | null) {
+	function refusedPreviews(workingY: number, refusal: string | null) {
+		const y = gesture?.baseY ?? workingY;
 		const { world } = previewCoordinates(y);
 		const activeWall = gesture;
 		// A refused sample still shows the full shape the hand asked for. It is
@@ -764,7 +762,8 @@ export function createWallGestureSession({
 		return null;
 	}
 
-	function previews(y: number) {
+	function previews(workingY: number) {
+		const y = gesture?.baseY ?? workingY;
 		const { world, snapOf } = previewCoordinates(y);
 		const activeWall = gesture;
 		if (activeWall !== null && activeWall.proposal === null && activeWall.numeric !== null) {
@@ -833,11 +832,7 @@ export function createWallGestureSession({
 			?.find((wall) => wall.wallId === activeGesture.frame.wallId)
 			?.points.at(-1);
 		if (activeGesture !== null && previewEnd !== undefined && activeGesture.request !== null) {
-			const css = adapterContext.project([
-				previewEnd[0],
-				adapterContext.snapshot.domain.datumMeters,
-				previewEnd[1],
-			]);
+			const css = adapterContext.project([previewEnd[0], activeGesture.baseY, previewEnd[1]]);
 			return [
 				...(css === null
 					? []
@@ -855,7 +850,7 @@ export function createWallGestureSession({
 				...activeGesture.neighbours.flatMap((neighbour) => {
 					const marker = adapterContext.project([
 						neighbour.point[0],
-						adapterContext.snapshot.domain.datumMeters,
+						activeGesture.baseY,
 						neighbour.point[1],
 					]);
 					return marker === null
@@ -937,6 +932,7 @@ export function createWallGestureSession({
 				subject: request.kind === 'junction' ? { kind: 'junction' } : { kind: 'wall', wallId },
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
 				point,
+				baseY: wallBaseY(snapshot.domain, wallId),
 				text: refusal,
 				...(attemptGeometry === null ? {} : { geometry: attemptGeometry }),
 			});

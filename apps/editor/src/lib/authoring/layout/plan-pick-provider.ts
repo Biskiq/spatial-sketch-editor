@@ -38,6 +38,7 @@ import {
 	cssDistanceToSurfaces,
 	openingRayHit,
 	pickSurfacesOf,
+	planPickBaseY,
 	surfaceDepth,
 	worldPointOnSurface,
 	type LayoutPickContext,
@@ -585,17 +586,14 @@ export function createPlanPickProvider(
 						? indexedCompiledWall(context.snapshot.domain.geometry, fragment.ref.sourceId)
 						: undefined;
 				if (wall !== undefined && wall.samples.length) {
+					const base = planPickBaseY(context.snapshot.domain, { kind: 'wall', id: wall.wallId });
 					for (const sample of [wall.samples[0]!, wall.samples[wall.samples.length - 1]!])
-						candidates.push([
-							sample.point[0],
-							context.snapshot.domain.datumMeters,
-							sample.point[1],
-						]);
+						candidates.push([sample.point[0], base, sample.point[1]]);
 				}
 				for (const junction of context.snapshot.domain.geometry.junctions ?? [])
 					candidates.push([
 						junction.point[0],
-						context.snapshot.domain.datumMeters,
+						planPickBaseY(context.snapshot.domain, { kind: 'junction', id: junction.junctionId }),
 						junction.point[1],
 					]);
 				let nearest = PLAN_HIT_TOLERANCE_CSS_PX;
