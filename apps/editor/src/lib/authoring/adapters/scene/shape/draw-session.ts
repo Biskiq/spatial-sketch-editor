@@ -58,6 +58,15 @@ import {
 
 /** The material every native primitive is created with. */
 export const SHAPE_DEFAULT_MATERIAL = 'plaster-painted' as const;
+
+/** The drawing plane's Y, with the working datum as its only fallback. */
+function drawElevation(
+	context: StageAdapterContext,
+	planeElevation: number | null,
+	hover: PointerSupport | null,
+): number {
+	return drawingElevation(planeElevation, hover, context.snapshot.domain.datumMeters);
+}
 /** The creator-visible name pattern native primitives use: one plain noun. */
 export const SHAPE_DEFAULT_NAME = 'Shape';
 /** The height a tile creates; the Card and the Height ray change it afterwards. */
@@ -92,11 +101,6 @@ type Plan = {
 
 export type ObjectDrawHooks = {
 	readonly tile: () => ShapeKind;
-	/** The words for a press the drawn geometry hides, or `null` when it lands. */
-	readonly pressRefusal: (
-		context: StageAdapterContext,
-		css: readonly [number, number],
-	) => string | null;
 	/** Called at commit start; its result completes the install that follows. */
 	readonly beginCommit: () => (entityId: string) => void;
 	readonly drawingStarted: () => void;
@@ -284,7 +288,13 @@ export function createObjectDrawSession(
 		// so landing on the start's own snapped point closes too.
 		const first = runs[0]?.[0];
 		const closes =
-			nearStart(context, intent.css, intent.coarse === true, first, planeElevation, hover) ||
+			nearStart(
+				context,
+				intent.css,
+				intent.coarse === true,
+				first,
+				drawElevation(context, planeElevation, hover),
+			) ||
 			(first !== undefined && end.u === first.u && end.v === first.v);
 		releasePress();
 		refused = null;
@@ -331,17 +341,10 @@ export function createObjectDrawSession(
 				// A Free run keeps its first plane; only that first press reads the face,
 				// so a later corner cannot be rebased or refused by a nearer visible face.
 				const retained = tile === 'free' && runs.length > 0 && planeElevation !== null;
-				const occluded = retained ? null : hooks.pressRefusal(context, intent.css);
-				if (occluded !== null) {
-					refused = occluded;
-					hooks.changed();
-					services.stage.notifySurfaceChange();
-					return false;
-				}
 				const support =
 					retained && planeElevation !== null
 						? retainedPoint(context, intent.css, planeElevation, planeChoice)
-						: supportPoint(context, intent.css);
+						: supportPoint(context, intent.css, services.stage);
 				if (support === null) {
 					refused = 'That press does not land on a visible Stage support.';
 					hooks.changed();
@@ -434,8 +437,7 @@ export function createObjectDrawSession(
 				refresh();
 				return false;
 			}
-			const occluded = hooks.pressRefusal(context, intent.css);
-			const supported = occluded === null ? supportPoint(context, intent.css) : null;
+			const supported = supportPoint(context, intent.css, services.stage);
 			const next = supported?.point ?? null;
 			if (
 				next?.u === pointer?.u &&
@@ -495,7 +497,9 @@ export function createObjectDrawSession(
 			const words = refused ?? (press !== null || runs.length > 0 ? (plan?.refusal ?? null) : null);
 			const at = pointer ?? runs.flat().at(-1) ?? null;
 			if (words === null || at === null) return [];
-			const css = context.project(worldPointOnSupport(context, at, planeElevation, hover));
+			const css = context.project(
+				worldPointOnSupport(at, drawElevation(context, planeElevation, hover)),
+			);
 			return css === null ? [] : [{ id: 'scene-draw-refusal', css, label: words }];
 		},
 		ghosts() {
@@ -520,7 +524,7 @@ export function createObjectDrawSession(
 				runs,
 				press: press === null ? null : { start: press.start, dragging: press.dragging },
 				pointer,
-				elevation: drawingElevation(planeElevation, hover, context.snapshot.domain.datumMeters),
+				elevation: drawElevation(context, planeElevation, hover),
 				entity: found?.kind === 'form' ? found : null,
 				invalid: plan !== null && plan.candidate === null,
 				refusal: plan?.refusal ?? null,

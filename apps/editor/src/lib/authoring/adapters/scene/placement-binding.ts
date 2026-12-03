@@ -267,13 +267,6 @@ export function createPlacementBinding(
 			lastTile = drawnTile() ?? lastTile;
 			return lastTile;
 		},
-		pressRefusal(adapterContext, css) {
-			const visible = pointerFloorSupport(adapterContext, css, null);
-			if (visible.kind === 'floor') return null;
-			return visible.kind === 'occluded'
-				? 'Another object or Wall is in the way; press open ground.'
-				: 'That press does not reach the Stage datum.';
-		},
 		beginCommit() {
 			const epoch = taskEpoch;
 			return (entityId) => {

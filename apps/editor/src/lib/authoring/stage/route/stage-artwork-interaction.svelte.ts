@@ -40,6 +40,7 @@ import { artworkCommand } from '$lib/authoring/artwork/artwork-command';
 import { artworkPlacement, isArtworkWallFace } from '$lib/authoring/artwork/artwork-placement';
 import {
 	artworkBackWallHit,
+	artworkBaseAfterWallFit,
 	artworkFitsWall,
 	artworkIsHung,
 	artworkOuterSize,
@@ -279,18 +280,18 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 						.sub(new Vector3(...reading.eye))
 						.normalize()
 						.toArray();
+					const nextBaseY = artworkBaseY(snapshot.domain, hit);
 					const pose = artworkPlacement(
 						ray.ray,
 						hit,
-						artworkBaseY(snapshot.domain, hit),
+						nextBaseY,
 						reading.eye,
 						forward,
 						snapshot.domain.geometry,
 					);
 					if (pose !== null) {
-						drag.baseY = artworkBaseY(snapshot.domain, hit);
 						const placed = { ...drag.entity, ...pose };
-						const guides = artworkHangingGuides(snapshot.domain.scene, placed, drag.baseY);
+						const guides = artworkHangingGuides(snapshot.domain.scene, placed, nextBaseY);
 						const candidate = {
 							...placed,
 							position: snapArtworkHeight(placed.position, guides).position,
@@ -303,14 +304,13 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 							wallHit,
 							{ curved: artworkWallIsCurved(hit, snapshot.domain.geometry) },
 						);
+						drag.baseY = artworkBaseAfterWallFit(drag.baseY, nextBaseY, fits);
 						if (fits) {
 							drag.lastPassing = candidate;
 							drag.blocked = false;
 							return candidate;
 						}
 						drag.blocked = true;
-						// A hung Artwork never leaves its wall: freeze at the last pose
-						// whose whole outer frame fitted and refuse when there is none.
 						return drag.lastPassing;
 					}
 				}

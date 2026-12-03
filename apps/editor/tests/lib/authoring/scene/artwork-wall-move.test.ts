@@ -3,6 +3,7 @@ import type { PointerRay } from '@portfolio/camera-core/viewport';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import type { SceneRenderedHit } from '$lib/authoring/scene/scene-pick-source';
 import {
+	artworkBaseAfterWallFit,
 	artworkFaceNormal,
 	artworkFitsWall,
 	artworkFrameSamples,
@@ -48,6 +49,11 @@ describe('artwork wall move', () => {
 
 	it('accepts a pose whose every outer sample meets the same wall face', () => {
 		expect(artworkFitsWall([1, 1.5, 0.002], 0, outer, 'wall-1', wallPick())).toBe(true);
+	});
+
+	it('adopts a Wall base only once the candidate pose fits', () => {
+		expect(artworkBaseAfterWallFit(3.5, 0, false)).toBe(3.5);
+		expect(artworkBaseAfterWallFit(0, 3.5, true)).toBe(3.5);
 	});
 
 	it('rejects a pose that hangs past the wall end even though its centre still fits', () => {

@@ -187,7 +187,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
-			"lines": 756,
+			"lines": 749,
 			"reason": "The Scene placement binding: controller, preview and commit share one adapter binding lifetime."
 		},
 		{
@@ -663,7 +663,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
 			"name": "createPlacementBinding",
 			"line": 115,
-			"lines": 625,
+			"lines": 618,
 			"reason": "One adapter-binding lifetime over the shared Scene placement controller."
 		},
 		{
@@ -859,7 +859,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-artwork-interaction.svelte.ts",
 			"name": "createStageArtworkInteraction",
 			"line": 91,
-			"lines": 418,
+			"lines": 417,
 			"reason": "The Artwork interaction controller over one captured resize and one lease."
 		},
 		{

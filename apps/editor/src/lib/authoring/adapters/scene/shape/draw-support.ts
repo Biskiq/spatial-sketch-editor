@@ -11,8 +11,9 @@ import type { SceneSupportChoice } from '@portfolio/project-model/scene-planning
 import {
 	draftingSnapIncrementMeters,
 	type StageAdapterContext,
+	type StageAdapterPort,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { pointerFloorSupport, pointerPlaceSupport } from '../pointer-support';
+import { placementSupportAt, pointerFloorSupport } from '../pointer-support';
 import type { ShapePoint } from './outline';
 
 export type PointerSupport = {
@@ -23,26 +24,33 @@ export type PointerSupport = {
 };
 
 /**
- * The visible support under one pointer position, resolved exactly as Place
- * resolves it: the visible ML4 upward face, the snapped X/Z and the canonical
- * Layout support query at that point. The ray hit only says which face is
- * visible; its own height is never the drawing plane's Y.
+ * The support under one pointer position, resolved exactly as Place resolves
+ * it: the visible ML4 upward face in 3D, the Plan cut downward, the snapped X/Z
+ * and the canonical Layout support query at that point. The ray hit only says
+ * which face is visible; its own height is never the drawing plane's Y.
  */
 export function supportPoint(
 	context: StageAdapterContext,
 	css: readonly [number, number],
+	stage: Pick<StageAdapterPort, 'plan' | 'heightSheet'>,
+	altKey = false,
 ): PointerSupport | null {
-	const visible = pointerFloorSupport(context, css, null);
-	if (visible.kind !== 'floor') return null;
-	const support = pointerPlaceSupport(
+	const support = placementSupportAt(
 		context,
-		css,
+		{ css, altKey },
 		draftingSnapIncrementMeters(context.drafting()),
+		stage,
 	);
 	if (support === null) return null;
+	const visible =
+		context.evaluation.renderedReading === 'plan' ? null : pointerFloorSupport(context, css, null);
+	const raw =
+		visible?.kind === 'floor'
+			? { u: visible.worldPoint[0], v: visible.worldPoint[2] }
+			: { u: support.x, v: support.z };
 	return {
 		point: { u: support.x, v: support.z },
-		raw: { u: visible.worldPoint[0], v: visible.worldPoint[2] },
+		raw,
 		elevation: support.elevation,
 		choice: support.choice,
 	};

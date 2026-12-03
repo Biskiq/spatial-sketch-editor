@@ -364,7 +364,7 @@ export function pointerPlaceSupport(
 /** Place's creation support: the visible face in 3D, the Plan cut downward. */
 export function placementSupportAt(
 	context: StageAdapterContext,
-	intent: StagePointerIntent,
+	intent: Pick<StagePointerIntent, 'css' | 'altKey'>,
 	snapStep: number | null,
 	stage: Pick<StageAdapterPort, 'plan' | 'heightSheet'>,
 ): PointerPlacementSupport | null {

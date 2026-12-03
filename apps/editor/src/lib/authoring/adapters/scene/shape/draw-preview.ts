@@ -9,7 +9,12 @@
 import type { Vec3 } from '@portfolio/camera-core/camera';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
-import { MIN_SHAPE_EDGE_METERS, type ShapeKind, type ShapeOutlineAnchor, type ShapePoint } from './outline';
+import {
+	MIN_SHAPE_EDGE_METERS,
+	type ShapeKind,
+	type ShapeOutlineAnchor,
+	type ShapePoint,
+} from './outline';
 
 export type DrawPreview = {
 	readonly entity: SceneFormEntity | null;

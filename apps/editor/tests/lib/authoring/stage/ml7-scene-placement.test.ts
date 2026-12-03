@@ -51,12 +51,17 @@ import {
 	createStageAdapterServices,
 	mountStageAdapter,
 	type StageAdapterContext,
+	type StageAdapterPort,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { createAdapter as createLayoutAdapter } from '$lib/authoring/adapters/layout.adapter';
 import { createAdapter as createSceneAdapter } from '$lib/authoring/adapters/scene.adapter';
 import { armTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
 import { floorSupport, upwardSupportFaces } from '$lib/authoring/adapters/scene/support-occlusion';
-import { planPlaceSupport, snappedPlaceSupport } from '$lib/authoring/adapters/scene/pointer-support';
+import {
+	planPlaceSupport,
+	snappedPlaceSupport,
+} from '$lib/authoring/adapters/scene/pointer-support';
+import { supportPoint } from '$lib/authoring/adapters/scene/shape/draw-support';
 import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/scene-subject-base';
 import { acceptedSceneRoomMembership } from '$lib/authoring/adapters/scene/room-membership';
 import { stageScene } from '$lib/authoring/stage/unit-stage-source';
@@ -246,6 +251,7 @@ describe('ML7 — two-Level qualified surfaces', () => {
 		const context = {
 			snapshot: { domain: { geometry, datumMeters: 0 }, sourceContentId: 'ml7-plan' },
 			evaluation: { rect: RECT, renderedReading: 'plan' },
+			drafting: () => ({ snap: false, snapSuspended: false }),
 			ray: (css: readonly [number, number]) => ({
 				origin: [css[0] - RECT.left, 20, css[1] - RECT.top],
 				direction: [0, -1, 0],
@@ -269,6 +275,14 @@ describe('ML7 — two-Level qualified surfaces', () => {
 		// Raising the horizon to 2.4 puts the cut at the top; it is now visible.
 		const atTop = planPlaceSupport(context, [3, 3], 5.9, 3.5, null);
 		expect(atTop?.elevation).toBeCloseTo(5.9, 9);
+		// Native shape drawing uses the same support policy as Place: the Plan cut,
+		// not the raised face a 3D ray would hit.
+		const stage = {
+			plan: () => ({ kind: 'evaluated', plan: { cutElevationMeters: 4.7, depthMeters: 1.2 } }),
+			heightSheet: undefined,
+		} as unknown as Pick<StageAdapterPort, 'plan' | 'heightSheet'>;
+		const draw = supportPoint(context, [3, 3], stage);
+		expect(draw?.elevation).toBeCloseTo(3.5, 9);
 
 		// Outside every Room the only candidate is the Ground datum below the
 		// slice. Normal Plan placement refuses; Alt is the explicit free path.

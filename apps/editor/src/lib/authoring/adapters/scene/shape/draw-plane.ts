@@ -43,17 +43,8 @@ export function drawingElevation(
 	return planeElevation ?? hover?.elevation ?? datum;
 }
 
-export function worldPointOnSupport(
-	context: StageAdapterContext,
-	point: ShapePoint,
-	planeElevation: number | null,
-	hover: PointerSupport | null,
-): Vec3 {
-	return [
-		point.u,
-		drawingElevation(planeElevation, hover, context.snapshot.domain.datumMeters),
-		point.v,
-	];
+export function worldPointOnSupport(point: ShapePoint, elevation: number): Vec3 {
+	return [point.u, elevation, point.v];
 }
 
 /** Whether a Stage-local point closes on the Free start. */
@@ -62,11 +53,10 @@ export function nearStart(
 	css: readonly [number, number],
 	coarse: boolean,
 	start: ShapePoint | undefined,
-	planeElevation: number | null,
-	hover: PointerSupport | null,
+	elevation: number,
 ): boolean {
 	if (start === undefined) return false;
-	const projected = context.project(worldPointOnSupport(context, start, planeElevation, hover));
+	const projected = context.project(worldPointOnSupport(start, elevation));
 	if (projected === null) return false;
 	const x = projected[0] - context.evaluation.rect.left;
 	const y = projected[1] - context.evaluation.rect.top;
