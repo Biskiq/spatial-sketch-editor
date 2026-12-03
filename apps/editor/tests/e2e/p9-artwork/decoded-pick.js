@@ -105,10 +105,12 @@
 		}
 		const cache = createArtworkAlphaCache();
 		const getImageData = CanvasRenderingContext2D.prototype.getImageData;
-		let tileReads = 0;
+		const reads = { count: 0 };
+		const readCount = () => reads.count;
 		let failRead = false;
+		/** @param {Parameters<typeof getImageData>} args */
 		CanvasRenderingContext2D.prototype.getImageData = function (...args) {
-			tileReads++;
+			reads.count++;
 			if (failRead) throw new Error('Readback unavailable');
 			return getImageData.apply(this, args);
 		};
@@ -117,16 +119,16 @@
 			const sample = (/** @type {(typeof sources)[number]} */ source) =>
 				source.hit(20.5 / width, 1 - 20.5 / height);
 			for (const entry of sources) if (sample(entry) !== 'clear') throw new Error('Decoded tile differs.');
-			if (tileReads !== 40) throw new Error('Expected one tile per sampled source.');
+			if (readCount() !== 40) throw new Error('Expected one tile per sampled source.');
 			for (const entry of sources.slice(8)) sample(entry);
-			if (tileReads !== 40) throw new Error('The 32 most recent tiles should remain live.');
+			if (readCount() !== 40) throw new Error('The 32 most recent tiles should remain live.');
 			sample(sources[0]);
-			if (tileReads !== 41) throw new Error('The oldest source tile should have been evicted.');
+			if (readCount() !== 41) throw new Error('The oldest source tile should have been evicted.');
 			failRead = true;
 			const fault = cache.source(bitmap);
 			if (sample(fault) !== 'picking-unavailable') throw new Error('Readback failure must be typed.');
 			failRead = false;
-			if (sample(fault) !== 'picking-unavailable' || tileReads !== 42)
+			if (sample(fault) !== 'picking-unavailable' || readCount() !== 42)
 				throw new Error('A terminal source must stay unavailable without further reads.');
 			if (sample(cache.source(bitmap)) !== 'clear') throw new Error('Replacement must restore sampling.');
 			for (const entry of sources) entry.release();
@@ -134,7 +136,7 @@
 			CanvasRenderingContext2D.prototype.getImageData = getImageData;
 			cache.dispose();
 		}
-		return { backend: host.dataset.backend, pending, witnesses, tileReads, retainedTiles: 32 };
+		return { backend: host.dataset.backend, pending, witnesses, tileReads: readCount(), retainedTiles: 32 };
 	} finally {
 		representation.dispose();
 		images.dispose();
