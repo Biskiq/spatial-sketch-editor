@@ -10,6 +10,7 @@ export type RouteDeps = {
 	readonly app: FastifyInstance;
 	readonly pool: DatabasePool;
 	readonly sessionsEnabled: boolean;
+	readonly sessionCookieName: string;
 	readonly objectStore?: ObjectStore;
 	readonly objectNamespace: string;
 	readonly lifecyclePolicy: ProjectLifecyclePolicy;

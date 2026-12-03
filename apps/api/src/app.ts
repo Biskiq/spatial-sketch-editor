@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import secureSession from '@fastify/secure-session';
 import Fastify, {
 	type FastifyInstance,
@@ -29,6 +30,8 @@ export type ApiAppOptions = {
 	pool: DatabasePool;
 	apiOrigin?: string;
 	editorOrigin?: string;
+	editorOriginAliases?: readonly string[];
+	localSessionScope?: string;
 	sessionKey?: Buffer;
 	objectStore?: ObjectStore;
 	/** Deployment-owned key namespace; production passes `R2_OBJECT_NAMESPACE`. */
@@ -57,6 +60,8 @@ export function createApp({
 	pool,
 	apiOrigin,
 	editorOrigin,
+	editorOriginAliases = [],
+	localSessionScope,
 	sessionKey,
 	objectStore,
 	objectNamespace = 'default',
@@ -74,7 +79,12 @@ export function createApp({
 				: logger;
 	const app = Fastify({ logger: safeLogger, bodyLimit: BODY_LIMIT_BYTES, trustProxy });
 	const sessionsEnabled = sessionKey !== undefined;
-	const expectedBrowserOrigin = editorOrigin ?? apiOrigin;
+	const allowedOrigins = new Set(
+		[editorOrigin ?? apiOrigin, ...editorOriginAliases].filter(Boolean),
+	);
+	const sessionCookieName = localSessionScope
+		? `${SESSION_COOKIE_NAME}-${localSessionScope}`
+		: SESSION_COOKIE_NAME;
 	app.addContentTypeParser(
 		'application/octet-stream',
 		async (_request: FastifyRequest, payload: FastifyRequest['raw']) => payload,
@@ -83,13 +93,13 @@ export function createApp({
 	if (sessionKey !== undefined) {
 		app.register(secureSession, {
 			sessionName: SESSION_NAME,
-			cookieName: SESSION_COOKIE_NAME,
+			cookieName: sessionCookieName,
 			key: sessionKey,
 			expiry: SESSION_EXPIRY_SECONDS,
 			cookie: {
 				path: '/',
 				httpOnly: true,
-				secure: true,
+				secure: localSessionScope === undefined,
 				sameSite: 'lax',
 				maxAge: SESSION_EXPIRY_SECONDS,
 			},
@@ -112,10 +122,31 @@ export function createApp({
 		await Promise.all([poolClose, objectStoreClose]);
 	});
 
-	if (editorOrigin || apiOrigin) {
+	app.addHook('onRequest', async (request, reply) => {
+		if (!request.url.startsWith('/auth/')) return;
+		reply.header('Cache-Control', 'private, no-store').header('X-Auth-Request-Id', randomUUID());
+	});
+	app.addHook('onResponse', async (request, reply) => {
+		const id = reply.getHeader('X-Auth-Request-Id');
+		if (
+			!id ||
+			(reply.statusCode < 400 && reply.getHeader('X-Auth-Session') !== 'cookie_invalid_or_expired')
+		)
+			return;
+		request.log.info(
+			{
+				authRequestId: id,
+				status: reply.statusCode,
+				session: reply.getHeader('X-Auth-Session'),
+			},
+			'Authentication request failed',
+		);
+	});
+
+	if (allowedOrigins.size > 0) {
 		app.addHook('onRequest', async (request, reply) => {
 			const origin = request.headers.origin;
-			if (origin === expectedBrowserOrigin) {
+			if (origin && allowedOrigins.has(origin)) {
 				reply
 					.header('Access-Control-Allow-Origin', origin)
 					.header('Access-Control-Allow-Credentials', 'true')
@@ -125,17 +156,17 @@ export function createApp({
 					// My Objects reads these headers to verify the item it listed.
 					.header(
 						'Access-Control-Expose-Headers',
-						'ETag, X-Library-Format-Version, X-Library-Kind',
+						'ETag, X-Library-Format-Version, X-Library-Kind, X-Auth-Request-Id, X-Auth-Session',
 					);
 			}
 			if (request.method === 'OPTIONS') {
-				if (!origin || origin !== expectedBrowserOrigin) {
+				if (!origin || !allowedOrigins.has(origin)) {
 					return reply.code(403).send(errorBody('forbidden', 'Forbidden'));
 				}
 				return reply.code(204).send();
 			}
 			const unsafeBrowserRequest = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
-			if (unsafeBrowserRequest && expectedBrowserOrigin && origin !== expectedBrowserOrigin) {
+			if (unsafeBrowserRequest && (!origin || !allowedOrigins.has(origin))) {
 				return reply.code(403).send(errorBody('forbidden', 'Forbidden'));
 			}
 		});
@@ -182,6 +213,7 @@ export function createApp({
 		app,
 		pool,
 		sessionsEnabled,
+		sessionCookieName,
 		objectStore,
 		objectNamespace,
 		lifecyclePolicy,

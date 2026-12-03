@@ -2,64 +2,84 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
+	import { authDiagnosticText, createProjectAuth, projectAuthReturnTo, ProjectAuthError } from '$lib/platform/project-identity';
 
 	type Mode = 'login' | 'register' | 'enroll';
 
-	const apiOrigin = env.PUBLIC_API_ORIGIN?.replace(/\/+$/, '') ?? '';
-	const intentValues = page.url.searchParams.getAll('intent');
-	const intent = intentValues.length === 1 && intentValues[0] === 'save' ? 'save' : 'projects';
+	const apiOrigin = projectApiOrigin();
+	const auth = apiOrigin ? createProjectAuth(apiOrigin) : null;
+	const intent = $derived(page.url.searchParams.get('intent') === 'save' ? 'save' : 'projects');
+	const returnTo = $derived(projectAuthReturnTo(page.url.searchParams.get('returnTo')));
+	const cancelTo = $derived(intent === 'save'
+		? `/?auth=cancelled&intent=save${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`
+		: returnTo ?? '/');
 	const usernamePattern = /^[A-Za-z0-9_.-]{3,32}$/;
 	let mode = $state<Mode>('login');
 	let username = $state('');
 	let password = $state('');
 	let busy = $state(false);
+	let checking = $state(auth !== null);
 	let notice = $state('');
-	let currentSession = $state(false);
+	let diagnostic = $state('');
 
-	function endpoint(path: string): string {
-		return `${apiOrigin}${path}`;
+	async function continueAfterSignIn(): Promise<void> {
+		let destination = returnTo ?? '/projects';
+		if (intent === 'save') {
+			const { readPendingCapture } = await import('$lib/authoring/save/pending-capture');
+			const pending = readPendingCapture();
+			if (pending.status === 'ready') {
+				const url = new URL(
+					projectAuthReturnTo(returnTo, pending.project.id) ?? `/project/${encodeURIComponent(pending.project.id)}/spatial`,
+					page.url.origin,
+				);
+				url.searchParams.set('resume-save', '1');
+				destination = url.pathname + url.search;
+			} else {
+				// Keep the existing recovery screen for incompatible or expired captures.
+				destination = '/?auth=success&intent=save';
+			}
+		}
+		await goto(destination, { replaceState: true });
 	}
 
-	function messageFrom(body: unknown): string | null {
-		if (typeof body !== 'object' || body === null || !('error' in body)) return null;
-		const error = (body as { error?: unknown }).error;
-		if (typeof error !== 'object' || error === null || !('message' in error)) return null;
-		const message = (error as { message?: unknown }).message;
-		return typeof message === 'string' && message ? message : null;
+	function showFailure(error: unknown): void {
+		notice = error instanceof ProjectAuthError ? error.message : 'Sign-in could not continue. Try again.';
+		diagnostic = authDiagnosticText(error) || 'sign-in · continuation_failed';
 	}
 
 	onMount(() => {
-		if (!apiOrigin) return;
-		void fetch(endpoint('/auth/me'), { credentials: 'include' })
-			.then(async (response) => {
-				if (!response.ok) return;
-				const value: unknown = await response.json();
-				if (typeof value !== 'object' || value === null || !('authenticated' in value) || value.authenticated !== true) return;
-				currentSession = true;
-				const credentials = await fetch(endpoint('/auth/credentials'), { credentials: 'include' });
-				const enrollment: unknown = credentials.ok ? await credentials.json() : null;
-				if (typeof enrollment === 'object' && enrollment !== null && 'enrolled' in enrollment && enrollment.enrolled === false) {
+		if (!auth) return;
+		const controller = new AbortController();
+		void (async () => {
+			try {
+				const session = await auth.getSession(controller.signal);
+				if (controller.signal.aborted || !session.authenticated) return;
+				if (!await auth.getCredentialStatus(controller.signal)) {
 					mode = 'enroll';
-				} else {
-					void goto(intent === 'save' ? '/?auth=success&intent=save' : '/projects', { replaceState: true });
+				} else if (!controller.signal.aborted) {
+					await continueAfterSignIn();
 				}
-			})
-			.catch(() => undefined);
+			} catch (error) {
+				if (!controller.signal.aborted) showFailure(error);
+			} finally {
+				if (!controller.signal.aborted) checking = false;
+			}
+		})();
+		return () => controller.abort();
 	});
 
 	function setMode(next: 'login' | 'register'): void {
 		mode = next;
 		notice = '';
+		diagnostic = '';
 		password = '';
 	}
 
 	async function submit(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
-		if (!apiOrigin) {
-			notice = 'Sign-in is unavailable because the Cloud service is not configured.';
-			return;
-		}
+		if (!auth || busy || checking) return;
+		diagnostic = '';
 		if (!usernamePattern.test(username)) {
 			notice = 'Username must be 3–32 characters using letters, numbers, dot, underscore or hyphen.';
 			return;
@@ -72,21 +92,11 @@
 		busy = true;
 		notice = '';
 		try {
-			const path = mode === 'enroll' ? '/auth/credentials' : mode === 'register' ? '/auth/register' : '/auth/login';
-			const response = await fetch(endpoint(path), {
-				method: 'POST',
-				credentials: 'include',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ username, password })
-			});
-			const body: unknown = await response.json().catch(() => null);
-			if (!response.ok) throw new Error(messageFrom(body) ?? 'Sign-in was rejected. Check your details and try again.');
-			if (typeof body !== 'object' || body === null || !('authenticated' in body) || body.authenticated !== true) {
-				throw new Error('The server did not confirm the sign-in session.');
-			}
-			await goto(intent === 'save' ? '/?auth=success&intent=save' : '/?auth=success&intent=projects', { replaceState: true });
+			await auth.submitCredentials(mode === 'enroll' ? 'credentials' : mode, username, password);
+			password = '';
+			await continueAfterSignIn();
 		} catch (error) {
-			notice = error instanceof Error ? error.message : 'Sign-in failed. Try again.';
+			showFailure(error);
 		} finally {
 			busy = false;
 		}
@@ -108,10 +118,9 @@
 					? 'Create an account to save and open your cloud projects.'
 					: 'Sign in to save and open your cloud projects.'}
 		</p>
-		{#if currentSession && mode !== 'enroll'}
-			<p class="status">You are already signed in.</p>
-			<a class="button primary" href={intent === 'save' ? '/?auth=success&intent=save' : '/projects'}>Continue</a>
-		{:else if !apiOrigin}
+		{#if checking}
+			<p role="status">Checking session…</p>
+		{:else if !auth}
 			<p class="status" role="alert">Sign-in needs the Cloud API. You can still edit locally.</p>
 		{:else}
 			<form onsubmit={submit}>
@@ -129,7 +138,6 @@
 					required
 				/>
 				<p class="hint">Use 8–128 characters for the password.</p>
-				{#if notice}<p class="status" role="alert">{notice}</p>{/if}
 				<button class="primary" type="submit" disabled={busy}>
 					{busy ? 'Please wait…' : mode === 'enroll' ? 'Save password' : mode === 'register' ? 'Create account' : 'Sign in'}
 				</button>
@@ -143,7 +151,12 @@
 				</p>
 			{/if}
 		{/if}
-		<a class="back-link" href="/">Back to editing</a>
+		{#if notice}<p class="status" role="alert">{notice}</p>{/if}
+		{#if diagnostic}
+			<p><code>{diagnostic}</code></p>
+			<button type="button" onclick={() => void navigator.clipboard?.writeText(diagnostic)}>Copy details</button>
+		{/if}
+		<a class="back-link" href={cancelTo}>Back to editing</a>
 	</section>
 </main>
 
@@ -159,8 +172,8 @@
 	input { width: 100%; padding: 0.7rem 0.75rem; border: 1px solid #635a6f; border-radius: 0.4rem; background: #111117; color: inherit; font: inherit; box-sizing: border-box; }
 	input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #c9a9ff; outline-offset: 2px; }
 	.hint { margin: 0.1rem 0 0.5rem; color: #bcb5c4; font-size: 0.8rem; }
-	button, .button { display: inline-block; width: fit-content; padding: 0.65rem 0.85rem; border: 1px solid #635a6f; border-radius: 0.4rem; background: #292632; color: inherit; font: inherit; cursor: pointer; text-decoration: none; }
-	button:hover:not(:disabled), .button:hover { border-color: #c9a9ff; }
+	button { display: inline-block; width: fit-content; padding: 0.65rem 0.85rem; border: 1px solid #635a6f; border-radius: 0.4rem; background: #292632; color: inherit; font: inherit; cursor: pointer; text-decoration: none; }
+	button:hover:not(:disabled) { border-color: #c9a9ff; }
 	button:disabled { cursor: default; opacity: 0.55; }
 	.primary { border-color: #b997f2; background: #8f69c8; color: var(--shell-white); }
 	.status { color: #e3c4c4; line-height: 1.4; }

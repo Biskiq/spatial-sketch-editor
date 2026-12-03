@@ -13,7 +13,7 @@
 	 * approved.
 	 */
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 
 	import type { StageAdapterServices } from '../../../stage/stage-adapter-host';
 	import { type TypedResource } from '@portfolio/project-model/units';
@@ -38,7 +38,7 @@
 	const projectId = untrack(() => services.stage.snapshot().acceptedRevision.projectId);
 	const session = new CreatorImportSession({
 		projectId,
-		apiOrigin: env.PUBLIC_API_ORIGIN ?? ''
+		apiOrigin: projectApiOrigin() ?? ''
 	});
 
 	let view = $state<CreatorImportSessionState>(session.state());

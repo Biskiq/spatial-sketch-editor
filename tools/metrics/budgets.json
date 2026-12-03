@@ -17,7 +17,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/project-session/project-session.svelte.ts",
-			"lines": 1335,
+			"lines": 1330,
 			"reason": "The project session root: load, replacement, lifecycle and Save share one epoch and one admission path."
 		},
 		{

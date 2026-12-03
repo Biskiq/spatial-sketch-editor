@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { projectLoginUrl } from '$lib/platform/project-identity';
 	import { LAYOUT_DIMENSION_LIMIT_MESSAGE } from '@portfolio/layout-core/geometry';
 	import { STARTER_TEMPLATES } from '../starter-gallery';
 	import type { StageBootPanelView } from '../../workspace/protocol';
@@ -27,7 +29,8 @@
 			<p>This project does not exist for your account.</p>
 		{:else if boot.status === 'forbidden'}
 			<h1>Sign-in required</h1>
-			<p>This project belongs to another session.</p>
+			<p>Sign in to open this project.</p>
+			<a href={projectLoginUrl(page.url.searchParams.get('resume-save') === '1' ? 'save' : 'projects', page.url.pathname + page.url.search)}>Sign in</a>
 		{:else if boot.status === 'refused'}
 			<h1>Unsupported project source</h1>
 			<p>

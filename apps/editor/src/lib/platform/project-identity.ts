@@ -16,7 +16,7 @@ export type ProjectSession =
 
 export type ProjectAuth = {
 	getSession(signal?: AbortSignal): Promise<ProjectSession>;
-	signIn: (intent?: ProjectLoginIntent) => void | Promise<void>;
+	signIn: (intent?: ProjectLoginIntent, returnTo?: string) => void | Promise<void>;
 	signOut: (signal?: AbortSignal) => Promise<void>;
 };
 
@@ -56,7 +56,7 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 }
 
 function errorCodeForStatus(status: number): ProjectPersistenceErrorCode {
-	if (status === 401 || status === 403) return 'auth';
+	if (status === 401) return 'auth';
 	if (status === 404) return 'not-found';
 	if (status === 409) return 'conflict';
 	if (status === 413) return 'too-large';
@@ -64,76 +64,237 @@ function errorCodeForStatus(status: number): ProjectPersistenceErrorCode {
 	return 'invalid';
 }
 
-async function requestJson(
+const AUTH_MESSAGES: Readonly<Record<string, string>> = {
+	invalid_login: 'Username or password is incorrect.',
+	invalid_credentials: 'Check the username and password requirements.',
+	credentials_unavailable: 'Username or account is already registered.',
+	rate_limited: 'Too many attempts. Try again later.',
+	auth_busy: 'Authentication is busy. Try again shortly.',
+	forbidden: 'The Cloud API refused this editor origin.',
+	unauthorized: 'Your session needs sign-in.',
+};
+
+type AuthDiagnostic = Readonly<{
+	stage: string;
+	status?: number;
+	code: string;
+	requestId?: string;
+}>;
+
+export class ProjectAuthError extends ProjectPersistenceError {
+	constructor(
+		message: string,
+		readonly diagnostic: AuthDiagnostic,
+	) {
+		super(
+			diagnostic.status ? errorCodeForStatus(diagnostic.status) : 'network',
+			message,
+			diagnostic.status,
+			diagnostic.code,
+		);
+	}
+}
+
+export function authDiagnosticText(error: unknown): string {
+	if (!(error instanceof ProjectAuthError)) return '';
+	const { stage, status, code, requestId } = error.diagnostic;
+	return [stage, status === undefined ? null : `HTTP ${status}`, code, requestId]
+		.filter(Boolean)
+		.join(' · ');
+}
+
+const SAFE_SESSION_CODES = [
+	'authenticated',
+	'cookie_missing',
+	'cookie_invalid_or_expired',
+	'sessions_disabled',
+];
+
+function record(value: unknown): Record<string, unknown> | null {
+	return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+async function authRequest(
 	fetchImpl: FetchLike,
 	origin: string,
-	path: string,
+	stage: 'login' | 'register' | 'credentials' | 'me' | 'logout',
 	init: RequestInit,
 	signal?: AbortSignal,
-): Promise<unknown> {
+) {
 	let response: Response;
 	try {
-		response = await fetchImpl(`${origin}${path}`, {
+		response = await fetchImpl(`${origin}/auth/${stage}`, {
 			...init,
 			credentials: 'include',
+			cache: 'no-store',
+			redirect: 'error',
 			signal,
 			headers: {
 				Accept: 'application/json',
 				...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-				...(init.headers ?? {}),
 			},
 		});
 	} catch (error) {
 		if (isAbort(error, signal)) throw error;
-		throw new ProjectPersistenceError('network', 'Cloud request failed');
+		throw new ProjectAuthError('The Cloud API could not be reached.', {
+			stage,
+			code: 'request_failed',
+		});
 	}
-	let body: unknown = null;
-	if (response.status !== 204) {
-		try {
-			body = await response.json();
-		} catch {
-			// An empty error body is mapped by status below.
-		}
+	const requestId = response.headers.get('X-Auth-Request-Id');
+	const diagnostic = {
+		stage,
+		status: response.status,
+		...(requestId && /^[a-f0-9-]{36}$/.test(requestId) ? { requestId } : {}),
+	};
+	const body: unknown = await response.json().catch(() => null);
+	const serverCode = record(record(body)?.error)?.code;
+	if (!response.ok) {
+		const known = typeof serverCode === 'string' && Object.hasOwn(AUTH_MESSAGES, serverCode);
+		const code = known
+			? serverCode
+			: response.status >= 500
+				? 'service_unavailable'
+				: 'request_rejected';
+		throw new ProjectAuthError(
+			known
+				? AUTH_MESSAGES[serverCode]
+				: response.status >= 500
+					? 'The Cloud API is unavailable.'
+					: 'The Cloud API rejected the request.',
+			{ ...diagnostic, code },
+		);
 	}
-	if (response.ok) return body;
-	throw new ProjectPersistenceError(
-		errorCodeForStatus(response.status),
-		`Cloud request failed (${response.status})`,
-		response.status,
-	);
+	const sessionCode = response.headers.get('X-Auth-Session');
+	return {
+		body,
+		diagnostic,
+		sessionCode:
+			sessionCode && SAFE_SESSION_CODES.includes(sessionCode) ? sessionCode : 'session_unconfirmed',
+	};
 }
 
-function readSession(value: unknown): ProjectSession {
-	if (value !== null && typeof value === 'object') {
-		const session = value as { authenticated?: unknown; user?: unknown };
-		const user = session.user;
-		if (session.authenticated === true && user !== null && typeof user === 'object') {
-			const id = (user as { id?: unknown }).id;
-			if (typeof id === 'string') return { authenticated: true, user: { id } };
-		}
-	}
-	return { authenticated: false };
+function readSession(value: unknown): ProjectSession | null {
+	const session = record(value);
+	if (session?.authenticated === false) return { authenticated: false };
+	const id = record(session?.user)?.id;
+	return session?.authenticated === true && typeof id === 'string' && id.length > 0
+		? { authenticated: true, user: { id } }
+		: null;
 }
 
-export function createProjectAuth(apiOrigin: string, fetchImpl?: FetchLike): ProjectAuth {
+/** Only a project address can continue an Open or carry the Stage posture through a Save. */
+export function projectAuthReturnTo(value: string | null, projectId?: string): string | null {
+	if (!value?.startsWith('/project/') || value.includes('\\')) return null;
+	const url = new URL(value, 'https://editor.invalid');
+	const match = /^\/project\/([^/]+)\/spatial$/.exec(url.pathname);
+	if (!match || url.origin !== 'https://editor.invalid') return null;
+	let id: string;
+	try {
+		id = decodeURIComponent(match[1]);
+	} catch {
+		return null;
+	}
+	if (id.includes('/') || id.includes('\\') || (projectId !== undefined && id !== projectId))
+		return null;
+	const query = new URLSearchParams();
+	if (url.searchParams.get('entry') === 'studio') {
+		query.set('entry', 'studio');
+		const object = url.searchParams.get('object');
+		if (object) query.set('object', object);
+	}
+	return url.pathname + (query.size ? `?${query}` : '');
+}
+
+export function projectLoginUrl(intent: ProjectLoginIntent, returnTo?: string): string {
+	const query = new URLSearchParams({ intent });
+	const destination = projectAuthReturnTo(returnTo ?? null);
+	if (destination) query.set('returnTo', destination);
+	return `/login?${query}`;
+}
+
+export function createProjectAuth(apiOrigin: string, fetchImpl?: FetchLike) {
 	const origin = normalizeApiOrigin(apiOrigin);
 	const requestFetch = fetchImpl ?? globalThis.fetch?.bind(globalThis);
 	if (!origin || !requestFetch) {
 		throw new ProjectPersistenceError('configuration', 'Cloud requests are unavailable');
 	}
+	const request = (
+		stage: Parameters<typeof authRequest>[2],
+		init: RequestInit,
+		signal?: AbortSignal,
+	) => authRequest(requestFetch, origin, stage, init, signal);
+
+	async function checkSession(signal?: AbortSignal) {
+		const result = await request('me', { method: 'GET' }, signal);
+		const session = readSession(result.body);
+		if (!session)
+			throw new ProjectAuthError('The Cloud API returned an invalid session response.', {
+				...result.diagnostic,
+				code: 'invalid_response',
+			});
+		return { ...result, session };
+	}
 
 	return {
-		getSession: (signal) =>
-			requestJson(requestFetch, origin, '/auth/me', { method: 'GET' }, signal).then(readSession),
-		signIn: (intent = 'projects') => {
+		getSession: (signal?: AbortSignal) => checkSession(signal).then(({ session }) => session),
+		async getCredentialStatus(signal?: AbortSignal): Promise<boolean> {
+			const result = await request('credentials', { method: 'GET' }, signal);
+			const enrolled = record(result.body)?.enrolled;
+			if (typeof enrolled !== 'boolean')
+				throw new ProjectAuthError('Credential status is unavailable.', {
+					...result.diagnostic,
+					code: 'invalid_response',
+				});
+			return enrolled;
+		},
+		async submitCredentials(
+			stage: 'login' | 'register' | 'credentials',
+			username: string,
+			password: string,
+		): Promise<void> {
+			const result = await request(stage, {
+				method: 'POST',
+				body: JSON.stringify({ username, password }),
+			});
+			const issued = readSession(result.body);
+			if (!issued?.authenticated)
+				throw new ProjectAuthError('The Cloud API did not issue a session.', {
+					...result.diagnostic,
+					code: 'invalid_response',
+				});
+			const checked = await checkSession();
+			if (!checked.session.authenticated || checked.session.user.id !== issued.user.id) {
+				throw new ProjectAuthError(
+					'The browser could not verify the new session. Your work is still available in this tab.',
+					{
+						...checked.diagnostic,
+						code: checked.session.authenticated ? 'identity_mismatch' : checked.sessionCode,
+					},
+				);
+			}
+		},
+		signIn: (intent: ProjectLoginIntent = 'projects', returnTo?: string) => {
 			if (typeof window === 'undefined')
 				throw new ProjectPersistenceError('configuration', 'Sign-in is unavailable');
-			window.location.assign(`/login?intent=${encodeURIComponent(intent)}`);
+			window.location.assign(projectLoginUrl(intent, returnTo));
 		},
-		signOut: (signal) =>
-			requestJson(requestFetch, origin, '/auth/logout', { method: 'POST' }, signal).then(
-				() => undefined,
-			),
+		async signOut(signal?: AbortSignal) {
+			await request('logout', { method: 'POST' }, signal);
+			const checked = await checkSession(signal);
+			if (checked.session.authenticated)
+				throw new ProjectAuthError('Sign-out could not be verified.', {
+					...checked.diagnostic,
+					code: 'session_still_active',
+				});
+		},
+	} satisfies ProjectAuth & {
+		getCredentialStatus(signal?: AbortSignal): Promise<boolean>;
+		submitCredentials(
+			stage: 'login' | 'register' | 'credentials',
+			username: string,
+			password: string,
+		): Promise<void>;
 	};
 }
 

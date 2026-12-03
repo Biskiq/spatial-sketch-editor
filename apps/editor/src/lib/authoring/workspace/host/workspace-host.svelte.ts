@@ -10,7 +10,7 @@ import { onDestroy } from 'svelte';
 import { createFeatureLifecycle } from '$lib/authoring/workspace/lifecycle-runner';
 import { late, type FeatureLifecycle } from '$lib/authoring/workspace/protocol';
 import { goto } from '$app/navigation';
-import { env } from '$env/dynamic/public';
+import { projectApiOrigin } from '$lib/platform/api-origin';
 import { aimThroughWindows } from '$lib/authoring/look/aim-through-windows';
 import { perfMark } from '$lib/platform/perf-marks';
 import { installPerfWorkObserver } from '$lib/platform/perf-work';
@@ -111,9 +111,9 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const routeInput = createRouteInput(() => input.page());
 	const { projectId, intent, studioEntry, placeCopyItem } = routeInput;
 	const subjectScope = createSubjectScope();
-
-	const api: ProjectApi | null = createProjectApi({ apiOrigin: env.PUBLIC_API_ORIGIN });
-	const auth = env.PUBLIC_API_ORIGIN ? createProjectAuth(env.PUBLIC_API_ORIGIN) : null;
+	const apiOrigin = projectApiOrigin();
+	const api: ProjectApi | null = createProjectApi({ apiOrigin });
+	const auth = apiOrigin ? createProjectAuth(apiOrigin) : null;
 	const session = createStageSession({ sessionEpoch: 'session:route-boot' });
 	const materialProofs = createMaterialProofRegistry();
 	// Finish target analysis reads the exact approved derivative bytes the Stage draws.
@@ -144,7 +144,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	onDestroy(() => finishTiles.dispose());
 	const stageAssets = createStageAssetLeases({
 		session,
-		apiOrigin: env.PUBLIC_API_ORIGIN ?? '',
+		apiOrigin: apiOrigin ?? '',
 		projectId,
 		resolveArtwork: async (image, signal) => {
 			if (api === null) throw new Error('Artwork storage is unavailable.');

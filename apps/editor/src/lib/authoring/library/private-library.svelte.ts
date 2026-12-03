@@ -15,7 +15,7 @@
  * Images stay out of this module's identity: a thumbnail is best-effort and a
  * failed one falls back to the swatch.
  */
-import { env } from '$env/dynamic/public';
+import { projectApiOrigin } from '$lib/platform/api-origin';
 import type { Finish } from '@portfolio/project-model/materials';
 import type { FinishTileSource } from '$lib/render/materials/finish-tiles.svelte';
 import { scaleTilePng } from '$lib/render/materials/sample-tile-derivatives';
@@ -74,7 +74,7 @@ export function createPrivateLibrarySession(input: {
 }) {
 	const client =
 		input.client ??
-		createMaterialLibraryClient({ apiOrigin: input.apiOrigin ?? env.PUBLIC_API_ORIGIN ?? '' });
+		createMaterialLibraryClient({ apiOrigin: input.apiOrigin ?? projectApiOrigin() ?? '' });
 	let status = $state<PrivateLibraryStatus>('idle');
 	let error = $state<string | null>(null);
 	let items = $state.raw<PrivateLibraryItem[]>([]);

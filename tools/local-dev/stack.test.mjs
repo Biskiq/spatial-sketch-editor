@@ -161,7 +161,8 @@ test('stack environment replaces inherited production values with loopback ones'
 	assert.equal(env.PORT, '50002');
 	assert.equal(env.API_ORIGIN, 'http://localhost:50002');
 	assert.equal(env.EDITOR_ORIGIN, 'http://localhost:50003');
-	assert.equal(env.PUBLIC_API_ORIGIN, 'http://localhost:50002');
+	assert.equal(env.PUBLIC_API_ORIGIN, '/api');
+	assert.equal(env.BISKIQ_LOCAL_SESSION_SCOPE, state.namespace);
 	assert.equal(env.SESSION_KEY, state.credentials.sessionKey);
 	assert.equal(env.R2_ENDPOINT, 'http://127.0.0.1:50001');
 	assert.equal(env.R2_BUCKET, state.bucket);

@@ -14,7 +14,7 @@
 	 * stays listed and removable but can never be armed.
 	 */
 	import { onMount, untrack } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { projectApiOrigin } from '$lib/platform/api-origin';
 	import {
 		GROUP_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		groupLibraryTemplate,
@@ -36,7 +36,7 @@
 
 	let {
 		services,
-		client = createGroupLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' }),
+		client = createGroupLibraryClient({ apiOrigin: projectApiOrigin() ?? '' }),
 		startOpen = false,
 		showToggle = true
 	}: {

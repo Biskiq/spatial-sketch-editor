@@ -621,12 +621,12 @@
 		if (intake === null) return;
 		message = 'Reading your saved object…';
 		try {
-			const [{ createFormLibraryClient }, { env }, { evaluateFormMesh }] = await Promise.all([
+			const [{ createFormLibraryClient }, { projectApiOrigin }, { evaluateFormMesh }] = await Promise.all([
 				import('./library/client'),
-				import('$env/dynamic/public'),
+				import('$lib/platform/api-origin'),
 				import('$lib/content/form-evaluation')
 			]);
-			const client = createFormLibraryClient({ apiOrigin: env.PUBLIC_API_ORIGIN ?? '' });
+			const client = createFormLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
 			const listed = (await client.list()).find((item) => item.id === intake.itemId);
 			if (listed === undefined) {
 				message = 'That saved object is no longer in My Objects.';

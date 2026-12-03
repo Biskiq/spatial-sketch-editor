@@ -38,7 +38,9 @@ images. Later runs reuse them.
 
 | Command | Effect |
 | --- | --- |
-| `npm run dev:local` | Start or resume the stack and run the API/editor in the foreground. |
+| `npm run dev:local` | Start the stack and sign the browser into the worktree’s developer account. |
+| `npm run dev:local -- --manual-auth` | Use the normal username/password flow. Clears the automatic developer session on first entry and keeps existing manual sessions. |
+| `npm run dev:local -- --guest` | Start each browser signed out on first entry. You can then sign in or register to test guest Save recovery. |
 | `Ctrl+C` | Stop the API, the editor and the Compose services. Data is preserved. |
 | `npm run dev:local:stop` | Same stop from another terminal; data is preserved. |
 | `npm run dev:local:reset` | **Destructive.** Stop and delete the local PostgreSQL and object-storage volumes and the local stack state. |
@@ -99,8 +101,17 @@ stopping), because the state file is how a restart finds its existing data.
 values from `.local/dev-stack.json`. A developer's deployed database or R2
 credentials cannot be reached by this stack.
 
-The test-only authentication seam is deliberately absent: `dev:local` never sets
-`E2E_TEST_AUTH_SECRET`. Sign-in uses the normal username/password account flow.
+Open the printed editor URL directly in your browser. The default mode checks the
+session and signs in as `google:e2e-local-developer` on the first visit. The Vite
+server calls the existing test-auth endpoint with a fresh private bearer generated
+by the supervisor. The browser receives the same HTTP-only session cookie as a
+normal login. The cookie name and database are scoped to the worktree, so other
+local stacks have independent sessions and projects. Signing out keeps the browser
+signed out for the current stack run.
+
+The landing page and Projects show the verified identity. Open `/api/auth/me`
+on the editor origin to inspect the session response and its diagnostic headers.
+The manual and guest modes start without the test-auth endpoint.
 
 ### Object storage and production safety
 

@@ -22,13 +22,10 @@ import {
 
 import type { RouteDeps } from './deps.js';
 
-const SESSION_COOKIE_NAME = 'museum-editor-session';
-
 export function registerAuthRoutes(deps: RouteDeps): void {
-	const { app, pool, sessionsEnabled, testAuth, authState } = deps;
+	const { app, pool, sessionsEnabled, sessionCookieName, testAuth, authState } = deps;
 	for (const action of ['register', 'login', 'credentials'] as const) {
 		app.post(`/auth/${action}`, { bodyLimit: 2048 }, async (request, reply) => {
-			reply.header('Cache-Control', 'no-store');
 			if (!sessionsEnabled) return authUnavailable(reply);
 			const existingUserId = sessionUserId(request, sessionsEnabled);
 			if (action === 'credentials' && !existingUserId) return unauthorized(reply);
@@ -105,7 +102,6 @@ export function registerAuthRoutes(deps: RouteDeps): void {
 		});
 	}
 	app.get('/auth/credentials', async (request, reply) => {
-		reply.header('Cache-Control', 'no-store');
 		const userId = sessionUserId(request, sessionsEnabled);
 		if (!userId) return unauthorized(reply);
 		try {
@@ -116,18 +112,19 @@ export function registerAuthRoutes(deps: RouteDeps): void {
 	});
 
 	app.get('/auth/me', async (request, reply) => {
-		reply.header('Cache-Control', 'no-store');
 		const userId = sessionUserId(request, sessionsEnabled);
-		app.log.info(
-			{
-				auth: {
-					stage: 'session',
-					hasCookie: request.headers.cookie?.includes(`${SESSION_COOKIE_NAME}=`) ?? false,
-					authenticated: Boolean(userId),
-				},
-			},
-			'Authentication session checked',
+		const hasCookie = Object.hasOwn(request.cookies ?? {}, sessionCookieName);
+		reply.header(
+			'X-Auth-Session',
+			!sessionsEnabled
+				? 'sessions_disabled'
+				: userId
+					? 'authenticated'
+					: hasCookie
+						? 'cookie_invalid_or_expired'
+						: 'cookie_missing',
 		);
+		if (!sessionsEnabled) return authUnavailable(reply);
 		return userId ? { authenticated: true, user: { id: userId } } : { authenticated: false };
 	});
 
@@ -143,6 +140,7 @@ export function registerAuthRoutes(deps: RouteDeps): void {
 	if (testAuth && testAuth.secret.length > 0 && sessionsEnabled) {
 		const testAuthSecret = testAuth.secret;
 		app.post('/test-auth/session', async (request, reply) => {
+			reply.header('Cache-Control', 'private, no-store');
 			const secret = readTestAuthBearer(request.headers.authorization);
 			if (!isValidTestAuthSecret(secret, testAuthSecret)) return unauthorized(reply);
 			const target = readTestAuthTarget(request.body);
