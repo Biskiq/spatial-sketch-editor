@@ -44,6 +44,24 @@ describe('Artwork Trim', () => {
 		}
 	});
 
+	it('uses the portrait metric for both straighten directions and an aspect crop', () => {
+		const portrait = { ...image, pixelWidth: 320, pixelHeight: 640 };
+		for (const sign of [1, -1]) {
+			const trim = straightenArtwork(portrait, ARTWORK_TRIM_IDENTITY, sign * ARTWORK_TRIM_MAX_ANGLE);
+			expect(readArtworkTrim(trim, portrait, 1).error).toBeUndefined();
+			expect(artworkHeight(1, portrait, trim)).toBeCloseTo(2);
+			for (const s of [0, 1]) for (const t of [0, 1]) {
+				const [u, v] = artworkTrimUv(portrait, trim, s, t);
+				expect(Math.min(u, v)).toBeGreaterThanOrEqual(-1e-12);
+				expect(Math.max(u, v)).toBeLessThanOrEqual(1 + 1e-12);
+			}
+			expect(sign * (artworkTrimUv(portrait, trim, 1, 0.5)[1] - 0.5)).toBeGreaterThan(0);
+		}
+		const cropped = { center: [0.5, 0.5], size: [0.5, 0.25], angle: 0 } as const;
+		expect(readArtworkTrim(cropped, portrait, 1).error).toBeUndefined();
+		expect(artworkHeight(1, portrait, cropped)).toBeCloseTo(1);
+	});
+
 	it('enforces small original bounds and the fitted metre range', () => {
 		const small = { ...image, pixelWidth: 6, pixelHeight: 10 };
 		expect(readArtworkTrim(ARTWORK_TRIM_IDENTITY, small, 1)).toEqual({});

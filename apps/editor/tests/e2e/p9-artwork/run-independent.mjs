@@ -67,9 +67,38 @@ try {
 			});
 			page.on('requestfinished', (request) => pendingContent.delete(request));
 			page.on('requestfailed', (request) => pendingContent.delete(request));
+			// One terminal-looking thumbnail read fails, then Retry recovers it.
+			let failurePending = true;
+			let notifyFailed;
+			const failedOnce = new Promise((resolve) => (notifyFailed = resolve));
+			await page.route(/\/assets\/[^/]+\/content(?:\?|$)/, async (route) => {
+				if (failurePending) {
+					failurePending = false;
+					const assetId = /\/assets\/([^/]+)\/content/.exec(route.request().url())?.[1] ?? '';
+					await route.abort('failed');
+					notifyFailed(assetId);
+					return;
+				}
+				await route.continue();
+			});
 			await page.locator('[data-world-library-key]').click();
 			await page.locator('[data-library-kind=artwork]').click();
 			assert.equal(await page.locator('[data-library-artwork]').count(), 40);
+			const failedAsset = await failedOnce;
+			assert(failedAsset.length > 0, 'One shelf thumbnail read must fail for the Retry witness.');
+			const failedRow = page.locator('article').filter({
+				has: page.locator(`[data-library-artwork="${failedAsset}"]`)
+			});
+			await failedRow.getByRole('status').waitFor();
+			const reason = await failedRow.getByRole('status').innerText();
+			assert.match(reason, /Cloud request failed/);
+			const retry = failedRow.getByRole('button', { name: 'Retry thumbnail' });
+			await retry.waitFor();
+			await page.screenshot({ path: join(output, `thumbnail-retry-${backend}.png`) });
+			await retry.click();
+			await failedRow.locator('canvas').waitFor({ state: 'attached' });
+			await failedRow.getByRole('status').waitFor({ state: 'hidden' });
+			const shelfRetry = { assetId: failedAsset, reason, retry: true, recovered: true };
 			const thumbnails = page.locator('.artwork canvas');
 			await thumbnails.first().waitFor({ state: 'attached' });
 			const first = await thumbnails.first().elementHandle();
@@ -94,7 +123,7 @@ try {
 			assert(peakContent > 0 && peakContent <= 2);
 			assert(largestShelf > 0);
 			assert.deepEqual(errors, []);
-			results.push({ backend, picking, trim, thumbnailCounts: counts, peakContent, errors });
+			results.push({ backend, picking, trim, shelfRetry, thumbnailCounts: counts, peakContent, errors });
 		} finally {
 			await context.close();
 		}
