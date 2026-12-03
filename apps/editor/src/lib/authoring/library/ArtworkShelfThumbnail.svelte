@@ -16,7 +16,7 @@
 	let failure = $state<{ reason: string; retry: boolean } | null>(null);
 
 	$effect(() => {
-		if (!node || !load) return;
+		if (!node || !load || typeof IntersectionObserver === 'undefined') return;
 		const observer = new IntersectionObserver(([hit]) => {
 			visible = hit.isIntersecting;
 		});
