@@ -81,13 +81,11 @@ const ACTIVE_DATUM_OWNERS = new Set([
  * - the Plan, its cut, pick and Height Sheet ticks (as the fallback when a
  *   subject is not compiled): `plan-view`, `selection-pick`, `plan-pick-provider`,
  *   `layout-contributions`, `scene-contributions`, `core-region-views`;
- * - the per-subject previews' working-datum fallback (`layout.adapter`);
  * - the Camera, Sky, Slice and readiness reads, the facade that publishes it,
  *   the pointer helpers that define it, and `subject-base.ts`, whose only
  *   fallback for an uncompiled subject is the working datum.
  */
 const WORKING_DATUM_OWNERS = new Set([
-	'apps/editor/src/lib/authoring/adapters/layout.adapter.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/ink-session.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/ink-targeting.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/layout-contributions.ts',

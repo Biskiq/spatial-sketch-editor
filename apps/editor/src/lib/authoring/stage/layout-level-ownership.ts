@@ -14,7 +14,6 @@
  *   its committed operation see exactly the same working set.
  */
 import { projectLevel, spliceLevel } from '@portfolio/layout-core/level';
-import { layoutDatumElevation } from '@portfolio/layout-core/room';
 import {
 	junctionLevel,
 	layoutJunctionOwnership,
@@ -200,9 +199,12 @@ export function stageWorkingSet(
 	readonly datumMeters: number;
 } {
 	const levelId = stageWorkingLevelId(snapshot, horizonLevelId);
+	// The admitted Level datum: admission stays the one owner of the active datum.
+	const levels = snapshot.domain.levels;
+	const level = levels.find(({ id }) => id === levelId) ?? levels[0];
 	return {
 		levelId,
 		document: layoutLevelWorkingSet(stageLayout(snapshot), levelId),
-		datumMeters: layoutDatumElevation(snapshot.domain.geometry, levelId),
+		datumMeters: level?.elevationMeters ?? 0,
 	};
 }
