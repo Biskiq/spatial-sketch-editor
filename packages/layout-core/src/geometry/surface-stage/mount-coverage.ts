@@ -477,7 +477,8 @@ export function certifyMountFootprint(input: {
 		if (station < footprintMin[0] - CLIP_EPSILON || station > footprintMax[0] + CLIP_EPSILON) {
 			continue;
 		}
-		if (uncoveredIntervals(coverageIntervals(candidates, station), footprintMin[1], footprintMax[1]).length > 0) {
+		const intervals = coverageIntervals(candidates, station);
+		if (uncoveredIntervals(intervals, footprintMin[1], footprintMax[1]).length > 0) {
 			return refusal(
 				frame,
 				'incomplete-coverage',

@@ -382,8 +382,7 @@ export function duplicateWallFixtureFromScene(input: {
 				{ side, point: entity.position },
 			);
 			if (frame.kind !== 'resolved') continue;
-			const normalAgree =
-				frame.frame.normal[0] * outward[0] + frame.frame.normal[2] * outward[2];
+			const normalAgree = frame.frame.normal[0] * outward[0] + frame.frame.normal[2] * outward[2];
 			if (normalAgree < MOUNT_CERTIFICATION.normalCosine) continue;
 			const distance = Math.hypot(
 				frame.frame.origin[0] - entity.position[0],

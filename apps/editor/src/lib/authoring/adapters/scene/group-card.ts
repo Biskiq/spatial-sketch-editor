@@ -167,7 +167,9 @@ function duplicateGroupAction(
 			}));
 			const newClusterId = `cluster-${globalThis.crypto.randomUUID()}`;
 			let wallOffset: readonly [number, number, number] | undefined;
-			let wallWitness: import('@portfolio/project-model/scene-planning').SceneFixtureMountWitness | undefined;
+			let wallWitness:
+				| import('@portfolio/project-model/scene-planning').SceneFixtureMountWitness
+				| undefined;
 			for (const member of members) {
 				if (member.kind !== 'model') continue;
 				const verification = curatedFixtureVerification(member.assetId);
