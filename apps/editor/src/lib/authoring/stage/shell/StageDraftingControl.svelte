@@ -341,7 +341,11 @@
 		display: flex;
 		align-items: center;
 		gap: 2px;
-		max-width: min(680px, calc(100vw - 20px));
+		/* The line's own lane is bounded by the Index and the Card; the bar wraps
+		   inside that lane instead of running under an open Card (ML9, #539). */
+		flex-wrap: wrap;
+		min-width: 0;
+		max-width: min(680px, 100%);
 		padding: 3px;
 		border: 1px solid var(--shell-line-on-forest);
 		border-radius: 10px;
@@ -524,7 +528,10 @@
 			margin: 0 2px;
 		}
 	}
-	@media (max-width: 820px) {
+	/* 860–1100 px: the Index floats beside the line and an open Card takes its
+	   lane, so the appearance words give way to their letters before the bar has
+	   to wrap inside the narrower lane (ML9). */
+	@media (max-width: 1100px) {
 		.long {
 			display: none;
 		}

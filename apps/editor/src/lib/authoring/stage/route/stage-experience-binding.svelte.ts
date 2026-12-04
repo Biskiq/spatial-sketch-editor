@@ -34,7 +34,10 @@ import {
 	welcomeDismissed,
 } from '$lib/authoring/experience/experience-welcome';
 import type { ExperienceController } from '$lib/authoring/experience/experience-controller.svelte';
-import type { ExperienceSubject } from '$lib/authoring/experience/experience-model';
+import {
+	viewStoreyDatum,
+	type ExperienceSubject,
+} from '$lib/authoring/experience/experience-model';
 import type { ExperienceProblem } from '$lib/authoring/experience/experience-problems';
 import { yawFromEye } from '$lib/authoring/experience/experience-view-edit';
 import type { StageFacade } from '../stage-facade';
@@ -45,13 +48,27 @@ import type { StageShellState } from './stage-shell-state.svelte';
 
 type StageTriple = [number, number, number];
 
+/**
+ * The working Level's datum: a new View stands on the horizon's Level (a view
+ * fact, §2.4), read when the pointer acts rather than from the admitted datum.
+ */
+function workingDatum(session: StageSession): number {
+	const sheet = session.heightSheet();
+	return sheet.worldHeightMeters() - sheet.height();
+}
+
+/** With an eye: the storey an existing View stands in (ML9). Without: the working Level. */
+function floorDatumAt(input: StageExperienceBindingInput, eyeYMeters: number | undefined): number {
+	if (eyeYMeters === undefined) return workingDatum(input.session);
+	return viewStoreyDatum(input.stage()?.snapshot().domain.levels ?? [], eyeYMeters);
+}
+
 export type StageExperienceBindingInput = {
 	readonly session: StageSession;
 	readonly stage: () => StageFacade | null;
 	readonly shell: () => StageShellState;
 	readonly selection: () => StageSelectionEntry | null;
 	readonly cardIdentity: () => { readonly label: string } | null;
-	readonly floorDatum: () => number;
 	readonly closeSelection: () => void;
 	/** The lens host's selection clear (facade + route slot), without focus/card. */
 	readonly clearStageSelection: () => void;
@@ -140,13 +157,11 @@ export function createStageExperienceBinding(input: StageExperienceBindingInput)
 		clearHover: () => input.clearHover(),
 		evaluationGeneration: () => input.evaluation()?.token.evaluationGeneration ?? 0,
 		tool: () => experienceTool,
-		setTool: (next) => {
-			experienceTool = next;
-		},
+		setTool: (next) => void (experienceTool = next),
 		absoluteCss: (event) => input.absoluteCss(event),
 		stageElement: () => input.stageElement(),
 		capturePointer: (target, pointerId) => input.capturePointer(target, pointerId),
-		floorDatum: () => input.floorDatum(),
+		floorDatum: (eyeY) => floorDatumAt(input, eyeY),
 		evaluation: () => input.evaluation(),
 		refresh: () => input.refresh(),
 		renameRequest: () => input.renameRequest(),
@@ -188,7 +203,7 @@ export function createStageExperienceBinding(input: StageExperienceBindingInput)
 				originMeters: [0, height, 0],
 				normal: [0, 1, 0],
 				yawRadians: 0,
-				datumMeters: input.floorDatum(),
+				datumMeters: workingDatum(input.session),
 				supportedLocalExtent: null,
 			},
 			id,

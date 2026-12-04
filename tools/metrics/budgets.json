@@ -67,12 +67,12 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/curve-gesture-session.ts",
-			"lines": 1000,
+			"lines": 993,
 			"reason": "One claimed Bend gesture: press, preview and release share the captured Wall and one planner request."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1020,
+			"lines": 1019,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -102,7 +102,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/plan/representation/retainer.ts",
-			"lines": 811,
+			"lines": 810,
 			"reason": "One incremental Plan retainer: reuse, proven deltas, assembly and stamps share one retained source index. V2a: the extracted retainer match reads the peak. ML0: each Wall derives from its own subject base, through one indexed subject-base reader per evaluation."
 		},
 		{
@@ -527,7 +527,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 628,
+			"lines": 627,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -635,7 +635,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 105,
-			"lines": 914,
+			"lines": 913,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -726,21 +726,21 @@
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 582,
+			"lines": 580,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{
 			"file": "packages/layout-core/src/plan/representation/retainer.ts",
 			"name": "createPlanRetainer",
 			"line": 384,
-			"lines": 432,
+			"lines": 431,
 			"reason": "One retained Plan evaluator: reuse, deltas, assembly and stamps share one retained source index."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/experience/experience-controller.svelte.ts",
 			"name": "createExperienceController",
 			"line": 323,
-			"lines": 566,
+			"lines": 564,
 			"reason": "One Experience composition root: one accepted snapshot, one command runner and the sub-owner wiring; removal readings, Views and Stops are extracted."
 		},
 		{
@@ -782,7 +782,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-experience-binding.svelte.ts",
 			"name": "createStageExperienceBinding",
 			"line": 83,
-			"lines": 493,
+			"lines": 491,
 			"reason": "The route's Experience binding: lens, guide, preview and path lease share one route slot."
 		},
 		{

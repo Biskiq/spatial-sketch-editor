@@ -1154,7 +1154,7 @@ describe('group planners', () => {
 		}
 	});
 
-	it('refuses a destination whose only support is above the resting base (ML3)', () => {
+	it('never lifts onto a storey above the resting base; the ground beneath it holds (ML3, ML9)', () => {
 		const fixture = groupedSceneFixture();
 		const layout = g1DocumentWithRooms([g1RoomPolygon('storey-room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 		layout.levels.push({ id: 'level-gallery', name: 'Gallery', elevation: 3 });
@@ -1195,8 +1195,9 @@ describe('group planners', () => {
 		};
 		const scene = { ...fixture.scene, entities: [...fixture.scene.entities, box] };
 		// The old unconstrained query accepted the 3 m Gallery slab and lifted the
-		// platform-resting box onto it. Its base is the ceiling: this destination has
-		// no support at or below 0.4 m, so Place on floor refuses rather than hop storeys.
+		// platform-resting box onto it. Its base is the ceiling, so it never hops
+		// storeys: under the Gallery's overhang the ground datum is the support at or
+		// below 0.4 m, exactly as on bare ground anywhere else (ML9).
 		const placed = planPlaceOnFloor({
 			context: { layout, sourceContentId: 'two-level-source', scene },
 			entityId: 'above-only-box',
@@ -1204,8 +1205,11 @@ describe('group planners', () => {
 			frame: { origin: [0, 0, 0], yaw: 0 },
 			contactMinY: -0.5
 		});
-		expect(placed.kind).toBe('rejected');
-		if (placed.kind === 'rejected') expect(placed.code).toBe('no-support');
+		expect(placed.kind, JSON.stringify(placed)).toBe('candidate');
+		if (placed.kind !== 'candidate') return;
+		expect(placed.support?.witnesses).toEqual([]);
+		expect(placed.support?.elevation).toBe(0);
+		expect(placed.scene.entities.find((entity) => entity.id === 'above-only-box')!.position[1]).toBeLessThan(3);
 	});
 
 	it('keeps a near-gimbal spot aimed within 1e-6 through a group Turn', async () => {

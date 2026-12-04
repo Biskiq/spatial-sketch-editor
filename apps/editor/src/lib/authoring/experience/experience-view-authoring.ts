@@ -17,7 +17,8 @@ export type ExperienceViewPorts = {
 	readonly snapshot: () => ProjectEnvelope;
 	readonly current: () => Experience | null;
 	readonly selectedPresentation: () => ExperiencePresentation | null;
-	readonly datumMeters: () => number;
+	/** The floor datum of the storey an eye at this world Y stands in. */
+	readonly datumMeters: (eyeYMeters: number) => number;
 	readonly draftLabel: () => string;
 	readonly resetDraftLabel: () => void;
 	readonly feedback: () => string;
@@ -334,7 +335,7 @@ export function createExperienceViewAuthoring(ports: ExperienceViewPorts) {
 				ports.say('refusal', 'That eye height is not a number.');
 				return false;
 			}
-			const delta = ports.datumMeters() + framing.eyeHeightMetres - view.eye[1];
+			const delta = ports.datumMeters(view.eye[1]) + framing.eyeHeightMetres - view.eye[1];
 			eye[1] += delta;
 			target[1] += delta;
 		}

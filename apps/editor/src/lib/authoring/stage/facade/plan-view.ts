@@ -63,6 +63,13 @@ export function createPlanView(input: {
 	 * is exactly what it remembers between them.
 	 */
 	const planRetainer = createPlanRetainer();
+	/**
+	 * The whole-building reading the 3D pick asks for keeps its own retainer and
+	 * retained result, so alternating it with the storey Plan the Index and Paper
+	 * read never discards either.
+	 */
+	const wholeRetainer = createPlanRetainer();
+	let retainedWhole: { readonly key: string; readonly result: PlanEvaluationResult } | null = null;
 
 	function liveTarget(): LayoutVec2 {
 		const target = input.target();
@@ -118,33 +125,44 @@ export function createPlanView(input: {
 	}
 
 	function planFor(overrides?: PlanParameterOverrides): PlanEvaluationResult {
-		const parameters = planParameters(overrides ?? planOverrides);
+		const effective = overrides === undefined ? planOverrides : { ...planOverrides, ...overrides };
+		const parameters = planParameters(effective);
+		const whole = effective.vertical === 'whole';
+		const retainer = whole ? wholeRetainer : planRetainer;
+		const context = (snapshot: PlanSource, target: LayoutVec2) => ({
+			generationId: snapshot.compileGeneration,
+			target,
+			datumMeters: effective.datumMeters ?? snapshot.domain.datumMeters,
+			...(whole ? { vertical: 'whole' as const } : {}),
+		});
 		const target = liveTarget();
 		const finiteTarget = Number.isFinite(target[0]) && Number.isFinite(target[1]);
 		const targetMatters = planDependsOnTarget(parameters) || !finiteTarget;
 		const currentSnapshot = input.snapshot();
 		if (finiteTarget) {
 			const key = planRetentionKey(currentSnapshot, parameters, target, targetMatters);
-			if (retainedPlan !== null && retainedPlan.key === key) return retainedPlan.result;
-			const result = planRetainer.evaluate(currentSnapshot.domain.geometry, parameters, {
-				generationId: currentSnapshot.compileGeneration,
-				target,
-				datumMeters: datumOf(currentSnapshot),
-			});
+			const held = whole ? retainedWhole : retainedPlan;
+			if (held !== null && held.key === key) return held.result;
+			const result = retainer.evaluate(
+				currentSnapshot.domain.geometry,
+				parameters,
+				context(currentSnapshot, target),
+			);
 			const retained: PlanEvaluationResult =
 				result.kind === 'evaluated' && !targetMatters
 					? { kind: 'evaluated', plan: planTargetsLiveView(result.plan, liveTarget) }
 					: result;
-			retainedPlan = { key, result: retained };
+			if (whole) retainedWhole = { key, result: retained };
+			else retainedPlan = { key, result: retained };
 			return retained;
 		}
 		// A non-finite target is the parameter boundary's refusal to make, not a
 		// cache hit's; it is never retained.
-		return planRetainer.evaluate(currentSnapshot.domain.geometry, parameters, {
-			generationId: currentSnapshot.compileGeneration,
-			target,
-			datumMeters: datumOf(currentSnapshot),
-		});
+		return retainer.evaluate(
+			currentSnapshot.domain.geometry,
+			parameters,
+			context(currentSnapshot, target),
+		);
 	}
 
 	function planDependencyKey(): string {

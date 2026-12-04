@@ -90,7 +90,7 @@ export type {
 	GroupCopyPlacementSource,
 	GroupCopyPointer,
 } from './group-copy-contract';
-export { groupCopyPointerAt } from './group-copy-pointer';
+export { groupCopyPointerAt, type GroupCopyPlanPort } from './group-copy-pointer';
 
 const PLACEMENT_OWNER = 'scene-group-copy';
 

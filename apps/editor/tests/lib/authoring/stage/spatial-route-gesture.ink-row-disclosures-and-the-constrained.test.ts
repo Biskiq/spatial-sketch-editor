@@ -147,6 +147,19 @@ async function frame() {
 	await tick();
 }
 async function settled() { await tick(); await new Promise((r) => setTimeout(r, 0)); await frame(); }
+/**
+ * Switch reading and let the declared transition finish before any pointer work.
+ * A press during a transition would read an intermediate pose; the reading the
+ * route already shows is a no-op.
+ */
+async function settleReading(reading: '3d' | 'plan'): Promise<void> {
+	const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+	button(reading === '3d' ? '3D' : 'Plan').click();
+	clock.mockReturnValue(2_000);
+	for (let index = 0; index < 4; index += 1) await frame();
+	clock.mockRestore();
+	expect(facade().evaluation()?.settledReading).toBe(reading);
+}
 function projected(point: readonly [
 	number,
 	number,
@@ -253,8 +266,7 @@ async function mountRoute(
 	componentMounted = true;
 	await vi.waitFor(() => expect(target.querySelector('[data-testid="stage-canvas"]')).not.toBeNull());
 	await frame();
-	button('Plan').click();
-	await frame();
+	await settleReading('plan');
 	await fitAll();
 	await frame();
 }

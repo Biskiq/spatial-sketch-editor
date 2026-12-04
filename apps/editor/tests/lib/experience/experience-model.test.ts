@@ -19,7 +19,8 @@ import {
 	stopEntryViewId,
 	stopExitViewId,
 	stopsGuiding,
-	viewFactsOf
+	viewFactsOf,
+	viewStoreyDatum
 } from '$lib/authoring/experience/experience-model';
 
 const VIEWS: CameraView[] = ['a', 'b', 'c', 'd'].map((id, index) => ({
@@ -74,6 +75,22 @@ describe('lensMillimetres', () => {
 	it('is 0 for a field that has no lens', () => {
 		expect(lensMillimetres(0)).toBe(0);
 		expect(lensMillimetres(Number.NaN)).toBe(0);
+	});
+});
+
+describe('viewStoreyDatum (ML9)', () => {
+	const levels = [{ elevationMeters: 0 }, { elevationMeters: 3.25 }];
+
+	it('reads the storey an eye stands in, whatever Level is being worked on', () => {
+		expect(viewStoreyDatum(levels, 1.65)).toBe(0);
+		expect(viewStoreyDatum(levels, 4.9)).toBe(3.25);
+		expect(viewStoreyDatum(levels, 3.25)).toBe(3.25);
+	});
+
+	it('falls back to the lowest datum below every Level and to 0 without Levels', () => {
+		expect(viewStoreyDatum(levels, -1)).toBe(0);
+		expect(viewStoreyDatum([{ elevationMeters: 2 }], 1)).toBe(2);
+		expect(viewStoreyDatum([], 1.6)).toBe(0);
 	});
 });
 

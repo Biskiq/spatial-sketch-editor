@@ -18,6 +18,16 @@ import type { MaterialStore } from './resources/material-store';
 import type { MaterialTreatment } from './resources/material-descriptor';
 import { applyTreatment } from './materials/treatment';
 
+/**
+ * An unpainted Region's slab edge and underside: a neutral architectural tone.
+ *
+ * Nearly black read as a hole rather than as the cut edge of a slab. This is the
+ * same neutral family as the visitor shell's accent (`#a6a6ad`), darker than the
+ * Paper floor top so the edge still separates from the floor it bounds. It is a
+ * **fallback only**: an authored Finish claims the face and replaces this tone.
+ */
+export const SLAB_EDGE_COLOR = '#a6a6ad';
+
 /** One retained mesh per slab, mounted by both Stage and Preview. */
 export function createRegionRepresentation(
 	store: MaterialStore,
@@ -41,7 +51,7 @@ export function createRegionRepresentation(
 			normalScale: null,
 		});
 		const slab = applyTreatment(active, {
-			color: '#111018',
+			color: SLAB_EDGE_COLOR,
 			roughness: 0.9,
 			metalness: 0,
 			slotUris: {},

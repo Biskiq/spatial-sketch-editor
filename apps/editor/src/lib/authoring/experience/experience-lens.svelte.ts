@@ -42,7 +42,7 @@ export type ExperienceLensHost = {
 	readonly absoluteCss: (event: PointerEvent) => readonly [number, number];
 	readonly stageElement: () => HTMLElement | undefined;
 	readonly capturePointer: (target: Element, pointerId: number) => boolean;
-	readonly floorDatum: () => number;
+	readonly floorDatum: (eyeYMeters?: number) => number;
 	readonly evaluation: () => {
 		readonly pose: { readonly azimuthRadians: number };
 		readonly targetPlaneMetersPerCssPixel?: number;

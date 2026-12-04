@@ -72,7 +72,7 @@ export function createExperienceViewEditSession(ports: ExperienceViewEditPorts) 
 		const stage = ports.host.stage();
 		if (stage === null) return null;
 		const origin = ports.host.absoluteCss(event);
-		const datum = ports.host.floorDatum();
+		const datum = ports.host.floorDatum(pose.eye[1]);
 		const framed = (frameKind: AdvancedViewFraming['kind'], value: number, next: PointerEvent) =>
 			frameView(pose, { kind: frameKind, value: snapViewDrag(frameKind, value, next) }, datum);
 		if (kind === 'move') {
@@ -381,7 +381,7 @@ export function createExperienceViewEditSession(ports: ExperienceViewEditPorts) 
 		const facts = controller.viewFacts(viewId);
 		const start = controller.viewPose(viewId);
 		if (facts === null || start === null) return;
-		const pose = frameView(start, edit, ports.host.floorDatum());
+		const pose = frameView(start, edit, ports.host.floorDatum(start.eye[1]));
 		if (viewEditMoved(edit.kind, start, pose))
 			await writeViewEdit(
 				viewId,

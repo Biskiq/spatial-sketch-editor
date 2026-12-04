@@ -29,6 +29,7 @@ import {
 	DATUM_SUPPORT_ORDER_KEY,
 	FLOOR_SUPPORT_TOLERANCES,
 	chooseFloorSupport,
+	datumFloorId,
 	datumSupportCandidate,
 	floorSupportSnapshotOf,
 	layoutDatumElevation,
@@ -493,19 +494,24 @@ function queryWithDatum(
 		x: point[0],
 		z: point[1],
 	});
-	return queried.kind === 'none'
-		? {
-				kind: 'candidates',
-				candidates: [
-					datumSupportCandidate({
-						elevation: layoutDatumElevation(geometry),
-						generationId,
-						x: point[0],
-						z: point[1],
-					}),
-				],
-			}
-		: queried;
+	const datum = () =>
+		datumSupportCandidate({
+			elevation: layoutDatumElevation(geometry),
+			generationId,
+			x: point[0],
+			z: point[1],
+		});
+	if (queried.kind === 'none') return { kind: 'candidates', candidates: [datum()] };
+	if (queried.kind !== 'candidates') return queried;
+	// A floor on a higher storey covers the point without standing on the
+	// ground: under an overhang the datum is still the floor beneath, offered
+	// beside the storey above exactly as a stacked Ground floor is (ML9). Only
+	// a support of the base storey decides the datum's elevation away.
+	const base = datumFloorId(geometry);
+	const grounded = queried.candidates.some((candidate) =>
+		candidate.witnesses.some((witness) => witness.floorId === base),
+	);
+	return grounded ? queried : { kind: 'candidates', candidates: [datum(), ...queried.candidates] };
 }
 
 function fromQuery(

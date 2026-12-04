@@ -114,9 +114,25 @@ export const MEMBERSHIP_LABELS: Readonly<Record<string, string>> = {
 	included: 'In the current Plan',
 	'filtered-type': 'Hidden by the source-kind filter',
 	'outside-depth': 'Below the Plan depth',
+	// A higher storey is `outside-depth` in the Plan contract with no depth below the cut (ML9).
+	'above-cut': 'Above the Plan cut',
 	'outside-span': 'Outside the Plan lateral span',
 	'no-meaningful-projection': 'No meaningful projection',
 };
+
+/**
+ * The wording key of a Plan membership row. A source on a higher storey is `outside-depth`
+ * in the Plan contract but lies above the cut, not below the depth: its row reports no
+ * depth below the cut (ML9).
+ */
+export function membershipKey(row: {
+	readonly reason: string;
+	readonly depthBelowCutMeters: number | null;
+}): string {
+	return row.reason === 'outside-depth' && row.depthBelowCutMeters === null
+		? 'above-cut'
+		: row.reason;
+}
 
 export function membershipLabel(membership: string): string {
 	return MEMBERSHIP_LABELS[membership] ?? membership;
