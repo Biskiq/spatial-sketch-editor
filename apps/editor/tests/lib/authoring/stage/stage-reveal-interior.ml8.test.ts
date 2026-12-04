@@ -240,3 +240,34 @@ describe('ML8 · Go to level re-slices the Index Plan on the working Level', () 
 		expect(galleryRows().every((row) => row.reason === 'included')).toBe(true);
 	});
 });
+
+describe('ML9 · the 3D reading picks on every Level (§6.6, §6.12)', () => {
+	it('keeps Ground Walls in the whole-building Plan while the storey Plan reads the Gallery', () => {
+		const { document, geometry, galleryId } = stacked();
+		const gallery = document.levels.find((level) => level.id === galleryId)!;
+		const snapshot = { compileGeneration: 'g1', domain: { geometry, datumMeters: 0 } };
+		const view = createPlanView({ snapshot: () => snapshot as never, target: () => [6, 0, 2] });
+		view.setPlanParameters({ datumMeters: gallery.elevation, cutHeightMeters: 1.2 });
+		const groundWalls = new Set(
+			geometry.walls.filter((wall) => wall.floorId === 'ground').map((wall) => wall.wallId),
+		);
+		const groundReasons = (vertical?: 'whole') => {
+			const result = view.plan(vertical === undefined ? undefined : { vertical });
+			if (result.kind !== 'evaluated') throw new Error('plan refused');
+			return result.plan.membership
+				.filter((row) => row.sourceKind === 'wall' && groundWalls.has(row.sourceId))
+				.map((row) => row.reason);
+		};
+		expect(groundWalls.size).toBeGreaterThan(0);
+		// The working storey's Plan (Index, Paper, Plan pick) leaves Ground out…
+		expect(groundReasons().every((reason) => reason !== 'included')).toBe(true);
+		// …while the 3D candidate set keeps every visible Ground Wall pickable,
+		const whole = view.plan({ vertical: 'whole' });
+		expect(groundReasons('whole').every((reason) => reason === 'included')).toBe(true);
+		// and each reading keeps its own retained result.
+		expect(view.plan({ vertical: 'whole' })).toBe(whole);
+		const storeyPlan = view.plan();
+		expect(view.plan()).toBe(storeyPlan);
+		expect(view.plan({ vertical: 'whole' })).toBe(whole);
+	});
+});

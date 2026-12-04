@@ -53,7 +53,7 @@ import { levelDatumStagePreviews } from './layout/level-datum-proposal';
 
 export const createAdapter: StageAdapterFactory = (services) => {
 	// The live Lift reading answers lifted outlines; the Section answers first while presented.
-	const pick = withSectionPick(planPickProvider(() => services.stage.plan(), liftedSourcesNow));
+	const pick = withSectionPick(planPickProvider((o) => services.stage.plan(o), liftedSourcesNow));
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };

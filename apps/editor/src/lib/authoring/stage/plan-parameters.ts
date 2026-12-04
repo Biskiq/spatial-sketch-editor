@@ -32,6 +32,12 @@ export type PlanParameterOverrides = {
 	 * so Go to level re-slices the Plan and the Index membership it publishes.
 	 */
 	readonly datumMeters?: number;
+	/**
+	 * The vertical reading, also not an evaluator parameter. `storey` (the default)
+	 * is the working Level's Plan; `whole` reads every Level with no tiers, the 3D
+	 * candidate set in which every visible subject is pickable (§6.6, §6.12).
+	 */
+	readonly vertical?: 'storey' | 'whole';
 };
 
 /**

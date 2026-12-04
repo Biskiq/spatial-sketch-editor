@@ -203,9 +203,10 @@ export type StageFinishCardPort = {
 export type StageAdapterServices = {
 	readonly stage: StageAdapterPort;
 	/**
-	 * The route's explicit Level navigation: the Level menu, a Card action, the
-	 * Index heading and PageUp/PageDown all reach the one Camera lift through
-	 * this port. Absent in tests and simple hosts, so the Card omits the action.
+	 * The route's Level navigation. The Level menu, the Index heading and
+	 * PageUp/PageDown reach the one Camera lift; a Card's Work here moves the
+	 * sheet through surface navigation. Absent in tests and simple hosts, so the
+	 * Card omits the action.
 	 */
 	readonly levels?: StageLevelPort;
 	/** The route session's content-addressed material proofs. */
@@ -245,6 +246,12 @@ export type StageAdapterServices = {
 export type StageLevelPort = {
 	/** Navigate to a Level's own floor: one horizon move and the fit rule (§6.5). */
 	navigate(levelId: string): void;
+	/**
+	 * Move to a Level's floor with the camera still, fitting only when the
+	 * destination bounds are out of view (§6.5). Used when the creator is already
+	 * working in place and only the sheet must change (Work here).
+	 */
+	navigateSurface(levelId: string): void;
 };
 
 export type StageAdapterFactory = (services: StageAdapterServices) => StageAdapter;

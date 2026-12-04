@@ -41,11 +41,23 @@ export function layoutDatumElevation(geometry: SubjectBaseFloors, levelId?: stri
 }
 
 /**
+ * The Floor that defines the project datum (the base storey), or `undefined`
+ * for a compile without one. A support witnessed by it stands on the datum;
+ * a higher storey's floor only stands above it (ML9).
+ */
+export function datumFloorId(geometry: {
+	readonly floors: readonly { readonly floorId: string }[];
+}): string | undefined {
+	return geometry.floors[0]?.floorId;
+}
+
+/**
  * The support the explicit datum offers at one point.
  *
  * The datum is authored, not compiled from a Room, so it has no witness. It is
- * only ever offered where `queryFloorSupports` found no authored floor: a floor
- * that covers a point always decides that point's elevation.
+ * offered where `queryFloorSupports` found no floor of the base storey: a
+ * base-storey floor that covers a point decides that point's elevation, while
+ * a floor on a higher storey only stands above the datum (an overhang).
  */
 export function datumSupportCandidate(input: {
 	readonly elevation: number;

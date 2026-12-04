@@ -205,7 +205,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		objectStudio: () => studioFeature.ports.objectStudio,
 		openSpaceCreated: () => commands.openSpaceCreated,
 		selectTool: () => commands.armWorldTool('select'),
-		levels: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
+		levels: () => viewing.levelPort,
 		projectSession: () => projectSession,
 		preview: () => previewController,
 		createFacade: (snapshot) =>
@@ -265,7 +265,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		shell: () => shell,
 		selection: selected.get,
 		cardIdentity: () => selectionView().cardIdentity ?? null,
-		floorDatum: ready.datumMeters,
 		closeSelection: () => commands.closeSelection(),
 		clearStageSelection: () => selected.clear(stageEpoch.facade),
 		preview: () => previewController,

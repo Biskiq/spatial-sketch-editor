@@ -334,11 +334,11 @@ function rotate2(direction: readonly [number, number], angle: number): [number, 
 	const s = Math.sin(angle);
 	return [direction[0] * c - direction[1] * s, direction[0] * s + direction[1] * c];
 }
-
 export type PlacementGhostPose = {
 	readonly eye: Vec3;
 	readonly target: Vec3;
 	readonly fovYDegrees: number;
+	readonly datumMeters?: number;
 };
 
 /** The Plan heading in degrees from the eye toward the target, or null with no direction. */
@@ -384,7 +384,6 @@ function planFrustum(
 		length,
 	};
 }
-
 /** The same View glyph and frustum at the provisional pose, without an authored View or hit target. */
 export function projectPlacementGhost(evaluation: ViewportEvaluation, pose: PlacementGhostPose) {
 	const eye = projectStage(evaluation, pose.eye, true);
@@ -399,6 +398,7 @@ export function projectPlacementGhost(evaluation: ViewportEvaluation, pose: Plac
 				pose.fovYDegrees,
 				true,
 				CAMERA_FRUSTUM_FAR_METRES,
+				pose.datumMeters ?? 0,
 			),
 			heading: null,
 			wedge: null,
@@ -466,10 +466,9 @@ export function relatedToSelection(
 	}
 	return { views, paths };
 }
-
 /** Only Views presented by the Experience have Stage marks. */
 export function experienceMarkModel(input: MarkInput): ExperienceMarkModel {
-	const { experience, evaluation, selection, guide, livePose, datum = 0 } = input;
+	const { experience, evaluation, selection, guide, livePose, datum = 0, viewDatum } = input;
 	if (experience === null) return { marks: [], frustums: [] };
 	// Review round 3 (sheet §23): a live marker drag draws the View at its provisional
 	// pose, so the camera itself follows the pointer. The authored View is untouched.
@@ -559,7 +558,7 @@ export function experienceMarkModel(input: MarkInput): ExperienceMarkModel {
 				view.fov,
 				wire,
 				state === 'selected' ? CAMERA_FRUSTUM_FAR_METRES : CAMERA_FRUSTUM_QUIET_METRES,
-				datum,
+				viewDatum?.(view.eye[1]) ?? datum,
 			);
 			if (camera?.frustum) wires += 1;
 			const box: StageBox = camera
@@ -657,6 +656,7 @@ type MarkInput = {
 	readonly selection: MarkSelection;
 	/** A live marker drag's provisional pose for one View; never authored. */
 	readonly datum?: number;
+	readonly viewDatum?: (eyeYMeters: number) => number;
 	readonly livePose?: {
 		readonly viewId: string;
 		readonly eye: Vec3;

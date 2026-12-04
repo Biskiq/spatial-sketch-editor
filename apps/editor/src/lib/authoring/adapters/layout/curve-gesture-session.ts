@@ -489,25 +489,13 @@ export function createCurveGestureSession({
 					effectiveHandle = hit.id;
 				}
 			}
-			if (effectiveHandle === undefined) {
-				const picked = services.stage.resolvePick({
-					css: intent.css,
-					evaluationId: intent.evaluationId,
-					purpose: 'select',
-					tool: null,
-					...(intent.coarse === undefined ? {} : { coarse: intent.coarse }),
-				});
-				if (
-					picked.kind !== 'resolved' ||
-					picked.hit.sourceKind !== 'wall' ||
-					picked.hit.sourceId !== selected.wallId
-				)
-					return false;
-			}
 			const resolvedKnotMark = effectiveHandle?.startsWith('layout-wall-knot:') === true;
 			const knotBase = wallBaseOf(adapterContext.snapshot, source.id);
 			// Reuse a stored knot only when it is within the visible 10 CSS px mark
 			// promotion radius. The 0.35 m body fallback is not a mark radius.
+			// Resolved before the generic pick: in 3D a floor at the Wall's base is
+			// the nearer surface under a press on an admitted knot, and the mark is a
+			// direct manipulation of this Wall rather than a nearest-surface choice.
 			const nearestKnot =
 				!resolvedKnotMark && effectiveHandle === undefined && source.centerline.kind !== 'line'
 					? source.centerline.knots.find((candidate) => {
@@ -521,6 +509,11 @@ export function createCurveGestureSession({
 							);
 						})
 					: undefined;
+			// A modifier bend or a press on this Wall's own admitted mark is a direct
+			// manipulation: in 3D a floor at the Wall's base is nearer under the
+			// pointer, yet the press is still on this Wall. The station test below
+			// (`BEND_BODY_TOLERANCE_METERS`) decides a genuine body press; a plain
+			// body press with no admitted knot falls through to the rigid move.
 			// A plain body press within the hidden knot's 10 px promotion radius
 			// activates/edits that knot; anywhere else it is the rigid move.
 			if (effectiveHandle === undefined && nearestKnot === undefined && !shapeModifier)

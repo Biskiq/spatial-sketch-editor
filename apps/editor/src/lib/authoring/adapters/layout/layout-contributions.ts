@@ -49,6 +49,7 @@ import { layoutNameTarget, layoutRoomNameTarget } from './adapter-support';
 import type { LayoutSessionPorts } from './session-ports';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { selectedWall, selectedOpening } from './layout-subjects';
+import { workHereActions } from './work-here-action';
 
 const LAYOUT_PLINTH_ENTRY = 'layout-place-plinth';
 
@@ -177,6 +178,13 @@ export function createLayoutContributions({
 		taskOpen: boolean,
 	): readonly StageHandleDescriptor[] =>
 		layoutMarkDescriptors({ services, document, adapterContext, state, taskOpen });
+	// §6.6: a Card for a subject on a non-working Level offers `Work here`.
+	const workHereOf = (subject: StageCardSubject) => {
+		const kind = subject.sourceKind === 'room-floor' ? 'room' : subject.sourceKind;
+		return kind === 'wall' || kind === 'room' || kind === 'opening' || kind === 'region'
+			? workHereActions(services, kind, subject.sourceId)
+			: [];
+	};
 	const deletionPreview = (wallId: string): WallDeletionPreview =>
 		layoutDeletionPreview({ context, document, levelId, deletionDisclosures, wallId });
 
@@ -449,8 +457,9 @@ export function createLayoutContributions({
 		 * consequences; the Opening action removes exactly that Opening and
 		 * returns the host Wall to the selection.
 		 */
-		cardActions: (cardSubject: StageCardSubject) =>
-			layoutCardActions(
+		cardActions: (cardSubject: StageCardSubject) => [
+			...workHereOf(cardSubject),
+			...layoutCardActions(
 				{
 					services,
 					context,
@@ -465,6 +474,7 @@ export function createLayoutContributions({
 				},
 				cardSubject,
 			),
+		],
 		heightTicks(): readonly StageHeightTick[] {
 			const datum = context.snapshot.domain.datumMeters;
 			const levels = context.snapshot.domain.levels;

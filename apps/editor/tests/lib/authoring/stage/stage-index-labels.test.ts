@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	indexLabels,
 	layoutKindWord,
+	membershipKey,
 	membershipLabel,
 	sceneKindWord,
 	type IndexLabelInput
@@ -137,5 +138,13 @@ describe('Index labels: kind words and membership', () => {
 		expect(membershipLabel('included')).toBe('In the current Plan');
 		expect(membershipLabel('outside-depth')).toBe('Below the Plan depth');
 		expect(membershipLabel('some-future-reason')).toBe('some-future-reason');
+	});
+
+	it('says a higher storey is above the cut, not below the depth (ML9)', () => {
+		const above = { reason: 'outside-depth', depthBelowCutMeters: null };
+		const below = { reason: 'outside-depth', depthBelowCutMeters: 4.2 };
+		expect(membershipLabel(membershipKey(above))).toBe('Above the Plan cut');
+		expect(membershipLabel(membershipKey(below))).toBe('Below the Plan depth');
+		expect(membershipKey({ reason: 'included', depthBelowCutMeters: null })).toBe('included');
 	});
 });

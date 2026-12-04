@@ -879,6 +879,36 @@ describe('group-copy placement session — overhead origin', () => {
 		});
 	});
 
+	it('stands a Plan pointer at the Plan cut, never on a storey the Plan does not draw (ML9)', () => {
+		const geometry = compileWallFirstLayoutGeometry(supportedLayout()).geometry;
+		const context = {
+			evaluation: { rect: { left: 0, top: 0 }, renderedReading: 'plan' },
+			snapshot: {
+				sourceContentId: 'accepted-source',
+				domain: { geometry, datumMeters: 0, scene: { entities: [] } },
+			},
+			ray: () => ({ origin: [3, 20, 3], direction: [0, -1, 0] }),
+			intersect: (_ray: unknown, plane: { datumMeters: number }) => ({
+				kind: 'intersected',
+				distanceMeters: 20 - plane.datumMeters,
+				worldPoint: [3, plane.datumMeters, 3],
+			}),
+			// The rendered world still holds the storey above: its floor faces the ray.
+			pickScene: () => ({ entityId: null, normal: [0, 1, 0], worldPoint: [3, 3.25, 3] }),
+		} as unknown as StageAdapterContext;
+		const stage = {
+			plan: () => ({ kind: 'evaluated', plan: { cutElevationMeters: 1.2, depthMeters: 1.2 } }) as never,
+		};
+		const pointer = groupCopyPointerAt(context, [0, 0], null, stage);
+		// An overhead host is sought above the cut (the slab over this storey), and
+		// the support is this storey's floor, as Place reads it.
+		expect(pointer?.point).toEqual([3, 1.2, 3]);
+		expect(pointer?.overheadFloor).toBeUndefined();
+		expect(pointer?.support).toMatchObject({ x: 3, z: 3, elevation: 0 });
+		// Without the Plan port the 3D path is unchanged: the rendered hit answers.
+		expect(groupCopyPointerAt(context, [0, 0], null)?.point).toEqual([3, 3.25, 3]);
+	});
+
 	it('refuses a qualified ceiling fixture on a gabled underside', async () => {
 		const fixture = CURATED_FIXTURES[0]!;
 		const flat = overheadLayout('Canopy');

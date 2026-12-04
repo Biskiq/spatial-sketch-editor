@@ -43,9 +43,10 @@ import {
 	worldPointOnSurface,
 	type LayoutPickContext,
 } from './plan-pick-geometry';
+import { depthRankFor, offerByDepth, rayPointOnSegment, WHOLE } from './plan-pick-depth';
 
 export function createPlanPickProvider(
-	planFor: () => PlanEvaluationResult,
+	planFor: (overrides?: typeof WHOLE) => PlanEvaluationResult,
 	/**
 	 * The overheads the live Lift reading lifts, named by Layout for the geometry in
 	 * the pick context. No accessor means Lift is off: this test adds no hit.
@@ -290,11 +291,7 @@ export function createPlanPickProvider(
 				const closest = closestOnCssSegment(css, startCss, endCss);
 				if (closest.distance > PLAN_HIT_TOLERANCE_CSS_PX) continue;
 				if (best !== null && closest.distance >= best.cssDistance) continue;
-				const worldPoint: Vec3 = [
-					start[0] + (end[0] - start[0]) * closest.amount,
-					elevation,
-					start[1] + (end[1] - start[1]) * closest.amount,
-				];
+				const worldPoint = rayPointOnSegment({ origin, direction }, start, end, elevation);
 				// A lid the cut has removed is not an outline the creator can aim at.
 				if (slice !== null && sliceHides(slice, worldPoint[0], worldPoint[1], worldPoint[2]))
 					continue;
@@ -348,7 +345,7 @@ export function createPlanPickProvider(
 		];
 		if (!css.every(Number.isFinite)) return null;
 		const token = evaluation.token;
-		const result = planFor();
+		const result = planFor(evaluation.renderedReading === 'plan' ? undefined : WHOLE); // §6.6
 		if (result.kind !== 'evaluated') return null;
 		const project = (
 			point: readonly [number, number, number],
@@ -502,6 +499,7 @@ export function createPlanPickProvider(
 		};
 		let winner: Ranked | null = null;
 		let floorWinner: Ranked | null = null;
+		const byDepth = depthRankFor<Ranked>(css, evaluation, token, !openingOverHost); // §6.6
 		for (const index of retained.index.candidates(css, PLAN_HIT_TOLERANCE_CSS_PX, project)) {
 			const fragment = retained.fragments[index];
 			if (
@@ -527,6 +525,7 @@ export function createPlanPickProvider(
 				.flatMap((surface) => clipSurfaceToSlice(surface, slice));
 			const pick = cssDistanceToSurfaces(css, surfaces, project);
 			if (pick === null || pick.distanceCss > PLAN_HIT_TOLERANCE_CSS_PX) continue;
+			if (byDepth !== null && offerByDepth(byDepth, { fragment, pick })) continue;
 			if (fragment.ref.sourceKind === 'room-floor') {
 				if (
 					floorWinner === null ||
@@ -557,7 +556,7 @@ export function createPlanPickProvider(
 				break;
 			}
 		}
-		if (winner === null) winner = floorWinner;
+		winner = (byDepth === null ? winner : byDepth.winner) ?? floorWinner;
 		// A lifted overhead is only reachable in the 3D reading and only by the pointer's
 		// own verbs: a tool (Eraser, Measure) still works on what it can see.
 		if (evaluation.renderedReading !== 'plan' && query.purpose !== 'tool') {
