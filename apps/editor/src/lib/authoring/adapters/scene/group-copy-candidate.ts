@@ -280,7 +280,7 @@ export function buildCandidate(
 		state.refusal = { code: prepared.code, message: words, at: pointer.point };
 		return { kind: 'refused', code: prepared.code, message: words };
 	}
-	if (mountWitness !== undefined) {
+	if (mountWitness !== undefined && mountWitness.basis === 'overhead') {
 		// The planner's own overhead host must be the one the witness certified:
 		// same order key and elevation. A different floor context is not a mount.
 		if (

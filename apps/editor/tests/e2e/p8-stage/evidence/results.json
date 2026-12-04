@@ -1,0 +1,118 @@
+{
+  "capturedAt": "2026-12-04T07:16:28.769Z",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "projectAId": "31264cdc-fac3-4d6a-9b69-ff2b3e866647",
+      "projectBId": "762724df-200d-48d7-8df1-2701680c73cb",
+      "steps": [
+        {
+          "step": "refusal",
+          "hasRefusal": true
+        },
+        {
+          "step": "undo-1",
+          "done": true
+        },
+        {
+          "step": "duplicate",
+          "done": true
+        },
+        {
+          "step": "save-A",
+          "entitiesA": 4,
+          "clustersA": 2
+        },
+        {
+          "step": "save-to-my-objects",
+          "done": true
+        },
+        {
+          "step": "library-saved-groups",
+          "text": "Saved groups (1)\nRefresh\n\nPlace a copy on the floor from a saved group. The copy is ordinary Scene source: edits to it and to the saved group never reach each other.\n\n▣\nModern Ceiling Lamp 01\nSaved gr"
+        },
+        {
+          "step": "reopen-A",
+          "done": true
+        },
+        {
+          "step": "save-B",
+          "entitiesB": 2,
+          "clustersB": 1
+        },
+        {
+          "step": "preview-B",
+          "done": true
+        }
+      ],
+      "screenshots": [
+        "webgpu-stage-initial.png",
+        "webgpu-refusal.png",
+        "webgpu-placed-1.png",
+        "webgpu-placed-repeat.png",
+        "webgpu-duplicated.png",
+        "webgpu-reopen-A.png",
+        "webgpu-project-B-stage.png",
+        "webgpu-project-B-preview.png"
+      ]
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "projectAId": "301f1ce7-a204-475d-b31f-91077fc84160",
+      "projectBId": "83c0e476-618f-4b80-9982-57eec2d4c31d",
+      "steps": [
+        {
+          "step": "refusal",
+          "hasRefusal": true
+        },
+        {
+          "step": "undo-1",
+          "done": true
+        },
+        {
+          "step": "duplicate",
+          "done": true
+        },
+        {
+          "step": "save-A",
+          "entitiesA": 4,
+          "clustersA": 2
+        },
+        {
+          "step": "save-to-my-objects",
+          "done": true
+        },
+        {
+          "step": "library-saved-groups",
+          "text": "Saved groups (1)\nRefresh\n\nPlace a copy on the floor from a saved group. The copy is ordinary Scene source: edits to it and to the saved group never reach each other.\n\n▣\nModern Ceiling Lamp 01\nSaved gr"
+        },
+        {
+          "step": "reopen-A",
+          "done": true
+        },
+        {
+          "step": "save-B",
+          "entitiesB": 2,
+          "clustersB": 1
+        },
+        {
+          "step": "preview-B",
+          "done": true
+        }
+      ],
+      "screenshots": [
+        "webgl2-stage-initial.png",
+        "webgl2-refusal.png",
+        "webgl2-placed-1.png",
+        "webgl2-placed-repeat.png",
+        "webgl2-duplicated.png",
+        "webgl2-reopen-A.png",
+        "webgl2-project-B-stage.png",
+        "webgl2-project-B-preview.png"
+      ]
+    }
+  },
+  "failures": []
+}

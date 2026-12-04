@@ -38,13 +38,18 @@ export type GroupCopyOriginMode = 'support' | 'overhead' | 'wall';
 export type ArmedFixtureMount = {
 	readonly id: string;
 	readonly mount: 'wall' | 'ceiling';
-	readonly footprint: {
+	/** Measured contact rectangle in mount-frame (u, v): chainage × height on Wall, X/−Z overhead. */
+	readonly contact: {
 		readonly width: number;
 		readonly depth: number;
 		readonly outline: readonly (readonly [number, number])[];
 	};
-	/** Body extent relative to the mount datum: a ceiling fixture descends. */
-	readonly body: { readonly minY: number; readonly maxY: number };
+	/** Conservative body bounds relative to the mount datum, preserving asymmetric offsets. */
+	readonly body: {
+		readonly outline: readonly (readonly [number, number])[];
+		readonly minY: number;
+		readonly maxY: number;
+	};
 };
 
 /** One group template armed for placement. */

@@ -123,6 +123,19 @@ export const CURATED_FIXTURES: readonly CuratedFixture[] = [
 			record: 'assets-source/licenses/fixture-lantern-chandelier-01.md',
 		},
 	),
+	fixture(
+		'fixture-modern-ceiling-lamp-01',
+		'Modern Ceiling Lamp 01',
+		'A frosted opal glass globe on a dark spun-metal stem.',
+		{
+			work: 'Modern Ceiling Lamp 01',
+			creator: 'James Ray Cock',
+			source: 'Poly Haven',
+			sourceUrl: 'https://polyhaven.com/a/modern_ceiling_lamp_01',
+			licence: 'CC0-1.0',
+			record: 'assets-source/licenses/fixture-modern-ceiling-lamp-01.md',
+		},
+	),
 ];
 
 const byId = new Map(CURATED_FIXTURES.map((entry) => [entry.id, entry]));

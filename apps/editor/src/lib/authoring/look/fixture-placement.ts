@@ -48,12 +48,16 @@ export function armCuratedFixture(services: StageAdapterServices, fixture: Curat
 					fixture: {
 						id: fixture.id,
 						mount: verification.mount,
-						footprint: {
-							width: verification.footprint.width,
-							depth: verification.footprint.depth,
-							outline: verification.footprint.outline,
+						contact: {
+							width: verification.contact.width,
+							depth: verification.contact.depth,
+							outline: verification.contact.outline,
 						},
-						body: { minY: verification.contactMinY, maxY: verification.contactMaxY },
+						body: {
+							outline: verification.footprint.outline,
+							minY: verification.contactMinY,
+							maxY: verification.contactMaxY,
+						},
 					},
 				}),
 	});

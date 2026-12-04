@@ -103,8 +103,11 @@ function clipFacetToFootprint(
 	for (let edge = 0; edge < clip.length && polygon.length > 0; edge += 1) {
 		const from = clip[edge]!;
 		const to = clip[(edge + 1) % clip.length]!;
+		const edgeLen = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		if (edgeLen <= CLIP_EPSILON) continue;
 		const side = (point: LayoutVec2): number =>
-			(to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0]);
+			((to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0])) /
+			edgeLen;
 		const clipped: LayoutVec2[] = [];
 		for (let index = 0; index < polygon.length; index += 1) {
 			const current = polygon[index]!;
@@ -136,13 +139,18 @@ function clipFacetToFootprint(
 function segmentsCross(a0: LayoutVec2, a1: LayoutVec2, b0: LayoutVec2, b1: LayoutVec2): boolean {
 	const orient = (p: LayoutVec2, q: LayoutVec2, r: LayoutVec2): number =>
 		(q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+	const lenA = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+	const lenB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]);
+	if (lenA <= CLIP_EPSILON || lenB <= CLIP_EPSILON) return false;
+	const tolB = CLIP_EPSILON * lenB;
+	const tolA = CLIP_EPSILON * lenA;
 	const d1 = orient(b0, b1, a0);
 	const d2 = orient(b0, b1, a1);
 	const d3 = orient(a0, a1, b0);
 	const d4 = orient(a0, a1, b1);
 	return (
-		((d1 > CLIP_EPSILON && d2 < -CLIP_EPSILON) || (d1 < -CLIP_EPSILON && d2 > CLIP_EPSILON)) &&
-		((d3 > CLIP_EPSILON && d4 < -CLIP_EPSILON) || (d3 < -CLIP_EPSILON && d4 > CLIP_EPSILON))
+		((d1 > tolB && d2 < -tolB) || (d1 < -tolB && d2 > tolB)) &&
+		((d3 > tolA && d4 < -tolA) || (d3 < -tolA && d4 > tolA))
 	);
 }
 
@@ -268,7 +276,7 @@ export function certifyBodyClearance(input: {
 			continue;
 		}
 		const overlap = clipFacetToFootprint(facet, body.footprint);
-		if (overlap.length < 3 || Math.abs(signedArea(overlap)) <= AREA_EPSILON) continue;
+		if (overlap.length < 3 || Math.abs(signedArea(overlap)) / 2 <= AREA_EPSILON) continue;
 		let elevationLow = Infinity;
 		let elevationHigh = -Infinity;
 		for (const point of overlap) {

@@ -764,3 +764,132 @@ it('pins the approved tolerances', () => {
 	// The area guard is the metre guard squared, never a length.
 	expect(MOUNT_CERTIFICATION.areaMeters2).toBe(1e-18);
 });
+
+describe('dimensionally appropriate intersections and limiting endpoints', () => {
+	const frame: MountFrame = {
+		basis: 'overhead',
+		surface: 'room-lid:room-1',
+		origin: [0, 3, 0],
+		normal: [0, -1, 0],
+		tangent: [1, 0, 0],
+		up: [0, 0, 1],
+	};
+
+	it('splits at sliver-edge intersections with area denominator below 1e-9 m²', () => {
+		// Two narrow triangles whose edges cross with |ru*sv - rv*su| ≈ 2e-11 m² (< 1e-9, > 1e-18),
+		// leaving a tiny uncovered sliver inside [-0.1, 0.1] × [-0.1, 0.1].
+		const leftHalf: MountFacet = {
+			surface: 'room-lid:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[-0.2, 3, -0.2],
+				[0, 3, -0.2],
+				[0, 3, 0.2],
+				[-0.2, 3, 0.2],
+			],
+			normal: [0, -1, 0],
+		};
+		const rightLower: MountFacet = {
+			surface: 'room-lid:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[0, 3, -0.2],
+				[0.2, 3, -0.2],
+				[0.2, 3, 0],
+				[0, 3, 5e-6],
+			],
+			normal: [0, -1, 0],
+		};
+		const rightUpper: MountFacet = {
+			surface: 'room-lid:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[0, 3, 0],
+				[0.2, 3, -5e-6],
+				[0.2, 3, 0.2],
+				[0, 3, 0.2],
+			],
+			normal: [0, -1, 0],
+		};
+		const verdict = certifyMountFootprint({
+			frame,
+			footprint: {
+				outline: [
+					[-0.1, -0.1],
+					[0.1, -0.1],
+					[0.1, 0.1],
+					[-0.1, 0.1],
+				],
+			},
+			facets: [leftHalf, rightLower, rightUpper],
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') {
+			expect(verdict.code).toBe('overlapping-interior');
+		}
+	});
+
+	it('clears a ceiling fixture with a small canopy contact and wider hanging shade above the floor', () => {
+		const lid: MountFacet = {
+			surface: 'room-lid:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[-2, 3, -2],
+				[2, 3, -2],
+				[2, 3, 2],
+				[-2, 3, 2],
+			],
+			normal: [0, -1, 0],
+		};
+		const floor: MountFacet = {
+			surface: 'room-floor:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[-2, 0, -2],
+				[2, 0, -2],
+				[2, 0, 2],
+				[-2, 0, 2],
+			],
+			normal: [0, 1, 0],
+		};
+		const contact = certifyMountFootprint({
+			frame,
+			footprint: {
+				outline: [
+					[-0.004, -0.004],
+					[0.004, -0.004],
+					[0.004, 0.004],
+					[-0.004, 0.004],
+				],
+			},
+			facets: [lid],
+		});
+		expect(contact.kind).toBe('certified');
+		const clearance = certifyBodyClearance({
+			body: {
+				footprint: [
+					[-0.28, -0.29],
+					[0.29, -0.29],
+					[0.29, 0.28],
+					[-0.28, 0.28],
+				],
+				minY: 1.65,
+				maxY: 3.0,
+			},
+			facets: [floor, lid],
+			contact: {
+				surface: 'room-lid:room-1',
+				frame,
+				footprint: {
+					outline: [
+						[-0.004, -0.004],
+						[0.004, -0.004],
+						[0.004, 0.004],
+						[-0.004, 0.004],
+					],
+				},
+			},
+		});
+		expect(clearance.kind).toBe('clear');
+	});
+});

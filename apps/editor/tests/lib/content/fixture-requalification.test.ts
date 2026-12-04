@@ -87,14 +87,15 @@ describe('fixture requalification — shipped controls', () => {
 		expect(ids).toEqual([
 			'fixture-hanging-industrial',
 			'fixture-lantern-chandelier-01',
+			'fixture-modern-ceiling-lamp-01',
 		]);
-		expect(ids.some((id) => /sconce|modern/i.test(id))).toBe(false);
-		expect(CURATED_FIXTURE_VERIFICATIONS).toHaveLength(2);
+		expect(ids.some((id) => /sconce/i.test(id))).toBe(false);
+		expect(CURATED_FIXTURE_VERIFICATIONS).toHaveLength(3);
 	});
 
 	it('reports no candidate as unavailable instead of inventing one', () => {
 		const verdicts = requalifyFixtureCatalogue(records, []);
-		expect(verdicts).toHaveLength(2);
+		expect(verdicts).toHaveLength(3);
 		for (const entry of verdicts) {
 			expect(entry.verdict).toMatchObject({ kind: 'unavailable', code: 'no-candidate' });
 		}

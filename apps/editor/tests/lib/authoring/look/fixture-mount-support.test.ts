@@ -125,12 +125,16 @@ function ceilingFacts(): ArmedFixtureMount {
 	return {
 		id: verification.assetId,
 		mount: 'ceiling',
-		footprint: {
-			width: verification.footprint.width,
-			depth: verification.footprint.depth,
-			outline: verification.footprint.outline,
+		contact: {
+			width: verification.contact.width,
+			depth: verification.contact.depth,
+			outline: verification.contact.outline,
 		},
-		body: { minY: verification.contactMinY, maxY: verification.contactMaxY },
+		body: {
+			outline: verification.footprint.outline,
+			minY: verification.contactMinY,
+			maxY: verification.contactMaxY,
+		},
 	};
 }
 
@@ -147,23 +151,26 @@ function snapshot(layout: LayoutDocumentWallFirst): {
 }
 
 /**
- * A ceiling fixture that fits inside the rotated diamond patch. The shipped
- * canopy is 0.55 m across and would poke out of that 45° plan, so this case
- * measures the pose with a fixture the rotated host can actually cover.
+ * A ceiling fixture whose contact and body fit inside the rotated diamond patch.
  */
 function patchFacts(): ArmedFixtureMount {
 	const facts = ceilingFacts();
+	const outline: readonly (readonly [number, number])[] = [
+		[-0.17, -0.17],
+		[0.17, -0.17],
+		[0.17, 0.17],
+		[-0.17, 0.17],
+	];
 	return {
 		...facts,
-		footprint: {
+		contact: {
 			width: 0.34,
 			depth: 0.34,
-			outline: [
-				[-0.17, -0.17],
-				[0.17, -0.17],
-				[0.17, 0.17],
-				[-0.17, 0.17],
-			],
+			outline,
+		},
+		body: {
+			...facts.body,
+			outline,
 		},
 	};
 }
@@ -190,10 +197,20 @@ describe('ceiling fixture mount evidence', () => {
 		if (shipped === undefined) throw new Error('the shipped ceiling fixture has no verification');
 		// The body descends 1.355 m from the canopy and clears the room floor.
 		expect(evidence.witness.body.minY).toBeCloseTo(2.2 - 1.3553501134738326, 9);
-		// The body's own plan rectangle is width × depth about the level axes,
-		// never the measured contact outline reinterpreted as a plan.
-		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(3 - shipped.footprint.width / 2, 9);
-		expect(evidence.witness.body.footprint[0]![1]).toBeCloseTo(3 - shipped.footprint.depth / 2, 9);
+		// The body's own plan polygon preserves its asymmetric offset from the
+		// mount datum, never a symmetric half-width or the smaller canopy contact.
+		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(
+			3 + shipped.footprint.outline[0]![0],
+			9,
+		);
+		expect(evidence.witness.body.footprint[0]![1]).toBeCloseTo(
+			3 + shipped.footprint.outline[0]![1],
+			9,
+		);
+		expect(evidence.witness.footprint.outline[0]![0]).toBeCloseTo(
+			shipped.contact.outline[0]![0],
+			9,
+		);
 	});
 
 	it('keeps the pose on a rotated host and turns the body with the fixture yaw', () => {
@@ -219,11 +236,10 @@ describe('ceiling fixture mount evidence', () => {
 		const frame = turned.witness.frame;
 		const cosine = Math.cos(yaw);
 		const sine = Math.sin(yaw);
-		const halfWidth = shipped.footprint.width / 2;
-		const halfDepth = shipped.footprint.depth / 2;
-		// The plan corner (-halfWidth, -halfDepth), turned by the fixture yaw.
-		const u = -halfWidth * cosine + halfDepth * sine;
-		const v = -halfWidth * sine - halfDepth * cosine;
+		const [bodyU, bodyV] = shipped.footprint.outline[0]!;
+		// The asymmetric body corner, turned by Three.js Y-up yaw (u cos + v sin, -u sin + v cos).
+		const u = bodyU * cosine + bodyV * sine;
+		const v = -bodyU * sine + bodyV * cosine;
 		expect(turned.witness.body.footprint[0]![0]).toBeCloseTo(
 			frame.origin[0] + frame.tangent[0] * u + frame.up[0] * v,
 			9,
@@ -233,16 +249,16 @@ describe('ceiling fixture mount evidence', () => {
 			9,
 		);
 		// The shown contact turns with the same yaw, so the pose agrees. The
-		// measured outline corner is what turns, not a reconstructed rectangle.
-		const [cornerU, cornerV] = shipped.footprint.outline[0]!;
+		// measured canopy contact corner is what turns, not the wider body.
+		const [cornerU, cornerV] = shipped.contact.outline[0]!;
 		expect(turned.witness.footprint.outline[0]![0]).toBeCloseTo(
-			cornerU * cosine - cornerV * sine,
+			cornerU * cosine + cornerV * sine,
 			9,
 		);
 	});
 
 	it('refuses a canopy that reaches past the soffit edge', () => {
-		const evidence = ceilingEvidence(withOverhead(), [3.4, 2.1, 3]);
+		const evidence = ceilingEvidence(withOverhead(), [3.499, 2.1, 3]);
 		expect(evidence).toMatchObject({ kind: 'refused', code: 'host-does-not-cover' });
 	});
 
@@ -292,6 +308,6 @@ describe('ceiling fixture mount evidence', () => {
 				pointer,
 				context,
 			}),
-		).toMatchObject({ kind: 'refused', code: 'unsupported-surface' });
+		).toMatchObject({ kind: 'refused', code: 'not-a-wall' });
 	});
 });

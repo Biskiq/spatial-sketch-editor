@@ -261,6 +261,8 @@
 					bodyShadow={scenario.bodyShadow}
 					shadowNear={scenario.shadowNear}
 					noCast={scenario.noCast}
+					glow={scenario.glow}
+					glowIntensity={scenario.state === 'on' ? scenario.light.intensity : 0}
 					{patchPoints}
 				/>
 			{/if}

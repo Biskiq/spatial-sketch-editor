@@ -49,7 +49,16 @@ export type FixtureCandidateProduction = {
 	readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] };
 	readonly mountDatum: readonly [number, number, number];
 	readonly contactMinY: number;
-	readonly footprint: { readonly width: number; readonly depth: number };
+	readonly contact: {
+		readonly width: number;
+		readonly depth: number;
+		readonly outline: readonly (readonly [number, number])[];
+	};
+	readonly footprint: {
+		readonly width: number;
+		readonly depth: number;
+		readonly outline?: readonly (readonly [number, number])[];
+	};
 	readonly emitterAnchor: readonly [number, number, number];
 	readonly beamAxis: readonly [number, number, number] | null;
 	readonly emitter: {
@@ -85,7 +94,7 @@ export type FixtureCandidate = {
 	readonly emitterAnchor: readonly [number, number, number];
 	readonly mountDatum: readonly [number, number, number];
 	/** Distribution recipes that strip baked emission; a bake is not admitted. */
-	readonly emissionRecipe: 'stripped' | 'graph' | 'baked';
+	readonly emissionRecipe: 'stripped' | 'graph' | 'trans100r9' | 'baked';
 };
 
 export type FixtureRequalificationVerdict =
@@ -184,14 +193,10 @@ function roles(
  * disagrees with the measured record is deferred (fixable) or unavailable
  * (outside the catalogue). Nothing is repaired or re-derived here.
  */
-export function requalifyFixtureCandidate(
+function verifyCandidateProvenance(
 	candidate: FixtureCandidate,
-): FixtureRequalificationVerdict {
+): FixtureRequalificationVerdict | null {
 	const { production, provenance } = candidate;
-	const measured = candidate;
-
-	// Provenance and licensing first: bytes without a CC0 source are not
-	// admitted at any budget.
 	if (provenance.licence !== 'CC0-1.0' || provenance.rights !== 'A') {
 		return unavailable(
 			'licence-not-admitted',
@@ -216,12 +221,29 @@ export function requalifyFixtureCandidate(
 			`${production.id} bakes emission; only a stripped or linked recipe is admitted.`,
 		);
 	}
-	if (candidate.emissionRecipe !== 'stripped' && candidate.emissionRecipe !== 'graph') {
+	if (
+		candidate.emissionRecipe !== 'stripped' &&
+		candidate.emissionRecipe !== 'graph' &&
+		candidate.emissionRecipe !== 'trans100r9'
+	) {
 		return unavailable(
 			'emission-recipe',
 			`${production.id} has no admitted emission recipe (${candidate.emissionRecipe}).`,
 		);
 	}
+	return null;
+}
+
+export function requalifyFixtureCandidate(
+	candidate: FixtureCandidate,
+): FixtureRequalificationVerdict {
+	const { production } = candidate;
+	const measured = candidate;
+
+	// Provenance and licensing first: bytes without a CC0 source are not
+	// admitted at any budget.
+	const provenanceFailure = verifyCandidateProvenance(candidate);
+	if (provenanceFailure !== null) return provenanceFailure;
 
 	// D8 budgets, checked on the measured record, never assumed.
 	if (production.triangles <= 0 || production.triangles > FIXTURE_BUDGET.triangles) {
@@ -279,6 +301,12 @@ export function requalifyFixtureCandidate(
 	}
 	if (polygonArea(measured.footprintOutline) <= 1e-12) {
 		return defer('invalid-footprint', `${production.id}'s footprint encloses no area.`);
+	}
+	if (production.contact.outline.length < 3) {
+		return defer('invalid-footprint', `${production.id} has no measured contact outline.`);
+	}
+	if (polygonArea(production.contact.outline) <= 1e-12) {
+		return defer('invalid-footprint', `${production.id}'s contact encloses no area.`);
 	}
 	if (!close(production.contactMinY, production.bounds.min[1]!, 1e-6)) {
 		return defer(
@@ -352,6 +380,11 @@ export function requalifyFixtureCandidate(
 		mountDatum: [...production.mountDatum],
 		contactMinY: production.contactMinY,
 		contactMaxY: measuredTop,
+		contact: {
+			width: production.contact.width,
+			depth: production.contact.depth,
+			outline: production.contact.outline.map(([u, v]) => [u, v] as const),
+		},
 		footprint: {
 			width: production.footprint.width,
 			depth: production.footprint.depth,
@@ -370,7 +403,7 @@ export function requalifyFixtureCandidate(
 	return {
 		kind: 'admitted',
 		verification,
-		coverageMeters2: polygonArea(measured.footprintOutline),
+		coverageMeters2: polygonArea(production.contact.outline),
 	};
 }
 

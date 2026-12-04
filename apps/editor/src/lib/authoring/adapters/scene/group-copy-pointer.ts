@@ -42,6 +42,8 @@ export function groupCopyPointerAt(
 		...(overheadFloor ? { overheadFloor } : {}),
 		point: [point[0], point[1], point[2]],
 		wallNormal: hit?.wallNormal ?? null,
+		...(hit?.wallId !== undefined ? { wallId: hit.wallId } : {}),
+		...(hit?.wallSide !== undefined ? { wallSide: hit.wallSide } : {}),
 		support,
 	};
 }

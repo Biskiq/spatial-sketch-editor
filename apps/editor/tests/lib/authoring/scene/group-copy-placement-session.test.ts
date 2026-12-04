@@ -440,12 +440,16 @@ async function boot(input: {
 		const facts: ArmedFixtureMount = {
 			id: fixture.id,
 			mount: verification.mount,
-			footprint: {
-				width: verification.footprint.width,
-				depth: verification.footprint.depth,
-				outline: verification.footprint.outline,
+			contact: {
+				width: verification.contact.width,
+				depth: verification.contact.depth,
+				outline: verification.contact.outline,
 			},
-			body: { minY: verification.contactMinY, maxY: 0 },
+			body: {
+				outline: verification.footprint.outline,
+				minY: verification.contactMinY,
+				maxY: verification.contactMaxY,
+			},
 		};
 		return armTemplate(
 			fixture.template,
@@ -1188,7 +1192,7 @@ describe('group-copy placement session — fixture mount witness (T2 P8)', () =>
 
 		expect((await harness.session.commit()).kind).toBe('committed');
 		expect(harness.intents).toHaveLength(1);
-		expect(JSON.stringify(harness.intents[0]!.payload)).not.toContain('mountWitness');
+		expect(JSON.stringify(harness.scene())).not.toContain('mountWitness');
 		expect(harness.scene().entities).toHaveLength(5);
 		expect(harness.selections.at(-1)).toBe(candidate.clusterId);
 
@@ -1250,10 +1254,10 @@ describe('group-copy placement session — fixture mount witness (T2 P8)', () =>
 		const fixture = CURATED_FIXTURES[0]!;
 		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
 		const armed = harness.armCuratedFixture(fixture);
-		const evidence = ceilingEvidence(harness, armed.fixture!, [3.4, 2.1, 3]);
+		const evidence = ceilingEvidence(harness, armed.fixture!, [3.499, 2.1, 3]);
 		expect(evidence.kind).toBe('refused');
 		expect(
-			harness.session.begin(armed, pointerAt(3.4, 3), 'eval-1', null, evidence),
+			harness.session.begin(armed, pointerAt(3.499, 3), 'eval-1', null, evidence),
 		).toMatchObject({ kind: 'refused', code: 'host-does-not-cover' });
 		expect(harness.intents).toHaveLength(0);
 		expect(harness.scene().entities).toHaveLength(3);

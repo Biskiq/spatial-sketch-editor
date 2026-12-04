@@ -82,6 +82,39 @@
       },
       "verificationId": "d8c2-lantern-chandelier-01-production-v1",
       "licenceRecord": "apps/editor/assets-source/licenses/fixture-lantern-chandelier-01.md"
+    },
+    {
+      "assetId": "fixture-modern-ceiling-lamp-01",
+      "work": "Modern Ceiling Lamp 01",
+      "creator": "James Ray Cock",
+      "source": "Poly Haven",
+      "sourcePage": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "rights": "A",
+      "acquiredAt": "2026-11-27",
+      "resolution": "1k",
+      "sourceFiles": {
+        "count": 5,
+        "totalBytes": 436065,
+        "filesHash": "d324ea2a3c480145e3cf8beca5ec9c408b257dbb",
+        "report": "apps/editor/tests/e2e/d8c-probe/evidence/acquisition-report.json"
+      },
+      "qualifiedDerivative": {
+        "variant": "trans100r9",
+        "recipe": "D8c.1 derive-variants.mjs (specular transmission 1, roughness 0.9, metalness 0 on globe, zero baked emission)",
+        "sha256": "7c355e54f3d7e0319e3ec6b93490cecbc9e1fcbf3f7073ffadd34eb01b66acb0",
+        "byteSize": 433452
+      },
+      "production": {
+        "file": "apps/editor/static/models/fixtures/fixture-modern-ceiling-lamp-01.glb",
+        "recipe": "normalize-asset.sh fixture-ceiling v1",
+        "mountDatumNormalization": "translate source node frame by (0, -1.1726436614990234, 0)",
+        "sha256": "38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d",
+        "byteSize": 90740
+      },
+      "verificationId": "p8-modern-ceiling-lamp-01-production-v1",
+      "licenceRecord": "apps/editor/assets-source/licenses/fixture-modern-ceiling-lamp-01.md"
     }
   ]
 }

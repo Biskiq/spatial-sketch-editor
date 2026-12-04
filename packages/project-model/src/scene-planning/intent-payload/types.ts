@@ -1,6 +1,7 @@
 import { type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { type FormLibraryPayload } from '../../library/form-library';
 import { type GroupTemplate } from '../group-template';
+import { type SceneFixtureMountWitness } from '../fixture-mount';
 import { type FrameReference } from '../../references/types';
 import { type MaterialId, type SceneFormPlane, type Vec3 } from '../../scene';
 import { type CreatorModelResourcePayload } from '../model-resource';
@@ -57,6 +58,8 @@ export type SceneOperationPayload =
 			readonly clusterId: string;
 			/** Captured admitted contact per member; `null` for a light. */
 			readonly contacts: readonly (number | null)[];
+			/** Transient mount witness for qualified fixture acceptance; never persisted. */
+			readonly mountWitness?: SceneFixtureMountWitness;
 	  }
 	| {
 			readonly kind: 'set-form-size';
@@ -193,6 +196,10 @@ export type SceneOperationPayload =
 			}[];
 			readonly newClusterId: string;
 			readonly contacts: readonly { readonly entityId: string; readonly contactMinY: number }[];
+			/** Optional world-space translation offset (defaults to [+0.5, 0, +0.5]). */
+			readonly offset?: Vec3;
+			/** Transient mount witness for qualified wall fixture duplication; never persisted. */
+			readonly mountWitness?: SceneFixtureMountWitness;
 	  }
 	| { readonly kind: 'scene-group-erase'; readonly clusterId: string }
 	| {

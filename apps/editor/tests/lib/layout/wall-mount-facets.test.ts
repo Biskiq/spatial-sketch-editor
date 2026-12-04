@@ -47,7 +47,7 @@ function wallFacts(): ArmedFixtureMount {
 	return {
 		id: 'fixture-wall-candidate',
 		mount: 'wall',
-		footprint: {
+		contact: {
 			width: 0.3,
 			depth: 0.2,
 			outline: [
@@ -57,7 +57,16 @@ function wallFacts(): ArmedFixtureMount {
 				[-0.15, 0.1],
 			],
 		},
-		body: { minY: -0.3, maxY: 0.3 },
+		body: {
+			outline: [
+				[-0.15, 0],
+				[0.15, 0],
+				[0.15, 0.25],
+				[-0.15, 0.25],
+			],
+			minY: -0.3,
+			maxY: 0.3,
+		},
 	};
 }
 

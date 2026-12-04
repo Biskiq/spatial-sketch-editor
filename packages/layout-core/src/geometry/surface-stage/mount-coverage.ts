@@ -164,7 +164,7 @@ function coverageStations(
 					const su = b1.u - b0.u;
 					const sv = b1.v - b0.v;
 					const denominator = ru * sv - rv * su;
-					if (Math.abs(denominator) <= CLIP_EPSILON) continue;
+					if (Math.abs(denominator) <= AREA_EPSILON) continue;
 					const t = ((b0.u - a0.u) * sv - (b0.v - a0.v) * su) / denominator;
 					const s = ((b0.u - a0.u) * rv - (b0.v - a0.v) * ru) / denominator;
 					if (t < 0 || t > 1 || s < 0 || s > 1) continue;
@@ -402,30 +402,32 @@ export function certifyMountFootprint(input: {
 		const overlapTo = Math.min(to, footprintMax[0]);
 		if (overlapTo - overlapFrom <= CLIP_EPSILON) continue;
 		const u = (overlapFrom + overlapTo) / 2;
-		const intervals = coverageIntervals(candidates, u);
+		const intervals = slabIntervals(candidates, u, u);
 		// Multiply covered interiors: two compiled facets may share a seam, but
 		// they cannot both claim a nonzero area of the same contact.
-		for (let first = 0; first < intervals.length; first += 1) {
-			for (let second = first + 1; second < intervals.length; second += 1) {
-				const overlap =
-					Math.min(intervals[first]!.hi, intervals[second]!.hi) -
-					Math.max(intervals[first]!.lo, intervals[second]!.lo);
-				if (overlap <= CLIP_EPSILON) continue;
-				return refusal(
-					frame,
-					'overlapping-interior',
-					`Two compiled facets claim a ${overlap} m overlap of the same contact at ${u} m.`,
-					add(
-						frame.origin,
-						add(
-							scale(frame.tangent, u),
-							scale(frame.up, Math.max(intervals[first]!.lo, intervals[second]!.lo)),
-						),
-					),
-				);
-			}
+		const overlapRefusal = overlappingInteriorRefusal(frame, intervals, u);
+		if (overlapRefusal !== null) return overlapRefusal;
+		// Check limiting interval endpoints at both slab edges (overlapFrom⁺ and overlapTo⁻)
+		// for interior overlaps before classifying any uncovered gaps.
+		for (const limitX of [overlapFrom, overlapTo]) {
+			const limitIntervals = slabIntervals(candidates, u, limitX);
+			const limitOverlap = overlappingInteriorRefusal(frame, limitIntervals, limitX);
+			if (limitOverlap !== null) return limitOverlap;
 		}
 		const gaps = uncoveredIntervals(intervals, footprintMin[1], footprintMax[1]);
+		if (gaps.length === 0) {
+			for (const limitX of [overlapFrom, overlapTo]) {
+				const limitIntervals = slabIntervals(candidates, u, limitX);
+				if (uncoveredIntervals(limitIntervals, footprintMin[1], footprintMax[1]).length > 0) {
+					return refusal(
+						frame,
+						'incomplete-coverage',
+						`The host leaves a limiting-endpoint gap at ${limitX} m.`,
+						add(frame.origin, scale(frame.tangent, limitX)),
+					);
+				}
+			}
+		}
 		for (const gap of gaps) {
 			const at = add(frame.origin, add(scale(frame.tangent, u), scale(frame.up, gap.lo)));
 			// A slit is classified by its structure, never by a width threshold
@@ -436,8 +438,10 @@ export function certifyMountFootprint(input: {
 				gap.lo <= footprintMin[1] + CLIP_EPSILON && gap.hi >= footprintMax[1] - CLIP_EPSILON;
 			if (
 				spansHeight &&
-				coversHeight(coverageIntervals(candidates, from), footprintMin[1], footprintMax[1]) &&
-				coversHeight(coverageIntervals(candidates, to), footprintMin[1], footprintMax[1])
+				uncoveredIntervals(coverageIntervals(candidates, from), footprintMin[1], footprintMax[1])
+					.length === 0 &&
+				uncoveredIntervals(coverageIntervals(candidates, to), footprintMin[1], footprintMax[1])
+					.length === 0
 			) {
 				return refusal(
 					frame,
@@ -473,7 +477,7 @@ export function certifyMountFootprint(input: {
 		if (station < footprintMin[0] - CLIP_EPSILON || station > footprintMax[0] + CLIP_EPSILON) {
 			continue;
 		}
-		if (!coversHeight(coverageIntervals(candidates, station), footprintMin[1], footprintMax[1])) {
+		if (uncoveredIntervals(coverageIntervals(candidates, station), footprintMin[1], footprintMax[1]).length > 0) {
 			return refusal(
 				frame,
 				'incomplete-coverage',
@@ -509,15 +513,69 @@ function coverageIntervals(candidates: readonly Candidate[], u: number): Interva
 	return intervals;
 }
 
-/** Whether a union of intervals covers the full footprint height. */
-function coversHeight(intervals: readonly Interval[], vMin: number, vMax: number): boolean {
-	let coveredTo = vMin;
-	for (const interval of [...intervals].sort((left, right) => left.lo - right.lo)) {
-		if (interval.hi <= coveredTo + CLIP_EPSILON) continue;
-		if (interval.lo > coveredTo + CLIP_EPSILON) return false;
-		coveredTo = Math.max(coveredTo, interval.hi);
+/**
+ * The frame-local Y interval of one clipped piece across an open slab,
+ * evaluated at `atX` (`u`, `overlapFrom⁺`, or `overlapTo⁻`) using only the
+ * edges that strictly straddle the slab midpoint `u`.
+ */
+function slabIntervalAt(
+	vertices: readonly Projected[],
+	slabMidU: number,
+	atX: number,
+): [number, number] | null {
+	const values: number[] = [];
+	for (let index = 0; index < vertices.length; index += 1) {
+		const a = vertices[index]!;
+		const b = vertices[(index + 1) % vertices.length]!;
+		if ((a.u < slabMidU && b.u > slabMidU) || (b.u < slabMidU && a.u > slabMidU)) {
+			const span = b.u - a.u;
+			const t = (atX - a.u) / span;
+			values.push(a.v + (b.v - a.v) * t);
+		}
 	}
-	return coveredTo >= vMax - CLIP_EPSILON;
+	if (values.length < 2) return null;
+	return [Math.min(...values), Math.max(...values)];
+}
+
+function slabIntervals(
+	candidates: readonly Candidate[],
+	slabMidU: number,
+	atX: number,
+): Interval[] {
+	const intervals: Interval[] = [];
+	for (const candidate of candidates) {
+		const interval = slabIntervalAt(candidate.polygon, slabMidU, atX);
+		if (interval !== null) intervals.push({ lo: interval[0], hi: interval[1] });
+	}
+	return intervals;
+}
+
+function overlappingInteriorRefusal(
+	frame: MountFrame,
+	intervals: readonly Interval[],
+	u: number,
+): MountCoverageVerdict | null {
+	for (let first = 0; first < intervals.length; first += 1) {
+		for (let second = first + 1; second < intervals.length; second += 1) {
+			const overlap =
+				Math.min(intervals[first]!.hi, intervals[second]!.hi) -
+				Math.max(intervals[first]!.lo, intervals[second]!.lo);
+			if (overlap <= CLIP_EPSILON) continue;
+			return refusal(
+				frame,
+				'overlapping-interior',
+				`Two compiled facets claim a ${overlap} m overlap of the same contact at ${u} m.`,
+				add(
+					frame.origin,
+					add(
+						scale(frame.tangent, u),
+						scale(frame.up, Math.max(intervals[first]!.lo, intervals[second]!.lo)),
+					),
+				),
+			);
+		}
+	}
+	return null;
 }
 
 /** The Y intervals a union of compiled facets leaves uncovered. */
@@ -538,5 +596,3 @@ function uncoveredIntervals(
 	if (coveredTo < vMax - CLIP_EPSILON) gaps.push({ lo: coveredTo, hi: vMax });
 	return gaps;
 }
-
-// ---------------------------------------------------------------------------

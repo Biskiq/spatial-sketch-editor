@@ -9,6 +9,7 @@ import {
 	readSceneOperationSubject,
 } from '../intent-payload';
 import { grantShippedAssetResources, withShippedAssetGrant } from '../shipped-asset-resource';
+import { qualifySceneFixtureMount } from '../fixture-mount';
 import { prepareGroupCopyCandidate } from '../group-copy';
 import type { NormalizedPlacementDefinition } from '../types';
 import { invalidPayload } from './planner';
@@ -64,6 +65,16 @@ export function planPlaceGroupCopyIntent(
 			'A group copy addresses no existing subject and captures its ids in the payload.',
 			[],
 		);
+	}
+
+	if (payload.mountWitness !== undefined) {
+		const qualified = qualifySceneFixtureMount(payload.mountWitness, {
+			sourceContentId: request.snapshot.sourceContentId,
+			revisionId: request.snapshot.acceptedRevision.revisionId,
+		});
+		if (qualified.kind === 'refused') {
+			return rejected(qualified.code, qualified.message, [qualified.reason]);
+		}
 	}
 
 	let prepared;

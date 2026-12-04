@@ -80,6 +80,26 @@ const FIXTURES = [
     },
     verificationId: 'd8c2-lantern-chandelier-01-production-v1',
   },
+  {
+    id: 'fixture-modern-ceiling-lamp-01',
+    label: 'Modern Ceiling Lamp 01',
+    slug: 'modern_ceiling_lamp_01',
+    variant: 'trans100r9',
+    derivative: (root) =>
+      join(root, 'requal-serve', 'modern_ceiling_lamp_01', 'probe-trans100r9.glb'),
+    derivativeSha256: '7c355e54f3d7e0319e3ec6b93490cecbc9e1fcbf3f7073ffadd34eb01b66acb0',
+    mount: 'ceiling',
+    mountSource: [0, 1.1726436614990234, 0],
+    anchorSource: [0, 0.42, 0.002],
+    emitter: {
+      light: 'point',
+      color: '#ffd6a5',
+      intensity: Math.PI,
+      range: 6,
+      castShadow: false,
+    },
+    verificationId: 'p8-modern-ceiling-lamp-01-production-v1',
+  },
 ];
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -216,9 +236,47 @@ async function measure(file, fixture) {
   const bounds = boundsOf(points);
   const mountDatum = [0, 0, 0];
   const contactMinY = bounds.min[1];
+  const contactPoints =
+    fixture.mount === 'wall'
+      ? points.filter((point) => point[2] <= bounds.min[2] + 0.01)
+      : points.filter((point) => point[1] >= bounds.max[1] - 0.01);
+  if (contactPoints.length === 0) fail(`${fixture.id}: has no contact vertices within 10 mm of datum`);
+  const contactBounds = boundsOf(contactPoints);
+  const contactOutline =
+    fixture.mount === 'wall'
+      ? [
+          [contactBounds.min[0], contactBounds.min[1]],
+          [contactBounds.max[0], contactBounds.min[1]],
+          [contactBounds.max[0], contactBounds.max[1]],
+          [contactBounds.min[0], contactBounds.max[1]],
+        ]
+      : [
+          [contactBounds.min[0], contactBounds.min[2]],
+          [contactBounds.max[0], contactBounds.min[2]],
+          [contactBounds.max[0], contactBounds.max[2]],
+          [contactBounds.min[0], contactBounds.max[2]],
+        ];
+  const contact =
+    fixture.mount === 'wall'
+      ? {
+          width: contactBounds.max[0] - contactBounds.min[0],
+          depth: contactBounds.max[1] - contactBounds.min[1],
+          outline: contactOutline,
+        }
+      : {
+          width: contactBounds.max[0] - contactBounds.min[0],
+          depth: contactBounds.max[2] - contactBounds.min[2],
+          outline: contactOutline,
+        };
   const footprint = {
     width: bounds.max[0] - bounds.min[0],
     depth: bounds.max[2] - bounds.min[2],
+    outline: [
+      [bounds.min[0], bounds.min[2]],
+      [bounds.max[0], bounds.min[2]],
+      [bounds.max[0], bounds.max[2]],
+      [bounds.min[0], bounds.max[2]],
+    ],
   };
   const anchor = fixture.anchorSource.map((value, axis) => value - fixture.mountSource[axis]);
   // The Lantern's named lamp primitive is the recorded emitter source. Its
@@ -269,6 +327,7 @@ async function measure(file, fixture) {
     bounds,
     mountDatum,
     contactMinY,
+    contact,
     footprint,
     emitterAnchor: anchor,
     measuredEmitterAnchor: measuredAnchor,

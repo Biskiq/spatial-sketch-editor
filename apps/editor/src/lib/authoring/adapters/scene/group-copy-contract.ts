@@ -50,6 +50,8 @@ export type GroupCopyPointer = {
 		| Extract<SceneSupportResolution, { kind: 'refused' }>;
 	readonly point: Vec3;
 	readonly wallNormal: Vec3 | null;
+	readonly wallId?: string;
+	readonly wallSide?: 'left' | 'right';
 	readonly support: {
 		readonly x: number;
 		readonly z: number;

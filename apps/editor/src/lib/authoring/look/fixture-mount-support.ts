@@ -27,19 +27,25 @@ import {
 	mountSurfaceFacets,
 	overheadHostFacets,
 	overheadMountFrame,
+	subjectBaseY,
 	wallSideMountFrame,
 } from '@portfolio/layout-core/geometry';
+import { legJoinsByWall } from '@portfolio/layout-core/wall';
 import {
 	qualifySceneFixtureMount,
 	resolveSceneOverheadSupportOnGeometry,
+	sceneSupportGenerationId,
 	shiftWallFixtureMount,
 	type SceneFixtureMountRevisions,
 	type SceneFixtureMountWitness,
 } from '@portfolio/project-model/scene-planning';
+import type { SceneModelEntity } from '@portfolio/project-model/scene';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import type { IndexedWallMesh } from '$lib/layout/wall-mesh-types';
+import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 import { wallSideMountFacets } from '$lib/layout/wall-mount-facets';
+import type { CuratedFixtureVerification } from '$lib/content/fixture-verifications';
 import type { ArmedFixtureMount } from '../adapters/scene/group-copy-arm';
 import type {
 	GroupCopyMountEvidence,
@@ -63,19 +69,21 @@ function rotateOutline(outline: readonly (readonly [number, number])[], yaw: num
 	}
 	const cosine = Math.cos(yaw);
 	const sine = Math.sin(yaw);
-	return outline.map(([u, v]): LayoutVec2 => [u * cosine - v * sine, u * sine + v * cosine]);
+	// Match Three.js / rigidOriginPosition Y-up rotation: (x cos + z sin, -x sin + z cos).
+	return outline.map(([u, v]): LayoutVec2 => [u * cosine + v * sine, -u * sine + v * cosine]);
 }
 
 /**
  * The fixture body's own world X/Z footprint.
  *
  * The measured contact stays in the frame's in-plane axes; a body is never
- * projected into that plane. Its own plan rectangle is width × depth about
- * the frame's two horizontal axes — the signed tangent and the outward face
- * normal on a Wall, the tangent and the lid's in-plane partner overhead —
- * turned by the fixture's own yaw. So a Wall contact keeps its chainage ×
- * height meaning while its body keeps a real plan, and an overhead body
- * turns with the fixture rather than with the host's triangulation.
+ * projected into that plane. Its own conservative plan polygon (preserving
+ * asymmetric offsets relative to the mount datum) is mapped into the frame's
+ * two horizontal axes — the signed tangent and the outward face normal on a
+ * Wall, the tangent and the lid's in-plane partner overhead — turned by the
+ * fixture's own yaw. So a Wall contact keeps its chainage × height meaning
+ * while its body keeps its real asymmetric plan, and an overhead body turns
+ * with the fixture rather than with the host's triangulation.
  */
 function bodyFootprint(
 	frame: MountFrame,
@@ -83,17 +91,7 @@ function bodyFootprint(
 	yaw: number,
 ): readonly LayoutVec2[] {
 	const partner: MountVec3 = frame.basis === 'wall' ? frame.normal : frame.up;
-	const halfWidth = facts.footprint.width / 2;
-	const halfDepth = facts.footprint.depth / 2;
-	const outline = rotateOutline(
-		[
-			[-halfWidth, -halfDepth],
-			[halfWidth, -halfDepth],
-			[halfWidth, halfDepth],
-			[-halfWidth, halfDepth],
-		],
-		yaw,
-	);
+	const outline = rotateOutline(facts.body.outline, yaw);
 	return outline.map(
 		([u, v]): LayoutVec2 => [
 			frame.origin[0] + frame.tangent[0] * u + partner[0] * v,
@@ -165,7 +163,7 @@ export function ceilingFixtureMountWitness(input: {
 	const yaw = input.yaw ?? 0;
 	const footprint: MountFootprint = {
 		// The measured canopy contact on the lid is turned by the fixture's yaw.
-		outline: rotateOutline(facts.footprint.outline, yaw),
+		outline: rotateOutline(facts.contact.outline, yaw),
 	};
 	const body: MountBody = {
 		footprint: bodyFootprint(frame, facts, yaw),
@@ -264,7 +262,7 @@ export function wallFixtureMountWitness(input: {
 	const footprint: MountFootprint = {
 		// A Wall contact is chainage × height on the face, so the fixture's yaw
 		// does not turn it: the upright face rectangle is the contact.
-		outline: facts.footprint.outline.map(([u, v]): LayoutVec2 => [u, v]),
+		outline: facts.contact.outline.map(([u, v]): LayoutVec2 => [u, v]),
 	};
 	const body: MountBody = {
 		// The body keeps its own plan footprint about the face's tangent and
@@ -298,6 +296,29 @@ export function wallFixtureMountWitness(input: {
 	return { kind: 'witness', witness };
 }
 
+function physicalWallHost(
+	geometry: CompiledLayoutGeometry,
+	wallId: string,
+	side: 'left' | 'right',
+): WallMountHost | null {
+	const wall = geometry.walls.find((candidate) => candidate.wallId === wallId);
+	if (wall === undefined) return null;
+	const baseY = subjectBaseY(geometry, wall);
+	if (baseY === null) return null;
+	const joins = legJoinsByWall(geometry.junctions).get(wall.wallId) ?? null;
+	const built = buildStandaloneWallMesh(wall, baseY, joins);
+	if (built.mesh === undefined || built.mesh.indices.length === 0) return null;
+	return {
+		roomId: wall.wallId,
+		wallId: wall.wallId,
+		side,
+		floorElevation: baseY,
+		wall: { segmentId: wall.wallId, samples: wall.samples, thickness: wall.thickness },
+		mesh: built.mesh,
+		levels: geometry,
+	};
+}
+
 /** The Stage's evidence for one armed fixture at the pointer. */
 export function fixtureMountEvidenceAtPointer(input: {
 	readonly fixture: ArmedFixtureMount;
@@ -317,11 +338,94 @@ export function fixtureMountEvidenceAtPointer(input: {
 			point: pointer.point,
 		});
 	}
-	// No wall fixture is requalified, so a pointer names no accepted wall host.
-	return refuse(
-		'unsupported-surface',
-		'No wall fixture is requalified yet; a wall mount needs its requalification record (E17).',
-	);
+	if (pointer.wallId === undefined || pointer.wallSide === undefined) {
+		return refuse('not-a-wall', 'Point at an exposed wall face to mount this fixture.');
+	}
+	const host = physicalWallHost(snapshot.geometry, pointer.wallId, pointer.wallSide);
+	if (host === null) {
+		return refuse('missing-host', `Wall "${pointer.wallId}" has no compiled mount surface.`);
+	}
+	return wallFixtureMountWitness({
+		facts: fixture,
+		host,
+		point: pointer.point,
+		revisions: {
+			sourceContentId: snapshot.sourceContentId,
+			revisionId: snapshot.revisionId,
+			layoutGenerationId: snapshot.geometry.surfaceRevision ?? 'surface-stage',
+			supportGenerationId: sceneSupportGenerationId(snapshot.sourceContentId),
+		},
+	});
+}
+
+/**
+ * Resolve the compiled wall host and build the duplicate (+0.5 m wall-tangent)
+ * mount evidence for an already-placed wall fixture entity.
+ */
+export function duplicateWallFixtureFromScene(input: {
+	readonly entity: SceneModelEntity;
+	readonly verification: CuratedFixtureVerification;
+	readonly geometry: CompiledLayoutGeometry;
+	readonly revisions: Pick<SceneFixtureMountRevisions, 'sourceContentId' | 'revisionId'>;
+}): GroupCopyMountEvidence {
+	const { entity, verification, geometry, revisions } = input;
+	const yaw = entity.rotation[1];
+	const outward: MountVec3 = [Math.sin(yaw), 0, Math.cos(yaw)];
+	let best: { host: WallMountHost; distance: number } | null = null;
+	for (const wall of geometry.walls) {
+		for (const side of ['left', 'right'] as const) {
+			const baseY = subjectBaseY(geometry, wall);
+			if (baseY === null) continue;
+			const frame = wallSideMountFrame(
+				{ segmentId: wall.wallId, samples: wall.samples, thickness: wall.thickness },
+				baseY,
+				{ side, point: entity.position },
+			);
+			if (frame.kind !== 'resolved') continue;
+			const normalAgree =
+				frame.frame.normal[0] * outward[0] + frame.frame.normal[2] * outward[2];
+			if (normalAgree < MOUNT_CERTIFICATION.normalCosine) continue;
+			const distance = Math.hypot(
+				frame.frame.origin[0] - entity.position[0],
+				frame.frame.origin[1] - entity.position[1],
+				frame.frame.origin[2] - entity.position[2],
+			);
+			if (distance > MOUNT_CERTIFICATION.depthMeters) continue;
+			if (best === null || distance < best.distance) {
+				const host = physicalWallHost(geometry, wall.wallId, side);
+				if (host !== null) best = { host, distance };
+			}
+		}
+	}
+	if (best === null) {
+		return refuse(
+			'missing-host',
+			`No compiled wall face hosts "${entity.name}" at its current pose.`,
+		);
+	}
+	const facts: ArmedFixtureMount = {
+		id: verification.assetId,
+		mount: 'wall',
+		contact: verification.contact,
+		body: {
+			outline: verification.footprint.outline,
+			minY: verification.contactMinY,
+			maxY: verification.contactMaxY,
+		},
+	};
+	const current = wallFixtureMountWitness({
+		facts,
+		host: best.host,
+		point: entity.position,
+		revisions: {
+			sourceContentId: revisions.sourceContentId,
+			revisionId: revisions.revisionId,
+			layoutGenerationId: geometry.surfaceRevision ?? 'surface-stage',
+			supportGenerationId: sceneSupportGenerationId(revisions.sourceContentId),
+		},
+	});
+	if (current.kind === 'refused') return current;
+	return duplicateWallFixtureMount(current.witness);
 }
 
 /** Duplicate a wall fixture +0.5 m along the signed wall tangent. */

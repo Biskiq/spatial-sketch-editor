@@ -41,6 +41,10 @@ export const FIXTURE_GLOW_RECEIVERS: readonly FixtureGlowReceiver[] = Object.fre
 		assetId: 'fixture-lantern-chandelier-01',
 		sha256: SHIPPED_MODEL_PINS['fixture-lantern-chandelier-01'].sha256,
 	},
+	{
+		assetId: 'fixture-modern-ceiling-lamp-01',
+		sha256: SHIPPED_MODEL_PINS['fixture-modern-ceiling-lamp-01'].sha256,
+	},
 ]);
 
 const BY_ASSET = new Map(FIXTURE_GLOW_RECEIVERS.map((entry) => [entry.assetId, entry]));

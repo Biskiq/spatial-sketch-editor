@@ -258,6 +258,25 @@ export const assets: Asset[] = [
 		notes:
 			'D8c.2 qualified conditionally on the bounded glass-alpha correction. The qualified point emitter is the group template light at the lamp; the body is admitted for place-group-copy only.',
 	},
+	{
+		id: 'fixture-modern-ceiling-lamp-01',
+		name: 'Modern Ceiling Lamp 01',
+		category: 'lamp',
+		productionFile: '/models/fixtures/fixture-modern-ceiling-lamp-01.glb',
+		sourceUrl: 'https://polyhaven.com/a/modern_ceiling_lamp_01',
+		creator: 'James Ray Cock',
+		license: 'CC0 1.0',
+		attribution:
+			'Modern Ceiling Lamp 01 by James Ray Cock / Poly Haven, released under CC0 1.0. Derived for Biskiq: frosted globe transmission 1, roughness 0.9, zero baked emission, mount datum at the canopy top centre, Meshopt and WebP delivery.',
+		fallback: 'lamp',
+		placementSurface: 'ceiling',
+		defaultScale: 1,
+		castShadow: false,
+		receiveShadow: false,
+		status: 'approved',
+		notes:
+			'P8 D8 qualified with P7 linked Glow on the frosted globe primitive. The qualified point emitter is the group template light at the bulb; the body is admitted for place-group-copy only.',
+	},
 ];
 
 const assetById = new Map<string, Asset>(assets.map((asset) => [asset.id, asset]));

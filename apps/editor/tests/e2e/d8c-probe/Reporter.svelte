@@ -33,6 +33,8 @@
 	} from 'three';
 	import { useTask, useThrelte } from '@threlte/core';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
+	import { linkedGlowEmission } from '$lib/render/materials/finish-glow';
+	import { LIGHT_COLOR } from './config';
 	import { markFailed, markReady, markRenderedFrame, nextFrames, probe } from './probe-state';
 
 	type Props = {
@@ -49,6 +51,8 @@
 		shadowNear: number | null;
 		/** Diagnostic only: material-name suffixes whose meshes do not cast (e.g. bulb, glass). */
 		noCast: readonly string[];
+		glow?: boolean;
+		glowIntensity?: number;
 		/** P6 patch centres in world metres, or null outside the patch witness. */
 		patchPoints?: {
 			readonly lid: readonly [number, number, number];
@@ -56,7 +60,7 @@
 			readonly receiver: readonly [number, number, number];
 		} | null;
 	};
-	let { bodyId, lightId, mount, mountPoint, wallNormal, anchorWorld, anchorLocal, mask, bodyShadow, shadowNear, noCast, patchPoints = null }: Props =
+	let { bodyId, lightId, mount, mountPoint, wallNormal, anchorWorld, anchorLocal, mask, bodyShadow, shadowNear, noCast, glow = false, glowIntensity = 0, patchPoints = null }: Props =
 		$props();
 
 	const { scene, camera, renderStage, autoRenderTask } = useThrelte();
@@ -298,6 +302,22 @@
 		if (!bodyShadow) for (const mesh of fixtureMeshes) mesh.castShadow = false;
 		for (const mesh of fixtureMeshes) {
 			if (materialsOf(mesh).some((material) => noCast.some((suffix) => material.name.endsWith(suffix)))) mesh.castShadow = false;
+			if (glow) {
+				for (const material of materialsOf(mesh)) {
+					if (!material.name.endsWith('_glass')) continue;
+					const [r, g, b] = linkedGlowEmission(LIGHT_COLOR, glowIntensity);
+					const emissiveMaterial = material as Material & {
+						emissive?: Color;
+						emissiveIntensity?: number;
+						needsUpdate?: boolean;
+					};
+					if (emissiveMaterial.emissive !== undefined) {
+						emissiveMaterial.emissive.setRGB(r, g, b);
+						emissiveMaterial.emissiveIntensity = 1;
+						emissiveMaterial.needsUpdate = true;
+					}
+				}
+			}
 		}
 	}
 

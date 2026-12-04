@@ -4,6 +4,7 @@ import { replaceUnitData } from '../../units/envelope';
 import { unlinkSceneSubjects } from '../../units/experience-structure';
 import type { ExperienceUnitPayload, ProjectEnvelope } from '../../units/types';
 import type { SemanticReference } from '../../references/types';
+import { qualifySceneFixtureMount } from '../fixture-mount';
 import {
 	readSceneOperationAllocation,
 	readSceneOperationPayload,
@@ -76,7 +77,13 @@ export function planGroupIntent(
 	};
 	let result: SceneGroupOperationResult;
 	try {
-		result = planGroupOperation(kind, payload, subject, context);
+		result = planGroupOperation(
+			kind,
+			payload,
+			subject,
+			context,
+			request.snapshot.acceptedRevision.revisionId,
+		);
 	} catch (error) {
 		return rejected(
 			'invalid-value',
@@ -102,6 +109,7 @@ function planGroupOperation(
 		| { readonly kind: 'entity'; readonly entityId: string }
 		| { readonly kind: 'cluster'; readonly clusterId: string },
 	context: Parameters<typeof planGroupTransform>[0]['context'],
+	acceptedRevisionId: string,
 ): SceneGroupOperationResult {
 	if (kind === SCENE_GROUP_CREATE) {
 		if (payload.kind !== 'scene-group-create' || subject.kind !== 'none') {
@@ -148,12 +156,28 @@ function planGroupOperation(
 	}
 	if (kind === SCENE_GROUP_DUPLICATE) {
 		if (payload.kind !== 'scene-group-duplicate') return invalidKind(kind);
+		if (payload.mountWitness !== undefined) {
+			const qualified = qualifySceneFixtureMount(payload.mountWitness, {
+				sourceContentId: context.sourceContentId,
+				revisionId: acceptedRevisionId,
+			});
+			if (qualified.kind === 'refused') {
+				return {
+					kind: 'rejected',
+					code: qualified.code === 'stale-revisions' ? 'stale-revision' : 'unsupported-surface',
+					message: qualified.message,
+					diagnostics: [],
+				};
+			}
+		}
 		return planGroupDuplicate({
 			context,
 			clusterId: subject.clusterId,
 			copies: payload.copies,
 			newClusterId: payload.newClusterId,
 			contacts: payload.contacts,
+			...(payload.offset === undefined ? {} : { offset: payload.offset }),
+			...(payload.mountWitness?.basis === 'wall' ? { wallMounted: true } : {}),
 		});
 	}
 	if (payload.kind !== 'scene-group-erase') return invalidKind(kind);

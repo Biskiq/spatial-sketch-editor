@@ -167,16 +167,42 @@ export function readGroupDuplicatePayload(
 	raw: unknown,
 ): SceneOperationPayload | null {
 	const path = '$.payload';
-	const record = reader.object(raw, path, ['clusterId', 'copies', 'newClusterId', 'contacts']);
+	const record = reader.object(raw, path, [
+		'clusterId',
+		'copies',
+		'newClusterId',
+		'contacts',
+		'offset',
+		'mountWitness',
+	]);
 	if (record === null) return null;
 	const clusterId = reader.opaqueId(record.clusterId, `${path}.clusterId`);
 	const copies = readCopies(reader, record.copies, `${path}.copies`);
 	const newClusterId = reader.opaqueId(record.newClusterId, `${path}.newClusterId`);
 	const contacts = readContacts(reader, record.contacts, `${path}.contacts`);
-	if (clusterId === null || copies === null || newClusterId === null || contacts === null) {
+	const offset =
+		record.offset === undefined ? undefined : reader.vector3(record.offset, `${path}.offset`);
+	if (
+		clusterId === null ||
+		copies === null ||
+		newClusterId === null ||
+		contacts === null ||
+		offset === null
+	) {
 		return null;
 	}
-	return { kind: 'scene-group-duplicate', clusterId, copies, newClusterId, contacts };
+	const mountWitness = record.mountWitness as
+		| import('../fixture-mount').SceneFixtureMountWitness
+		| undefined;
+	return {
+		kind: 'scene-group-duplicate',
+		clusterId,
+		copies,
+		newClusterId,
+		contacts,
+		...(offset === undefined ? {} : { offset }),
+		...(mountWitness === undefined ? {} : { mountWitness }),
+	};
 }
 
 export function readGroupErasePayload(
@@ -246,6 +272,7 @@ export function readPlaceGroupCopyPayload(
 		'entityIds',
 		'clusterId',
 		'contacts',
+		'mountWitness',
 	]);
 	if (record === null) return null;
 	const template = readGroupTemplateWithReader(reader, record.template, `${path}.template`);
@@ -275,6 +302,9 @@ export function readPlaceGroupCopyPayload(
 	) {
 		return null;
 	}
+	const mountWitness = record.mountWitness as
+		| import('../fixture-mount').SceneFixtureMountWitness
+		| undefined;
 	return {
 		kind: 'place-group-copy',
 		template,
@@ -286,6 +316,7 @@ export function readPlaceGroupCopyPayload(
 		entityIds,
 		clusterId,
 		contacts,
+		...(mountWitness === undefined ? {} : { mountWitness }),
 	};
 }
 

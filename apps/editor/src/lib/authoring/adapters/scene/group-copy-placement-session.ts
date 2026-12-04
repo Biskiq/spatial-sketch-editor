@@ -205,6 +205,7 @@ function intentOf(state: SessionState, shown: GroupCopyCandidate): AuthoringInte
 			entityIds: [...shown.entityIds],
 			clusterId: shown.clusterId,
 			contacts: [...shown.contacts],
+			...(shown.mountWitness === undefined ? {} : { mountWitness: shown.mountWitness }),
 		},
 		capturedInputs: [],
 		allocatedIds: [],
