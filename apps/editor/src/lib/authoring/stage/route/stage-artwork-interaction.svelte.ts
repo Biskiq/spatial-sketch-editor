@@ -85,6 +85,10 @@ export type StageArtworkInteractionInput = {
 	readonly press: StagePressTracker;
 	readonly capturePointer: (target: Element, pointerId: number) => boolean;
 	readonly onNotice: (message: string) => void;
+	/** True while this exact source's alpha readback is terminally unavailable. */
+	readonly artworkPickingUnavailable?: (assetId: string) => boolean;
+	/** Retry through the route's Artwork image lease recovery. */
+	readonly retryArtworkPicking?: (assetId: string) => void;
 	readonly onSelect: (services: StageAdapterServices, id: string) => void;
 	/** The shell's Select command, run before an imported file is placed. */
 	readonly selectTool: () => void;
@@ -126,6 +130,8 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		notice: input.onNotice,
 		select: input.onSelect,
 		baseY: acceptedBaseY,
+		pickingUnavailable: input.artworkPickingUnavailable,
+		retryPicking: input.retryArtworkPicking,
 	});
 
 	let resize = $state.raw<StageArtworkResizeDrag | null>(null);

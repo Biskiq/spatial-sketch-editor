@@ -4,6 +4,18 @@ import { probeArtworkImage, type ArtworkImage } from '@portfolio/project-model/a
 import { createArtworkAlphaCache, type ArtworkAlphaResult } from './artwork-alpha';
 
 export type ArtworkBytes = { bytes: Uint8Array; mime: string };
+
+export const ARTWORK_PICKING_UNAVAILABLE =
+	'Artwork image transparency could not be read for picking.';
+
+export type ArtworkScopeOptions = {
+	/**
+	 * The first terminal alpha-sampling failure of one decoded source, reported
+	 * so the owning Artwork can be retried through its image lease.
+	 */
+	readonly onPickingUnavailable?: (image: ArtworkImage, message: string) => void;
+};
+
 type Loaded = {
 	texture: Texture;
 	transparent: boolean;
@@ -41,6 +53,7 @@ function artworkMayBeTransparent(decoded: HTMLImageElement): boolean {
 export function createArtworkScope(
 	resolve: (image: ArtworkImage, signal: AbortSignal) => Promise<ArtworkBytes>,
 	picking = false,
+	options: ArtworkScopeOptions = {},
 ): ArtworkScope {
 	const alpha = picking ? createArtworkAlphaCache() : null;
 	const entries = new Map<string, Entry>();
@@ -71,10 +84,16 @@ export function createArtworkScope(
 				}
 				texture.colorSpace = SRGBColorSpace;
 				const transparent = mime !== 'image/jpeg' && artworkMayBeTransparent(decoded);
+				const source =
+					transparent && alpha !== null
+						? alpha.source(decoded, () =>
+								options.onPickingUnavailable?.(image, ARTWORK_PICKING_UNAVAILABLE),
+							)
+						: null;
 				return {
 					texture,
 					transparent,
-					...(transparent && alpha !== null ? { alpha: alpha.source(decoded) } : {}),
+					...(source === null ? {} : { alpha: source }),
 				};
 			} catch (error) {
 				texture.dispose();

@@ -225,6 +225,48 @@ describe('Artwork Card', () => {
 		expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'artwork-replace' }));
 	});
 
+	it('offers the recorded picking failure and its Retry in the foot', async () => {
+		const retry = {
+			adapterId: 'scene',
+			id: 'artwork-retry-picking',
+			label: 'Retry image',
+			run: vi.fn()
+		} as unknown as StageCardActionRecord;
+		const entity = artwork();
+		const snapshot = snapshotOf(entity);
+		const services = {
+			artworkBaseY: () => 0.2,
+			artworkPickingUnavailable: (assetId: string) => assetId === 'asset-1',
+			stage: {
+				snapshot: () => snapshot,
+				selectionState: () => ({
+					primary: { domain: 'scene', subject: { kind: 'entity', id: entity.id } }
+				}),
+				onAdaptersChanged: vi.fn(() => () => {}),
+				notifySurfaceChange: vi.fn()
+			},
+			authoring: {
+				accept: vi.fn(async () => ({ kind: 'installed' as const })),
+				acceptedRevision: () => snapshot.acceptedRevision,
+				registerPlanner: () => ({ kind: 'registered' })
+			}
+		} as unknown as StageAdapterServices;
+		const onAction = vi.fn();
+		const target = document.createElement('div');
+		document.body.appendChild(target);
+		const component = mount(ArtworkCard, {
+			target,
+			props: { services, actions: [...actions(), retry], onAction }
+		});
+		cleanup = () => unmount(component);
+		await tick();
+		expect(target.querySelector('[data-artwork-picking-unavailable]')?.textContent).toContain(
+			'Transparent pixels can’t be picked.'
+		);
+		target.querySelector<HTMLButtonElement>('[data-card-foot="retry-picking"]')!.click();
+		expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'artwork-retry-picking' }));
+	});
+
 	it('puts Position and Rotation under Advanced, with Duplicate and Delete', async () => {
 		const { target, accept, onAction } = await mountCard();
 		expect(target.querySelector('[data-field="x"]')).toBeNull();

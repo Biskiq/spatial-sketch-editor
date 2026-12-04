@@ -18,7 +18,7 @@ import ArtworkCard from './ArtworkCard.svelte';
 import { artworkCommand } from './artwork-command';
 import { artworkHangingGuides, snapArtworkHeight } from './artwork-hanging';
 import type { ArtworkPose } from './artwork-placement';
-import { importArtworkFile } from './project-artwork';
+import { importArtworkFile, readVerifiedArtwork } from './project-artwork';
 
 function pickArtworkFile(): Promise<File | null> {
 	return new Promise((resolve) => {
@@ -53,6 +53,10 @@ export function createArtworkAuthoring(host: {
 	isSaved: () => boolean;
 	baseY: (entity: SceneArtworkEntity) => number;
 	notice: (message: string) => void;
+	/** The route's recorded terminal alpha-picking failure for one source. */
+	pickingUnavailable?: (assetId: string) => boolean;
+	/** Retry that source through the route's Artwork image lease recovery. */
+	retryPicking?: (assetId: string) => void;
 	select: (services: StageAdapterServices, id: string) => void;
 }) {
 	let armed = $state.raw<ArtworkLibraryEntry | null>(null);
@@ -284,9 +288,20 @@ export function createArtworkAuthoring(host: {
 	function card(entity: SceneArtworkEntity | null): LookCardStratum | null {
 		const services = host.services();
 		if (!entity || !services) return null;
+		const pickingUnavailable = host.pickingUnavailable?.(entity.source.assetId) ?? false;
 		const cardServices = {
 			...services,
 			artworkBaseY: host.baseY,
+			artworkPickingUnavailable: (assetId: string) => host.pickingUnavailable?.(assetId) ?? false,
+			artworkReadSource: (image: SceneArtworkEntity['source'], signal: AbortSignal) => {
+				if (host.api === null) return Promise.reject(new Error('Artwork storage is unavailable.'));
+				return readVerifiedArtwork(
+					host.api,
+					services.stage.snapshot().acceptedRevision.projectId,
+					image,
+					signal,
+				);
+			},
 			artworkTrimPreview: (candidate: SceneArtworkEntity | null) => {
 				trimPreview = candidate;
 			},
@@ -302,6 +317,19 @@ export function createArtworkAuthoring(host: {
 				view: { component: ArtworkCard, services: cardServices },
 			},
 			actions: [
+				...(pickingUnavailable && host.retryPicking !== undefined
+					? [
+							{
+								adapterId: 'scene',
+								id: 'artwork-retry-picking',
+								label: 'Retry image',
+								async run() {
+									host.retryPicking?.(entity.source.assetId);
+									return { kind: 'no-op' as const };
+								},
+							},
+						]
+					: []),
 				{
 					adapterId: 'scene',
 					id: 'artwork-replace',

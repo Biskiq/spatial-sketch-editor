@@ -88,8 +88,18 @@ export type StageAssetLeases = ReturnType<typeof createStageAssetLeases>;
 
 export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	const resolveModels = input.resolveModels ?? resolveApprovedModels;
+	let artworkPickingFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
+	let artworkRevision = $state(0);
+	let artworkNotice: string | null = null;
 	const createStageArtworkScope = () =>
-		(input.createScope ?? createArtworkScope)(input.resolveArtwork, true);
+		(input.createScope ?? createArtworkScope)(input.resolveArtwork, true, {
+			onPickingUnavailable: (image, message) => {
+				if (artworkDisposed || artworkPickingFailures.get(image.assetId) === message) return;
+				artworkPickingFailures = new Map(artworkPickingFailures).set(image.assetId, message);
+				artworkNotice = `${message} Open it from the Index, then Retry image.`;
+				input.notice.write(artworkNotice);
+			},
+		});
 	let artworkScope = createStageArtworkScope();
 	let artworkToken = input.session.token();
 	/** Pins from the accepted Scene's `texture` resources; never from a client hint. */
@@ -321,6 +331,27 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	}
 
 	/**
+	 * One targeted Artwork image Retry: drop the terminal picking failure and
+	 * re-create the route's artwork scope, the same lease recovery a source or
+	 * session replacement uses. The next Scene update re-sources every hanging
+	 * from verified bytes; the failed source's alpha cache starts empty.
+	 */
+	function retryArtwork(assetId: string): void {
+		if (artworkDisposed || !artworkPickingFailures.has(assetId)) return;
+		const next = new Map(artworkPickingFailures);
+		next.delete(assetId);
+		artworkPickingFailures = next;
+		if (artworkNotice !== null && input.notice.read() === artworkNotice) {
+			input.notice.write('');
+			artworkNotice = null;
+		}
+		queueMicrotask(artworkScope.dispose);
+		artworkToken = input.session.token();
+		artworkScope = createStageArtworkScope();
+		artworkRevision += 1;
+	}
+
+	/**
 	 * One targeted texture Retry: drop that source failure, reload the URI and ask
 	 * the Stage to re-bind the items whose textures never arrived.
 	 */
@@ -365,13 +396,20 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 			return modelFailures;
 		},
 		get artworkScope(): ArtworkScope {
+			void artworkRevision;
 			if (!artworkDisposed && !input.session.isCurrent(artworkToken)) {
 				queueMicrotask(artworkScope.dispose);
 				artworkToken = input.session.token();
+				artworkPickingFailures = new Map();
+				artworkNotice = null;
 				artworkScope = createStageArtworkScope();
 			}
 			return artworkScope;
 		},
+		get artworkPickingFailures(): ReadonlyMap<string, string> {
+			return artworkPickingFailures;
+		},
+		retryArtwork,
 		get textureScope(): ProjectTextureScope {
 			return textureScope;
 		},

@@ -710,6 +710,8 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			press,
 			capturePointer,
 			onNotice: (message) => shell.setNotice(message),
+			artworkPickingUnavailable: (assetId) => stageAssets.artworkPickingFailures.has(assetId),
+			retryArtworkPicking: (assetId) => stageAssets.retryArtwork(assetId),
 			onSelect: (services, id) => commands.selectStageReference(artworkReference(services, id)),
 			selectTool: () => commands.selectTool(),
 		},

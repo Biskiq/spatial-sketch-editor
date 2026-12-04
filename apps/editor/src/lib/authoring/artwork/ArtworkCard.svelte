@@ -9,7 +9,15 @@
 	import { artworkCommand } from './artwork-command';
 
 	let { services, secondary, actions = [], onAction, actionControl }: {
-		services: StageAdapterServices & { artworkBaseY?: (entity: SceneArtworkEntity) => number; artworkTrimPreview?: (entity: SceneArtworkEntity | null) => void };
+		services: StageAdapterServices & {
+			artworkBaseY?: (entity: SceneArtworkEntity) => number;
+			artworkTrimPreview?: (entity: SceneArtworkEntity | null) => void;
+			artworkPickingUnavailable?: (assetId: string) => boolean;
+			artworkReadSource?: (
+				image: SceneArtworkEntity['source'],
+				signal: AbortSignal,
+			) => Promise<{ bytes: Uint8Array; mime: string }>;
+		};
 		secondary?: Snippet<[Snippet?]>;
 		/** The subject's scoped actions, so Light it and Replace image sit in the foot. */
 		actions?: readonly StageCardActionRecord[];
@@ -43,13 +51,22 @@
 	const lightIt = $derived(actions.find((action) => action.id === 'light-it') ?? null);
 	const selectMore = $derived(actions.find((action) => action.id === 'selection-select-more') ?? null);
 	const replaceAction = $derived(actions.find((action) => action.id === 'artwork-replace') ?? null);
+	const retryAction = $derived(actions.find((action) => action.id === 'artwork-retry-picking') ?? null);
 	const duplicateAction = $derived(actions.find((action) => action.id === 'artwork-duplicate') ?? null);
+	const pickingUnavailable = $derived(
+		entity !== null && (services.artworkPickingUnavailable?.(entity.source.assetId) ?? false),
+	);
 	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
 	const datum = $derived(entity === null ? 0 : (services.artworkBaseY?.(entity) ?? 0));
 	let trimPreview = $state.raw<SceneArtworkEntity | null>(null);
 	function previewTrim(candidate: SceneArtworkEntity | null) {
 		trimPreview = candidate;
 		services.artworkTrimPreview?.(candidate);
+	}
+	function readTrimSource(signal: AbortSignal) {
+		if (entity === null || services.artworkReadSource === undefined)
+			return Promise.reject(new Error('Artwork storage is unavailable.'));
+		return services.artworkReadSource(entity.source, signal);
 	}
 	function reconcile() {
 		const id = services.stage.selectionState().primary?.subject.id;
@@ -191,9 +208,15 @@
 			</div>
 			{#if error?.field === 'width' || error?.field === 'height'}<span class="error" role="alert">{error.message}</span>{/if}
 			<p class="reading" data-artwork-framed>Framed {framedReading(trimPreview ?? entity)}</p>
+			{#if pickingUnavailable}
+				<p class="error" role="status" data-artwork-picking-unavailable>
+					Transparent pixels can’t be picked. Retry image to read this source again.
+				</p>
+			{/if}
 			{#if services.artworkTrimPreview}
 				{#key entity.id}
-					<ArtworkTrimControls {entity} {services} preview={previewTrim} />
+					<ArtworkTrimControls {entity} {services} preview={previewTrim}
+						readSource={services.artworkReadSource ? readTrimSource : undefined} />
 				{/key}
 			{/if}
 		</section>
@@ -241,6 +264,7 @@
 				{:else}<button type="button" class="primary" data-card-foot="light-it" onclick={() => run(lightIt)}>Light it</button>{/if}
 			{/if}
 			{#if selectMore && actionControl}{@render actionControl(selectMore)}{/if}
+			{#if retryAction !== null}<button type="button" data-card-foot="retry-picking" onclick={() => run(retryAction)}>{retryAction.label}</button>{/if}
 			{#if replaceAction !== null}<button type="button" data-card-foot="replace" onclick={() => run(replaceAction)}>{replaceAction.label}</button>{/if}
 			<button type="button" class="advanced" aria-expanded={advancedOpen} data-card-foot="advanced"
 				onclick={() => (advancedOpen = !advancedOpen)}>Advanced <span class="chev" class:open={advancedOpen} aria-hidden="true">⌄</span></button>

@@ -7,7 +7,9 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRIM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '../stage/stage-adapter-host';
+	import { decodeArtworkBitmap } from '$lib/render/artwork/artwork-decode';
 	import { artworkCommand } from './artwork-command';
+	import { artworkTrimDisplayBox, artworkTrimSourceScale } from './artwork-trim-display';
 
 	const TASK = 'artwork-trim';
 	const handles = [
@@ -15,26 +17,99 @@
 	] as const;
 	type Handle = (typeof handles)[number];
 	type Drag = { pointer: number; handle: Handle; x: number; y: number; origin: ArtworkTrim };
-	let { entity, services, preview }: {
+	type SourceRead = (signal: AbortSignal) => Promise<{ bytes: Uint8Array; mime: string }>;
+	let { entity, services, preview, readSource }: {
 		entity: SceneArtworkEntity;
 		services: StageAdapterServices;
 		preview: (entity: SceneArtworkEntity | null) => void;
+		/** The route's authenticated verified bytes for this exact source. */
+		readSource?: SourceRead;
 	} = $props();
 	let draft = $state.raw<ArtworkTrim | null>(null);
 	let angleOrigin: ArtworkTrim | null = null;
 	let drag: Drag | null = null;
 	let sourceBox = $state<HTMLDivElement>();
+	let sourceCanvas = $state<HTMLCanvasElement>();
 	let trigger = $state<HTMLButtonElement>();
 	let slider = $state<HTMLInputElement>();
 	let message = $state('');
+	let sourceMessage = $state('');
 	let busy = $state(false);
+	let displayAspect = $state.raw(1);
+	let displayStatus = $state.raw<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
+	let displayLoad: AbortController | null = null;
+	let displayBitmap = $state.raw<ImageBitmap | null>(null);
 	let capture: ReturnType<StageAdapterServices['stage']['snapshot']> | null = null;
 	let unsubscribe: (() => void) | null = null;
 
+	const displayWidth = $derived(Math.round(artworkTrimDisplayBox(displayAspect).width));
 	const points = $derived(draft === null ? [] : handles.map(([x, y]) => {
 		const [u, v] = artworkTrimUv(entity.source, draft!, (x + 1) / 2, (y + 1) / 2);
 		return [u * 100, (1 - v) * 100] as const;
 	}));
+
+	function sourceAspect(): number {
+		const aspect = entity.source.pixelWidth / entity.source.pixelHeight;
+		return Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+	}
+
+	/** Release the transient display decode, its canvas and its read. */
+	function releaseDisplay() {
+		displayLoad?.abort();
+		displayLoad = null;
+		displayBitmap?.close();
+		displayBitmap = null;
+		if (sourceCanvas) sourceCanvas.width = sourceCanvas.height = 0;
+		displayAspect = sourceAspect();
+		displayStatus = 'idle';
+		sourceMessage = '';
+	}
+
+	async function loadDisplay() {
+		if (readSource === undefined || displayStatus === 'loading') return;
+		const abort = new AbortController();
+		displayLoad = abort;
+		displayAspect = sourceAspect();
+		displayStatus = 'loading';
+		sourceMessage = '';
+		try {
+			const { bytes, mime } = await readSource(abort.signal);
+			abort.signal.throwIfAborted();
+			const bitmap = await decodeArtworkBitmap(bytes, mime, entity.source);
+			if (abort.signal.aborted || displayLoad !== abort) {
+				bitmap.close();
+				return;
+			}
+			displayBitmap = bitmap;
+			displayAspect = bitmap.width / bitmap.height;
+		} catch (error) {
+			if (abort.signal.aborted) return;
+			displayStatus = 'unavailable';
+			sourceMessage =
+				error instanceof Error ? error.message : 'Artwork source preview is unavailable.';
+		}
+	}
+
+	// Draw once the decode and the task's canvas are both available, so a fast
+	// read cannot race the first render. The bitmap is released by close().
+	$effect(() => {
+		const bitmap = displayBitmap;
+		const canvas = sourceCanvas;
+		if (displayStatus !== 'loading' || bitmap === null || !canvas) return;
+		try {
+			const scale = artworkTrimSourceScale(bitmap.width, bitmap.height);
+			canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+			canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+			const context = canvas.getContext('2d');
+			if (context === null) throw new Error('Artwork source preview is unavailable.');
+			context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+			displayStatus = 'ready';
+		} catch (error) {
+			displayStatus = 'unavailable';
+			sourceMessage =
+				error instanceof Error ? error.message : 'Artwork source preview is unavailable.';
+		}
+	});
 
 	function close(restoreFocus = true) {
 		if (capture === null) return;
@@ -43,6 +118,7 @@
 		unsubscribe = null;
 		drag = null;
 		angleOrigin = null;
+		releaseDisplay();
 		draft = null;
 		preview(null);
 		if (services.stage.session.task()?.kind === TASK) services.stage.closeTask();
@@ -63,6 +139,7 @@
 		draft = entity.trim ?? ARTWORK_TRIM_IDENTITY;
 		preview(entity);
 		message = '';
+		void loadDisplay();
 		unsubscribe = services.stage.onAdaptersChanged(() => {
 			const current = services.stage.snapshot();
 			const currentSource = stageScene(current).entities.find((item) => item.id === target.id);
@@ -148,7 +225,10 @@
 		close();
 	}
 
-	onDestroy(() => close(false));
+	onDestroy(() => {
+		close(false);
+		releaseDisplay();
+	});
 </script>
 
 <svelte:window onkeydowncapture={escape} />
@@ -157,7 +237,13 @@
 	<button type="button" bind:this={trigger} onclick={start}>Crop and Straighten</button>
 {:else}
 	<section aria-label="Crop and Straighten" data-artwork-trim>
-		<div class="source" bind:this={sourceBox} style:aspect-ratio={entity.source.pixelWidth / entity.source.pixelHeight}>
+		<div class="source" bind:this={sourceBox} data-artwork-source-frame
+			data-artwork-source-aspect={displayAspect.toFixed(6)}
+			style:width={`min(100%, ${displayWidth}px)`} style:aspect-ratio={displayAspect}>
+			{#if readSource !== undefined}
+				<canvas bind:this={sourceCanvas} class="original" data-artwork-source
+					data-artwork-source-status={displayStatus} aria-label="Original Artwork source"></canvas>
+			{/if}
 			<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
 				<polygon points={points.filter((_, i) => i % 2 === 0).map((point) => point.join(',')).join(' ')} />
 			</svg>
@@ -181,6 +267,11 @@
 					}}></button>
 			{/each}
 		</div>
+		{#if readSource !== undefined && displayStatus === 'loading'}
+			<p class="source-message" role="status" data-artwork-source-message>Loading original…</p>
+		{:else if readSource !== undefined && displayStatus === 'unavailable'}
+			<p class="source-message error" role="status" data-artwork-source-message>{sourceMessage}</p>
+		{/if}
 		<label>Straighten
 			<input type="range" min="-15" max="15" step="0.1" bind:this={slider}
 				value={draft.angle * 180 / Math.PI} disabled={busy} oninput={straighten}
@@ -198,11 +289,14 @@
 
 <style>
 	section { display: grid; gap: 10px; }
-	.source { position: relative; width: min(100%, 180px); max-height: 180px; margin: 10px auto; background: var(--shell-field); outline: 1px solid var(--shell-hairline-strong); }
-	svg { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+	.source { position: relative; margin: 10px auto; background: var(--shell-field); outline: 1px solid var(--shell-hairline-strong); }
+	.original { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+	svg { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
 	polygon { fill: color-mix(in srgb, var(--shell-gold) 12%, transparent); stroke: var(--shell-gold); vector-effect: non-scaling-stroke; }
-	.grip { position: absolute; transform: translate(-50%, -50%); width: 14px; height: 14px; padding: 0; border: 1px solid var(--shell-gold); border-radius: 3px; background: var(--shell-card); touch-action: none; cursor: move; }
+	.grip { position: absolute; z-index: 2; transform: translate(-50%, -50%); width: 14px; height: 14px; padding: 0; border: 1px solid var(--shell-gold); border-radius: 3px; background: var(--shell-card); touch-action: none; cursor: move; }
 	.grip:focus-visible { outline: 2px solid var(--shell-forest); }
+	.source-message { margin: 0; color: var(--shell-ink-2); font: 10px var(--shell-mono); text-align: center; }
+	.source-message.error { color: var(--shell-caution); }
 	label { display: flex; gap: 6px; align-items: center; }
 	input { min-width: 0; flex: 1; }
 	.actions { display: flex; justify-content: flex-end; gap: 6px; }

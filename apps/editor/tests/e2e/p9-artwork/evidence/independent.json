@@ -1,0 +1,188 @@
+[
+  {
+    "backend": "webgpu",
+    "picking": {
+      "backend": "webgpu",
+      "pending": "p9-wall",
+      "witnesses": [
+        "p9-wall",
+        "p9-print",
+        "p9-print",
+        "p9-wall",
+        "p9-wall",
+        "p9-print",
+        "p9-print",
+        "p9-wall",
+        "p9-wall",
+        "p9-print"
+      ],
+      "tileReads": 43,
+      "retainedTiles": 32
+    },
+    "trim": {
+      "fittedHeightCm": 81.0811,
+      "visitorBackend": "webgpu",
+      "landscape": {
+        "aspect": 1.5,
+        "box": {
+          "x": 1196,
+          "y": 211.953125,
+          "width": 180,
+          "height": 120
+        },
+        "canvas": {
+          "width": 192,
+          "height": 128
+        }
+      }
+    },
+    "sourceDisplay": {
+      "portrait": {
+        "aspect": 0.692308,
+        "box": {
+          "x": 1223.5,
+          "y": 211.953125,
+          "width": 125,
+          "height": 180.546875
+        },
+        "canvas": {
+          "width": 90,
+          "height": 130
+        }
+      },
+      "landscape": null,
+      "quadrants": 4,
+      "released": true
+    },
+    "mountedPicking": {
+      "corners": 4,
+      "transparentPassThrough": true,
+      "opaquePicked": true,
+      "notice": "Artwork image transparency could not be read for picking. Open it from the Index, then Retry image.",
+      "status": "Transparent pixels can’t be picked. Retry image to read this source again.",
+      "retry": true,
+      "recovered": true
+    },
+    "replacement": {
+      "before": "81.0811",
+      "beforeWidth": "100",
+      "replaced": "100",
+      "replacedWidth": "100",
+      "undo": "81.0811",
+      "trimAfterUndo": 15
+    },
+    "useAsFinish": {
+      "label": "EXIF 6.jpg 2",
+      "painted": "Painted EXIF 6.jpg 2 · 1 surfacePainted EXIF 6.jpg 2 · 1 surface",
+      "usage": 1
+    },
+    "shelfRetry": {
+      "assetId": "2e1c0c91-6c47-4c66-b3b9-fbf8a74daf74",
+      "reason": "Cloud request failed",
+      "retry": true,
+      "recovered": true
+    },
+    "thumbnailCounts": [
+      18,
+      12,
+      8,
+      5,
+      1
+    ],
+    "peakContent": 2,
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "picking": {
+      "backend": "webgl2",
+      "pending": "p9-wall",
+      "witnesses": [
+        "p9-wall",
+        "p9-print",
+        "p9-print",
+        "p9-wall",
+        "p9-wall",
+        "p9-print",
+        "p9-print",
+        "p9-wall",
+        "p9-wall",
+        "p9-print"
+      ],
+      "tileReads": 43,
+      "retainedTiles": 32
+    },
+    "trim": {
+      "fittedHeightCm": 81.0811,
+      "visitorBackend": "webgl2",
+      "landscape": {
+        "aspect": 1.5,
+        "box": {
+          "x": 1196,
+          "y": 211.953125,
+          "width": 180,
+          "height": 120
+        },
+        "canvas": {
+          "width": 192,
+          "height": 128
+        }
+      }
+    },
+    "sourceDisplay": {
+      "portrait": {
+        "aspect": 0.692308,
+        "box": {
+          "x": 1223.5,
+          "y": 211.953125,
+          "width": 125,
+          "height": 180.546875
+        },
+        "canvas": {
+          "width": 90,
+          "height": 130
+        }
+      },
+      "landscape": null,
+      "quadrants": 4,
+      "released": true
+    },
+    "mountedPicking": {
+      "corners": 4,
+      "transparentPassThrough": true,
+      "opaquePicked": true,
+      "notice": "Artwork image transparency could not be read for picking. Open it from the Index, then Retry image.",
+      "status": "Transparent pixels can’t be picked. Retry image to read this source again.",
+      "retry": true,
+      "recovered": true
+    },
+    "replacement": {
+      "before": "81.0811",
+      "beforeWidth": "100",
+      "replaced": "100",
+      "replacedWidth": "100",
+      "undo": "81.0811",
+      "trimAfterUndo": 15
+    },
+    "useAsFinish": {
+      "label": "EXIF 6.jpg 2",
+      "painted": "Painted EXIF 6.jpg 2 · 1 surfacePainted EXIF 6.jpg 2 · 1 surface",
+      "usage": 1
+    },
+    "shelfRetry": {
+      "assetId": "45eede12-a3ea-4410-9938-a6ec217f5048",
+      "reason": "Cloud request failed",
+      "retry": true,
+      "recovered": true
+    },
+    "thumbnailCounts": [
+      18,
+      12,
+      10,
+      8,
+      5
+    ],
+    "peakContent": 2,
+    "errors": []
+  }
+]

@@ -27,14 +27,18 @@ export function sampleArtworkAlpha(
 	return (upper * (1 - dy) + lower * dy) / 255;
 }
 
-/** Created for the Stage scope only. A source object represents one verified image lease entry. */
+/**
+ * Created for the Stage scope only. A source object represents one verified
+ * image lease entry. `onTerminal` reports the exact source's first terminal
+ * sampling failure, so the Artwork can offer its existing image recovery.
+ */
 export function createArtworkAlphaCache() {
 	const tiles = new Map<string, Tile>();
 	let canvas: HTMLCanvasElement | undefined;
 	let nextSource = 0;
 
 	return {
-		source(image: HTMLImageElement) {
+		source(image: HTMLImageElement, onTerminal?: () => void) {
 			const prefix = `${nextSource++}:`;
 			const width = image.naturalWidth;
 			const height = image.naturalHeight;
@@ -75,6 +79,7 @@ export function createArtworkAlphaCache() {
 					try {
 						return sampleArtworkAlpha(width, height, u, v, read) >= 0.5 ? 'visible' : 'clear';
 					} catch {
+						if (!unavailable) onTerminal?.();
 						unavailable = true;
 						return 'picking-unavailable';
 					}
