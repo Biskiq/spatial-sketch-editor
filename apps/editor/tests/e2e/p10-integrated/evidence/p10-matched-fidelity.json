@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-04T22:37:47.566Z",
+  "capturedAt": "2026-12-04T22:47:39.329Z",
   "editor": "http://localhost:5175",
   "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
   "metric": "CIEDE2000 (linear sRGB patch mean -> D65 Lab -> ciede2000)",
@@ -207,7 +207,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 26,
-        "calls": 40
+        "calls": 38
       },
       "patches": {
         "stage": {
@@ -970,7 +970,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 28,
-        "calls": 42
+        "calls": 44
       },
       "patches": {
         "stage": {
@@ -1685,12 +1685,7 @@
           "Failed to load resource: the server responded with a status of 404 (Not Found)"
         ],
         "pageErrors": [],
-        "requestFailures": [
-          {
-            "url": "http://localhost:5175/api/projects/project%3Af59cec66-deba-4d06-a970-de0ebaa440fa/assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c/content",
-            "error": "net::ERR_ABORTED"
-          }
-        ],
+        "requestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1748,12 +1743,7 @@
           "Failed to load resource: the server responded with a status of 404 (Not Found)"
         ],
         "pageErrors": [],
-        "requestFailures": [
-          {
-            "url": "http://localhost:5175/api/projects/project%3Af59cec66-deba-4d06-a970-de0ebaa440fa/assets/a41302e0-9278-4e49-aa51-c2e47249294d/content",
-            "error": "net::ERR_ABORTED"
-          }
-        ],
+        "requestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",

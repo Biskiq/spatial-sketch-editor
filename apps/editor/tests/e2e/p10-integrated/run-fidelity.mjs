@@ -258,8 +258,11 @@ function classifyFailures(sink) {
 	// only up to the number of allowed preview responses. Any extra one stays a
 	// failure rather than being swallowed because some other request failed.
 	const resourceLines = sink.console.filter((text) => /^Failed to load resource/.test(text));
-	const explainedResourceErrors = resourceLines.slice(0, allowed.length);
-	const unexplainedResourceErrors = resourceLines.slice(allowed.length);
+	// Only a preview response can explain a generic resource line; favicon entries
+	// must not buy an unrelated failure an exemption.
+	const previewAllowance = allowed.filter((entry) => entry.kind === 'unscoped-finish-preview').length;
+	const explainedResourceErrors = resourceLines.slice(0, previewAllowance);
+	const unexplainedResourceErrors = resourceLines.slice(previewAllowance);
 	const consoleFailures = sink.console.filter(
 		(text) =>
 			!text.startsWith('slice: cap group') &&
