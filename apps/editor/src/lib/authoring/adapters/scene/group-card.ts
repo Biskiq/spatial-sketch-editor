@@ -36,6 +36,8 @@ import {
 } from '../../scene/selection-target';
 import { nextGroupName } from './group-names';
 import { groupWithOfferFor, setGroupWithOffer } from './group-offer';
+import { curatedFixtureVerification } from '$lib/content/fixture-verifications';
+import { duplicateWallFixtureFromScene } from '../../look/fixture-mount-support';
 
 async function acceptGroup(
 	services: StageAdapterServices,
@@ -164,10 +166,46 @@ function duplicateGroupAction(
 				entityId: `entity-${globalThis.crypto.randomUUID()}`,
 			}));
 			const newClusterId = `cluster-${globalThis.crypto.randomUUID()}`;
+			let wallOffset: readonly [number, number, number] | undefined;
+			let wallWitness:
+				| import('@portfolio/project-model/scene-planning').SceneFixtureMountWitness
+				| undefined;
+			for (const member of members) {
+				if (member.kind !== 'model') continue;
+				const verification = curatedFixtureVerification(member.assetId);
+				if (verification?.mount !== 'wall') continue;
+				const snapshot = services.stage.snapshot();
+				const shifted = duplicateWallFixtureFromScene({
+					entity: member,
+					verification,
+					geometry: snapshot.domain.geometry,
+					revisions: {
+						sourceContentId: snapshot.sourceContentId,
+						revisionId: snapshot.acceptedRevision.revisionId,
+					},
+				});
+				if (shifted.kind === 'refused') {
+					return { kind: 'refused', message: shifted.message };
+				}
+				wallOffset = [
+					shifted.witness.frame.origin[0] - member.position[0],
+					shifted.witness.frame.origin[1] - member.position[1],
+					shifted.witness.frame.origin[2] - member.position[2],
+				];
+				wallWitness = shifted.witness;
+				break;
+			}
 			const outcome = await acceptGroup(
 				services,
 				'scene-group-duplicate',
-				{ clusterId: cluster.id, copies, newClusterId, contacts },
+				{
+					clusterId: cluster.id,
+					copies,
+					newClusterId,
+					contacts,
+					...(wallOffset === undefined ? {} : { offset: wallOffset }),
+					...(wallWitness === undefined ? {} : { mountWitness: wallWitness }),
+				},
 				[sceneClusterReference(cluster.id, services.stage.snapshot().domain.unitRevisions.scene)],
 			);
 			if (outcome.kind === 'refused')

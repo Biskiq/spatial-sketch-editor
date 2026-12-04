@@ -164,12 +164,13 @@ async function measure(file: string) {
 }
 
 describe('D8c.2 qualified fixture catalogue', () => {
-	it('ships exactly the two P7-qualified ceiling fixtures', () => {
+	it('ships the three qualified ceiling fixtures', () => {
 		expect(CURATED_FIXTURES.map((fixture) => fixture.id)).toEqual([
 			'fixture-hanging-industrial',
 			'fixture-lantern-chandelier-01',
+			'fixture-modern-ceiling-lamp-01',
 		]);
-		expect(new Set(CURATED_FIXTURES.map((fixture) => fixture.id)).size).toBe(2);
+		expect(new Set(CURATED_FIXTURES.map((fixture) => fixture.id)).size).toBe(3);
 		for (const fixture of CURATED_FIXTURES) {
 			expect(fixture.mount, fixture.id).toBe('ceiling');
 			expect(fixture.template.name, fixture.id).toBe(fixture.label);
@@ -178,9 +179,10 @@ describe('D8c.2 qualified fixture catalogue', () => {
 			expect(verification, fixture.id).toBeDefined();
 			expect(verification?.mount, fixture.id).toBe('ceiling');
 		}
-		// No wall fixture is admitted: P7 deferred the only wall candidate.
+		// No wall fixture is admitted: P8 deferred the only wall candidate.
 		expect(CURATED_FIXTURES.some((fixture) => fixture.mount === 'wall')).toBe(false);
 		expect(CURATED_FIXTURE_VERIFICATIONS.map((entry) => entry.mount)).toEqual([
+			'ceiling',
 			'ceiling',
 			'ceiling',
 		]);
@@ -200,12 +202,12 @@ describe('D8c.2 qualified fixture catalogue', () => {
 				`/models/fixtures/${fixture.id}.glb`,
 			);
 		}
-		expect(assets.filter((asset) => asset.id.startsWith('fixture-'))).toHaveLength(2);
+		expect(assets.filter((asset) => asset.id.startsWith('fixture-'))).toHaveLength(3);
 	});
 
 	it('pins the exact production bytes in the registry, ledger and production record', () => {
 		expect(record.formatVersion).toBe(1);
-		expect(record.fixtures).toHaveLength(2);
+		expect(record.fixtures).toHaveLength(3);
 		for (const production of record.fixtures) {
 			const fixture = CURATED_FIXTURES.find((entry) => entry.id === production.id);
 			const asset = getAssetById(production.id);
@@ -433,7 +435,7 @@ describe('D8c.2 qualified fixture catalogue', () => {
 	it('never ships an unqualified wall fixture or a deferred candidate', () => {
 		for (const deferred of [
 			'fixture-industrial-wall-sconce',
-			'fixture-modern-ceiling-lamp-01',
+			'fixture-street-lamp-02',
 		]) {
 			expect(getAssetById(deferred), deferred).toBeUndefined();
 			expect(getShippedModelByAssetId(deferred), deferred).toBeUndefined();

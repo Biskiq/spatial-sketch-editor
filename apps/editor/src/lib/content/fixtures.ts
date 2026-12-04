@@ -51,9 +51,10 @@ function fixture(
 	provenance: CuratedFixtureProvenance,
 ): CuratedFixture {
 	const record = verification(id);
-	if (record.mount !== 'ceiling') {
-		throw new Error(`Only qualified ceiling fixtures ship; ${id} is ${record.mount}`);
-	}
+	// A wall fixture is admitted the same way once its own requalification
+	// record ships. Until then `CURATED_FIXTURE_VERIFICATIONS` contains no
+	// wall entry, so nothing is offered and the mount stays visibly
+	// unavailable (E17/P7). The admission is per record, never relaxed here.
 	if (record.emitter.light !== 'point') {
 		throw new Error(`${id} qualified with a ${record.emitter.light} emitter, not a point emitter`);
 	}
@@ -120,6 +121,19 @@ export const CURATED_FIXTURES: readonly CuratedFixture[] = [
 			sourceUrl: 'https://polyhaven.com/a/lantern_chandelier_01',
 			licence: 'CC0-1.0',
 			record: 'assets-source/licenses/fixture-lantern-chandelier-01.md',
+		},
+	),
+	fixture(
+		'fixture-modern-ceiling-lamp-01',
+		'Modern Ceiling Lamp 01',
+		'A frosted opal glass globe on a dark spun-metal stem.',
+		{
+			work: 'Modern Ceiling Lamp 01',
+			creator: 'James Ray Cock',
+			source: 'Poly Haven',
+			sourceUrl: 'https://polyhaven.com/a/modern_ceiling_lamp_01',
+			licence: 'CC0-1.0',
+			record: 'assets-source/licenses/fixture-modern-ceiling-lamp-01.md',
 		},
 	),
 ];

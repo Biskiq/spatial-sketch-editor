@@ -62,7 +62,7 @@ describe('Lights › Fixtures inventory', () => {
 				group: 'Fixtures',
 			})),
 		);
-		expect(shelf.entries.filter((entry) => entry.group === 'Fixtures')).toHaveLength(2);
+		expect(shelf.entries.filter((entry) => entry.group === 'Fixtures')).toHaveLength(3);
 	});
 
 	it('omits the Fixtures row when the qualified inventory is empty', () => {

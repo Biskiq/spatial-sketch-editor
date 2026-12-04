@@ -124,6 +124,35 @@ export const FIXTURE_MODEL_PARTS: readonly FixtureModelParts[] = [
 		// The bulb emits; the qualified blended glass transmits but does not glow.
 		emitting: [{ node: 0, mesh: 0, primitive: 2 }],
 	},
+	{
+		assetId: 'fixture-modern-ceiling-lamp-01',
+		sha256: '38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d',
+		parts: [
+			{
+				node: 0,
+				mesh: 0,
+				primitive: 0,
+				material: 'modern_ceiling_lamp_01_glass',
+				role: 'noncaster',
+			},
+			{
+				node: 0,
+				mesh: 0,
+				primitive: 1,
+				material: 'modern_ceiling_lamp_01',
+				role: 'caster',
+			},
+			{
+				node: 0,
+				mesh: 0,
+				primitive: 2,
+				material: 'modern_ceiling_lamp_01',
+				role: 'noncaster',
+			},
+		],
+		// The frosted opal globe emits through P7 linked Glow.
+		emitting: [{ node: 0, mesh: 0, primitive: 0 }],
+	},
 ];
 
 const BY_ASSET = new Map(FIXTURE_MODEL_PARTS.map((entry) => [entry.assetId, entry]));

@@ -20,9 +20,11 @@
 	} from '@portfolio/project-model/units';
 	import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 	import { surfaceKey } from '@portfolio/layout-core/plan';
+	import { shippedModelResourceEntry } from '@portfolio/project-model/scene-planning';
 	import type { SceneEntity, SceneLightEntity, SceneSurfaceFinish } from '@portfolio/project-model/scene';
 	import CanvasHost from '$lib/render/CanvasHost.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
+	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import VisitorLayoutShell from '$lib/visitor/VisitorLayoutShell.svelte';
 	import VisitorEntityGroups from '$lib/visitor/VisitorEntityGroups.svelte';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
@@ -136,7 +138,7 @@
 			id: lightId,
 			name: `${scenario.candidate.label} emitter`,
 			color: LIGHT_COLOR,
-			intensity: scenario.light.intensity,
+			intensity: scenario.state === 'off' ? 0 : scenario.light.intensity,
 			...(scenario.light.range === null ? {} : { range: scenario.light.range }),
 			castShadow: scenario.light.castShadow,
 			position: [...pose.anchor] as [number, number, number],
@@ -165,13 +167,31 @@
 				if (planned.kind !== 'success') {
 					throw new Error(`the ${scenario.world.label} World was refused: ${planned.rejection.code}`);
 				}
+				const fixtureGlow =
+					shipped !== undefined && scenario.light.kind === 'point' && scenario.glow
+						? { emitterId: lightId }
+						: undefined;
+				const resourcesUnit =
+					shipped === undefined
+						? undefined
+						: { formatVersion: 4 as const, resources: [shippedModelResourceEntry(shipped.assetId)] };
+				const clusters =
+					fixtureGlow === undefined
+						? []
+						: [
+								{
+									id: `probe-cluster-${scenario.candidate.id}`,
+									name: `${scenario.candidate.label} group`,
+									memberIds: [bodyId, lightId]
+								}
+							];
 				const scene = createEmptyUnitSceneDocument();
 				const entities: SceneEntity[] = [
 					...scenario.world.context,
 					...(scenario.ceiling === 'panel' ? [ceilingPanel(scenario.world)] : []),
 					...(scenario.floor === 'slab' ? [floorSlab(scenario.world)] : []),
 					...(scenario.p6 ? [p6Receiver(scenario.world, pose.mount)] : []),
-					modelEntity(scenario, pose, modelAssetId),
+					modelEntity(scenario, pose, modelAssetId, fixtureGlow),
 					lightEntity()
 				];
 				const projectId = `d8c-probe-${scenario.candidate.id}-${scenario.world.id}`;
@@ -180,7 +200,8 @@
 					name: `D8c probe ${scenario.candidate.label}`,
 					acceptedRevision: { projectId, revisionId: 'd8c-probe-1' },
 					layout: planned.document,
-					scene: { ...scene, entities }
+					scene: { ...scene, entities, clusters },
+					...(resourcesUnit === undefined ? {} : { resources: resourcesUnit })
 				});
 				let prepared = prepareUnitRuntime(envelope);
 				if (prepared.kind !== 'ready') {
@@ -194,7 +215,8 @@
 						name: `D8c probe ${scenario.candidate.label}`,
 						acceptedRevision: { projectId, revisionId: 'd8c-probe-1' },
 						layout: planned.document,
-						scene: { ...scene, entities, surfaceFinishes }
+						scene: { ...scene, entities, clusters, surfaceFinishes },
+						...(resourcesUnit === undefined ? {} : { resources: resourcesUnit })
 					});
 					prepared = prepareUnitRuntime(painted);
 					if (prepared.kind !== 'ready') {
@@ -234,35 +256,37 @@
 		{#snippet children()}
 			<T.PerspectiveCamera bind:ref={cameraRef} makeDefault fov={camera.fov} near={0.03} far={200} />
 			{#if runtime}
-				<WorldEnvironment sky={scenario.sky} bounds={runtime.geometry.bounds ?? null} groundY={0} />
-				<VisitorLayoutShell
-					geometry={runtime.geometry}
-					scene={scenario.paint ? runtime.runtimeScene : null}
-					plinth={false}
-					doorFrames={false}
-				/>
-				<VisitorEntityGroups
-					scene={runtime.runtimeScene}
-					modelSupport={sceneModelSupport}
-					{modelUrls}
-					includeLights={scenario.state === 'on'}
-					onModelDrawn={markModelDrawn}
-					onArtworkError={(message) => markFailed(message)}
-				/>
-				<Reporter
-					{bodyId}
-					{lightId}
-					mount={scenario.candidate.mount}
-					mountPoint={pose.mount}
-					wallNormal={scenario.world.wallNormal}
-					anchorWorld={pose.anchor}
-					anchorLocal={pose.anchorLocal}
-					mask={scenario.mask}
-					bodyShadow={scenario.bodyShadow}
-					shadowNear={scenario.shadowNear}
-					noCast={scenario.noCast}
-					{patchPoints}
-				/>
+				<WorldReflectionScope layout={runtime.geometry} sky={scenario.sky}>
+					<WorldEnvironment sky={scenario.sky} bounds={runtime.geometry.bounds ?? null} groundY={0} />
+					<VisitorLayoutShell
+						geometry={runtime.geometry}
+						scene={scenario.paint ? runtime.runtimeScene : null}
+						plinth={false}
+						doorFrames={false}
+					/>
+					<VisitorEntityGroups
+						scene={runtime.runtimeScene}
+						modelSupport={sceneModelSupport}
+						{modelUrls}
+						includeLights={scenario.state === 'on'}
+						onModelDrawn={markModelDrawn}
+						onArtworkError={(message) => markFailed(message)}
+					/>
+					<Reporter
+						{bodyId}
+						{lightId}
+						mount={scenario.candidate.mount}
+						mountPoint={pose.mount}
+						wallNormal={scenario.world.wallNormal}
+						anchorWorld={pose.anchor}
+						anchorLocal={pose.anchorLocal}
+						mask={scenario.mask}
+						bodyShadow={scenario.bodyShadow}
+						shadowNear={scenario.shadowNear}
+						noCast={scenario.noCast}
+						{patchPoints}
+					/>
+				</WorldReflectionScope>
 			{/if}
 		{/snippet}
 	</CanvasHost>

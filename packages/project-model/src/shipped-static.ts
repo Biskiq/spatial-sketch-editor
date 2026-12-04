@@ -354,6 +354,12 @@ export const SHIPPED_MODELS: readonly ShippedModelEntry[] = [
 		fallbackOnly: false,
 		pin: SHIPPED_MODEL_PINS['fixture-lantern-chandelier-01'],
 	},
+	{
+		assetId: 'fixture-modern-ceiling-lamp-01',
+		productionFile: '/models/fixtures/fixture-modern-ceiling-lamp-01.glb',
+		fallbackOnly: false,
+		pin: SHIPPED_MODEL_PINS['fixture-modern-ceiling-lamp-01'],
+	},
 	{ assetId: 'paris-writing-desk', productionFile: null, fallbackOnly: true, pin: null },
 	{ assetId: 'paris-portrait-frame', productionFile: null, fallbackOnly: true, pin: null },
 	{ assetId: 'paris-book', productionFile: null, fallbackOnly: true, pin: null },

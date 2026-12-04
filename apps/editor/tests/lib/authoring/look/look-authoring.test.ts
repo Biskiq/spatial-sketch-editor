@@ -178,6 +178,12 @@ describe('T2 P0 — the Look authoring seam', () => {
 				label: 'Lantern Chandelier 01',
 				summary: 'A brass lantern with patterned glass panes around one warm bulb.',
 				group: 'Fixtures'
+			},
+			{
+				id: 'fixture:fixture-modern-ceiling-lamp-01',
+				label: 'Modern Ceiling Lamp 01',
+				summary: 'A frosted opal glass globe on a dark spun-metal stem.',
+				group: 'Fixtures'
 			}
 		]);
 		host.look.pickLibraryEntry('missing');

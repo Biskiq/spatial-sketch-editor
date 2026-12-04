@@ -22,6 +22,8 @@ export type ProbeRecord = {
 	materials: unknown[];
 	mountAudit: unknown;
 	emitterAudit: unknown;
+	reflectionAudit: unknown;
+	glowAudit: unknown;
 	error: string | null;
 	readyAt: number | null;
 	scenario: Record<string, unknown> | null;
@@ -53,6 +55,8 @@ export const probe: ProbeRecord = (target[KEY] ??= {
 	materials: [],
 	mountAudit: null,
 	emitterAudit: null,
+	reflectionAudit: null,
+	glowAudit: null,
 	error: null,
 	readyAt: null,
 	scenario: null

@@ -45,6 +45,11 @@
       "sha256": "6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
       "byteSize": 336152,
       "mime": "model/gltf-binary"
+    },
+    "fixture-modern-ceiling-lamp-01": {
+      "sha256": "38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d",
+      "byteSize": 90740,
+      "mime": "model/gltf-binary"
     }
   }
 }

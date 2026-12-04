@@ -29,7 +29,10 @@ export type ProbeCandidateId =
 	| 'lantern'
 	| 'wall-sconce'
 	| 'hanging-production'
-	| 'lantern-production';
+	| 'lantern-production'
+	| 'modern-production'
+	| 'modern-p8'
+	| 'sconce-p8';
 export type ProbeWorldId = 'salon' | 'gallery';
 export type ProbeSource = 'retained' | 'shipped';
 export type ProbeState = 'on' | 'off';
@@ -56,7 +59,10 @@ export type Candidate = {
 	readonly label: string;
 	readonly mount: 'ceiling' | 'wall';
 	/** Catalogue asset id for a production candidate; `source=shipped` resolves its static URL. */
-	readonly shippedAssetId?: 'fixture-hanging-industrial' | 'fixture-lantern-chandelier-01';
+	readonly shippedAssetId?:
+		| 'fixture-hanging-industrial'
+		| 'fixture-lantern-chandelier-01'
+		| 'fixture-modern-ceiling-lamp-01';
 	/** The mount datum in the source frame: canopy top centre, or back-plate back face centre. */
 	readonly mountLocal: Vec3;
 	/** Named emitter anchors in the source frame. */
@@ -140,6 +146,19 @@ export const CANDIDATES: Record<ProbeCandidateId, Candidate> = {
 		},
 		focusLocal: [-0.000171796309850642, -0.6123292379478954, -0.009521324392462536]
 	},
+	'modern-production': {
+		id: 'modern-production',
+		slug: 'modern_ceiling_lamp_01',
+		label: 'Modern Ceiling Lamp 01 (production)',
+		mount: 'ceiling',
+		shippedAssetId: 'fixture-modern-ceiling-lamp-01',
+		mountLocal: [0, 0, 0],
+		anchors: {
+			bulb: [0, -0.7526436614990235, 0.002],
+			glass: [0, -0.7976436614990235, 0.002]
+		},
+		focusLocal: [0, -0.7976436614990235, 0]
+	},
 	'wall-sconce': {
 		id: 'wall-sconce',
 		slug: 'industrial_wall_sconce',
@@ -154,6 +173,30 @@ export const CANDIDATES: Record<ProbeCandidateId, Candidate> = {
 			mouth: [0, 0.04, 0.183]
 		},
 		focusLocal: [0, 0.15, 0.12]
+	},
+	'modern-p8': {
+		id: 'modern-p8',
+		slug: 'modern_ceiling_lamp_01',
+		label: 'Modern Ceiling Lamp 01 (P8)',
+		mount: 'ceiling',
+		mountLocal: [0, 0, 0],
+		anchors: {
+			bulb: [0, -0.7526436614990234, 0.002],
+			glass: [0, -0.7976436614990234, 0.002]
+		},
+		focusLocal: [0, -0.7976436614990234, 0]
+	},
+	'sconce-p8': {
+		id: 'sconce-p8',
+		slug: 'industrial_wall_sconce',
+		label: 'Industrial Wall Sconce (P8)',
+		mount: 'wall',
+		mountLocal: [0, 0, 0],
+		anchors: {
+			bulb: [-0.001505080685979625, -0.0443837057131308, 0.1845333625525236],
+			mouth: [-0.001505080685979625, -0.1113837057131308, 0.1760333625525236]
+		},
+		focusLocal: [-0.001505080685979625, -0.0013837057131308, 0.1130333625525236]
 	}
 };
 
@@ -368,6 +411,8 @@ export type Scenario = {
 	readonly mask: boolean;
 	/** Test-only P6 patch witness: adds a receiver and exposes projected patches. */
 	readonly p6: boolean;
+	/** P7 linked Glow evaluation on the candidate globe. */
+	readonly glow: boolean;
 };
 
 function num(search: URLSearchParams, key: string, fallback: number): number {
@@ -417,7 +462,8 @@ export function readScenario(search: URLSearchParams): Scenario {
 		shadowNear: search.get('shadowNear') === null ? null : num(search, 'shadowNear', 0.5),
 		hud: search.get('hud') === '1',
 		mask: search.get('mask') === '1',
-		p6: search.get('p6') === '1'
+		p6: search.get('p6') === '1',
+		glow: search.get('glow') === '1'
 	};
 }
 
@@ -464,7 +510,8 @@ export function poses(scenario: Scenario): {
 export function modelEntity(
 	scenario: Scenario,
 	pose: ReturnType<typeof poses>,
-	assetId = `probe-${scenario.candidate.slug}`
+	assetId = `probe-${scenario.candidate.slug}`,
+	fixtureGlow?: { readonly emitterId: string }
 ): SceneModelEntity {
 	return {
 		kind: 'model',
@@ -472,6 +519,7 @@ export function modelEntity(
 		name: `${scenario.candidate.label} body`,
 		assetId,
 		fallback: 'lamp',
+		...(fixtureGlow === undefined ? {} : { fixtureGlow }),
 		position: [...pose.bodyPosition],
 		rotation: [...pose.bodyRotation]
 	};

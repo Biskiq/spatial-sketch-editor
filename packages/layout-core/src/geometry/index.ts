@@ -200,6 +200,43 @@ export type {
 	RetainedWall,
 } from './reuse';
 
+export { certifyBodyClearance } from './surface-stage/mount-clearance';
+export { certifyMountFootprint } from './surface-stage/mount-coverage';
+export {
+	MOUNT_CERTIFICATION,
+	mountSideTangent,
+	mountSurfaceFacets,
+	mountUp,
+	overheadHostFacets,
+	overheadMountFrame,
+	projectMountFacet,
+	wallSideFacetSurface,
+	wallSideMountFrame,
+} from './surface-stage/mount';
+
+export type {
+	MountBody,
+	MountClearanceRefusalCode,
+	MountClearanceVerdict,
+	MountContact,
+} from './surface-stage/mount-clearance';
+export type {
+	MountCoverageRefusalCode,
+	MountCoverageVerdict,
+} from './surface-stage/mount-coverage';
+export type {
+	MountBasis,
+	MountFacet,
+	MountFootprint,
+	MountFrame,
+	MountFrameResolution,
+	MountProjection,
+	MountVec3,
+	MountWallSide,
+	OverheadHostFacet,
+	OverheadHostFacetsResult,
+} from './surface-stage/mount';
+
 export type {
 	ArchProfileKind,
 	CompiledArchProfile,

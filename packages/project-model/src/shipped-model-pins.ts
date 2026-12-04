@@ -71,6 +71,11 @@ export const SHIPPED_MODEL_PINS = {
 		byteSize: 336152,
 		mime: 'model/gltf-binary',
 	},
+	'fixture-modern-ceiling-lamp-01': {
+		sha256: '38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d',
+		byteSize: 90740,
+		mime: 'model/gltf-binary',
+	},
 } as const satisfies Record<string, ShippedModelPin>;
 
 /** The one content-revision form a typed `asset` resource pins. */

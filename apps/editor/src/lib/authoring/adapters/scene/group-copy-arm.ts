@@ -19,6 +19,39 @@ import type { GroupTemplate } from '@portfolio/project-model/scene-planning';
 /** Where a group copy derives its origin from. */
 export type GroupCopyOriginMode = 'support' | 'overhead' | 'wall';
 
+/**
+ * The measured mount facts of an armed fixture (T2 P8).
+ *
+ * This is the elected fixture's own qualification evidence, not authored Scene
+ * truth, and it carries the two geometries separately so no contact tolerance
+ * is ever read as a body allowance:
+ *
+ * - `footprint.outline` is the measured **contact** rectangle in the mount's
+ *   in-plane axes: chainage × height on a Wall face, the approved X/−Z basis
+ *   under a ceiling. `width` and `depth` are the body's own **plan** extent.
+ * - `body` is the body's vertical extent relative to the mount datum (a
+ *   ceiling fixture descends, a sconce reaches down).
+ *
+ * A saved group has no mount facts, so a group copy never asks the one mount
+ * predicate.
+ */
+export type ArmedFixtureMount = {
+	readonly id: string;
+	readonly mount: 'wall' | 'ceiling';
+	/** Measured contact rectangle in mount-frame (u, v): chainage × height on Wall, X/−Z overhead. */
+	readonly contact: {
+		readonly width: number;
+		readonly depth: number;
+		readonly outline: readonly (readonly [number, number])[];
+	};
+	/** Conservative body bounds relative to the mount datum, preserving asymmetric offsets. */
+	readonly body: {
+		readonly outline: readonly (readonly [number, number])[];
+		readonly minY: number;
+		readonly maxY: number;
+	};
+};
+
 /** One group template armed for placement. */
 export type ArmedGroupCopy = {
 	/** The canonical template, re-read strictly when the session arms. */
@@ -26,6 +59,8 @@ export type ArmedGroupCopy = {
 	/** The captured cluster name; G1's collision suffix is applied on placement. */
 	readonly name: string;
 	readonly origin: GroupCopyOriginMode;
+	/** Present only for a qualified fixture; a saved group carries none. */
+	readonly fixture?: ArmedFixtureMount;
 };
 
 let nextArmId = 1;

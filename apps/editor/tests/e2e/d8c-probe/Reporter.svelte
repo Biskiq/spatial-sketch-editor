@@ -33,6 +33,7 @@
 	} from 'three';
 	import { useTask, useThrelte } from '@threlte/core';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { markFailed, markReady, markRenderedFrame, nextFrames, probe } from './probe-state';
 
 	type Props = {
@@ -61,6 +62,7 @@
 
 	const { scene, camera, renderStage, autoRenderTask } = useThrelte();
 	const state = tryUseCanvasRendererState();
+	const reflections = useWorldReflections();
 
 	useTask(() => markRenderedFrame(), { stage: renderStage, after: autoRenderTask, autoInvalidate: false });
 	// Catalogue materials can be (re)assigned after arrival, so the mask is
@@ -299,6 +301,62 @@
 		for (const mesh of fixtureMeshes) {
 			if (materialsOf(mesh).some((material) => noCast.some((suffix) => material.name.endsWith(suffix)))) mesh.castShadow = false;
 		}
+		const reflectionMaterials: Array<{
+			name: string;
+			metalness: number | null;
+			roughness: number | null;
+			hasEnvMap: boolean;
+			envMapIntensity: number | null;
+		}> = [];
+		const glowPrimitives: Array<{
+			mesh: string;
+			material: string;
+			emissive: string | null;
+			emissiveIntensity: number | null;
+			castShadow: boolean;
+		}> = [];
+		for (const mesh of fixtureMeshes) {
+			for (const material of materialsOf(mesh)) {
+				const rec = material as Material & {
+					metalness?: number;
+					roughness?: number;
+					envMap?: unknown;
+					envMapIntensity?: number;
+					emissive?: Color;
+					emissiveIntensity?: number;
+				};
+				const hasEnvMap = rec.envMap !== undefined && rec.envMap !== null;
+				reflectionMaterials.push({
+					name: material.name,
+					metalness: typeof rec.metalness === 'number' ? rec.metalness : null,
+					roughness: typeof rec.roughness === 'number' ? rec.roughness : null,
+					hasEnvMap,
+					envMapIntensity: typeof rec.envMapIntensity === 'number' ? rec.envMapIntensity : null
+				});
+				const emissiveHex = rec.emissive?.getHexString?.() ?? null;
+				const emissiveIntensity = typeof rec.emissiveIntensity === 'number' ? rec.emissiveIntensity : null;
+				if (emissiveHex !== null && emissiveHex !== '000000' && (emissiveIntensity ?? 1) > 0) {
+					glowPrimitives.push({
+						mesh: mesh.name,
+						material: material.name,
+						emissive: emissiveHex,
+						emissiveIntensity,
+						castShadow: mesh.castShadow
+					});
+				}
+			}
+		}
+		probe.reflectionAudit = {
+			hasScope: reflections !== undefined,
+			revision: reflections?.revision ?? null,
+			fixtureMeshCount: fixtureMeshes.length,
+			fixtureMaterialsWithEnvMap: reflectionMaterials.filter((m) => m.hasEnvMap).length,
+			fixtureMaterials: reflectionMaterials
+		};
+		probe.glowAudit = {
+			emittingPrimitives: glowPrimitives.length,
+			primitives: glowPrimitives
+		};
 	}
 
 	const CLASS = {
@@ -355,6 +413,9 @@
 				while (!cancelled && (state?.renderer == null || !probe.modelDrawn)) {
 					timedOut('renderer/model');
 					await nextFrames(1);
+				}
+				if (reflections !== undefined) {
+					await reflections.settled();
 				}
 				await nextFrames(5);
 				audit();

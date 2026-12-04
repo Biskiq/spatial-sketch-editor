@@ -138,6 +138,8 @@ export function planGroupDuplicate(input: {
 	readonly copies: readonly SceneGroupDuplicateCopy[];
 	readonly newClusterId: string;
 	readonly contacts: readonly SceneGroupMemberContact[];
+	readonly offset?: Vec3;
+	readonly wallMounted?: boolean;
 }): SceneGroupOperationResult {
 	const scene = input.context.scene;
 	const read = readCluster(scene, input.clusterId);
@@ -202,31 +204,53 @@ export function planGroupDuplicate(input: {
 	const contacts = readContacts(read.cluster, read.entities, input.contacts);
 	if (contacts.kind === 'rejected') return contacts;
 
-	// Every copy's support is validated before any is built: a failure for any
-	// member refuses the whole duplicate and names that member.
-	for (const entity of read.entities) {
-		if (entity.kind === 'light' || entity.kind === 'artwork') continue;
-		const position: readonly [number, number] = [
-			entity.position[0] + DUPLICATE_OFFSET_METERS,
-			entity.position[2] + DUPLICATE_OFFSET_METERS,
-		];
-		const support = resolveDestinationSupport({
-			context: input.context,
-			entity,
-			contactMinY: contacts.byId.get(entity.id)!,
-			point: [position[0], position[1]],
-		});
-		if (support.kind !== 'resolved') return groupSupportRefusal(entity, position, support);
+	const offset: Vec3 = input.offset ?? [DUPLICATE_OFFSET_METERS, 0, DUPLICATE_OFFSET_METERS];
+	if (!offset.every(Number.isFinite)) {
+		return invalid('A group duplicate offset must be finite.', ['offset']);
 	}
-	const copies: SceneEntity[] = read.entities.map((entity) => ({
-		...cloneEntityWithId(entity, copyIdBySource.get(entity.id)!),
-		position: [
-			entity.position[0] + DUPLICATE_OFFSET_METERS,
-			entity.position[1],
-			entity.position[2] + DUPLICATE_OFFSET_METERS,
-		] as Vec3,
-		rotation: [entity.rotation[0], entity.rotation[1], entity.rotation[2]] as Vec3,
-	}));
+
+	// Every copy's support is validated before any is built: a failure for any
+	// member refuses the whole duplicate and names that member. A wall-mounted
+	// fixture's support is certified by its qualified wall mount witness.
+	if (input.wallMounted !== true) {
+		for (const entity of read.entities) {
+			if (entity.kind === 'light' || entity.kind === 'artwork') continue;
+			const position: readonly [number, number] = [
+				entity.position[0] + offset[0],
+				entity.position[2] + offset[2],
+			];
+			const support = resolveDestinationSupport({
+				context: input.context,
+				entity,
+				contactMinY: contacts.byId.get(entity.id)!,
+				point: [position[0], position[1]],
+			});
+			if (support.kind !== 'resolved') return groupSupportRefusal(entity, position, support);
+		}
+	}
+	const copies: SceneEntity[] = read.entities.map((entity) => {
+		const cloned = cloneEntityWithId(entity, copyIdBySource.get(entity.id)!);
+		const remapped =
+			cloned.kind === 'model' && cloned.fixtureGlow !== undefined
+				? (() => {
+						const newEmitterId = copyIdBySource.get(cloned.fixtureGlow.emitterId);
+						if (newEmitterId !== undefined) {
+							return { ...cloned, fixtureGlow: { emitterId: newEmitterId } };
+						}
+						const { fixtureGlow: _dropped, ...rest } = cloned;
+						return rest;
+					})()
+				: cloned;
+		return {
+			...remapped,
+			position: [
+				entity.position[0] + offset[0],
+				entity.position[1] + offset[1],
+				entity.position[2] + offset[2],
+			] as Vec3,
+			rotation: [entity.rotation[0], entity.rotation[1], entity.rotation[2]] as Vec3,
+		};
+	});
 
 	const cluster: SceneObjectCluster = {
 		id: input.newClusterId,

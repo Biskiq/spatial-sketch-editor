@@ -272,6 +272,20 @@ export { groupTemplateMemberContact } from './group-template-contact';
 
 export { prepareGroupCopyCandidate } from './group-copy';
 
+export {
+	qualifySceneFixtureMount,
+	shiftWallFixtureMount,
+} from './fixture-mount';
+
+export type {
+	SceneFixtureMountDuplicate,
+	SceneFixtureMountQualification,
+	SceneFixtureMountRefusalCode,
+	SceneFixtureMountRevisions,
+	SceneFixtureMountSupport,
+	SceneFixtureMountWitness,
+} from './fixture-mount';
+
 export type {
 	SceneGroupCopyCandidate,
 	SceneGroupCopyCorrespondence,
