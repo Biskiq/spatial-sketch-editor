@@ -2,8 +2,8 @@
  * S5b — the retained Region representation resolves Scene-owned Region faces.
  *
  * One material factory, one mesh per slab, three groups: top, underside, edge.
- * An unpainted face keeps today's default (a floor top, a dark plaster
- * underside/edge); a painted face replaces only its own group, and a Scene
+ * An unpainted face keeps its default (a Paper floor top, a **neutral** slab
+ * edge/underside); a painted face replaces only its own group, and a Scene
  * change re-leases without rebuilding the slab's geometry.
  */
 import { describe, expect, it } from 'vitest';
@@ -34,7 +34,10 @@ import { planSurfaceRef } from '$lib/authoring/layout/plan-surface-ref';
 import { sectionMeshes } from '$lib/authoring/stage/slice/mesh-plane-section';
 import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import { createRoomRepresentation } from '$lib/render/layout-room-representation';
-import { createRegionRepresentation } from '$lib/render/layout-region-representation';
+import {
+	createRegionRepresentation,
+	SLAB_EDGE_COLOR,
+} from '$lib/render/layout-region-representation';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { renderIdentityOf } from '$lib/render/render-identity';
@@ -163,7 +166,17 @@ describe('S5b — retained Region face materials', () => {
 		expect(underside).toBeInstanceOf(MeshStandardMaterial);
 		expect(edge).toBe(underside);
 		expect(colorOf(top)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
-		expect(colorOf(underside)).toBe('111018');
+		// The unpainted slab edge is a neutral tone, never a near-black hole: dark
+		// enough to separate from the floor top, mid enough to read as a cut edge.
+		expect(colorOf(underside)).toBe(SLAB_EDGE_COLOR.slice(1));
+		expect(SLAB_EDGE_COLOR).not.toBe('#111018');
+		const channels = [1, 3, 5].map(
+			(index) => Number.parseInt(SLAB_EDGE_COLOR.slice(index, index + 2), 16) / 255,
+		);
+		const luminance = channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+		expect(luminance).toBeGreaterThan(0.25);
+		expect(luminance).toBeLessThan(0.75);
+		expect(Math.max(...channels) - Math.min(...channels)).toBeLessThan(0.08);
 		expect(renderIdentityOf(mesh)).toEqual({ kind: 'region', id: 'terrace' });
 		const surfaces = mesh.geometry.userData.regionSurfaces as readonly string[];
 		const expected = ['top', 'underside', 'edge'] as const;
@@ -195,7 +208,9 @@ describe('S5b — retained Region face materials', () => {
 		expect(top).toBeInstanceOf(MeshStandardMaterial);
 		expect(colorOf(top)).toBe(getMaterial('marble-light').fallbackColor.slice(1));
 		expect(colorOf(underside)).toBe(getMaterial('velvet-dark').fallbackColor.slice(1));
-		expect(colorOf(edge)).toBe('111018');
+		// An authored Finish still wins over the neutral slab fallback.
+		expect(colorOf(underside)).not.toBe(SLAB_EDGE_COLOR.slice(1));
+		expect(colorOf(edge)).toBe(SLAB_EDGE_COLOR.slice(1));
 		expect(top).not.toBe(underside);
 		expect(edge).not.toBe(underside);
 		representation.dispose();
@@ -250,7 +265,7 @@ describe('S5b — retained Region face materials', () => {
 		const terrace = representation.objectOf('terrace') as Mesh;
 		const [terraceTop, terraceUnderside, terraceEdge] = faceMaterials(terrace);
 		expect(colorOf(terraceTop)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
-		expect(colorOf(terraceUnderside)).toBe('111018');
+		expect(colorOf(terraceUnderside)).toBe(SLAB_EDGE_COLOR.slice(1));
 		expect(terraceEdge).toBe(terraceUnderside);
 
 		// The membrane is cut under this inlay, so the top has ordinary depth.
@@ -261,11 +276,11 @@ describe('S5b — retained Region face materials', () => {
 		expect(colorOf(matTop)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
 		expect(matEdge).toBe(matUnderside);
 
-		// An overhead Region's unpainted top stays the dark slab, never the floor.
+		// An overhead Region's unpainted top stays the slab edge tone, never the floor.
 		const canopy = representation.objectOf('canopy') as Mesh;
 		const [canopyTop, canopyUnderside, canopyEdge] = faceMaterials(canopy);
-		expect(colorOf(canopyTop)).toBe('111018');
-		expect(colorOf(canopyUnderside)).toBe('111018');
+		expect(colorOf(canopyTop)).toBe(SLAB_EDGE_COLOR.slice(1));
+		expect(colorOf(canopyUnderside)).toBe(SLAB_EDGE_COLOR.slice(1));
 		expect(canopyEdge).toBe(canopyUnderside);
 
 		representation.dispose();
@@ -287,7 +302,7 @@ describe('S5b — retained Region face materials', () => {
 
 		expect(representation.setTreatment(undefined)).toBe(true);
 		expect(colorOf(faceMaterials(mesh)[0]!)).toBe(DEFAULT_FLOOR_COLOR.slice(1));
-		expect(colorOf(faceMaterials(mesh)[1]!)).toBe('111018');
+		expect(colorOf(faceMaterials(mesh)[1]!)).toBe(SLAB_EDGE_COLOR.slice(1));
 
 		representation.dispose();
 		store.dispose();

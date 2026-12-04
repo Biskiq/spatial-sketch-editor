@@ -67,7 +67,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/curve-gesture-session.ts",
-			"lines": 1000,
+			"lines": 993,
 			"reason": "One claimed Bend gesture: press, preview and release share the captured Wall and one planner request."
 		},
 		{
