@@ -23,6 +23,7 @@
 	import type { LayoutSubject } from './precision';
 	import type { PausedWallProposal } from './paused-proposal';
 	import { createCardFieldsInstrument } from './adapter-support';
+	import { createTypedDraftKeeper } from './typed-draft';
 	import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 	import {
 		isStraightCompiledWall,
@@ -55,9 +56,7 @@
 	// Check this before reading any derived state in an async continuation: a
 	// successful install can destroy the panel before acceptance resolves.
 	let alive = true;
-	onDestroy(() => {
-		alive = false;
-	});
+	onDestroy(() => (alive = false));
 
 	let fields = $state<readonly LayoutFieldState[]>([]);
 	let error = $state<string | null>(null);
@@ -70,6 +69,7 @@
 	let fixedEnd = $state<FixedWallEndpoint>('start');
 	/** The subject the current choice belongs to; a new subject starts on Start. */
 	let fixedEndSubject: string | null = null;
+	const typedDraft = createTypedDraftKeeper(); // survives a same-subject rebuild (ML9)
 
 	/** The two explicit anchors the Length solve offers, in Card order. */
 	const FIXED_ENDS: readonly { readonly value: FixedWallEndpoint; readonly label: string }[] = [
@@ -332,7 +332,7 @@
 	// One owner publishes the live controller to events and invalidates that
 	// reference before disposing it.
 	$effect(() => {
-		const current = instrument;
+		const current = typedDraft.carry(instrument);
 		currentController = current;
 		// An accepted edit rebuilds the controller for the same subject. The
 		// anchor is editor-local session state, so it must survive that rebuild:

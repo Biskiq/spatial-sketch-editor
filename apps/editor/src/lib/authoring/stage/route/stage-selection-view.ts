@@ -12,7 +12,11 @@
  * `worldIndexModel` memo (one per mounted route) rather than re-creating its
  * relation index on every frame.
  */
-import type { PlanEvaluation, PlanMembershipReason } from '@portfolio/layout-core/world';
+import type {
+	PlanEvaluation,
+	PlanMembershipReason,
+	PlanSourceMembership,
+} from '@portfolio/layout-core/world';
 import { planFragmentOf, planMembershipOf } from '@portfolio/layout-core/world';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
@@ -29,6 +33,7 @@ import { stageCardActions, stageCardFacts, stageCardWriter } from '../stage-cont
 import {
 	indexLabels,
 	layoutKindWord,
+	membershipKey,
 	membershipLabel,
 	sceneKindWord,
 	type IndexLabel,
@@ -265,7 +270,7 @@ export function createStageSelectionView() {
 					name: layoutNameOf(membership.sourceKind, membership.sourceId),
 					eligible: membership.eligible,
 					revealed: membership.revealed,
-					membership: membership.reason,
+					membership: membershipKey(membership),
 				});
 			}
 		}
@@ -353,12 +358,12 @@ export function createStageSelectionView() {
 				.map((context) => context.label)
 				.join(' › ');
 
-			const selectedMembership = ((): PlanMembershipReason | null => {
+			const selectedMembershipRow = ((): PlanSourceMembership | null => {
 				const selected = input.selection;
 				const plan = input.planView;
 				if (plan === null || selected === null || selected.reference.domain !== 'layout')
 					return null;
-				return planMembershipOf(plan, selected.reference.subject.id)?.reason ?? null;
+				return planMembershipOf(plan, selected.reference.subject.id) ?? null;
 			})();
 
 			const selectionSet = input.selectionSet ?? [];
@@ -398,8 +403,8 @@ export function createStageSelectionView() {
 					status:
 						selected.reference.domain !== 'layout'
 							? domainWord
-							: selectedMembership !== null
-								? membershipLabel(selectedMembership)
+							: selectedMembershipRow !== null
+								? membershipLabel(membershipKey(selectedMembershipRow))
 								: 'Not in the current Plan',
 					...levelIdentity(worldIndex, selected.reference),
 				};
@@ -465,7 +470,7 @@ export function createStageSelectionView() {
 				worldIndex,
 				resolvedScope,
 				locationLabel,
-				selectedMembership,
+				selectedMembership: selectedMembershipRow?.reason ?? null,
 				cardIdentity,
 				cardSubject,
 				selectedArtwork,

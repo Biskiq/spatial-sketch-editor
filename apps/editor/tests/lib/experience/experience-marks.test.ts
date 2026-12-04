@@ -105,6 +105,44 @@ describe('R217.S28 — Experience marks', () => {
 		expect(model.marks.find((mark) => mark.viewId === 'b')?.state).toBe('dim');
 	});
 
+	it('draws each View floor stem from the storey its eye stands on (ML9)', () => {
+		const pose = inspectionPoseFromView({ eye: [0, 4, 14], target: [0, 2, 0], fovYDegrees: 70 });
+		if (pose === null) throw new Error('pose');
+		const evaluation = evaluate(pose, '3d');
+		const low = view('low', -0.5);
+		const high: CameraView = {
+			...view('high', 0.5),
+			eye: [0.5, 4.2, 2],
+			target: [0.5, 3.2, 0]
+		};
+		const seen: number[] = [];
+		const model = experienceMarkModel({
+			experience: experience(['low', 'high'], []),
+			guide: null,
+			views: [low, high],
+			evaluation,
+			selection: {},
+			datum: 0,
+			viewDatum: (eyeY) => {
+				seen.push(eyeY);
+				return eyeY >= 3.25 ? 3.25 : 0;
+			}
+		});
+		const stage = (point: readonly [number, number, number]) => {
+			const projected = projectWorld(point, evaluation, evaluation.token);
+			if (projected.kind !== 'projected') throw new Error('projection');
+			return [projected.css[0] - evaluation.rect.left, projected.css[1] - evaluation.rect.top] as const;
+		};
+		const lowMark = model.marks.find((mark) => mark.viewId === 'low' && mark.kind === 'glyph');
+		const highMark = model.marks.find((mark) => mark.viewId === 'high' && mark.kind === 'glyph');
+		expect([...seen].sort((left, right) => left - right)).toEqual([2, 4.2]);
+		expect(lowMark?.camera?.floor).not.toBeNull();
+		expect(highMark?.camera?.floor).not.toBeNull();
+		expect(lowMark!.camera!.floor![1]).toBeCloseTo(stage([-0.5, 0, 2])[1], 1);
+		expect(highMark!.camera!.floor![1]).toBeCloseTo(stage([0.5, 3.25, 2])[1], 1);
+		expect(highMark!.camera!.floor![1]).not.toBeCloseTo(stage([0.5, 0, 2])[1], 1);
+	});
+
 	it('projects Stage SVG marks into Stage-local CSS, not absolute viewport CSS', () => {
 		const evaluation = perspective();
 		const offset = {

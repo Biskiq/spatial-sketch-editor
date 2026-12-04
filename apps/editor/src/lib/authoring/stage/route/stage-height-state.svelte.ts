@@ -1,5 +1,5 @@
 import {
-	levelRemovalNotice,
+	levelRemovalNoticeNow,
 	type StageHeightCause,
 	type StageHeightSheet,
 	type StageHorizonLevel,
@@ -28,8 +28,24 @@ export function createStageHeightState(ports: StageHeightStatePorts) {
 	let heightSheetSide = $state<'left' | 'right'>('right');
 	let heightPlaneVisible = $state(false);
 	let heightPlaneTimer: ReturnType<typeof setTimeout> | null = null;
-	let levelNotice = $state<string | null>(null);
+	/** The removed Level's name: the past fact, not the live elevation it showed. */
+	let removedLevelName = $state<string | null>(null);
 	let levelNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+	/**
+	 * The Level notice, derived from the accepted catalog and the live horizon so a
+	 * datum edit after the removal states the committed elevation, not the one
+	 * captured before it (ML9).
+	 */
+	const levelNotice = $derived(
+		removedLevelName === null
+			? null
+			: levelRemovalNoticeNow({
+					removedLevelName,
+					levels: heightLevels,
+					levelId: heightLevelId,
+					heightMeters,
+				}),
+	);
 
 	function readRange(): void {
 		const range = ports.sheet.range();
@@ -58,9 +74,9 @@ export function createStageHeightState(ports: StageHeightStatePorts) {
 			'route-height-level-removal',
 			(change) => {
 				if (levelNoticeTimer !== null) clearTimeout(levelNoticeTimer);
-				levelNotice = levelRemovalNotice(change);
+				removedLevelName = change.removedLevelName;
 				levelNoticeTimer = setTimeout(() => {
-					levelNotice = null;
+					removedLevelName = null;
 					levelNoticeTimer = null;
 				}, 8000);
 			},

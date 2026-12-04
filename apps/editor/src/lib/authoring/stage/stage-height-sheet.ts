@@ -390,6 +390,29 @@ export function levelRemovalNotice(change: StageHorizonLevelChange): string {
 }
 
 /**
+ * The removal sentence read against the Levels the creator has **now** (ML9).
+ *
+ * The removal is the past fact worth keeping; the working Level, its name and its
+ * height are the accepted record's live values. A datum edit after the removal
+ * moves the horizon with its Level, so the notice states the elevation the edit
+ * committed rather than the one captured when the Level was removed.
+ */
+export function levelRemovalNoticeNow(input: {
+	readonly removedLevelName: string;
+	readonly levels: readonly StageHorizonLevel[];
+	readonly levelId: string;
+	readonly heightMeters: number;
+}): string {
+	return levelRemovalNotice({
+		removedLevelId: '',
+		removedLevelName: input.removedLevelName,
+		levelId: input.levelId,
+		levelName: levelById(input.levels, input.levelId)?.name ?? '',
+		heightMeters: input.heightMeters,
+	});
+}
+
+/**
  * Keep a horizon's world elevation across a Level catalog change.
  *
  * With the previous Level still present this is the same Level and a height

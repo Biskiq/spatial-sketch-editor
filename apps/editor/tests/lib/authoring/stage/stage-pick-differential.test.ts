@@ -26,7 +26,11 @@ import { buildFormGeometry } from '$lib/render/entities/form-geometry';
 
 const rect = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 // Captured against trusted main 8c2c86e6 with this fixture and the real Layout
-// renderers. Plan was re-recorded for R217.S12 (O3 Camera basis); 3D is unchanged.
+// renderers. Plan was re-recorded for R217.S12 (O3 Camera basis). ML9 re-recorded
+// the 3D half for whole-building nearest-surface picking (§6.12): six 3D winners
+// move from a Plan-cut base-line proxy to the visible top of wall-chain-3 (one old
+// point was below the datum, at y = -0.27), and 92 subRef/worldPoint values follow
+// the surface each ray actually meets. Plan is byte-identical; see the note below.
 const baselinePath = resolve('tests/lib/authoring/__fixtures__/stage-pick-baseline.json');
 const entities: SceneEntity[] = [
 	{ kind: 'model', id: 'catalogue', name: 'Catalogue', assetId: 'paris-grand-piano', fallback: 'piano', position: [2, 1, 4], rotation: [0, 0, 0], scale: 2 },
@@ -101,7 +105,7 @@ async function samples(fixture: typeof fixtures[number], registerLayout = true) 
 }
 
 describe('S03 recorded pre-change selection differential', () => {
-	it('preserves winners at 400 samples per fixture and reading', async () => {
+	it('records winners at 400 samples per fixture and reading', async () => {
 		const actual: Record<string, unknown> = {};
 		for (const fixture of fixtures) actual[fixture.name] = await samples(fixture);
 		const scene = actual.scene as Record<string, Array<{ sourceId?: string; sourceKind?: string }>>;
@@ -115,8 +119,8 @@ describe('S03 recorded pre-change selection differential', () => {
 				writeFileSync(baselinePath, JSON.stringify(actual));
 			}
 			const expected = JSON.parse(readFileSync(baselinePath, 'utf8'));
-			// The 3D half is the historical pre-S03 capture. Plan was re-recorded for
-			// R217.S12: O3's basis fix is exactly Plan's 180° screen roll. Before the
+			// Plan was re-recorded for R217.S12: O3's basis fix is exactly Plan's 180°
+			// screen roll. Before the
 			// re-record, all 1,200 Plan samples matched the old basis at the mirrored
 			// sample on every field except worldPoint, which differed by at most 1.8e-15.
 			// Re-recorded for R217.S19: the display ground's clip range changes the 3D
@@ -177,6 +181,13 @@ describe('S03 recorded pre-change selection differential', () => {
 			// unchanged. Every winner, point and pick field is unchanged (16
 			// contentRevision values; 0 other diffs across 2,400
 			// samples).
+			// ML9 re-records the 3D half for whole-building picking: the 3D provider
+			// now offers every subject in the whole building by true nearest surface
+			// instead of a Plan-cut proxy. Six 3D winners move from wall-chain-1/2
+			// to the visible top of wall-chain-3 (one previous point sat at y = -0.27,
+			// below the datum, so it was not on a visible surface), and 92
+			// subRef/worldPoint values follow the surface the ray meets. The Plan
+			// half is byte-identical (0 diffs across 1,200 Plan samples).
 			// ML4 updates generation IDs, because the compile now carries the physical
 			// surface revision, and adds the published `surfaceRef` to every pick
 			// that already hit a Room floor. Every winner, point and other pick field

@@ -36,6 +36,16 @@ export const STUB_HEIGHT_METERS = 1.0;
 /** A Wall whose solid top is this close to the stub top has nothing to remove. */
 export const STUB_NOTHING_TO_REMOVE_METERS = 0.05;
 
+/**
+ * A Wall whose base is this close to the stub top has nothing to keep: cutting it
+ * would remove its whole body rather than reveal the Space (a Wall on a higher
+ * storey or on a raised plinth). Such a Wall is never cut.
+ */
+export const STUB_NOTHING_TO_KEEP_METERS = 0.05;
+
+/** A sight line this far outside a Wall's own solid band misses that Wall. */
+export const SIGHT_BAND_TOLERANCE_METERS = 0.01;
+
 /** How far the target must be inside a different Space before the Space switches. */
 export const SPACE_SWITCH_INSET = 0.25;
 
@@ -312,7 +322,13 @@ function segmentQuadInterval(
 
 /**
  * The largest top clearance of `wall` over the sight lines to `samples`, or
- * `-Infinity` when no sight line crosses its footprint (§3.2).
+ * `-Infinity` when no sight line crosses its solid (§3.2).
+ *
+ * A Wall is solid only between its **own** bottom and top: a Wall on a higher
+ * storey stands above a sight line that passes beneath it, so that line never
+ * meets the Wall even though their vertical extents overlap the same Room. The
+ * crossing is tested at the point the line enters the Wall's plan band, against
+ * the band the Wall's own base and top give it.
  */
 export function obstructionMargin(
 	eye: readonly [number, number, number],
@@ -324,16 +340,16 @@ export function obstructionMargin(
 	let margin = Number.NEGATIVE_INFINITY;
 	for (const sample of samples) {
 		const sampleXZ: LayoutVec2 = [sample[0], sample[2]];
-		let entered: number | null = null;
 		for (const quad of quads) {
 			const interval = segmentQuadInterval(eyeXZ, sampleXZ, quad);
 			if (interval === null) continue;
-			if (entered === null || interval[0] < entered) entered = interval[0];
+			const y = eye[1] + interval[0] * (sample[1] - eye[1]);
+			// The sight line passes beneath this Wall's own solid (a raised storey),
+			// so this Wall is not in the way and cannot be cut for this Space.
+			if (y < wall.bottomY - SIGHT_BAND_TOLERANCE_METERS) continue;
+			const clearance = wall.topY - y;
+			if (clearance > margin) margin = clearance;
 		}
-		if (entered === null) continue;
-		const y = eye[1] + entered * (sample[1] - eye[1]);
-		const clearance = wall.topY - y;
-		if (clearance > margin) margin = clearance;
 	}
 	return margin;
 }
@@ -391,6 +407,10 @@ export function classifyNearWalls(input: NearWallClassifyInput): NearWallClassif
 		if (!(wall.topY > space.floorElevation + 1e-9 && wall.bottomY < space.ceilingElevation - 1e-9))
 			continue;
 		if (!(wall.topY > stubTopY + STUB_NOTHING_TO_REMOVE_METERS)) continue;
+		// A Wall with nothing below the stub has nothing to keep: cutting it would
+		// hide its whole body (a Wall on a higher storey). It stays whole until the
+		// working Level itself moves up to it.
+		if (!(wall.bottomY < stubTopY - STUB_NOTHING_TO_KEEP_METERS)) continue;
 		if (whollyInsideSpace(wall, space)) continue;
 		const margin = obstructionMargin(input.eye, samples, wall);
 		if (margin > CUT_MARGIN_METERS) cut.add(wall.wallId);

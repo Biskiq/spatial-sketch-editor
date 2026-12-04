@@ -17,14 +17,41 @@ import {
 	resolveSceneSupportAtOrBelowOnGeometry,
 	sceneSupportGenerationId,
 } from '@portfolio/project-model/scene-planning';
+import type { PlanEvaluationResult } from '@portfolio/layout-core/world';
 import type { GroupCopyPointer } from './group-copy-contract';
-import { pointerDatumPoint, pointerPlaceSupport } from './pointer-support';
+import {
+	planPlaceSupport,
+	pointerDatumPoint,
+	pointerPlaceSupport,
+	pointerPlanePoint,
+} from './pointer-support';
+
+/** The Plan the Plan reading's pointer reads: the one Place reads too. */
+export type GroupCopyPlanPort = { plan(): PlanEvaluationResult };
 
 export function groupCopyPointerAt(
 	context: StageAdapterContext,
 	css: readonly [number, number],
 	snapStep: number | null,
+	stage?: GroupCopyPlanPort,
 ): GroupCopyPointer | null {
+	// The Plan reading draws only its storey's tiers, so a ray into the rendered
+	// world would land on whatever stands above the cut (an upper storey's floor)
+	// and hang a fixture from that storey's ceiling. As Place does, the pointer
+	// stands at the Plan cut: an overhead host is the nearest above it, and the
+	// support is the Plan's own, from the cut downward (§6.4).
+	if (context.evaluation.renderedReading === 'plan' && stage !== undefined) {
+		const plan = stage.plan();
+		if (plan.kind !== 'evaluated') return null;
+		const cut = plan.plan.cutElevationMeters;
+		const point = pointerPlanePoint(context, css, cut);
+		if (point === null) return null;
+		return {
+			point,
+			wallNormal: null,
+			support: planPlaceSupport(context, css, cut, cut - plan.plan.depthMeters, snapStep),
+		};
+	}
 	const ray = context.ray([
 		css[0] + context.evaluation.rect.left,
 		css[1] + context.evaluation.rect.top,

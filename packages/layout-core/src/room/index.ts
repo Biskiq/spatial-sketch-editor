@@ -19,6 +19,7 @@ export type {
 export {
 	chooseFloorSupport,
 	DATUM_SUPPORT_ORDER_KEY,
+	datumFloorId,
 	datumSupportCandidate,
 	FLOOR_SUPPORT_TOLERANCES,
 	FLOOR_SUPPORT_UP_NORMAL,

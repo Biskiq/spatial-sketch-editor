@@ -320,17 +320,24 @@
 	.lower-column[hidden] {
 		display: none;
 	}
-	/* The old second line, with the new tools beside it rather than replacing it. */
+	/* The old second line, with the new tools beside it rather than replacing it. Where the
+	   Index floats (860–1100 px) the line keeps clear of it like the Library: the Index never
+	   overlays the reading and Level controls (#408, ML9). The line is also bounded on the
+	   right by the Card lane (--card-cover), so an open Card never covers its trailing Snap,
+	   measure and settings controls: the line occupies the lane between both panels and wraps
+	   inside it rather than sliding under the Card (ML9, #539). */
 	.view-line {
 		position: absolute;
 		top: 10px;
-		left: calc(10px + var(--index-cover, 0px));
+		left: calc(10px + var(--library-index-cover, var(--index-cover, 0px)));
+		right: calc(10px + var(--card-cover, 0px));
 		z-index: 8;
+		box-sizing: border-box;
+		min-width: 0;
 		display: flex;
 		align-items: flex-start;
 		flex-wrap: wrap;
 		gap: 6px;
-		max-width: calc(100% - 20px - var(--index-cover, 0px));
 	}
 	.view-line > :global(*) {
 		pointer-events: auto;
@@ -374,14 +381,26 @@
 	.paint-line.refused .msg {
 		color: var(--shell-refuse);
 	}
-	/* Experience's Show control sits below the restored reading line. */
+	/* Experience's Show control sits below the restored reading line, inside the same
+	   Index and Card lane, and wraps there instead of running under an open Card (ML9). */
 	.stage-actions {
 		position: absolute;
 		top: 54px;
-		left: calc(10px + var(--index-cover, 0px));
+		left: calc(10px + var(--library-index-cover, var(--index-cover, 0px)));
+		right: calc(10px + var(--card-cover, 0px));
 		z-index: 6;
+		box-sizing: border-box;
+		min-width: 0;
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.4rem;
+	}
+	/* Where the Index floats and a Card is shown at once (860–1100 px), the compact
+	   reading line can take a second row; Show then sits below that row instead of on it. */
+	@media (max-width: 1100px) {
+		:global(.editor-body[data-index-open='true']:has(> aside.card)) .stage-actions {
+			top: 86px;
+		}
 	}
 	/* Show ▾: a light disclosure beside the Stage reading control. */
 	.show-control {

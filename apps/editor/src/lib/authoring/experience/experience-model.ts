@@ -119,12 +119,33 @@ export function presentationOfView(
 	);
 }
 
+/**
+ * The floor datum a free View stands on: the highest Level datum at or below its
+ * eye. A View is free (it keeps its position through datum edits), so its eye
+ * height reads the storey it is in, never the working horizon (ML9).
+ */
+export function viewStoreyDatum(
+	levels: readonly { readonly elevationMeters: number }[],
+	eyeYMeters: number,
+): number {
+	let datum: number | null = null;
+	let lowest: number | null = null;
+	for (const { elevationMeters } of levels) {
+		if (!Number.isFinite(elevationMeters)) continue;
+		if (lowest === null || elevationMeters < lowest) lowest = elevationMeters;
+		if (elevationMeters <= eyeYMeters && (datum === null || elevationMeters > datum)) {
+			datum = elevationMeters;
+		}
+	}
+	return datum ?? lowest ?? 0;
+}
+
 export function viewFactsOf(
 	experience: Experience,
 	cameraViews: readonly CameraView[],
 	viewId: string,
 	presentationId?: string,
-	floorDatumMeters = 0,
+	levels: readonly { readonly elevationMeters: number }[] = [],
 ): ExperienceViewFacts | null {
 	const view = cameraViews.find((entry) => entry.id === viewId);
 	const presentation = presentationOfView(experience, viewId, presentationId);
@@ -135,7 +156,7 @@ export function viewFactsOf(
 		presentationId: presentation.id,
 		fovDegrees: view.fov,
 		lensMillimetres: lensMillimetres(view.fov),
-		eyeHeightMetres: view.eye[1] - floorDatumMeters,
+		eyeHeightMetres: view.eye[1] - viewStoreyDatum(levels, view.eye[1]),
 		isDefault: presentationDefaultViewId(presentation) === view.id,
 	};
 }

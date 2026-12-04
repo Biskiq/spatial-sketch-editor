@@ -26,11 +26,11 @@ function room(roomId: string, floorPolygon: LayoutVec2[], ceilingElevation = 3, 
 function wall(
 	wallId: string,
 	line: LayoutVec2[],
-	options: { height?: number; thickness?: number } = {}
+	options: { height?: number; thickness?: number; floorId?: string } = {}
 ): CompiledPhysicalWall {
 	return {
 		wallId,
-		floorId: FLOOR,
+		floorId: options.floorId ?? FLOOR,
 		height: options.height ?? 3,
 		thickness: options.thickness ?? 0.2,
 		solidCenterlinePolylines: [line],
@@ -59,14 +59,15 @@ function classify(
 	eye: readonly [number, number, number],
 	target: readonly [number, number, number],
 	scene = rectangle(),
-	previous: { spaceId?: string | null; cut?: readonly string[] } = {}
+	previous: { spaceId?: string | null; cut?: readonly string[] } = {},
+	sceneFloors: readonly { readonly floorId: string; readonly elevation: number }[] = floors
 ) {
 	return classifyNearWalls({
 		eye,
 		target,
 		rooms: scene.rooms,
 		walls: scene.walls,
-		floors,
+		floors: sceneFloors,
 		previousSpaceId: previous.spaceId ?? null,
 		previousCut: new Set(previous.cut ?? [])
 	});
@@ -95,6 +96,99 @@ describe('inspected Space', () => {
 
 	it('reports no Room rather than inventing one', () => {
 		expect(inspectedSpace({ eye: [0, 2, 0], target: [0, 1, 0], rooms: [], previousRoomId: null })).toBe(null);
+	});
+});
+
+/**
+ * A two-storey exhibition on one footprint: the Ground gallery is double height
+ * (a tall Ground Wall derives its ceiling at 6), and the Gallery above it has its
+ * own Walls on a 3 m datum. Walls carry their own floor, so every vertical
+ * extent is measured from the storey the Wall stands on.
+ */
+const GROUND_FLOOR = 'ground-floor';
+const GALLERY_FLOOR = 'gallery-floor';
+const STOREYS = [
+	{ floorId: GROUND_FLOOR, elevation: 0 },
+	{ floorId: GALLERY_FLOOR, elevation: 3 }
+];
+const FOOTPRINT: LayoutVec2[] = [[0, 0], [6, 0], [6, 4], [0, 4]];
+
+function twoStorey(): { rooms: CompiledRoom[]; walls: CompiledPhysicalWall[] } {
+	return {
+		rooms: [
+			room('ground-room', FOOTPRINT, 6, 0),
+			room('gallery-room', FOOTPRINT, 6, 3)
+		],
+		walls: [
+			wall('ground-south', [[0, 0], [6, 0]], { height: 6, floorId: GROUND_FLOOR }),
+			wall('gallery-south', [[0, 0], [6, 0]], { height: 3, floorId: GALLERY_FLOOR })
+		]
+	};
+}
+
+describe('storeys', () => {
+	it('never cuts an upper-storey Wall from a Floor-horizon decision', () => {
+		// The tall Ground Wall stands between the eye and the Ground interior, so it
+		// keeps its stub. The Gallery Wall is 3 m above the sight line: its own body
+		// never meets that line, and its base is above the stub, so cutting it would
+		// hide it rather than reveal the Space.
+		const result = classify([3, 1.6, -5], [3, 1.2, 2], twoStorey(), {}, STOREYS);
+		expect(result.spaceId).toBe('ground-room');
+		expect(result.stubTopY).toBe(STUB_HEIGHT_METERS);
+		// The tall Ground Wall stands between the eye and the Ground interior: its
+		// 1 m stub above the Floor is the near-wall reading the creator can put back.
+		expect(result.cut.has('ground-south')).toBe(true);
+		expect(result.cut.has('gallery-south')).toBe(false);
+	});
+
+	it('leaves both storeys whole when the eye stands inside the Ground Room', () => {
+		// Working on the Floor horizon from inside the gallery: nothing stands
+		// between the eye and the Space, so the tall Ground Wall keeps its whole
+		// body and the Gallery above is untouched.
+		const result = classify([3, 1.6, 2], [1, 1.2, 1.5], twoStorey(), {}, STOREYS);
+		expect(result.spaceId).toBe('ground-room');
+		expect([...result.cut]).toEqual([]);
+	});
+
+	it('never cuts a Wall that has nothing below the stub', () => {
+		// A Wall on a raised plinth inside the Gallery: the sight line crosses its
+		// own band, but a stub at the Gallery floor is below its base, so cutting
+		// it would remove its whole body.
+		const scene = twoStorey();
+		scene.walls.push(wall('raised-south', [[0, 0], [6, 0]], { height: 2, floorId: 'plinth-floor' }));
+		const result = classify(
+			[3, 4.6, -5],
+			[3, 4.2, 2],
+			scene,
+			{},
+			[...STOREYS, { floorId: 'plinth-floor', elevation: 4.2 }]
+		);
+		expect(result.spaceId).toBe('gallery-room');
+		expect(result.stubTopY).toBe(3 + STUB_HEIGHT_METERS);
+		expect(result.cut.has('gallery-south')).toBe(true);
+		expect(result.cut.has('raised-south')).toBe(false);
+	});
+
+	it('reads the destination storey after Level navigation, not the Floor decision', () => {
+		// Navigating to the Gallery changes the eye and target, not the switch: the
+		// Ground Wall is now below the stub's own storey and the Gallery Walls the
+		// creator stands among are the ones a stub reveals.
+		const floor = classify([3, 1.6, -5], [3, 1.2, 2], twoStorey(), {}, STOREYS);
+		const gallery = classify([3, 4.6, -5], [3, 4.2, 2], twoStorey(), {}, STOREYS);
+		expect(floor.cut.has('ground-south')).toBe(true);
+		expect(gallery.cut.has('gallery-south')).toBe(true);
+		// The tall Ground Wall is revealed above the Gallery floor, never above the
+		// Floor it was cut at: the stub follows the working storey.
+		expect(gallery.stubTopY).toBe(3 + STUB_HEIGHT_METERS);
+		expect(gallery.cut.has('ground-south')).toBe(true);
+		for (const result of [floor, gallery]) {
+			for (const wallId of result.cut) {
+				const source = twoStorey().walls.find((candidate) => candidate.wallId === wallId)!;
+				const floorOf = STOREYS.find((storey) => storey.floorId === source.floorId)!;
+				// A stub is always above the Wall's own base, or the Wall would vanish.
+				expect(result.stubTopY, `${wallId} stub`).toBeGreaterThanOrEqual(floorOf.elevation);
+			}
+		}
 	});
 });
 

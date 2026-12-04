@@ -41,6 +41,7 @@ import {
 	armGroupCopy,
 	createGroupCopyPlacementSession,
 	groupCopyPointerAt,
+	type GroupCopyPlanPort,
 	peekArmedGroupCopy,
 	type ArmedGroupCopy,
 	type GroupCopyMountEvidence,
@@ -82,8 +83,9 @@ type PointerMemory = {
 function pointerAt(
 	context: StageAdapterContext,
 	css: readonly [number, number],
+	stage: GroupCopyPlanPort,
 ): GroupCopyPointer | null {
-	return groupCopyPointerAt(context, css, draftingSnapIncrementMeters(context.drafting()));
+	return groupCopyPointerAt(context, css, draftingSnapIncrementMeters(context.drafting()), stage);
 }
 
 /**
@@ -119,13 +121,14 @@ function synchronizeArm(
 /** Derive the armed copy's first ghost at the pointer the Stage last saw. */
 function previewArmedAt(
 	context: StageAdapterContext,
+	stage: GroupCopyPlanPort,
 	session: GroupCopyPlacementSession,
 	memory: PointerMemory,
 	mountFor: (pointer: GroupCopyPointer | null) => GroupCopyMountEvidence | undefined,
 ): void {
 	if (!memory.needsPreview || memory.lastCss === null) return;
 	memory.needsPreview = false;
-	const pointer = pointerAt(context, memory.lastCss);
+	const pointer = pointerAt(context, memory.lastCss, stage);
 	session.preview(pointer, draftingSnapIncrementMeters(context.drafting()), mountFor(pointer));
 }
 
@@ -273,7 +276,7 @@ export function createGroupCopyBinding(
 			}
 			memory.lastCss = intent.css;
 			memory.needsPreview = false;
-			const pointer = pointerAt(context, intent.css);
+			const pointer = pointerAt(context, intent.css, services.stage);
 			if (intent.phase === 'down') {
 				const copy = peekArmedGroupCopy(projectId);
 				if (copy === null) return false;
@@ -325,7 +328,7 @@ export function createGroupCopyBinding(
 			memory.lastCss = intent.css;
 			memory.needsPreview = false;
 			{
-				const pointer = pointerAt(context, intent.css);
+				const pointer = pointerAt(context, intent.css, services.stage);
 				session.preview(
 					pointer,
 					draftingSnapIncrementMeters(context.drafting()),
@@ -343,7 +346,7 @@ export function createGroupCopyBinding(
 			if (!isArmed()) return false;
 			memory.needsPreview = false;
 			{
-				const pointer = pointerAt(context, intent.css);
+				const pointer = pointerAt(context, intent.css, services.stage);
 				session.preview(
 					pointer,
 					draftingSnapIncrementMeters(context.drafting()),
@@ -362,17 +365,23 @@ export function createGroupCopyBinding(
 		},
 		candidatePreviews(context) {
 			synchronize();
-			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
+			previewArmedAt(context, services.stage, session, memory, (pointer) =>
+				mountFor(context, pointer),
+			);
 			return session.previews(context);
 		},
 		ghosts(context) {
 			synchronize();
-			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
+			previewArmedAt(context, services.stage, session, memory, (pointer) =>
+				mountFor(context, pointer),
+			);
 			return session.ghosts();
 		},
 		overlays(context) {
 			synchronize();
-			previewArmedAt(context, session, memory, (pointer) => mountFor(context, pointer));
+			previewArmedAt(context, services.stage, session, memory, (pointer) =>
+				mountFor(context, pointer),
+			);
 			return session.overlays(context);
 		},
 		dispose() {

@@ -20,6 +20,7 @@ import {
 	formatHorizonMeters,
 	horizonChip,
 	levelRemovalNotice,
+	levelRemovalNoticeNow,
 	horizonDetentAt,
 	mergeHorizonTicks,
 	rehomeHorizon,
@@ -942,6 +943,34 @@ describe('the horizon rail white mark set', () => {
 		expect(notice?.textContent).toBe('Gallery was removed. Working on Floor at +5.00 m.');
 		unmount(component);
 		target.remove();
+	});
+
+	it('reads the elevation the committed datum edit states, not the captured one', () => {
+		// The removal notice keeps the past fact and derives the working Level and
+		// height from the accepted catalog. A datum edit while the notice is still
+		// visible must move its elevation with the Level.
+		const levels: StageHorizonLevel[] = [
+			{ id: 'floor', name: 'Floor', elevationMeters: 5, nextElevationMeters: 8 },
+			{ id: 'gallery', name: 'Gallery', elevationMeters: 8, nextElevationMeters: null }
+		];
+		const sheet = createStageHeightSheet({ levels });
+		sheet.setHorizon({ levelId: 'floor', heightMeters: 5 }, 'tick');
+		const noticeNow = () =>
+			levelRemovalNoticeNow({
+				removedLevelName: 'Gallery',
+				levels: sheet.levels(),
+				levelId: sheet.levelId(),
+				heightMeters: sheet.height()
+			});
+		expect(noticeNow()).toBe('Gallery was removed. Working on Floor at +5.00 m.');
+		// The datum edit carries the horizon with Floor: the world height holds and
+		// the committed catalog is what the notice now reads.
+		sheet.setLevels([
+			{ ...levels[0]!, elevationMeters: 5.25 },
+			levels[1]!
+		]);
+		expect(sheet.height()).toBeCloseTo(4.75, 9);
+		expect(noticeNow()).toBe('Gallery was removed. Working on Floor at +4.75 m.');
 	});
 
 	it('takes no quiet, Paper or light-ground flag from the route', () => {

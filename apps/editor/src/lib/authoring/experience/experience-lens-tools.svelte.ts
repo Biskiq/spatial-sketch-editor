@@ -7,6 +7,12 @@ import type { ExperienceLensHost } from './experience-lens.svelte';
 
 type StageTriple = [number, number, number];
 
+/** The datum of the storey the look-through eye stands in, not the working Level's (ML9). */
+const eyeDatum = (
+	host: Pick<ExperienceLensHost, 'floorDatum'>,
+	stage: { readonly camera: { provisionalView(): { readonly eye: readonly number[] } | null } },
+) => host.floorDatum(stage.camera.provisionalView()?.eye[1]);
+
 export type ExperienceLensToolsPorts = {
 	readonly host: ExperienceLensHost;
 	readonly stopAndRestore: () => void;
@@ -279,7 +285,7 @@ export function createExperienceLensTools(ports: ExperienceLensToolsPorts) {
 	function setLookThroughEyeHeight(metres: number): boolean {
 		const stage = ports.host.stage();
 		if (stage === null || lookThroughSession === null) return false;
-		if (!stage.camera.setLookThroughEyeHeight(metres, ports.host.floorDatum())) return false;
+		if (!stage.camera.setLookThroughEyeHeight(metres, eyeDatum(ports.host, stage))) return false;
 		lookThroughTick += 1;
 		ports.host.refresh();
 		return true;
@@ -381,7 +387,7 @@ export function createExperienceLensTools(ports: ExperienceLensToolsPorts) {
 			? null
 			: {
 					fovYDegrees: provisional.fovYDegrees,
-					eyeHeightMetres: provisional.eye[1] - ports.host.floorDatum(),
+					eyeHeightMetres: provisional.eye[1] - ports.host.floorDatum(provisional.eye[1]),
 				};
 	});
 
