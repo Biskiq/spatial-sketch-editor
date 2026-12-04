@@ -88,10 +88,190 @@ const report = {
 	thresholdDeltaE00: APPROVED_THRESHOLD_DE00,
 	skyControlDeltaE00: SKY_CONTROL_DE00,
 	matchedCamera: null,
+	cameraToleranceMeters: 0.005,
+	cameraForwardDotMin: 0.9999,
+	projectionTolerance: 1e-6,
+	resourceExpectation: null,
 	backends: {},
 	comparisons: {},
+	errorClassification: {},
 	summary: null,
 };
+
+/** Camera read tolerance: the same View realized on three surfaces. */
+const CAMERA_TOLERANCE_M = 0.005;
+const FORWARD_DOT_MIN = 0.9999;
+const PROJECTION_TOLERANCE = 1e-6;
+
+const readCamera = (page, surface) =>
+	page.evaluate(
+		(wanted) => globalThis.__BISKIQ_CANVAS_CAMERAS__?.[wanted]?.() ?? null,
+		surface,
+	);
+
+const distance = (a, b) =>
+	Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * Compare a realized camera with the canonical View, independently of the UI.
+ *
+ * `expected` carries the View's eye, target and fov. The realized camera reports
+ * its world position, looking axis and projection matrix, so a pose that merely
+ * looks similar in a patch mean cannot pass.
+ */
+function cameraDiff(actual, expected) {
+	if (actual === null) return { missing: true };
+	const direction = [
+		expected.target[0] - expected.eye[0],
+		expected.target[1] - expected.eye[1],
+		expected.target[2] - expected.eye[2],
+	];
+	const length = Math.hypot(...direction);
+	const unit = direction.map((value) => value / length);
+	// The projection matrix's y scale is the camera actually rendered with. The
+	// Stage's `fov` property can legitimately stay at its declared default because
+	// `StageCamera` realizes the evaluated matrices instead of copying a FOV field,
+	// so the matrix is the oracle and the property is reported beside it.
+	const yScale = actual.projection[5];
+	const projectionFov =
+		typeof yScale === 'number' && yScale > 0
+			? +((2 * Math.atan(1 / yScale) * 180) / Math.PI).toFixed(6)
+			: null;
+	return {
+		missing: false,
+		positionErrorMeters: +distance(actual.position, expected.eye).toFixed(6),
+		forwardDot: +dot(actual.forward, unit).toFixed(8),
+		projectionFov,
+		declaredFov: actual.fov,
+		fovError:
+			projectionFov === null ? null : +Math.abs(projectionFov - expected.fov).toFixed(6),
+		near: actual.near,
+		far: actual.far,
+		aspect: actual.aspect,
+		projection: actual.projection,
+		canvas: actual.canvas,
+	};
+}
+
+function assertCameraMatches(label, diff, expectedFov) {
+	assert(!diff.missing, `${label}: no camera read (harness probe missing)`);
+	assert(
+		diff.positionErrorMeters <= CAMERA_TOLERANCE_M,
+		`${label}: camera moved ${diff.positionErrorMeters} m from the View pose`,
+	);
+	assert(diff.forwardDot >= FORWARD_DOT_MIN, `${label}: camera is not looking at the View target (dot ${diff.forwardDot})`);
+	assert(
+		diff.projectionFov !== null && Math.abs(diff.projectionFov - expectedFov) <= 0.01,
+		`${label}: projection fov ${diff.projectionFov} != View fov ${expectedFov}`,
+	);
+}
+
+/**
+ * The screen-affine projection terms two surfaces must share.
+ *
+ * A world point's screen position is decided by the pose and the projection's
+ * x/y scale and offset (elements 0, 4, 5, 8, 9). The depth row (10 and 14) is a
+ * per-surface decision: the Stage derives near/far from the View depth while the
+ * Detached visitor uses the fixed `VISITOR_CAMERA_PROJECTION` range, so the same
+ * image with a different depth range is not a fidelity difference. Comparing the
+ * whole matrix would fail on that intended difference and hide a real x/y one.
+ */
+const PROJECTION_SCREEN_TERMS = [0, 4, 5, 8, 9];
+
+function projectionDelta(a, b) {
+	if (a === null || b === null) return null;
+	let max = 0;
+	for (const index of PROJECTION_SCREEN_TERMS) {
+		max = Math.max(max, Math.abs((a.projection[index] ?? 0) - (b.projection[index] ?? 0)));
+	}
+	return +max.toFixed(9);
+}
+
+/**
+ * Response/console bookkeeping for the surfaces under test.
+ *
+ * Every failed response is named with its URL and resource type. A logical
+ * `/project-assets/<id>` image is the unscoped Finish-tile preview attempt: it
+ * is only harmless when the same asset's scoped content read returns 200, which
+ * this record proves instead of assuming.
+ */
+function watchSurface(page) {
+	const sink = {
+		responses: [],
+		console: [],
+		pageErrors: [],
+		requestFailures: [],
+		assetContentOk: [],
+	};
+	page.on('response', (response) => {
+		const status = response.status();
+		const url = response.url();
+		const assetMatch = /\/assets\/([^/]+)\/content$/.exec(url);
+		if (assetMatch !== null && status === 200) {
+			sink.assetContentOk.push(decodeURIComponent(assetMatch[1]));
+		}
+		if (status < 400) return;
+		sink.responses.push({
+			status,
+			url,
+			type: response.request().resourceType(),
+		});
+	});
+	page.on('console', (message) => {
+		if (message.type() === 'error') sink.console.push(message.text());
+	});
+	page.on('pageerror', (error) => sink.pageErrors.push(error.message));
+	page.on('requestfailed', (request) =>
+		sink.requestFailures.push({
+			url: request.url(),
+			error: request.failure()?.errorText ?? null,
+		}),
+	);
+	return sink;
+}
+
+/** Distinguish allowed infrastructure/preview noise from a real failure. */
+function classifyFailures(sink) {
+	const allowed = [];
+	const failures = [];
+	for (const response of sink.responses) {
+		const previewAsset = /\/project-assets\/([0-9a-f-]{36})$/.exec(response.url);
+		if (previewAsset !== null) {
+			allowed.push({
+				kind: 'unscoped-finish-preview',
+				status: response.status,
+				url: response.url,
+				assetId: previewAsset[1],
+				sameAssetContentOk: sink.assetContentOk.includes(previewAsset[1]),
+			});
+			continue;
+		}
+		if (/\/favicon\.ico$/.test(response.url)) {
+			allowed.push({ kind: 'favicon', status: response.status, url: response.url });
+			continue;
+		}
+		failures.push(response);
+	}
+	const consoleFailures = sink.console.filter(
+		(text) =>
+			!(/^Failed to load resource/.test(text) && sink.responses.length > 0) &&
+			!text.startsWith('slice: cap group'),
+	);
+	const unresolvedPreviews = allowed.filter(
+		(entry) => entry.kind === 'unscoped-finish-preview' && !entry.sameAssetContentOk,
+	);
+	return {
+		allowed,
+		unresolvedPreviews,
+		failures,
+		consoleFailures,
+		pageErrors: sink.pageErrors,
+		requestFailures: sink.requestFailures,
+		scopedContentReads: [...new Set(sink.assetContentOk)].sort(),
+	};
+}
 
 const buffers = { stage: {}, preview: {}, prepared: {} };
 const viteProc = spawn(
@@ -147,6 +327,19 @@ try {
 				fov: view0.fov,
 				viewport: { width: 1440, height: 900 },
 			};
+			// The prepared fixture must settle every pinned texture and every distinct
+			// artwork source; both counts come from the accepted envelope, not from a
+			// constant that could silently exceed the specimen.
+			const expectedTextures = (projPayload.document.units.resources.data.resources ?? []).filter(
+				(resource) => resource.kind === 'texture' && resource.pin !== null && resource.pin !== undefined,
+			).length;
+			const expectedArtworkSources = new Set(
+				(projPayload.document.units.scene.data.entities ?? [])
+					.filter((entity) => entity.kind === 'artwork')
+					.map((entity) => entity.source?.assetId ?? entity.id),
+			).size;
+			report.resourceExpectation = { expectedTextures, expectedArtworkSources };
+			const editorWatch = watchSurface(page);
 
 			// 1. Settled Living Stage at exact View 1 pose (Experience -> View 1 -> Look through)
 			// Use 1440x944 viewport so the Stage canvas below the 44px header is exact 1440x900 (identical aspect/projection to Preview & Prepared).
@@ -212,6 +405,16 @@ try {
 					),
 			);
 			const stageStats = await page.evaluate(() => window.__BISKIQ_STAGE_STATS__?.() ?? null);
+			// Read the camera the renderer actually draws with, not the View we asked for.
+			const stageCamera = await readCamera(page, 'stage');
+			const stageCameraDiff = cameraDiff(stageCamera, {
+				eye: view0.eye,
+				target: view0.target,
+				fov: view0.fov,
+			});
+			assertCameraMatches(`Stage (${backend})`, stageCameraDiff, view0.fov);
+			assert.equal(stageCameraDiff.canvas.width, 1440, `Stage ${backend} drawing buffer width`);
+			assert.equal(stageCameraDiff.canvas.height, 900, `Stage ${backend} drawing buffer height`);
 			buffers.stage[backend] = await stageCanvas.screenshot({
 				path: join(TMP, `stage-matched-${backend}.png`),
 			});
@@ -237,6 +440,33 @@ try {
 			}
 			await page.waitForTimeout(1500);
 			assert.equal(await page.getByRole('application', { name: 'Spatial stage' }).count(), 0);
+			const previewCamera = await readCamera(page, 'preview');
+			const previewCameraDiff = cameraDiff(previewCamera, {
+				eye: view0.eye,
+				target: view0.target,
+				fov: view0.fov,
+			});
+			assertCameraMatches(`Detached Preview (${backend})`, previewCameraDiff, view0.fov);
+			assert.equal(
+				previewCameraDiff.canvas.width,
+				stageCameraDiff.canvas.width,
+				`Preview ${backend} drawing buffer width must match the Stage`,
+			);
+			assert.equal(
+				previewCameraDiff.canvas.height,
+				stageCameraDiff.canvas.height,
+				`Preview ${backend} drawing buffer height must match the Stage`,
+			);
+			const previewProjectionDelta = projectionDelta(previewCamera, stageCamera);
+			assert(
+				previewProjectionDelta !== null && previewProjectionDelta <= PROJECTION_TOLERANCE,
+				`Preview ${backend} screen projection differs from the Stage by ${previewProjectionDelta}`,
+			);
+			assert.equal(
+				previewCameraDiff.aspect,
+				stageCameraDiff.aspect,
+				`Preview ${backend} aspect must match the Stage`,
+			);
 			await page.evaluate(
 				() =>
 					new Promise((r) =>
@@ -254,11 +484,8 @@ try {
 
 			// 3. Prepared Gallery (test-only prepared-gallery.html at identical View 1 pose + artworkScope + textureScope)
 			const prepPage = await context.newPage();
-			const prepErrors = [];
-			prepPage.on('pageerror', (err) => prepErrors.push(err.message));
-			prepPage.on('console', (msg) => {
-				if (msg.type() === 'error') prepErrors.push(msg.text());
-			});
+			const preparedWatch = watchSurface(prepPage);
+			prepPage.on('pageerror', (err) => preparedWatch.pageErrors.push(err.message));
 			prepPage.setDefaultTimeout(60_000);
 			await prepPage.route('**/api/**', async (route) => {
 				const url = new URL(route.request().url());
@@ -284,8 +511,8 @@ try {
 					mountedState?.backend === backend &&
 					mountedState?.keys?.length > 0 &&
 					assetState?.inFlight === 0 &&
-					assetState?.completedTextures >= 3 &&
-					assetState?.completedArtworks >= 1
+					assetState?.completedTextures >= expectedTextures &&
+					assetState?.completedArtworks >= expectedArtworkSources
 				) {
 					break;
 				}
@@ -294,11 +521,76 @@ try {
 			assert.equal(
 				mountedState?.backend,
 				backend,
-				`Prepared gallery backend mismatch: ${JSON.stringify({ mountedState, assetState, prepErrors })}`,
+				`Prepared gallery backend mismatch: ${JSON.stringify({ mountedState, assetState })}`,
+			);
+			// Enforced settlement: every pinned texture and every distinct artwork
+			// source, nothing still in flight, and no prepared-runtime defect.
+			assert.equal(
+				assetState?.inFlight,
+				0,
+				`Prepared gallery still has ${assetState?.inFlight} asset reads in flight`,
 			);
 			assert(
-				assetState?.completedTextures >= 3 && assetState?.completedArtworks >= 1,
-				`Prepared gallery assets did not settle: ${JSON.stringify({ assetState, prepErrors })}`,
+				assetState?.completedTextures >= expectedTextures &&
+					assetState?.completedArtworks >= expectedArtworkSources,
+				`Prepared gallery assets did not settle: ${JSON.stringify({ assetState, expectedTextures, expectedArtworkSources })}`,
+			);
+			assert.equal(
+				mountedState?.stats?.failures,
+				0,
+				`Prepared reflection builds failed: ${JSON.stringify(mountedState?.stats)}`,
+			);
+			assert.equal(
+				mountedState?.stats?.staleResults,
+				0,
+				`Prepared reflection installed a stale result: ${JSON.stringify(mountedState?.stats)}`,
+			);
+			assert.equal(
+				mountedState?.stats?.running,
+				0,
+				`Prepared reflection build still running: ${JSON.stringify(mountedState?.stats)}`,
+			);
+			assert(
+				mountedState?.stats?.ready >= 1 && mountedState?.stats?.builds >= 1,
+				`Prepared reflection never settled a ready build: ${JSON.stringify(mountedState?.stats)}`,
+			);
+			// P5's scene.environment boundary: the prepared reader binds a local node,
+			// never the global environment.
+			assert.equal(
+				mountedState?.global,
+				false,
+				'Prepared scene.environment must stay unset (P5 local reflection only)',
+			);
+			assert(
+				(mountedState?.keys?.length ?? 0) > 0,
+				'Prepared world mounted no reflection source keys',
+			);
+			const preparedCamera = await readCamera(prepPage, 'preview');
+			const preparedCameraDiff = cameraDiff(preparedCamera, {
+				eye: view0.eye,
+				target: view0.target,
+				fov: view0.fov,
+			});
+			assertCameraMatches(`Prepared Gallery (${backend})`, preparedCameraDiff, view0.fov);
+			assert.equal(
+				preparedCameraDiff.canvas.width,
+				stageCameraDiff.canvas.width,
+				`Prepared ${backend} drawing buffer width must match the Stage`,
+			);
+			assert.equal(
+				preparedCameraDiff.canvas.height,
+				stageCameraDiff.canvas.height,
+				`Prepared ${backend} drawing buffer height must match the Stage`,
+			);
+			const preparedProjectionDelta = projectionDelta(preparedCamera, stageCamera);
+			assert(
+				preparedProjectionDelta !== null && preparedProjectionDelta <= PROJECTION_TOLERANCE,
+				`Prepared ${backend} screen projection differs from the Stage by ${preparedProjectionDelta}`,
+			);
+			assert.equal(
+				preparedCameraDiff.aspect,
+				stageCameraDiff.aspect,
+				`Prepared ${backend} aspect must match the Stage`,
 			);
 			await prepPage.waitForTimeout(1000);
 			await prepPage.evaluate(
@@ -317,13 +609,71 @@ try {
 				path: join(output, `gallery-a-prepared-${backend}.png`),
 			});
 
+			const editorClassification = classifyFailures(editorWatch);
+			const preparedClassification = classifyFailures(preparedWatch);
+			report.errorClassification[backend] = {
+				editor: editorClassification,
+				prepared: preparedClassification,
+			};
+			assert.deepEqual(
+				editorClassification.failures,
+				[],
+				`Editor ${backend} had failing responses: ${JSON.stringify(editorClassification.failures)}`,
+			);
+			assert.deepEqual(
+				preparedClassification.failures,
+				[],
+				`Prepared ${backend} had failing responses: ${JSON.stringify(preparedClassification.failures)}`,
+			);
+			assert.deepEqual(
+				editorClassification.pageErrors,
+				[],
+				`Editor ${backend} page errors: ${JSON.stringify(editorClassification.pageErrors)}`,
+			);
+			assert.deepEqual(
+				preparedClassification.pageErrors,
+				[],
+				`Prepared ${backend} page errors: ${JSON.stringify(preparedClassification.pageErrors)}`,
+			);
+			assert.deepEqual(
+				editorClassification.consoleFailures,
+				[],
+				`Editor ${backend} console errors: ${JSON.stringify(editorClassification.consoleFailures)}`,
+			);
+			assert.deepEqual(
+				preparedClassification.consoleFailures,
+				[],
+				`Prepared ${backend} console errors: ${JSON.stringify(preparedClassification.consoleFailures)}`,
+			);
+			assert.deepEqual(
+				[...editorClassification.unresolvedPreviews, ...preparedClassification.unresolvedPreviews],
+				[],
+				`A preview <img> requested logical project bytes with no successful scoped read`,
+			);
+
 			report.backends[backend] = {
 				stageBackend: backend,
 				previewBackend: backend,
 				preparedBackend: mountedState.backend,
 				preparedStats: mountedState.stats,
 				preparedAssets: assetState,
-				preparedErrors: prepErrors,
+				cameras: {
+					stage: stageCameraDiff,
+					preview: previewCameraDiff,
+					prepared: preparedCameraDiff,
+					previewProjectionDelta,
+					preparedProjectionDelta,
+				},
+				errorClassification: {
+					editor: {
+						allowed: editorClassification.allowed,
+						scopedContentReads: editorClassification.scopedContentReads,
+					},
+					prepared: {
+						allowed: preparedClassification.allowed,
+						scopedContentReads: preparedClassification.scopedContentReads,
+					},
+				},
 				stageStats,
 				patches: {
 					stage: await samplePatches(buffers.stage[backend]),

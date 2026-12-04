@@ -1,34 +1,216 @@
 {
-  "capturedAt": "2026-12-04T17:54:32.017Z",
-  "editor": "http://localhost:5173",
+  "capturedAt": "2026-12-04T22:18:09.763Z",
+  "editor": "http://localhost:5175",
+  "project1Id": "project:6a83dca1-fe66-4509-a3e9-388da16d6562",
+  "project2Id": "project:1f599be1-06ec-4e21-b9d6-ccd2e3ab929d",
   "qa3": {
+    "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
     "dispDisclosed": true,
-    "registeredVisible": true,
-    "filesDisclosureSnippet": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
-    "materialId": "finish-bef8c0c6-757a-4255-b2ba-87bc624371e9",
+    "normalRowOpenGl": true,
+    "materialId": "sha256-5e7ecc1d64c3fb460ce74c2ec6deed53a9cd7a2f737437e129b314191b7d1d5f",
+    "acceptedNormalConvention": "+Y",
     "pinnedTextures": 3
   },
   "qa3DirectX": {
-    "dxDetected": false,
-    "registered": true
+    "disclosure": "Show files (3)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_nor_dx.png\tNormal\nDirectX (−Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
+    "disclosureDx": true,
+    "normalPath": "detected",
+    "detectedText": "Normal direction: DirectX (−Y), from “P10_nor_dx.png”.\nChange",
+    "promptText": "IMPORT MATERIAL · DRAFT\n3 files dropped\n×\n3 files · P10 · ready — the file names settled everything\n\nRead as one material from 3 images.\n\nNormal direction: DirectX (−Y), from “P10_nor_dx.png”.\nChange\nPHYSICAL SIZE\nm per image\nNAME\nRegister on\n\nNothing selected — it lands in This project; paint it from Materials.\n\nShow files (3)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_nor_dx.png\tNormal\nDirectX (−Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nDRAFT · FLAT SAMPLE · STUDIO\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nNORMAL TEST · LIGHT FROM ABOVE\nReady. One undo removes the import and its assignments.\nCancel\nImport",
+    "materialId": "sha256-3620d54d8fffcededac454c1b7fd9d1ebfc10a34500c7138598a6679ab8afaff",
+    "acceptedNormalConvention": "-Y",
+    "acceptedNormalImage": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c"
   },
   "qa9": {
     "libraryStillOpen": true,
-    "saveLabelAfterPaint": "Save changes",
-    "undoClicked": true
+    "libraryIntent": "paint",
+    "leadAfterEscape": null,
+    "shelfOpenPressLabel": "Saved",
+    "shelfOpenStageMargin": {
+      "libraryBox": {
+        "x": 270,
+        "y": 98,
+        "width": 1116,
+        "height": 608
+      },
+      "canvasBox": {
+        "x": 0,
+        "y": 44,
+        "width": 1440,
+        "height": 856
+      },
+      "note": "The open Library lane covers the authored room; the exposed Stage margin is the only shelf-open press target."
+    },
+    "dirtyLabel": "Saved",
+    "afterUndo": "Save changes",
+    "repaintLabel": "Save changes",
+    "repainted": true
   },
   "qa11": {
-    "project2Id": "project:27f28743-58e4-47af-9209-166c3224376f",
-    "deletedItemId": "f360df75-28b9-4b6b-8992-5005290468e8",
-    "survivingPins": 3
+    "project2Id": "project:1f599be1-06ec-4e21-b9d6-ccd2e3ab929d",
+    "baseline": {
+      "webgpu": {
+        "rect": {
+          "left": 640,
+          "top": 384,
+          "width": 96,
+          "height": 96
+        },
+        "pixels": 9216,
+        "meanSrgb": [
+          100.21,
+          57.2,
+          78.07
+        ],
+        "meanLinear": [
+          0.15327,
+          0.04508,
+          0.08087
+        ],
+        "meanChroma": 0.2112,
+        "lab": [
+          31.9603,
+          24.4423,
+          -2.8497
+        ]
+      },
+      "webgl2": {
+        "rect": {
+          "left": 640,
+          "top": 384,
+          "width": 96,
+          "height": 96
+        },
+        "pixels": 9216,
+        "meanSrgb": [
+          100.21,
+          57.2,
+          78.07
+        ],
+        "meanLinear": [
+          0.15327,
+          0.04508,
+          0.08087
+        ],
+        "meanChroma": 0.2112,
+        "lab": [
+          31.9603,
+          24.4422,
+          -2.8495
+        ]
+      }
+    },
+    "webgpu": {
+      "backend": "webgpu",
+      "blocked": {
+        "requests": 1,
+        "fulfilled": 1,
+        "other": 1
+      },
+      "assets": {
+        "ok": 6,
+        "failed": []
+      },
+      "rect": {
+        "left": 640,
+        "top": 384,
+        "width": 96,
+        "height": 96
+      },
+      "baselineChroma": 0.2112,
+      "restoredChroma": 0.2112,
+      "deltaE00": 0,
+      "stageBackend": "webgpu"
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "blocked": {
+        "requests": 1,
+        "fulfilled": 1,
+        "other": 1
+      },
+      "assets": {
+        "ok": 6,
+        "failed": []
+      },
+      "rect": {
+        "left": 640,
+        "top": 384,
+        "width": 96,
+        "height": 96
+      },
+      "baselineChroma": 0.2112,
+      "restoredChroma": 0.2112,
+      "deltaE00": 0,
+      "stageBackend": "webgl2"
+    }
   },
   "r9": {
-    "hashBeforeR9": "5964a2a9a4c632002858a5938302a72cdfaec93f713dba4b4a82bae5b1e38df9",
-    "hashAfterR9": "5964a2a9a4c632002858a5938302a72cdfaec93f713dba4b4a82bae5b1e38df9",
-    "noSourceRewrite": true
+    "treatments": [
+      "Clay",
+      "Flat colour",
+      "Natural",
+      "Riso",
+      "Previous"
+    ],
+    "paintedRect": {
+      "left": 896,
+      "top": 736,
+      "width": 96,
+      "height": 96
+    },
+    "naturalChroma": 0.0547,
+    "clayDelta": 0.0131,
+    "flatDelta": 0.0131,
+    "risoDelta": 1.8427,
+    "previousDelta": 1.8387,
+    "restoredDelta": 0.0131,
+    "clayAccepted": "clay",
+    "flatAccepted": "flat-colour",
+    "naturalAccepted": "absent",
+    "risoDirty": "Save changes",
+    "previousVisible": true,
+    "noSourceRewrite": true,
+    "noiseDelta": 0,
+    "restoredTolerance": 4,
+    "liveState": "accepted by Save after each treatment"
   },
   "artwork353b": {
     "clicked": true,
-    "note": "Initial camera did not center Artwork at swept coordinates"
+    "note": "Initial camera did not centre Artwork at swept coordinates"
+  },
+  "failures": [
+    {
+      "section": "QA9",
+      "message": "A real Stage stroke with an armed Pick must author one change",
+      "detail": {
+        "dirtyLabel": "Saved"
+      }
+    },
+    {
+      "section": "QA9",
+      "message": "One Undo must restore the saved state",
+      "detail": {
+        "afterUndo": "Save changes"
+      }
+    },
+    {
+      "section": "R9",
+      "message": "Clay must visibly change the rendered Finish",
+      "detail": {
+        "clayDelta": 0.0131
+      }
+    },
+    {
+      "section": "R9",
+      "message": "Flat colour must visibly change the rendered Finish",
+      "detail": {
+        "flatDelta": 0.0131
+      }
+    }
+  ],
+  "privateItem": {
+    "itemId": "3a8b580c-e3fe-441b-b1e7-dc619502f1a0",
+    "count": 8
   }
 }

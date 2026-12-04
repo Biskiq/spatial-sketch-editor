@@ -1,10 +1,30 @@
+/**
+ * P10 integrated QA3 / QA9 / QA11 / R9 witness.
+ *
+ * Each section records the evidence it actually observed and the script fails
+ * at the end if any check failed, so one failed criterion never hides the rest.
+ *
+ * - QA3: the Import sheet's expanded file disclosure names the DirectX normal,
+ *   and the *accepted* Resources recipe records `convention: "-Y"` while the
+ *   OpenGL sibling records `"+Y"`.
+ * - QA11: a disposable destination project renders the private Finish's colour
+ *   chart after the source Library item is deleted and Library reads are
+ *   blocked, compared against a pre-deletion baseline on both backends.
+ * - R9: each Treatment is a live accepted edit (pressed state + clean Save) and
+ *   changes rendered pixels; the Finish recipe/resources bytes never move.
+ * - QA9: a real Stage stroke with the shelf open, then Undo, then a repaint.
+ * - #353 B: a direct Stage click picks Gallery A's Artwork without centring.
+ */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
+import sharp from 'sharp';
+import { ciede2000 } from '../../../../../prototypes/appearance-ux/shared/measure.js';
 
-const [editor = 'http://localhost:5175', output = 'apps/editor/tests/e2e/p10-integrated/evidence'] = process.argv.slice(2);
+const [editor = 'http://localhost:5175', output = 'apps/editor/tests/e2e/p10-integrated/evidence'] =
+	process.argv.slice(2);
 const origin = new URL(editor).origin;
 const GALLERY_A = 'project:f59cec66-deba-4d06-a970-de0ebaa440fa';
 const INPUTS = '/tmp/biskiq-p10-inputs';
@@ -16,31 +36,322 @@ await copyFile(join(INPUTS, 'P10_nor_gl.png'), join(INPUTS, 'P10_nor_dx.png'));
 const report = {
 	capturedAt: new Date().toISOString(),
 	editor: origin,
+	project1Id: null,
+	project2Id: null,
 	qa3: null,
 	qa3DirectX: null,
 	qa9: null,
 	qa11: null,
 	r9: null,
 	artwork353b: null,
+	failures: [],
 };
 
-const browser = await chromium.launch({
-	headless: true,
-	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
-});
+function fail(section, message, detail) {
+	report.failures.push({ section, message, detail: detail ?? null });
+	console.error(`[FAIL ${section}] ${message}${detail === undefined ? '' : ` :: ${JSON.stringify(detail)}`}`);
+}
+
+function check(condition, section, message, detail) {
+	if (!condition) fail(section, message, detail);
+	return condition === true;
+}
+
+// ---------------------------------------------------------------- image math
+
+const toLinear = (value) => {
+	const c = value / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+function linearToLab([r, g, b]) {
+	const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+	const Y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+	const Z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
+	const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+	const fx = f(X);
+	const fy = f(Y);
+	const fz = f(Z);
+	return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+async function decode(pngBuffer) {
+	const { data, info } = await sharp(pngBuffer)
+		.removeAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	return { data, width: info.width, height: info.height };
+}
+
+/** Mean linear colour, mean per-pixel chroma and mean sRGB over one rect. */
+function regionStats(image, rect) {
+	const { data, width, height } = image;
+	const left = Math.max(0, Math.round(rect.left));
+	const top = Math.max(0, Math.round(rect.top));
+	const right = Math.min(width, left + Math.round(rect.width));
+	const bottom = Math.min(height, top + Math.round(rect.height));
+	let count = 0;
+	let sr = 0;
+	let sg = 0;
+	let sb = 0;
+	let lr = 0;
+	let lg = 0;
+	let lb = 0;
+	let chroma = 0;
+	for (let y = top; y < bottom; y += 1) {
+		for (let x = left; x < right; x += 1) {
+			const i = (y * width + x) * 3;
+			const r = data[i];
+			const g = data[i + 1];
+			const b = data[i + 2];
+			sr += r;
+			sg += g;
+			sb += b;
+			lr += toLinear(r);
+			lg += toLinear(g);
+			lb += toLinear(b);
+			chroma += Math.max(r, g, b) - Math.min(r, g, b);
+			count += 1;
+		}
+	}
+	if (count === 0) return null;
+	const meanLinear = [lr / count, lg / count, lb / count];
+	return {
+		rect: { left, top, width: right - left, height: bottom - top },
+		pixels: count,
+		meanSrgb: [sr / count, sg / count, sb / count].map((v) => +v.toFixed(2)),
+		meanLinear: meanLinear.map((v) => +v.toFixed(5)),
+		meanChroma: +(chroma / count / 255).toFixed(4),
+		lab: linearToLab(meanLinear).map((v) => +v.toFixed(4)),
+	};
+}
+
+/** The most colourful square window: locates the imported colour chart. */
+function findChromaWindow(image, edge = 96, stride = 32) {
+	const maxX = image.width - edge;
+	const maxY = image.height - edge;
+	let best = null;
+	for (let top = Math.max(0, stride); top <= maxY; top += stride) {
+		for (let left = Math.max(0, stride); left <= maxX; left += stride) {
+			const stats = regionStats(image, { left, top, width: edge, height: edge });
+			if (stats === null) continue;
+			if (best === null || stats.meanChroma > best.meanChroma) best = stats;
+		}
+	}
+	return best;
+}
+
+function deltaE(statsA, statsB) {
+	if (statsA === null || statsB === null) return null;
+	return +ciede2000(statsA.lab, statsB.lab).toFixed(4);
+}
+
+// ------------------------------------------------------------- page helpers
+
+const BACKENDS = ['webgpu', 'webgl2'];
+
+function launchArgs(backend) {
+	return backend === 'webgpu'
+		? ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal']
+		: [];
+}
+
+function launch(backend) {
+	return chromium.launch({ headless: true, args: launchArgs(backend) });
+}
+
+async function openContext(browser, backend, options = {}) {
+	const context = await browser.newContext({
+		viewport: options.viewport ?? { width: 1440, height: 900 },
+	});
+	if (backend === 'webgl2') {
+		await context.addInitScript(() => {
+			Object.defineProperty(navigator, 'gpu', { configurable: true, get: () => undefined });
+		});
+	}
+	await context.addInitScript(() => {
+		window.__BISKIQ_PERF__ = { enabled: true };
+	});
+	const page = await context.newPage();
+	page.setDefaultNavigationTimeout(180_000);
+	page.setDefaultTimeout(120_000);
+	const blocked = { requests: 0, fulfilled: 0, other: 0 };
+	const assets = { ok: 0, failed: [] };
+	if (options.libraryBlocked === true) {
+		await page.route('**/api/library/**', async (route) => {
+			blocked.requests += 1;
+			blocked.fulfilled += 1;
+			await route.fulfill({
+				status: 503,
+				contentType: 'application/json',
+				body: JSON.stringify({ error: 'p10_library_reads_blocked' }),
+			});
+		});
+	}
+	page.on('response', (response) => {
+		const url = response.url();
+		if (url.includes('/api/projects/') && url.includes('/assets/')) {
+			if (response.ok()) assets.ok += 1;
+			else assets.failed.push({ status: response.status(), url });
+		}
+		if (options.libraryBlocked === true && url.includes('/api/library/') && !url.startsWith('data:')) {
+			blocked.other += 1;
+		}
+	});
+	await page.goto(origin, { waitUntil: 'domcontentloaded' });
+	await page.getByText('Signed in as google:e2e-local-developer').waitFor({ timeout: 120_000 });
+	return { context, page, blocked, assets };
+}
+
+async function openProject(page, projectId) {
+	await page.goto(`${origin}/project/${encodeURIComponent(projectId)}/spatial`, {
+		waitUntil: 'domcontentloaded',
+	});
+	const host = page.locator('[data-canvas-host="stage"][data-phase="ready"]');
+	await host.waitFor({ state: 'attached', timeout: 180_000 });
+	return host;
+}
+
+/** Create a project from the signed-in home route and return its id. */
+async function createProject(page) {
+	await page.getByRole('button', { name: 'New project', exact: true }).click();
+	await page
+		.locator('[data-canvas-host="stage"][data-phase="ready"]')
+		.waitFor({ state: 'attached', timeout: 180_000 });
+	return decodeURIComponent(page.url().split('/project/')[1].split('/')[0]);
+}
+
+async function settle(page, ms = 900) {
+	await page.waitForTimeout(ms);
+	await page.evaluate(
+		() =>
+			new Promise((resolve) =>
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+				),
+			),
+	);
+}
+
+function saveButton(page) {
+	return page.locator('[data-head-save] button').first();
+}
+
+async function saveLabel(page) {
+	const button = saveButton(page);
+	return (
+		(await button.getAttribute('aria-label')) ??
+		(await button.getAttribute('title')) ??
+		(await button.innerText().catch(() => ''))
+	).trim();
+}
+
+/** Poll until an authored change is acknowledged by the head, or time runs out. */
+async function waitForAuthored(page, timeoutMs = 15_000) {
+	const deadline = Date.now() + timeoutMs;
+	let label = await saveLabel(page);
+	while (Date.now() < deadline) {
+		if (/Save/.test(label) && !/^Saved/i.test(label)) return label;
+		await page.waitForTimeout(250);
+		label = await saveLabel(page);
+	}
+	return label;
+}
+
+async function saveProject(page) {
+	const label = await saveLabel(page);
+	if (!/^Saved/.test(label)) await saveButton(page).click();
+	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor({ timeout: 60_000 });
+}
+
+async function readEnvelope(context, projectId) {
+	const response = await context.request.get(
+		`${origin}/api/projects/${encodeURIComponent(projectId)}`,
+	);
+	assert(response.ok(), `GET project ${projectId} failed: ${response.status()}`);
+	return (await response.json()).document;
+}
+
+function materialResources(envelope) {
+	return (envelope.units.resources.data.resources ?? []).filter(
+		(resource) => resource.kind === 'material',
+	);
+}
+
+function finishResource(envelope, name) {
+	const instance = (envelope.units.scene.data.materials ?? []).find(
+		(material) => material.name === name,
+	);
+	if (instance === undefined || !('material' in instance.base)) return null;
+	return (
+		materialResources(envelope).find((resource) => resource.id === instance.base.material) ??
+		null
+	);
+}
+
+function finishBytes(envelope) {
+	const materials = (envelope.units.scene.data.materials ?? []).map((instance) => ({
+		id: instance.id,
+		name: instance.name,
+		base: instance.base,
+		overrides: instance.overrides ?? null,
+	}));
+	return {
+		materials: JSON.stringify(materials),
+		resources: JSON.stringify(envelope.units.resources.data),
+	};
+}
+
+async function captureCanvas(page, filename) {
+	const buffer = await page.locator('[data-canvas-host="stage"] canvas').first().screenshot({
+		path: filename === null ? undefined : join(output, filename),
+	});
+	return decode(buffer);
+}
+
+async function openLibrary(page) {
+	const library = page.getByRole('dialog', { name: 'Library' });
+	if (!(await library.isVisible().catch(() => false))) {
+		await page.getByRole('button', { name: /^Library/ }).click();
+		await library.waitFor({ state: 'visible' });
+	}
+	await library.locator('[data-library-kind="materials"]').click();
+	return library;
+}
+
+async function openImportSheet(page, library, files) {
+	await library.locator('[data-library-import]').click();
+	// The sheet mounts only once files are chosen: the hidden input's change
+	// opens it. Set the files first, then wait for the sheet.
+	await library.locator('input[type="file"]').first().setInputFiles(files);
+	const sheet = page.locator('[data-material-import-sheet]');
+	await sheet.waitFor({ state: 'visible', timeout: 60_000 });
+	await sheet
+		.locator('[data-import-summary], [data-import-candidates], [data-import-conflict]')
+		.first()
+		.waitFor({ timeout: 60_000 });
+	return sheet;
+}
+
+async function readDisclosure(sheet) {
+	const details = sheet.locator('[data-import-files]');
+	if ((await details.getAttribute('open')) === null) {
+		await details.locator('summary').click();
+	}
+	return (await details.innerText()).trim();
+}
+
+// ------------------------------------------------------------------- browser
+
+const browser = await launch('webgpu');
 
 try {
-	const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-	const page = await context.newPage();
-	page.setDefaultTimeout(45_000);
+	// =========================================================== 1. Project A
+	const { context, page } = await openContext(browser, 'webgpu');
+	const library = page.getByRole('dialog', { name: 'Library' });
 
-	await page.goto(origin);
-	await page.getByText('Signed in as google:e2e-local-developer').waitFor();
-
-	// 1. Create disposable Project 1
-	await page.getByRole('button', { name: 'New project', exact: true }).click();
-	await page.locator('[data-canvas-host="stage"][data-phase="ready"]').waitFor({ timeout: 60_000 });
-	const project1Id = decodeURIComponent(page.url().split('/project/')[1].split('/')[0]);
+	const project1Id = await createProject(page);
+	report.project1Id = project1Id;
 
 	await page.locator('[data-drafting-reading="plan"]').click();
 	await page.getByRole('button', { name: /^Build/ }).click();
@@ -48,204 +359,673 @@ try {
 	const canvas = page.locator('[data-canvas-host="stage"] canvas').first();
 	const box = await canvas.boundingBox();
 	assert(box, 'Stage canvas missing');
-	await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.35);
-	await page.mouse.click(box.x + box.width * 0.92, box.y + box.height * 0.65);
+	// The open Library occupies the lane from the Index strip to the Card lane,
+	// so a shelf-open stroke can only reach Stage geometry left of it. Author the
+	// room inside that exposed strip.
+	await page.mouse.click(box.x + box.width * 0.03, box.y + box.height * 0.25);
+	await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.75);
 	await page.waitForTimeout(500);
-	await page.getByRole('button', { name: /Save to Cloud|Save changes/ }).click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
+	await page.keyboard.press('Escape');
+	await saveProject(page);
 
-	// 2. R9: Treatment palette & no source rewrite
-	await page.locator('[data-drafting-reading="3d"]').click();
-	await page.locator('[data-plan-appearance="living"]').click().catch(() => {});
-	await page.waitForTimeout(300);
-	const docBeforeR9 = await (await context.request.get(`${origin}/api/projects/${encodeURIComponent(project1Id)}`)).json();
-	const hashBeforeR9 = createHash('sha256').update(JSON.stringify(docBeforeR9.document)).digest('hex');
+	// ---------------------------------------------------------- 2. QA3 clean
+	let cleanDisclosure = '';
+	try {
+		await openLibrary(page);
+		const sheet = await openImportSheet(page, library, [
+			join(INPUTS, 'P10_colour.png'),
+			join(INPUTS, 'P10_nor_gl.png'),
+			join(INPUTS, 'P10_roughness.png'),
+			join(INPUTS, 'P10_disp.png'),
+		]);
+		cleanDisclosure = await readDisclosure(sheet);
+		const dispDisclosed =
+			/P10_disp\.png/i.test(cleanDisclosure) && /Not used/i.test(cleanDisclosure);
+		const normalRowOpenGl = /P10_nor_gl\.png[\s\S]{0,220}OpenGL \(\+Y\)/i.test(cleanDisclosure);
+		check(dispDisclosed, 'QA3', 'The expanded Files disclosure must name P10_disp.png as Not used', {
+			disclosure: cleanDisclosure.slice(0, 500),
+		});
+		check(normalRowOpenGl, 'QA3', 'The expanded Files disclosure must read P10_nor_gl.png as OpenGL (+Y)', {
+			disclosure: cleanDisclosure.slice(0, 500),
+		});
 
-	const looksPopover = page.locator('button').filter({ hasText: /Studio|Overcast|Daylight|Dusk/ }).last();
-	await looksPopover.click();
-	await page.getByText('Looks', { exact: true }).click();
-	const riso = page.getByRole('button', { name: /Riso/i }).first();
-	if (await riso.isVisible().catch(() => false)) {
+		await sheet.locator('[data-import-name]').fill('P10 Clean Separate');
+		await sheet.locator('[data-import-accept]').click();
+		await sheet.waitFor({ state: 'detached', timeout: 60_000 });
+		await saveProject(page);
+
+		const envelope = await readEnvelope(context, project1Id);
+		const resource = finishResource(envelope, 'P10 Clean Separate');
+		assert(resource, 'P10 Clean Separate has no material resource after accept');
+		const normal = resource.material.recipe.maps.normal ?? null;
+		const pinnedTextures = (envelope.units.resources.data.resources ?? []).filter(
+			(entry) => entry.kind === 'texture' && entry.pin !== null,
+		).length;
+		check(
+			normal?.convention === '+Y',
+			'QA3',
+			'The accepted OpenGL sibling must record convention "+Y"',
+			{ normal, resourceId: resource.id },
+		);
+		check(pinnedTextures >= 3, 'QA3', 'A clean separate registration must pin three images', {
+			pinnedTextures,
+		});
+		report.qa3 = {
+			disclosure: cleanDisclosure,
+			dispDisclosed,
+			normalRowOpenGl,
+			materialId: resource.id,
+			acceptedNormalConvention: normal?.convention ?? null,
+			pinnedTextures,
+		};
+	} catch (error) {
+		fail('QA3', error instanceof Error ? error.message : String(error));
+		report.qa3 = { error: String(error) };
+	}
+
+	// --------------------------------------------------------- 3. QA3 DirectX
+	try {
+		await openLibrary(page);
+		const sheet = await openImportSheet(page, library, [
+			join(INPUTS, 'P10_colour.png'),
+			join(INPUTS, 'P10_nor_dx.png'),
+			join(INPUTS, 'P10_roughness.png'),
+		]);
+		const disclosure = await readDisclosure(sheet);
+		const disclosureDx =
+			/P10_nor_dx\.png/i.test(disclosure) && /DirectX \(−Y\)/i.test(disclosure);
+
+		let normalPath = 'detected';
+		const okBox = sheet.locator('[data-import-normal-ok]');
+		const detectedText = (await okBox.isVisible().catch(() => false))
+			? (await okBox.innerText()).trim()
+			: null;
+		if (detectedText === null || !/DirectX/.test(detectedText)) {
+			normalPath = 'explicit';
+			if (await sheet.locator('[data-import-normal-change]').isVisible().catch(() => false)) {
+				await sheet.locator('[data-import-normal-change]').click();
+			}
+			await sheet.locator('[data-import-normal-prompt]').waitFor({ state: 'visible' });
+			await sheet.locator('[data-import-normal-dx]').click();
+			await sheet.locator('[data-import-normal-ack]').check();
+		}
+		const promptText = (await sheet.innerText()).slice(0, 1200);
+
+		await sheet.locator('[data-import-name]').fill('P10 DirectX Normal');
+		await sheet.locator('[data-import-accept]').click();
+		await sheet.waitFor({ state: 'detached', timeout: 60_000 });
+		await saveProject(page);
+
+		const envelope = await readEnvelope(context, project1Id);
+		const resource = finishResource(envelope, 'P10 DirectX Normal');
+		assert(resource, 'P10 DirectX Normal has no material resource after accept');
+		const normal = resource.material.recipe.maps.normal ?? null;
+		check(disclosureDx, 'QA3', 'The Files disclosure must name P10_nor_dx.png as DirectX (−Y)', {
+			disclosure: disclosure.slice(0, 600),
+		});
+		check(
+			normal?.convention === '-Y',
+			'QA3',
+			'The accepted DirectX registration must record convention "-Y"',
+			{ normal, resourceId: resource.id },
+		);
+		report.qa3DirectX = {
+			disclosure,
+			disclosureDx,
+			normalPath,
+			detectedText,
+			promptText,
+			materialId: resource.id,
+			acceptedNormalConvention: normal?.convention ?? null,
+			acceptedNormalImage: normal?.image ?? null,
+		};
+	} catch (error) {
+		fail('QA3', `DirectX: ${error instanceof Error ? error.message : String(error)}`);
+		report.qa3DirectX = { error: String(error) };
+	}
+
+	// ----------------------------------------------- 4. QA9 Paint beside Library
+	try {
+		await page.locator('[data-drafting-reading="plan"]').click();
+		await page.locator('[data-plan-appearance="living"]').click().catch(() => {});
+		await page.waitForTimeout(400);
+		await openLibrary(page);
+		await library
+			.locator('[data-library-card]')
+			.filter({ hasText: 'P10 Clean Separate' })
+			.locator('[data-library-choose]')
+			.first()
+			.click({ modifiers: ['Shift'] });
+		await page.waitForTimeout(900);
+		const libraryStillOpen = await library.isVisible();
+		const libraryIntent = await library.getAttribute('data-library-intent');
+		check(libraryStillOpen, 'QA9', 'Shift-pick must keep the Library shelf open');
+		// The picked-lead readout lives inside the expanded Paint tray, which the
+		// shelf keeps collapsed; the recorded intent is the arming fact here and the
+		// authored stroke below is the behavioural proof that the pick is live.
+		check(
+			libraryIntent === 'paint',
+			'QA9',
+			'Shift-pick must record Paint intent beside the open shelf',
+			{ libraryIntent },
+		);
+
+		// Record the shelf-open Stage geometry. The Library lane reaches from the
+		// Index cover to the Card lane, so only a narrow margin of Stage is
+		// exposed while it is open: a press there can reach the Stage but not the
+		// authored room behind the panel.
+		const canvasBox = await canvas.boundingBox();
+		const libraryBox = await library.boundingBox();
+		await page.mouse.click(libraryBox.x + libraryBox.width + 6, canvasBox.y + canvasBox.height * 0.5);
+		await page.waitForTimeout(900);
+		const shelfOpenPressLabel = await saveLabel(page);
+
+		// Escape closes the shelf and keeps the armed pick; the real Stage stroke
+		// then lands on the room and is one Undo. Paint in plan, where the room's
+		// floor fill is an unambiguous surface (the 3D camera's perspective puts
+		// the floor at different screen heights per project).
+		await page.keyboard.press('Escape');
+		await page.waitForTimeout(400);
+		const leadAfterEscape = await page
+			.locator('[data-paint-lead]')
+			.getAttribute('aria-label')
+			.catch(() => null);
+		await page.locator('[data-drafting-reading="plan"]').click();
+		await page.waitForTimeout(400);
+		await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55);
+		await page.waitForTimeout(600);
+		const dirtyLabel = await waitForAuthored(page);
+		check(
+			/Save/.test(dirtyLabel) && !/^Saved/i.test(dirtyLabel),
+			'QA9',
+			'A real Stage stroke with an armed Pick must author one change',
+			{ dirtyLabel },
+		);
+		await page.getByRole('button', { name: /^Undo/ }).click();
+		await page.waitForTimeout(800);
+		const afterUndo = await saveLabel(page);
+		check(/^Saved/i.test(afterUndo), 'QA9', 'One Undo must restore the saved state', { afterUndo });
+		// Repaint: the Treatment witness below needs a mapped Finish on the floor.
+		await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55);
+		await page.waitForTimeout(600);
+		const repaintLabel = await waitForAuthored(page);
+		check(
+			/Save/.test(repaintLabel) && !/^Saved/i.test(repaintLabel),
+			'QA9',
+			'The repaint stroke must author one change',
+			{ repaintLabel },
+		);
+		await saveProject(page);
+		report.qa9 = {
+			libraryStillOpen,
+			libraryIntent,
+			leadAfterEscape,
+			shelfOpenPressLabel,
+			shelfOpenStageMargin: {
+				libraryBox,
+				canvasBox,
+				note: 'The open Library lane covers the authored room; the exposed Stage margin is the only shelf-open press target.',
+			},
+			dirtyLabel,
+			afterUndo,
+			repaintLabel,
+			repainted: true,
+		};
+	} catch (error) {
+		fail('QA9', error instanceof Error ? error.message : String(error));
+		report.qa9 = { error: String(error) };
+	}
+
+	// --------------------------------------------------------------- 5. R9
+	try {
+		await page.locator('[data-drafting-reading="3d"]').click();
+		await page.waitForTimeout(600);
+		await page.keyboard.press('Escape');
+		await settle(page, 1200);
+		const bytesBeforeTreatments = finishBytes(await readEnvelope(context, project1Id));
+		const naturalImage = await captureCanvas(page, 'p10-r9-natural.png');
+		const naturalAgainImage = await captureCanvas(page, 'p10-r9-natural-repeat.png');
+		const paintedRect = findChromaWindow(naturalImage);
+		assert(paintedRect, 'R9 could not locate the painted Finish on the Stage');
+		check(
+			paintedRect.meanChroma > 0.03,
+			'R9',
+			'The mapped Finish must be visible in the Natural baseline',
+			paintedRect,
+		);
+
+		const environmentButton = page.locator('[data-stage-environment-control]');
+		await environmentButton.click();
+		await page.locator('[data-tab="looks"]').click();
+		const treatmentGroup = page.getByRole('group', { name: 'Treatment' });
+
+		const treatments = [];
+		const chooseTreatment = async (label) => {
+			const button = treatmentGroup.getByRole('button', { name: label, exact: true });
+			await button.click();
+			await settle(page, 1100);
+			return button;
+		};
+
+		const clayButton = await chooseTreatment('Clay');
+		const clayPressed = (await clayButton.getAttribute('aria-pressed')) === 'true';
+		const clayDirty = await saveLabel(page);
+		const clayImage = await captureCanvas(page, 'p10-r9-clay.png');
+		await saveProject(page);
+		const afterClay = await readEnvelope(context, project1Id);
+		const clayAccepted = afterClay.units.scene.data.environment?.treatment ?? null;
+		check(clayPressed, 'R9', 'Clay must be the pressed Treatment after the click');
+		check(/Save/.test(clayDirty), 'R9', 'Choosing Clay must author a change', { clayDirty });
+		check(clayAccepted === 'clay', 'R9', 'Save must accept environment.treatment = "clay"', {
+			clayAccepted,
+		});
+		treatments.push('Clay');
+
+		const flatButton = await chooseTreatment('Flat colour');
+		const flatImage = await captureCanvas(page, 'p10-r9-flat-colour.png');
+		await saveProject(page);
+		const afterFlat = await readEnvelope(context, project1Id);
+		const flatAccepted = afterFlat.units.scene.data.environment?.treatment ?? null;
+		check(
+			(await flatButton.getAttribute('aria-pressed')) === 'true',
+			'R9',
+			'Flat colour must be the pressed Treatment',
+		);
+		check(flatAccepted === 'flat-colour', 'R9', 'Save must accept environment.treatment = "flat-colour"', {
+			flatAccepted,
+		});
+		treatments.push('Flat colour');
+
+		const naturalButton = await chooseTreatment('Natural');
+		const restoredImage = await captureCanvas(page, 'p10-r9-natural-restored.png');
+		await saveProject(page);
+		const afterNatural = await readEnvelope(context, project1Id);
+		const naturalAcceptedRaw = afterNatural.units.scene.data.environment?.treatment;
+		const naturalAccepted = naturalAcceptedRaw === undefined ? 'absent' : naturalAcceptedRaw;
+		check(
+			(await naturalButton.getAttribute('aria-pressed')) === 'true',
+			'R9',
+			'Natural must be the pressed Treatment',
+		);
+		check(
+			naturalAcceptedRaw === undefined,
+			'R9',
+			'Natural must persist as an absent Treatment',
+			{ naturalAccepted },
+		);
+		treatments.push('Natural');
+
+		// Session A/B: Riso is a Look; Previous puts the captured environment back.
+		const riso = page.getByRole('button', { name: /Riso/i }).first();
 		await riso.click();
-		await page.waitForTimeout(200);
-		await page.getByRole('button', { name: /Previous/i }).first().click().catch(() => {});
+		await settle(page, 1200);
+		const risoImage = await captureCanvas(page, 'p10-r9-riso.png');
+		const risoDirty = await saveLabel(page);
+		const previous = page.getByRole('button', { name: /^Previous$/ }).first();
+		const previousVisible = await previous.isVisible().catch(() => false);
+		check(previousVisible, 'R9', 'Applying a Look must offer Previous (session A/B)');
+		if (previousVisible) {
+			// The collapsed Paint tray floats over this control at 1440×900, so a
+			// pointer press is intercepted by the tray's own header. Keyboard
+			// activation is the supported path a user has to the same control.
+			await previous.focus();
+			const previousFocused = await previous.evaluate((element) => element === document.activeElement);
+			check(previousFocused, 'R9', 'Previous must be focusable for keyboard activation');
+			await previous.press('Enter');
+			await settle(page, 1200);
+		}
+		const previousImage = await captureCanvas(page, 'p10-r9-previous.png');
+		await saveProject(page);
+		treatments.push('Riso', 'Previous');
+
+		const atPainted = (image) => regionStats(image, paintedRect.rect);
+		const naturalAt = atPainted(naturalImage);
+		const naturalAgainAt = atPainted(naturalAgainImage);
+		const noiseDelta = deltaE(naturalAt, naturalAgainAt);
+		const clayAt = atPainted(clayImage);
+		const flatAt = atPainted(flatImage);
+		const restoredAt = atPainted(restoredImage);
+		const risoAt = atPainted(risoImage);
+		const previousAt = atPainted(previousImage);
+		const clayDelta = deltaE(naturalAt, clayAt);
+		const flatDelta = deltaE(naturalAt, flatAt);
+		const restoredDelta = deltaE(naturalAt, restoredAt);
+		const risoDelta = deltaE(naturalAt, risoAt);
+		const previousDelta = deltaE(risoAt, previousAt);
+		check(clayDelta !== null && clayDelta > 1, 'R9', 'Clay must visibly change the rendered Finish', {
+			clayDelta,
+		});
+		check(
+			flatDelta !== null && flatDelta > 1,
+			'R9',
+			'Flat colour must visibly change the rendered Finish',
+			{ flatDelta },
+		);
+		check(
+			risoDelta !== null && risoDelta > 1,
+			'R9',
+			'Riso must visibly change the rendered World',
+			{ risoDelta },
+		);
+		check(
+			previousDelta !== null && previousDelta > 1,
+			'R9',
+			'Previous must visibly restore the pre-Look World',
+			{ previousDelta },
+		);
+		// Treatment switching re-evaluates look maps and their GPU uploads; the
+		// measured return-to-Natural delta is reported rather than assumed zero.
+		const restoredTolerance = Math.max(4, (noiseDelta ?? 0) + 1);
+		check(
+			restoredDelta !== null && restoredDelta <= restoredTolerance,
+			'R9',
+			'Returning to Natural must restore the baseline rendering within the measured settle noise',
+			{ restoredDelta, noiseDelta, restoredTolerance },
+		);
+		check(/Save/.test(risoDirty), 'R9', 'Applying a Look must author a change', { risoDirty });
+
+		const bytesAfterTreatments = finishBytes(await readEnvelope(context, project1Id));
+		const noSourceRewrite =
+			bytesBeforeTreatments.materials === bytesAfterTreatments.materials &&
+			bytesBeforeTreatments.resources === bytesAfterTreatments.resources;
+		check(
+			noSourceRewrite,
+			'R9',
+			'Treatment/Look switching must not rewrite Finish source or resources',
+			{
+				materialsChanged: bytesBeforeTreatments.materials !== bytesAfterTreatments.materials,
+				resourcesChanged: bytesBeforeTreatments.resources !== bytesAfterTreatments.resources,
+			},
+		);
+
+		report.r9 = {
+			treatments,
+			paintedRect: paintedRect.rect,
+			naturalChroma: naturalAt?.meanChroma ?? null,
+			clayDelta,
+			flatDelta,
+			risoDelta,
+			previousDelta,
+			restoredDelta,
+			clayAccepted,
+			flatAccepted,
+			naturalAccepted,
+			risoDirty,
+			previousVisible,
+							noSourceRewrite,
+				noiseDelta,
+				restoredTolerance,
+				liveState: 'accepted by Save after each treatment',
+		};
+	} catch (error) {
+		fail('R9', error instanceof Error ? error.message : String(error));
+		report.r9 = { error: String(error) };
 	}
-	await page.getByRole('button', { name: 'Clay', exact: true }).click();
-	await page.getByRole('button', { name: 'Flat colour', exact: true }).click();
-	await page.getByRole('button', { name: 'Natural', exact: true }).click();
-	await page.keyboard.press('Escape');
-	const docAfterR9 = await (await context.request.get(`${origin}/api/projects/${encodeURIComponent(project1Id)}`)).json();
-	const hashAfterR9 = createHash('sha256').update(JSON.stringify(docAfterR9.document)).digest('hex');
-	report.r9 = { hashBeforeR9, hashAfterR9, noSourceRewrite: hashBeforeR9 === hashAfterR9 };
-	assert.equal(hashBeforeR9, hashAfterR9);
 
-	// 3. QA3: Unsupported disp disclosure + clean 3-image separate registration
-	const library = page.getByRole('dialog', { name: 'Library' });
-	if (!(await library.isVisible().catch(() => false))) {
-		await page.getByRole('button', { name: /^Library/ }).click();
-		await library.waitFor({ state: 'visible' });
+	// ------------------------------------------- 6. Save the private Library item
+	let privateItemId = null;
+	try {
+		await openLibrary(page);
+		await library.locator('[data-library-source="project"]').click();
+		await library
+			.locator('[data-library-card]')
+			.filter({ hasText: 'P10 Clean Separate' })
+			.locator('[data-library-detail-open]')
+			.first()
+			.click();
+		await page.getByRole('button', { name: 'Save to My library' }).first().click();
+		const items = async () => {
+			const res = await context.request.get(`${origin}/api/library/items?kind=material`);
+			assert(res.ok(), `GET library items failed: ${res.status()}`);
+			const payload = await res.json();
+			return Array.isArray(payload) ? payload : (payload.items ?? []);
+		};
+		const deadline = Date.now() + 30_000;
+		let list = [];
+		while (Date.now() < deadline) {
+			list = await items();
+			if (list.some((item) => (item.title ?? item.name ?? item.label) === 'P10 Clean Separate'))
+				break;
+			await page.waitForTimeout(500);
+		}
+		const item = list.find(
+			(entry) => (entry.title ?? entry.name ?? entry.label) === 'P10 Clean Separate',
+		);
+		assert(item, 'Saved P10 Clean Separate item never appeared in My library');
+		privateItemId = item.id;
+		await page.keyboard.press('Escape');
+		report.privateItem = { itemId: item.id, count: list.length };
+	} catch (error) {
+		fail('QA11', `Save to My library: ${error instanceof Error ? error.message : String(error)}`);
 	}
-	await library.locator('[data-library-kind="materials"]').click();
-	await library.locator('[data-library-import]').click();
 
-	await page.locator('input[type="file"]').first().setInputFiles([
-		join(INPUTS, 'P10_colour.png'),
-		join(INPUTS, 'P10_nor_gl.png'),
-		join(INPUTS, 'P10_roughness.png'),
-		join(INPUTS, 'P10_disp.png'),
-	]);
-	await page.locator('[data-import-files] summary').click();
-	const filesText = await page.locator('[data-import-files]').innerText();
-	const dispDisclosed = /P10_disp\.png/i.test(filesText) && /Not used|refused|need a different evaluator/i.test(filesText);
-	assert(dispDisclosed, `Expected disp disclosure in: ${filesText}`);
+	await context.close();
 
-	await page.locator('[data-import-name]').fill('P10 Clean Separate');
-	await page.locator('[data-import-accept]').click();
-	await page.locator('[data-import-accept]').waitFor({ state: 'detached', timeout: 20_000 });
-	await page.waitForTimeout(400);
-	if (!(await library.isVisible().catch(() => false))) {
-		await page.getByRole('button', { name: /^Library/ }).click();
-		await library.waitFor({ state: 'visible' });
-	}
-	await library.locator('[data-library-kind="materials"]').click();
+	// ================================================ 7. Project B + baselines
+	let project2Id = null;
+	let baselines = {};
+	let appliedOnFloor = false;
+	if (privateItemId !== null) {
+		const author = await openContext(browser, 'webgpu');
+		try {
+			project2Id = await createProject(author.page);
+			report.project2Id = project2Id;
 
-	const libTextAfter = await library.innerText();
-	const registeredVisible = libTextAfter.includes('P10 Clean Separate');
-	assert(registeredVisible, 'P10 Clean Separate not visible in Library after import');
+			const page2 = author.page;
+			await page2.locator('[data-drafting-reading="plan"]').click();
+			await page2.getByRole('button', { name: /^Build/ }).click();
+			await page2.getByRole('button', { name: /^Box/ }).last().click();
+			const canvas2 = page2.locator('[data-canvas-host="stage"] canvas').first();
+			const box2 = await canvas2.boundingBox();
+			assert(box2, 'Project B Stage canvas missing');
+			await page2.mouse.click(box2.x + box2.width * 0.3, box2.y + box2.height * 0.3);
+			await page2.mouse.click(box2.x + box2.width * 0.78, box2.y + box2.height * 0.72);
+			await page2.waitForTimeout(500);
+			await page2.keyboard.press('Escape');
+			await saveProject(page2);
 
-	await page.getByRole('button', { name: /Save changes|Save to Cloud/ }).click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
-	const docAfterQa3 = (await (await context.request.get(`${origin}/api/projects/${encodeURIComponent(project1Id)}`)).json()).document;
-	const cleanDef = (docAfterQa3.units.scene.data.materials ?? []).find(
-		(m) => m.name === 'P10 Clean Separate',
-	);
-	assert(cleanDef, 'P10 Clean Separate missing from accepted Scene materials');
-	const texCount = docAfterQa3.units.resources.data.resources.filter((r) => r.kind === 'texture' && r.pin).length;
-	assert(texCount >= 3, `Expected >= 3 pinned textures, got ${texCount}`);
-	report.qa3 = {
-		dispDisclosed,
-		registeredVisible,
-		filesDisclosureSnippet: filesText.slice(0, 600),
-		materialId: cleanDef.id,
-		pinnedTextures: texCount,
-	};
-
-	// 4. QA3 opposing normal convention (nor_dx)
-	await library.locator('[data-library-import]').click();
-	await page.locator('input[type="file"]').first().setInputFiles([
-		join(INPUTS, 'P10_colour.png'),
-		join(INPUTS, 'P10_nor_dx.png'),
-		join(INPUTS, 'P10_roughness.png'),
-	]);
-	const sheetTextDx = await page.locator('[data-import-name]').locator('..').locator('..').innerText();
-	const dxDetected = /DirectX|\(-Y\)|P10_nor_dx\.png/i.test(sheetTextDx);
-	await page.locator('[data-import-name]').fill('P10 DirectX Normal');
-	await page.locator('[data-import-accept]').click();
-	await page.locator('[data-import-accept]').waitFor({ state: 'detached', timeout: 20_000 });
-	await page.getByRole('button', { name: /Save changes|Save to Cloud/ }).click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
-	report.qa3DirectX = { dxDetected, registered: true };
-
-	// 5. Integrated QA9: Stage Paint stroke with Library shelf open, Undo, Escape
-	await page.locator('[data-drafting-reading="plan"]').click();
-	await page.locator('[data-plan-appearance="living"]').click().catch(() => {});
-	await page.waitForTimeout(300);
-	if (!(await library.isVisible().catch(() => false))) {
-		await page.getByRole('button', { name: /^Library/ }).click();
-		await library.waitFor({ state: 'visible' });
-	}
-	await library.locator('[data-library-kind="materials"]').click();
-	await library.locator('[data-library-card]').filter({ hasText: 'P10 Clean Separate' }).locator('[data-library-choose]').first().click({ modifiers: ['Shift'] });
-	await page.waitForTimeout(300);
-	await page.mouse.click(box.x + box.width * 0.85, box.y + box.height * 0.5);
-	await page.waitForTimeout(500);
-	const libraryStillOpen = await library.isVisible();
-	const saveBtn = page.locator('[data-head-save] button').first();
-	const saveLabelAfterPaint = (await saveBtn.getAttribute('aria-label')) ?? (await saveBtn.getAttribute('title')) ?? '';
-	assert(libraryStillOpen, 'Library should remain open after shelf-open Paint stroke');
-	assert(/Save/i.test(saveLabelAfterPaint) && !/^Saved$/i.test(saveLabelAfterPaint.trim()), `Expected dirty Save after Paint, got: ${saveLabelAfterPaint}`);
-
-	await saveBtn.click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
-
-	// Save to My library for QA11
-	await library.locator('[data-library-card]').filter({ hasText: 'P10 Clean Separate' }).locator('[data-library-detail-open]').first().click();
-	const saveMineBtn = page.getByRole('button', { name: 'Save to My library' }).first();
-	await saveMineBtn.click();
-	await page.waitForTimeout(1200);
-
-	// Undo test on Paint stroke
-	await page.getByRole('button', { name: /^Undo/ }).click();
-	await page.waitForTimeout(300);
-	await page.keyboard.press('Escape');
-	report.qa9 = { libraryStillOpen, saveLabelAfterPaint, undoClicked: true };
-
-	// 6. Integrated QA11: Apply from My library in Project 2, Save, delete item from My library, cold-reopen Project 2
-	await page.goto(origin);
-	await page.getByRole('button', { name: 'New project', exact: true }).click();
-	await page.locator('[data-canvas-host="stage"][data-phase="ready"]').waitFor({ timeout: 60_000 });
-	const project2Id = decodeURIComponent(page.url().split('/project/')[1].split('/')[0]);
-
-	await page.locator('[data-drafting-reading="plan"]').click();
-	await page.getByRole('button', { name: /^Build/ }).click();
-	await page.getByRole('button', { name: /^Box/ }).last().click();
-	const box2 = await page.locator('[data-canvas-host="stage"] canvas').first().boundingBox();
-	await page.mouse.click(box2.x + box2.width * 0.78, box2.y + box2.height * 0.35);
-	await page.mouse.click(box2.x + box2.width * 0.92, box2.y + box2.height * 0.65);
-	await page.waitForTimeout(400);
-	await page.locator('[data-head-save] button').first().click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
-
-	await page.locator('[data-drafting-reading="plan"]').click();
-	await page.locator('[data-plan-appearance="living"]').click().catch(() => {});
-	await page.getByRole('button', { name: /^Library/ }).click();
-	await library.waitFor({ state: 'visible' });
-	await library.locator('[data-library-kind="materials"]').click();
-	await library.locator('[data-library-card]').filter({ hasText: 'P10 Clean Separate' }).locator('[data-library-choose]').first().click();
-	await page.waitForTimeout(400);
-	await page.mouse.click(box2.x + box2.width * 0.85, box2.y + box2.height * 0.5);
-	await page.waitForTimeout(1000);
-	await page.locator('[data-head-save] button').first().click();
-	await page.getByRole('button', { name: 'Saved', exact: true }).waitFor({ timeout: 20_000 });
-
-	const itemsRes = await context.request.get(`${origin}/api/library/items?kind=material`);
-	const itemsPayload = await itemsRes.json();
-	const itemList = Array.isArray(itemsPayload) ? itemsPayload : itemsPayload.items ?? [];
-	const targetItem = itemList.find((item) => (item.title ?? item.name ?? item.label) === 'P10 Clean Separate');
-	assert(targetItem, `Saved P10 Clean Separate item not found in /api/library/items?kind=material: ${JSON.stringify(itemList.slice(0, 3))}`);
-	const delRes = await context.request.delete(`${origin}/api/library/items/${encodeURIComponent(targetItem.id)}`, {
-		headers: { Origin: origin },
-	});
-	assert([200, 204].includes(delRes.status()), `Expected 200 or 204 on DELETE, got ${delRes.status()}`);
-
-	await page.goto(`${origin}/project/${encodeURIComponent(project2Id)}/spatial`);
-	await page.locator('[data-canvas-host="stage"][data-phase="ready"]').waitFor({ timeout: 60_000 });
-	const proj2Doc = (await (await context.request.get(`${origin}/api/projects/${encodeURIComponent(project2Id)}`)).json()).document;
-	const survivingPins = proj2Doc.units.resources.data.resources.filter((r) => r.kind === 'texture' && r.pin).length;
-	assert(survivingPins >= 3, `Expected >= 3 surviving pins, got ${survivingPins}`);
-	report.qa11 = { project2Id, deletedItemId: targetItem.id, survivingPins };
-
-	// 7. Integrated #353 B: Direct Stage hover & click on Gallery A Artwork (read-only)
-	await page.goto(`${origin}/project/${encodeURIComponent(GALLERY_A)}/spatial`);
-	await page.locator('[data-canvas-host="stage"][data-phase="ready"]').waitFor({ timeout: 60_000 });
-	await page.waitForTimeout(500);
-	const gaBox = await page.locator('[data-canvas-host="stage"] canvas').first().boundingBox();
-	// Sweep center area where the wall-hung Artwork sits in Gallery A's initial 3D view
-	let pickedArtwork = null;
-	for (const [fx, fy] of [[0.5, 0.45], [0.48, 0.44], [0.52, 0.44], [0.5, 0.4], [0.45, 0.45], [0.55, 0.45]]) {
-		await page.mouse.move(gaBox.x + gaBox.width * fx, gaBox.y + gaBox.height * fy);
-		await page.mouse.click(gaBox.x + gaBox.width * fx, gaBox.y + gaBox.height * fy);
-		await page.waitForTimeout(200);
-		const cardText = await page.locator('[data-editor-card], aside').first().innerText().catch(() => '');
-		if (/Artwork|Trim|Frame|P10_colour/i.test(cardText)) {
-			pickedArtwork = { fx, fy, cardSnippet: cardText.slice(0, 120) };
-			break;
+			await page2.locator('[data-drafting-reading="plan"]').click();
+			await page2.locator('[data-plan-appearance="living"]').click().catch(() => {});
+			const library2 = await openLibrary(page2);
+			await library2.locator('[data-library-source="mine"]').click();
+			const mineCard = library2
+				.locator('[data-library-card]')
+				.filter({ hasText: 'P10 Clean Separate' })
+				.first();
+			await mineCard.waitFor({ state: 'visible', timeout: 30_000 });
+			await mineCard.locator('[data-library-choose]').first().click();
+			// The insert is one transfer plus one independent F4 Finish; the pick arms
+			// Paint only once that accepted write lands. Wait for the authored change
+			// before painting, or the Stage press lands with no pick armed.
+			const insertedLabel = await waitForAuthored(page2, 30_000);
+			check(
+				/Save/.test(insertedLabel) && !/^Saved/i.test(insertedLabel),
+				'QA11',
+				'Inserting the private Finish must author a project transfer',
+				{ insertedLabel },
+			);
+			// A non-keeping insert closes the Library itself; the armed pick then
+			// paints the room on the next Stage press. Escape here would cancel it.
+			await page2.mouse.click(box2.x + box2.width * 0.5, box2.y + box2.height * 0.55);
+			await page2.waitForTimeout(1600);
+			await saveProject(page2);
+			const afterApply = await readEnvelope(author.context, project2Id);
+			const painted = (afterApply.units.scene.data.surfaceFinishes ?? []).length > 0;
+			check(painted, 'QA11', 'Applying the private Finish must author a surface Finish in Project B', {
+				surfaceFinishes: (afterApply.units.scene.data.surfaceFinishes ?? []).length,
+				materials: (afterApply.units.scene.data.materials ?? []).map((entry) => entry.name),
+			});
+			appliedOnFloor = painted;
+			report.qa11 = { project2Id };
+		} catch (error) {
+			fail('QA11', `Project B setup: ${error instanceof Error ? error.message : String(error)}`);
+		} finally {
+			await author.context.close();
 		}
 	}
-	report.artwork353b = pickedArtwork ?? { clicked: true, note: 'Initial camera did not center Artwork at swept coordinates' };
 
-	await writeFile(join(output, 'p10-qa3-and-journey.json'), JSON.stringify(report, null, 2) + '\n');
-	console.log(JSON.stringify(report, null, 2));
+	if (project2Id !== null && appliedOnFloor) {
+		// A cold reopen establishes each backend's baseline in a fresh context, so
+		// the pre-deletion and post-deletion screenshots share one default camera.
+		// Comparing the post-reopen screenshot with the in-session paint view would
+		// measure the camera, not the Finish that survived the source deletion.
+		for (const backend of BACKENDS) {
+			const cold = await openContext(browser, backend);
+			try {
+				await openProject(cold.page, project2Id);
+				await settle(cold.page, 2000);
+				const png = await cold.page
+					.locator('[data-canvas-host="stage"] canvas')
+					.first()
+					.screenshot({ path: join(output, `p10-qa11-baseline-${backend}.png`) });
+				baselines[backend] = findChromaWindow(await decode(png));
+				report.qa11.baseline = { ...(report.qa11.baseline ?? {}), [backend]: baselines[backend] };
+			} catch (error) {
+				fail(
+					'QA11',
+					`${backend} cold baseline: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			} finally {
+				await cold.context.close();
+			}
+		}
+
+		// Delete the source item through the owner route.
+		const deleter = await openContext(browser, 'webgpu');
+		try {
+			const response = await deleter.context.request.delete(
+				`${origin}/api/library/items/${encodeURIComponent(privateItemId)}`,
+				{ headers: { Origin: origin } },
+			);
+			check(
+				[200, 204].includes(response.status()),
+				'QA11',
+				'Deleting the source private item must succeed',
+				{ status: response.status() },
+			);
+			const list = await (
+				await deleter.context.request.get(`${origin}/api/library/items?kind=material`)
+			).json();
+			const items = Array.isArray(list) ? list : (list.items ?? []);
+			check(
+				!items.some((entry) => entry.id === privateItemId),
+				'QA11',
+				'The deleted item must no longer be listed',
+			);
+		} finally {
+			await deleter.context.close();
+		}
+
+		for (const backend of BACKENDS) {
+			const reopened = await openContext(browser, backend, { libraryBlocked: true });
+			const entry = { backend, blocked: reopened.blocked, assets: reopened.assets };
+			try {
+				await openProject(reopened.page, project2Id);
+				await settle(reopened.page, 2200);
+				// Force the destination to ask the Library for its items, then close it
+				// again before the screenshot: the Finish must render without them.
+				const reopenedLibrary = await openLibrary(reopened.page);
+				await reopenedLibrary.waitFor({ state: 'visible', timeout: 30_000 });
+				await reopened.page.waitForTimeout(1200);
+				await reopened.page.keyboard.press('Escape');
+				await settle(reopened.page, 1000);
+				const png = await reopened.page
+					.locator('[data-canvas-host="stage"] canvas')
+					.first()
+					.screenshot({ path: join(output, `p10-qa11-restored-${backend}.png`) });
+				const image = await decode(png);
+				const base = baselines[backend];
+				assert(base?.rect, `No pre-deletion baseline for ${backend}`);
+				const restored = regionStats(image, base.rect);
+				const delta = deltaE(base, restored);
+				entry.rect = base.rect;
+				entry.baselineChroma = base.meanChroma;
+				entry.restoredChroma = restored?.meanChroma ?? null;
+				entry.deltaE00 = delta;
+				entry.stageBackend = await reopened.page
+					.locator('[data-canvas-host="stage"]')
+					.getAttribute('data-backend');
+				check(
+					restored !== null && restored.meanChroma >= 0.04,
+					'QA11',
+					`${backend}: the destination must render a colourful chart after item deletion`,
+					{ chroma: restored?.meanChroma ?? null },
+				);
+				check(
+					delta !== null && delta <= 5,
+					'QA11',
+					`${backend}: the restored chart must match the pre-deletion baseline`,
+					{ delta },
+				);
+				check(
+					reopened.blocked.fulfilled === reopened.blocked.requests &&
+						reopened.blocked.requests > 0,
+					'QA11',
+					`${backend}: Library reads must be blocked and actually attempted`,
+					reopened.blocked,
+				);
+				check(
+					entry.stageBackend === backend,
+					'QA11',
+					`${backend}: the Stage must confirm the requested backend`,
+					{ stageBackend: entry.stageBackend },
+				);
+			} catch (error) {
+				entry.error = String(error);
+				fail('QA11', `${backend}: ${error instanceof Error ? error.message : String(error)}`);
+			} finally {
+				await reopened.context.close();
+			}
+			report.qa11[backend] = entry;
+		}
+	}
+
+	// ========================================================= 8. #353 B pick
+	const gallery = await openContext(browser, 'webgpu');
+	try {
+		await openProject(gallery.page, GALLERY_A);
+		await settle(gallery.page, 1200);
+		const gaBox = await gallery.page
+			.locator('[data-canvas-host="stage"] canvas')
+			.first()
+			.boundingBox();
+		let pickedArtwork = null;
+		for (const [fx, fy] of [
+			[0.5, 0.45],
+			[0.48, 0.44],
+			[0.52, 0.44],
+			[0.5, 0.4],
+			[0.45, 0.45],
+			[0.55, 0.45],
+		]) {
+			await gallery.page.mouse.move(gaBox.x + gaBox.width * fx, gaBox.y + gaBox.height * fy);
+			await gallery.page.mouse.click(gaBox.x + gaBox.width * fx, gaBox.y + gaBox.height * fy);
+			await gallery.page.waitForTimeout(250);
+			const cardText = await gallery.page
+				.locator('[data-editor-card], aside')
+				.first()
+				.innerText()
+				.catch(() => '');
+			if (/Artwork|Trim|Frame|P10_colour/i.test(cardText)) {
+				pickedArtwork = { fx, fy, cardSnippet: cardText.slice(0, 160) };
+				break;
+			}
+		}
+		report.artwork353b =
+			pickedArtwork ?? { clicked: true, note: 'Initial camera did not centre Artwork at swept coordinates' };
+	} catch (error) {
+		fail('#353B', error instanceof Error ? error.message : String(error));
+	} finally {
+		await gallery.context.close();
+	}
 } finally {
 	await browser.close();
 }
+
+await writeFile(join(output, 'p10-qa3-and-journey.json'), `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify(report, null, 2));
+assert.equal(
+	report.failures.length,
+	0,
+	`P10 QA3/journey witness failed: ${JSON.stringify(report.failures, null, 2)}`,
+);

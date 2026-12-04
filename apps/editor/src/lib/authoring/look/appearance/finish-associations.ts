@@ -1,6 +1,10 @@
 /** Accepted-envelope associations used by per-asset Appearance incidents. */
-import type { ProjectEnvelope } from '@portfolio/project-model/units';
-import type { MapRole } from '@portfolio/project-model/materials';
+import type {
+	MaterialResourceDetail,
+	ProjectEnvelope,
+	TypedResource,
+} from '@portfolio/project-model/units';
+import { materialImageIndex, type MapRole } from '@portfolio/project-model/materials';
 import {
 	catalogueBaseOf,
 	finishKeyOfSurface,
@@ -74,19 +78,37 @@ export function pinForAsset(
 		(entry) => entry.kind === 'texture' && entry.id === assetId,
 	);
 	if (resource === undefined) return { pin: null, file: assetId };
-	const record = resource as unknown as {
-		readonly pin?: { readonly hash?: string } | null;
-		readonly integrity?: { readonly hash?: string };
-		readonly sha256?: string;
-		readonly name?: string;
-		readonly label?: string;
-	};
-	return {
-		pin: record.pin?.hash ?? record.integrity?.hash ?? record.sha256 ?? null,
-		file: record.name ?? record.label ?? assetId,
-	};
+	// The typed resource record owns the pin (`ResourcePin.hash`); a texture
+	// resource carries no display name, so its asset id stays the label.
+	return { pin: resource.pin?.hash ?? null, file: assetId };
 }
 
+/**
+ * One canonical in-project material definition by digest.
+ *
+ * A `material` resource is the only place an imported recipe lives: its strict
+ * reader requires both the recipe and the exact digest→image mappings, so the
+ * effective base binding and the verified local identity are read from there.
+ * Nothing reconstructs a second map shape beside it.
+ */
+function materialDefinition(
+	envelope: ProjectEnvelope,
+	id: string,
+): MaterialResourceDetail | null {
+	const resource = (envelope.units.resources?.data.resources ?? []).find(
+		(entry): entry is TypedResource & { readonly material: MaterialResourceDetail } =>
+			entry.kind === 'material' && entry.id === id && entry.material !== undefined,
+	);
+	return resource?.material ?? null;
+}
+
+/**
+ * The project texture id one effective role samples.
+ *
+ * A sparse override names its local image directly. A base definition names a
+ * recipe digest, which the definition's own image index resolves to the
+ * verified local identity — the same bridge the Finish resolver uses.
+ */
 export function assetIdForFinishRole(
 	envelope: ProjectEnvelope,
 	finishKey: FinishKey,
@@ -103,37 +125,11 @@ export function assetIdForFinishRole(
 		const image = override.image;
 		if (image !== undefined && 'textureId' in image) return image.textureId;
 	}
-	if ('material' in instance.base) {
-		const materialHash = instance.base.material;
-		const def = (envelope.units.resources?.data.resources ?? []).find(
-			(entry) => entry.kind === 'material' && entry.id === materialHash,
-		) as unknown as
-			| {
-					readonly maps?: Partial<
-						Record<MapRole, { readonly image?: { readonly textureId?: string } }>
-					>;
-					readonly material?: {
-						readonly recipe?: {
-							readonly maps?: Partial<
-								Record<MapRole, { readonly image?: string | { readonly textureId?: string } }>
-							>;
-						};
-						readonly images?: readonly {
-							readonly hash?: string;
-							readonly source?: { readonly textureId?: string };
-						}[];
-					};
-			  }
-			| undefined;
-		const directMap = def?.maps?.[role];
-		if (directMap?.image?.textureId !== undefined) return directMap.image.textureId;
-		const recipeImage = def?.material?.recipe?.maps?.[role]?.image;
-		if (typeof recipeImage === 'string') {
-			const match = def?.material?.images?.find((entry) => entry.hash === recipeImage);
-			if (match?.source?.textureId !== undefined) return match.source.textureId;
-		} else if (recipeImage?.textureId !== undefined) {
-			return recipeImage.textureId;
-		}
-	}
-	return null;
+	if (!('material' in instance.base)) return null;
+	const definition = materialDefinition(envelope, instance.base.material);
+	if (definition === null) return null;
+	const hash = definition.recipe.maps[role]?.image;
+	if (typeof hash !== 'string') return null;
+	const source = materialImageIndex(definition.images).byHash(hash)?.source ?? null;
+	return source !== null && 'textureId' in source ? source.textureId : null;
 }

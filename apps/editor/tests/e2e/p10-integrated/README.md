@@ -73,24 +73,24 @@ current-head evidence.
 
 | Inventory | Integrated §7 status | Individual slice control (distinct) | Owning authority |
 | --- | --- | --- | --- |
-| QA1, QA2a, QA2b | **QA1 Pass** (`p10-repair-witnesses.json`, WebGPU + WebGL2): R2 cold byte-mismatch refusal/wrong-file refusal/exact restore, R1 live 503 Drawer (`Room 1 · Floor`, Room 2 excluded) + failed/clean Retry, live 410 wrong/exact Relink (clean Save), and `Use colour instead` + Undo after `finish-associations.ts` `MaterialResourceRecord` fix. QA2a/QA2b model UV/role repair browser matrix open | Focused P1 repair/card/align unit suites passed (`appearance-issues.test.ts` 26/26, `project-texture-scope.test.ts` 40/40) | [P1](https://github.com/Biskiq/spatial-sketch-editor/pull/461), Assets |
-| QA3 | Partial pass / open (`p10-qa3-and-journey.json`): `Show files (4)` disclosed `P10_disp.png` (`Not used` / `refused`, `dispDisclosed: true`), clean 3-image separate registration (`registeredVisible: true`, `pinnedTextures: 3`). **DirectX (`nor_dx`) detection (`dxDetected: false`) requires reconciliation** | Packed collision and resolved 3-image import in Gallery A | P1/P2 |
+| QA1, QA2a, QA2b | **QA1 Pass** (`p10-repair-witnesses.json`, WebGPU + WebGL2): cold boot refusal names the missing image and blocks the Stage; wrong bytes are a **real server `422 image_mismatch`** (no `/repair` interception is installed for the cold scenario); the exact original restores to 200; live 503 Drawer (`Room 1 · Floor`, Room 2 excluded) with failed Retry; live Relink wrong bytes → real 422, exact bytes → clean Save; `Replace` and `Use colour` restore the rendered colour (`healAfterReplace: repaired`); healthy rows answer `200 {replaced:false}`. Fault provenance records 0 intercepted contract responses; only the transient outage is injected (503 at the asset GET). `finish-associations.ts` now reads the typed `materialDefinition` and `materialImageIndex` instead of a synthetic `def.maps`. QA2a/QA2b model UV/role browser matrix open | Focused P1 repair/card/align unit suites passed (`appearance-issues.test.ts` 26/26, `project-texture-scope.test.ts` 40/40) | [P1](https://github.com/Biskiq/spatial-sketch-editor/pull/461), Assets |
+| QA3 | Pass (`p10-qa3-and-journey.json`): `Show files (4)` disclosed `P10_disp.png` (`Not used` / `refused`), OpenGL normal registered `+Y`, clean 3-image separate registration (`pinnedTextures: 3`), and the `nor_dx` path independently **detected** `DirectX (−Y)` from the file name and persisted convention `-Y` (`acceptedNormalImage: sha256-72aa…`, material `sha256-3620…`) | Packed collision and resolved 3-image import in Gallery A | P1/P2 |
 | QA4a, QA4b, QA5 | Open (full changed/scrolled fields, World oracle, Light Card matrix) | — | [P2](https://github.com/Biskiq/spatial-sketch-editor/pull/464), Renderer |
 | QA6 | Partial pass / open (first Save observed; failure/retry matrix open) | — | Cloud/P1 |
 | QA7 | Retained criteria / open full private fallback sweep | — | P2 |
-| QA8, QA9 | Pass (`p10-qa3-and-journey.json`): signed-in Import Accept, Shift-click Paint with Library open (`libraryStillOpen: true`), Undo, and Escape. Touch/stale target outcomes open | — | P2 |
-| QA10 | Partial pass / open (`p10-integrated-fixtures.json`): Exhibition A off-lid refusal, Undo, repeat, Group Duplicate (`entitiesA: 4`), and Save to My Objects passed on WebGPU/WebGL2; **Project B saved-group reuse from My Objects and Preview (`previewBackend: null`) remain open** | P8 slice control `p8-stage/run.mjs` passed on WebGPU and WebGL2 (`p8-stage-results.json`) | [P8](https://github.com/Biskiq/spatial-sketch-editor/pull/534) |
-| QA11, M7 | Partial pass / open (`p10-qa3-and-journey.json` & `#536`): `#536` cold-load Living Plan passed on WebGPU/WebGL2 × desktop/portrait-touch (`gallery-b-536-living-plan-observations.json`). **QA11 destination cold-open after `My library` deletion requires rendered-pixel verification (not just `survivingPins: 3`)** | — | [P3](https://github.com/Biskiq/spatial-sketch-editor/pull/465) |
-| QA12 | **Pass** (`p10-matched-fidelity.json`, WebGPU + WebGL2): Matched View 1 camera/projection (`1440×900` canvas, Stage Look-through with Grid off vs Detached Preview vs Prepared Gallery with `artworkScope` + `physicalGroundDatum` + `VISITOR_CAMERA_PROJECTION`), canonical CIEDE2000 over linear-sRGB patch means, approved `≤ 2.0 ΔE00` threshold: `maxComparableDeltaE00: 0.3669` across 6 exhibit patches, `maxPreviewVsPreparedDeltaE00: 0`, `maxBackendDeltaE00: 0.0966` (within `0.551` Sky control) | — | Renderer |
+| QA8, QA9 | Partial pass / open (`p10-qa3-and-journey.json`): signed-in Import Accept passes and Shift-pick keeps the Library open with `data-library-intent="paint"`; **the following Stage stroke authored nothing (`dirtyLabel: Saved`) and Undo left the project dirty**, so the live armed-pick authoring path remains open. Touch/stale target outcomes open | — | P2 |
+| QA10 | Partial pass / open (`p10-integrated-fixtures.json`): Exhibition A off-lid refusal, Undo, repeat, Group Duplicate (`entitiesA: 4`), Save to My Objects, Project B reinsert from My Objects, A/B independence (A digest unchanged) and cold reopen all pass on WebGPU/WebGL2; **Preview backend identity remains `previewBackend: null`** | P8 slice control `p8-stage/run.mjs` passed on WebGPU and WebGL2 (`p8-stage-results.json`) | [P8](https://github.com/Biskiq/spatial-sketch-editor/pull/534) |
+| QA11, M7 | **Pass** (`p10-qa3-and-journey.json` & `#536`): `#536` cold-load Living Plan passed on WebGPU/WebGL2 × desktop/portrait-touch. QA11 now compares a **cold-reopen baseline with the post-deletion cold reopen at the same camera**: restored chroma `0.2112` equals the baseline on both backends (`deltaE00: 0`), the destination still reads all 6 project assets, and the reopened page's Library GET is intercepted and fulfilled as 503 (1 requested / 1 blocked) | — | [P3](https://github.com/Biskiq/spatial-sketch-editor/pull/465) |
+| QA12 | **Pass** (`p10-matched-fidelity.json`, WebGPU + WebGL2): a perf-gated probe reads the **live camera** on each surface (`CanvasCameraProbe`, mounted in the shared Canvas host): pose error `0 m`, forward dot `1`, projection-derived fov `54` (the Stage's declared `50` is not what it draws — the matrix is the oracle), screen projection terms delta `0`, aspect `1.6`, all three drawing buffers `1440×900`. The prepared reader settles `3/3` pinned textures and `1/1` distinct artwork source with `inFlight: 0`, `failures/staleResults/running: 0`, `scene.environment` unset. Canonical CIEDE2000 over linear-sRGB patch means, approved `≤ 2.0 ΔE00`: `maxComparableDeltaE00: 0.3669`, `maxPreviewVsPreparedDeltaE00: 0`, `maxBackendDeltaE00: 0.0966` (within the `0.551` Sky control). The only console/page failures are the identified unscoped Finish-preview 404s, each paired with a successful scoped read of the same asset | — | Renderer |
 | UX1, UX2 | Open (full paired U6 and earlier residuals) | — | P2 |
 | UX3 | Open regression (`#374`): Gallery A responsive matrix captured at `1440×900`, `1024×768` Index, `820×1180` coarse (`p10-responsive-and-qa3.json`), plus `light-and-sky-ux` at all 3 sizes (`p10-u6-and-repair.json`). Studio Outline overlaps strip/dock at `800×600` ([#374](https://github.com/Biskiq/spatial-sketch-editor/issues/374)) | — | T5/P2 |
 | UX4, UX5 | Partial pass / open (draft cancel, focus return, Undo observed; shared/just-this and full tool coverage open) | — | P2/Stage |
 | UX6, UX7 | Known accepted boundary (resource reclamation) / open (safe removal & catalogue tooling) | — | Resources/Cloud, P2 |
-| R1, R8 | Partial pass / open (Overcast/Dusk persistence and Sky keyboard time + Undo in Gallery A; full Sky matrix open) | P5 reflection control & prepared fixture passed on WebGPU/WebGL2 (`p5-webgpu-prepared.json`, `p5-webgl2-prepared.json`) | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
-| R2, R3, R7 | Integrated cold byte-mismatch browser drawer unverified | P6 slice controls `p6-stage/run.mjs` (`p6-stage-results.json`) and `run-353a.mjs` (`p6-353a-results.json`, `orbitDelta: 0`) passed on WebGPU and WebGL2 | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
+| Renderer inventory R1, R8 | Partial pass / open (Overcast/Dusk persistence and Sky keyboard time + Undo in Gallery A; full Sky matrix open) | P5 reflection control & prepared fixture passed on WebGPU/WebGL2 (`p5-webgpu-prepared.json`, `p5-webgl2-prepared.json`) | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
+| Repair-state R2, Download R3, R7 | **Pass for the cold byte-mismatch drawer**: real `422 image_mismatch`, named refusal, exact-byte restore, blocked Stage (`p10-repair-witnesses.json`, both backends). R3 download matrix and R7 full sweep remain open | P6 slice controls `p6-stage/run.mjs` (`p6-stage-results.json`) and `run-353a.mjs` (`p6-353a-results.json`, `orbitDelta: 0`) passed on WebGPU and WebGL2 | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
 | R4, R5, R6 | Partial pass (`p10-integrated-fixtures.json` on WebGPU/WebGL2); Street Lamp 02 deferred | P7 (`p7-stage-results.json`) and P8 (`p8-stage-results.json`) slice controls passed on WebGPU and WebGL2 | P7/P8 |
-| R9 | Partial pass / open (`p10-qa3-and-journey.json`): Treatment switching (`Riso`/Previous/`Clay`/`Flat colour`/`Natural`) left server snapshot unchanged; **live accepted-state / clean-Save and rendered-treatment assertions remain open** | — | T2/P5 |
-| M1, M2 | Pass (`p10-qa3-and-journey.json` & Gallery A): 3-image import and `nor_dx` registration | P7 slice control `p7-stage/run.mjs` (`p7-stage-results.json`) verified optical Glow/Cutout on WebGPU and WebGL2 | P1/P2/[P7](https://github.com/Biskiq/spatial-sketch-editor/pull/526) |
+| R9 | Partial pass / open (`p10-qa3-and-journey.json`): each Treatment is accepted by Save (`clay`, `flat-colour`, absent for Natural), Riso offers Previous (`previousVisible: true`), and Finish source/resource bytes are unchanged (`noSourceRewrite: true`). Rendered deltas: Riso `1.84`, Previous `1.84`, return to Natural `0.0131` within `4` settle noise — **but Clay and Flat colour measure `0.0131`, so their rendered effect on the sampled Finish is not demonstrated**. The capture rect also needs a canvas-only, room-in-frame baseline before this row can close | — | T2/P5 |
+| M1, M2 | Pass — **same record as QA3**, not a second witness: 3-image import and `nor_dx` registration are the `p10-qa3-and-journey.json` QA3/QA3-DirectX entries | P7 slice control `p7-stage/run.mjs` (`p7-stage-results.json`) verified optical Glow/Cutout on WebGPU and WebGL2 | P1/P2/[P7](https://github.com/Biskiq/spatial-sketch-editor/pull/526) |
 | M3 | Open regression (`#537`): Floor Align refused edit (`finish-card-align.ts` omits `capturedInputs`/`allocatedIds` behind `as never`, rejected by `validateAuthoringIntent`; [#537](https://github.com/Biskiq/spatial-sketch-editor/issues/537)) | — | [P4](https://github.com/Biskiq/spatial-sketch-editor/pull/514), T1 |
 | M4, M5, M6 | Known accepted boundary / open (native Form face lineage, decals/graphs, delivery expansion) | — | T5, T1, Resources |
 | A1, A3 | Pass (Gallery A): two hangings share one source, one trimmed/framed, ordinary Spot in detached Preview | P9 slice control `p9-artwork/run-independent.mjs` (`p9-artwork-results.json`) passed on WebGPU and WebGL2 | [P9](https://github.com/Biskiq/spatial-sketch-editor/pull/532) |
@@ -98,12 +98,19 @@ current-head evidence.
 | A4 | Known accepted boundary / open (one-stop Guide observed; interpretation & prepared parity open) | — | T1/T3/T4 |
 | C1–C12 | Partial pass / open (two-storey Gallery A Layout 13/Scene 16 + raised datum `raised-datum.json`; claim/cover, cuts, void open) | — | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
 
-U6 row coverage remains incomplete: 1 (Form Card observed), 2 (two Wall sides
-observed), 3–4 (full mapping/field outcomes open), 5–8 (compare, relief, reset,
-scroll open — `run-u6.mjs` scaffolded, pending execution), 9 (draft target/cancel/apply observed), 10–11 (floor Align blocked by #537, Wall Align check in `run-u6.mjs`),
-12 (collision observed), 13 (expanded `Show files (4)` disclosure passed in `p10-qa3-and-journey.json`), 14 (resolved
-registration observed), 15 (clean separate registration passed in `p10-qa3-and-journey.json`), **16–17 (live/cold browser repair drawer & card passed on WebGPU and WebGL2 in `p10-repair-witnesses.json`)**, 18 (model repair Card open), and Readiness (failed Retry verified in `p10-repair-witnesses.json`; independent stale/fallback matrix open).
-All remaining rows require the prescribed paired states and device/input checks.
+U6 row coverage (`p10-u6-witnesses.json`, WebGPU): **Row 1 passes** — the Form Card names
+`Painted Plaster`, renders its tile, carries Favourite/Save/Edit/More, a keyboard walk
+reaches its own rows, Swap changes it to `Oak Veneer` with one changed affordance, and
+one Undo restores `Painted Plaster` and `Saved`. **Rows 2, 3–8 and 10 remain open**: Paint authored a Wall Finish (`wallPaint.authored: true`), but the selected Wall row presents no
+finished side to the Card, so Swap/Wall Align were not reached (the Material Editor does
+open from the Card before its status never appears within 120 s). **Row 11 is recorded, not
+passed**: Floor Align opens with its grid and handles, a keyboard nudge authors nothing,
+and the Card states `Intent must be deterministic AuthoringIntent@1 data` — the refusal
+[#537](https://github.com/Biskiq/spatial-sketch-editor/issues/537) owns. The responsive
+matrix at 1440×900, 1024×768 with Index and 820×1180 coarse-pointer (real `pointer: coarse`,
+`maxTouchPoints: 1`, 37/38 controls ≥44 px, no horizontal overflow) is captured, plus the
+paired `light-and-sky-ux` and `appearance-ux` prototype captures. Rows 12–15 and the repair
+rows retain their earlier witness status below.
 
 Keep #405 open. The historical #453 evidence, accepted designs, and owner sign-off on both #353 dispositions (`p6-353a-results.json` for #353-A and `p9-artwork-results.json` for #353-B) are required for retirement. T4 activation remains bounded by
 `prepared-reader-required`. Both the P5 prepared fixture (`p5-webgpu-prepared.json`, `p5-webgl2-prepared.json`) and the matched Gallery A Prepared vs Detached Preview comparison (`p10-matched-fidelity.json`) passed on WebGPU and WebGL2 with zero build failures and zero stale results.
@@ -185,30 +192,54 @@ reopen the upper Artwork Card still reports 150 cm. The accepted source
 records world Y = 1.50 m on Floor and 5.00 m on Level 1. See
 `evidence/raised-datum.json` for Layout and Scene correspondence.
 
-## WIP handoff
+## Current handoff
 
 Keep PR #535 draft and #405 open. The project assets and accepted envelopes
 must stay together for a repeat of Gallery B. The editor route stays
 `/project/<id>/spatial`. Retain the two desktop renders and the touch/backend
-records as the #536 regression evidence. The focused test failed against the
-original scope because one verified count was published twice and passed on
-the corrected scope.
+records as the #536 regression evidence.
 
-Continue from the open rows above. Gallery A is the retained comparison
-baseline (`gallery-a-final-observations.json`). Start any repair or destructive Library case in a separate owned
-project. The existing P5 prepared control ran with a retained fixture; the
-same-pose prepared gallery and calibrated patch comparison still need a
-witness. The P6 (`p6-stage-results.json`), P6 `#353-A` (`p6-353a-results.json`),
-P7 (`p7-stage-results.json`), P8 (`p8-stage-results.json`), and P9 (`p9-artwork-results.json`)
-Stage controls all passed on both WebGPU and WebGL2 against the current build.
-Continue P1 live/cold browser repair, remaining U6 and cross-track cases, and
-final #353 dispositions before owner acceptance. Follow #537 for floor Align
-and #374 for compact Studio Outline. Physical iPad hardware, battery, and full
-device performance matrix remain unmeasured outside the gate. No further product
-change is included in this checkpoint.
+Closed on this head: QA1 repair (real 422 vs intercepted, rendered restoration),
+QA3 including DirectX detection, QA11 rendered cold-reopen parity, QA12 independent
+camera/projection/settlement, and the `finish-associations.ts` typed-resource fix
+(unit + live Repair/Replace/Use colour). Open and measured above: QA9 armed-pick
+authoring, R9 Clay/Flat rendered effect, U6 Rows 2–8/10, QA10 Preview backend
+identity, #537 Floor Align and #374 Studio Outline. The identified unscoped
+Finish-preview 404 is described below; it is non-blocking and was not corrected
+because `texture-store.ts` is under the shrink-only locality budget.
+
+The P6 (`p6-stage-results.json`), P6 `#353-A` (`p6-353a-results.json`),
+P7 (`p7-stage-results.json`), P8 (`p8-stage-results.json`), and P9
+(`p9-artwork-results.json`) Stage controls all passed on both WebGPU and WebGL2
+against the current build. Physical iPad hardware, battery, and the full device
+performance matrix remain unmeasured outside the gate.
+
+## Identified defects (this head)
+
+1. **Unscoped Finish preview 404 (minor, non-blocking, identified not fixed).**
+   The Finish tile/preview path calls `loadFinishTexture` without a project texture
+   scope, so `loadViaTextureLoader` requests the logical
+   `/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a` from the dev server and
+   logs one 404 per mount. Stack trace: `texture-store.ts` `legacy()` →
+   `loadViaTextureLoader` → `loadFinishTexture` → `finish-views.ts`. The same asset
+   returns 200 through the scoped `/api/projects/…/assets/<id>/content` route the
+   Stage and Preview use, and the fidelity pixels are unchanged, so the fallback is
+   visually correct. `run-fidelity.mjs` classifies this request only when that same
+   asset's scoped read succeeds, and records zero other console/page failures. A
+   correction needs a typed refusal in `texture-store.ts`, which is 3 lines over its
+   shrink-only locality budget; it is left for the owning renderer packet.
+2. **U6 Wall-side Card reach (open).** Paint authors a Finish on a Wall (measured),
+   but the Wall row then exposes no finished side to the Finish Card, so Swap and
+   Wall Align cannot be exercised from it. Recorded in `p10-u6-witnesses.json` with
+   the attempted Paint points; it needs the owning card/row authority, not a witness
+   change.
 
 ## Technical checks
 
-Architecture passed 463 tests. API type checking and the DB-backed API suite
-passed with 178 tests and zero skips. Lint exited successfully with 14 warnings.
-The docs checker and git diff whitespace check exited successfully.
+Architecture passed 463 tests on this head (`npm run test:arch`). `npm run check`
+(Svelte check) exited with 0 errors and 9 warnings. Focused Vitest for
+`appearance-issues.test.ts` + `texture-store.test.ts` passed 42/42, and
+`project-texture-scope.test.ts` retains its 40/40. `git diff --check` is clean. The
+DB-backed API repair suite cited by `serverContractAuthority`
+(`apps/api/tests/asset-repair.test.mjs`) was not re-run in this checkpoint; its
+`422 image_mismatch` case is the contract the live witness observes directly.

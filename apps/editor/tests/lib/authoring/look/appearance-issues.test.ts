@@ -1191,6 +1191,9 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 				kind: 'material',
 				id: materialHash,
 				contentRevision: materialHash,
+				// A synthetic top-level `maps` shape used to be read as a fallback.
+				// The canonical definition below is the only resolved identity.
+				maps: { color: { image: { textureId: 'tex-obsolete-shape' } } },
 				material: {
 					recipe: {
 						profile: 'pbr-metallic-roughness/v1',

@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-04T18:50:30.953Z",
+  "capturedAt": "2026-12-04T22:26:21.103Z",
   "editor": "http://localhost:5175",
   "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
   "metric": "CIEDE2000 (linear sRGB patch mean -> D65 Lab -> ciede2000)",
@@ -23,6 +23,13 @@
       "height": 900
     }
   },
+  "cameraToleranceMeters": 0.005,
+  "cameraForwardDotMin": 0.9999,
+  "projectionTolerance": 0.000001,
+  "resourceExpectation": {
+    "expectedTextures": 3,
+    "expectedArtworkSources": 1
+  },
   "backends": {
     "webgpu": {
       "stageBackend": "webgpu",
@@ -41,9 +48,150 @@
         "completedTextures": 3,
         "completedArtworks": 1
       },
-      "preparedErrors": [
-        "Failed to load resource: the server responded with a status of 404 (Not Found)"
-      ],
+      "cameras": {
+        "stage": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 50,
+          "fovError": 0,
+          "near": 8.61439689133189,
+          "far": 1251.2391096898875,
+          "aspect": 1.6,
+          "projection": [
+            1.226631565940719,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0069324203861445,
+            -1,
+            0,
+            0,
+            -8.6741155119557,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "preview": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 54,
+          "fovError": 0,
+          "near": 0.1,
+          "far": 90,
+          "aspect": 1.6,
+          "projection": [
+            1.2266315659407192,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0011123470522802,
+            -1,
+            0,
+            0,
+            -0.10011123470522802,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "prepared": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 54,
+          "fovError": 0,
+          "near": 0.1,
+          "far": 90,
+          "aspect": 1.6,
+          "projection": [
+            1.2266315659407192,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0011123470522802,
+            -1,
+            0,
+            0,
+            -0.10011123470522802,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "previewProjectionDelta": 0,
+        "preparedProjectionDelta": 0
+      },
+      "errorClassification": {
+        "editor": {
+          "allowed": [
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            },
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            }
+          ],
+          "scopedContentReads": [
+            "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ]
+        },
+        "prepared": {
+          "allowed": [
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://127.0.0.1:5380/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            }
+          ],
+          "scopedContentReads": [
+            "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ]
+        }
+      },
       "stageStats": {
         "materials": {
           "live": 12,
@@ -57,7 +205,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 26,
-        "calls": 38
+        "calls": 40
       },
       "patches": {
         "stage": {
@@ -661,9 +809,150 @@
         "completedTextures": 3,
         "completedArtworks": 1
       },
-      "preparedErrors": [
-        "Failed to load resource: the server responded with a status of 404 (Not Found)"
-      ],
+      "cameras": {
+        "stage": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 50,
+          "fovError": 0,
+          "near": 8.61439689133189,
+          "far": 1251.2391096898875,
+          "aspect": 1.6,
+          "projection": [
+            1.226631565940719,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0138648407722892,
+            -1,
+            0,
+            0,
+            -17.3482310239114,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "preview": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 54,
+          "fovError": 0,
+          "near": 0.1,
+          "far": 90,
+          "aspect": 1.6,
+          "projection": [
+            1.2266315659407192,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0022246941045605,
+            -1,
+            0,
+            0,
+            -0.20022246941045604,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "prepared": {
+          "missing": false,
+          "positionErrorMeters": 0,
+          "forwardDot": 1,
+          "projectionFov": 54,
+          "declaredFov": 54,
+          "fovError": 0,
+          "near": 0.1,
+          "far": 90,
+          "aspect": 1.6,
+          "projection": [
+            1.2266315659407192,
+            0,
+            0,
+            0,
+            0,
+            1.9626105055051506,
+            0,
+            0,
+            0,
+            0,
+            -1.0022246941045605,
+            -1,
+            0,
+            0,
+            -0.20022246941045604,
+            0
+          ],
+          "canvas": {
+            "width": 1440,
+            "height": 900
+          }
+        },
+        "previewProjectionDelta": 0,
+        "preparedProjectionDelta": 0
+      },
+      "errorClassification": {
+        "editor": {
+          "allowed": [
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            },
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            }
+          ],
+          "scopedContentReads": [
+            "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ]
+        },
+        "prepared": {
+          "allowed": [
+            {
+              "kind": "unscoped-finish-preview",
+              "status": 404,
+              "url": "http://127.0.0.1:5380/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "sameAssetContentOk": true
+            }
+          ],
+          "scopedContentReads": [
+            "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ]
+        }
+      },
       "stageStats": {
         "materials": {
           "live": 12,
@@ -677,7 +966,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 28,
-        "calls": 44
+        "calls": 42
       },
       "patches": {
         "stage": {
@@ -1363,6 +1652,110 @@
       "stageWebgpuVsWebgl2DeltaE00": 0.0813,
       "previewWebgpuVsWebgl2DeltaE00": 0,
       "preparedWebgpuVsWebgl2DeltaE00": 0
+    }
+  },
+  "errorClassification": {
+    "webgpu": {
+      "editor": {
+        "allowed": [
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          },
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          }
+        ],
+        "unresolvedPreviews": [],
+        "failures": [],
+        "consoleFailures": [],
+        "pageErrors": [],
+        "requestFailures": [],
+        "scopedContentReads": [
+          "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+          "a41302e0-9278-4e49-aa51-c2e47249294d",
+          "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+        ]
+      },
+      "prepared": {
+        "allowed": [
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://127.0.0.1:5380/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          }
+        ],
+        "unresolvedPreviews": [],
+        "failures": [],
+        "consoleFailures": [],
+        "pageErrors": [],
+        "requestFailures": [],
+        "scopedContentReads": [
+          "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+          "a41302e0-9278-4e49-aa51-c2e47249294d",
+          "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+        ]
+      }
+    },
+    "webgl2": {
+      "editor": {
+        "allowed": [
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          },
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://localhost:5175/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          }
+        ],
+        "unresolvedPreviews": [],
+        "failures": [],
+        "consoleFailures": [],
+        "pageErrors": [],
+        "requestFailures": [],
+        "scopedContentReads": [
+          "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+          "a41302e0-9278-4e49-aa51-c2e47249294d",
+          "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+        ]
+      },
+      "prepared": {
+        "allowed": [
+          {
+            "kind": "unscoped-finish-preview",
+            "status": 404,
+            "url": "http://127.0.0.1:5380/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "sameAssetContentOk": true
+          }
+        ],
+        "unresolvedPreviews": [],
+        "failures": [],
+        "consoleFailures": [],
+        "pageErrors": [],
+        "requestFailures": [],
+        "scopedContentReads": [
+          "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+          "a41302e0-9278-4e49-aa51-c2e47249294d",
+          "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+        ]
+      }
     }
   },
   "summary": {

@@ -1,24 +1,208 @@
 {
-  "capturedAt": "2026-12-04T18:12:22.447Z",
-  "editor": "http://localhost:5173",
+  "capturedAt": "2026-12-04T21:26:51.887Z",
+  "editor": "http://localhost:5175",
   "backends": {
     "webgpu": {
-      "projectAId": "project:a555f092-bca0-49f6-93be-9ac58ea773e2",
-      "projectBId": "project:501c26ee-2141-416e-bee9-06cb7e1e981c",
-      "stillSavedAfterRefusal": true,
-      "duplicated": true,
-      "entitiesA": 4,
-      "savedToMyObjects": true,
-      "previewBackend": null
-    },
-    "webgl2": {
-      "projectAId": "project:0c8eabb9-0fc2-4949-a8b0-6771a2226cce",
-      "projectBId": "project:dcbcc403-a186-44f0-bad4-683924242413",
-      "stillSavedAfterRefusal": true,
-      "duplicated": true,
-      "entitiesA": 4,
-      "savedToMyObjects": true,
-      "previewBackend": null
+      "backend": "webgpu",
+      "projectAId": "project:44e4e6ff-1db9-4b8b-9290-0e54199aa24c",
+      "unsupportedContact": {
+        "statusDuringRefusal": [
+          "Placing Modern Ceiling Lamp 01: click where it hangs. Esc cancels.",
+          "Level: Floor, 0.00 m",
+          "Snap"
+        ],
+        "entities": 0,
+        "saveClean": true
+      },
+      "placement": {
+        "entities": 2,
+        "fixtureGlowLinks": [
+          {
+            "modelId": "entity-91bbeba8-cac4-4131-9981-546dc0d83e84",
+            "emitterId": "entity-fabe4876-67b3-4740-8d90-aeb5303d1e91",
+            "resolved": true
+          }
+        ],
+        "entityIds": [
+          "entity-91bbeba8-cac4-4131-9981-546dc0d83e84",
+          "entity-fabe4876-67b3-4740-8d90-aeb5303d1e91"
+        ]
+      },
+      "undo": {
+        "entities": 0,
+        "cardRetired": true
+      },
+      "duplicate": {
+        "entities": 4,
+        "fixtureGlowLinks": [
+          {
+            "modelId": "entity-03c95b8f-7ad5-415d-983c-0094d77f4d49",
+            "emitterId": "entity-e8987b1b-1e0d-4d6b-a0a9-25d5d533b4e5",
+            "resolved": true
+          },
+          {
+            "modelId": "entity-49bc753e-92ec-4fba-a1b1-71dd06985f20",
+            "emitterId": "entity-eb448a55-dd43-4bed-b808-3d72d3b0ae86",
+            "resolved": true
+          }
+        ]
+      },
+      "myObjectsNotice": "Saved “Modern Ceiling Lamp 01” to My Objects. Find it in Library › My objects, in every project.",
+      "myObjectsItem": {
+        "id": "746adeda-949e-4de4-8850-e05a0e395b03",
+        "name": "Modern Ceiling Lamp 01",
+        "kind": "group",
+        "formatVersion": 2,
+        "contentId": "sha256-45e53d98b7534a6e806583565958b7be099c934fc06bcfe509718846d6d5b370",
+        "createdAt": "2026-12-04T21:27:06.452Z"
+      },
+      "projectADigestAfterSave": "sha256-46884abd3945dc131fb77c227837f82473d451cef49c28bd807b0011311c58b2",
+      "projectBId": "project:9dfa06a5-3e7b-47a2-b675-bfa8c19b2e4b",
+      "insert": {
+        "entities": 2,
+        "entityIds": [
+          "entity-ff9a263d-aaa7-4e20-aded-18a5b3ec17a5",
+          "entity-60c6c692-e4ea-4a5b-a0ab-9a87df898f28"
+        ],
+        "fixtureGlowLinks": [
+          {
+            "modelId": "entity-ff9a263d-aaa7-4e20-aded-18a5b3ec17a5",
+            "emitterId": "entity-60c6c692-e4ea-4a5b-a0ab-9a87df898f28",
+            "resolved": true
+          }
+        ],
+        "stagePoint": {
+          "x": 270,
+          "y": 50
+        },
+        "positions": [
+          {
+            "id": "entity-ff9a263d-aaa7-4e20-aded-18a5b3ec17a5",
+            "position": [
+              -12.5,
+              3,
+              -17.001
+            ]
+          },
+          {
+            "id": "entity-60c6c692-e4ea-4a5b-a0ab-9a87df898f28",
+            "position": [
+              -12.5,
+              2.2473563385009765,
+              -16.999
+            ]
+          }
+        ]
+      },
+      "render": {
+        "stageBaseline": {
+          "width": 1440,
+          "height": 856,
+          "meanLuma": 221.3,
+          "maxLuma": 255,
+          "brightPixels": 1127493,
+          "brightFraction": 0.9147,
+          "nearWhitePixels": 214808,
+          "digest": "sha256-310e04e0dfbcfda856498b665f8177fbcc4edaa7afa902a3ff15c25967a73f76"
+        },
+        "stageAfterInsert": {
+          "width": 1440,
+          "height": 856,
+          "meanLuma": 220.2,
+          "maxLuma": 255,
+          "brightPixels": 1107177,
+          "brightFraction": 0.89822,
+          "nearWhitePixels": 266769,
+          "digest": "sha256-de647eab925d72ada60c7e5086a1188b0535a6742977f5fddaf5be3cf0224b32"
+        },
+        "previewBaseline": {
+          "width": 1440,
+          "height": 900,
+          "meanLuma": 152.51,
+          "maxLuma": 239.77,
+          "brightPixels": 232536,
+          "brightFraction": 0.17943,
+          "nearWhitePixels": 0,
+          "digest": "sha256-ddc354afb11c105fe0bf8b6996fa14afe1841ebea93ecacac1029ac4b046951d"
+        },
+        "previewAfterInsert": {
+          "width": 1440,
+          "height": 900,
+          "meanLuma": 141.44,
+          "maxLuma": 239.77,
+          "brightPixels": 234027,
+          "brightFraction": 0.18058,
+          "nearWhitePixels": 0,
+          "digest": "sha256-3551bc44b999ce4d58070b595d3d5740836d1a360ddf380abd0424fc29a360ad"
+        },
+        "previewSceneBaseline": {
+          "width": 1440,
+          "height": 596,
+          "meanLuma": 177.46,
+          "maxLuma": 230.86,
+          "brightPixels": 230831,
+          "brightFraction": 0.26896,
+          "nearWhitePixels": 0,
+          "digest": "sha256-2411041061885fe17ee228c56fdf676650cd89c5c057bda96f2a0ca5baa32635"
+        },
+        "previewSceneAfterInsert": {
+          "width": 1440,
+          "height": 596,
+          "meanLuma": 150.42,
+          "maxLuma": 239.77,
+          "brightPixels": 156882,
+          "brightFraction": 0.1828,
+          "nearWhitePixels": 0,
+          "digest": "sha256-c3b97b8997ecf71f2ab89da69d83b3951d45212809593d05aebe857c2a24ac03"
+        },
+        "previewDiff": {
+          "changedPixels": 395750,
+          "changedFraction": 0.46112,
+          "meanChannelDelta": 37.853
+        },
+        "claim": "the reused group visibly changes the authored View at one fixed camera; the fixture link and its \"Group · 2 items\" Card prove the body is in the accepted Scene, and the diffuse change alone cannot separate body from light contribution",
+        "luminanceEffect": {
+          "meanLumaDeltaGain": -11.07,
+          "brightPixelDelta": 1491
+        }
+      },
+      "independence": {
+        "bEntities": 4,
+        "aDigestBefore": "sha256-46884abd3945dc131fb77c227837f82473d451cef49c28bd807b0011311c58b2",
+        "aDigestAfter": "sha256-46884abd3945dc131fb77c227837f82473d451cef49c28bd807b0011311c58b2",
+        "aUnchanged": true
+      },
+      "coldReopen": {
+        "backend": "webgpu",
+        "entities": 4,
+        "stage": {
+          "width": 1440,
+          "height": 856,
+          "meanLuma": 221.87,
+          "maxLuma": 255,
+          "brightPixels": 1128526,
+          "brightFraction": 0.91554,
+          "nearWhitePixels": 208273,
+          "digest": "sha256-86a717bfd162fe3adaa0c875670d6f2d0d4fb505e109e86c00e083dba6641443"
+        },
+        "preview": {
+          "backend": "webgpu",
+          "stageMarks": 0,
+          "pixels": {
+            "width": 1440,
+            "height": 900,
+            "meanLuma": 141.44,
+            "maxLuma": 239.77,
+            "brightPixels": 234027,
+            "brightFraction": 0.18058,
+            "nearWhitePixels": 0,
+            "digest": "sha256-4926bb647f14671a2923836105ba5cd9ef5bea8c7cfbef90f31f038cdd1d2a76"
+          }
+        }
+      },
+      "groupDrill": {
+        "memberCardOpened": true
+      }
     }
   }
 }
