@@ -208,11 +208,16 @@ async function runBackend(seed) {
 		record.steps.push({ step: 'refusal', hasRefusal });
 		await capture(page, backend, 'refusal', record);
 
-		// 4. Valid ceiling placement inside Draft Room 1
+		// 4. Valid ceiling placement inside Draft Room 1 & model readiness
 		await page.mouse.move(room1X, room1Y);
 		await sleep(300);
 		await page.mouse.click(room1X, room1Y);
 		await sleep(900);
+		const placedStats = await page.evaluate(() => window.__BISKIQ_STAGE_STATS__?.() ?? null);
+		record.steps.push({ step: 'placed-stats', stats: placedStats });
+		if (placedStats !== null && (placedStats.geometries ?? 1) <= 0) {
+			fail(backend, `Expected geometries > 0 after placement, got ${JSON.stringify(placedStats)}`);
+		}
 		await capture(page, backend, 'placed-1', record);
 
 		// 5. One Undo removes the placed fixture cleanly
@@ -239,18 +244,7 @@ async function runBackend(seed) {
 		}
 		await capture(page, backend, 'duplicated', record);
 
-		// 8. Save Project A & verify saved document
-		await saveProject(page, backend, 'Project A');
-		const savedA = await projectDocument(context, seed.editor, seed.projectAId);
-		const sceneA = savedA.units.scene.data;
-		const entitiesA = sceneA.entities.length;
-		const clustersA = (sceneA.clusters ?? []).length;
-		record.steps.push({ step: 'save-A', entitiesA, clustersA });
-		if (entitiesA !== 4 || clustersA !== 2) {
-			fail(backend, `Project A expected 4 entities & 2 clusters after duplicate, got ${entitiesA} & ${clustersA}`);
-		}
-
-		// 9. Save to My Objects & verify in Furnish -> Saved groups
+		// 8. Save to My Objects (nominal), then drill into Duplicate Group's emitter & edit intensity
 		const saveGroupBtn = page.locator('button[data-group-save-button]').first();
 		if (await saveGroupBtn.isVisible().catch(() => false)) {
 			await saveGroupBtn.click();
@@ -260,6 +254,82 @@ async function runBackend(seed) {
 			fail(backend, 'Save to My Objects button not visible');
 		}
 
+		// Group drill/edit: open the paired Emitter inside the selected Group Card and change intensity
+		const card = page.getByRole('complementary', { name: 'Selected subject' });
+		const emitterRow = card.getByRole('button', { name: /Modern Ceiling Lamp 01 Emitter/ }).first();
+		if (await emitterRow.isVisible().catch(() => false)) {
+			await emitterRow.click();
+			await sleep(600);
+			const slider = card.locator('input[type="range"]').first();
+			if (await slider.isVisible().catch(() => false)) {
+				await slider.evaluate((el) => {
+					el.value = '1.5';
+					el.dispatchEvent(new Event('input', { bubbles: true }));
+					el.dispatchEvent(new Event('change', { bubbles: true }));
+				});
+				await sleep(600);
+				record.steps.push({ step: 'group-drill-edit', intensity: 1.5 });
+			} else {
+				fail(backend, 'Emitter intensity slider not visible after group drill');
+			}
+		} else {
+			fail(backend, 'Emitter row not visible in Group Card for drill/edit');
+		}
+
+		// Switch to Living appearance and capture Stage
+		await page.getByRole('button', { name: 'Living', exact: true }).click();
+		await sleep(1000);
+		await capture(page, backend, 'living-stage', record);
+
+		// 9. Save Project A & verify mount datum, emitter alignment, duplicate independence, and drill edit
+		await saveProject(page, backend, 'Project A');
+		const savedA = await projectDocument(context, seed.editor, seed.projectAId);
+		const sceneA = savedA.units.scene.data;
+		const entitiesA = sceneA.entities.length;
+		const clustersA = (sceneA.clusters ?? []).length;
+		const modelsA = sceneA.entities.filter((e) => e.kind === 'model');
+		const lightsA = sceneA.entities.filter((e) => e.kind === 'light');
+		const idsA = new Set(sceneA.entities.map((e) => e.id));
+		if (entitiesA !== 4 || clustersA !== 2 || modelsA.length !== 2 || lightsA.length !== 2) {
+			fail(backend, `Project A expected 4 entities (2 models, 2 lights) & 2 clusters, got ${entitiesA} & ${clustersA}`);
+		} else {
+			const [m1, m2] = modelsA;
+			const l1 = lightsA.find((l) => l.id === m1.fixtureGlow?.emitterId);
+			const l2 = lightsA.find((l) => l.id === m2.fixtureGlow?.emitterId);
+			if (!l1 || !l2 || l1.id === l2.id) {
+				fail(backend, `Independent duplicate fixtureGlow links missing: ${JSON.stringify({ m1: m1.fixtureGlow, m2: m2.fixtureGlow })}`);
+			} else {
+				const anchor = [0, -0.7526436614990235, 0.002];
+				const datumErr1 = Math.abs(m1.position[1] - 3.0);
+				const datumErr2 = Math.abs(m2.position[1] - 3.0);
+				const alignErr1 = Math.hypot(
+					l1.position[0] - (m1.position[0] + anchor[0]),
+					l1.position[1] - (m1.position[1] + anchor[1]),
+					l1.position[2] - (m1.position[2] + anchor[2]),
+				);
+				const alignErr2 = Math.hypot(
+					l2.position[0] - (m2.position[0] + anchor[0]),
+					l2.position[1] - (m2.position[1] + anchor[1]),
+					l2.position[2] - (m2.position[2] + anchor[2]),
+				);
+				const distinctIntensities = Math.abs(l1.intensity - l2.intensity) > 0.1;
+				record.steps.push({
+					step: 'save-A',
+					entitiesA,
+					clustersA,
+					datumErr1,
+					datumErr2,
+					alignErr1,
+					alignErr2,
+					intensities: [l1.intensity, l2.intensity],
+					distinctIntensities,
+				});
+				if (datumErr1 > 1e-4 || datumErr2 > 1e-4) fail(backend, `Mount datum error: ${datumErr1}, ${datumErr2}`);
+				if (alignErr1 > 1e-4 || alignErr2 > 1e-4) fail(backend, `Emitter alignment error: ${alignErr1}, ${alignErr2}`);
+				if (!distinctIntensities) fail(backend, `Duplicate group drill/edit did not keep independent intensities: ${l1.intensity} vs ${l2.intensity}`);
+			}
+		}
+
 		const groupsSection = await openSavedGroups(page);
 		const savedGroupsText = await groupsSection.innerText();
 		record.steps.push({ step: 'library-saved-groups', text: savedGroupsText.slice(0, 200) });
@@ -267,13 +337,14 @@ async function runBackend(seed) {
 			fail(backend, 'Saved group did not appear in Objects -> Saved groups');
 		}
 
-		// 10. Cold reopen Project A
+		// 10. Cold reopen Project A & verify model readiness
 		await page.goto(`${seed.editor}/project/${encodeURIComponent(seed.projectAId)}/spatial`, {
 			waitUntil: 'domcontentloaded',
 		});
 		await waitReady(page);
+		const reopenStats = await page.evaluate(() => window.__BISKIQ_STAGE_STATS__?.() ?? null);
 		await capture(page, backend, 'reopen-A', record);
-		record.steps.push({ step: 'reopen-A', done: true });
+		record.steps.push({ step: 'reopen-A', stats: reopenStats, done: true });
 
 		// 11. Detached Project B: insert saved group from Objects -> Saved groups, Save, Preview
 		await page.goto(`${seed.editor}/project/${encodeURIComponent(seed.projectBId)}/spatial`, {
@@ -297,9 +368,35 @@ async function runBackend(seed) {
 		const sceneB = savedB.units.scene.data;
 		const entitiesB = sceneB.entities.length;
 		const clustersB = (sceneB.clusters ?? []).length;
-		record.steps.push({ step: 'save-B', entitiesB, clustersB });
-		if (entitiesB !== 2 || clustersB !== 1) {
+		const mB = sceneB.entities.find((e) => e.kind === 'model');
+		const lB = sceneB.entities.find((e) => e.kind === 'light');
+		if (entitiesB !== 2 || clustersB !== 1 || !mB || !lB) {
 			fail(backend, `Project B expected 2 entities & 1 cluster, got ${entitiesB} & ${clustersB}`);
+		} else {
+			const anchor = [0, -0.7526436614990235, 0.002];
+			const freshIds = !idsA.has(mB.id) && !idsA.has(lB.id);
+			const glowLinked = mB.fixtureGlow?.emitterId === lB.id;
+			const alignErrB = Math.hypot(
+				lB.position[0] - (mB.position[0] + anchor[0]),
+				lB.position[1] - (mB.position[1] + anchor[1]),
+				lB.position[2] - (mB.position[2] + anchor[2]),
+			);
+			// Retain approved D8 height-anchor semantics: saved group preserves its authored elevation above support floor
+			const supportedY = Math.abs(mB.position[1] - 3.0) < 1e-4 && mB.position[1] - 0.9515515 >= 0;
+			record.steps.push({
+				step: 'save-B',
+				entitiesB,
+				clustersB,
+				freshIds,
+				glowLinked,
+				alignErrB,
+				modelY: mB.position[1],
+				supportedY,
+			});
+			if (!freshIds) fail(backend, 'Project B reused Project A entity ids');
+			if (!glowLinked) fail(backend, `Project B fixtureGlow link broken: ${JSON.stringify(mB.fixtureGlow)}`);
+			if (alignErrB > 1e-4) fail(backend, `Project B emitter alignment error: ${alignErrB}`);
+			if (!supportedY) fail(backend, `Project B supported floor height out of range: ${mB.position[1]}`);
 		}
 
 		// Enter Preview on Project B

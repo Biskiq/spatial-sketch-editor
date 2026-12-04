@@ -510,7 +510,8 @@ export function poses(scenario: Scenario): {
 export function modelEntity(
 	scenario: Scenario,
 	pose: ReturnType<typeof poses>,
-	assetId = `probe-${scenario.candidate.slug}`
+	assetId = `probe-${scenario.candidate.slug}`,
+	fixtureGlow?: { readonly emitterId: string }
 ): SceneModelEntity {
 	return {
 		kind: 'model',
@@ -518,6 +519,7 @@ export function modelEntity(
 		name: `${scenario.candidate.label} body`,
 		assetId,
 		fallback: 'lamp',
+		...(fixtureGlow === undefined ? {} : { fixtureGlow }),
 		position: [...pose.bodyPosition],
 		rotation: [...pose.bodyRotation]
 	};
