@@ -66,7 +66,7 @@ Two transferable details:
 - r187 `SSGINode` exposes occlusion and bounce separately. The source reads `getAONode().r` and `getGINode().rgb`, then forms `beauty * AO + diffuse * GI` (`:281-285`). Treating SSGI as one combined texture loses the direct/indirect split an Artwork or indirect-light policy needs.
 - GTAO is faded with view distance before multiplication (`:289-299`), avoiding far-field dot noise. That is a better default than a global AO strength.
 
-Theodor's equivalent is a short explicit chain of `ShaderMaterial` passes and `WebGLRenderTarget`s (`27/src/post.ts`, `13/src/post.ts`, `05/src/render.ts`) rather than a generic composer. The code keeps pass order, formats, sample counts and disposal visible. Biskiq's frame authority can still be a single pipeline; this is evidence that the implementation does not need a framework to be legible.
+Theo's equivalent is a short explicit chain of `ShaderMaterial` passes and `WebGLRenderTarget`s (`27/src/post.ts`, `13/src/post.ts`, `05/src/render.ts`) rather than a generic composer. The code keeps pass order, formats, sample counts and disposal visible. Biskiq's frame authority can still be a single pipeline; this is evidence that the implementation does not need a framework to be legible.
 
 ### 3.2 Display transform once, at the end
 
@@ -119,7 +119,7 @@ Theo's `27-burrow` averages 30 frames, scales resolution between 0.5 and 1.0, pr
 
 - **Camera-matched reprojection** (`26-anamorph/chalk/index.tsx:351-397`): a HalfFloat target sized to the destination view plus margin is rendered from a fixed eye through the exact view matrix, with unrelated content masked; the picture is then projected back onto the destination. This is a precise pattern for a reference/QA view or an anamorphic installation preview, not a general probe.
 - **Non-blocking 2048² export** (`18-pendulum/save.ts`): prewarm the whole path including `readRenderTargetPixelsAsync`; convert half-float bits through a 65,536-entry sRGB LUT; process 128 rows per frame; encode PNG with `toBlob`. The limits are real: 2048² RGBA16F is 32 MB per readback [E], and there is no cancellation or revision check.
-- **Depth-aware DOF alternative** (`27/src/post.ts:15-42`): CoC in dioptres, `min(max, |1/focus − 1/z|·amount)`, 30 golden-angle taps, each tap taking only what its own CoC could spread; the half-res path outputs blurred colour plus coverage and composites over the sharp full-res frame. This is better reasoned than a generic bokeh pass and directly relevant to a future preview DOF. The ACES finish in the same file is not.
+- **Depth-aware DOF alternative** (`27/src/post.ts:15-42`): CoC in dioptres, `min(max, |1/focus − 1/z|·amount)`, 30 golden-angle taps, each tap taking only what its own CoC could spread; the half-res path outputs blurred colour plus coverage and composites over the sharp full-res frame. This is better reasoned than a generic bokeh pass and directly relevant to a future preview DOF. The renderer-level ACES assignment (`27/src/ui.ts:313`) is not.
 
 ## 4. Optics and secondary rendering
 
@@ -147,7 +147,7 @@ The map is `HalfFloatType`, no depth, 768/1280/2048 by tier, softened by two sep
 
 ### 4.2 Thick glass: recipe and image-space tracing
 
-The authoring recipe is `MeshPhysicalNodeMaterial` with `transmission: 1`, `ior: 1.52`, `thickness` = twice the piece radius, `attenuationColor` = tint, `attenuationDistance` 0.7–2, `roughness: 0.02`, `dispersion: 1.2`, `shadowSide: DoubleSide` (`10-caustic/set.tsx:46-59`). This uses three's scene-copy transmission path: cost scales with scene complexity, and nested/overlapping transmissive pieces, sorting and shadow transmission remain unsolved. It is a useful recipe for thick coloured glass, not a new material family.
+The authoring recipe is `MeshPhysicalNodeMaterial` with `transmission: 1`, `ior: 1.52`, `thickness` = twice the piece size parameter (a radius for balls and columns, a side length for blocks), `attenuationColor` = tint, `attenuationDistance` 0.7–2, `roughness: 0.02`, `dispersion: 1.2`, `shadowSide: DoubleSide` (`10-caustic/set.tsx:46-59`). This uses three's scene-copy transmission path: cost scales with scene complexity, and nested/overlapping transmissive pieces, sorting and shadow transmission remain unsolved. It is a useful recipe for thick coloured glass, not a new material family.
 
 For an imported mesh without an analytic tracer, `10-caustic/mesh.tsx` renders the glass from the Sun into two `RGBA16F` targets: front faces give entry normal and depth along the Sun; back faces give exit normal and depth (`:80-118`). The normal is packed `*0.5+0.5` in RGB; alpha stores `dot(positionWorld, sun.dir) + 8`, positive-only because negative values do not survive the target (`:97-107`). A ray reconstructs entry from the near map, refracts, walks the far map twice to refine exit distance, then refracts out (`:192-216`). Map size 512/1024, fixed view 3.4, depth 8 (`:80-85`).
 
@@ -209,7 +209,7 @@ Clouds render at half resolution into ping-pong RGBA16F targets, reproject by ca
 
 ### 5.2 Veil: a fog bank with analytic beams and a retained stir field
 
-`25-veil/fog/fog.tsx` builds a 64³ RGBA8 tiling texture: red is fbm pushed through `f*f*(3−2f)` for rounded billows; green is finer fbm for edges; both stretched to 2nd–98th percentile (`:77-139`). Density per metre (`:186-203`):
+Adam's `25-veil/fog/fog.tsx` builds a 64³ RGBA8 tiling texture: red is fbm pushed through `f*f*(3−2f)` for rounded billows; green is finer fbm for edges; both stretched to 2nd–98th percentile (`:77-139`). Density per metre (`:186-203`):
 
 ```text
 big   = noise.r at p·(0.011, 0.020, 0.011)
@@ -293,6 +293,8 @@ The full Factory mapping, including WP and craft-instrument ownership, is in the
 **Deferred:** caustics as a product capability, near/far glass on concave/layered forms, physical cloud/atmosphere replacement, native cloth, native voxel weathering, any T5 geometry expansion.
 
 **Rejected as product mechanisms:** raw 3D fluid at interactive rates; GPU cloth as a native Biskiq capability; voxel erosion as a modeling representation; screen-space-only reflections; global ACES as the default display transform; three-band dispersion described as spectral rendering; FPS-window adaptation as a general on-demand budget; copying whole experimental engines.
+
+Findings without a separate advantage claim — retained PMREM/sky targets, sliced readback export, half-res DOF and planar reflection — are retained for their mechanisms and limits, not asserted to beat a technique already documented in the companions.
 
 ## 9. Qualification questions
 
