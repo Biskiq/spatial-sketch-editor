@@ -1,0 +1,130 @@
+{
+	"entries": [
+		{
+			"path": ".agents/skills/browser-hygiene/SKILL.md",
+			"maxBytes": 2448,
+			"mode": "ratchet",
+			"reason": ""
+		},
+		{
+			"path": "AGENTS.md",
+			"maxBytes": 2648,
+			"mode": "ratchet",
+			"reason": ""
+		},
+		{
+			"path": "apps/api/AGENTS.md",
+			"maxBytes": 878,
+			"mode": "ratchet",
+			"reason": ""
+		},
+		{
+			"path": "apps/editor/perf/README.md",
+			"maxBytes": 9467,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "apps/editor/src/lib/authoring/README.md",
+			"maxBytes": 3987,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "apps/editor/tests/arch/README.md",
+			"maxBytes": 2259,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "apps/editor/tests/README.md",
+			"maxBytes": 10338,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/design-system.md",
+			"maxBytes": 18524,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/local-development.md",
+			"maxBytes": 11232,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/plans/README.md",
+			"maxBytes": 2782,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/README.md",
+			"maxBytes": 4175,
+			"mode": "ratchet",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/architecture.md",
+			"maxBytes": 41075,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/camera.md",
+			"maxBytes": 8287,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/experience.md",
+			"maxBytes": 10005,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/layout.md",
+			"maxBytes": 49101,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/persistence.md",
+			"maxBytes": 17878,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/rendering.md",
+			"maxBytes": 26481,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/resources.md",
+			"maxBytes": 25941,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "docs/reference/scene.md",
+			"maxBytes": 27860,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "prototypes/README.md",
+			"maxBytes": 6635,
+			"mode": "cap",
+			"reason": ""
+		},
+		{
+			"path": "tools/harness/README.md",
+			"maxBytes": 13093,
+			"mode": "cap",
+			"reason": ""
+		}
+	]
+}

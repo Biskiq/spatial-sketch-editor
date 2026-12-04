@@ -247,9 +247,16 @@ jobs:
           BASE: ${{ steps.plan.outputs.base }}
         run: |
           git diff --check "$BASE" "$GITHUB_SHA"
+          node tools/agents/check-agent-text.mjs
           if [ -n "$(git diff --name-only "$BASE" "$GITHUB_SHA" -- ':(icase,glob)**/*.md' ':(icase,glob)*.md')" ]; then
             node tools/harness/check-docs.mjs
           fi
+      - name: Commit attribution
+        if: steps.plan.outputs.profile == 'minimal'
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          if [ -n "$BASE" ]; then node tools/agents/check-commits.mjs "$BASE" "$GITHUB_SHA"; fi
       # A merge group and a readiness preflight are both certification
       # boundaries: each asks the base verifier to admit discovery before any
       # lane is collected, and a miss collects once. Fast reuse (B1) is applied
@@ -621,6 +628,13 @@ jobs:
         run: |
           npm run test:tooling
           node tools/harness/check-docs.mjs
+      - name: Agent instruction text and commit attribution
+        if: needs.prepare.outputs.verifier_changed != '1' || needs.prepare.outputs.verifier_bootstrap != '1'
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+        run: |
+          node tools/agents/check-agent-text.mjs
+          if [ -n "$BASE" ]; then node tools/agents/check-commits.mjs "$BASE" "$GITHUB_SHA"; fi
       - name: Tooling and documentation obligations
         if: needs.prepare.outputs.verifier_changed != '1' || needs.prepare.outputs.verifier_bootstrap != '1'
         # These two producers run here rather than in the matrix, but postsubmit

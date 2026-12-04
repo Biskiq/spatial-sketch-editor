@@ -1,0 +1,58 @@
+diff --git a/apps/editor/tests/lib/visitor/visitor-identity-isolation.arch.case.ts b/apps/editor/tests/lib/visitor/visitor-identity-isolation.arch.case.ts
+index f4c455582..acc7f48a6 100644
+--- a/apps/editor/tests/lib/visitor/visitor-identity-isolation.arch.case.ts
++++ b/apps/editor/tests/lib/visitor/visitor-identity-isolation.arch.case.ts
+@@ -19,8 +19,16 @@ import {
+ 	readFileSync } from 'node:fs';
+ import { describe, expect, it } from 'vitest';
+ import { readdirSync, statSync } from 'node:fs';
+-import { join, dirname, resolve } from 'node:path';
++import { join, dirname, resolve, sep } from 'node:path';
+ import { fileURLToPath } from 'node:url';
++import {
++	EDITOR_LIB,
++	EDITOR_ROOT,
++	listSourceFiles,
++	parseModuleSpecifiers,
++	readSource,
++	relativeToRepo
++} from '../../helpers/import-closure';
+ 
+ import { validateWallFirstLayoutDocument, serializeWallFirstLayoutDocument, type LayoutDocumentWallFirst,
+ 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
+@@ -133,6 +141,35 @@ describe('P23.12 C11 — visitor isolation from display identity', () => {
+  * holds the reader. The two roots are what the cold public route mounts.
+  */
+ describe('visitor isolation from editor machinery', () => {
++	it('forbids direct imports from authoring in every visitor module', () => {
++		const authoring = join(EDITOR_LIB, 'authoring');
++		const modules = listSourceFiles(join(EDITOR_LIB, 'visitor'))
++			.filter((file) => /\.(?:[cm]?[jt]sx?|svelte|css)$/.test(file))
++			.sort();
++		expect(modules.length).toBeGreaterThan(0);
++
++		const offenders: string[] = [];
++		for (const file of modules) {
++			for (const specifier of parseModuleSpecifiers(readSource(file))) {
++				const [path] = specifier.split('?');
++				let target: string;
++				if (path.startsWith('$lib/')) {
++					target = resolve(EDITOR_LIB, path.slice('$lib/'.length));
++				} else if (path.startsWith('.')) {
++					target = resolve(dirname(file), path);
++				} else if (path.startsWith('/src/')) {
++					target = resolve(EDITOR_ROOT, path.slice(1));
++				} else {
++					continue;
++				}
++				if (target === authoring || target.startsWith(authoring + sep)) {
++					offenders.push(`${relativeToRepo(file)} → ${specifier}`);
++				}
++			}
++		}
++		expect(offenders).toEqual([]);
++	});
++
+ 	it('gives the product visitor and shared-renderer layer no editor-class dependency', () => {
+ 		const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../../src');
+ 		const offenders: string[] = [];

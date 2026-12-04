@@ -1,44 +1,33 @@
 # Agent context — Biskiq
 
-**Start:** [documentation router](./docs/README.md), [approved visual targets](./prototypes/README.md),
-[local development](./README.md#development). Read the smallest owning contract. Code and tests
-establish landed behavior; approved designs set scoped UX targets; contracts state invariants.
+**Start:** [documentation router](./docs/README.md) · [visual targets](./prototypes/README.md) ·
+[local stack](./README.md#development). Code and tests establish landed behavior; the invariants
+below are the ones no check can state.
 
-## Core invariants
+## Invariants
 
-1. **One Camera authority.** `@portfolio/camera-core` owns Views, connectivity, routes, framing,
-   projection and pose/FOV evaluation across every profile; Experience maps invocation time through
-   Camera. No second navigation graph, evaluator or pose/FOV interpolation exists.
-2. **Distinct semantic authorities.** Layout (`@portfolio/layout-core`, one runtime-safe compiler),
-   Camera-free world-local Scene and Camera and Experience and typed resources are separate units in
-   the F2 `ProjectEnvelope`. Native Forms are evaluated by `@portfolio/geometry-core`. A new domain
-   declares its own unit; it is never hidden inside another document.
-3. **Authored truth versus derived state.** Persist semantic source and interior connection anchors
-   only. Never serialize generated geometry, node-view endpoints, Three/WebGPU objects, selection,
-   gizmos or history. Immutable, reproducible delivery derivatives stay separate.
-4. **Visitor and prototype isolation.** `/p/[publicationId]` and visitor Preview share runtime-safe
-   evaluators and render layers and exclude editor session, selection, history, gizmos and authoring
-   UI (`npm run test:arch`). Production never imports `prototypes/` or externalized `/museum`.
-   Frozen `/museum` projects are outside this repository's product routes and tests.
-5. **One admitted format version pre-beta.** Bump the owning codec version and regenerate fixtures in
-   the same change; reject every other version with `unsupported_format_version`. Keep version-refusal
-   coverage per family. `LAYOUT_UNIT_FORMAT_VERSION` is the Layout payload version itself.
-6. **Stack and locality.** Svelte 5 runes and Threlte patterns; one cohesive operation family per
-   module; `npm run test:arch` and `tools/metrics/budgets.json` hold boundaries and size. Pass
-   optional per-call observers rather than production test seams.
-7. **Autonomy, verification and Git hygiene.** A prompt or linked issue/PR sets scope; make
-   reversible engineering choices directly. Pause for the owner only on invariant/design conflict,
-   material UX departure, destructive data/schema action, a new dependency or licence, or gate
-   weakening. Verify locally with focused runs of the touched contract. CI runs the broad lanes
-   (heavy, whole fast, build, `check:api`, zero-skip DB-backed `test:api`). At implementation closeout,
-   mark the draft ready for review or apply the `verify` label to its final head. After a new push,
-   request preflight again. Wait for the required checks on that head before declaring it ready to
-   enqueue, and link the passing run in the closeout. Minimal changes and verifier changes use their
-   own required verification paths. Fix failures from the originating job's summary. Visual work
-   meets the approved target on the live Stage. Commit only when asked, with no agent attribution
-   or co-author trailers. Keep single-PR plans and closeout reports on the PR. Run
-   `npm run dev:local:stop` before finishing if you started the local stack, and
-   `npm run dev:local:reset` before removing a worktree.
+- **Authored, evaluated, session.** Persist semantic source and connection anchors; never generated
+  geometry, node-view endpoints, Three/WebGPU objects, selection, gizmos or history
+  ([architecture](./docs/reference/architecture.md)).
+- **One authority per domain.** Camera, Layout, Scene, Experience and typed resources are separate
+  codec-bounded units in the F2 `ProjectEnvelope`; a new domain declares its own unit. Held by
+  `npm run test:arch`.
+- **One admitted format version pre-beta.** Bump the owning codec version and regenerate its fixtures
+  in one change; refuse every other version. Held by the per-family refusal suites.
+- **Budgets, not targets.** `tools/metrics/budgets.json` owns module size and `tools/agents/text-budget.json`
+  owns instruction size; both are shrink-only. Frozen `/museum` projects are outside this
+  repository's routes and tests.
+- **No agent attribution** in commits: `npm run check:commits`.
+
+## Autonomy
+
+A prompt or linked issue/PR sets scope; make reversible choices directly. Pause for the owner only on
+an invariant or design conflict, a material UX departure, a destructive data or schema action, a new
+dependency or licence, or gate weakening. Commit only when asked; verify with focused runs of the
+touched contract and leave broad lanes to CI
+([verification contract](./apps/editor/tests/README.md)). At closeout apply `verify` to the final head
+or mark the draft ready for review, and link the passing run. Run `npm run dev:local:stop` before
+finishing and `npm run dev:local:reset` before removing a worktree.
 
 ## Routes
 
@@ -48,10 +37,8 @@ establish landed behavior; approved designs set scoped UX targets; contracts sta
 | Shared shell and Stage marks | [docs/design-system.md](./docs/design-system.md) |
 | Feature layout and states | [prototypes/README.md](./prototypes/README.md) |
 | Test lanes and browser QA | [apps/editor/tests/README.md](./apps/editor/tests/README.md) |
+| Browser, session and process lifecycle | [browser-hygiene](./.agents/skills/browser-hygiene/SKILL.md) |
 | API auth, Save and DB gate | [apps/api/AGENTS.md](./apps/api/AGENTS.md) |
-| Local stack | [README.md#development](./README.md#development) |
-| Active multi-PR blueprints | [docs/plans/README.md](./docs/plans/README.md) |
-| Harness profiles and CI | [tools/harness/README.md](./tools/harness/README.md) |
+| Stack, plans and CI | [README.md#development](./README.md#development) · [plans](./docs/plans/README.md) · [harness](./tools/harness/README.md) |
 
-`broad-research/` holds long-term research quarantined from routine search; read it only for the
-specific evidence a task needs.
+`broad-research/` is quarantined from routine search; read only the evidence a task needs.

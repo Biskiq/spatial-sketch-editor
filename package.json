@@ -35,7 +35,7 @@
 		"check:project-model": "npm run check -w @portfolio/project-model",
 		"test": "vitest run",
 		"test:admitted": "node tools/admission/vitest.mjs",
-		"test:harness": "node --test tools/harness/*.test.mjs tools/admission/*.test.mjs tools/verify/*.test.mjs",
+		"test:harness": "node --test tools/harness/*.test.mjs tools/admission/*.test.mjs tools/verify/*.test.mjs tools/agents/*.test.mjs",
 		"test:fast": "vitest run --mode fast",
 		"test:arch": "vitest run --mode arch",
 		"test:heavy": "vitest run --mode heavy",
@@ -56,7 +56,9 @@
 		"harness:shard": "node tools/harness/shard.mjs",
 		"harness:history": "node tools/harness/history.mjs",
 		"harness:admission": "node --test tools/admission/admission.test.mjs",
-		"check:docs": "node tools/harness/check-docs.mjs"
+		"check:docs": "node tools/harness/check-docs.mjs",
+		"check:agents": "node tools/agents/check-agent-text.mjs",
+		"check:commits": "node tools/agents/check-commits.mjs"
 	},
 	"engines": {
 		"node": ">=20"

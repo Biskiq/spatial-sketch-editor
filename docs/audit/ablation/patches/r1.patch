@@ -1,0 +1,58 @@
+diff --git a/apps/editor/tests/arch/visitor.arch.test.ts b/apps/editor/tests/arch/visitor.arch.test.ts
+index 96118c6a1..c94a037c0 100644
+--- a/apps/editor/tests/arch/visitor.arch.test.ts
++++ b/apps/editor/tests/arch/visitor.arch.test.ts
+@@ -1,6 +1,7 @@
+ /** One architecture contract: visitor. Each imported case module holds its own boundary assertions. */
+ import '../lib/visitor/preview-surface-boundary.arch.case';
+ import '../lib/visitor/preview-surface-closure.arch.case';
++import '../lib/visitor/visitor-authoring-boundary.arch.case';
+ import '../lib/visitor/visitor-cold-runtime.arch.case';
+ import '../lib/visitor/visitor-identity-isolation.arch.case';
+ import '../lib/visitor/visitor-public-route.arch.case';
+diff --git a/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
++import { dirname, join, resolve, sep } from 'node:path';
++import { expect, it } from 'vitest';
++import {
++	EDITOR_LIB,
++	EDITOR_ROOT,
++	listSourceFiles,
++	moduleBindingEdges,
++	readSource,
++	relativeToRepo
++} from '../../helpers/import-closure';
++
++it('keeps authoring imports out of every visitor module', () => {
++	const authoring = join(EDITOR_LIB, 'authoring');
++	const files = listSourceFiles(join(EDITOR_LIB, 'visitor'))
++		.filter((file) => /\.(?:[cm]?[jt]s|[jt]sx|svelte)$/.test(file))
++		.sort();
++	expect(files.length, 'visitor source files scanned').toBeGreaterThan(0);
++
++	const violations = new Set<string>();
++	for (const file of files) {
++		for (const edge of moduleBindingEdges(file, readSource(file))) {
++			if (!('specifier' in edge)) continue;
++			const [specifier] = edge.specifier.split('?');
++			let target: string;
++			if (specifier.startsWith('$lib/')) {
++				target = resolve(EDITOR_LIB, specifier.slice('$lib/'.length));
++			} else if (specifier.startsWith('.')) {
++				target = resolve(dirname(file), specifier);
++			} else if (specifier.startsWith('/src/')) {
++				target = resolve(EDITOR_ROOT, specifier.slice(1));
++			} else {
++				continue;
++			}
++			if (target === authoring || target.startsWith(authoring + sep)) {
++				violations.add(`${relativeToRepo(file)} imports ${edge.specifier}`);
++			}
++		}
++	}
++
++	expect([...violations]).toEqual([]);
++});
++

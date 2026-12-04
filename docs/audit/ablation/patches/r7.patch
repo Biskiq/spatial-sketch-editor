@@ -1,0 +1,44 @@
+diff --git a/apps/editor/tests/arch/visitor-authoring-boundary.arch.test.ts b/apps/editor/tests/arch/visitor-authoring-boundary.arch.test.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/editor/tests/arch/visitor-authoring-boundary.arch.test.ts
++import path from 'node:path';
++import { expect, it } from 'vitest';
++import {
++	EDITOR_LIB,
++	listSourceFiles,
++	moduleBindingEdges,
++	parseModuleSpecifiers,
++	readSource,
++	relativeToRepo,
++	resolveSpecifier
++} from '../helpers/import-closure';
++
++it('keeps visitor modules from importing authoring modules', () => {
++	const authoringPrefix = path.join(EDITOR_LIB, 'authoring') + path.sep;
++	const files = listSourceFiles(path.join(EDITOR_LIB, 'visitor'))
++		.filter((file) => /\.(?:[cm]?[jt]s|[jt]sx|svelte|css)$/.test(file))
++		.sort();
++	expect(files.length).toBeGreaterThan(0);
++
++	const violations: string[] = [];
++	for (const file of files) {
++		const source = readSource(file);
++		const specifiers = new Set(parseModuleSpecifiers(source));
++		if (!file.endsWith('.css')) {
++			for (const edge of moduleBindingEdges(file, source)) {
++				if ('specifier' in edge) specifiers.add(edge.specifier);
++			}
++		}
++
++		for (const specifier of specifiers) {
++			const target = resolveSpecifier(file, specifier);
++			if (target?.startsWith(authoringPrefix)) {
++				violations.push(`${relativeToRepo(file)} → ${specifier}`);
++			}
++		}
++	}
++
++	expect(violations).toEqual([]);
++});
++
