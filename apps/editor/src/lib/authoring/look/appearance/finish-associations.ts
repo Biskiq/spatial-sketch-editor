@@ -91,10 +91,7 @@ export function pinForAsset(
  * effective base binding and the verified local identity are read from there.
  * Nothing reconstructs a second map shape beside it.
  */
-function materialDefinition(
-	envelope: ProjectEnvelope,
-	id: string,
-): MaterialResourceDetail | null {
+function materialDefinition(envelope: ProjectEnvelope, id: string): MaterialResourceDetail | null {
 	const resource = (envelope.units.resources?.data.resources ?? []).find(
 		(entry): entry is TypedResource & { readonly material: MaterialResourceDetail } =>
 			entry.kind === 'material' && entry.id === id && entry.material !== undefined,
