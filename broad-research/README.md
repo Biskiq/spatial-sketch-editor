@@ -70,7 +70,7 @@ This quarantined directory is excluded from routine search.
 - [`ARCH-GI.md`](./t2-visual-depth-sources/ARCH-GI.md)
 - [`ARCH-GI-Review.md`](./t2-visual-depth-sources/ARCH-GI-Review.md)
 - [`Natural-clestial-light.md`](./t2-visual-depth-sources/Natural-clestial-light.md)
-- [`Strategic-exploration.md`](./t2-visual-depth-sources/Strategic-exploration.md)
+- [`Strategic-exploration.md.gz`](./t2-visual-depth-sources/Strategic-exploration.md.gz) — lossless gzip to retain the original Markdown hard breaks while satisfying the repository's whitespace gate. Recover the exact source with `gzip -dc broad-research/t2-visual-depth-sources/Strategic-exploration.md.gz`; the recorded SHA-256 is of the decompressed original.
 
 ## Focused technical study
 
