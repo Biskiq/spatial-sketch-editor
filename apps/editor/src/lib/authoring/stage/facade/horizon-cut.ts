@@ -7,7 +7,10 @@
  *
  * ML8: Layout authoring binds the working Level its horizon names, so a change
  * of working Level rebinds the adapters exactly as a lens change does: no
- * gesture, preview or capture survives into another storey.
+ * gesture, preview or capture survives into another storey. Writers already in
+ * flight are left alone: each carries the Level it captured, so it still lands
+ * on its own storey. Selection survives too, because an edit follows its
+ * subject's Level rather than the working one.
  */
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { stagePlanCut } from '../stage-plan-cut';
@@ -55,13 +58,19 @@ export function createHorizonPlanCut(input: {
 		},
 	};
 	// One consumer: mount, replacement and every horizon move push the cut.
+	// The rebind does not hang on the cut: a cut that throws must not leave the
+	// adapters bound to the storey the horizon has already left.
 	const unsubscribe = input.sheet().subscribeHorizon('plan-cut', (horizon) => {
-		planCut.apply();
-		if (horizon.levelId === boundLevelId || !rebind.isLive()) return;
-		boundLevelId = horizon.levelId;
-		rebind.contributions.resetMarks();
-		rebind.rebindAdapters();
-		rebind.notifyAdaptersChanged();
+		try {
+			planCut.apply();
+		} finally {
+			if (horizon.levelId !== boundLevelId && rebind.isLive()) {
+				boundLevelId = horizon.levelId;
+				rebind.contributions.resetMarks();
+				rebind.rebindAdapters();
+				rebind.notifyAdaptersChanged();
+			}
+		}
 	});
 	return planCut;
 }

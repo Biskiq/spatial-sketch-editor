@@ -5,7 +5,7 @@
  * assign/register intent onto the captured target and consumes the resulting
  * key. It never edits a definition or another user's Finish.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { SceneFinishRef } from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';

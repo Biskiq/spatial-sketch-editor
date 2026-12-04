@@ -19,7 +19,7 @@
  * creator saw and the document that lands carry the same Junction and stub
  * Wall ids.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId, subjectPlanner } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	allocateCapturedId,
 	mintLayoutIdCapture,
@@ -510,8 +510,8 @@ export function createOpenSideGestureSession({
 		current.refusal = null;
 		if (current.offset !== 0) {
 			const attempted = proposeSpaceOpenSideOffset(document, frame, current.offset);
-			const plan = planSpaceOpenSideOffset(
-				document,
+			const plan = subjectPlanner(document, 'room')(
+				planSpaceOpenSideOffset,
 				current.roomId,
 				frame.startJunctionId,
 				frame.endJunctionId,
@@ -575,8 +575,8 @@ export function createOpenSideGestureSession({
 			services.stage.notifySurfaceChange();
 			return;
 		}
-		const plan = planSpaceOpenSideEndSlide(
-			document,
+		const plan = subjectPlanner(document, 'room')(
+			planSpaceOpenSideEndSlide,
 			current.roomId,
 			current.startJunctionId,
 			current.endJunctionId,

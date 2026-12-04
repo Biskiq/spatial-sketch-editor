@@ -15,6 +15,7 @@ const OFFSET_TOLERANCE_METERS = 1e-3;
 const ANGLE_BUCKET = 1e-3;
 const OFFSET_BUCKET = 1e-2;
 const MIN_PIECE_METERS = 1e-3;
+const HALF_TURN_BUCKETS = Math.round(Math.PI / ANGLE_BUCKET);
 
 type Line = { readonly direction: LayoutVec2; readonly offset: number; readonly angle: number };
 
@@ -73,20 +74,27 @@ export function withoutCoincidentSegments(
 		const a = Math.round(line.angle / ANGLE_BUCKET);
 		const o = Math.round(line.offset / OFFSET_BUCKET);
 		const covers: Array<[number, number]> = [];
-		for (let da = -1; da <= 1; da += 1) {
-			for (let dO = -1; dO <= 1; dO += 1) {
-				for (const other of buckets.get(bucketKey(a + da, o + dO)) ?? []) {
-					if (
-						across(other[0]) > OFFSET_TOLERANCE_METERS ||
-						across(other[1]) > OFFSET_TOLERANCE_METERS
-					)
-						continue;
-					const t0 = along(other[0]);
-					const t1 = along(other[1]);
-					covers.push([Math.min(t0, t1), Math.max(t0, t1)]);
+		// Canonical directions flip sign across vertical, which negates the offset
+		// and moves the angle by half a turn: look in that wrapped bucket too.
+		const neighbours: Array<[number, number]> = [[a, o]];
+		if (Math.abs(Math.abs(line.angle) - Math.PI / 2) < 2 * ANGLE_BUCKET) {
+			neighbours.push([a - Math.sign(a) * HALF_TURN_BUCKETS, -o]);
+		}
+		for (const [na, no] of neighbours)
+			for (let da = -1; da <= 1; da += 1) {
+				for (let dO = -1; dO <= 1; dO += 1) {
+					for (const other of buckets.get(bucketKey(na + da, no + dO)) ?? []) {
+						if (
+							across(other[0]) > OFFSET_TOLERANCE_METERS ||
+							across(other[1]) > OFFSET_TOLERANCE_METERS
+						)
+							continue;
+						const t0 = along(other[0]);
+						const t1 = along(other[1]);
+						covers.push([Math.min(t0, t1), Math.max(t0, t1)]);
+					}
 				}
 			}
-		}
 		const sign = along(end) >= 0 ? 1 : -1;
 		if (covers.length === 0) {
 			kept.push(segment);

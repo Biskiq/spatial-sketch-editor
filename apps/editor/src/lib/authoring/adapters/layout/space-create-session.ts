@@ -37,7 +37,7 @@ import {
 	type RoomInkSnapshot,
 } from './ink';
 import { openWallFrame, wallStationAtPoint } from './precision-frames';
-import { stageWorkingLevelId, type LayoutSessionPorts } from './session-ports';
+import { stageWorkingLevelId, type SpaceCreatePorts } from './session-ports';
 import { resolveJunctionPointSnap } from './snap';
 import { spaceCreateIntent } from './space-create-planners';
 import { pointerDatumPoint, projectedScene } from './stage-pointer';
@@ -67,12 +67,9 @@ function nearest<T>(options: { value: T; distance: number }[], radius: number): 
 }
 
 export function createSpaceCreateSession(
-	ports: Pick<LayoutSessionPorts, 'document' | 'levelId' | 'services' | 'inkTaskOpen'> & {
-		publish: () => void;
-		planCandidate<T>(body: () => T): T;
-	},
+	ports: SpaceCreatePorts & { planCandidate<T>(body: () => T): T },
 ) {
-	const { document, levelId, services } = ports;
+	const { document, levelId, services, datumMeters } = ports;
 	const autoOutlineAt = createSpaceCreationOutlineQuery(document, levelId);
 	let mode: RoomInkSnapshot['mode'] = 'hover';
 	let start: SpaceCreationAnchor | null = null;
@@ -155,7 +152,10 @@ export function createSpaceCreateSession(
 
 	function sceneFor(context: StageAdapterContext) {
 		if (projected?.evaluationId !== context.evaluationId) {
-			projected = { evaluationId: context.evaluationId, scene: projectedScene(document, context) };
+			projected = {
+				evaluationId: context.evaluationId,
+				scene: projectedScene(document, context, datumMeters),
+			};
 		}
 		return projected.scene;
 	}
@@ -295,7 +295,7 @@ export function createSpaceCreateSession(
 		const radius = intent.coarse ? 22 : INK_JUNCTION_HIT_CSS_PX;
 		const { left, top } = context.evaluation.rect;
 		const project = ([x, z]: LayoutVec2) => {
-			const p = context.project([x, context.snapshot.domain.datumMeters, z]);
+			const p = context.project([x, datumMeters, z]);
 			return p && ([p[0] - left, p[1] - top] as const);
 		};
 		if (mode === 'follow') {

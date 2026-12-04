@@ -16,6 +16,10 @@ import {
 /** CSS-pixel tolerance used by Scene Plan's footprint edge hit target. */
 export const PLAN_SCENE_HIT_HALO_PX = 6;
 
+/** Out-of-reading bodies one Plan pick may look through, and the step past each. */
+const PLAN_SCENE_PICK_SKIPS = 16;
+const PLAN_SCENE_PICK_STEP_METERS = 1e-4;
+
 export type PlanSceneHitReason = 'containment' | 'edge-halo';
 
 export type PlanSceneHit = {
@@ -180,10 +184,23 @@ export function pickPlanSceneSubject(input: {
 } | null {
 	const outside = outsideReading(input.footprints, input.reading ?? null, input.bounds);
 	const footprints = input.footprints.filter(({ entityId }) => !outside.has(entityId));
-	const pickScene = (ray: PointerRay) => {
-		const rendered = input.pickScene(ray);
-		const isOutside = rendered?.kind === 'entity' && outside.has(rendered.entityId ?? '');
-		return isOutside ? null : rendered;
+	// A body outside the reading is not drawn, so it must not occlude one that is:
+	// continue the ray past it rather than stopping on it.
+	const pickScene = (ray: PointerRay): SceneRenderedHit | null => {
+		let travelled = 0;
+		for (let skipped = 0; skipped <= PLAN_SCENE_PICK_SKIPS; skipped += 1) {
+			const origin = ray.origin.map(
+				(value, axis) => value + ray.direction[axis]! * travelled,
+			) as unknown as Vec3;
+			const rendered = input.pickScene({ origin, direction: ray.direction });
+			if (rendered?.kind !== 'entity' || !outside.has(rendered.entityId ?? '')) {
+				return rendered === null || travelled === 0
+					? rendered
+					: { ...rendered, distanceMeters: rendered.distanceMeters + travelled };
+			}
+			travelled += rendered.distanceMeters + PLAN_SCENE_PICK_STEP_METERS;
+		}
+		return null;
 	};
 	const drawn = pickScene(input.ray);
 	if (drawn?.kind === 'layout') return null;

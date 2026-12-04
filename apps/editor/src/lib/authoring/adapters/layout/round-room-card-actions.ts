@@ -7,7 +7,7 @@
  * `Go to <Room>` links are the way back from one arc to the whole; they only
  * change the selection.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { isClosedWall, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import type {

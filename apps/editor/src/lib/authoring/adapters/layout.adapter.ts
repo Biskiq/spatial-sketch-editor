@@ -594,7 +594,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			function candidatePreviews(
 				adapterContext: StageAdapterContext,
 			): readonly StageCandidatePreview[] {
-				const y = adapterContext.snapshot.domain.datumMeters;
+				const y = working.datumMeters;
 				const priority =
 					levelDatumStagePreviews(services, presenter, adapterContext.snapshot) ??
 					room.previews(adapterContext, y) ??

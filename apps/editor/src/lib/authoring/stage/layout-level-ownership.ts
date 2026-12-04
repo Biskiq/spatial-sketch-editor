@@ -14,6 +14,7 @@
  *   its committed operation see exactly the same working set.
  */
 import { projectLevel, spliceLevel } from '@portfolio/layout-core/level';
+import { layoutDatumElevation } from '@portfolio/layout-core/room';
 import {
 	junctionLevel,
 	layoutJunctionOwnership,
@@ -125,6 +126,26 @@ export function layoutInstrumentLevels(options: {
  * result's `document` is spliced back, so a preview presents the whole storey
  * stack with exactly the change its commit would install.
  */
+/**
+ * ML8: plan changes to existing `kind` subjects on each subject's own Level, as
+ * their commits are. The returned function forwards to a planner whose second
+ * argument is the subject id, so a preview reads exactly like its planner call.
+ */
+export function subjectPlanner(
+	document: LayoutDocumentWallFirst,
+	kind: LayoutOwnedKind,
+	fallback = document.levels[0]?.id ?? '',
+) {
+	return <A extends unknown[], R extends object>(
+		plan: (baseline: LayoutDocumentWallFirst, id: string, ...rest: A) => R,
+		id: string,
+		...rest: A
+	): R =>
+		planOnLevel(document, layoutSubjectLevelId(document, kind, id, fallback), (baseline) =>
+			plan(baseline, id, ...rest),
+		);
+}
+
 export function planOnLevel<R extends object>(
 	document: LayoutDocumentWallFirst,
 	levelId: string,
@@ -166,14 +187,22 @@ export function stageWorkingLevelId(
 }
 
 /**
- * ML8: new creation's Level and the records it plans, snaps and hosts on. The
- * facade rebinds adapters when the working Level changes, so a binding's
- * working set never goes stale.
+ * ML8: new creation's Level, the records it plans, snaps and hosts on, and the
+ * datum its pointer plane and candidates stand on. The facade rebinds adapters
+ * when the working Level changes, so a binding's working set never goes stale.
  */
 export function stageWorkingSet(
 	snapshot: StageReadSnapshot,
 	horizonLevelId: string | null | undefined,
-): { readonly levelId: string; readonly document: LayoutDocumentWallFirst } {
+): {
+	readonly levelId: string;
+	readonly document: LayoutDocumentWallFirst;
+	readonly datumMeters: number;
+} {
 	const levelId = stageWorkingLevelId(snapshot, horizonLevelId);
-	return { levelId, document: layoutLevelWorkingSet(stageLayout(snapshot), levelId) };
+	return {
+		levelId,
+		document: layoutLevelWorkingSet(stageLayout(snapshot), levelId),
+		datumMeters: layoutDatumElevation(snapshot.domain.geometry, levelId),
+	};
 }

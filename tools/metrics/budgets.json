@@ -222,7 +222,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
-			"lines": 795,
+			"lines": 794,
 			"reason": "The route's unfold gestures: pin, peel and Opening offset share one Wall sheet session and one acceptance port."
 		},
 		{
@@ -693,7 +693,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
 			"name": "createStageUnfoldGestures",
 			"line": 148,
-			"lines": 614,
+			"lines": 613,
 			"reason": "The route's unfold gestures over one Wall sheet session and one acceptance port."
 		},
 		{

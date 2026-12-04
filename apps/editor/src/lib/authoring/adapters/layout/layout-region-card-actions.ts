@@ -5,7 +5,7 @@
  * accepts before the click; every run is one Layout write, one Undo and the same
  * read the Card states. A floor Region names the resting objects it keeps.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 

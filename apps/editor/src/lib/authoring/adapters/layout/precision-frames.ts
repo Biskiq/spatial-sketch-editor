@@ -6,6 +6,7 @@
  * carry no planner, no intent and no mutable state, so the precision planners
  * and the gesture sessions can read them without loading the operation set.
  */
+import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/stage-adapter-host';
 import { lookupIndexedJunction, lookupIndexedWall } from '@portfolio/layout-core/world';
 import {
 	planConvertWallToLine,
@@ -353,6 +354,16 @@ export function wallStationNearPoint(
 	return projected.distance;
 }
 
+/** ML8: a Card preview plans on its Wall's own Level, exactly as its commit does. */
+function onWallLevel<R extends object>(
+	document: LayoutDocumentWallFirst,
+	wallId: string,
+	plan: (level: LayoutDocumentWallFirst) => R,
+): R {
+	const levelId = layoutSubjectLevelId(document, 'wall', wallId, document.levels[0]!.id);
+	return planOnLevel(document, levelId, plan);
+}
+
 /**
  * The exact candidate a Card knot action would install, or its refusal.
  * The action runs this before acceptance, so a refused edit is named without a
@@ -365,7 +376,9 @@ export function previewWallKnotDelete(
 ):
 	| { readonly kind: 'planned'; readonly document: LayoutDocumentWallFirst }
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string } {
-	const plan = planDeleteWallCurveKnot(document, wallId, knotId);
+	const plan = onWallLevel(document, wallId, (level) =>
+		planDeleteWallCurveKnot(level, wallId, knotId),
+	);
 	return plan.kind === 'rejected'
 		? { kind: 'refused', code: plan.rejection.code, message: plan.rejection.message }
 		: { kind: 'planned', document: plan.document };
@@ -378,7 +391,7 @@ export function previewWallStraighten(
 ):
 	| { readonly kind: 'planned'; readonly document: LayoutDocumentWallFirst }
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string } {
-	const plan = planConvertWallToLine(document, wallId);
+	const plan = onWallLevel(document, wallId, (level) => planConvertWallToLine(level, wallId));
 	return plan.kind === 'rejected'
 		? { kind: 'refused', code: plan.rejection.code, message: plan.rejection.message }
 		: { kind: 'planned', document: plan.document };

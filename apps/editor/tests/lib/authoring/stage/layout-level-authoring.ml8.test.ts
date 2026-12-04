@@ -36,7 +36,11 @@ import {
 	layoutWorkingLevelId,
 	planOnLevel
 } from '$lib/authoring/stage/layout-level-ownership';
-import { planSceneFootprintInReading } from '$lib/authoring/scene/plan-scene-footprint';
+import {
+	planSceneFootprintInReading,
+	type PlanSceneFootprint
+} from '$lib/authoring/scene/plan-scene-footprint';
+import { pickPlanSceneSubject } from '$lib/authoring/scene/plan-scene-hit';
 import { withoutCoincidentSegments } from '$lib/authoring/stage/paper-coincident';
 import { roomLabelFacts } from '$lib/authoring/stage/room-labels';
 import { bootProject } from '../../../kit';
@@ -217,6 +221,62 @@ describe('ML8 Plan isolation', () => {
 		expect(drawnOn(groundReading)).toEqual(['ground']);
 		expect(drawnOn(upperReading)).toEqual(['upper']);
 
+		// A body resting on the upper floor whose mesh dips a centimetre below the
+		// datum is still on the upper storey, not the one beneath.
+		const sunk = () => ({ min: [0, upperDatum - 0.01, 0], max: [1, upperDatum + 0.45, 1] });
+		expect(planSceneFootprintInReading({ entityId: 'sunk' }, upperReading, sunk)).toBe(true);
+		expect(planSceneFootprintInReading({ entityId: 'sunk' }, groundReading, sunk)).toBe(false);
+
+		// A body outside the reading does not occlude a drawn one behind it.
+		const square = (entityId: string, worldY: number): PlanSceneFootprint => ({
+			key: entityId,
+			entityId,
+			kind: 'primitive',
+			worldY,
+			points: [
+				[0, 0],
+				[1, 0],
+				[1, 1],
+				[0, 1]
+			]
+		});
+		const stacks = (id: string) =>
+			id === 'upper' ? bounds('upper') : id === 'ground' ? bounds('ground') : null;
+		const probes: number[] = [];
+		const picked = pickPlanSceneSubject({
+			footprints: [square('ground', 0), square('upper', upperDatum)],
+			reading: groundReading,
+			bounds: stacks,
+			point: [0.5, 0.5],
+			edgeHaloMeters: 0.01,
+			datumMeters: 0,
+			datumDistanceMeters: 20,
+			pixelsPerMeter: 0.01,
+			ray: { origin: [0.5, 20, 0.5], direction: [0, -1, 0] },
+			pickScene: (ray) => {
+				probes.push(ray.origin[1]!);
+				const y = ray.origin[1]!;
+				if (y > upperDatum + 0.45)
+					return {
+						kind: 'entity',
+						entityId: 'upper',
+						distanceMeters: y - upperDatum - 0.45,
+						worldPoint: [0.5, upperDatum + 0.45, 0.5]
+					} as never;
+				return {
+					kind: 'entity',
+					entityId: 'ground',
+					distanceMeters: y - 0.45,
+					worldPoint: [0.5, 0.45, 0.5]
+				} as never;
+			},
+			projectWorld: () => null,
+			rayAtCss: () => null
+		});
+		expect(picked?.entityId).toBe('ground');
+		expect(picked?.distanceMeters).toBeCloseTo(20 - 0.45, 3);
+		expect(probes.length).toBe(2);
+
 		// Room labels follow the same storey: each Plan labels only its own Rooms.
 		const rooms = document.rooms.map(({ id, name }) => ({
 			id,
@@ -229,6 +289,24 @@ describe('ML8 Plan isolation', () => {
 		expect(labelled(groundReading)).toEqual(['ground']);
 		expect(labelled(upperReading)).toEqual([upper]);
 		expect(roomLabelFacts(compiled, rooms).length).toBe(2);
+	});
+
+	it('drops near-vertical subordinate linework across the direction wrap', () => {
+		const kept = withoutCoincidentSegments(
+			[
+				[
+					[3, 0],
+					[3 + 1e-6, 10]
+				]
+			],
+			[
+				[
+					[3, 0],
+					[3 - 1e-6, 10]
+				]
+			]
+		);
+		expect(kept).toEqual([]);
 	});
 
 	it('drops subordinate linework only where current-storey ink coincides', () => {

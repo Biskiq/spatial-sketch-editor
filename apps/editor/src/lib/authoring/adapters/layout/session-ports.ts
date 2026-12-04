@@ -83,11 +83,19 @@ export function createInkMemory(): InkMemory {
 }
 
 /** What one binding lends a drawing controller; none of it outlives the binding. */
+/** The ports a Space creation session reads; it adds its own candidate planner. */
+export type SpaceCreatePorts = Pick<
+	LayoutSessionPorts,
+	'document' | 'levelId' | 'datumMeters' | 'services' | 'inkTaskOpen' | 'publish'
+>;
+
 export type LayoutSessionPorts = {
 	readonly services: StageAdapterServices;
 	/** The accepted Layout document this binding was built from. */
 	readonly document: LayoutDocumentWallFirst;
 	readonly levelId: string;
+	/** ML8: the working Level's datum; creation's pointer plane and candidates stand on it. */
+	readonly datumMeters: number;
 	/** This binding's candidate presenter; it dies with the binding. */
 	readonly presenter: LayoutCandidatePresenter;
 	readonly memory: InkMemory;

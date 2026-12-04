@@ -6,7 +6,7 @@
  * snapshot, to allocate exactly the Finish ids the coat creates; it never
  * edits a Finish and never decides the recipe itself.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	SCENE_COLOUR_COAT,
 	coatKeepsRelief,

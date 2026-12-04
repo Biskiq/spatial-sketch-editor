@@ -1,5 +1,5 @@
 import { junctionBaseY, planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
-import { planOnLevel, stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { planOnLevel, stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	mintLayoutIdCapture,
 	type LayoutSurfaceLineage,

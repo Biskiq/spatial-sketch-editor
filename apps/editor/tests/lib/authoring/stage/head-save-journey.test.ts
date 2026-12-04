@@ -36,7 +36,7 @@ import { sceneSurfaceFor } from '$lib/authoring/adapters/scene/placement';
 import { createAdapter } from '$lib/authoring/adapters/scene.adapter';
 import { mountStageAdapter } from '$lib/authoring/stage/stage-adapter-host';
 import { createStageAcceptanceHost } from '$lib/authoring/stage/host-acceptance';
-import { layoutSelectionReference } from '$lib/authoring/stage/semantic-selection';
+import { layoutSelectionReference } from '$lib/authoring/stage/layout-selection-reference';
 import { createStageFacade, type StageFacade } from '$lib/authoring/stage/stage-facade';
 import { createStageSession } from '$lib/authoring/stage/stage-session';
 import { stageLayout } from '$lib/authoring/stage/unit-stage-source';

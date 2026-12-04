@@ -1,5 +1,5 @@
 import { selectedRegion, selectedRoomLabel } from './layout-subjects';
-import { stageWorkingLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutMarkDescriptors, type ActiveKnot, type LayoutMarkState } from './layout-marks';
 import { layoutDeletionPreview } from './layout-deletion-preview';
 import { layoutCardActions } from './layout-card-actions';

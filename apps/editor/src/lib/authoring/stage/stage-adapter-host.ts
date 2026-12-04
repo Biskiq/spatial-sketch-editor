@@ -34,10 +34,19 @@ export {
 } from './stage-drafting';
 export { isStageDrag, readingIntentClockSeconds } from './stage-input';
 export { sameSubject } from './semantic-selection';
+// ML8 — which Level a Layout operation belongs to: creation the working Level,
+// an existing subject its own.
 export {
+	layoutInstrumentLevels,
+	layoutLevelWorkingSet,
+	layoutSubjectLevelId,
+	planOnLevel,
+	spliceLayoutWorkingSet,
+	stageSubjectLevel,
 	stageSubjectLevelId,
 	stageWorkingLevelId,
 	stageWorkingSet,
+	subjectPlanner,
 } from './layout-level-ownership';
 // ML6b — the subject's own base. Adapters and authored domains read it here,
 // never from a second subject-base owner.

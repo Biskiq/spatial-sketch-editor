@@ -15,7 +15,7 @@
  * service reads the live accepted snapshot each time, so the Card and the
  * planner compute the same reach.
  */
-import { stageSubjectLevel } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevel } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	PALETTE_NAME_MAX_LENGTH,
 	catalogueBaseOf,

@@ -14,7 +14,7 @@
 -->
 
 <script lang="ts">
-	import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+	import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { onDestroy, onMount } from 'svelte';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { stageLayout, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';

@@ -266,11 +266,14 @@ export function createInkSession(
 		memory,
 		draft: () => draft,
 		document,
+		datumMeters: ports.datumMeters,
 		linePreviewBase,
 		setSnap: (winner: LayoutSnapWinner | null) => {
 			inkSnapWinner = winner;
 		},
 	};
+	const arcHoverAt = (context: StageAdapterContext, css: readonly [number, number]) =>
+		(pointerDatumPoint(context, css, ports.datumMeters)?.slice(0, 2) ?? null) as LayoutVec2 | null;
 	const inkTargetAt = (adapterContext: StageAdapterContext, css: readonly [number, number]) =>
 		inkTargetAtOf(targetState, adapterContext, css);
 
@@ -796,8 +799,7 @@ export function createInkSession(
 				dragging: false,
 			};
 			inkHover = target;
-			const pressedArcHover = pointerDatumPoint(adapterContext, intent.css);
-			inkArcHover = pressedArcHover === null ? null : [pressedArcHover[0], pressedArcHover[1]];
+			inkArcHover = arcHoverAt(adapterContext, intent.css);
 			refreshInkPreview();
 			services.stage.notifySurfaceChange();
 			publish();
@@ -833,8 +835,7 @@ export function createInkSession(
 			} else {
 				inkHover = null;
 			}
-			const movedArcHover = pointerDatumPoint(adapterContext, intent.css);
-			inkArcHover = movedArcHover === null ? null : [movedArcHover[0], movedArcHover[1]];
+			inkArcHover = arcHoverAt(adapterContext, intent.css);
 			if (memory.reading === 'wall' && memory.wallMode === 'arc') inkNotice = null;
 			refreshInkPreview();
 			services.stage.notifySurfaceChange();
@@ -851,7 +852,7 @@ export function createInkSession(
 		if (memory.reading === 'wall' && memory.wallMode === 'arc') {
 			// A3 — start, end, bulge. A drag from the first point names both
 			// endpoints in one gesture; the third activation sets the bulge.
-			const apexPoint = pointerDatumPoint(adapterContext, intent.css);
+			const apexPoint = arcHoverAt(adapterContext, intent.css);
 			const rawRelease: LayoutVec2 =
 				apexPoint === null ? [release.point[0], release.point[1]] : [apexPoint[0], apexPoint[1]];
 			if (draft.points.length === 0) {
@@ -946,8 +947,7 @@ export function createInkSession(
 		// the host's navigation gesture and the next press stay the host's.
 		if (intent.phase !== 'move') return false;
 		if (memory.reading === 'wall' && memory.wallMode === 'arc') {
-			const hoveredArc = pointerDatumPoint(adapterContext, intent.css);
-			inkArcHover = hoveredArc === null ? null : [hoveredArc[0], hoveredArc[1]];
+			inkArcHover = arcHoverAt(adapterContext, intent.css);
 			inkNotice = null;
 		}
 		inkHover = inkTargetAt(adapterContext, intent.css);

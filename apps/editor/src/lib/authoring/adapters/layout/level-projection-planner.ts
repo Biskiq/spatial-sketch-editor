@@ -20,7 +20,7 @@ import { replaceUnitData, type ProjectEnvelope } from '@portfolio/project-model/
 import {
 	layoutLevelWorkingSet,
 	spliceLayoutWorkingSet,
-} from '$lib/authoring/stage/layout-level-ownership';
+} from '$lib/authoring/stage/stage-adapter-host';
 
 type Prepare = (request: PlannerRequest<ProjectEnvelope>) => PlannerOutcome<ProjectEnvelope>;
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { compileLayoutDocumentFreshly } from '@portfolio/layout-core/geometry';
 import { planAddFloorAbove } from '@portfolio/layout-core/level';
 import { resolveReference } from '@portfolio/project-model/references';
-import { layoutSelectionReference } from '$lib/authoring/stage/semantic-selection';
+import { layoutSelectionReference } from '$lib/authoring/stage/layout-selection-reference';
 import { bootProject } from '../../../kit';
 import { storey } from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';

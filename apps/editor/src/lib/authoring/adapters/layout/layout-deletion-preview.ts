@@ -5,7 +5,7 @@
  * change that lands cannot disagree. The answer is remembered per content
  * revision and Wall; the cache is presentation state, never authored.
  */
-import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/layout-level-ownership';
+import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/stage-adapter-host';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { stageEnvelope, type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';

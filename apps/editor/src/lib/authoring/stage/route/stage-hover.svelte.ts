@@ -1,11 +1,7 @@
 import type { StageInputArbiterInput } from './stage-input.svelte';
 import { stageResizeCursorCss } from '../stage-glyphs';
-import {
-	layoutSelectionReference,
-	primaryEntry,
-	sameReference,
-	type StageSelectionEntry,
-} from '../semantic-selection';
+import { layoutSelectionReference } from '../layout-selection-reference';
+import { primaryEntry, sameReference, type StageSelectionEntry } from '../semantic-selection';
 import { planSourceKindOf } from './plan-source-kind';
 import {
 	sceneSelectionTargetForHit,

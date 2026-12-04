@@ -6,10 +6,7 @@
  * no state and reaches no host internals.
  */
 
-import {
-	stageSubjectLevelId,
-	stageWorkingLevelId,
-} from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId, stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAcceptOutcome } from '$lib/authoring/stage/stage-adapter-host';

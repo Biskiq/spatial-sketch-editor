@@ -317,6 +317,9 @@ export type PlanSceneBodyBounds = (entityId: string) => {
 	readonly max: readonly number[];
 } | null;
 
+/** How far a Scene body may sink below its supporting datum and still read as resting on it. */
+export const PLAN_SCENE_CONTACT_METERS = 0.05;
+
 /**
  * Whether one footprint belongs to the Plan's active vertical reading (ML8).
  *
@@ -332,7 +335,13 @@ export function planSceneFootprintInReading(
 ): boolean {
 	if (reading === null) return true;
 	const box = bounds(footprint.entityId);
-	if (box !== null) return planBodyInReading({ minY: box.min[1]!, maxY: box.max[1]! }, reading);
+	if (box !== null) {
+		// A mesh resting on its floor may dip a few centimetres below the datum
+		// (skirting, feet, tessellation); that contact is not presence below.
+		const maxY = box.max[1]!;
+		const minY = Math.min(maxY, box.min[1]! + PLAN_SCENE_CONTACT_METERS);
+		return planBodyInReading({ minY, maxY }, reading);
+	}
 	return (
 		footprint.worldY !== undefined &&
 		planBodyInReading({ minY: footprint.worldY, maxY: footprint.worldY }, reading)

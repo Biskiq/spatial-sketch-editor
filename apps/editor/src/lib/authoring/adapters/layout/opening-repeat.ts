@@ -17,7 +17,7 @@
  * stores new session state. The allocation is captured before evaluation, so
  * Undo/Redo replays the same generated Opening ids.
  */
-import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/layout-level-ownership';
+import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	layoutIdCaptureInput,
 	layoutWorkingLevelInput,

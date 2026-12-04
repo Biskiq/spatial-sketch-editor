@@ -122,7 +122,7 @@ export type OpeningPlacementSession = {
 };
 
 export function createOpeningPlacementSession(ports: LayoutSessionPorts): OpeningPlacementSession {
-	const { services, document, levelId, presenter, memory, publish } = ports;
+	const { services, document, levelId, datumMeters, presenter, memory, publish } = ports;
 	const openingSpan = (wallId: string) => openingSpanOf(document, wallId);
 
 	/** Re-arm bookkeeping: a newer arm, or a task close, voids the pending frame. */
@@ -269,7 +269,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 			css[1] + adapterContext.evaluation.rect.top,
 		]);
 		if (ray === null) return null;
-		const datum = adapterContext.snapshot.domain.datumMeters;
+		const datum = datumMeters;
 		const preferredWallId = adapterContext.selectionState().primary;
 		const preferred =
 			preferredWallId === null
@@ -313,7 +313,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 		// the pointer's datum point to its nearest arc-length station and
 		// offer that station, so placement lands on the curve rather than on
 		// the chord. Straight Walls keep the ray path above unchanged.
-		const datumPoint = pointerDatumPoint(adapterContext, css);
+		const datumPoint = pointerDatumPoint(adapterContext, css, datumMeters);
 		for (const data of document.walls) {
 			if (data.centerline.kind === 'line' || datumPoint === null) continue;
 			const station = wallStationFrame(document, data.id);
@@ -334,7 +334,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 		adapterContext: StageAdapterContext,
 		css: readonly [number, number],
 	): OpeningCandidate | null {
-		const projected = projectedScene(document, adapterContext);
+		const projected = projectedScene(document, adapterContext, datumMeters);
 		// The flat face solve is chord-based; a curved host's face comes from
 		// the compiled Opening face path below, never from an endpoint chord.
 		const face = openingFaceAt(
@@ -355,7 +355,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 		if (hit === null) return null;
 		const wall = projected.walls.find((candidate) => candidate.id === hit.wallId);
 		if (wall === undefined) return null;
-		const point = pointerDatumPoint(adapterContext, css);
+		const point = pointerDatumPoint(adapterContext, css, datumMeters);
 		if (point === null) return null;
 		const offset = offsetAlongWall(wall, [point[0], point[1]]);
 		return { wallId: wall.id, offset };
@@ -685,7 +685,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 		adapterContext: StageAdapterContext,
 	): ReturnType<NonNullable<StageAdapterBinding['overlay']>> {
 		const markers: { id: string; css: readonly [number, number]; label: string }[] = [];
-		const y = adapterContext.snapshot.domain.datumMeters;
+		const y = datumMeters;
 		const project = (point: readonly [number, number]) =>
 			adapterContext.project([point[0], y, point[1]]);
 		const candidate = openingCandidate;

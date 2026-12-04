@@ -19,7 +19,7 @@
  *  captured from the *pre-commit* document and passed as an allocation, so the
  *  retained preset planner must agree with it or the placement is refused.
  */
-import { layoutInstrumentLevels } from '$lib/authoring/stage/layout-level-ownership';
+import { layoutInstrumentLevels } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	exceedsLayoutDimension,
 	LAYOUT_DIMENSION_LIMIT_MESSAGE,

@@ -5,7 +5,7 @@
  * Region removal each disclose the canonical planner's consequence before the
  * click; every run is one ordinary F.4 acceptance and one history entry.
  */
-import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutLevelActions } from './level-actions';
 import { layoutRegionCardActions } from './layout-region-card-actions';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';

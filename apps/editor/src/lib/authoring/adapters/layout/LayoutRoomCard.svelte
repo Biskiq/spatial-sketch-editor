@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
+	import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 	/**
 	 * The Room Card's writer: the Room's area facts, its Radius and Diameter for
 	 * a Round Room, then its Floor and Ceiling Finishes through the shared
