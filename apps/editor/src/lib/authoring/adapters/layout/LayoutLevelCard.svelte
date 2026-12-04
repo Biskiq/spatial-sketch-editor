@@ -22,11 +22,10 @@
 		levelCarryDisclosure,
 		levelElevationIntent,
 		layoutLevelOf,
-		previewLevelDatum,
 		levelEntityNames,
-		type LevelCarryDisclosure,
-		type LevelDatumPreview,
+		type LevelCarryDisclosure
 	} from './level-card';
+	import { levelDatumProposalFor } from './level-datum-proposal';
 	import { formatLevelElevation, levelContents } from '@portfolio/layout-core/level';
 
 	let {
@@ -74,15 +73,24 @@
 		};
 	});
 
-	/** The live elevation field: typed text, its preview and a refusal. */
+	/** The live elevation field: typed text and a refusal. */
 	let draft = $state<string | null>(null);
 	let refusal = $state<string | null>(null);
 	let busy = $state(false);
+	let pressing = false;
 	/** The creator's carry choice; on by default once a root qualifies. */
 	let carry = $state(true);
+	/** Roots the planned value would carry; the toggle shows only when one does. */
+	let carriedCount = $state(0);
 	/** The preview the disclosure prints; null while the field shows the datum. */
 	let disclosure = $state<LevelCarryDisclosure | null>(null);
 	let expanded = $state(false);
+	/** The planned value Apply commits; null while the draft is unplanned or refused. */
+	let planned = $state<number | null>(null);
+
+	/** One proposal per epoch: the Stage draws what this Card previews (§6.10). */
+	const proposals = $derived(levelDatumProposalFor(services));
+	$effect(() => () => proposals.clear());
 
 	/** §6.9's contents reading, with slabs counted apart from other Regions. */
 	const contentsWords = $derived.by(() => {
@@ -115,90 +123,133 @@
 
 	function begin(): void {
 		const current = level;
-		if (current === null) return;
+		if (current === null || draft !== null) return;
 		draft = formatLevelElevation(current.elevation).replace(' m', '');
 		refusal = null;
 		disclosure = null;
+		planned = null;
 		expanded = false;
 		carry = true;
+		carriedCount = 0;
 	}
 
-	function discard(): void {
+	function discard(store = proposals): void {
 		draft = null;
 		refusal = null;
 		disclosure = null;
+		planned = null;
 		expanded = false;
+		carriedCount = 0;
+		store.clear();
+	}
+
+	function parse(text: string): number | null {
+		const parsed = Number(text.trim().replace(/m$/i, ''));
+		return text.trim().length > 0 && Number.isFinite(parsed) ? parsed : null;
+	}
+
+	/** Print the disclosure for the proposal the Stage is drawing. */
+	function disclose(): void {
+		const proposal = proposals.current();
+		if (proposal === null || proposal.preview.kind !== 'planned') return;
+		const snapshot = services.stage.snapshot();
+		const document = stageLayout(snapshot);
+		const regionName = (id: string) =>
+			document.regions.find((region) => region.id === id)?.name ?? 'a surface';
+		const roomName = (id: string) =>
+			document.rooms.find((room) => room.id === id)?.name ?? 'a room';
+		disclosure = levelCarryDisclosure(
+			proposal.preview.movement,
+			levelEntityNames(stageScene(snapshot)),
+			regionName,
+			roomName,
+			carry
+		);
 	}
 
 	function preview(text: string): void {
 		const current = level;
 		if (current === null) return;
-		const parsed = Number(text.trim().replace(/m$/i, ''));
-		if (!Number.isFinite(parsed)) {
+		const parsed = parse(text);
+		if (parsed === null) {
+			// §6.15: the preview holds the last valid value; commit is disabled.
 			refusal = 'Enter a decimal number of meters.';
-			disclosure = null;
+			planned = null;
 			return;
 		}
-		const snapshot = services.stage.snapshot();
-		const document = stageLayout(snapshot);
-		const scene = stageScene(snapshot);
-		const planned: LevelDatumPreview = previewLevelDatum({
-			document,
-			geometry: snapshot.domain.geometry,
-			scene,
-			levelId: current.levelId,
-			elevation: parsed
-		});
-		if (planned.kind === 'refused') {
-			refusal = planned.message;
+		if (Math.abs(parsed - current.elevation) < 1e-9) {
+			refusal = null;
 			disclosure = null;
+			planned = null;
+			carriedCount = 0;
+			proposals.clear();
+			return;
+		}
+		const proposal = proposals.propose({ levelId: current.levelId, elevation: parsed, carry });
+		if (proposal === null) return;
+		if (proposal.preview.kind === 'refused') {
+			refusal = proposal.preview.message;
+			planned = null;
 			return;
 		}
 		refusal = null;
-		const names = levelEntityNames(scene);
-		const regionName = (id: string) =>
-			document.regions.find((region) => region.id === id)?.name ?? 'a surface';
-		const roomName = (id: string) =>
-			document.rooms.find((room) => room.id === id)?.name ?? 'a room';
-		disclosure = levelCarryDisclosure(planned.movement, names, regionName, roomName);
+		planned = parsed;
+		carriedCount = proposal.preview.movement.carried.length;
+		disclose();
+	}
+
+	function setCarry(value: boolean): void {
+		carry = value;
+		proposals.setCarry(value);
+		disclose();
 	}
 
 	async function commit(): Promise<void> {
 		const current = level;
-		const text = draft;
-		if (current === null || text === null || busy) return;
-		const parsed = Number(text.trim().replace(/m$/i, ''));
-		if (!Number.isFinite(parsed)) {
-			refusal = 'Enter a decimal number of meters.';
-			return;
-		}
-		if (Math.abs(parsed - current.elevation) < 1e-9) {
-			discard();
-			return;
-		}
+		const elevation = planned;
+		if (current === null || elevation === null || busy) return;
 		busy = true;
+		// The accept unmounts this Card; keep the services it was opened with.
+		const [{ authoring, stage }, store] = [services, proposals];
 		try {
-			const outcome = await services.authoring.accept(
+			const outcome = await authoring.accept(
 				levelElevationIntent(services, {
 					levelId: current.levelId,
-					elevation: parsed,
-					carry
+					elevation,
+					carry: carry && carriedCount > 0
 				})
 			);
 			if (outcome.kind === 'refused') {
 				refusal = outcome.message;
 				return;
 			}
-			discard();
-			services.stage.notifySurfaceChange();
+			discard(store);
+			stage.notifySurfaceChange();
 		} finally {
 			busy = false;
 		}
 	}
+
+	/** Leaving the Card (not moving between, or pressing, its own controls) ends the edit. */
+	function leave(event: FocusEvent): void {
+		const next = event.relatedTarget;
+		const card = event.currentTarget as HTMLElement;
+		if (busy || pressing || (next instanceof Node && card.contains(next))) return;
+		discard();
+	}
 </script>
 
+<svelte:window onpointerup={() => (pressing = false)} onpointercancel={() => (pressing = false)} />
+
 {#if level !== null}
-	<div class="level-card" data-layout-level-card>
+	<div
+		class="level-card"
+		role="group"
+		aria-label="Level"
+		data-layout-level-card
+		onfocusout={leave}
+		onpointerdown={() => (pressing = true)}
+	>
 		<div class="level-fields">
 			<label>
 				<span>Elevation</span>
@@ -223,9 +274,6 @@
 							discard();
 						}
 					}}
-					onblur={() => {
-						if (!busy) discard();
-					}}
 				/>
 			</label>
 			{#if level.heightToAbove !== null}
@@ -241,13 +289,13 @@
 		</div>
 		{#if disclosure !== null}
 			<div class="carry" data-layout-level-carry>
-				{#if (disclosure.line.length > 0 && level.elevation !== Number.parseFloat(draft ?? ''))}
+				{#if carriedCount > 0}
 					<label class="carry-toggle">
 						<input
 							type="checkbox"
 							checked={carry}
 							data-layout-level-carry-toggle
-							onchange={(event) => (carry = event.currentTarget.checked)}
+							onchange={(event) => setCarry(event.currentTarget.checked)}
 						/>
 						<span>Carry what rests on it</span>
 					</label>
@@ -256,6 +304,7 @@
 					type="button"
 					class="disclosure"
 					aria-expanded={expanded}
+					data-layout-level-carry-line
 					onclick={() => (expanded = !expanded)}
 				>
 					{disclosure.line}
@@ -273,6 +322,20 @@
 			</div>
 		{/if}
 		{#if refusal !== null}<p class="refusal" role="alert">{refusal}</p>{/if}
+		{#if draft !== null}
+			<div class="datum-actions">
+				<button
+					type="button"
+					class="apply"
+					data-layout-level-apply
+					disabled={planned === null || busy}
+					onclick={() => void commit()}
+				>
+					Move level
+				</button>
+				<button type="button" data-layout-level-cancel onclick={() => discard()}>Cancel</button>
+			</div>
+		{/if}
 		{#if footer}{@render footer()}{/if}
 		{#if more}{@render more()}{/if}
 		{#if secondary}{@render secondary()}{/if}
@@ -349,6 +412,33 @@
 	}
 	.carry-list .warning {
 		color: var(--stage-repair);
+	}
+	.datum-actions {
+		display: flex;
+		gap: 6px;
+	}
+	.datum-actions button {
+		min-height: 24px;
+		padding: 2px 8px;
+		border: 1px solid var(--shell-field-line);
+		border-radius: 3px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-size: var(--shell-text-control);
+		cursor: pointer;
+	}
+	.datum-actions .apply {
+		border-color: var(--shell-ink);
+	}
+	.datum-actions button:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+	@media (pointer: coarse) {
+		.datum-actions button {
+			min-height: 44px;
+		}
 	}
 	.refusal {
 		margin: 0;

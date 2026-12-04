@@ -452,7 +452,7 @@ export const SINGLETON_MEMBERS = {
 	sliceReading: {
 		lifecycle: ['clear'],
 		sync: [],
-		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack', 'setSection'],
+		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack', 'setSection', 'revealInterior'],
 		read: ['reading', 'isActive', 'section']
 	},
 	nearWallCutaway: {

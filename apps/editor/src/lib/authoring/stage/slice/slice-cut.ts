@@ -45,7 +45,15 @@ export type SliceDrawnSide = 'left' | 'right';
 
 /** The one live reading's value. */
 export type SliceReading =
-	| { readonly kind: 'level'; readonly depth: LevelDepth }
+	| {
+			readonly kind: 'level';
+			readonly depth: LevelDepth;
+			/**
+			 * `plan-cut` (§6.5 `Reveal interior`): the plane sits at the Plan cut the
+			 * horizon implies (§6.4) rather than on the Sheet. Absent is the Sheet.
+			 */
+			readonly anchor?: 'plan-cut';
+	  }
 	| {
 			readonly kind: 'drawn';
 			readonly start: SliceVec2;

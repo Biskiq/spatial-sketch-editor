@@ -26,6 +26,8 @@ import {
 	replaceUnitData,
 	serializeValidatedProjectEnvelope,
 	UNIT_DOMAINS,
+	UNIT_SOURCE_KIND,
+	UNIT_SOURCE_VERSION,
 	validateUnitPayload,
 	type ProjectEnvelope,
 } from '@portfolio/project-model/units';
@@ -40,6 +42,17 @@ import {
 	levelElevationHistoryLabel,
 } from '$lib/authoring/adapters/layout/level-planners';
 import { layoutSubjectReference } from '$lib/authoring/adapters/layout/precision';
+import {
+	levelCarryDisclosure,
+	levelEntityNames,
+	levelRestingCount,
+	previewLevelDatum,
+} from '$lib/authoring/adapters/layout/level-card';
+import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
+import { layoutLevelActions } from '$lib/authoring/adapters/layout/level-actions';
+import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
+import type { StageReadSnapshot } from '$lib/authoring/stage/accepted-read';
+import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { storey } from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -137,7 +150,8 @@ async function boot(
 		mintRevisionId: (ordinal) => `revision-${ordinal + 1}`,
 		preparation: { registry: profile.registry, prepare: profile.prepare },
 	});
-	for (const planner of createLevelPlanners()) {
+	// The production host: the Card's preview and the commit read the same one.
+	for (const planner of createLevelPlanners({ carryHost: architecturalMovementHost })) {
 		expect(coordinator.register(planner).kind).toBe('registered');
 	}
 	const now = () => coordinator.acceptedSnapshot().domain.source;
@@ -230,6 +244,87 @@ describe('ML5 · Level planners through F.4', () => {
 		expect(units(s.now())).toEqual(before);
 		expect((await s.coordinator.redo()).kind).toBe('restored');
 		expect(units(s.now())).toEqual(units(candidate.source));
+	});
+
+	it("the Card's disclosure is the committed carry: same roots, same count, same host", async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document, [
+			bench('gallery-bench', [2, 3.25, 1]),
+			bench('gallery-bench-2', [6, 3.25, 2]),
+			bench('ground-bench', [2, 0, 1]),
+		]);
+		const envelope = s.now();
+		const geometry = compileLayoutDocumentFreshly(envelope.units.layout.data).geometry;
+		const preview = previewLevelDatum({
+			envelope,
+			document: envelope.units.layout.data,
+			geometry,
+			levelId: galleryId,
+			elevation: 3.5,
+		});
+		if (preview.kind !== 'planned') throw new Error('expected a planned preview');
+		expect(preview.delta).toBeCloseTo(0.25, 9);
+		expect([...preview.movement.carried].sort()).toEqual(['gallery-bench', 'gallery-bench-2']);
+		const disclosure = levelCarryDisclosure(
+			preview.movement,
+			levelEntityNames(envelope.units.scene.data),
+			() => 'a surface',
+			() => 'a room',
+		);
+		expect(disclosure.line).toContain('2');
+		// Delete's "N things resting on it" reads the same qualifier.
+		expect(levelRestingCount({ envelope, geometry, levelId: galleryId })).toBe(2);
+
+		const built = s.intent(
+			LAYOUT_LEVEL_ELEVATION_KIND,
+			{ kind: 'level', id: galleryId, levelId: galleryId },
+			{ levelId: galleryId, elevation: 3.5, carry: true },
+		);
+		const candidate = s.preview(built);
+		expect([...candidate.changes[1]!.subjectIds].sort()).toEqual([
+			...[...preview.movement.carried].sort(),
+		]);
+		// The preview's moved Scene is the commit's Scene.
+		const previewed = new Map(preview.movement.entities.map((entity) => [entity.id, entity]));
+		for (const entity of candidate.source.units.scene.data.entities) {
+			if (previewed.has(entity.id)) expect(entity.position).toEqual(previewed.get(entity.id)!.position);
+		}
+		expect(preview.document.levels).toEqual(candidate.source.units.layout.data.levels);
+
+		// Carry off: the line says the architecture moves alone.
+		const off = levelCarryDisclosure(
+			preview.movement,
+			levelEntityNames(envelope.units.scene.data),
+			() => 'a surface',
+			() => 'a room',
+			false,
+		);
+		expect(off.line).toMatch(/^Moves only the architecture · 2 things stay where they are/);
+	});
+
+	it("Delete names the Level's slab as the Card does, and the things that stay", async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document, [
+			bench('gallery-bench', [2, 3.25, 1]),
+			bench('gallery-bench-2', [6, 3.25, 2]),
+		]);
+		const envelope = s.now();
+		const geometry = compileLayoutDocumentFreshly(envelope.units.layout.data).geometry;
+		const snapshot = attachUnitStageSource(
+			{
+				sourceKind: UNIT_SOURCE_KIND,
+				sourceVersion: UNIT_SOURCE_VERSION,
+				domain: { geometry },
+			} as unknown as StageReadSnapshot,
+			envelope,
+		);
+		const services = { stage: { snapshot: () => snapshot } } as unknown as StageAdapterServices;
+		const remove = layoutLevelActions(services, galleryId).find(
+			({ id }) => id === 'layout-level-delete',
+		);
+		expect(remove?.detail).toMatch(
+			/^Deletes Level 1 and its 1 space, 4 walls, 1 slab\. 2 things resting on it stay where they are\.$/,
+		);
 	});
 
 	it('leaves content where it is when carry is off, and refuses a gate failure without installing', async () => {

@@ -57,6 +57,16 @@ class SliceReadingStore {
 		this.#section = false;
 	}
 
+	/**
+	 * `Reveal interior` (§6.5): the same Level reading, anchored at the Plan cut
+	 * so the storey above lifts away exactly where Plan would cut it. Put back is
+	 * unchanged.
+	 */
+	revealInterior(): void {
+		this.#reading = { kind: 'level', depth: { kind: 'to-floor' }, anchor: 'plan-cut' };
+		this.#section = false;
+	}
+
 	/** Place or replace the one drawn reading; a replaced drawn cut keeps Section (B.6). */
 	drawn(input: {
 		readonly start: SliceVec2;

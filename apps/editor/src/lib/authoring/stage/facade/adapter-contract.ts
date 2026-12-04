@@ -166,7 +166,7 @@ export type StageGuideContribution = {
  */
 export type StageCandidatePreview = {
 	readonly id: string;
-	readonly role: 'subject' | 'affected' | 'refused';
+	readonly role: 'subject' | 'affected' | 'warning' | 'refused';
 	readonly drawing?: boolean;
 	readonly polygons: readonly (readonly Vec3[])[];
 	readonly segments: readonly (readonly [Vec3, Vec3])[];

@@ -31,7 +31,8 @@ const allowed = new Map<string, Record<string, readonly string[]>>([
 		'./subject-scope': ['SCOPE_HOST_OWNER', 'scopeAdmitsCardAction', 'scopeAdmitsEntity', 'scopeAdmitsOperation']
 	}],
 	[owner('horizon-cut'), {
-		'../stage-plan-cut': ['stagePlanCut']
+		'../stage-plan-cut': ['stagePlanCut'],
+		'../stage-reveal-interior': ['nextStoreySlabUndersides']
 	}],
 	[owner('horizon-read'), {
 		'../stage-height-sheet': ['HORIZON_RANGE_MARGIN_METERS', 'mergeHorizonTicks']
@@ -97,7 +98,7 @@ const kernelEntries = new Set([
 ].map((specifier) => moduleTarget(facade, specifier)));
 const sharedHelpers = new Set([
 	'../plan-parameters', '../semantic-selection', '../stage-drafting', '../stage-handles',
-	'../stage-height-sheet', '../stage-horizon-ticks', '../stage-plan-cut', '../stage-pick', '$lib/platform/perf-marks',
+	'../stage-height-sheet', '../stage-horizon-ticks', '../stage-plan-cut', '../stage-pick', '../stage-reveal-interior', '$lib/platform/perf-marks',
 ].map((specifier) => moduleTarget(owner('selection-pick'), specifier)));
 sharedHelpers.add(moduleTarget(owner('contribution-view.ts'), './contribution-view-entries.ts'));
 

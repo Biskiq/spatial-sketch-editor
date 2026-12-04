@@ -45,10 +45,10 @@ const model = {
 
 describe('ML8 · Level selection reference', () => {
 	it('names the Level in both its subject and its layout location', () => {
-		expect(levelSelectionReference('gallery')).toEqual({
+		expect(levelSelectionReference('gallery', null)).toEqual({
 			version: 1,
 			domain: 'layout',
-			revision: { kind: 'exact', contentRevision: '' },
+			revision: { kind: 'exact', contentRevision: 'unadmitted' },
 			subject: { kind: 'level', id: 'gallery' },
 			instancePath: [],
 			location: { kind: 'layout-location', levelId: 'gallery', structureInstancePath: [] },

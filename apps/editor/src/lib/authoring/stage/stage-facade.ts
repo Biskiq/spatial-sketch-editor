@@ -963,9 +963,7 @@ export function createStageFacade(input: {
 			const claim = entry?.contributions.keyIntent;
 			if (claim === undefined) return { claimed: false, adapterId: null };
 			try {
-				if (claim(intent, handle.context)) {
-					return { claimed: true, adapterId: taskOwner.adapterId };
-				}
+				if (claim(intent, handle.context)) return { claimed: true, adapterId: taskOwner.adapterId };
 			} catch {
 				// A throwing claim is a refusal, never a stolen key.
 			}
@@ -1053,6 +1051,7 @@ export function createStageFacade(input: {
 	const planCut = createHorizonPlanCut({
 		sheet: () => session.heightSheet(),
 		levels: () => horizonLevelsOf(currentSnapshot.domain.levels),
+		geometry: () => currentSnapshot.domain.geometry,
 		setParameters: (parameters) => facade.setPlanParameters(parameters),
 	});
 	// One consumer: mount, replacement and every horizon move push the cut.

@@ -221,6 +221,7 @@
 			class:subject={candidate.role === 'subject'}
 			class:drawing={candidate.drawing === true}
 			class:affected={candidate.role === 'affected'}
+			class:warning={candidate.role === 'warning'}
 			class:refused
 			data-candidate-id={candidate.id}
 			data-candidate-role={candidate.role}
@@ -508,6 +509,7 @@
 	}
 	.candidate.drawing .candidate-edge { stroke: var(--overlay-draft); filter: var(--overlay-draft-halo); stroke-width: 1.6; stroke-dasharray: none; }
 	.candidate.refused .candidate-edge { stroke: var(--overlay-problem); filter: none; stroke-width: 2; stroke-dasharray: 6 4; }
+	.candidate.warning .candidate-edge { stroke: var(--stage-repair); filter: none; stroke-width: 2; stroke-dasharray: none; }
 	.end-mark { fill: var(--overlay-ghost); stroke: var(--overlay-ghost); stroke-width: 1.6; filter: var(--overlay-ghost-halo); }
 	.candidate.drawing .end-mark { fill: var(--overlay-draft); stroke: var(--overlay-draft); filter: var(--overlay-draft-halo); }
 	.candidate-room { fill: var(--shell-leaf); fill-opacity: 0.2; }

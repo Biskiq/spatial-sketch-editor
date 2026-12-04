@@ -22,6 +22,7 @@ import type { StageShellState } from '../stage/route/stage-shell-state.svelte';
 import type { ExperienceController } from './experience-controller.svelte';
 import type { ExperienceToolbarView, ExperienceViewportView } from './experience-view';
 import { horizonChip } from '$lib/authoring/stage/stage-height-sheet';
+import { levelInteriorCovered } from '$lib/authoring/stage/stage-reveal-interior';
 
 type DraftingView = NonNullable<RegionProps['toolbars']['viewLine']>['drafting'];
 
@@ -39,7 +40,7 @@ export type ExperienceRegionViewDeps = {
 	readonly navigateLevel: (levelId: string) => void;
 	/** §6.5: the Level menu's Add actions accept through this seam. */
 	readonly services: () => StageAdapterServices | null;
-	/** §6.5: the Level menu arms the existing Slice Level cut here. */
+	/** §6.5: the Level menu arms the existing Slice Level cut at the Plan cut here. */
 	readonly revealLevel: () => void;
 	readonly studioWhileEditing: () => boolean;
 	readonly setStudioWhileEditing: DraftingView['onStudioWhileEditing'];
@@ -49,6 +50,16 @@ export type ExperienceRegionViewDeps = {
 };
 
 export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
+	function revealOffered(
+		levelId: string,
+		levels: readonly { readonly id: string; readonly elevationMeters: number }[],
+	): boolean {
+		if (deps.shell().draftingReading !== '3d') return false;
+		// The accepted compile: `Reveal interior` is offered on a footprint overlap.
+		const geometry = deps.services()?.stage.snapshot().domain.geometry;
+		return geometry !== undefined && levelInteriorCovered({ geometry, levels, levelId });
+	}
+
 	const binding = deps.binding;
 	const onLookThrough = (viewId: string) => binding.lookThroughView(viewId);
 	const onResolvePendingViewWrite = () => void binding.confirmPendingViewWrite();
@@ -174,9 +185,9 @@ export function createExperienceRegionViews(deps: ExperienceRegionViewDeps) {
 										qualifier: chip.qualifier,
 										services: deps.services(),
 										index: levels.findIndex((level) => level.id === shell.heightLevelId) + 1,
-										offerRevealInterior:
-											working !== undefined &&
-											levels.some((level) => level.elevationMeters > working.elevationMeters),
+										// A geometric fact, in 3D only: a Level above must overlap
+										// the working Level's footprint, not merely exist (J13).
+										offerRevealInterior: revealOffered(shell.heightLevelId, levels),
 										onRevealInterior: deps.revealLevel,
 										onNavigate: (levelId: string) => deps.navigateLevel(levelId),
 									};

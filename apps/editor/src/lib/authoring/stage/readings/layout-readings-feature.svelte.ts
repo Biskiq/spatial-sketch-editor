@@ -61,6 +61,7 @@ export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 			resolvedSlice: slice.resolved,
 			sectionOccluder: slice.sectionOccluder,
 			levelSlice: slice.level,
+			revealInterior: slice.revealInterior,
 			drawSlice: slice.draw,
 			sliceDraw: slice.controller,
 			unfold: unfold.gestures,

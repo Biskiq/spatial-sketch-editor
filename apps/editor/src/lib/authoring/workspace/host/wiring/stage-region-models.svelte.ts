@@ -244,7 +244,7 @@ export function createStageRegionModels(input: StageRegionInput) {
 		onSelect: (sourceId: string, additive = false) =>
 			sourceId.startsWith('layout-level:')
 				? input.commands.selectStageReference(
-						levelSelectionReference(sourceId.slice('layout-level:'.length)),
+						levelSelectionReference(sourceId.slice('layout-level:'.length), input.facade()),
 					)
 				: input.commands.selectSource(sourceId, { additive }),
 		onBringIntoView: (sourceId: string) => {

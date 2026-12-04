@@ -96,7 +96,7 @@
 		onkeydown={onKeydown}
 	>
 		<span class="long" aria-hidden="true">{levelLabel(control)}</span>
-		<span class="short" aria-hidden="true">L{control.index}</span>
+		<span class="short" aria-hidden="true">{control.index}/{control.levels.length}</span>
 		<span aria-hidden="true">▾</span>
 	</button>
 	<div

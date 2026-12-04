@@ -36,6 +36,7 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
+import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
 
 import type { StageCardFact, StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
@@ -329,7 +330,14 @@ function capturedLayoutRoomIntent(
 }
 
 export type LevelDatumPreview =
-	| { readonly kind: 'planned'; readonly movement: ArchitecturalMovementPlan }
+	| {
+			readonly kind: 'planned';
+			readonly movement: ArchitecturalMovementPlan;
+			/** The gated Layout candidate: the moved Level's architecture. */
+			readonly document: LayoutDocumentWallFirst;
+			/** World metres the Level moves by. */
+			readonly delta: number;
+	  }
 	| { readonly kind: 'refused'; readonly message: string };
 
 /**
@@ -337,13 +345,14 @@ export type LevelDatumPreview =
  *
  * The order, range and canonical-overlap refusals come first, from the same
  * planner acceptance re-plans, so an inadmissible elevation is stated before a
- * Scene carry is computed. The commit always evaluates the same plan again; the
- * disclosure is never a second opinion.
+ * Scene carry is computed. The carry reads the same host the registered planner
+ * reads (`architecturalMovementHost`), so the disclosure is the commit's plan,
+ * never a second opinion.
  */
 export function previewLevelDatum(input: {
+	readonly envelope: ProjectEnvelope;
 	readonly document: LayoutDocumentWallFirst;
 	readonly geometry: CompiledLayoutGeometry;
-	readonly scene: ProjectEnvelope['units']['scene']['data'];
 	readonly levelId: string;
 	readonly elevation: number;
 }): LevelDatumPreview {
@@ -351,14 +360,36 @@ export function previewLevelDatum(input: {
 	if (plan.kind === 'rejected') return { kind: 'refused', message: plan.message };
 	const level = layoutLevelOf(input.document, input.levelId);
 	if (level === null) return { kind: 'refused', message: 'That level is gone.' };
+	const delta = input.elevation - level.elevation;
 	return {
 		kind: 'planned',
+		document: plan.document as LayoutDocumentWallFirst,
+		delta,
 		movement: planArchitecturalMovement({
 			geometry: input.geometry,
-			scene: input.scene,
-			movement: levelDatumMovement(input.levelId, input.elevation - level.elevation),
+			scene: input.envelope.units.scene.data,
+			movement: levelDatumMovement(input.levelId, delta),
+			host: architecturalMovementHost(input.envelope, input.geometry),
 		}),
 	};
+}
+
+/**
+ * §6.11: how many roots rest on a Level — the ones its datum would carry. The
+ * same qualifier and host as the elevation preview, read at a nominal lift;
+ * which roots qualify does not depend on the distance moved.
+ */
+export function levelRestingCount(input: {
+	readonly envelope: ProjectEnvelope;
+	readonly geometry: CompiledLayoutGeometry;
+	readonly levelId: string;
+}): number {
+	return planArchitecturalMovement({
+		geometry: input.geometry,
+		scene: input.envelope.units.scene.data,
+		movement: levelDatumMovement(input.levelId, 0.01),
+		host: architecturalMovementHost(input.envelope, input.geometry),
+	}).carried.length;
 }
 
 /** The names a disclosure may use, read once from the accepted Scene. */
@@ -400,6 +431,7 @@ export function levelCarryDisclosure(
 	names: ReadonlyMap<string, string>,
 	regionName: (id: string) => string = (id) => id,
 	roomName: (id: string) => string = (id) => id,
+	carry = true,
 ): LevelCarryDisclosure {
 	const supportName = (stay: ArchitecturalMovementStay): string => {
 		const support = stay.support;
@@ -434,6 +466,18 @@ export function levelCarryDisclosure(
 			: `${names.get(warning.rootId) ?? 'It'} · Meets the moved architecture`,
 	);
 	const attention = warnings.length;
+	if (!carry) {
+		const left = movement.carried.length;
+		return {
+			line: [
+				'Moves only the architecture',
+				`${left} ${left === 1 ? 'thing stays' : 'things stay'} where ${left === 1 ? 'it is' : 'they are'}`,
+				`${attention} ${attention === 1 ? 'needs' : 'need'} attention`,
+			].join(' · '),
+			stays,
+			warnings,
+		};
+	}
 	const line = [
 		`Carries ${movement.carried.length}`,
 		`${movement.stays.length} stay`,

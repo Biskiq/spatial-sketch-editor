@@ -74,7 +74,10 @@ export type LevelPlannerOptions = {
 	 * admitted ceiling fixtures, hung artwork). Without them such roots stay with
 	 * `unknown-contact`, never guessed.
 	 */
-	readonly carryHost?: (source: ProjectEnvelope) => ArchitecturalMovementHost;
+	readonly carryHost?: (
+		source: ProjectEnvelope,
+		geometry: CompiledLayoutGeometry,
+	) => ArchitecturalMovementHost;
 };
 
 type Payload = Readonly<Record<string, unknown>>;
@@ -335,13 +338,14 @@ function levelElevationPlanner(options: LevelPlannerOptions): DomainPlanner<Proj
 		const plan = planSetLevelElevation(document, levelId, elevation);
 		if (plan.kind === 'rejected') return rejectedPlan(plan);
 		const source = request.snapshot.domain.source;
+		const geometry = carry && before !== undefined ? compiled(document) : null;
 		const movement =
-			carry && before !== undefined
+			geometry !== null && before !== undefined
 				? planArchitecturalMovement({
-						geometry: compiled(document),
+						geometry,
 						scene: source.units.scene.data,
 						movement: levelDatumMovement(levelId, elevation - before.elevation),
-						...(options.carryHost ? { host: options.carryHost(source) } : {}),
+						...(options.carryHost ? { host: options.carryHost(source, geometry) } : {}),
 					})
 				: null;
 		return levelCandidate(

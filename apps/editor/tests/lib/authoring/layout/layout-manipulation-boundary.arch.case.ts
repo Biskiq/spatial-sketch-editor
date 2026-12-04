@@ -188,6 +188,8 @@ const allowed = new Map<string, readonly string[]>([
 			'./precision-frames',
 			'./refusals',
 			'./region-planners',
+			// ML8 locality — the Region gap previews moved into their own owner.
+			'./region-gap-previews',
 			'./region-resting',
 			'./room-duplicate-planners',
 			'./room-overlap-cue',
@@ -227,6 +229,10 @@ const allowed = new Map<string, readonly string[]>([
 			// ML8 §6.2–§6.10 — the Level planners are registered beside the Wall and
 			// Room planners; the adapter composes them, the coordinator accepts them.
 			'./layout/level-planners',
+			// ML8 locality — one planner registry; the Level datum proposal draws the
+			// compound elevation preview (§6.10) from the Card's candidate.
+			'./layout/planner-registry',
+			'./layout/level-datum-proposal',
 			'./layout/layout-subjects',
 			'./layout/manipulation-support',
 			'./layout/open-side-gesture-session',

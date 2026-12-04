@@ -17,11 +17,13 @@ import type {
 	StageCardAction,
 	StageCardActionOutcome,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+import { stageEnvelope, stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	LEVEL_DEFAULT_STOREY_HEIGHT_METERS,
+	levelContentsWords,
 	levelCreateIntent,
 	levelRemoveIntent,
+	levelRestingCount,
 } from './level-card';
 
 /**
@@ -110,6 +112,14 @@ export function layoutLevelActions(
 	}
 	const contents = levelContents(document, levelId);
 	const removable = planRemoveLevel(document, levelId);
+	const resting =
+		removable.kind === 'planned'
+			? levelRestingCount({ envelope: stageEnvelope(snapshot), geometry, levelId })
+			: 0;
+	const stays =
+		resting === 0
+			? ''
+			: ` ${resting} ${resting === 1 ? 'thing' : 'things'} resting on it ${resting === 1 ? 'stays' : 'stay'} where ${resting === 1 ? 'it is' : 'they are'}.`;
 	actions.push({
 		id: 'layout-level-delete',
 		label: 'Delete level',
@@ -119,7 +129,7 @@ export function layoutLevelActions(
 		detail:
 			removable.kind !== 'planned'
 				? removable.message
-				: `Deletes ${level.name} and its ${levelContentsWords(contents)}. What rests on it stays where it is.`,
+				: `Deletes ${level.name} and its ${levelContentsWords(contents, geometry, levelId).replaceAll(' · ', ', ')}.${stays}`,
 		run: async (): Promise<StageCardActionOutcome> => {
 			const outcome = await services.authoring.accept(levelRemoveIntent(services, levelId));
 			if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
@@ -130,22 +140,4 @@ export function layoutLevelActions(
 		},
 	});
 	return actions;
-}
-
-/** `3 spaces, 14 walls, 1 slab` for the delete disclosure (§6.11). */
-function levelContentsWords(contents: ReturnType<typeof levelContents>): string {
-	const words = [
-		`${contents.spaces} ${contents.spaces === 1 ? 'space' : 'spaces'}`,
-		`${contents.walls} ${contents.walls === 1 ? 'wall' : 'walls'}`,
-		...(contents.openings === 0
-			? []
-			: [`${contents.openings} ${contents.openings === 1 ? 'opening' : 'openings'}`]),
-		...(contents.regions === 0
-			? []
-			: [`${contents.regions} ${contents.regions === 1 ? 'region' : 'regions'}`]),
-		...(contents.objects === 0
-			? []
-			: [`${contents.objects} ${contents.objects === 1 ? 'object' : 'objects'}`]),
-	];
-	return words.join(', ');
 }

@@ -5,12 +5,16 @@
  * recomputes these two parameters, and nothing else writes them. The binding is
  * a small owner so the coordinator only registers the consumer.
  */
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { stagePlanCut } from '../stage-plan-cut';
+import { nextStoreySlabUndersides } from '../stage-reveal-interior';
 import type { StageHeightSheet, StageHorizonLevel } from '../stage-height-sheet';
 
 export function createHorizonPlanCut(input: {
 	readonly sheet: () => StageHeightSheet;
 	readonly levels: () => readonly StageHorizonLevel[];
+	/** The accepted compile, for the next storey's slab undersides (§6.4's `B`). */
+	readonly geometry: () => Pick<CompiledLayoutGeometry, 'regions'>;
 	readonly setParameters: (parameters: {
 		readonly cutHeightMeters: number;
 		readonly depthMeters: number;
@@ -25,6 +29,7 @@ export function createHorizonPlanCut(input: {
 				levels,
 				levelId: sheet.levelId(),
 				heightMeters: sheet.height(),
+				nextStoreySlabUndersidesMeters: slabUndersides(levels, sheet, input.geometry()),
 			});
 			input.setParameters({
 				cutHeightMeters: cut.cutHeightMeters,
@@ -32,4 +37,18 @@ export function createHorizonPlanCut(input: {
 			});
 		},
 	};
+}
+
+/** The undersides the cut clamps to, read at the sheet's current horizon. */
+export function slabUndersides(
+	levels: readonly StageHorizonLevel[],
+	sheet: Pick<StageHeightSheet, 'levelId' | 'height'>,
+	geometry: Pick<CompiledLayoutGeometry, 'regions'>,
+): readonly number[] {
+	const datum = levels.find((level) => level.id === sheet.levelId())?.elevationMeters ?? 0;
+	return nextStoreySlabUndersides({
+		geometry,
+		levels,
+		horizonMeters: datum + sheet.height(),
+	});
 }

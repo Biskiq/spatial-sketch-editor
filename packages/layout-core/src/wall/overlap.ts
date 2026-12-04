@@ -18,6 +18,9 @@
  * construction because their overlap is already a canonical topology refusal,
  * not permitted placement.
  *
+ * Only Walls on the same Level can coincide: a storey's Walls copied onto
+ * the Level above stand over them, not on them.
+ *
  * Pure and read-only: no allocation, no document mutation, no persistence.
  */
 import { topologyComponentKeyByWallId } from '../room/topology-components';
@@ -59,6 +62,8 @@ export type LayoutWallOverlapObservation = {
 type WallPolyline = {
 	readonly wallId: string;
 	readonly componentKey: string;
+	/** Walls on different Levels stack; they never coincide (ML8). */
+	readonly levelId: string;
 	readonly points: readonly LayoutVec2[];
 	readonly minX: number;
 	readonly maxX: number;
@@ -101,6 +106,7 @@ function wallPolyline(
 	return {
 		wallId: wall.id,
 		componentKey,
+		levelId: wall.levelId,
 		points,
 		minX,
 		maxX,
@@ -283,6 +289,7 @@ function broadPhasePairs(polylines: readonly WallPolyline[]): {
 		active.length = kept;
 		for (const candidate of active) {
 			if (candidate.wall.componentKey === current.wall.componentKey) continue;
+			if (candidate.wall.levelId !== current.wall.levelId) continue;
 			candidatePairs += 1;
 			if (
 				candidate.wall.maxZ + LAYOUT_WALL_OVERLAP_EPSILON < current.wall.minZ ||

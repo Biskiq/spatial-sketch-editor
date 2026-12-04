@@ -55,7 +55,7 @@ import { providePrivateLibrary } from '$lib/authoring/library/private-library-pr
 import { createModelAnalysisCache } from '$lib/render/materials/model-derivative-analysis';
 import { createVerifiedProjectImageCache } from '$lib/authoring/artwork/project-image-cache';
 import { wireStageProjectEpoch } from '$lib/authoring/workspace/host/wiring/stage-project-epoch';
-import { stopPreviewOperations } from '$lib/authoring/workspace/host/wiring/stage-preview-stop';
+import { stopPreviewOperations } from '$lib/authoring/stage/stage-preview-stop';
 import { eyeOfInspectionPose } from '@portfolio/camera-core/viewport';
 import { pickThroughSlice } from '$lib/authoring/stage/slice/stage-slice-pick';
 import { createStagePressTracker } from '$lib/authoring/stage/stage-input';
@@ -341,7 +341,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			armWorldTool: (tool) => commands.armWorldTool(tool),
 			services: () => stageEpoch.services,
 			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
-			revealLevel: () => readings.ports.levelSlice(),
+			revealLevel: () => readings.ports.revealInterior(),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
 			liftControl: () => readings.liftControl,

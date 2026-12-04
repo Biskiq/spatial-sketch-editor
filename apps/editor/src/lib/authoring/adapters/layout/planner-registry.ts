@@ -12,6 +12,7 @@ import { createLayoutCompileContext, plannerInContext } from './compile-context'
 import { createDrawingPlanners } from './drawing-planners';
 import { createJoinPlanners } from './join-planners';
 import { createLevelPlanners } from './level-planners';
+import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
 import { createOpeningPlanners } from './opening-planners';
 import { createOpeningRepeatPlanners } from './opening-repeat';
 import { createOpenSidePlanners } from './open-side-planners';
@@ -42,7 +43,9 @@ export function registerLayoutPlanners(
 		...createOpeningRepeatPlanners(),
 		// ML8 lifts the capability, so the Level operations the Card, the Index
 		// and the Level control address join the same registry.
-		...createLevelPlanners(),
+		// The carry host is the same one the Level Card's preview reads, so the
+		// disclosure and the committed carry are one plan.
+		...createLevelPlanners({ carryHost: architecturalMovementHost }),
 	].map((planner) => plannerInContext(compileContext, planner));
 	for (const planner of planners) {
 		const registration = register(planner);

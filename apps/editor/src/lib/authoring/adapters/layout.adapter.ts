@@ -50,6 +50,7 @@ import { createRegionGestureSession } from './layout/region-gesture-session';
 import { createOpenSideGestureSession } from './layout/open-side-gesture-session';
 import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
 import { createLayoutContributions } from './layout/layout-contributions';
+import { levelDatumStagePreviews } from './layout/level-datum-proposal';
 
 export const createAdapter: StageAdapterFactory = (services) => {
 	// The live Lift reading answers lifted outlines; the Section answers first while presented.
@@ -596,12 +597,12 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			): readonly StageCandidatePreview[] {
 				const y = adapterContext.snapshot.domain.datumMeters;
 				const priority =
+					levelDatumStagePreviews(services, presenter, adapterContext.snapshot) ??
 					room.previews(adapterContext, y) ??
 					region.previews(adapterContext, y) ??
-					wall.scalarPreviews(y);
+					wall.scalarPreviews(y) ??
+					openSide.previews(y);
 				if (priority !== null) return priority;
-				const openSidePreview = openSide.previews(y);
-				if (openSidePreview !== null) return openSidePreview;
 				if (
 					!wall.active &&
 					!junction.active &&
@@ -611,7 +612,6 @@ export const createAdapter: StageAdapterFactory = (services) => {
 					const settled = settledPreviews(adapterContext, y, settledRefusal);
 					if (settled !== null) return settled;
 				}
-
 				const manipulationPreview =
 					wall.refusedPreviews(y, refusal) ??
 					roundRadius.previews(y) ??
