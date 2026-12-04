@@ -398,11 +398,16 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		get artworkScope(): ArtworkScope {
 			void artworkRevision;
 			if (!artworkDisposed && !input.session.isCurrent(artworkToken)) {
-				queueMicrotask(artworkScope.dispose);
+				const stale = artworkScope;
 				artworkToken = input.session.token();
-				artworkPickingFailures = new Map();
-				artworkNotice = null;
 				artworkScope = createStageArtworkScope();
+				// Clearing failures is state work; it must run outside the derived /
+				// template read that asks for the new scope.
+				queueMicrotask(() => {
+					stale.dispose();
+					artworkPickingFailures = new Map();
+					artworkNotice = null;
+				});
 			}
 			return artworkScope;
 		},
