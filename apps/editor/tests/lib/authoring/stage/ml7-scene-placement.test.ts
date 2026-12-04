@@ -522,3 +522,56 @@ describe('ML7 — two-Level qualified surfaces', () => {
 		expect(projected[0]?.[1]).toBe(4);
 	});
 });
+
+describe('ML9 — a fixture under an upper storey overhang', () => {
+	// The upper storey is twice as deep as the Ground one: from z 4 to 8 its
+	// floor membrane stands over bare ground and publishes a soffit.
+	const layout = stackStoreys(storey('ground', 0, 3, 4), storey('upper', 3.5, 3, 8));
+	const geometry = compileWallFirstLayoutGeometry(layout).geometry;
+	const generationId = sceneSupportGenerationId('ml9-overhang');
+
+	it('keeps the ground datum beneath an overhang beside the storey above', () => {
+		const below = resolveSceneSupportAtOrBelowOnGeometry({
+			geometry,
+			generationId,
+			point: [6, 6],
+			ceiling: 1.2,
+		});
+		expect(below.kind).toBe('resolved');
+		if (below.kind !== 'resolved') return;
+		expect(below.support.elevation).toBe(0);
+		expect(below.support.witnesses).toEqual([]);
+
+		const unchosen = resolveSceneSupportOnGeometry({
+			geometry,
+			generationId,
+			point: [6, 6],
+			requiredElevation: null,
+		});
+		expect(unchosen.kind).toBe('refused');
+		if (unchosen.kind !== 'refused') return;
+		expect(unchosen.candidates.map(({ elevation }) => elevation).sort()).toEqual([0, 3.5]);
+
+		const overhead = resolveSceneOverheadSupportOnGeometry({
+			geometry,
+			generationId,
+			point: [6, 6],
+			aboveElevation: below.support.elevation,
+		});
+		expect(overhead.kind).toBe('resolved');
+		if (overhead.kind !== 'resolved') return;
+		expect(overhead.support.elevation).toBeCloseTo(3.5, 9);
+	});
+
+	it('lets a base-storey floor decide its own point, as before', () => {
+		const inside = resolveSceneSupportOnGeometry({
+			geometry,
+			generationId,
+			point: [6, 2],
+			requiredElevation: 0,
+		});
+		expect(inside.kind).toBe('resolved');
+		if (inside.kind !== 'resolved') return;
+		expect(inside.support.witnesses[0]?.floorId).toBe('ground');
+	});
+});

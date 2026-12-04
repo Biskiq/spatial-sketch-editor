@@ -171,6 +171,50 @@ describe('Card fixed end for Wall Length', () => {
 		expect(option(target, 'start')?.getAttribute('aria-pressed')).toBe('false');
 	});
 
+	it('keeps a typed draft across a rebuild of the same Wall, so Enter commits what was typed (ML9)', async () => {
+		const first = writer({ kind: 'wall', id: 'wall-a' }, [field('height', 'Height', '3.3')]);
+		const second = writer({ kind: 'wall', id: 'wall-a' }, [field('height', 'Height', '3.3')]);
+		const third = writer({ kind: 'wall', id: 'wall-a' }, [field('height', 'Height', '3')]);
+		vi.mocked(createCardFieldsInstrument)
+			.mockReturnValueOnce(first.instrument)
+			.mockReturnValueOnce(second.instrument)
+			.mockReturnValue(third.instrument);
+		const cell = reactiveCell(servicesFor({ kind: 'wall', id: 'wall-a' }));
+		const target = document.createElement('div');
+		document.body.append(target);
+		const component = mount(LayoutCardFields, {
+			target,
+			props: {
+				get services() {
+					return cell.value;
+				}
+			}
+		});
+		cleanup = () => {
+			cleanup = undefined;
+			void unmount(component);
+		};
+		await tick();
+		const input = target.querySelector<HTMLInputElement>('input[data-field="height"]')!;
+		input.value = '3';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(first.edit).toHaveBeenCalledWith('height', '3');
+
+		// The accepted read changes while the creator types: a fresh controller.
+		cell.value = servicesFor({ kind: 'wall', id: 'wall-a' });
+		await tick();
+		expect(second.edit).toHaveBeenCalledWith('height', '3');
+
+		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		await tick();
+		expect(second.commit).toHaveBeenCalledWith('height');
+
+		// After the commit an accepted rebuild starts clean: no draft is replayed.
+		cell.value = servicesFor({ kind: 'wall', id: 'wall-a' });
+		await tick();
+		expect(third.edit).not.toHaveBeenCalled();
+	});
+
 	it('follows a new subject back to Start instead of keeping a stale choice', async () => {
 		const first = writer({ kind: 'wall', id: 'wall-a' }, [field('length', 'Length')], 'end');
 		const second = writer({ kind: 'wall', id: 'wall-b' }, [field('length', 'Length')], 'start');

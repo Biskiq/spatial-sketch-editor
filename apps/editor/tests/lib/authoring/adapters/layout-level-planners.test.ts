@@ -51,6 +51,7 @@ import {
 } from '$lib/authoring/adapters/layout/level-card';
 import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
 import { layoutLevelActions } from '$lib/authoring/adapters/layout/level-actions';
+import { workHereActions } from '$lib/authoring/adapters/layout/work-here-action';
 import { levelDatumProposalFor } from '$lib/authoring/adapters/layout/level-datum-proposal';
 import { acceptFloorAbove, planFloorAbove } from '$lib/authoring/adapters/layout/floor-above-accept';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
@@ -581,5 +582,38 @@ describe('ML8 · a Level elevation commits only its live revision-qualified prop
 		envelope = s.now();
 		expect(store.committable({ levelId: galleryId, elevation: 3.5, carry: true })).toBeNull();
 		expect(store.current()).toBeNull();
+	});
+});
+
+describe('Work here (§6.6, ML9)', () => {
+	it('offers the subject\'s own Level only while the sheet is elsewhere, and only navigates', async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document);
+		const envelope = s.now();
+		const geometry = compileLayoutDocumentFreshly(envelope.units.layout.data).geometry;
+		const snapshot = attachUnitStageSource(
+			{
+				sourceKind: UNIT_SOURCE_KIND,
+				sourceVersion: UNIT_SOURCE_VERSION,
+				domain: { geometry, layoutLevelId: 'ground' },
+			} as unknown as StageReadSnapshot,
+			envelope,
+		);
+		const wallId = envelope.units.layout.data.walls.find(
+			(wall: { levelId?: string }) => wall.levelId === 'ground',
+		)!.id;
+		const navigated: string[] = [];
+		const depth = s.coordinator.history().depth;
+		const servicesOn = (levelId: string) =>
+			({
+				stage: { snapshot: () => snapshot, heightSheet: () => ({ levelId: () => levelId }) },
+				levels: { navigate: (id: string) => navigated.push(id) },
+			}) as unknown as StageAdapterServices;
+		expect(workHereActions(servicesOn('ground'), 'wall', wallId)).toEqual([]);
+		const [action] = workHereActions(servicesOn(galleryId), 'wall', wallId);
+		expect(action?.compactLabel).toBe('On ground · Work here');
+		expect(await action!.run()).toEqual({ kind: 'accepted' });
+		expect(navigated).toEqual(['ground']);
+		expect(s.coordinator.history().depth).toBe(depth);
 	});
 });

@@ -351,7 +351,7 @@ export function evaluateLayoutPlan(
 		};
 	}
 
-	const tiers = planTiers(compiled, context.datumMeters);
+	const tiers = context.vertical === 'whole' ? null : planTiers(compiled, context.datumMeters);
 	const measurement = measurementContext(parameters, context, tiers);
 	const candidates: readonly Candidate[] = [
 		...wallCandidates(compiled),

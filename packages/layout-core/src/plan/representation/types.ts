@@ -87,6 +87,15 @@ export type PlanSourceContext = {
 	readonly target: LayoutVec2;
 	/** The evaluated level's datum in project-world meters. */
 	readonly datumMeters: number;
+	/**
+	 * The vertical reading. `storey` (the default) is the §6.4 Plan of the Level at
+	 * `datumMeters`: on a multi-Level compile its tiers exclude what lies wholly
+	 * beyond the next datum or at or beneath this one. `whole` evaluates every
+	 * Level as a single-Level compile is evaluated — no tiers, no Level-below trace —
+	 * which is the 3D reading's candidate set, where every visible subject on every
+	 * Level is pickable (§6.6, §6.12).
+	 */
+	readonly vertical?: 'storey' | 'whole';
 };
 
 export type PlanFragmentGeometry =

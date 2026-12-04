@@ -753,9 +753,8 @@ export function createPlanRetainer(): PlanRetainer {
 				};
 			}
 
-			// Tiers are a derivation input: a neighbouring datum moves the cut, depth
-			// bottom, presence and trace without touching the working datum.
-			const tiers = planTiers(compiled, context.datumMeters);
+			// Tiers are a derivation input: a neighbouring datum moves cut, depth and trace.
+			const tiers = context.vertical === 'whole' ? null : planTiers(compiled, context.datumMeters);
 			// Everything the derivation reads, in one unambiguous string. The generation is
 			// deliberately absent: a new generation changes the fragments, never a derivation.
 			const nextDerivation = JSON.stringify([

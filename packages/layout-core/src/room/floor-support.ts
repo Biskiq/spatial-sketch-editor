@@ -41,6 +41,7 @@ export type {
 } from './floor-support/contracts';
 export {
 	layoutDatumElevation,
+	datumFloorId,
 	datumSupportCandidate,
 	polygonContainsWithTolerance,
 	queryFloorSupports,

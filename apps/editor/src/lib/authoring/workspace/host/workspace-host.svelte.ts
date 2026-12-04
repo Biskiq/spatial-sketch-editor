@@ -265,7 +265,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		shell: () => shell,
 		selection: selected.get,
 		cardIdentity: () => selectionView().cardIdentity ?? null,
-		floorDatum: ready.datumMeters,
 		closeSelection: () => commands.closeSelection(),
 		clearStageSelection: () => selected.clear(stageEpoch.facade),
 		preview: () => previewController,

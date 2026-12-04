@@ -178,6 +178,8 @@ const allowed = new Map<string, readonly string[]>([
 			'./drawing-planners',
 			'./ink',
 			'./layout-card-actions',
+			// ML9 §6.6 — `Work here` on a Card whose subject is on another Level.
+			'./work-here-action',
 			'./layout-deletion-preview',
 			'./layout-marks',
 			'./layout-subjects',

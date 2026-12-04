@@ -320,17 +320,19 @@
 	.lower-column[hidden] {
 		display: none;
 	}
-	/* The old second line, with the new tools beside it rather than replacing it. */
+	/* The old second line, with the new tools beside it rather than replacing it. Where the
+	   Index floats (860–1100 px) the line keeps clear of it like the Library: the Index never
+	   overlays the reading and Level controls (#408, ML9). */
 	.view-line {
 		position: absolute;
 		top: 10px;
-		left: calc(10px + var(--index-cover, 0px));
+		left: calc(10px + var(--library-index-cover, var(--index-cover, 0px)));
 		z-index: 8;
 		display: flex;
 		align-items: flex-start;
 		flex-wrap: wrap;
 		gap: 6px;
-		max-width: calc(100% - 20px - var(--index-cover, 0px));
+		max-width: calc(100% - 20px - var(--library-index-cover, var(--index-cover, 0px)));
 	}
 	.view-line > :global(*) {
 		pointer-events: auto;
@@ -378,7 +380,7 @@
 	.stage-actions {
 		position: absolute;
 		top: 54px;
-		left: calc(10px + var(--index-cover, 0px));
+		left: calc(10px + var(--library-index-cover, var(--index-cover, 0px)));
 		z-index: 6;
 		display: flex;
 		gap: 0.4rem;

@@ -93,13 +93,17 @@ describe('S03 investigation — retained Layout halo', () => {
 		const { facade } = await mount(await enclosureWithDoor());
 		const id = evaluate(facade);
 		const walls = facade.eligibleFragments().filter((fragment) => fragment.ref.sourceKind === 'wall');
+		const compiled = facade.snapshot().domain.geometry.walls;
 		let example: { css: readonly [number, number]; separation: number } | null = null;
 		for (const fragment of walls) {
-			if (fragment.geometry.kind !== 'span') continue;
+			if (fragment.geometry.kind !== 'span' || example !== null) continue;
+			// In 3D a face under the pointer outranks a near miss, so a halo answers only
+			// off every drawn face: just past a Wall's top edge.
+			const top = compiled.find((wall) => wall.wallId === fragment.ref.sourceId)?.height ?? 0;
 			for (const endpoint of [fragment.geometry.start, fragment.geometry.end]) {
-				const projected = facade.projectWorld([endpoint[0], fragment.elevationMeters, endpoint[1]], id);
+				const projected = facade.projectWorld([endpoint[0], top, endpoint[1]], id);
 				if (projected.kind !== 'projected') continue;
-				for (let dx = -7; dx <= 7 && example === null; dx++) for (let dy = -7; dy <= 7 && example === null; dy++) {
+				for (let dx = -7; dx <= 7 && example === null; dx += 2) for (let dy = -7; dy <= 7 && example === null; dy += 2) {
 					const css: [number, number] = [projected.css[0] + dx, projected.css[1] + dy];
 					const hit = facade.resolveSourceHit({ evaluationId: id, css });
 					const ray = facade.pointerRay(css, id);

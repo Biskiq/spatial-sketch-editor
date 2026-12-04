@@ -43,6 +43,7 @@ import {
 	stopEntryViewId,
 	stopsGuiding,
 	viewFactsOf,
+	viewStoreyDatum,
 	type ExperienceReach,
 	type GuidedViewPosition,
 	type ExperienceSubject,
@@ -333,11 +334,10 @@ export function createExperienceController(
 		void version;
 		return readSnapshot() ?? stageEnvelope(readServices().stage.snapshot());
 	});
-	/** The Floor datum the accepted Stage read carries; eye heights are relative to it. */
-	const datumMeters = $derived.by(() => {
+	/** The accepted Levels (a test double may carry no domain); eye heights read their storey. */
+	const levels = $derived.by(() => {
 		void version;
-		// A host read always carries its domain; a controller-only test double may not.
-		return readServices().stage.snapshot().domain?.datumMeters ?? 0;
+		return readServices().stage.snapshot().domain?.levels ?? [];
 	});
 
 	const experiences = $derived(snapshot.units.experience.data.experiences);
@@ -370,7 +370,7 @@ export function createExperienceController(
 			snapshot.units.camera.data.views,
 			subject.viewId,
 			subject.presentationId,
-			datumMeters,
+			levels,
 		);
 	});
 	const selectedStop = $derived.by(() => {
@@ -607,7 +607,7 @@ export function createExperienceController(
 		snapshot: () => snapshot,
 		current: () => current,
 		selectedPresentation: () => selectedPresentation,
-		datumMeters: () => datumMeters,
+		datumMeters: (eyeYMeters: number) => viewStoreyDatum(levels, eyeYMeters),
 		draftLabel: () => draftLabel,
 		resetDraftLabel: () => (draftLabel = DRAFT_EXPERIENCE_LABEL),
 		feedback: () => feedback?.text ?? '',
@@ -808,7 +808,7 @@ export function createExperienceController(
 		viewFacts: (viewId: string) =>
 			current === null
 				? null
-				: viewFactsOf(current, snapshot.units.camera.data.views, viewId, undefined, datumMeters),
+				: viewFactsOf(current, snapshot.units.camera.data.views, viewId, undefined, levels),
 		resolveContinuation: (stopId: string) =>
 			current === null ? null : resolveStopContinuation(current, contextGuide, stopId),
 		viewStops: (viewId: string) =>
