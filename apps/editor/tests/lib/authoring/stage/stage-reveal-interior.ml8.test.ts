@@ -20,7 +20,8 @@ import {
 	nextStoreySlabUndersides,
 } from '$lib/authoring/stage/stage-reveal-interior';
 import { stagePlanCut } from '$lib/authoring/stage/stage-plan-cut';
-import { slabUndersides } from '$lib/authoring/stage/facade/horizon-cut';
+import { createHorizonPlanCut, slabUndersides } from '$lib/authoring/stage/facade/horizon-cut';
+import { createPlanView } from '$lib/authoring/stage/facade/plan-view';
 import type { StageHorizonLevel } from '$lib/authoring/stage/stage-height-sheet';
 import { artworkHostWallId } from '$lib/authoring/movement-carry-host';
 import {
@@ -177,8 +178,53 @@ describe('ML8 · an image hangs on the Wall its back lies on', () => {
 		// Facing into the Wall, or hanging well off it, it hangs on nothing.
 		expect(artworkHostWallId(geometry, image([6, 4.75, face], Math.PI))).toBeNull();
 		expect(artworkHostWallId(geometry, image([6, 4.75, 1.5], 0))).toBeNull();
+		// The editor's hung contact, not a centreline band: 5 cm off the face is
+		// free-standing, and a frame running past the Wall's end hangs on nothing.
+		expect(artworkHostWallId(geometry, image([6, 4.75, face + 0.05], 0))).toBeNull();
+		expect(artworkHostWallId(geometry, image([0.1, 4.75, face], 0))).toBeNull();
 		// At Ground height the Ground Wall below hosts it, not the Gallery's.
 		const ground = artworkHostWallId(geometry, image([6, 1.5, face], 0));
 		expect(geometry.walls.find((wall) => wall.wallId === ground)?.floorId).toBe('ground');
+	});
+});
+
+describe('ML8 · Go to level re-slices the Index Plan on the working Level', () => {
+	it("evaluates the horizon cut from the sheet's Level, so the Gallery's Walls are included there", () => {
+		const { document, geometry, galleryId } = stacked();
+		const levels = horizonLevels(document);
+		const snapshot = {
+			compileGeneration: 'g1',
+			domain: {
+				geometry,
+				datumMeters: 0,
+				levels: levels.map((level) => ({ ...level })),
+			},
+		};
+		let working = 'ground';
+		const view = createPlanView({ snapshot: () => snapshot as never, target: () => [6, 0, 2] });
+		// The facade's own wiring: every horizon move pushes the cut and its datum.
+		const cut = createHorizonPlanCut({
+			sheet: () => ({ levelId: () => working, height: () => 0, setLevels: () => undefined }) as never,
+			levels: () => levels,
+			geometry: () => geometry,
+			setParameters: (parameters) => view.setPlanParameters(parameters),
+		});
+		const galleryWalls = new Set(
+			geometry.walls.filter((wall) => wall.floorId === galleryId).map((wall) => wall.wallId),
+		);
+		const galleryRows = () => {
+			const result = view.plan();
+			if (result.kind !== 'evaluated') throw new Error('plan refused');
+			return result.plan.membership.filter(
+				(row) => row.sourceKind === 'wall' && galleryWalls.has(row.sourceId),
+			);
+		};
+		cut.apply();
+		expect(galleryRows().length).toBeGreaterThan(0);
+		expect(galleryRows().every((row) => row.reason !== 'included')).toBe(true);
+		// Go to level: the sheet's Level changes, the cut stays 1.2 m above it.
+		working = galleryId;
+		cut.apply();
+		expect(galleryRows().every((row) => row.reason === 'included')).toBe(true);
 	});
 });

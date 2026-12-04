@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 120,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 95,
@@ -524,11 +524,6 @@
 			"path": "packages/layout-core/src/geometry/types.ts",
 			"lines": 673,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
-		},
-		{
-			"path": "apps/editor/src/lib/authoring/adapters/layout/layout-card-actions.ts",
-			"lines": 633,
-			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",

@@ -7,8 +7,10 @@
  *
  * ## Two realizations, one predicate
  *
- * A **Level** cut uses the two native clipping planes exactly as SL1 shipped:
- * keep below the cut and, when the depth is finite, keep above the lower bound.
+ * A **Level** cut keeps below the cut and, when the depth is finite, above the
+ * lower bound. It writes the two native planes as SL1 shipped (WebGL readers)
+ * **and** the mask's Level band, because r187's node renderer ignores
+ * `material.clippingPlanes`: on the WebGPU Stage the band is what discards.
  * A **drawn** cut keeps both native planes at keep-all and uses the finite-segment
  * discard supplied by the one TSL predicate (`slice-clip-mask.ts`), whose CPU twin
  * is `sliceHides` in `slice-cut.ts`.
@@ -49,6 +51,7 @@ import {
 	NEVER_CUT_TOP_Y,
 	restoreSliceClipUniforms,
 	snapshotSliceClipUniforms,
+	writeLevelBandUniforms,
 	writeSliceClipUniforms,
 	type SliceClipMasks,
 	type SliceClipUniforms,
@@ -117,6 +120,12 @@ function nativePlanesOf(resolved: ResolvedSlice | null): readonly Plane[] {
 function maskStateOf(resolved: ResolvedSlice | null) {
 	const scratch = createSliceClipUniforms();
 	writeSliceClipUniforms(scratch, resolved?.kind === 'drawn' ? resolved : null);
+	writeLevelBandUniforms(
+		scratch,
+		resolved === null || resolved.kind === 'drawn'
+			? null
+			: { topY: resolved.cutY, bottomY: resolved.lowerY },
+	);
 	return snapshotSliceClipUniforms(scratch);
 }
 
@@ -225,6 +234,7 @@ export function createStageClip(): StageClip {
 					plane.copy(keepAll());
 				});
 				sliceUniforms.mode.value = 0;
+				writeLevelBandUniforms(sliceUniforms, null);
 				// The cutaway is a viewing state too: a snapshot is the world as built.
 				sliceUniforms.cutawayTopY.value = NEVER_CUT_TOP_Y;
 			}

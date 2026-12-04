@@ -35,7 +35,7 @@ import {
 	type StageReadSnapshot,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
-import { previewLevelDatum, type LevelDatumPreview } from './level-card';
+import { levelAttentionRoots, previewLevelDatum, type LevelDatumPreview } from './level-card';
 import { compileLayoutGeometryNow } from './compile-context';
 import type { LayoutCandidatePresenter } from './candidate-presenter';
 
@@ -61,6 +61,16 @@ export type LevelDatumProposalStore = {
 		readonly elevation: number;
 		readonly carry: boolean;
 	}): LevelDatumProposal | null;
+	/**
+	 * The live proposal a commit may install: planned on the accepted revision
+	 * for exactly this Level, value and carry, or `null` (stale, refused or a
+	 * different draft), in which case nothing is committed.
+	 */
+	committable(input: {
+		readonly levelId: string;
+		readonly elevation: number;
+		readonly carry: boolean;
+	}): (LevelDatumProposal & { readonly preview: { readonly kind: 'planned' } }) | null;
 	/** Present the same plan with the carry toggled. */
 	setCarry(carry: boolean): void;
 	/** End the proposal and release its lease. */
@@ -129,6 +139,18 @@ export function levelDatumProposalFor(services: StageAdapterServices): LevelDatu
 			}
 			services.stage.notifySurfaceChange();
 			return proposal;
+		},
+		committable(input) {
+			const live = store.current();
+			if (
+				live === null ||
+				live.preview.kind !== 'planned' ||
+				live.levelId !== input.levelId ||
+				live.elevation !== input.elevation ||
+				live.carry !== input.carry
+			)
+				return null;
+			return live as LevelDatumProposal & { readonly preview: { readonly kind: 'planned' } };
 		},
 		setCarry(carry) {
 			if (proposal === null || proposal.carry === carry) return;
@@ -271,7 +293,7 @@ export function levelDatumCandidatePreviews(input: {
 		}
 	}
 	const byId = new Map(input.entities.map((entity) => [entity.id, entity] as const));
-	const warned = [...new Set(movement.warnings.map((warning) => warning.rootId))].flatMap((id) => {
+	const warned = levelAttentionRoots(movement, proposal.carry).flatMap((id) => {
 		const entity = byId.get(id);
 		if (entity === undefined) return [];
 		const contact = rootContactOf(entity, input.host);

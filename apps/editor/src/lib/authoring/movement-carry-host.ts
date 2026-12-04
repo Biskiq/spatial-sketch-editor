@@ -12,20 +12,21 @@
  *   contact plane and the model offers no top face (a named limit).
  * - **Ceiling fixture:** an admitted ceiling-mounted fixture, its mount datum as
  *   the top plane and its measured outline as the canopy.
- * - **Artwork:** the compiled Wall whose side face the image's back lies on, by
- *   the hanging plane tolerance, facing out of that face, within its height.
+ * - **Artwork:** the compiled Wall the image is hung on by the editor's own
+ *   hung contact: back within `artworkIsHung`'s reach of a side face, facing
+ *   out of it, with its whole frame over that Wall's solid spans.
  *
  * Kept in this neutral authoring module, as `model-contact` is, so the Layout
  * adapter needs no Scene-adapter dependency.
  */
-import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { subjectBaseReader, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { ArchitecturalMovementHost } from '@portfolio/project-model/scene-planning';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { curatedFixtureContactMinY } from '$lib/authoring/scene/fixture-definitions';
 import { curatedFixtureVerification } from '$lib/content/fixture-verifications';
 import { getAssetById } from '$lib/content/assets';
-import { ARTWORK_HANG_PLANE_TOLERANCE_METERS } from '$lib/authoring/artwork/artwork-hanging';
+import { artworkFrameSamples, artworkOuterSize } from '$lib/authoring/artwork/artwork-wall-move';
 import { sceneModelContactMinY } from './model-contact';
 
 /** How square an image must face a Wall side to hang on it. */
@@ -44,41 +45,80 @@ function modelFootprint(
 	return footprint === undefined ? null : { width: footprint.width, depth: footprint.depth };
 }
 
+/** How far the image's back may stand off the face and still hang: `artworkIsHung`'s reach plus the placement inset. */
+const HUNG_REACH_METERS = 0.01 + 0.002;
+
+type FacePoint = { readonly wallId: string; readonly distance: number; readonly gap: number };
+
+/** Where `point` meets one compiled Wall's side face: its station and its gap off the face. */
+function faceStations(
+	wall: CompiledLayoutGeometry['walls'][number],
+	point: readonly number[],
+	facing: readonly [number, number],
+): FacePoint[] {
+	const hits: FacePoint[] = [];
+	for (let index = 0; index + 1 < wall.samples.length; index += 1) {
+		const a = wall.samples[index]!;
+		const b = wall.samples[index + 1]!;
+		const dx = b.point[0] - a.point[0];
+		const dz = b.point[1] - a.point[1];
+		const length = Math.hypot(dx, dz);
+		if (length === 0) continue;
+		const t = ((point[0]! - a.point[0]) * dx + (point[2]! - a.point[1]) * dz) / (length * length);
+		if (t < 0 || t > 1) continue;
+		const nx = -dz / length;
+		const nz = dx / length;
+		const offset = (point[0]! - a.point[0]) * nx + (point[2]! - a.point[1]) * nz;
+		const side = Math.sign(offset) || 1;
+		// The image looks out of the face it hangs on.
+		if (facing[0] * nx * side + facing[1] * nz * side < FACING_DOT) continue;
+		hits.push({
+			wallId: wall.wallId,
+			distance: a.distance + t * (b.distance - a.distance),
+			gap: Math.abs(offset) - wall.thickness / 2,
+		});
+	}
+	return hits;
+}
+
 /**
- * The Wall an image hangs on: its back within the hanging tolerance of one side
- * face, facing out of it, and its centre within the Wall's run and height.
+ * The Wall an image hangs on, by the editor's own hung contact (§6.10): its
+ * back within `artworkIsHung`'s reach of one side face, facing out of it, and
+ * its whole outer frame (`artworkFitsWall`'s nine samples) over that Wall's
+ * solid material — so a frame over an Opening, past a Wall end or merely near
+ * a centreline offset hangs on nothing and is never carried as Wall-hung.
  */
 export function artworkHostWallId(
-	geometry: Pick<CompiledLayoutGeometry, 'walls'>,
+	geometry: Pick<CompiledLayoutGeometry, 'walls' | 'floors'>,
 	entity: SceneEntity,
 ): string | null {
 	if (entity.kind !== 'artwork') return null;
-	const [x, y, z] = entity.position;
 	if (Math.abs(entity.rotation[0]) > 1e-6 || Math.abs(entity.rotation[2]) > 1e-6) return null;
 	const yaw = entity.rotation[1];
 	const facing: readonly [number, number] = [Math.sin(yaw), Math.cos(yaw)];
-	let best: { readonly wallId: string; readonly gap: number } | null = null;
+	const frame = artworkFrameSamples(entity.position, yaw, artworkOuterSize(entity));
+	const baseOf = subjectBaseReader(geometry);
+	let best: FacePoint | null = null;
 	for (const wall of geometry.walls) {
-		if (y < wall.bounds3.min[1] - 1e-6 || y > wall.bounds3.max[1] + 1e-6) continue;
-		for (let index = 0; index + 1 < wall.samples.length; index += 1) {
-			const a = wall.samples[index]!.point;
-			const b = wall.samples[index + 1]!.point;
-			const dx = b[0] - a[0];
-			const dz = b[1] - a[1];
-			const length = Math.hypot(dx, dz);
-			if (length === 0) continue;
-			const t = ((x - a[0]) * dx + (z - a[1]) * dz) / (length * length);
-			if (t < 0 || t > 1) continue;
-			// Left normal of the run; a side face is either sign of it.
-			const nx = -dz / length;
-			const nz = dx / length;
-			const offset = (x - a[0]) * nx + (z - a[1]) * nz;
-			const side = Math.sign(offset) || 1;
-			const gap = Math.abs(Math.abs(offset) - wall.thickness / 2);
-			if (gap > ARTWORK_HANG_PLANE_TOLERANCE_METERS) continue;
-			// The image looks out of the face it hangs on.
-			if (facing[0] * nx * side + facing[1] * nz * side < FACING_DOT) continue;
-			if (best === null || gap < best.gap) best = { wallId: wall.wallId, gap };
+		const base = baseOf(wall);
+		const solid = (point: readonly number[], distance: number) =>
+			wall.solidSpans.some(
+				(span) =>
+					distance >= span.startDistance - 1e-6 &&
+					distance <= span.endDistance + 1e-6 &&
+					point[1]! >= base + span.bottomY - 1e-6 &&
+					point[1]! <= base + span.topY + 1e-6,
+			);
+		for (const centre of faceStations(wall, entity.position, facing)) {
+			if (centre.gap < -1e-3 || centre.gap > HUNG_REACH_METERS) continue;
+			if (!solid(entity.position, centre.distance)) continue;
+			const fits = frame.every((point) =>
+				faceStations(wall, point, facing).some(
+					(hit) =>
+						Math.abs(hit.gap - centre.gap) <= HUNG_REACH_METERS && solid(point, hit.distance),
+				),
+			);
+			if (fits && (best === null || centre.gap < best.gap)) best = centre;
 		}
 	}
 	return best?.wallId ?? null;
@@ -87,7 +127,7 @@ export function artworkHostWallId(
 /** The one carry host for an accepted envelope and its compiled geometry. */
 export function architecturalMovementHost(
 	envelope: ProjectEnvelope,
-	geometry: Pick<CompiledLayoutGeometry, 'walls'>,
+	geometry: Pick<CompiledLayoutGeometry, 'walls' | 'floors'>,
 ): ArchitecturalMovementHost {
 	return {
 		modelResource(entity) {

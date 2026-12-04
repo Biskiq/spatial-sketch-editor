@@ -68,6 +68,7 @@ export function layoutLevelActions(
 		});
 	}
 	for (const direction of ['above', 'below'] as const) {
+		const capture = mintLayoutIdCapture();
 		const plan = planCreateLevel(
 			document,
 			geometry,
@@ -76,7 +77,7 @@ export function layoutLevelActions(
 				direction,
 				defaultStoreyHeight: LEVEL_DEFAULT_STOREY_HEIGHT_METERS,
 			},
-			mintLayoutIdCapture(),
+			capture,
 		);
 		const created =
 			plan.kind === 'planned'
@@ -94,19 +95,30 @@ export function layoutLevelActions(
 						? 'Adds a storey beside this level.'
 						: `Adds ${created.name} at ${formatLevelElevation(created.elevation)} with no slab, then works on it.`,
 			run: async (): Promise<StageCardActionOutcome> => {
-				const before = new Set(stageLayout(services.stage.snapshot()).levels.map(({ id }) => id));
+				// The disclosed capture is the installed one; re-read against the
+				// snapshot the intent captures, the Level navigated to is the one the
+				// operation reports as created.
+				const now = services.stage.snapshot();
+				const installing = planCreateLevel(
+					stageLayout(now),
+					now.domain.geometry,
+					{
+						sourceLevelId: levelId,
+						direction,
+						defaultStoreyHeight: LEVEL_DEFAULT_STOREY_HEIGHT_METERS,
+					},
+					capture,
+				);
 				const outcome = await services.authoring.accept(
-					levelCreateIntent(services, { sourceLevelId: levelId, direction }),
+					levelCreateIntent(services, { sourceLevelId: levelId, direction, capture }),
 				);
 				if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
+				if (outcome.kind !== 'installed') return { kind: 'no-op', message: 'No level was added.' };
 				services.stage.notifySurfaceChange();
-				const added = stageLayout(services.stage.snapshot()).levels.find(
-					(entry) => !before.has(entry.id),
-				);
-				if (added !== undefined) services.levels?.navigate(added.id);
-				return outcome.kind === 'no-op'
-					? { kind: 'no-op', message: 'No level was added.' }
-					: { kind: 'accepted' };
+				const added = installing.kind === 'planned' ? installing.levelId : null;
+				if (added !== null && outcome.changes?.some(({ subjectIds }) => subjectIds.includes(added)))
+					services.levels?.navigate(added);
+				return { kind: 'accepted' };
 			},
 		});
 	}

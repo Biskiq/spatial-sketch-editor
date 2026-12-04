@@ -465,9 +465,15 @@ export function levelCarryDisclosure(
 			? `${names.get(warning.rootId) ?? 'It'} · Loses part of its support`
 			: `${names.get(warning.rootId) ?? 'It'} · Meets the moved architecture`,
 	);
-	const attention = warnings.length;
 	if (!carry) {
-		const left = movement.carried.length;
+		// Carry off moves no content: every root the plan would carry is left
+		// behind its floor, so it stays and needs attention alongside the plan's
+		// own warnings for content that stays either way.
+		const left = movement.carried.length + movement.stays.length;
+		const behind = movement.carried.map(
+			(id) => `${names.get(id) ?? 'It'} · Left behind as its floor moves`,
+		);
+		const attention = levelAttentionRoots(movement, false).length;
 		return {
 			line: [
 				'Moves only the architecture',
@@ -475,9 +481,10 @@ export function levelCarryDisclosure(
 				`${attention} ${attention === 1 ? 'needs' : 'need'} attention`,
 			].join(' · '),
 			stays,
-			warnings,
+			warnings: [...behind, ...warnings],
 		};
 	}
+	const attention = levelAttentionRoots(movement, true).length;
 	const line = [
 		`Carries ${movement.carried.length}`,
 		`${movement.stays.length} stay`,
@@ -487,6 +494,22 @@ export function levelCarryDisclosure(
 			: [`${movement.keepsPosition.length} keep position`]),
 	].join(' · ');
 	return { line, stays, warnings };
+}
+
+/**
+ * The roots the proposed movement leaves needing attention: the plan's own
+ * warnings and, with carry off, every root whose floor moves without it.
+ */
+export function levelAttentionRoots(
+	movement: ArchitecturalMovementPlan,
+	carry: boolean,
+): readonly string[] {
+	return [
+		...new Set([
+			...(carry ? [] : movement.carried),
+			...movement.warnings.map(({ rootId }) => rootId),
+		]),
+	];
 }
 
 /** The Card's facts, stamped with the one adapter id the host groups them by. */

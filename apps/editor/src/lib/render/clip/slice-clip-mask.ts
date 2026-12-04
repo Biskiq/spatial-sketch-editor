@@ -11,7 +11,16 @@
  * b = dot(p - origin, hiddenNormal)
  * hidden = |s| <= halfLength && (b > 0 || b < -depth)
  * cutaway = p.y > cutawayTopY
+ * level = p.y > levelTopY || p.y < levelBottomY
  * ```
+
+ * ## The Level band
+
+ * r187's node renderer clips only through `ClippingGroup` scene nodes; it never
+ * reads `material.clippingPlanes`. The native planes SL1 wrote therefore cut
+ * nothing on the Stage's WebGPU canvas. A Level cut is realized here instead, as
+ * two more shared uniforms on the same predicate, so it discards exactly what a
+ * drawn cut and the cutaway already do and moving it is still a uniform write.
  *
  * `p` is the world position after deformation (`positionWorld`), which for a fat
  * line is its interpolated centreline — the same intent the native GLSL patch had.
@@ -63,6 +72,9 @@ export type SliceClipUniforms = {
 	 * one predicate serves both and a cut costs no pipeline.
 	 */
 	readonly cutawayTopY: ScalarUniform;
+	/** A Level cut's kept band: discard above the top and below the bottom. */
+	readonly levelTopY: ScalarUniform;
+	readonly levelBottomY: ScalarUniform;
 };
 
 /** A TSL node the renderer evaluates; the free-form type keeps Three's generics out of the store. */
@@ -94,6 +106,8 @@ export function createSliceClipUniforms(): SliceClipUniforms {
 		halfLength: uniform(0) as unknown as ScalarUniform,
 		depth: uniform(0.1) as unknown as ScalarUniform,
 		cutawayTopY: uniform(NEVER_CUT_TOP_Y) as unknown as ScalarUniform,
+		levelTopY: uniform(NEVER_CUT_TOP_Y) as unknown as ScalarUniform,
+		levelBottomY: uniform(-NEVER_CUT_TOP_Y) as unknown as ScalarUniform,
 	};
 }
 
@@ -123,8 +137,11 @@ export function createSliceClipMask(
 	const outsideBand = across.greaterThan(0).or(across.lessThan(depth.negate()));
 	const hiddenBySegment = mode.greaterThan(0.5).and(insideSegment).and(outsideBand);
 	const hiddenByCutaway = positionWorld.y.greaterThan(cutawayTop);
+	const hiddenByLevel = positionWorld.y
+		.greaterThan(uniforms.levelTopY as unknown as Tsl)
+		.or(positionWorld.y.lessThan(uniforms.levelBottomY as unknown as Tsl));
 	return {
-		colour: hiddenBySegment.or(hiddenByCutaway).not() as unknown as MaskNode,
+		colour: hiddenBySegment.or(hiddenByCutaway).or(hiddenByLevel).not() as unknown as MaskNode,
 		// Shadows are the unclipped world: a constant true keeps every caster.
 		shadow: bool(true) as unknown as MaskNode,
 	};
@@ -154,6 +171,16 @@ export function writeSliceClipUniforms(uniforms: SliceClipUniforms, source: Slic
 	uniforms.depth.value = source.depthMeters;
 }
 
+/** Write a Level cut's kept band. `null` keeps every height. */
+export function writeLevelBandUniforms(
+	uniforms: SliceClipUniforms,
+	band: { readonly topY: number; readonly bottomY: number | null } | null,
+): void {
+	uniforms.levelTopY.value = band === null ? NEVER_CUT_TOP_Y : band.topY;
+	uniforms.levelBottomY.value =
+		band === null || band.bottomY === null ? -NEVER_CUT_TOP_Y : band.bottomY;
+}
+
 /** A plain snapshot of the values, for the as-built render's `finally`. */
 export function snapshotSliceClipUniforms(uniforms: SliceClipUniforms): {
 	readonly mode: number;
@@ -163,6 +190,8 @@ export function snapshotSliceClipUniforms(uniforms: SliceClipUniforms): {
 	readonly halfLength: number;
 	readonly depth: number;
 	readonly cutawayTopY: number;
+	readonly levelTopY: number;
+	readonly levelBottomY: number;
 } {
 	return {
 		mode: uniforms.mode.value,
@@ -172,6 +201,8 @@ export function snapshotSliceClipUniforms(uniforms: SliceClipUniforms): {
 		halfLength: uniforms.halfLength.value,
 		depth: uniforms.depth.value,
 		cutawayTopY: uniforms.cutawayTopY.value,
+		levelTopY: uniforms.levelTopY.value,
+		levelBottomY: uniforms.levelBottomY.value,
 	};
 }
 
@@ -186,6 +217,8 @@ export function restoreSliceClipUniforms(
 	uniforms.halfLength.value = state.halfLength;
 	uniforms.depth.value = state.depth;
 	uniforms.cutawayTopY.value = state.cutawayTopY;
+	uniforms.levelTopY.value = state.levelTopY;
+	uniforms.levelBottomY.value = state.levelBottomY;
 }
 
 /** Whether a material carries the Stage's clip predicate (diagnostics/tests). */

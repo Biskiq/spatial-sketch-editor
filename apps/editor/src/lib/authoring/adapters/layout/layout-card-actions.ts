@@ -27,16 +27,8 @@ import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
 import { wallFaceFrame, wallSheetFaceFrame } from '$lib/layout/wall-face';
 import type { LayoutSessionPorts } from './session-ports';
 import type { ActiveKnot } from './layout-marks';
-import { stageLayout, stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
-import {
-	FLOOR_ABOVE_DEFAULT_SLAB_THICKNESS,
-	formatLevelElevation,
-	levelContents,
-	planAddFloorAbove,
-	planCreateLevel,
-	planRemoveLevel,
-} from '@portfolio/layout-core/level';
-import { roomFloorAboveIntent } from './level-card';
+import { stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
+import { roomFloorAboveAction } from './floor-above-accept';
 import { interiorLift } from '$lib/authoring/layout/interior-lift-store.svelte';
 import {
 	droppedRoomRelationWords,
@@ -576,58 +568,4 @@ export function layoutCardActions(
 			},
 		},
 	];
-}
-
-/**
- * Room → `Add a floor above` (§6.9): the main path to a storey.
- *
- * The disclosure comes from the same canonical planner acceptance re-proves, so
- * the new Level's datum, the slab's thickness and the enclosure it copies are
- * the planner's own words. One document operation, one Undo, then explicit
- * navigation to the new Level; nothing stays linked.
- */
-function roomFloorAboveAction(
-	services: StageAdapterServices,
-	roomId: string,
-	roomName: string,
-): StageCardAction {
-	const snapshot = services.stage.snapshot();
-	const document = stageLayout(snapshot);
-	const plan = planAddFloorAbove(
-		document,
-		snapshot.domain.geometry,
-		{ roomId },
-		mintLayoutIdCapture(),
-	);
-	const made = plan.kind === 'planned' ? plan.floorAbove : undefined;
-	const created =
-		plan.kind === 'planned' && made !== undefined
-			? plan.document.levels.find((entry) => entry.id === plan.levelId)
-			: undefined;
-	const detail =
-		plan.kind !== 'planned'
-			? plan.message
-			: created === undefined || made === undefined
-				? 'Adds a storey above this room.'
-				: `Adds ${created.name} at ${formatLevelElevation(created.elevation)} with a ${FLOOR_ABOVE_DEFAULT_SLAB_THICKNESS.toFixed(2)} m slab and copies ${roomName}'s ${made.createdWallIds.length === 1 ? 'wall' : 'walls'}. Nothing stays linked, and the new level becomes the working one.`;
-	return {
-		id: 'layout-room-floor-above',
-		label: 'Add a floor above',
-		group: 'secondary',
-		disabled: plan.kind !== 'planned',
-		detail,
-		run: async (): Promise<StageCardActionOutcome> => {
-			const before = new Set(stageLayout(services.stage.snapshot()).levels.map(({ id }) => id));
-			const outcome = await services.authoring.accept(roomFloorAboveIntent(services, { roomId }));
-			if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
-			services.stage.notifySurfaceChange();
-			const added = stageLayout(services.stage.snapshot()).levels.find(
-				(entry) => !before.has(entry.id),
-			);
-			if (added !== undefined) services.levels?.navigate(added.id);
-			return outcome.kind === 'no-op'
-				? { kind: 'no-op', message: 'No floor was added.' }
-				: { kind: 'accepted' };
-		},
-	};
 }

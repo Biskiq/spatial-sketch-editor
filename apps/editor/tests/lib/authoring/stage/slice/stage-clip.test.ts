@@ -245,3 +245,18 @@ describe('the selection and Lift layers cut their clipped ink with clipInk', () 
 		}
 	});
 });
+
+describe('ML8 — a Level cut discards through the mask band (r187 ignores material planes)', () => {
+	it('writes the band with the reading, parks it for a snapshot and restores it after', () => {
+		const clip = createStageClip();
+		const band = () => [clip.sliceUniforms.levelTopY.value, clip.sliceUniforms.levelBottomY.value];
+		expect(band()).toEqual([NEVER_CUT_TOP_Y, -NEVER_CUT_TOP_Y]);
+		clip.apply({ kind: 'level', cutY: 2.95, lowerY: 0 } as never);
+		expect(band()).toEqual([2.95, 0]);
+		clip.asBuilt(() => expect(band()).toEqual([NEVER_CUT_TOP_Y, -NEVER_CUT_TOP_Y]));
+		expect(band()).toEqual([2.95, 0]);
+		// A drawn cut or no Slice keeps every height in the band.
+		clip.apply(null);
+		expect(band()).toEqual([NEVER_CUT_TOP_Y, -NEVER_CUT_TOP_Y]);
+	});
+});

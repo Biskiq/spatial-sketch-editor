@@ -208,15 +208,23 @@
 		const current = level;
 		const elevation = planned;
 		if (current === null || elevation === null || busy) return;
+		// Only the live proposal, planned on the accepted revision for this exact
+		// value and carry, is committed; anything else re-plans and waits.
+		const live = proposals.committable({ levelId: current.levelId, elevation, carry });
+		if (live === null) {
+			preview(draft ?? String(elevation));
+			refusal ??= 'The model changed under this preview. Check the new preview, then move the level.';
+			return;
+		}
 		busy = true;
 		// The accept unmounts this Card; keep the services it was opened with.
 		const [{ authoring, stage }, store] = [services, proposals];
 		try {
 			const outcome = await authoring.accept(
 				levelElevationIntent(services, {
-					levelId: current.levelId,
-					elevation,
-					carry: carry && carriedCount > 0
+					levelId: live.levelId,
+					elevation: live.elevation,
+					carry: live.carry && live.preview.movement.carried.length > 0
 				})
 			);
 			if (outcome.kind === 'refused') {

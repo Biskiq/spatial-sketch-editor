@@ -3,19 +3,18 @@
 	 * The Room Card's `Add a floor above` editor (§6.9). It plans against the
 	 * accepted document on every change, so the slab thickness and each overhead
 	 * Region's lift/leave choice are previewed before anything is committed.
-	 * Adding accepts the one document operation and returns to its new Level; a
+	 * Adding accepts the one document operation with the previewed capture, then works on the Level it used and selects the new Room; a
 	 * refusal leaves the fields showing the accepted values.
 	 */
 	import {
 		FLOOR_ABOVE_DEFAULT_SLAB_THICKNESS,
 		formatLevelElevation,
 		overheadRegionsOverRoom,
-		planAddFloorAbove,
 		type OverheadOverRoomChoice,
 	} from '@portfolio/layout-core/level';
 	import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 	import { stageLayout, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { roomFloorAboveIntent } from './level-card';
+	import { acceptFloorAbove, planFloorAbove } from './floor-above-accept';
 
 	let { services, roomId }: { services: StageAdapterServices; roomId: string } = $props();
 
@@ -24,6 +23,8 @@
 	let busy = $state(false);
 	let refusal = $state<string | null>(null);
 	let revision = $state(0);
+	/** One capture from preview to install, re-minted after each accepted floor. */
+	let capture = $state(mintLayoutIdCapture());
 	$effect(() => services.stage.onAdaptersChanged(() => (revision += 1)));
 
 	const model = $derived.by(() => {
@@ -37,12 +38,7 @@
 			(entry) => ({ ...entry, choice: choices[entry.regionId] ?? entry.choice }),
 		);
 		const choiceMap = Object.fromEntries(overhead.map((entry) => [entry.regionId, entry.choice]));
-		const plan = planAddFloorAbove(
-			document,
-			snapshot.domain.geometry,
-			{ roomId, slabThickness, overhead: choiceMap },
-			mintLayoutIdCapture(),
-		);
+		const plan = planFloorAbove(services, { roomId, slabThickness, overhead: choiceMap }, capture);
 		return { document, overhead, slabThickness, choiceMap, plan };
 	});
 
@@ -74,20 +70,13 @@
 		if (busy || plan.kind !== 'planned') return;
 		busy = true;
 		try {
-			const outcome = await services.authoring.accept(
-				roomFloorAboveIntent(services, {
-					roomId,
-					slabThickness: model.slabThickness,
-					overhead: model.choiceMap,
-				}),
+			const outcome = await acceptFloorAbove(
+				services,
+				{ roomId, slabThickness: model.slabThickness, overhead: model.choiceMap },
+				capture,
 			);
-			if (outcome.kind === 'refused') {
-				refusal = outcome.message;
-				return;
-			}
-			refusal = null;
-			services.stage.notifySurfaceChange();
-			services.levels?.navigate(plan.levelId);
+			refusal = outcome.kind === 'refused' ? (outcome.message ?? null) : null;
+			if (outcome.kind !== 'refused') capture = mintLayoutIdCapture();
 		} finally {
 			busy = false;
 		}

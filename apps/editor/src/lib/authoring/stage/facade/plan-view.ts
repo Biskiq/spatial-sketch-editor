@@ -23,6 +23,9 @@ export function createPlanView(input: {
 }) {
 	/** The host's live Plan parameters: calibration defaults plus what the host set. */
 	let planOverrides: PlanParameterOverrides = {};
+	/** The horizon's datum the cut is measured from; the admitted Layout datum until set. */
+	const datumOf = (snapshot: PlanSource) =>
+		planOverrides.datumMeters ?? snapshot.domain.datumMeters;
 	/**
 	 * The retained Plan evaluation, with the exact inputs it was produced from.
 	 *
@@ -89,7 +92,7 @@ export function createPlanView(input: {
 		const reveal = parameters.reveal.length === 0 ? '' : `r${JSON.stringify(parameters.reveal)}`;
 		return [
 			snapshot.compileGeneration,
-			snapshot.domain.datumMeters,
+			datumOf(snapshot),
 			parameters.cutHeightMeters,
 			parameters.depthMeters,
 			span,
@@ -126,7 +129,7 @@ export function createPlanView(input: {
 			const result = planRetainer.evaluate(currentSnapshot.domain.geometry, parameters, {
 				generationId: currentSnapshot.compileGeneration,
 				target,
-				datumMeters: currentSnapshot.domain.datumMeters,
+				datumMeters: datumOf(currentSnapshot),
 			});
 			const retained: PlanEvaluationResult =
 				result.kind === 'evaluated' && !targetMatters
@@ -140,7 +143,7 @@ export function createPlanView(input: {
 		return planRetainer.evaluate(currentSnapshot.domain.geometry, parameters, {
 			generationId: currentSnapshot.compileGeneration,
 			target,
-			datumMeters: currentSnapshot.domain.datumMeters,
+			datumMeters: datumOf(currentSnapshot),
 		});
 	}
 

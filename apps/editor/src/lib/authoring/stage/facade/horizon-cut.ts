@@ -18,6 +18,7 @@ export function createHorizonPlanCut(input: {
 	readonly setParameters: (parameters: {
 		readonly cutHeightMeters: number;
 		readonly depthMeters: number;
+		readonly datumMeters: number;
 	}) => void;
 }): { apply(): void } {
 	return {
@@ -31,9 +32,12 @@ export function createHorizonPlanCut(input: {
 				heightMeters: sheet.height(),
 				nextStoreySlabUndersidesMeters: slabUndersides(levels, sheet, input.geometry()),
 			});
+			// The cut height is relative to the sheet's Level, so the Plan evaluates
+			// at that datum, not the admitted Layout one (Go to level, §6.4).
 			input.setParameters({
 				cutHeightMeters: cut.cutHeightMeters,
 				depthMeters: cut.depthMeters,
+				datumMeters: cut.cutWorldMeters - cut.cutHeightMeters,
 			});
 		},
 	};

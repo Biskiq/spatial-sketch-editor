@@ -43,6 +43,7 @@ import {
 } from '$lib/authoring/adapters/layout/level-planners';
 import { layoutSubjectReference } from '$lib/authoring/adapters/layout/precision';
 import {
+	levelAttentionRoots,
 	levelCarryDisclosure,
 	levelEntityNames,
 	levelRestingCount,
@@ -50,6 +51,9 @@ import {
 } from '$lib/authoring/adapters/layout/level-card';
 import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
 import { layoutLevelActions } from '$lib/authoring/adapters/layout/level-actions';
+import { levelDatumProposalFor } from '$lib/authoring/adapters/layout/level-datum-proposal';
+import { acceptFloorAbove, planFloorAbove } from '$lib/authoring/adapters/layout/floor-above-accept';
+import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
 import type { StageReadSnapshot } from '$lib/authoring/stage/accepted-read';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
@@ -299,7 +303,15 @@ describe('ML5 · Level planners through F.4', () => {
 			() => 'a room',
 			false,
 		);
-		expect(off.line).toMatch(/^Moves only the architecture · 2 things stay where they are/);
+		// The disclosure is the movement carry off actually proposes: nothing
+		// moves, so both benches are left behind their floor and need attention.
+		expect(off.line).toBe('Moves only the architecture · 2 things stay where they are · 2 need attention');
+		expect(off.warnings.slice(0, 2)).toEqual([
+			'gallery-bench · Left behind as its floor moves',
+			'gallery-bench-2 · Left behind as its floor moves',
+		]);
+		expect(levelAttentionRoots(preview.movement, false)).toEqual(['gallery-bench', 'gallery-bench-2']);
+		expect(levelAttentionRoots(preview.movement, true)).toEqual([]);
 	});
 
 	it("Delete names the Level's slab as the Card does, and the things that stay", async () => {
@@ -325,6 +337,62 @@ describe('ML5 · Level planners through F.4', () => {
 		expect(remove?.detail).toMatch(
 			/^Deletes Level 1 and its 1 space, 4 walls, 1 slab\. 2 things resting on it stay where they are\.$/,
 		);
+	});
+
+	it('Add a floor above navigates to the Level and selects the Room the installed operation used, a reused Level included', async () => {
+		const ground = storey('ground', 0, 3);
+		const upper = { ...ground.levels[0]!, id: 'upper', name: 'Upper', elevation: 3.25 };
+		const document = { ...ground, levels: [...ground.levels, upper] } as LayoutDocument;
+		const s = await boot(document);
+		const snapshotOf = () => {
+			const envelope = s.now();
+			return attachUnitStageSource(
+				{
+					sourceKind: UNIT_SOURCE_KIND,
+					sourceVersion: UNIT_SOURCE_VERSION,
+					acceptedRevision: s.coordinator.acceptedRevision(),
+					compileGeneration: `g${s.coordinator.history().depth}`,
+					domain: {
+						geometry: compileLayoutDocumentFreshly(envelope.units.layout.data).geometry,
+						layoutLevelId: 'ground',
+					},
+				} as unknown as StageReadSnapshot,
+				envelope,
+			);
+		};
+		const navigated: string[] = [];
+		const selected: string[] = [];
+		const services = {
+			stage: {
+				snapshot: snapshotOf,
+				notifySurfaceChange: () => undefined,
+				select: (selection: { sourceId: string; sourceKind: string }) =>
+					selected.push(`${selection.sourceKind}:${selection.sourceId}`),
+			},
+			levels: { navigate: (levelId: string) => navigated.push(levelId) },
+			authoring: {
+				acceptedRevision: () => s.coordinator.acceptedRevision(),
+				accept: async (built: AuthoringIntent) => {
+					const candidate = s.preview(built);
+					const result = await s.coordinator.accept(built);
+					return result.kind === 'rejected'
+						? { kind: 'refused', message: result.message }
+						: { kind: 'installed', changes: candidate.changes };
+				},
+			},
+		} as unknown as StageAdapterServices;
+		const roomId = ground.rooms[0]!.id;
+		const capture = mintLayoutIdCapture();
+		const disclosed = planFloorAbove(services, { roomId }, capture);
+		if (disclosed.kind !== 'planned') throw new Error(disclosed.message);
+		expect(disclosed.floorAbove?.levelCreated).toBe(false);
+		const outcome = await acceptFloorAbove(services, { roomId }, capture);
+		expect(outcome).toEqual({ kind: 'accepted' });
+		// The previewed identities are the installed ones: the reused Level and its new Room.
+		expect(navigated).toEqual(['upper']);
+		expect(selected).toEqual([`room-floor:${disclosed.floorAbove!.roomId}`]);
+		expect(s.now().units.layout.data.rooms.map(({ id }) => id)).toContain(disclosed.floorAbove!.roomId);
+		expect(s.now().units.layout.data.levels.map(({ id }) => id).sort()).toEqual(['ground', 'upper']);
 	});
 
 	it('leaves content where it is when carry is off, and refuses a gate failure without installing', async () => {
@@ -467,5 +535,51 @@ describe('ML5 · Level planners through F.4', () => {
 		expect(JSON.stringify(last)).toContain('A project keeps at least one level');
 		expect((await s.coordinator.undo()).kind).toBe('restored');
 		expect(units(s.now())).toEqual(before);
+	});
+});
+
+describe('ML8 · a Level elevation commits only its live revision-qualified proposal', () => {
+	it('refuses a stale, different or refused draft and returns the live planned one', async () => {
+		const { document, galleryId } = twoStoreys();
+		const s = await boot(document, [bench('gallery-bench', [2, 3.25, 1])]);
+		let envelope = s.now();
+		const snapshotOf = () =>
+			attachUnitStageSource(
+				{
+					sourceKind: UNIT_SOURCE_KIND,
+					sourceVersion: UNIT_SOURCE_VERSION,
+					domain: { geometry: compileLayoutDocumentFreshly(envelope.units.layout.data).geometry },
+				} as unknown as StageReadSnapshot,
+				envelope,
+			);
+		const services = {
+			stage: {
+				snapshot: snapshotOf,
+				notifySurfaceChange: () => undefined,
+				session: { registerProposal: () => ({ active: true, release: () => undefined }) },
+			},
+			authoring: {},
+		} as unknown as StageAdapterServices;
+		const store = levelDatumProposalFor(services);
+		store.propose({ levelId: galleryId, elevation: 3.5, carry: true });
+		expect(store.committable({ levelId: galleryId, elevation: 3.5, carry: true })?.elevation).toBe(3.5);
+		// Another draft value or carry choice is not what the Stage previewed.
+		expect(store.committable({ levelId: galleryId, elevation: 3.6, carry: true })).toBeNull();
+		expect(store.committable({ levelId: galleryId, elevation: 3.5, carry: false })).toBeNull();
+		// A refused value never commits.
+		store.propose({ levelId: galleryId, elevation: -1, carry: true });
+		expect(store.committable({ levelId: galleryId, elevation: -1, carry: true })).toBeNull();
+		// An install under the proposal (another writer, Undo) makes it stale.
+		store.propose({ levelId: galleryId, elevation: 3.5, carry: true });
+		await s.coordinator.accept(
+			s.intent(
+				LAYOUT_LEVEL_ELEVATION_KIND,
+				{ kind: 'level', id: galleryId, levelId: galleryId },
+				{ levelId: galleryId, elevation: 3.4, carry: false },
+			),
+		);
+		envelope = s.now();
+		expect(store.committable({ levelId: galleryId, elevation: 3.5, carry: true })).toBeNull();
+		expect(store.current()).toBeNull();
 	});
 });

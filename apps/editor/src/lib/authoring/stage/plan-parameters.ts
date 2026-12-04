@@ -26,6 +26,12 @@ export type PlanParameterOverrides = {
 	readonly lateralSpanHalfWidthMeters?: number | null;
 	readonly sourceKindFilter?: readonly PlanSourceKind[] | null;
 	readonly reveal?: readonly string[];
+	/**
+	 * The world datum the cut height is measured from: the horizon's working
+	 * Level (§6.4). Not an evaluator parameter; the Plan view evaluates at it,
+	 * so Go to level re-slices the Plan and the Index membership it publishes.
+	 */
+	readonly datumMeters?: number;
 };
 
 /**
