@@ -77,17 +77,17 @@
       "usage": 1
     },
     "shelfRetry": {
-      "assetId": "5f203813-0582-42be-bf55-60017500637d",
+      "assetId": "66865932-c594-44d6-a56e-ce481b791786",
       "reason": "Cloud request failed",
       "retry": true,
       "recovered": true
     },
     "thumbnailCounts": [
-      18,
+      16,
+      14,
       12,
-      8,
-      3,
-      0
+      10,
+      8
     ],
     "peakContent": 2,
     "errors": []
@@ -170,7 +170,7 @@
       "usage": 1
     },
     "shelfRetry": {
-      "assetId": "07595399-147d-4051-be74-341fca95a837",
+      "assetId": "0a9310f7-ae57-4c92-bc6e-1e696fa5e493",
       "reason": "Cloud request failed",
       "retry": true,
       "recovered": true
@@ -178,9 +178,9 @@
     "thumbnailCounts": [
       18,
       12,
-      6,
-      0,
-      0
+      10,
+      9,
+      6
     ],
     "peakContent": 2,
     "errors": []
