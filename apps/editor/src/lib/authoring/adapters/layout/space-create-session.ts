@@ -26,7 +26,6 @@ import {
 	type StageKeyboardIntent,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-
 import { candidatePreviewOf } from './candidate-preview';
 import { layoutSubjectReference } from './drawing-planners';
 import {
@@ -38,7 +37,7 @@ import {
 	type RoomInkSnapshot,
 } from './ink';
 import { openWallFrame, wallStationAtPoint } from './precision-frames';
-import type { LayoutSessionPorts } from './session-ports';
+import { stageWorkingLevelId, type LayoutSessionPorts } from './session-ports';
 import { resolveJunctionPointSnap } from './snap';
 import { spaceCreateIntent } from './space-create-planners';
 import { pointerDatumPoint, projectedScene } from './stage-pointer';
@@ -150,7 +149,8 @@ export function createSpaceCreateSession(
 	}
 
 	function currentSource() {
-		return ports.inkTaskOpen() && services.stage.snapshot().domain.layoutLevelId === levelId;
+		const level = services.stage.heightSheet?.().levelId();
+		return ports.inkTaskOpen() && stageWorkingLevelId(services.stage.snapshot(), level) === levelId;
 	}
 
 	function sceneFor(context: StageAdapterContext) {

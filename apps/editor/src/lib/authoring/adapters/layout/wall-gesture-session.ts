@@ -56,7 +56,7 @@ import {
 	type LayoutManipulationPorts,
 	type NumericGestureTarget,
 } from './manipulation-support';
-import type { LayoutSessionPorts } from './session-ports';
+import { stageSubjectLevelId, type LayoutSessionPorts } from './session-ports';
 import { createWallScalarSession } from './wall-scalar-session';
 
 /**
@@ -914,7 +914,7 @@ export function createWallGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 			}),
 		);
 		const refusal =

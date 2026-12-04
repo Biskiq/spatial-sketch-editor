@@ -7,10 +7,17 @@ import { describe, expect, it } from 'vitest';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import { SCENE_UNIT_FORMAT_VERSION, type ScenePaletteSlot } from '@portfolio/project-model/units';
+import {
+	SCENE_UNIT_FORMAT_VERSION,
+	UNIT_SOURCE_KIND,
+	UNIT_SOURCE_VERSION,
+	type ScenePaletteSlot
+} from '@portfolio/project-model/units';
 import { createFinishPlanners } from '@portfolio/project-model/scene-planning';
 import { createColourCoatPort } from '$lib/authoring/look/colour-coat-port';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+import type { StageReadSnapshot } from '$lib/authoring/stage/accepted-read';
+import { attachUnitStageSource } from '$lib/authoring/stage/unit-stage-source';
 import {
 	admitUnitProject,
 	createUnitCoordinator,
@@ -50,7 +57,10 @@ async function harness() {
 		stage: {
 			snapshot: () => {
 				const source = coordinator.current().source;
-				return {
+				// A Layout-located target reads its subject's Level from the admitted source.
+				const read = {
+					sourceKind: UNIT_SOURCE_KIND,
+					sourceVersion: UNIT_SOURCE_VERSION,
 					acceptedRevision: coordinator.acceptedRevision(),
 					domain: {
 						scene: source.units.scene.data,
@@ -58,6 +68,7 @@ async function harness() {
 						unitRevisions: { scene: source.units.scene.header.contentRevision, layout: source.units.layout.header.contentRevision }
 					}
 				};
+				return attachUnitStageSource(read as unknown as StageReadSnapshot, source);
 			}
 		},
 		authoring: {

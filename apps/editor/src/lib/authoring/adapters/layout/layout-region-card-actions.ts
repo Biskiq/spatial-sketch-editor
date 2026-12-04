@@ -5,6 +5,7 @@
  * accepts before the click; every run is one Layout write, one Undo and the same
  * read the Card states. A floor Region names the resting objects it keeps.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
@@ -99,7 +100,7 @@ export function layoutRegionCardActions(input: {
 						projectId: snapshot.acceptedRevision.projectId,
 						revisionId: services.authoring.acceptedRevision().revisionId,
 						contentRevision: stageUnitRevision(snapshot, 'layout'),
-						levelId: snapshot.domain.layoutLevelId,
+						levelId: stageSubjectLevelId(snapshot, 'region', region.id),
 					}),
 				);
 				if (outcome.kind === 'refused') {

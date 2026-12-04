@@ -7,6 +7,7 @@
  * `Go to <Room>` links are the way back from one arc to the whole; they only
  * change the selection.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { isClosedWall, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import type {
@@ -49,7 +50,7 @@ function roomReleaseRoundAction(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevelId(snapshot, 'room', roomId),
 				}),
 			);
 			services.stage.notifySurfaceChange();

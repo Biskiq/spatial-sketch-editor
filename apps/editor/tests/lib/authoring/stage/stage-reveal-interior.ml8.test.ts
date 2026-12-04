@@ -204,10 +204,22 @@ describe('ML8 · Go to level re-slices the Index Plan on the working Level', () 
 		const view = createPlanView({ snapshot: () => snapshot as never, target: () => [6, 0, 2] });
 		// The facade's own wiring: every horizon move pushes the cut and its datum.
 		const cut = createHorizonPlanCut({
-			sheet: () => ({ levelId: () => working, height: () => 0, setLevels: () => undefined }) as never,
+			sheet: () =>
+				({
+					levelId: () => working,
+					height: () => 0,
+					setLevels: () => undefined,
+					subscribeHorizon: () => () => undefined,
+				}) as never,
 			levels: () => levels,
 			geometry: () => geometry,
 			setParameters: (parameters) => view.setPlanParameters(parameters),
+			rebind: {
+				isLive: () => false,
+				contributions: { resetMarks: () => undefined },
+				rebindAdapters: () => undefined,
+				notifyAdaptersChanged: () => undefined,
+			},
 		});
 		const galleryWalls = new Set(
 			geometry.walls.filter((wall) => wall.floorId === galleryId).map((wall) => wall.wallId),

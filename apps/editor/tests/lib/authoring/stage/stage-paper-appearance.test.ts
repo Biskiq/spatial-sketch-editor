@@ -489,7 +489,10 @@ describe('Paper Plan — appearance is a camera layer mask', () => {
 
 	it('redraws Paper when a root gains geometry or a lazy renderer arrives', () => {
 		const canvas = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte'), 'utf8');
-		expect(canvas).toContain('hasPickableBody');
+		// The footprint predicate (mounted body inside the Plan reading) is shared with Scene's Plan pick.
+		expect(canvas).toContain('planSceneDrawn(plan, geometry, scene, scenePick)');
+		const footprints = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/scene/plan-scene-footprint.ts'), 'utf8');
+		expect(footprints).toContain('pick.hasPickableBody(entityId)');
 		expect(canvas).toContain('onEntityRenderable={entityRendererReady}');
 		expect(canvas).toContain('revision={sceneRootRevision + entityRenderRevision}');
 

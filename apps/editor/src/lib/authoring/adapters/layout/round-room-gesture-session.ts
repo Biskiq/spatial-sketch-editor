@@ -15,6 +15,7 @@
  * the knob to the same 0.5 m grid every scalar grip uses, and the candidate
  * names the winning family.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import { planResizeRoundRoomRadius } from '@portfolio/layout-core/room';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
@@ -216,7 +217,7 @@ export function createRoundRoomRadiusSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: revision,
 				contentRevision,
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'room', roomId),
 			}),
 		);
 		if (outcome.kind === 'refused') publishRefusal(outcome.message);

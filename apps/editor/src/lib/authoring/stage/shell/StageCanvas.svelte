@@ -41,7 +41,7 @@
 	import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 	import type { StageGhostMesh } from '$lib/authoring/stage/stage-facade';
 	import type { StageSelectionEntry } from '$lib/authoring/stage/semantic-selection';
-	import { planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
+	import { planSceneDrawn, planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
 import { paperStageComposition, PAPER_GROUND_INK } from '../paper-plan';
 import { workspaceRectFor } from '../stage-grid';
 import { STAGE_DRAFTING_DEFAULTS, type StageDraftingState } from '../stage-drafting';
@@ -359,8 +359,8 @@ import StageMatGround from './StageMatGround.svelte';
 	const paperVisible = $derived(paperComposition.visible);
 	const paperCovers = $derived(paperComposition.covers);
 	const matVisible = $derived(!paperCovers);
-	/** Stable identity: an inline predicate would rebuild the Paper drawing every frame. */
-	const footprintMounted = (entityId: string): boolean => scenePick.hasPickableBody(entityId);
+	/** Stable per Plan reading: an inline predicate would rebuild the Paper drawing every frame. */
+	const footprintMounted = $derived(planSceneDrawn(plan, geometry, scene, scenePick));
 	/**
 	 * The quiet cut-plane cue: a neutral sheet at `datum + height`, spanning
 	 * the Layout bounds. It is drawn only while the Sheet is active, carries no

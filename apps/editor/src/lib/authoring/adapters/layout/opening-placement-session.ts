@@ -477,7 +477,7 @@ export function createOpeningPlacementSession(ports: LayoutSessionPorts): Openin
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId,
 				}),
 			);
 			if (outcome.kind === 'refused') {

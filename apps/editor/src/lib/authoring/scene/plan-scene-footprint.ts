@@ -13,8 +13,14 @@ import type {
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import type { Asset } from '$lib/types/assets';
 import type { Vec3 } from '$lib/types/scene';
-import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { geometryId } from '@portfolio/layout-core/geometry';
+import {
+	planBodyInReading,
+	planBodyReading,
+	type PlanBodyReading,
+	type PlanEvaluation,
+} from '@portfolio/layout-core/world';
 
 const CIRCLE_STEPS = 32;
 
@@ -303,4 +309,51 @@ function projectFootprint(
 		const worldZ = entity.position[2] - scaledX * sin + scaledZ * cos;
 		return [worldX, worldZ];
 	});
+}
+
+/** A Scene body's world-space bounds, as the Stage pick source reads them. */
+export type PlanSceneBodyBounds = (entityId: string) => {
+	readonly min: readonly number[];
+	readonly max: readonly number[];
+} | null;
+
+/**
+ * Whether one footprint belongs to the Plan's active vertical reading (ML8).
+ *
+ * The footprint projection is horizon-free and stays cached per Scene snapshot;
+ * this only qualifies it, by the body's world-space bounds and, with no mounted
+ * bounds, its own support Y. Paper drawing and Scene picking both ask this, so an
+ * object on another storey is neither drawn nor pickable.
+ */
+export function planSceneFootprintInReading(
+	footprint: Pick<PlanSceneFootprint, 'entityId' | 'worldY'>,
+	reading: PlanBodyReading | null,
+	bounds: PlanSceneBodyBounds,
+): boolean {
+	if (reading === null) return true;
+	const box = bounds(footprint.entityId);
+	if (box !== null) return planBodyInReading({ minY: box.min[1]!, maxY: box.max[1]! }, reading);
+	return (
+		footprint.worldY !== undefined &&
+		planBodyInReading({ minY: footprint.worldY, maxY: footprint.worldY }, reading)
+	);
+}
+
+/**
+ * Paper's footprint predicate (ML8): a mounted body inside the Plan's vertical
+ * reading, qualified exactly as Scene's Plan pick qualifies it.
+ */
+export function planSceneDrawn<S>(
+	plan: PlanEvaluation | null,
+	geometry: CompiledLayoutGeometry,
+	scene: S,
+	pick: {
+		hasPickableBody(id: string): boolean;
+		bounds(id: string, scene: S): ReturnType<PlanSceneBodyBounds>;
+	},
+): (entityId: string) => boolean {
+	const reading = plan === null ? null : planBodyReading(geometry, plan);
+	const bounds = (id: string) => pick.bounds(id, scene);
+	return (entityId) =>
+		pick.hasPickableBody(entityId) && planSceneFootprintInReading({ entityId }, reading, bounds);
 }

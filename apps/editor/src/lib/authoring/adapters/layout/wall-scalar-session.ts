@@ -7,6 +7,7 @@ import {
 	type LayoutDocumentWallFirst,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	axisTravelFromRay,
@@ -47,7 +48,6 @@ import { wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 export function createWallScalarSession({
 	services,
 	document,
-	levelId,
 	contentRevision,
 	publishRefusal,
 	settleRefusal,
@@ -299,7 +299,7 @@ export function createWallScalarSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: current.revision,
 				contentRevision,
-				levelId,
+				levelId: stageSubjectLevelId(snapshot, subject, id),
 				targets: [
 					{
 						version: 1,
@@ -309,7 +309,7 @@ export function createWallScalarSession({
 						instancePath: [],
 						location: {
 							kind: 'layout-location',
-							levelId,
+							levelId: stageSubjectLevelId(snapshot, subject, id),
 							structureInstancePath: [],
 						},
 						componentId: null,

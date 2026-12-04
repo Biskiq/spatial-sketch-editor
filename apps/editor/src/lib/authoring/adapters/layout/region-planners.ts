@@ -843,9 +843,9 @@ export function layoutRegionNameTarget(
 		name: string,
 	): Promise<{ kind: 'accepted' } | { kind: 'refused'; code: string; message: string }>;
 } {
-	const document = stageLayout(services.stage.snapshot());
+	const region = stageLayout(services.stage.snapshot()).regions.find(({ id }) => id === regionId);
 	return {
-		value: document.regions.find((region) => region.id === regionId)?.name ?? '',
+		value: region?.name ?? '',
 		async commit(name: string) {
 			const snapshot = services.stage.snapshot();
 			const outcome = await services.authoring.accept(
@@ -857,7 +857,7 @@ export function layoutRegionNameTarget(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: snapshot.domain.unitRevisions.layout,
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: region?.levelId ?? snapshot.domain.layoutLevelId,
 				}),
 			);
 			if (outcome.kind === 'refused') {

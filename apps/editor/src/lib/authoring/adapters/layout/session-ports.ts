@@ -12,6 +12,7 @@
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+export { stageSubjectLevelId, stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
 
 import type { CandidatePaperGeometry, LayoutCandidatePaper } from './candidate-preview';
 import type { LayoutCandidatePresenter } from './candidate-presenter';

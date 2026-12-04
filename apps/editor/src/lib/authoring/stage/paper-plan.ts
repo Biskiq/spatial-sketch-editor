@@ -29,6 +29,7 @@ import {
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
 import { countWork } from '@portfolio/layout-core/kernel';
+import { coincidentYield } from './paper-coincident';
 import { levelBelowLines } from './paper-level-below';
 import type { PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import { SPATIAL_PAINT_ROLES } from '$lib/design/spatial-paint';
@@ -892,8 +893,7 @@ export function buildPaperPlan(
 				polygons,
 			};
 		});
-
-	return { lines, fills, footprints };
+	return { lines: coincidentYield(lines, compiled.floors.length > 1), fills, footprints };
 }
 
 /**

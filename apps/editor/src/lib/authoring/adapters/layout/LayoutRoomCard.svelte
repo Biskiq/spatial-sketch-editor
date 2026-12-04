@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 	/**
 	 * The Room Card's writer: the Room's area facts, its Radius and Diameter for
 	 * a Round Room, then its Floor and Ceiling Finishes through the shared
@@ -100,7 +101,7 @@
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId
+					levelId: stageSubjectLevelId(snapshot, 'room', target.roomId)
 				})
 			);
 			if (outcome.kind === 'refused') {

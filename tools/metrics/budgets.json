@@ -42,7 +42,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1061,
+			"lines": 1058,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -372,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 820,
+			"lines": 819,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -477,7 +477,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
-			"lines": 631,
+			"lines": 630,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -784,7 +784,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 243,
-			"lines": 553,
+			"lines": 552,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -1008,7 +1008,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-viewport.svelte.ts",
 			"name": "createStageViewport",
 			"line": 113,
-			"lines": 307,
+			"lines": 306,
 			"reason": "The Stage viewport over one measured rect and one evaluation."
 		},
 		{

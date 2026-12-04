@@ -34,6 +34,11 @@ export {
 } from './stage-drafting';
 export { isStageDrag, readingIntentClockSeconds } from './stage-input';
 export { sameSubject } from './semantic-selection';
+export {
+	stageSubjectLevelId,
+	stageWorkingLevelId,
+	stageWorkingSet,
+} from './layout-level-ownership';
 // ML6b — the subject's own base. Adapters and authored domains read it here,
 // never from a second subject-base owner.
 export {

@@ -7,10 +7,10 @@ import {
 } from '@portfolio/project-model/references';
 import { immutableF4Data } from '@portfolio/project-model/f4';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
-import { roomLevelOf } from '@portfolio/layout-core/wall';
 import type { UnitDomain } from '@portfolio/project-model/units';
 import type { StageReadSnapshot } from './accepted-read';
 import { stageLayout } from './unit-stage-source';
+import { layoutOwnerLevel } from './layout-level-ownership';
 
 const layoutUnitDomain: UnitDomain = 'layout';
 
@@ -184,29 +184,11 @@ export function layoutSelectionReference(
 	};
 }
 
-/**
- * The authored Level a Layout subject lives on, read from the admitted source
- * by the same rules the F.1 Layout resolver qualifies it with. `undefined` for
- * a subject the source does not author on one Level.
- */
+/** The authored Level a picked Layout source lives on (§ ML8 ownership). */
 function layoutSubjectLevel(ref: PlanSourceRef, snapshot: StageReadSnapshot): string | undefined {
-	const layout = stageLayout(snapshot);
-	const id = ref.sourceId;
-	const wallLevelById = () => new Map(layout.walls.map((wall) => [wall.id, wall.levelId] as const));
-	switch (ref.sourceKind) {
-		case 'wall':
-			return layout.walls.find((wall) => wall.id === id)?.levelId;
-		case 'region':
-			return layout.regions.find((region) => region.id === id)?.levelId;
-		case 'object':
-			return layout.objects.find((object) => object.id === id)?.levelId;
-		case 'opening': {
-			const opening = layout.openings.find((candidate) => candidate.id === id);
-			return opening === undefined ? undefined : wallLevelById().get(opening.wallId);
-		}
-		case 'room-floor': {
-			const room = layout.rooms.find((candidate) => candidate.id === id);
-			return room === undefined ? undefined : roomLevelOf(room, wallLevelById());
-		}
-	}
+	return layoutOwnerLevel(
+		stageLayout(snapshot),
+		ref.sourceKind === 'room-floor' ? 'room' : ref.sourceKind,
+		ref.sourceId,
+	);
 }

@@ -19,6 +19,7 @@
  * creator saw and the document that lands carry the same Junction and stub
  * Wall ids.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import {
 	allocateCapturedId,
 	mintLayoutIdCapture,
@@ -260,7 +261,6 @@ function capturedNodingAllocator(capture: LayoutIdCapture): NodingIdAllocator {
 export function createOpenSideGestureSession({
 	services,
 	document,
-	levelId,
 	contentRevision,
 	publishRefusal,
 	settleRefusal,
@@ -689,7 +689,7 @@ export function createOpenSideGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: current.revision,
 				contentRevision,
-				levelId,
+				levelId: stageSubjectLevelId(snapshot, 'room', current.roomId),
 			}),
 		);
 		if (
@@ -725,7 +725,7 @@ export function createOpenSideGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: current.revision,
 				contentRevision,
-				levelId,
+				levelId: stageSubjectLevelId(snapshot, 'room', current.roomId),
 			}),
 		);
 		if (

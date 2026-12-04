@@ -5,6 +5,7 @@
  * change that lands cannot disagree. The answer is remembered per content
  * revision and Wall; the cache is presentation state, never authored.
  */
+import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/layout-level-ownership';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { stageEnvelope, type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
@@ -22,12 +23,12 @@ export function layoutDeletionPreview(input: {
 	const key = `${context.snapshot.sourceContentId}\u0000${wallId}`;
 	const remembered = deletionDisclosures.get(key);
 	if (remembered !== undefined) return remembered;
-	const preview = planWallDeletion({
-		document,
-		wallId,
-		capture: mintLayoutIdCapture(),
-		levelId,
-	});
+	// ML8: a Wall is deleted on its own Level, as the commit's captured Level does.
+	const ownerLevelId = layoutSubjectLevelId(document, 'wall', wallId, levelId);
+	const capture = mintLayoutIdCapture();
+	const preview = planOnLevel(document, ownerLevelId, (baseline) =>
+		planWallDeletion({ document: baseline, wallId, capture, levelId: ownerLevelId }),
+	);
 	const disclosed =
 		preview.kind === 'planned'
 			? (() => {

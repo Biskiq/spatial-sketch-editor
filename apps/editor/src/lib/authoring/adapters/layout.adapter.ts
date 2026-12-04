@@ -2,15 +2,14 @@ import type { SettledLayoutRefusal } from './layout/manipulation-support';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
 import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
-import { withSectionPick } from '$lib/authoring/stage/stage-adapter-host';
-import type { StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
+import { withSectionPick, type StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	type StageAdapter,
 	type StageAdapterBinding,
 	type StageAdapterContext,
 	type StageCandidatePreview,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+import { stageLayout, stageWorkingSet } from '$lib/authoring/stage/stage-adapter-host';
 
 import type { WallDeletionPreview } from './layout/drawing-planners';
 import {
@@ -89,6 +88,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			const presenter = createLayoutCandidatePresenter(compileContext);
 			lifetime.memoHeld = presenter.held;
 			const levelId = context.snapshot.domain.layoutLevelId;
+			const working = stageWorkingSet(context.snapshot, services.stage.heightSheet?.().levelId());
 			const contentRevision = context.snapshot.domain.unitRevisions.layout;
 			/** The task this binding is showing; pointer handles belong to it. */
 			let openTaskKind: string | null = null;
@@ -179,8 +179,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			 */
 			const sessionPorts = {
 				services,
-				document,
-				levelId,
+				...working,
 				presenter,
 				memory: inkMemory,
 				inkTaskOpen: () => openTaskKind === LAYOUT_INK_TASK,
@@ -195,7 +194,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			const spaceCreate = createSpaceCreateSession({
 				...sessionPorts,
 				publish: () => ink.publish(),
-				planCandidate: (body) => compileContext.plan(document, body),
+				planCandidate: (body) => compileContext.plan(working.document, body),
 			});
 			const ink = createInkSession({
 				...sessionPorts,

@@ -1,5 +1,5 @@
 import { selectedRoomLabel } from './layout-subjects';
-import { planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
+import { planarDeltaLabel, stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	ROOM_MOVE_SCOPE,
@@ -50,7 +50,6 @@ import {
 export function createRoomGestureSession({
 	services,
 	document,
-	levelId,
 	contentRevision,
 	settleRefusal,
 }: LayoutManipulationPorts) {
@@ -196,6 +195,7 @@ export function createRoomGestureSession({
 	async function commitRoomMove(current: RoomMoveGesture): Promise<void> {
 		const snapshot = services.stage.snapshot();
 		if (stageUnitRevision(snapshot, 'layout') !== contentRevision) return;
+		const levelId = stageSubjectLevelId(snapshot, 'room', current.roomId);
 		const outcome = await services.authoring.accept(
 			buildLayoutIntent({
 				kind: LAYOUT_ROOM_MOVE_KIND,
@@ -502,7 +502,7 @@ export function createRoomGestureSession({
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: current.revision,
 					contentRevision,
-					levelId,
+					levelId: stageSubjectLevelId(snapshot, 'room', current.roomId),
 				}),
 			);
 			if (outcome.kind === 'refused') {

@@ -4,6 +4,10 @@
  * There is no cut control: every horizon move — scrub, detent, ownership —
  * recomputes these two parameters, and nothing else writes them. The binding is
  * a small owner so the coordinator only registers the consumer.
+ *
+ * ML8: Layout authoring binds the working Level its horizon names, so a change
+ * of working Level rebinds the adapters exactly as a lens change does: no
+ * gesture, preview or capture survives into another storey.
  */
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { stagePlanCut } from '../stage-plan-cut';
@@ -20,8 +24,17 @@ export function createHorizonPlanCut(input: {
 		readonly depthMeters: number;
 		readonly datumMeters: number;
 	}) => void;
-}): { apply(): void } {
-	return {
+	readonly rebind: {
+		isLive(): boolean;
+		readonly contributions: { resetMarks(): void };
+		rebindAdapters(): unknown;
+		notifyAdaptersChanged(): void;
+	};
+}): { apply(): void; dispose(): void } {
+	const { rebind } = input;
+	let boundLevelId = input.sheet().levelId();
+	const planCut = {
+		dispose: () => unsubscribe(),
 		apply() {
 			const sheet = input.sheet();
 			const levels = input.levels();
@@ -41,6 +54,16 @@ export function createHorizonPlanCut(input: {
 			});
 		},
 	};
+	// One consumer: mount, replacement and every horizon move push the cut.
+	const unsubscribe = input.sheet().subscribeHorizon('plan-cut', (horizon) => {
+		planCut.apply();
+		if (horizon.levelId === boundLevelId || !rebind.isLive()) return;
+		boundLevelId = horizon.levelId;
+		rebind.contributions.resetMarks();
+		rebind.rebindAdapters();
+		rebind.notifyAdaptersChanged();
+	});
+	return planCut;
 }
 
 /** The undersides the cut clamps to, read at the sheet's current horizon. */

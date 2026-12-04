@@ -1,4 +1,5 @@
 import { selectedRegion, selectedRoomLabel } from './layout-subjects';
+import { stageWorkingLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import { layoutMarkDescriptors, type ActiveKnot, type LayoutMarkState } from './layout-marks';
 import { layoutDeletionPreview } from './layout-deletion-preview';
 import { layoutCardActions } from './layout-card-actions';
@@ -153,11 +154,17 @@ export function createLayoutContributions({
 		};
 	}
 
+	/** The working Level a placement creates on (ML8). */
+	function workingLevel() {
+		const id = stageWorkingLevelId(context.snapshot, services.stage.heightSheet?.().levelId());
+		return document.levels.find((level) => level.id === id) ?? document.levels[0]!;
+	}
+
 	function plinthInstrument() {
 		return {
 			summary: 'Place plinth',
 			facts: [
-				{ label: 'Floor datum', value: `${document.levels[0]!.elevation} m` },
+				{ label: 'Floor datum', value: `${workingLevel().elevation} m` },
 				{ label: 'Creates', value: 'One ordinary Layout box' },
 			],
 			view: { component: LayoutPlacementInstrument, services },

@@ -5,6 +5,7 @@
  * Region removal each disclose the canonical planner's consequence before the
  * click; every run is one ordinary F.4 acceptance and one history entry.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import { layoutLevelActions } from './level-actions';
 import { layoutRegionCardActions } from './layout-region-card-actions';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
@@ -187,7 +188,7 @@ export function layoutCardActions(
 				run: async () => {
 					const snapshot = services.stage.snapshot();
 					const contentRevision = stageUnitRevision(snapshot, 'layout');
-					const levelId = snapshot.domain.layoutLevelId;
+					const levelId = stageSubjectLevelId(snapshot, 'room', room.id);
 					const outcome = await services.authoring.accept(
 						buildLayoutIntent({
 							kind: LAYOUT_ROOM_OVERHEAD_KIND,
@@ -222,7 +223,7 @@ export function layoutCardActions(
 							run: async (): Promise<StageCardActionOutcome> => {
 								const snapshot = services.stage.snapshot();
 								const contentRevision = stageUnitRevision(snapshot, 'layout');
-								const levelId = snapshot.domain.layoutLevelId;
+								const levelId = stageSubjectLevelId(snapshot, 'room', room.id);
 								const outcome = await services.authoring.accept(
 									buildLayoutIntent({
 										kind: LAYOUT_SPACE_REMOVE_KIND,
@@ -303,7 +304,7 @@ export function layoutCardActions(
 							projectId: snapshot.acceptedRevision.projectId,
 							revisionId: services.authoring.acceptedRevision().revisionId,
 							contentRevision: stageUnitRevision(snapshot, 'layout'),
-							levelId: snapshot.domain.layoutLevelId,
+							levelId: stageSubjectLevelId(snapshot, 'opening', opening.id),
 						}),
 					);
 					if (outcome.kind === 'refused') {
@@ -449,7 +450,7 @@ export function layoutCardActions(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 				}),
 			);
 			if (outcome.kind === 'refused') {
@@ -491,7 +492,7 @@ export function layoutCardActions(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					wallId,
 				}),
 			);
@@ -555,7 +556,7 @@ export function layoutCardActions(
 						projectId: snapshot.acceptedRevision.projectId,
 						revisionId: services.authoring.acceptedRevision().revisionId,
 						contentRevision: stageUnitRevision(snapshot, 'layout'),
-						levelId: snapshot.domain.layoutLevelId,
+						levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					}),
 				);
 				services.stage.notifySurfaceChange();

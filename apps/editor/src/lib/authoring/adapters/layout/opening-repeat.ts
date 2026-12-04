@@ -17,6 +17,7 @@
  * stores new session state. The allocation is captured before evaluation, so
  * Undo/Redo replays the same generated Opening ids.
  */
+import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/layout-level-ownership';
 import {
 	layoutIdCaptureInput,
 	layoutWorkingLevelInput,
@@ -204,11 +205,21 @@ export function previewOpeningRepeat(input: {
 	if (source === undefined) {
 		return { kind: 'refused', message: 'That Opening is gone. Select its Wall and try again.' };
 	}
-	const plan = planRepeatWallOpening(
+	// ML8: the repeat plans on the host Wall's own Level, as its commit does.
+	const levelId = layoutSubjectLevelId(
 		input.document,
-		{ openingId: input.openingId, count: input.count, spacing: input.spacing },
-		input.capture ?? mintLayoutIdCapture(),
+		'opening',
+		input.openingId,
 		input.document.levels[0]!.id,
+	);
+	const capture = input.capture ?? mintLayoutIdCapture();
+	const plan = planOnLevel(input.document, levelId, (baseline) =>
+		planRepeatWallOpening(
+			baseline,
+			{ openingId: input.openingId, count: input.count, spacing: input.spacing },
+			capture,
+			levelId,
+		),
 	);
 	if (plan.kind === 'rejected') {
 		return {

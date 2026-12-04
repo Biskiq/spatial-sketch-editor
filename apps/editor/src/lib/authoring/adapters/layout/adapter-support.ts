@@ -6,6 +6,10 @@
  * no state and reaches no host internals.
  */
 
+import {
+	stageSubjectLevelId,
+	stageWorkingLevelId,
+} from '$lib/authoring/stage/layout-level-ownership';
 import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAcceptOutcome } from '$lib/authoring/stage/stage-adapter-host';
@@ -170,8 +174,8 @@ export function layoutRoomNameTarget(
 				};
 			}
 			const snapshot = services.stage.snapshot();
-			const document = documentOf(services);
 			const contentRevision = snapshot.domain.unitRevisions.layout;
+			const levelId = stageSubjectLevelId(snapshot, 'room', roomId);
 			const outcome = await port(services).accept(
 				buildLayoutIntent({
 					kind: LAYOUT_ENTITY_NAME_KIND,
@@ -179,13 +183,13 @@ export function layoutRoomNameTarget(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision,
-					levelId: document.levels[0]!.id,
+					levelId,
 					targets: [
 						layoutSubjectReference({
 							kind: 'room',
 							id: roomId,
 							contentRevision,
-							levelId: document.levels[0]!.id,
+							levelId,
 						}),
 					],
 					payload: { subjectKind: 'room', subjectId: roomId, name: trimmed },
@@ -232,6 +236,7 @@ export function layoutPlacementInput(services: StageAdapterServices): LayoutInst
 	return {
 		subject,
 		document: documentOf(services),
+		workingLevelId: stageWorkingLevelId(snapshot, services.stage.heightSheet?.().levelId()),
 		projectId: snapshot.acceptedRevision.projectId,
 		contentRevision: snapshot.domain.unitRevisions.layout,
 		port: port(services),

@@ -62,7 +62,7 @@ import {
 import { LAYOUT_OPENING_RESIZE_KIND } from '$lib/authoring/adapters/layout/opening-planners';
 import { stageUnitRevision } from '../unit-stage-source';
 import { edgeCandidates, wallStationAtPointer } from './stage-unfold-pick-geometry';
-import type { StageAdapterServices } from '../stage-adapter-host';
+import { stageSubjectLevelId, type StageAdapterServices } from '../stage-adapter-host';
 import type { StageFacade } from '../stage-facade';
 import type { StageAcceptOutcome } from '../host-acceptance';
 import type { StagePressTracker } from '../stage-input';
@@ -589,7 +589,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			instancePath: [] as const,
 			location: {
 				kind: 'layout-location' as const,
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'opening', active.openingId),
 				structureInstancePath: [] as const,
 			},
 			componentId: null,
@@ -600,7 +600,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			projectId: snapshot.acceptedRevision.projectId,
 			revisionId: services.authoring.acceptedRevision().revisionId,
 			contentRevision: stageUnitRevision(snapshot, 'layout'),
-			levelId: snapshot.domain.layoutLevelId,
+			levelId: stageSubjectLevelId(snapshot, 'opening', active.openingId),
 			targets: [target],
 		};
 		const outcome =

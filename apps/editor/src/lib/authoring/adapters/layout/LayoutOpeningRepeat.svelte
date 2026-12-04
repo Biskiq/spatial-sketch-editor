@@ -14,6 +14,7 @@
 -->
 
 <script lang="ts">
+	import { stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import { onDestroy, onMount } from 'svelte';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { stageLayout, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
@@ -252,7 +253,7 @@ async function repeat(): Promise<void> {
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: snapshot.domain.unitRevisions.layout,
-				levelId: snapshot.domain.layoutLevelId
+				levelId: stageSubjectLevelId(snapshot, 'opening', current.sourceOpening.id)
 			})
 		);
 		if (!alive) return;

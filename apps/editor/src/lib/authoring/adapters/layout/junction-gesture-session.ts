@@ -1,4 +1,5 @@
 import { junctionBaseY, planarDeltaLabel } from '$lib/authoring/stage/stage-adapter-host';
+import { planOnLevel, stageSubjectLevelId } from '$lib/authoring/stage/layout-level-ownership';
 import {
 	mintLayoutIdCapture,
 	type LayoutSurfaceLineage,
@@ -345,7 +346,7 @@ export function createJunctionGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'junction', junctionId),
 			}),
 		);
 		publishRefusal(
@@ -451,11 +452,10 @@ export function createJunctionGestureSession({
 		] as LayoutVec2);
 		junctionGesture.removal = armed;
 		if (armed) {
-			const dissolved = planDissolveJunction(
-				document,
-				junctionGesture.junctionId,
-				junctionGesture.capture,
-				adapterContext.snapshot.domain.layoutLevelId,
+			const { junctionId, capture } = junctionGesture;
+			const level = stageSubjectLevelId(adapterContext.snapshot, 'junction', junctionId);
+			const dissolved = planOnLevel(document, level, (baseline) =>
+				planDissolveJunction(baseline, junctionId, capture, level),
 			);
 			junctionGesture.request = null;
 			junctionGesture.snap = null;

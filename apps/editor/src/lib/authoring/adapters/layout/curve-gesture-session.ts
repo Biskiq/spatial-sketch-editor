@@ -40,7 +40,7 @@ import {
 	wallProposalPaper,
 	type LayoutManipulationPorts,
 } from './manipulation-support';
-import { type LayoutSessionPorts } from './session-ports';
+import { stageSubjectLevelId, type LayoutSessionPorts } from './session-ports';
 
 /** One claimed Bend gesture: a body press anywhere on an open Wall. */
 type BendGesture = {
@@ -174,7 +174,7 @@ export function createCurveGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 			}),
 		);
 		if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };
@@ -194,7 +194,7 @@ export function createCurveGestureSession({
 			projectId: snapshot.acceptedRevision.projectId,
 			revisionId: current.revision,
 			contentRevision,
-			levelId: snapshot.domain.layoutLevelId,
+			levelId: stageSubjectLevelId(snapshot, 'wall', current.wallId),
 		};
 		const intent = current.intent;
 		if (!current.removal && intent === null) return;
@@ -306,7 +306,7 @@ export function createCurveGestureSession({
 						projectId: snapshot.acceptedRevision.projectId,
 						revisionId: services.authoring.acceptedRevision().revisionId,
 						contentRevision: stageUnitRevision(snapshot, 'layout'),
-						levelId: snapshot.domain.layoutLevelId,
+						levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					}),
 				)
 				.then((outcome) => {
@@ -435,7 +435,7 @@ export function createCurveGestureSession({
 						projectId: snapshot.acceptedRevision.projectId,
 						revisionId: services.authoring.acceptedRevision().revisionId,
 						contentRevision: stageUnitRevision(snapshot, 'layout'),
-						levelId: snapshot.domain.layoutLevelId,
+						levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					}),
 				)
 				.then((outcome) => {
