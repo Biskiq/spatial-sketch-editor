@@ -146,8 +146,34 @@ function snapshot(layout: LayoutDocumentWallFirst): {
 	};
 }
 
-function ceilingEvidence(layout: LayoutDocumentWallFirst, point: readonly [number, number, number]) {
-	return ceilingFixtureMountWitness({ facts: ceilingFacts(), snapshot: snapshot(layout), point });
+/**
+ * A ceiling fixture that fits inside the rotated diamond patch. The shipped
+ * canopy is 0.55 m across and would poke out of that 45° plan, so this case
+ * measures the pose with a fixture the rotated host can actually cover.
+ */
+function patchFacts(): ArmedFixtureMount {
+	const facts = ceilingFacts();
+	return {
+		...facts,
+		footprint: {
+			width: 0.34,
+			depth: 0.34,
+			outline: [
+				[-0.17, -0.17],
+				[0.17, -0.17],
+				[0.17, 0.17],
+				[-0.17, 0.17],
+			],
+		},
+	};
+}
+
+function ceilingEvidence(
+	layout: LayoutDocumentWallFirst,
+	point: readonly [number, number, number],
+	facts: ArmedFixtureMount = ceilingFacts(),
+) {
+	return ceilingFixtureMountWitness({ facts, snapshot: snapshot(layout), point });
 }
 
 describe('ceiling fixture mount evidence', () => {
@@ -156,25 +182,61 @@ describe('ceiling fixture mount evidence', () => {
 		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
 		expect(evidence.witness.basis).toBe('overhead');
 		expect(evidence.witness.frame.origin).toEqual([3, 2.2, 3]);
+		// The level basis is the approved one, not the compiled longest edge.
+		expect(evidence.witness.frame.tangent).toEqual([1, 0, 0]);
+		expect(evidence.witness.frame.up).toEqual([0, 0, 1]);
 		expect(evidence.witness.facets.length).toBeGreaterThan(0);
+		const shipped = curatedFixtureVerification('fixture-hanging-industrial');
+		if (shipped === undefined) throw new Error('the shipped ceiling fixture has no verification');
 		// The body descends 1.355 m from the canopy and clears the room floor.
 		expect(evidence.witness.body.minY).toBeCloseTo(2.2 - 1.3553501134738326, 9);
-		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(3 - 0.2748381542580497, 9);
+		// The body's own plan rectangle is width × depth about the level axes,
+		// never the measured contact outline reinterpreted as a plan.
+		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(3 - shipped.footprint.width / 2, 9);
+		expect(evidence.witness.body.footprint[0]![1]).toBeCloseTo(3 - shipped.footprint.depth / 2, 9);
 	});
 
-	it('turns the fixture body with a rotated overhead host', () => {
-		const evidence = ceilingEvidence(withRotatedOverhead(), [3, 2.1, 3]);
+	it('keeps the pose on a rotated host and turns the body with the fixture yaw', () => {
+		// A rotated canopy host cannot rotate the mount: the level basis is the
+		// approved one, so the certified contact, the drawn ghost and the
+		// installed model all keep the same pose and yaw.
+		const evidence = ceilingEvidence(withRotatedOverhead(), [3, 2.1, 3], patchFacts());
 		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
-		const frame = evidence.witness.frame;
-		expect(Math.abs(frame.tangent[0])).toBeGreaterThan(0.2);
-		expect(Math.abs(frame.tangent[2])).toBeGreaterThan(0.2);
-		const outline = evidence.witness.footprint.outline;
-		expect(evidence.witness.body.footprint[0]![0]).toBeCloseTo(
-			frame.origin[0] + frame.tangent[0] * outline[0]![0] + frame.up[0] * outline[0]![1],
+		expect(evidence.witness.frame.tangent).toEqual([1, 0, 0]);
+		expect(evidence.witness.frame.up).toEqual([0, 0, 1]);
+
+		// The fixture's own yaw turns its body, and only that does.
+		const yaw = Math.PI / 6;
+		const turned = ceilingFixtureMountWitness({
+			facts: ceilingFacts(),
+			snapshot: snapshot(withOverhead()),
+			point: [3, 2.1, 3],
+			yaw,
+		});
+		if (turned.kind !== 'witness') throw new Error(JSON.stringify(turned));
+		const shipped = curatedFixtureVerification('fixture-hanging-industrial');
+		if (shipped === undefined) throw new Error('the shipped ceiling fixture has no verification');
+		const frame = turned.witness.frame;
+		const cosine = Math.cos(yaw);
+		const sine = Math.sin(yaw);
+		const halfWidth = shipped.footprint.width / 2;
+		const halfDepth = shipped.footprint.depth / 2;
+		// The plan corner (-halfWidth, -halfDepth), turned by the fixture yaw.
+		const u = -halfWidth * cosine + halfDepth * sine;
+		const v = -halfWidth * sine - halfDepth * cosine;
+		expect(turned.witness.body.footprint[0]![0]).toBeCloseTo(
+			frame.origin[0] + frame.tangent[0] * u + frame.up[0] * v,
 			9,
 		);
-		expect(evidence.witness.body.footprint[0]![1]).toBeCloseTo(
-			frame.origin[2] + frame.tangent[2] * outline[0]![0] + frame.up[2] * outline[0]![1],
+		expect(turned.witness.body.footprint[0]![1]).toBeCloseTo(
+			frame.origin[2] + frame.tangent[2] * u + frame.up[2] * v,
+			9,
+		);
+		// The shown contact turns with the same yaw, so the pose agrees. The
+		// measured outline corner is what turns, not a reconstructed rectangle.
+		const [cornerU, cornerV] = shipped.footprint.outline[0]!;
+		expect(turned.witness.footprint.outline[0]![0]).toBeCloseTo(
+			cornerU * cosine - cornerV * sine,
 			9,
 		);
 	});

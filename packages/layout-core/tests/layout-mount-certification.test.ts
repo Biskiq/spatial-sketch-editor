@@ -19,6 +19,7 @@ import {
 } from '@portfolio/layout-core/geometry';
 import type {
 	CompiledLayoutGeometry,
+	LayoutVec2,
 	MountBody,
 	MountFacet,
 	MountFootprint,
@@ -79,6 +80,23 @@ function facet(
 			[fromX, elevation, toZ],
 		],
 		normal,
+	};
+}
+
+/** One Room's lid, compiled as one or more pieces at the same elevation. */
+function lidSurface(
+	roomId: string,
+	pieces: readonly { readonly ring: readonly (readonly [number, number])[] }[],
+): NonNullable<MarkGeometry['surfaces']>[number] {
+	return {
+		ref: { kind: 'room-lid', roomId },
+		owner: { kind: 'room', id: roomId, floorId: 'floor-1' },
+		facing: 'down',
+		pieces: pieces.map((piece) => ({
+			ring: piece.ring.map(([x, z]): LayoutVec2 => [x, z]),
+			evaluation: { kind: 'flat', elevation: LID },
+		})),
+		digest: `lid-${roomId}`,
 	};
 }
 
@@ -251,6 +269,24 @@ describe('mount certification — overhead coverage', () => {
 		expect(verdict.kind).toBe('refused');
 		if (verdict.kind === 'refused') expect(verdict.code).toBe('host-does-not-cover');
 	});
+
+	it('reads a small projected intersection as a hole, not a corner touch', () => {
+		// Four facets leave a 0.1 m square hole strictly inside the contact.
+		// Every corner of the footprint and its centre stay covered, so only
+		// the sweep can find it.
+		const verdict = certifyMountFootprint({
+			frame: overheadFrame(),
+			footprint: { outline: rectangle(0.25) },
+			facets: [
+				facet('room-lid:room-1', -0.5, 0.05, -0.5, 0.5),
+				facet('room-lid:room-1', 0.15, 0.5, -0.5, 0.5),
+				facet('room-lid:room-1', 0.05, 0.15, -0.5, -0.05),
+				facet('room-lid:room-1', 0.05, 0.15, 0.05, 0.5),
+			],
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('enclosed-hole');
+	});
 });
 
 describe('mount frames — Wall sides', () => {
@@ -293,6 +329,61 @@ describe('mount frames — Wall sides', () => {
 		expect(resolution.frame.origin[2]).toBeCloseTo(-0.1, 9);
 		expect(resolution.frame.normal).toEqual([0, 0, -1]);
 		expect(resolution.frame.tangent[0]).toBeCloseTo(-1, 9);
+	});
+
+	it('measures the Wall contact in chainage × height, not in plan', () => {
+		const resolution = wallSideMountFrame(wall, 0, { side: 'left', point: [0.5, 1.2, 0] });
+		if (resolution.kind !== 'resolved') throw new Error('the wall frame was refused');
+		const verdict = certifyMountFootprint({
+			frame: resolution.frame,
+			// An asymmetric mount: wider above the datum than below it.
+			footprint: {
+				outline: [
+					[-0.2, -0.4],
+					[0.3, -0.4],
+					[0.3, 0.2],
+					[-0.2, 0.2],
+				],
+			},
+			facets: [
+				{
+					surface: resolution.frame.surface,
+					owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+					polygon: [
+						[-1.5, 0, 0.1],
+						[1.5, 0, 0.1],
+						[1.5, 3, 0.1],
+						[-1.5, 3, 0.1],
+					],
+					normal: [0, 0, 1],
+				},
+			],
+		});
+		expect(verdict.kind).toBe('certified');
+	});
+
+	it('refuses a Wall contact that reaches past the face', () => {
+		const resolution = wallSideMountFrame(wall, 0, { side: 'left', point: [0.5, 1.2, 0] });
+		if (resolution.kind !== 'resolved') throw new Error('the wall frame was refused');
+		const verdict = certifyMountFootprint({
+			frame: resolution.frame,
+			footprint: { outline: [[-0.2, -0.4], [0.3, -0.4], [0.3, 2], [-0.2, 2]] },
+			facets: [
+				{
+					surface: resolution.frame.surface,
+					owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+					polygon: [
+						[-1.5, 0, 0.1],
+						[1.5, 0, 0.1],
+						[1.5, 3, 0.1],
+						[-1.5, 3, 0.1],
+					],
+					normal: [0, 0, 1],
+				},
+			],
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('incomplete-coverage');
 	});
 
 	it('refuses a wall with no finite thickness', () => {
@@ -443,6 +534,22 @@ describe('mount certification — body clearance', () => {
 		if (verdict.kind === 'refused') expect(verdict.code).toBe('floor-penetration');
 	});
 
+	it('never reads a Wall contact as a floor exemption', () => {
+		// The sconce's contact is a vertical face; it can never excuse its body
+		// crossing the floor underneath it.
+		const verdict = certifyBodyClearance({
+			body: body(-0.02, 1.5),
+			facets: [floor, lid],
+			contact: {
+				surface: 'wall-side:left:wall-1',
+				frame: wallFrame(),
+				footprint: { outline: rectangle(0.25) },
+			},
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('floor-penetration');
+	});
+
 	it('keeps Wall solids out of body clearance', () => {
 		const verdict = certifyBodyClearance({
 			body: body(0.5, LID),
@@ -479,7 +586,7 @@ describe('overhead host facets and the surface stage', () => {
 		surfaceRevision: 's1',
 	} as MarkGeometry;
 
-	it('reads the nearest downward host only', () => {
+	it('resolves the nearest downward host and records its own elevation', () => {
 		const result = overheadHostFacets(geometry, {
 			generationId: 'g1',
 			x: 0,
@@ -488,8 +595,75 @@ describe('overhead host facets and the surface stage', () => {
 		});
 		expect(result.kind).toBe('facets');
 		if (result.kind !== 'facets') return;
+		expect(result.elevation).toBe(LID);
 		expect(result.facets[0]?.elevation).toBe(LID);
 		expect(result.facets[0]?.surface).toBe('room-lid:room-1');
+	});
+
+	it('enumerates the whole host, not only the piece under the pointer', () => {
+		// One Room's lid, compiled as two pieces with a shared seam. The pointer
+		// is inside the left piece, and the canopy spans the seam.
+		const seam = {
+			regions: [],
+			surfaces: [
+				lidSurface('room-1', [
+					{ ring: [[-0.5, -0.5], [0, -0.5], [0, 0.5], [-0.5, 0.5]] },
+					{ ring: [[0, -0.5], [0.5, -0.5], [0.5, 0.5], [0, 0.5]] },
+				]),
+			],
+			surfaceRevision: 's2',
+		} as MarkGeometry;
+		const result = overheadHostFacets(seam, {
+			generationId: 'g1',
+			x: -0.05,
+			z: 0,
+			aboveElevation: 0,
+		});
+		if (result.kind !== 'facets') throw new Error(JSON.stringify(result));
+		expect(result.facets).toHaveLength(2);
+		const frame = overheadMountFrame(result.facets[0]!, [-0.05, result.elevation, 0]);
+		expect(frame).not.toBeNull();
+		if (frame === null) return;
+		const verdict = certifyMountFootprint({
+			frame,
+			footprint: { outline: rectangle(0.2) },
+			facets: result.facets,
+		});
+		expect(verdict.kind).toBe('certified');
+		if (verdict.kind === 'certified') expect(verdict.witnessCount).toBe(2);
+	});
+
+	it('never merges two unrelated coplanar hosts', () => {
+		// Two Rooms' lids at the same elevation. Only room-2 is overhead at the
+		// pointer, so room-1's lid is not part of the certified contact: merging
+		// the two coplanar hosts would wrongly cover the footprint.
+		const split = {
+			regions: [],
+			surfaces: [
+				lidSurface('room-1', [{ ring: [[-0.5, -0.5], [0, -0.5], [0, 0.5], [-0.5, 0.5]] }]),
+				lidSurface('room-2', [{ ring: [[0, -0.5], [0.5, -0.5], [0.5, 0.5], [0, 0.5]] }]),
+			],
+			surfaceRevision: 's3',
+		} as MarkGeometry;
+		const result = overheadHostFacets(split, {
+			generationId: 'g1',
+			x: 0.1,
+			z: 0,
+			aboveElevation: 0,
+		});
+		if (result.kind !== 'facets') throw new Error(JSON.stringify(result));
+		expect(result.facets).toHaveLength(1);
+		expect(result.facets[0]?.surface).toBe('room-lid:room-2');
+		const frame = overheadMountFrame(result.facets[0]!, [0.1, result.elevation, 0]);
+		expect(frame).not.toBeNull();
+		if (frame === null) return;
+		const verdict = certifyMountFootprint({
+			frame,
+			footprint: { outline: rectangle(0.25) },
+			facets: result.facets,
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('incomplete-coverage');
 	});
 
 	it('refuses a stale generation', () => {
@@ -517,6 +691,47 @@ describe('overhead host facets and the surface stage', () => {
 		expect(frame.origin).toEqual([0, LID, 0]);
 		expect(frame.normal).toEqual([0, -1, 0]);
 		expect(Math.abs(dot3(frame.up, frame.tangent))).toBeLessThan(1e-9);
+		// The approved level basis, not the facet's own longest edge.
+		expect(frame.tangent).toEqual([1, 0, 0]);
+		expect(frame.up).toEqual([0, 0, 1]);
+	});
+
+	it('keeps one pose when the compiler retriangulates the same lid', () => {
+		// The same lid emitted in the opposite winding and rotated order. A
+		// triangulation-dependent axis would turn the fixture here.
+		const reversed = {
+			regions: [],
+			surfaces: [
+				lidSurface('room-1', [
+					{ ring: [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]] },
+				]),
+			],
+			surfaceRevision: 's4',
+		} as MarkGeometry;
+		const forward = overheadHostFacets(geometry, {
+			generationId: 'g1',
+			x: 0,
+			z: 0,
+			aboveElevation: 0,
+		});
+		const backward = overheadHostFacets(reversed, {
+			generationId: 'g1',
+			x: 0,
+			z: 0,
+			aboveElevation: 0,
+		});
+		if (forward.kind !== 'facets' || backward.kind !== 'facets') {
+			throw new Error('the host was refused');
+		}
+		const first = overheadMountFrame(forward.facets[0]!, [0, forward.elevation, 0]);
+		const second = overheadMountFrame(backward.facets[0]!, [0, backward.elevation, 0]);
+		expect(first).not.toBeNull();
+		expect(second).not.toBeNull();
+		if (first === null || second === null) return;
+		expect(second.origin).toEqual(first.origin);
+		expect(second.normal).toEqual(first.normal);
+		expect(second.tangent).toEqual(first.tangent);
+		expect(second.up).toEqual(first.up);
 	});
 
 	it('flattens the surface stage without inventing a datum', () => {
@@ -546,4 +761,6 @@ it('pins the approved tolerances', () => {
 	expect(MOUNT_CERTIFICATION.depthMeters).toBe(0.01);
 	expect(MOUNT_CERTIFICATION.normalCosine).toBeCloseTo(Math.cos((5 * Math.PI) / 180), 12);
 	expect(MOUNT_CERTIFICATION.arithmeticMeters).toBe(1e-9);
+	// The area guard is the metre guard squared, never a length.
+	expect(MOUNT_CERTIFICATION.areaMeters2).toBe(1e-18);
 });

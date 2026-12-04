@@ -32,6 +32,7 @@ function finite(point: MountVec3): boolean {
 }
 
 const CLIP_EPSILON = MOUNT_CERTIFICATION.arithmeticMeters;
+const AREA_EPSILON = MOUNT_CERTIFICATION.areaMeters2;
 
 /** Sutherland–Hodgman against the contact rectangle, preserving the polygon. */
 function clipToRectangle(
@@ -262,7 +263,7 @@ export function certifyMountFootprint(input: {
 		maximum = [Math.max(maximum[0], point[0]), Math.max(maximum[1], point[1])];
 	}
 	const area = polygonArea(outline.map(([u, v]) => ({ u, v, depth: 0 })));
-	if (area < MOUNT_CERTIFICATION.arithmeticMeters) {
+	if (area <= AREA_EPSILON) {
 		return refusal(frame, 'invalid-footprint', 'The mount footprint encloses no area.', null);
 	}
 	// The footprint's own rectangle is the coverage claim; the expanded
@@ -312,13 +313,24 @@ export function certifyMountFootprint(input: {
 		// reveal or cap projects to a line and is ignored, not refused as a
 		// foreign plane. Depth stays affine under clipping, so clipped vertex
 		// extrema bound every interior depth of the contact.
-		if (polygonArea(clipped) <= MOUNT_CERTIFICATION.arithmeticMeters) continue;
+		if (polygonArea(clipped) <= AREA_EPSILON) continue;
 		let [depthLow, depthHigh] = [Infinity, -Infinity];
 		for (const vertex of clipped) {
 			depthLow = Math.min(depthLow, vertex.depth);
 			depthHigh = Math.max(depthHigh, vertex.depth);
 		}
 		if (!Number.isFinite(depthLow) || !Number.isFinite(depthHigh)) continue;
+		// A sloped or gabled patch is not a host plane at all, so the kind is
+		// what refuses, before any depth tolerance is read: its elevation spread
+		// is a consequence, never the reason.
+		if (facet.sloped === true) {
+			return refusal(
+				frame,
+				'sloped-host',
+				`Facet "${facet.surface}" is a sloped or gabled patch; an upright mount cannot rest on it.`,
+				facet.polygon[0] ?? null,
+			);
+		}
 		// Facets wholly disjoint from the ±10 mm contact slab are ignored; a
 		// facet that only partly reaches it is a body in front of the plane.
 		if (depthHigh < -MOUNT_CERTIFICATION.depthMeters) continue;
@@ -331,14 +343,6 @@ export function certifyMountFootprint(input: {
 				frame,
 				'excess-depth',
 				`Facet "${facet.surface}" crosses the mount plane by more than ${MOUNT_CERTIFICATION.depthMeters} m (${depthLow} m to ${depthHigh} m).`,
-				facet.polygon[0] ?? null,
-			);
-		}
-		if (facet.sloped === true) {
-			return refusal(
-				frame,
-				'sloped-host',
-				`Facet "${facet.surface}" is a sloped or gabled patch; an upright mount cannot rest on it.`,
 				facet.polygon[0] ?? null,
 			);
 		}
@@ -406,7 +410,7 @@ export function certifyMountFootprint(input: {
 				const overlap =
 					Math.min(intervals[first]!.hi, intervals[second]!.hi) -
 					Math.max(intervals[first]!.lo, intervals[second]!.lo);
-				if (overlap <= MOUNT_CERTIFICATION.arithmeticMeters) continue;
+				if (overlap <= CLIP_EPSILON) continue;
 				return refusal(
 					frame,
 					'overlapping-interior',
@@ -422,50 +426,43 @@ export function certifyMountFootprint(input: {
 			}
 		}
 		const gaps = uncoveredIntervals(intervals, footprintMin[1], footprintMax[1]);
-		if (gaps.length === 0) continue;
-		const at = add(frame.origin, scale(frame.tangent, u));
-		// A gap that spans the full footprint height is a slit between facet
-		// bands. Its limiting slabs say whether it is interior and how wide it
-		// is; a slit that reaches the footprint boundary is an incursion.
-		const fullHeight =
-			gaps.length === 1 &&
-			gaps[0]!.lo <= footprintMin[1] + CLIP_EPSILON &&
-			gaps[0]!.hi >= footprintMax[1] - CLIP_EPSILON;
-		if (
-			fullHeight &&
-			coversHeight(coverageIntervals(candidates, from), footprintMin[1], footprintMax[1]) &&
-			coversHeight(coverageIntervals(candidates, to), footprintMin[1], footprintMax[1])
-		) {
-			const width = to - from;
-			return refusal(
-				frame,
-				width <= MOUNT_CERTIFICATION.depthMeters ? 'narrow-gap' : 'enclosed-hole',
-				width <= MOUNT_CERTIFICATION.depthMeters
-					? `The host leaves a ${width} m narrow gap inside the mount footprint at ${u} m.`
-					: `The host encloses a ${width} m hole inside the mount footprint at ${u} m.`,
-				at,
-			);
-		}
 		for (const gap of gaps) {
+			const at = add(frame.origin, add(scale(frame.tangent, u), scale(frame.up, gap.lo)));
+			// A slit is classified by its structure, never by a width threshold
+			// borrowed from another quantity: it must span the footprint height,
+			// and both limiting slabs must cover that height. That is the
+			// "limiting interval endpoints at both slab edges" reading.
+			const spansHeight =
+				gap.lo <= footprintMin[1] + CLIP_EPSILON && gap.hi >= footprintMax[1] - CLIP_EPSILON;
+			if (
+				spansHeight &&
+				coversHeight(coverageIntervals(candidates, from), footprintMin[1], footprintMax[1]) &&
+				coversHeight(coverageIntervals(candidates, to), footprintMin[1], footprintMax[1])
+			) {
+				return refusal(
+					frame,
+					'narrow-gap',
+					`The host leaves a ${to - from} m slit between facet bands inside the mount footprint at ${u} m.`,
+					at,
+				);
+			}
+			// A gap that reaches the footprint boundary is an incursion: the
+			// host simply ends inside the mount.
 			const boundary =
 				gap.lo <= footprintMin[1] + CLIP_EPSILON || gap.hi >= footprintMax[1] - CLIP_EPSILON;
-			const gapAt = add(frame.origin, add(scale(frame.tangent, u), scale(frame.up, gap.lo)));
 			if (boundary) {
 				return refusal(
 					frame,
 					'incomplete-coverage',
 					`The host does not cover the mount footprint from ${gap.lo} m to ${gap.hi} m at ${u} m.`,
-					gapAt,
+					at,
 				);
 			}
-			const width = gap.hi - gap.lo;
 			return refusal(
 				frame,
-				width <= MOUNT_CERTIFICATION.depthMeters ? 'narrow-gap' : 'enclosed-hole',
-				width <= MOUNT_CERTIFICATION.depthMeters
-					? `The host leaves a ${width} m narrow gap inside the mount footprint at ${u} m.`
-					: `The host encloses a ${width} m hole inside the mount footprint at ${u} m.`,
-				gapAt,
+				'enclosed-hole',
+				`The host encloses a ${gap.hi - gap.lo} m hole inside the mount footprint at ${u} m.`,
+				at,
 			);
 		}
 	}

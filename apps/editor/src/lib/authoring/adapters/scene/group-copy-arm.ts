@@ -23,9 +23,17 @@ export type GroupCopyOriginMode = 'support' | 'overhead' | 'wall';
  * The measured mount facts of an armed fixture (T2 P8).
  *
  * This is the elected fixture's own qualification evidence, not authored Scene
- * truth: the footprint is the measured local X/Z outline and the body is its
- * vertical extent relative to the mount datum. A saved group has no mount facts,
- * so a group copy never asks the one mount predicate.
+ * truth, and it carries the two geometries separately so no contact tolerance
+ * is ever read as a body allowance:
+ *
+ * - `footprint.outline` is the measured **contact** rectangle in the mount's
+ *   in-plane axes: chainage × height on a Wall face, the approved X/−Z basis
+ *   under a ceiling. `width` and `depth` are the body's own **plan** extent.
+ * - `body` is the body's vertical extent relative to the mount datum (a
+ *   ceiling fixture descends, a sconce reaches down).
+ *
+ * A saved group has no mount facts, so a group copy never asks the one mount
+ * predicate.
  */
 export type ArmedFixtureMount = {
 	readonly id: string;

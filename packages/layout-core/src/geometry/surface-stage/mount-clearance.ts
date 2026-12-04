@@ -16,6 +16,7 @@ import {
 } from './mount';
 
 const CLIP_EPSILON = MOUNT_CERTIFICATION.arithmeticMeters;
+const AREA_EPSILON = MOUNT_CERTIFICATION.areaMeters2;
 const sub = (a: MountVec3, b: MountVec3): MountVec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: MountVec3, b: MountVec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -175,10 +176,17 @@ function footprintsOverlap(
 /**
  * The only crossing of a body surface that is admitted: the certified canopy
  * contact, anywhere inside its own contact rectangle.
+ *
+ * A Wall contact is a vertical rectangle on the face, and clearance only
+ * tests horizontal floors and undersides, so a Wall face is never the facet a
+ * body may cross; only an overhead canopy contact is admitted here. The body
+ * keeps its own plan footprint: it is projected into the level contact's
+ * in-plane axes, and its vertical extent never enters that plane.
  */
 function contactAllows(contact: MountContact, facet: MountFacet, body: MountBody): boolean {
 	if (facet.surface !== contact.surface || facet.sloped === true) return false;
 	const frame = contact.frame;
+	if (frame.basis !== 'overhead') return false;
 	let minimum: LayoutVec2 = [Infinity, Infinity];
 	let maximum: LayoutVec2 = [-Infinity, -Infinity];
 	for (const [u, v] of contact.footprint.outline) {
@@ -206,7 +214,9 @@ function contactAllows(contact: MountContact, facet: MountFacet, body: MountBody
 	const depth = MOUNT_CERTIFICATION.depthMeters;
 	if (down ? body.maxY > elevationHigh + depth : body.minY < elevationLow - depth) return false;
 	for (const point of body.footprint) {
-		const relative = sub([point[0], frame.origin[1], point[1]], frame.origin);
+		// The body's plan point carries no height into the contact plane: both
+		// of a level frame's in-plane axes are horizontal.
+		const relative: MountVec3 = [point[0] - frame.origin[0], 0, point[1] - frame.origin[2]];
 		const u = dot(relative, frame.tangent);
 		const v = dot(relative, frame.up);
 		if (u < minimum[0] || u > maximum[0] || v < minimum[1] || v > maximum[1]) return false;
@@ -258,7 +268,7 @@ export function certifyBodyClearance(input: {
 			continue;
 		}
 		const overlap = clipFacetToFootprint(facet, body.footprint);
-		if (overlap.length < 3 || Math.abs(signedArea(overlap)) <= CLIP_EPSILON) continue;
+		if (overlap.length < 3 || Math.abs(signedArea(overlap)) <= AREA_EPSILON) continue;
 		let elevationLow = Infinity;
 		let elevationHigh = -Infinity;
 		for (const point of overlap) {

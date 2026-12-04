@@ -22,6 +22,7 @@ import {
 	type CompiledLayoutGeometry,
 	type MountBody,
 	type MountFootprint,
+	type MountFrame,
 	type MountVec3,
 	mountSurfaceFacets,
 	overheadHostFacets,
@@ -63,6 +64,42 @@ function rotateOutline(outline: readonly (readonly [number, number])[], yaw: num
 	const cosine = Math.cos(yaw);
 	const sine = Math.sin(yaw);
 	return outline.map(([u, v]): LayoutVec2 => [u * cosine - v * sine, u * sine + v * cosine]);
+}
+
+/**
+ * The fixture body's own world X/Z footprint.
+ *
+ * The measured contact stays in the frame's in-plane axes; a body is never
+ * projected into that plane. Its own plan rectangle is width × depth about
+ * the frame's two horizontal axes — the signed tangent and the outward face
+ * normal on a Wall, the tangent and the lid's in-plane partner overhead —
+ * turned by the fixture's own yaw. So a Wall contact keeps its chainage ×
+ * height meaning while its body keeps a real plan, and an overhead body
+ * turns with the fixture rather than with the host's triangulation.
+ */
+function bodyFootprint(
+	frame: MountFrame,
+	facts: ArmedFixtureMount,
+	yaw: number,
+): readonly LayoutVec2[] {
+	const partner: MountVec3 = frame.basis === 'wall' ? frame.normal : frame.up;
+	const halfWidth = facts.footprint.width / 2;
+	const halfDepth = facts.footprint.depth / 2;
+	const outline = rotateOutline(
+		[
+			[-halfWidth, -halfDepth],
+			[halfWidth, -halfDepth],
+			[halfWidth, halfDepth],
+			[-halfWidth, halfDepth],
+		],
+		yaw,
+	);
+	return outline.map(
+		([u, v]): LayoutVec2 => [
+			frame.origin[0] + frame.tangent[0] * u + partner[0] * v,
+			frame.origin[2] + frame.tangent[2] * u + partner[2] * v,
+		],
+	);
 }
 
 /**
@@ -114,31 +151,24 @@ export function ceilingFixtureMountWitness(input: {
 	const nearest = host.facets[0];
 	if (
 		nearest === undefined ||
-		Math.abs(nearest.elevation - support.support.elevation) > MOUNT_CERTIFICATION.arithmeticMeters
+		Math.abs(host.elevation - support.support.elevation) > MOUNT_CERTIFICATION.arithmeticMeters
 	) {
 		return refuse(
 			'overhead-host-disagrees',
 			'The overhead host and its support resolved to different elevations.',
 		);
 	}
-	const frame = overheadMountFrame(nearest, [point[0], nearest.elevation, point[2]]);
+	const frame = overheadMountFrame(nearest, [point[0], host.elevation, point[2]]);
 	if (frame === null) {
 		return refuse('degenerate-host', `The host "${nearest.surface}" has no usable facet.`);
 	}
+	const yaw = input.yaw ?? 0;
 	const footprint: MountFootprint = {
-		outline: rotateOutline(facts.footprint.outline, input.yaw ?? 0),
+		// The measured canopy contact on the lid is turned by the fixture's yaw.
+		outline: rotateOutline(facts.footprint.outline, yaw),
 	};
-	// Clearance reads the body's world X/Z polygon. The contact polygon is in
-	// the host plane, so map its local u/v through the frame's own in-plane
-	// tangent/up: a rotated lid must rotate the fixture's body with it.
-	const bodyOutline = footprint.outline.map(
-		([u, v]): LayoutVec2 => [
-			frame.origin[0] + frame.tangent[0] * u + frame.up[0] * v,
-			frame.origin[2] + frame.tangent[2] * u + frame.up[2] * v,
-		],
-	);
 	const body: MountBody = {
-		footprint: bodyOutline,
+		footprint: bodyFootprint(frame, facts, yaw),
 		minY: frame.origin[1] + facts.body.minY,
 		maxY: frame.origin[1] + facts.body.maxY,
 	};
@@ -202,6 +232,8 @@ export function wallFixtureMountWitness(input: {
 	readonly facts: ArmedFixtureMount;
 	readonly host: WallMountHost;
 	readonly point: MountVec3;
+	/** The fixture's own turn about world up; the contact keeps its face axes. */
+	readonly yaw?: number;
 	readonly revisions: Pick<SceneFixtureMountRevisions, 'sourceContentId' | 'revisionId'> & {
 		readonly layoutGenerationId?: string;
 		readonly supportGenerationId: string;
@@ -230,18 +262,14 @@ export function wallFixtureMountWitness(input: {
 		return refuse(frame.code, frame.message);
 	}
 	const footprint: MountFootprint = {
-		outline: facts.footprint.outline.map(([x, z]) => [x, z] as LayoutVec2),
+		// A Wall contact is chainage × height on the face, so the fixture's yaw
+		// does not turn it: the upright face rectangle is the contact.
+		outline: facts.footprint.outline.map(([u, v]): LayoutVec2 => [u, v]),
 	};
-	// The wall footprint's local +X is the signed Wall tangent and its local +Z
-	// the outward face normal; clearance needs that same rectangle in world X/Z.
-	const bodyOutline = footprint.outline.map(
-		([x, z]): LayoutVec2 => [
-			frame.frame.origin[0] + frame.frame.tangent[0] * x + frame.frame.normal[0] * z,
-			frame.frame.origin[2] + frame.frame.tangent[2] * x + frame.frame.normal[2] * z,
-		],
-	);
 	const body: MountBody = {
-		footprint: bodyOutline,
+		// The body keeps its own plan footprint about the face's tangent and
+		// outward axes, so clearance never reads contact geometry as an extent.
+		footprint: bodyFootprint(frame.frame, facts, input.yaw ?? 0),
 		minY: frame.frame.origin[1] + facts.body.minY,
 		maxY: frame.frame.origin[1] + facts.body.maxY,
 	};

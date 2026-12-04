@@ -228,6 +228,20 @@ describe('shiftWallFixtureMount', () => {
 		expect(qualified(shifted.witness)).toBe(false);
 	});
 
+	it('never reads a Wall contact as a floor exemption', () => {
+		// The sconce's contact is a vertical face on the wall; it can never
+		// excuse its body crossing the floor underneath it.
+		const shifted = shiftWallFixtureMount(
+			{ ...wallWitness, body: { ...body, minY: -0.02 } },
+			0.5,
+		);
+		expect(shifted.kind).toBe('shifted');
+		if (shifted.kind !== 'shifted') return;
+		const verdict = qualifySceneFixtureMount(shifted.witness);
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('body-does-not-clear');
+	});
+
 	it('refuses a non-wall mount', () => {
 		const shifted = shiftWallFixtureMount(ceilingWitness(), 0.5);
 		expect(shifted.kind).toBe('refused');
