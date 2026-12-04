@@ -266,6 +266,7 @@ export type ExperienceController = {
 	remove(target: ExperienceRemovalTarget): Promise<boolean>;
 	/** The accepted Camera Views; the Stage's marks and Look-through read them here. */
 	readonly cameraViews: readonly CameraView[];
+	viewDatum(eyeYMeters: number): number;
 	/** The accepted source content identity: a snapshot cache key, never an authored value. */
 	readonly sourceRevision: string;
 	/** The one lowered program + Camera graph playback reads; null when lowering refuses. */
@@ -339,7 +340,6 @@ export function createExperienceController(
 		void version;
 		return readServices().stage.snapshot().domain?.levels ?? [];
 	});
-
 	const experiences = $derived(snapshot.units.experience.data.experiences);
 	const current = $derived.by((): Experience | null => {
 		const focused = experienceFocus.experienceId;
@@ -424,7 +424,6 @@ export function createExperienceController(
 		revision,
 		run,
 	});
-
 	const level = createExperienceLevelAuthoring({
 		snapshot: () => snapshot,
 		current: () => current,
@@ -768,6 +767,7 @@ export function createExperienceController(
 		get cameraViews() {
 			return snapshot.units.camera.data.views;
 		},
+		viewDatum: (eyeYMeters: number) => viewStoreyDatum(levels, eyeYMeters),
 		get sourceRevision() {
 			// The accepted source read owns the content identity; the envelope does not.
 			return readServices().stage.snapshot().sourceContentId;

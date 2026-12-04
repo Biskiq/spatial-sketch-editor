@@ -98,7 +98,7 @@
 		guide: controller?.contextGuide ?? null,
 		views: controller?.cameraViews ?? [],
 		evaluation,
-		datum,
+		datum, viewDatum: (eyeY) => controller?.viewDatum(eyeY) ?? datum,
 		selection,
 		livePose: liveEdit?.moved ? { viewId: liveEdit.viewId, eye: [...liveEdit.eye], target: [...liveEdit.target], fov: liveEdit.fov } : null
 	}));
@@ -118,16 +118,15 @@
 		...filtered.marks.filter((mark) => mark.kind === 'turn'),
 		...filtered.marks.filter((mark) => mark.kind !== 'turn')
 	]);
-
-	const placement = $derived(placementGhost === null ? null : projectPlacementGhost(evaluation, placementGhost));
-
+	const placement = $derived(placementGhost === null ? null : projectPlacementGhost(evaluation, { ...placementGhost, datumMeters: controller?.viewDatum(placementGhost.eye[1]) ?? datum }));
 	/** The start pose of a live marker drag, drawn as a dashed ghost (sheet §23). */
 	const editGhost = $derived.by(() => {
 		if (liveEdit === null || !liveEdit.moved) return null;
 		const start = projectPlacementGhost(evaluation, {
 			eye: [...liveEdit.start.eye],
 			target: [...liveEdit.start.target],
-			fovYDegrees: liveEdit.start.fov
+			fovYDegrees: liveEdit.start.fov,
+			datumMeters: controller?.viewDatum(liveEdit.start.eye[1]) ?? datum
 		});
 		if (start === null) return null;
 		let distance: { readonly from: StagePoint; readonly to: StagePoint; readonly label: string } | null = null;
@@ -151,7 +150,7 @@
 	 */
 	const rigGlyph = $derived(rig === null
 		? null
-		: projectPlacementGhost(evaluation, { eye: [...rig.eye], target: [...rig.target], fovYDegrees: rig.fov }));
+		: projectPlacementGhost(evaluation, { eye: [...rig.eye], target: [...rig.target], fovYDegrees: rig.fov, datumMeters: controller?.viewDatum(rig.eye[1]) ?? datum }));
 
 	const selectedId = $derived(selection.viewId);
 	const pose = $derived.by((): AuthoredViewPose | null => {
@@ -169,6 +168,7 @@
 		query.addEventListener('change', update);
 		return () => query.removeEventListener('change', update);
 	});
+	const selectedDatum = $derived(pose === null ? datum : (controller?.viewDatum(pose.eye[1]) ?? datum));
 	const hitRadius = $derived(coarse ? 22 : 14);
 	const handleOffset = $derived(hitRadius * 2 + 6);
 	const advancedHandles = $derived(experienceAdvancedHandles({
@@ -181,7 +181,7 @@
 		plan,
 		showFrustums,
 		evaluation,
-		datum,
+		datum: selectedDatum,
 		hitRadius,
 		handleOffset,
 		heldHandleId: liveEdit?.handleId ?? null
@@ -191,10 +191,10 @@
 		if (liveEdit !== null && liveEdit.viewId !== selectedId) return null;
 		if (liveEdit !== null) return {
 			at: advancedHandles.find(handle => handle.id === liveEdit?.handleId)?.at ?? liveEdit.pointer,
-			label: viewEditTag(liveEdit.kind, pose, datum, liveEdit.start)
+			label: viewEditTag(liveEdit.kind, pose, selectedDatum, liveEdit.start)
 		};
 		const handle = advancedHandles.find(item => item.id === hovered);
-		return handle ? { at: handle.at, label: viewEditTag(handle.kind, pose, datum) } : null;
+		return handle ? { at: handle.at, label: viewEditTag(handle.kind, pose, selectedDatum) } : null;
 	});
 
 	function selectView(viewId: string, presentationId: string): void {

@@ -740,7 +740,7 @@
 			"file": "apps/editor/src/lib/authoring/experience/experience-controller.svelte.ts",
 			"name": "createExperienceController",
 			"line": 323,
-			"lines": 565,
+			"lines": 564,
 			"reason": "One Experience composition root: one accepted snapshot, one command runner and the sub-owner wiring; removal readings, Views and Stops are extracted."
 		},
 		{
