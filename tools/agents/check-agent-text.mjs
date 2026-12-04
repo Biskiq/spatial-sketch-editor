@@ -1,40 +1,53 @@
 /**
  * Gate for agent-facing instruction text.
  *
- *   node tools/agents/check-agent-text.mjs              # check
- *   node tools/agents/check-agent-text.mjs --write-budget  # record a prune
+ *   node tools/agents/check-agent-text.mjs                  # check the worktree
+ *   node tools/agents/check-agent-text.mjs --base <rev>     # compare ceilings to <rev>
+ *   node tools/agents/check-agent-text.mjs --lower-budget   # record a prune
+ *   node tools/agents/check-agent-text.mjs --report         # print the measured set
  *
- * The budget is the mechanism that keeps a prune from being undone: a lowered
- * ceiling is a required part of the same change.
+ * `--base` is the pull request's base revision. Without it the ceilings are
+ * only checked against themselves, which cannot see a candidate that raised one;
+ * CI always passes it. `--lower-budget` can only lower a ceiling, so recording a
+ * prune is safe and authorising growth is not.
  */
 import {
+	readBudget,
 	agentTextFiles,
 	checkAgentText,
 	formatFailures,
 	measure,
-	readBudget,
 	writeBudget,
 } from './agent-text.mjs';
 
+function argument(argv, name) {
+	const index = argv.indexOf(name);
+	return index === -1 ? '' : (argv[index + 1] ?? '');
+}
+
 function main() {
 	const argv = process.argv.slice(2);
-	if (argv.includes('--write-budget')) {
+
+	if (argv.includes('--lower-budget')) {
 		const previous = (() => {
 			try {
 				return readBudget();
 			} catch {
-				return undefined;
+				return { entries: [] };
 			}
 		})();
 		writeBudget(measure(agentTextFiles(undefined, previous)), previous);
-		console.log('agent text budget: wrote tools/agents/text-budget.json');
+		console.log('agent text budget: lowered where the text shrank; nothing was raised');
 		return;
 	}
 
-	const { measurement, failures } = checkAgentText();
+	const base = argument(argv, '--base') || process.env.AGENT_TEXT_BASE || '';
+	const { measurement, failures, historical } = checkAgentText({ base });
+
 	if (argv.includes('--report')) {
 		const bytes = measurement.reduce((sum, file) => sum + file.bytes, 0);
 		console.log(`instruction files: ${measurement.length}, ${bytes} bytes`);
+		console.log(`ceilings compared to: ${historical ? base : 'the worktree only'}`);
 		for (const file of measurement) {
 			console.log(
 				`  ${String(file.bytes).padStart(7)} ${String(file.words).padStart(5)}w  ${file.path}`,
@@ -46,7 +59,12 @@ function main() {
 		process.exitCode = 1;
 		return;
 	}
-	console.log('agent text: ok');
+	console.log(`agent text: ok${historical ? ` (ceilings since ${base})` : ''}`);
 }
 
-main();
+try {
+	main();
+} catch (error) {
+	console.error(`agent text: ${error.message}`);
+	process.exitCode = 1;
+}

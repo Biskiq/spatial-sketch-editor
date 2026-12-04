@@ -6,6 +6,9 @@ below are the ones no check can state.
 
 ## Invariants
 
+Read the smallest owning contract in `docs/reference/` before changing a domain; it holds the design
+judgment this file only names.
+
 - **Authored, evaluated, session.** Persist semantic source and connection anchors; never generated
   geometry, node-view endpoints, Three/WebGPU objects, selection, gizmos or history
   ([architecture](./docs/reference/architecture.md)).

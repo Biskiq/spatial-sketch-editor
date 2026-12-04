@@ -13,7 +13,7 @@ pays for. Classification is per section, not per sentence: a file is rarely one 
 
 | File | Bytes | Words | R | E | J | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `AGENTS.md` | 2648 | 336 | 0 | 3 | 6 | Pruned 4228 → 2648; routing + named exceptions only |
+| `AGENTS.md` | 2781 | 356 | 0 | 3 | 6 | Pruned 4228 → 2781; routing, the owning-contract rule and named exceptions |
 | `apps/api/AGENTS.md` | 878 | 120 | 0 | 1 | 3 | Pruned 1152 → 878 |
 | `.agents/skills/browser-hygiene/SKILL.md` | 2448 | 370 | 0 | 0 | 11 | Kept; no probe can see session ownership |
 | `docs/README.md` | 4175 | 478 | 0 | 0 | 4 | Glossary deleted (9235 → 4175); router kept |
@@ -28,8 +28,8 @@ pays for. Classification is per section, not per sentence: a file is rarely one 
 | `prototypes/README.md` | 6635 | 769 | 0 | 0 | 4 | Kept; visual-target index |
 | `tools/harness/README.md` | 13 093 | 1898 | 7 | 0 | 3 | **R-heavy.** Mostly restates `plan.mjs`, `suites.mjs`, `matrix.mjs`, `run-suite.mjs`. Capped now; delete section-by-section in a follow-up rather than in this change |
 
-**Total: 21 files, 302 008 → 295 094 bytes (−2.3%).** Instruction files that are actually injected or
-routed as rules (`AGENTS.md`, `apps/api/AGENTS.md`, `docs/README.md`) fell 14 615 → 7 701 (−47%).
+**Total: 21 files, 302 008 → 295 227 bytes (−2.2%).** Instruction files that are actually injected or
+routed as rules (`AGENTS.md`, `apps/api/AGENTS.md`, `docs/README.md`) fell 14 615 → 7 834 (−46%).
 
 The eight `docs/reference/` contracts are 70% of the surface and were **not** audited claim-by-claim
 here. They are read on demand, not injected, and the ablation below does not license deleting them.
@@ -40,19 +40,24 @@ here. They are read on demand, not injected, and the ablation below does not lic
 | --- | --- | --- |
 | "No agent attribution or co-author trailers" | `AGENTS.md` | `npm run check:commits` over the PR range + `tools/agents/commit-trailers.test.mjs` |
 | "Every instruction file is routed / readable" | `AGENTS.md` | Reachability walk from `AGENTS.md` in `check:agents` |
-| "Run `<script>`" is runnable | all docs | `npm run <script>` resolved against root **and** workspace `package.json` |
-| "Instruction text stays small" | — (nothing) | Shrink-only byte ratchet, `tools/agents/text-budget.json` |
+| "Run `<script>`" is runnable | all docs | `npm run <script>` resolved against the root `package.json`, or the `-w` target named on the same line |
+| "Instruction text stays small" | — (nothing) | Shrink-only ratchet against the PR base ceiling, `tools/agents/text-budget.json`; a `ratchet` raise needs a written reason |
 | "A fixture bump lands with its version" | `AGENTS.md` | Unchanged: per-family version-refusal suites already held it |
 | "Boundaries and module size" | `AGENTS.md` | Unchanged: `test:arch` + `tools/metrics/budgets.json` already held it |
 | "Docs links and anchors resolve" | `docs/README.md` | Unchanged: `check:docs` already held it |
 
 ## What the first run of the new checks caught
 
-1. **A stale command in a doc.** `apps/editor/perf/README.md` documented `npm run preview`, which no
-   `package.json` declares at the root — a reader following it gets an error.
-2. **A vacuous check of my own.** The script resolver silently skipped every workspace `package.json`
-   after a refactor dropped one import, so it reported "ok" while checking only ~40 root scripts.
-   Fixed, with a regression test that asserts a workspace-only script (`preview`) is visible.
+1. **A false positive in my own command check, reported here as a finding.** The first resolver
+   pooled every script name from every workspace into one set. That flagged
+   `apps/editor/perf/README.md:22`, `npm run preview -w @portfolio/editor`, which is the valid form,
+   while a root document citing another workspace's private script would have passed. Resolution is
+   now the root manifest, or the `-w`/`--workspace` target named on the same line: a workspace script
+   is not valid merely because some unrelated workspace declares it.
+2. **A vacuous check of my own.** The workspace walk behind that pooled set silently skipped every
+   workspace `package.json` after a refactor dropped one import, so it reported "ok" while checking
+   only the root scripts. The pooled walk is gone; the resolver reads the root manifest and the named
+   workspace, and `tools/agents/agent-text.test.mjs` covers both, plus a custom-root fixture.
 
 ## Deleted
 

@@ -8,9 +8,9 @@
 		},
 		{
 			"path": "AGENTS.md",
-			"maxBytes": 2648,
+			"maxBytes": 2781,
 			"mode": "ratchet",
-			"reason": ""
+			"reason": "2648 -> 2781 after review: the owning-contract reading rule was restored; the routed detail it used to duplicate stays deleted"
 		},
 		{
 			"path": "apps/api/AGENTS.md",

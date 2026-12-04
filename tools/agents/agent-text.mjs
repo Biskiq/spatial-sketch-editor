@@ -8,18 +8,31 @@
  *   1. it regrows after a prune, because nothing measures it;
  *   2. a new `AGENTS.md` or `SKILL.md` is written but never routed to, so no
  *      reader ever opens it;
- *   3. it names a `npm run` script that has been renamed or deleted;
+ *   3. it names a `npm run` script that the package it would run in does not
+ *      declare;
  *   4. it states a rule (commit hygiene) that the repository's own history
  *      violates, because discipline is not a mechanism.
  *
- * Each is checked here rather than restated. The budget is the same ratchet as
- * `tools/metrics/budgets.json`: an entry that shrank fails until its ceiling is
- * lowered, so a deletion lands with its budget rather than being undone by the
- * next edit. That is what makes pruning permanent instead of stylistic.
+ * Each is checked here rather than restated.
+ *
+ * The budget does not certify itself. A ceiling is compared with the ceiling at
+ * the pull request's base revision, so editing the budget file in the same
+ * change cannot license growth:
+ *
+ *   - `ratchet` (an automatically injected instruction file) may shrink freely,
+ *     and a lowered ceiling is a required part of the prune. Raising one needs a
+ *     written `reason`, which is the reviewable decision.
+ *   - `cap` (an on-demand contract) may shrink freely and may grow up to its
+ *     ceiling. Raising the ceiling is itself the diff a reviewer reads, so it
+ *     needs no second justification.
+ *
+ * `--lower-budget` can only lower, so a prune lands with its budget instead of
+ * being undone by the next edit.
  *
  * Scope: instruction text only. The `docs/reference/` contracts are on-demand
  * authority, so they carry a growth ceiling but no shrink requirement.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +117,39 @@ export function readBudget(budgetPath = BUDGET_PATH) {
 	return JSON.parse(readFileSync(budgetPath, 'utf8'));
 }
 
+/**
+ * The declared ceilings at a base revision, or `null` when that revision
+ * predates the budget file. A revision that cannot be resolved is an error:
+ * skipping the comparison silently would license exactly the growth it exists
+ * to catch.
+ */
+export function historicalBudget(root = REPO_ROOT, revision = '') {
+	if (!revision) return null;
+	try {
+		execFileSync('git', ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
+			cwd: root,
+			stdio: ['ignore', 'ignore', 'ignore'],
+		});
+	} catch {
+		throw new Error(`cannot resolve the base revision ${revision}`);
+	}
+	try {
+		return JSON.parse(
+			execFileSync('git', ['show', `${revision}:tools/agents/text-budget.json`], {
+				cwd: root,
+				encoding: 'utf8',
+				maxBuffer: 4 * 1024 * 1024,
+				// A base that predates the budget is the expected miss, not noise.
+				stdio: ['ignore', 'pipe', 'ignore'],
+			}),
+		);
+	} catch {
+		// The base predates the budget. Anything else about a resolved commit
+		// (a missing path) reads the same way and is equally harmless.
+		return null;
+	}
+}
+
 export function defaultMode(repoRelative) {
 	return INSTRUCTION_NAME.test(repoRelative) || repoRelative.includes('.agents/')
 		? 'ratchet'
@@ -111,10 +157,9 @@ export function defaultMode(repoRelative) {
 }
 
 /**
- * Rewrites the ceilings from a measurement. A `ratchet` entry takes the
- * measured size; a `cap` entry keeps the tighter of the two, because
- * regenerating a ceiling would silently license the growth it exists to
- * prevent.
+ * Lowers ceilings from a measurement; it never raises one. A file that grew
+ * keeps its old ceiling and keeps failing, because growth is a decision for the
+ * diff and its reviewer, not for a command that regenerates itself.
  */
 export function writeBudget(measurement, previous, budgetPath = BUDGET_PATH) {
 	const prior = new Map((previous?.entries ?? []).map((entry) => [entry.path, entry]));
@@ -122,8 +167,7 @@ export function writeBudget(measurement, previous, budgetPath = BUDGET_PATH) {
 		.map((file) => {
 			const old = prior.get(file.path);
 			const mode = old?.mode ?? defaultMode(file.path);
-			const maxBytes =
-				mode === 'cap' && old ? Math.min(old.maxBytes, file.bytes) : Math.max(file.bytes, 0);
+			const maxBytes = old ? Math.min(old.maxBytes, file.bytes) : file.bytes;
 			return { path: file.path, maxBytes, mode, reason: old?.reason ?? '' };
 		})
 		.sort((a, b) => a.path.localeCompare(b.path));
@@ -134,11 +178,13 @@ export function writeBudget(measurement, previous, budgetPath = BUDGET_PATH) {
 /**
  * Budget failures. A missing entry means a new instruction file arrived without
  * a declared cost; an overrun means prose regrew; an underrun means a prune was
- * not recorded and the size will drift back up.
+ * not recorded and the size will drift back up; a raised `ratchet` ceiling
+ * without a reason is growth that no reviewer was asked to approve.
  */
-export function budgetFailures(measurement, budget) {
+export function budgetFailures(measurement, budget, historical = null) {
 	const failures = [];
 	const declared = new Map((budget.entries ?? []).map((entry) => [entry.path, entry]));
+	const previous = new Map((historical?.entries ?? []).map((entry) => [entry.path, entry]));
 	for (const file of measurement) {
 		const entry = declared.get(file.path);
 		if (!entry) {
@@ -146,6 +192,20 @@ export function budgetFailures(measurement, budget) {
 				rule: 'budget',
 				path: file.path,
 				detail: `${file.bytes} bytes and is not budgeted; declare its ceiling`,
+			});
+			continue;
+		}
+		const was = previous.get(file.path);
+		if (
+			was &&
+			entry.mode === 'ratchet' &&
+			entry.maxBytes > was.maxBytes &&
+			!String(entry.reason ?? '').trim()
+		) {
+			failures.push({
+				rule: 'budget',
+				path: file.path,
+				detail: `raised its ceiling from ${was.maxBytes} to ${entry.maxBytes} without a reason; growth is a reviewed decision`,
 			});
 			continue;
 		}
@@ -232,9 +292,13 @@ export function unreachableInstructions(files, root = 'AGENTS.md', repoRoot = RE
 	return files.filter((file) => !reached.has(file));
 }
 
-/** Script names declared by the root and every workspace `package.json`. */
+/**
+ * Script names per package, keyed by package name; the repository root is the
+ * empty key. Documented commands are read at the root, because that is where a
+ * reader runs them, so a workspace's private script is not a valid root
+ * invocation unless the line names that workspace.
+ */
 export function declaredScripts(repoRoot = REPO_ROOT) {
-	const names = new Set();
 	const read = (file) => {
 		try {
 			return JSON.parse(readFileSync(file, 'utf8'));
@@ -243,7 +307,7 @@ export function declaredScripts(repoRoot = REPO_ROOT) {
 		}
 	};
 	const root = read(path.join(repoRoot, 'package.json'));
-	if (root) for (const name of Object.keys(root.scripts ?? {})) names.add(name);
+	const packages = new Map([['', new Set(Object.keys(root?.scripts ?? {}))]]);
 	for (const pattern of root?.workspaces ?? []) {
 		const base = pattern.replace(/\/\*$/, '');
 		let entries;
@@ -254,43 +318,68 @@ export function declaredScripts(repoRoot = REPO_ROOT) {
 		}
 		for (const entry of entries) {
 			const workspace = read(path.join(repoRoot, base, entry, 'package.json'));
-			if (workspace) for (const name of Object.keys(workspace.scripts ?? {})) names.add(name);
+			if (workspace?.name)
+				packages.set(workspace.name, new Set(Object.keys(workspace.scripts ?? {})));
 		}
 	}
-	return names;
+	return packages;
 }
 
-/** `npm run <script>` mentions, with the line they appear on. */
+/** The `-w`/`--workspace` target on a line, or `''` when the root is implied. */
+function workspaceOnLine(line, from) {
+	const rest = line.slice(from);
+	const match = rest.match(/(?:^|\s)(?:-w|--workspace)[ \t=]+([@a-zA-Z0-9/_.-]+)/);
+	return match ? match[1] : '';
+}
+
+/** `npm run <script>` mentions, with the workspace they name and their line. */
 export function scriptReferences(source) {
 	const references = [];
 	const lines = source.split('\n');
 	for (let index = 0; index < lines.length; index += 1) {
-		for (const match of lines[index].matchAll(/\bnpm run ([a-zA-Z0-9:_-]+)/g)) {
-			references.push({ script: match[1], line: index + 1 });
+		const line = lines[index];
+		for (const match of line.matchAll(/\bnpm run ([a-zA-Z0-9:_-]+)/g)) {
+			references.push({
+				script: match[1],
+				workspace: workspaceOnLine(line, match.index + match[0].length),
+				line: index + 1,
+			});
 		}
 	}
 	return references;
 }
 
-/** Documented commands that no `package.json` declares. */
-export function missingScripts(documents, scripts = declaredScripts()) {
+/**
+ * Documented commands that the package they would run in does not declare. One
+ * global set of every script in the repository was the earlier rule, and it was
+ * wrong in both directions: it accepted `npm run preview` at the root because a
+ * workspace happened to declare it, and it rejected
+ * `npm run preview -w @portfolio/editor`, which is the valid form.
+ */
+export function missingScripts(documents, packages = declaredScripts()) {
 	const failures = [];
 	for (const document of documents) {
 		for (const reference of scriptReferences(document.source)) {
-			if (scripts.has(reference.script)) continue;
-			failures.push({
-				rule: 'scripts',
-				path: document.path,
-				line: reference.line,
-				detail: `npm run ${reference.script} is not a declared script`,
-			});
+			const { script, workspace, line } = reference;
+			const scripts = packages.get(workspace);
+			let detail;
+			if (!scripts) {
+				detail = `workspace ${workspace} is not a package this repository declares`;
+			} else if (!scripts.has(script)) {
+				detail = workspace
+					? `npm run ${script} -w ${workspace} is not a script of that workspace`
+					: `npm run ${script} is not a root script`;
+			} else {
+				continue;
+			}
+			failures.push({ rule: 'scripts', path: document.path, line, detail });
 		}
 	}
 	return failures;
 }
 
 /** The full check: budget, routing and documented commands over the live tree. */
-export function checkAgentText({ root = REPO_ROOT, budgetPath = BUDGET_PATH } = {}) {
+export function checkAgentText({ root = REPO_ROOT, budgetPath = BUDGET_PATH, base = '' } = {}) {
 	const budget = (() => {
 		try {
 			return readBudget(budgetPath);
@@ -298,20 +387,21 @@ export function checkAgentText({ root = REPO_ROOT, budgetPath = BUDGET_PATH } = 
 			return { entries: [] };
 		}
 	})();
+	const historical = historicalBudget(root, base);
 	const files = agentTextFiles(root, budget);
 	const discovered = instructionFiles(root);
 	const documents = readDocuments(files, root);
 	const measurement = documents.map(({ source: _source, ...file }) => file);
 	const failures = [
-		...budgetFailures(measurement, budget),
+		...budgetFailures(measurement, budget, historical),
 		...unreachableInstructions(discovered, 'AGENTS.md', root).map((file) => ({
 			rule: 'routing',
 			path: file,
 			detail: 'no Markdown route reaches this instruction file from AGENTS.md',
 		})),
-		...missingScripts(documents),
+		...missingScripts(documents, declaredScripts(root)),
 	];
-	return { files, discovered, measurement, failures };
+	return { files, discovered, measurement, failures, base, historical: historical !== null };
 }
 
 /** One finding per line, in a shape a reviewer can paste into an issue. */
