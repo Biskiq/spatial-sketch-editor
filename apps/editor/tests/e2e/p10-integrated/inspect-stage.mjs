@@ -91,7 +91,10 @@ for (const [expectedBackend, touch] of [
 			if (resource.kind !== 'texture' || !resource.pin) continue;
 			const { locator, hash, size } = resource.pin;
 			assert.match(locator, /^\/project-assets\/[a-z0-9-]+$/);
-			const bytes = await context.request.get(origin + '/api' + locator);
+			const assetId = locator.split('/').at(-1);
+			const bytes = await context.request.get(
+				`${origin}/api/projects/${encodeURIComponent(projectId)}/assets/${assetId}/content`,
+			);
 			assert.equal(bytes.status(), 200, locator);
 			const body = await bytes.body();
 			assert.equal(body.length, size, locator);

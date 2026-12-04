@@ -133,3 +133,26 @@ The cold-load outcome keeps QA11/M7 open. Route initial triage to P3 and the
 shared Finish renderer, with P1/Assets joining if the bound digest cannot be
 resolved on the cold product path. This evidence does not establish the
 specific failing layer.
+
+The destination’s three accepted project asset content URLs all returned
+HTTP 200 with exact byte counts and SHA-256 values in fresh WebGPU desktop
+and portrait contexts while Library reads were denied. A browser request
+after capture proved the denial was active. The failure also reproduced
+with normal Library access in the built-in browser. This separates the
+observed missing colour from a missing project asset response. No code or
+authored source was changed to diagnose it.
+
+The initial Gallery A WebGL2 wait expired during capture setup, but a fresh
+run confirmed WebGL2 on both Stage and guided Preview at desktop and portrait.
+The desktop WebGPU and WebGL2 observations have the same accepted source
+digest. Both desktop Preview screenshots visibly show the two images, frame,
+light pool and ground finish. This is a visual witness with no calibrated
+patch oracle or prepared-reader result.
+
+Owner handoff is [#536](https://github.com/Biskiq/spatial-sketch-editor/issues/536).
+
+## Technical checks
+
+Architecture passed 463 tests. API type checking and the DB-backed API suite
+passed with 178 tests and zero skips. Lint exited successfully with 14 warnings.
+The docs checker and git diff whitespace check exited successfully.

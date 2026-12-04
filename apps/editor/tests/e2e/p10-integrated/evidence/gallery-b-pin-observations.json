@@ -1,0 +1,67 @@
+[
+  {
+    "name": "webgpu-desktop",
+    "observedBackend": "webgpu",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "478ca8a78ed273026e92f19af6d5a6734ed8bd293e2efbc503da7b0d152a3f95",
+    "pins": [
+      {
+        "locator": "/project-assets/142c5312-6c13-4428-82cc-6d95684b3aab",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/b36fffe5-6a7f-49d2-9981-eadacedf4f97",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      },
+      {
+        "locator": "/project-assets/182daa06-b630-46e9-8d65-e8f402120485",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      }
+    ],
+    "libraryReadsBlocked": 1
+  },
+  {
+    "name": "webgpu-portrait-touch",
+    "observedBackend": "webgpu",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "478ca8a78ed273026e92f19af6d5a6734ed8bd293e2efbc503da7b0d152a3f95",
+    "pins": [
+      {
+        "locator": "/project-assets/142c5312-6c13-4428-82cc-6d95684b3aab",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/b36fffe5-6a7f-49d2-9981-eadacedf4f97",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      },
+      {
+        "locator": "/project-assets/182daa06-b630-46e9-8d65-e8f402120485",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      }
+    ],
+    "libraryReadsBlocked": 1
+  }
+]

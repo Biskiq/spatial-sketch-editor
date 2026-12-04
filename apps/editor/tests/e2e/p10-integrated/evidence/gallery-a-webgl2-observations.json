@@ -1,0 +1,35 @@
+[
+  {
+    "name": "webgl2-desktop",
+    "observedBackend": "webgl2",
+    "previewBackend": "webgl2",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "libraryReadsBlocked": 0
+  },
+  {
+    "name": "webgl2-portrait-touch",
+    "observedBackend": "webgl2",
+    "previewBackend": "webgl2",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "libraryReadsBlocked": 0
+  }
+]
