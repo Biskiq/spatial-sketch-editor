@@ -18,8 +18,8 @@ judgment this file only names.
 - **One admitted format version pre-beta.** Bump the owning codec version and regenerate its fixtures
   in one change; refuse every other version. Held by the per-family refusal suites.
 - **Budgets, not targets.** `tools/metrics/budgets.json` owns module size and `tools/agents/text-budget.json`
-  owns instruction size; both are shrink-only. Frozen `/museum` projects are outside this
-  repository's routes and tests.
+  owns instruction size. Both are ceilings, not goals; instruction growth needs a fresh recorded reason.
+  Frozen `/museum` projects are outside this repository's routes and tests.
 - **No agent attribution** in commits: `npm run check:commits`.
 
 ## Autonomy

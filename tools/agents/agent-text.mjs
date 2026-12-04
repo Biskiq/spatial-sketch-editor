@@ -21,7 +21,9 @@
  *
  *   - `ratchet` (an automatically injected instruction file) may shrink freely,
  *     and a lowered ceiling is a required part of the prune. Raising one needs a
- *     written `reason`, which is the reviewable decision.
+ *     `reason` written fresh for that raise — a reason the entry already carried
+ *     at the base does not justify a second increase — and the entry may not be
+ *     demoted to `cap`, which is the review-free ceiling.
  *   - `cap` (an on-demand contract) may shrink freely and may grow up to its
  *     ceiling. Raising the ceiling is itself the diff a reviewer reads, so it
  *     needs no second justification.
@@ -119,12 +121,14 @@ export function readBudget(budgetPath = BUDGET_PATH) {
 
 /**
  * The declared ceilings at a base revision, or `null` when that revision
- * predates the budget file. A revision that cannot be resolved is an error:
- * skipping the comparison silently would license exactly the growth it exists
- * to catch.
+ * genuinely predates the budget file. Three outcomes are distinct on purpose:
+ * an absent file is the bootstrap case, while an unresolvable revision, an
+ * unreadable file and malformed JSON are errors — treating any of them as
+ * "absent" would skip the comparison that licenses nothing.
  */
 export function historicalBudget(root = REPO_ROOT, revision = '') {
 	if (!revision) return null;
+	const budgetPath = 'tools/agents/text-budget.json';
 	try {
 		execFileSync('git', ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
 			cwd: root,
@@ -134,26 +138,44 @@ export function historicalBudget(root = REPO_ROOT, revision = '') {
 		throw new Error(`cannot resolve the base revision ${revision}`);
 	}
 	try {
-		return JSON.parse(
-			execFileSync('git', ['show', `${revision}:tools/agents/text-budget.json`], {
-				cwd: root,
-				encoding: 'utf8',
-				maxBuffer: 4 * 1024 * 1024,
-				// A base that predates the budget is the expected miss, not noise.
-				stdio: ['ignore', 'pipe', 'ignore'],
-			}),
-		);
+		execFileSync('git', ['cat-file', '-e', `${revision}:${budgetPath}`], {
+			cwd: root,
+			stdio: ['ignore', 'ignore', 'ignore'],
+		});
 	} catch {
-		// The base predates the budget. Anything else about a resolved commit
-		// (a missing path) reads the same way and is equally harmless.
+		// The base predates the budget: nothing to compare against.
 		return null;
 	}
+	let source;
+	try {
+		source = execFileSync('git', ['show', `${revision}:${budgetPath}`], {
+			cwd: root,
+			encoding: 'utf8',
+			maxBuffer: 4 * 1024 * 1024,
+			stdio: ['ignore', 'pipe', 'ignore'],
+		});
+	} catch (error) {
+		throw new Error(`cannot read ${budgetPath} at ${revision}: ${error.message.trim()}`);
+	}
+	let value;
+	try {
+		value = JSON.parse(source);
+	} catch (error) {
+		throw new Error(`${budgetPath} at ${revision} is not valid JSON: ${error.message}`);
+	}
+	if (!Array.isArray(value?.entries)) {
+		throw new Error(`${budgetPath} at ${revision} has no entries array`);
+	}
+	return value;
 }
 
+/** The mode an entry carries, falling back to what its path implies. */
 export function defaultMode(repoRelative) {
-	return INSTRUCTION_NAME.test(repoRelative) || repoRelative.includes('.agents/')
-		? 'ratchet'
-		: 'cap';
+	// The name is what marks an instruction file: a nested `apps/api/AGENTS.md`
+	// is as automatically loaded as the root one, and testing the whole path
+	// against an anchored name made every nested file default to `cap`.
+	const name = repoRelative.split('/').pop() ?? repoRelative;
+	return INSTRUCTION_NAME.test(name) || repoRelative.includes('.agents/') ? 'ratchet' : 'cap';
 }
 
 /**
@@ -178,8 +200,9 @@ export function writeBudget(measurement, previous, budgetPath = BUDGET_PATH) {
 /**
  * Budget failures. A missing entry means a new instruction file arrived without
  * a declared cost; an overrun means prose regrew; an underrun means a prune was
- * not recorded and the size will drift back up; a raised `ratchet` ceiling
- * without a reason is growth that no reviewer was asked to approve.
+ * not recorded and the size will drift back up. A raised `ratchet` ceiling is
+ * growth that no reviewer was asked to approve unless it carries a reason newer
+ * than the one at the base, and a `ratchet` entry may not become `cap`.
  */
 export function budgetFailures(measurement, budget, historical = null) {
 	const failures = [];
@@ -195,19 +218,49 @@ export function budgetFailures(measurement, budget, historical = null) {
 			});
 			continue;
 		}
-		const was = previous.get(file.path);
-		if (
-			was &&
-			entry.mode === 'ratchet' &&
-			entry.maxBytes > was.maxBytes &&
-			!String(entry.reason ?? '').trim()
-		) {
+		const implied = defaultMode(file.path);
+		const mode = entry.mode ?? implied;
+		// An instruction file is injected wherever it lives, so a new one may not
+		// buy itself the review-free ceiling by declaring `cap` on arrival.
+		if (implied === 'ratchet' && mode !== 'ratchet') {
 			failures.push({
 				rule: 'budget',
 				path: file.path,
-				detail: `raised its ceiling from ${was.maxBytes} to ${entry.maxBytes} without a reason; growth is a reviewed decision`,
+				detail: `is an instruction file, so its entry must be a ratchet, not ${mode}`,
 			});
 			continue;
+		}
+		const was = previous.get(file.path);
+		const wasMode = was ? (was.mode ?? defaultMode(file.path)) : null;
+		// `cap` is the review-free ceiling. Letting a ratchet entry become one
+		// would make every earlier raise rule optional by editing one word.
+		if (was && wasMode === 'ratchet' && mode !== 'ratchet') {
+			failures.push({
+				rule: 'budget',
+				path: file.path,
+				detail: `was a ratchet entry and is now ${mode}; a ratchet ceiling cannot be demoted to the review-free one`,
+			});
+			continue;
+		}
+		if (was && mode === 'ratchet' && entry.maxBytes > was.maxBytes) {
+			const reason = String(entry.reason ?? '').trim();
+			const carried = String(was.reason ?? '').trim();
+			if (!reason) {
+				failures.push({
+					rule: 'budget',
+					path: file.path,
+					detail: `raised its ceiling from ${was.maxBytes} to ${entry.maxBytes} without a reason; growth is a reviewed decision`,
+				});
+				continue;
+			}
+			if (reason === carried) {
+				failures.push({
+					rule: 'budget',
+					path: file.path,
+					detail: `raised its ceiling from ${was.maxBytes} to ${entry.maxBytes} reusing a reason it already carried; a raise needs a fresh justification`,
+				});
+				continue;
+			}
 		}
 		if (file.bytes > entry.maxBytes) {
 			failures.push({
@@ -215,7 +268,7 @@ export function budgetFailures(measurement, budget, historical = null) {
 				path: file.path,
 				detail: `grew to ${file.bytes} bytes, above ${entry.maxBytes}`,
 			});
-		} else if (entry.mode === 'ratchet' && file.bytes < entry.maxBytes) {
+		} else if (mode === 'ratchet' && file.bytes < entry.maxBytes) {
 			failures.push({
 				rule: 'budget',
 				path: file.path,

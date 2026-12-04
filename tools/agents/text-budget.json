@@ -8,9 +8,9 @@
 		},
 		{
 			"path": "AGENTS.md",
-			"maxBytes": 2781,
+			"maxBytes": 2839,
 			"mode": "ratchet",
-			"reason": "2648 -> 2781 after review: the owning-contract reading rule was restored; the routed detail it used to duplicate stays deleted"
+			"reason": "2781 -> 2839: the budget sentence no longer claims shrink-only, because a ratchet raise with a fresh reason is admitted"
 		},
 		{
 			"path": "apps/api/AGENTS.md",

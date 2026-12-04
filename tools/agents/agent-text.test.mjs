@@ -8,6 +8,7 @@ import {
 	budgetFailures,
 	checkAgentText,
 	declaredScripts,
+	defaultMode,
 	historicalBudget,
 	markdownTargets,
 	measure,
@@ -131,6 +132,77 @@ test('the historical budget is null before the file exists and an error for an u
 	run('add', '-A');
 	run('commit', '-m', 'budget');
 	assert.equal(historicalBudget(root, 'HEAD').entries[0].maxBytes, 4);
+});
+
+test('an existing ratchet entry cannot be demoted to a cap', () => {
+	// A routed ratchet is not an instruction file by name, so only the
+	// historical comparison can notice it becoming a cap.
+	const historical = {
+		entries: [{ path: 'docs/README.md', maxBytes: 100, mode: 'ratchet', reason: '' }],
+	};
+	const measurement = [{ path: 'docs/README.md', bytes: 120 }];
+	const demoted = { entries: [{ path: 'docs/README.md', maxBytes: 200, mode: 'cap' }] };
+	const failures = budgetFailures(measurement, demoted, historical);
+	assert.equal(failures.length, 1);
+	assert.match(failures[0].detail, /cannot be demoted to the review-free one/);
+	// Tightening the other way is not growth and stays legal.
+	assert.deepEqual(
+		budgetFailures(
+			[{ path: 'docs/README.md', bytes: 100 }],
+			{ entries: [{ path: 'docs/README.md', maxBytes: 100, mode: 'ratchet' }] },
+			{ entries: [{ path: 'docs/README.md', maxBytes: 100, mode: 'cap' }] },
+		),
+		[],
+	);
+});
+
+test('an instruction file cannot buy a cap ceiling by declaring one', () => {
+	// No history: this is a newly added nested context file choosing `cap`.
+	const failures = budgetFailures([{ path: 'apps/api/AGENTS.md', bytes: 50 }], {
+		entries: [{ path: 'apps/api/AGENTS.md', maxBytes: 100, mode: 'cap' }],
+	});
+	assert.equal(failures.length, 1);
+	assert.match(failures[0].detail, /must be a ratchet, not cap/);
+});
+
+test('a ratchet raise needs a reason newer than the one the entry carried', () => {
+	const historical = {
+		entries: [{ path: 'AGENTS.md', maxBytes: 100, mode: 'ratchet', reason: 'first exception' }],
+	};
+	const measurement = [{ path: 'AGENTS.md', bytes: 200 }];
+	const reused = {
+		entries: [{ path: 'AGENTS.md', maxBytes: 200, mode: 'ratchet', reason: 'first exception' }],
+	};
+	const failures = budgetFailures(measurement, reused, historical);
+	assert.equal(failures.length, 1);
+	assert.match(failures[0].detail, /fresh justification/);
+	const fresh = {
+		entries: [{ path: 'AGENTS.md', maxBytes: 200, mode: 'ratchet', reason: 'second exception' }],
+	};
+	assert.deepEqual(budgetFailures(measurement, fresh, historical), []);
+});
+
+test('a nested instruction file defaults to a ratchet, not a cap', () => {
+	assert.equal(defaultMode('AGENTS.md'), 'ratchet');
+	assert.equal(defaultMode('apps/api/AGENTS.md'), 'ratchet');
+	assert.equal(defaultMode('deep/path/CLAUDE.md'), 'ratchet');
+	assert.equal(defaultMode('.agents/skills/x/SKILL.md'), 'ratchet');
+	assert.equal(defaultMode('docs/reference/scene.md'), 'cap');
+	assert.equal(defaultMode('apps/editor/tests/README.md'), 'cap');
+});
+
+test('a malformed historical budget is an error, not an absent file', () => {
+	const { root, run } = repository();
+	const budgetPath = path.join(root, 'tools/agents/text-budget.json');
+	mkdirSync(path.dirname(budgetPath), { recursive: true });
+	writeFileSync(budgetPath, '{ not json');
+	run('add', '-A');
+	run('commit', '-m', 'broken budget');
+	assert.throws(() => historicalBudget(root, 'HEAD'), /not valid JSON/);
+	writeFileSync(budgetPath, JSON.stringify({ nope: true }));
+	run('add', '-A');
+	run('commit', '-m', 'wrong shape');
+	assert.throws(() => historicalBudget(root, 'HEAD'), /no entries array/);
 });
 
 test('routing reaches a nested instruction file through one link chain', () => {

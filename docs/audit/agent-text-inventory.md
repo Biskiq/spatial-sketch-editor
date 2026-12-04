@@ -13,7 +13,7 @@ pays for. Classification is per section, not per sentence: a file is rarely one 
 
 | File | Bytes | Words | R | E | J | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `AGENTS.md` | 2781 | 356 | 0 | 3 | 6 | Pruned 4228 → 2781; routing, the owning-contract rule and named exceptions |
+| `AGENTS.md` | 2839 | 365 | 0 | 3 | 6 | Pruned 4228 → 2839; routing, the owning-contract rule and named exceptions |
 | `apps/api/AGENTS.md` | 878 | 120 | 0 | 1 | 3 | Pruned 1152 → 878 |
 | `.agents/skills/browser-hygiene/SKILL.md` | 2448 | 370 | 0 | 0 | 11 | Kept; no probe can see session ownership |
 | `docs/README.md` | 4175 | 478 | 0 | 0 | 4 | Glossary deleted (9235 → 4175); router kept |
@@ -28,8 +28,8 @@ pays for. Classification is per section, not per sentence: a file is rarely one 
 | `prototypes/README.md` | 6635 | 769 | 0 | 0 | 4 | Kept; visual-target index |
 | `tools/harness/README.md` | 13 093 | 1898 | 7 | 0 | 3 | **R-heavy.** Mostly restates `plan.mjs`, `suites.mjs`, `matrix.mjs`, `run-suite.mjs`. Capped now; delete section-by-section in a follow-up rather than in this change |
 
-**Total: 21 files, 302 008 → 295 227 bytes (−2.2%).** Instruction files that are actually injected or
-routed as rules (`AGENTS.md`, `apps/api/AGENTS.md`, `docs/README.md`) fell 14 615 → 7 834 (−46%).
+**Total: 21 files, 302 008 → 295 285 bytes (−2.2%).** Instruction files that are actually injected or
+routed as rules (`AGENTS.md`, `apps/api/AGENTS.md`, `docs/README.md`) fell 14 615 → 7 892 (−46%).
 
 The eight `docs/reference/` contracts are 70% of the surface and were **not** audited claim-by-claim
 here. They are read on demand, not injected, and the ablation below does not license deleting them.
@@ -41,7 +41,7 @@ here. They are read on demand, not injected, and the ablation below does not lic
 | "No agent attribution or co-author trailers" | `AGENTS.md` | `npm run check:commits` over the PR range + `tools/agents/commit-trailers.test.mjs` |
 | "Every instruction file is routed / readable" | `AGENTS.md` | Reachability walk from `AGENTS.md` in `check:agents` |
 | "Run `<script>`" is runnable | all docs | `npm run <script>` resolved against the root `package.json`, or the `-w` target named on the same line |
-| "Instruction text stays small" | — (nothing) | Shrink-only ratchet against the PR base ceiling, `tools/agents/text-budget.json`; a `ratchet` raise needs a written reason |
+| "Instruction text stays small" | — (nothing) | Ratchet against the PR base ceiling, `tools/agents/text-budget.json`; a `ratchet` raise needs a fresh reason and may not be demoted to `cap` |
 | "A fixture bump lands with its version" | `AGENTS.md` | Unchanged: per-family version-refusal suites already held it |
 | "Boundaries and module size" | `AGENTS.md` | Unchanged: `test:arch` + `tools/metrics/budgets.json` already held it |
 | "Docs links and anchors resolve" | `docs/README.md` | Unchanged: `check:docs` already held it |
