@@ -1,0 +1,64 @@
+{
+  "readings": {
+    "preview": {
+      "builds": 1,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 1,
+      "staleResults": 0
+    },
+    "cancel": {
+      "builds": 1,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 1,
+      "staleResults": 0
+    },
+    "commit": {
+      "builds": 2,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 1,
+      "staleResults": 0
+    },
+    "reopen": {
+      "builds": 2,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 1,
+      "staleResults": 0
+    }
+  },
+  "recovery": [],
+  "replacement": {
+    "backend": "webgl2",
+    "generation": 0,
+    "route": 2,
+    "keys": [
+      "e0dc947f-148b-48e2-a926-73f213c9198a"
+    ],
+    "stats": {
+      "builds": 1,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 1,
+      "staleResults": 0
+    },
+    "global": false
+  },
+  "retired": [
+    {
+      "builds": 2,
+      "failures": 0,
+      "running": 0,
+      "ready": 0,
+      "peakReady": 1,
+      "staleResults": 0
+    }
+  ]
+}

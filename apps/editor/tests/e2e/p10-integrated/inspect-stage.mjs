@@ -2,9 +2,10 @@
 // Usage: node apps/editor/tests/e2e/p10-integrated/inspect-stage.mjs EDITOR PROJECT_ID OUTPUT_DIR
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
+import sharp from 'sharp';
 
 const [editor, projectId, output, mode] = process.argv.slice(2);
 assert(editor && projectId && output, 'Expected EDITOR PROJECT_ID OUTPUT_DIR');
@@ -12,6 +13,29 @@ const origin = new URL(editor).origin;
 assert.equal(new URL(origin).hostname, 'localhost', 'Use the isolated developer stack');
 assert([undefined, 'preview', 'block-library'].includes(mode), 'Unknown witness mode');
 await mkdir(output, { recursive: true });
+
+const preservedGalleryB = mode === 'block-library'
+	? JSON.parse(await readFile(new URL('./evidence/gallery-b.json', import.meta.url), 'utf8'))
+	: null;
+
+async function countChartPixels(screenshot, viewport) {
+	const { width, height } = viewport;
+	// The centered 35 m² room and its Form are the only content in this Stage
+	// region. The walls, edited floor and Studio illumination are neutral.
+	const { data } = await sharp(screenshot).extract({
+		left: Math.round(width * 0.32),
+		top: Math.round(height * 0.27),
+		width: Math.round(width * 0.27),
+		height: Math.round(height * 0.27),
+	}).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+	let red = 0;
+	let blue = 0;
+	for (let i = 0; i < data.length; i += 3) {
+		if (data[i] > data[i + 1] + 25 && data[i] > data[i + 2] + 18) red += 1;
+		if (data[i + 2] > data[i] + 12 && data[i + 2] > data[i + 1] + 12) blue += 1;
+	}
+	return { red, blue };
+}
 
 const records = [];
 const selectedBackend = process.env.P10_BACKEND;
@@ -39,6 +63,7 @@ for (const [expectedBackend, touch] of [
 			});
 		}
 		let libraryReadsBlocked = 0;
+		let colourReads = 0;
 		if (mode === 'block-library') {
 			await context.route('**/api/library/items**', async (route) => {
 				if (route.request().method() !== 'GET') return route.continue();
@@ -49,6 +74,9 @@ for (const [expectedBackend, touch] of [
 		const page = await context.newPage();
 		page.setDefaultTimeout(60_000);
 		const diagnostics = [];
+		page.on('request', (request) => {
+			if (request.url().endsWith('/182daa06-b630-46e9-8d65-e8f402120485/content')) colourReads += 1;
+		});
 		page.on('pageerror', (error) => diagnostics.push(error.message));
 		page.on('console', (message) => {
 			if (['warning', 'error'].includes(message.type())) diagnostics.push(message.text());
@@ -86,6 +114,7 @@ for (const [expectedBackend, touch] of [
 		assert.equal(response.status(), 200);
 		const { document } = await response.json();
 		assert(document, 'Expected accepted project document');
+		if (preservedGalleryB !== null) assert.deepEqual(document, preservedGalleryB);
 		const pins = [];
 		for (const resource of document.units.resources.data.resources) {
 			if (resource.kind !== 'texture' || !resource.pin) continue;
@@ -104,7 +133,20 @@ for (const [expectedBackend, touch] of [
 		const stateHash = createHash('sha256').update(JSON.stringify(document)).digest('hex');
 		if (records.length) assert.equal(stateHash, records[0].stateHash);
 		else await writeFile(join(output, 'accepted-document.json'), JSON.stringify(document, null, 2) + '\n');
-		await page.screenshot({ path: join(output, `${name}.png`) });
+		let chartPixels;
+		if (preservedGalleryB !== null) {
+			let previousPixels;
+			await expect.poll(async () => {
+				const screenshot = await page.screenshot({ path: join(output, `${name}.png`) });
+				chartPixels = await countChartPixels(screenshot, viewport);
+				const settled = previousPixels?.red === chartPixels.red && previousPixels?.blue === chartPixels.blue;
+				previousPixels = chartPixels;
+				return settled && chartPixels.red >= 100 && chartPixels.blue >= 100;
+			}, { message: 'The cold-loaded Form draws the settled RGB chart', timeout: 15_000 }).toBe(true);
+			assert(colourReads > 0 && colourReads <= 12, `Unbounded colour acquisition: ${colourReads}`);
+		} else {
+			await page.screenshot({ path: join(output, `${name}.png`) });
+		}
 
 		let pointer;
 		if (touch) {
@@ -158,7 +200,7 @@ for (const [expectedBackend, touch] of [
 			assert.equal(probe, 'blocked');
 			assert.equal(libraryReadsBlocked, coldLibraryReads + 1);
 		}
-		records.push({ name, observedBackend, previewBackend, input, pointer, stateHash, pins, libraryReadsBlocked });
+		records.push({ name, observedBackend, previewBackend, input, pointer, stateHash, pins, chartPixels, colourReads, libraryReadsBlocked });
 	} finally {
 		await browser.close();
 		await writeFile(join(output, 'stage-observations.json'), JSON.stringify(records, null, 2) + '\n');

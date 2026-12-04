@@ -105,6 +105,30 @@ describe('project texture scope', () => {
 		expect(product.aspectOf('missing')).toBeNull();
 	});
 
+	it('publishes one carrier fact across colour and raw decodes until Retry forgets it', async () => {
+		vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
+		const onCarrierVerified = vi.fn();
+		const product = createProjectTextureScope({
+			scopeId: 'project:carrier-fact',
+			load: async () => ({ bytes: PNG, mime: 'image/png' }),
+			pins: () => pins,
+			onCarrierVerified
+		});
+		try {
+			await product.prepare([URI]);
+			await loadFinishTexture(URI, 'normal', product);
+			expect(createImageBitmap).toHaveBeenCalledOnce();
+			expect(product.carrierChannelsOf(ASSET)).not.toBeNull();
+			expect(onCarrierVerified).toHaveBeenCalledExactlyOnceWith(URI);
+
+			product.retry(URI);
+			await loadSourceTexture(URI, 'map', product);
+			expect(onCarrierVerified.mock.calls).toEqual([[URI], [URI]]);
+		} finally {
+			product.dispose();
+		}
+	});
+
 	it('refuses changed bytes, a changed MIME and a changed size before decoding', async () => {
 		const changed = scope();
 		pins.set(ASSET, { hash: `sha256-${'0'.repeat(64)}`, mime: 'image/png', size: PNG.length });

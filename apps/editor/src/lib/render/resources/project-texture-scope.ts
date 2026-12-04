@@ -88,7 +88,7 @@ export type ProjectTextureScopeInput = {
 	readonly pins: () => ReadonlyMap<string, ProjectTexturePin>;
 	readonly onFailure?: (uri: string, message: string) => void;
 	readonly onSuccess?: (uri: string) => void;
-	/** The bytes' storing channels were verified; the preview may now settle. */
+	/** A newly verified channel count can settle a waiting material binding. */
 	readonly onCarrierVerified?: (uri: string) => void;
 };
 
@@ -108,10 +108,12 @@ function recordProbe(
 	assetId: string,
 	probe: { pixelWidth: number; pixelHeight: number; channels: 1 | 2 | 3 | 4 },
 	blob: Blob,
-): void {
+): boolean {
+	const channelsChanged = records.channels.get(assetId) !== probe.channels;
 	records.dimensions.set(assetId, { width: probe.pixelWidth, height: probe.pixelHeight });
 	records.channels.set(assetId, probe.channels);
 	if (!records.previews.has(assetId)) records.previews.set(assetId, URL.createObjectURL(blob));
+	return channelsChanged;
 }
 
 function forgetProbe(records: ProbeRecords, assetId: string): void {
@@ -257,8 +259,9 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					bitmap.close();
 					throw new Error('The project texture scope is closed.');
 				}
-				recordProbe(probeRecords, assetId, probe, blob);
-				input.onCarrierVerified?.(projectUri(assetId));
+				if (recordProbe(probeRecords, assetId, probe, blob)) {
+					input.onCarrierVerified?.(projectUri(assetId));
+				}
 				const texture = new ThreeTextureClass(bitmap);
 				(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
 				(texture.userData ??= {}).carrierChannels = probe.channels;
@@ -278,12 +281,14 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					'decode',
 				);
 			}
-			if (disposed || !isCurrent()) {
+			if (signal.aborted || disposed || !isCurrent()) {
 				texture.dispose();
+				signal.throwIfAborted();
 				throw new Error('The project texture scope is closed.');
 			}
-			recordProbe(probeRecords, assetId, probe, blob);
-			input.onCarrierVerified?.(projectUri(assetId));
+			if (recordProbe(probeRecords, assetId, probe, blob)) {
+				input.onCarrierVerified?.(projectUri(assetId));
+			}
 			(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
 			(texture.userData ??= {}).carrierChannels = probe.channels;
 			return texture;
