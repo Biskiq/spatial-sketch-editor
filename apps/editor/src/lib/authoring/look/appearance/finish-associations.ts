@@ -112,10 +112,28 @@ export function assetIdForFinishRole(
 					readonly maps?: Partial<
 						Record<MapRole, { readonly image?: { readonly textureId?: string } }>
 					>;
+					readonly material?: {
+						readonly recipe?: {
+							readonly maps?: Partial<
+								Record<MapRole, { readonly image?: string | { readonly textureId?: string } }>
+							>;
+						};
+						readonly images?: readonly {
+							readonly hash?: string;
+							readonly source?: { readonly textureId?: string };
+						}[];
+					};
 			  }
 			| undefined;
-		const map = def?.maps?.[role];
-		if (map?.image?.textureId !== undefined) return map.image.textureId;
+		const directMap = def?.maps?.[role];
+		if (directMap?.image?.textureId !== undefined) return directMap.image.textureId;
+		const recipeImage = def?.material?.recipe?.maps?.[role]?.image;
+		if (typeof recipeImage === 'string') {
+			const match = def?.material?.images?.find((entry) => entry.hash === recipeImage);
+			if (match?.source?.textureId !== undefined) return match.source.textureId;
+		} else if (recipeImage?.textureId !== undefined) {
+			return recipeImage.textureId;
+		}
 	}
 	return null;
 }

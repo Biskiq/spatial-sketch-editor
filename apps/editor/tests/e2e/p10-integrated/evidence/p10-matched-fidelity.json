@@ -1,7 +1,28 @@
 {
-  "capturedAt": "2026-12-04T18:07:44.170Z",
-  "editor": "http://localhost:5173",
+  "capturedAt": "2026-12-04T18:50:30.953Z",
+  "editor": "http://localhost:5175",
   "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
+  "metric": "CIEDE2000 (linear sRGB patch mean -> D65 Lab -> ciede2000)",
+  "thresholdDeltaE00": 2,
+  "skyControlDeltaE00": 0.551,
+  "matchedCamera": {
+    "viewId": "7479e1f0-81d0-45aa-9f96-9741f99d729c",
+    "eye": [
+      -0.8895348837209296,
+      12.888075615096328,
+      8.750489509394795
+    ],
+    "target": [
+      -0.8895348837209296,
+      3,
+      -1.1375861057015348
+    ],
+    "fov": 54,
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    }
+  },
   "backends": {
     "webgpu": {
       "stageBackend": "webgpu",
@@ -15,6 +36,14 @@
         "peakReady": 1,
         "staleResults": 0
       },
+      "preparedAssets": {
+        "inFlight": 0,
+        "completedTextures": 3,
+        "completedArtworks": 1
+      },
+      "preparedErrors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
       "stageStats": {
         "materials": {
           "live": 12,
@@ -25,88 +54,592 @@
           "treatmentSkipped": 0,
           "sampled": 1
         },
-        "geometries": 27,
-        "textures": 11,
-        "programs": 28,
-        "calls": 30
+        "geometries": 26,
+        "textures": 13,
+        "programs": 26,
+        "calls": 38
       },
       "patches": {
         "stage": {
-          "centerFloor": {
-            "meanRgb": [
-              231.5,
-              220.54,
-              200.34
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.18
             ],
-            "luminance": 0.8683
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.6184
+            ],
+            "lab": [
+              93.2222,
+              -0.922,
+              15.3309
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              237.05,
-              227.67,
-              204.69
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.8941
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              225.47,
-              228.94,
-              214.33
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              170.91,
+              110.14,
+              135.44
             ],
-            "luminance": 0.8908
+            "meanLinear": [
+              0.50923,
+              0.16152,
+              0.25893
+            ],
+            "lab": [
+              56.3371,
+              34.037,
+              -1.7261
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              228.24,
+              231.2,
+              224.27
+            ],
+            "meanLinear": [
+              0.77809,
+              0.80116,
+              0.74786
+            ],
+            "lab": [
+              91.343,
+              -2.2245,
+              3.0211
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.14,
+              75.14,
+              90.12
+            ],
+            "meanLinear": [
+              0.18821,
+              0.07197,
+              0.10644
+            ],
+            "lab": [
+              37.6951,
+              21.166,
+              -1.5116
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.42,
+              81.39,
+              102.63
+            ],
+            "meanLinear": [
+              0.25164,
+              0.08505,
+              0.14157
+            ],
+            "lab": [
+              41.9314,
+              26.227,
+              -3.305
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              226.72,
+              230.05,
+              215.1
+            ],
+            "meanLinear": [
+              0.76605,
+              0.79169,
+              0.68026
+            ],
+            "lab": [
+              90.6974,
+              -3.7305,
+              6.8909
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              205.53,
+              208.79,
+              193.75
+            ],
+            "meanLinear": [
+              0.61417,
+              0.63629,
+              0.53802
+            ],
+            "lab": [
+              83.1518,
+              -3.7878,
+              7.0742
+            ]
           }
         },
         "preview": {
-          "centerFloor": {
-            "meanRgb": [
-              226.98,
-              217.21,
-              197.27
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.18
             ],
-            "luminance": 0.8543
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.6184
+            ],
+            "lab": [
+              93.2222,
+              -0.922,
+              15.3309
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              238.01,
-              227.11,
-              202.73
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.8928
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              234.01,
-              236.76,
-              214.48
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              171.72,
+              110.74,
+              136.24
             ],
-            "luminance": 0.9199
+            "meanLinear": [
+              0.51368,
+              0.16345,
+              0.26211
+            ],
+            "lab": [
+              56.5901,
+              34.0788,
+              -1.8003
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              229.86,
+              232.86,
+              225.87
+            ],
+            "meanLinear": [
+              0.79026,
+              0.81376,
+              0.75952
+            ],
+            "lab": [
+              91.9019,
+              -2.2418,
+              3.0423
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.14,
+              75.14,
+              90.12
+            ],
+            "meanLinear": [
+              0.18821,
+              0.07197,
+              0.10644
+            ],
+            "lab": [
+              37.6951,
+              21.166,
+              -1.5116
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.42,
+              81.39,
+              102.63
+            ],
+            "meanLinear": [
+              0.25164,
+              0.08505,
+              0.14157
+            ],
+            "lab": [
+              41.9314,
+              26.227,
+              -3.305
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              233,
+              236,
+              213.34
+            ],
+            "meanLinear": [
+              0.81485,
+              0.8388,
+              0.66781
+            ],
+            "lab": [
+              92.635,
+              -4.8812,
+              10.6441
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              196,
+              202,
+              184
+            ],
+            "meanLinear": [
+              0.55201,
+              0.59062,
+              0.47932
+            ],
+            "lab": [
+              80.4251,
+              -5.2864,
+              8.2762
+            ]
           }
         },
         "prepared": {
-          "centerFloor": {
-            "meanRgb": [
-              226.98,
-              217.21,
-              197.27
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.18
             ],
-            "luminance": 0.8543
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.6184
+            ],
+            "lab": [
+              93.2222,
+              -0.922,
+              15.3309
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              246.31,
-              237.46,
-              210.63
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.931
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              234.01,
-              236.76,
-              214.48
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              171.72,
+              110.74,
+              136.24
             ],
-            "luminance": 0.9199
+            "meanLinear": [
+              0.51368,
+              0.16345,
+              0.26211
+            ],
+            "lab": [
+              56.5901,
+              34.0788,
+              -1.8003
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              229.86,
+              232.86,
+              225.87
+            ],
+            "meanLinear": [
+              0.79026,
+              0.81376,
+              0.75952
+            ],
+            "lab": [
+              91.9019,
+              -2.2418,
+              3.0423
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.14,
+              75.14,
+              90.12
+            ],
+            "meanLinear": [
+              0.18821,
+              0.07197,
+              0.10644
+            ],
+            "lab": [
+              37.6951,
+              21.166,
+              -1.5116
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.42,
+              81.39,
+              102.63
+            ],
+            "meanLinear": [
+              0.25164,
+              0.08505,
+              0.14157
+            ],
+            "lab": [
+              41.9314,
+              26.227,
+              -3.305
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              233,
+              236,
+              213.34
+            ],
+            "meanLinear": [
+              0.81485,
+              0.8388,
+              0.66781
+            ],
+            "lab": [
+              92.635,
+              -4.8812,
+              10.6441
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              196,
+              202,
+              184
+            ],
+            "meanLinear": [
+              0.55201,
+              0.59062,
+              0.47932
+            ],
+            "lab": [
+              80.4251,
+              -5.2864,
+              8.2762
+            ]
           }
         }
       }
@@ -123,121 +656,721 @@
         "peakReady": 1,
         "staleResults": 0
       },
+      "preparedAssets": {
+        "inFlight": 0,
+        "completedTextures": 3,
+        "completedArtworks": 1
+      },
+      "preparedErrors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
       "stageStats": {
         "materials": {
-          "live": 11,
-          "created": 11,
+          "live": 12,
+          "created": 12,
           "disposed": 0,
-          "acquired": 14,
+          "acquired": 15,
           "treated": 0,
           "treatmentSkipped": 0,
-          "sampled": 0
+          "sampled": 1
         },
-        "geometries": 27,
-        "textures": 8,
+        "geometries": 26,
+        "textures": 13,
         "programs": 28,
-        "calls": 32
+        "calls": 44
       },
       "patches": {
         "stage": {
-          "centerFloor": {
-            "meanRgb": [
-              231.57,
-              220.69,
-              200.38
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.47
             ],
-            "luminance": 0.8688
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62035
+            ],
+            "lab": [
+              93.2284,
+              -0.8785,
+              15.1896
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              237.08,
-              227.71,
-              204.8
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.8943
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              225.58,
-              229.05,
-              214.43
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              170.95,
+              110.21,
+              135.45
             ],
-            "luminance": 0.8912
+            "meanLinear": [
+              0.50957,
+              0.16178,
+              0.25905
+            ],
+            "lab": [
+              56.3634,
+              34.0171,
+              -1.7044
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              228.26,
+              231.22,
+              224.28
+            ],
+            "meanLinear": [
+              0.77825,
+              0.80127,
+              0.74796
+            ],
+            "lab": [
+              91.3484,
+              -2.2228,
+              3.0222
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.11,
+              75.22,
+              90.11
+            ],
+            "meanLinear": [
+              0.18816,
+              0.07215,
+              0.10644
+            ],
+            "lab": [
+              37.7158,
+              21.1059,
+              -1.4811
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.4,
+              81.4,
+              102.6
+            ],
+            "meanLinear": [
+              0.25163,
+              0.08507,
+              0.14152
+            ],
+            "lab": [
+              41.9335,
+              26.2163,
+              -3.2925
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              226.79,
+              230.09,
+              215.13
+            ],
+            "meanLinear": [
+              0.76653,
+              0.79198,
+              0.68044
+            ],
+            "lab": [
+              90.7122,
+              -3.724,
+              6.8997
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              205.73,
+              208.81,
+              193.77
+            ],
+            "meanLinear": [
+              0.61548,
+              0.63639,
+              0.53812
+            ],
+            "lab": [
+              83.1707,
+              -3.7244,
+              7.0951
+            ]
           }
         },
         "preview": {
-          "centerFloor": {
-            "meanRgb": [
-              227.03,
-              217.41,
-              197.36
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.47
             ],
-            "luminance": 0.8549
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62035
+            ],
+            "lab": [
+              93.2284,
+              -0.8785,
+              15.1896
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              238.06,
-              227.16,
-              202.9
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.893
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              234.03,
-              236.76,
-              214.52
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              171.81,
+              110.83,
+              136.3
             ],
-            "luminance": 0.9199
+            "meanLinear": [
+              0.51427,
+              0.16377,
+              0.26242
+            ],
+            "lab": [
+              56.6276,
+              34.0678,
+              -1.7869
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              229.97,
+              232.97,
+              225.98
+            ],
+            "meanLinear": [
+              0.79111,
+              0.81465,
+              0.76035
+            ],
+            "lab": [
+              91.9411,
+              -2.2435,
+              3.0433
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.11,
+              75.22,
+              90.11
+            ],
+            "meanLinear": [
+              0.18816,
+              0.07215,
+              0.10644
+            ],
+            "lab": [
+              37.7158,
+              21.1059,
+              -1.4811
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.4,
+              81.4,
+              102.6
+            ],
+            "meanLinear": [
+              0.25163,
+              0.08507,
+              0.14152
+            ],
+            "lab": [
+              41.9335,
+              26.2163,
+              -3.2925
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              233,
+              236,
+              213.37
+            ],
+            "meanLinear": [
+              0.81485,
+              0.8388,
+              0.66798
+            ],
+            "lab": [
+              92.6356,
+              -4.8773,
+              10.6324
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              196,
+              202,
+              184
+            ],
+            "meanLinear": [
+              0.55201,
+              0.59062,
+              0.47932
+            ],
+            "lab": [
+              80.4251,
+              -5.2864,
+              8.2762
+            ]
           }
         },
         "prepared": {
-          "centerFloor": {
-            "meanRgb": [
-              234.23,
-              229.21,
-              207.1
+          "upperFrontWall": {
+            "rect": {
+              "left": 520,
+              "top": 410,
+              "width": 300,
+              "height": 80
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              206.47
             ],
-            "luminance": 0.8968
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62035
+            ],
+            "lab": [
+              93.2284,
+              -0.8785,
+              15.1896
+            ]
           },
-          "artworkWall": {
-            "meanRgb": [
-              246.31,
-              237.47,
-              210.76
+          "upperBackWallLit": {
+            "rect": {
+              "left": 620,
+              "top": 300,
+              "width": 120,
+              "height": 48
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              246,
+              235,
+              207
             ],
-            "luminance": 0.9311
+            "meanLinear": [
+              0.92158,
+              0.83077,
+              0.62396
+            ],
+            "lab": [
+              93.2397,
+              -0.7981,
+              14.9293
+            ]
           },
-          "upperSky": {
-            "meanRgb": [
-              234.03,
-              236.76,
-              214.52
+          "paintedFloorChart": {
+            "rect": {
+              "left": 540,
+              "top": 538,
+              "width": 200,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              171.81,
+              110.83,
+              136.3
             ],
-            "luminance": 0.9199
+            "meanLinear": [
+              0.51427,
+              0.16377,
+              0.26242
+            ],
+            "lab": [
+              56.6276,
+              34.0678,
+              -1.7869
+            ]
+          },
+          "room2UnpaintedFloor": {
+            "rect": {
+              "left": 790,
+              "top": 538,
+              "width": 95,
+              "height": 24
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              229.97,
+              232.97,
+              225.98
+            ],
+            "meanLinear": [
+              0.79111,
+              0.81465,
+              0.76035
+            ],
+            "lab": [
+              91.9411,
+              -2.2435,
+              3.0433
+            ]
+          },
+          "leftArtwork": {
+            "rect": {
+              "left": 555,
+              "top": 318,
+              "width": 52,
+              "height": 36
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              112.11,
+              75.22,
+              90.11
+            ],
+            "meanLinear": [
+              0.18816,
+              0.07215,
+              0.10644
+            ],
+            "lab": [
+              37.7158,
+              21.1059,
+              -1.4811
+            ]
+          },
+          "framedArtwork": {
+            "rect": {
+              "left": 782,
+              "top": 314,
+              "width": 60,
+              "height": 44
+            },
+            "stageComparable": true,
+            "meanSrgb": [
+              128.4,
+              81.4,
+              102.6
+            ],
+            "meanLinear": [
+              0.25163,
+              0.08507,
+              0.14152
+            ],
+            "lab": [
+              41.9335,
+              26.2163,
+              -3.2925
+            ]
+          },
+          "exteriorGroundBack": {
+            "rect": {
+              "left": 480,
+              "top": 130,
+              "width": 400,
+              "height": 80
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              233,
+              236,
+              213.37
+            ],
+            "meanLinear": [
+              0.81485,
+              0.8388,
+              0.66798
+            ],
+            "lab": [
+              92.6356,
+              -4.8773,
+              10.6324
+            ]
+          },
+          "exteriorGroundShadow": {
+            "rect": {
+              "left": 560,
+              "top": 690,
+              "width": 280,
+              "height": 32
+            },
+            "stageComparable": false,
+            "meanSrgb": [
+              196,
+              202,
+              184
+            ],
+            "meanLinear": [
+              0.55201,
+              0.59062,
+              0.47932
+            ],
+            "lab": [
+              80.4251,
+              -5.2864,
+              8.2762
+            ]
           }
         }
       }
     }
   },
   "comparisons": {
-    "centerFloor": {
-      "webgpuPreviewVsPreparedDeltaE": 0,
-      "webgl2PreviewVsPreparedDeltaE": 4.26,
-      "preparedWebgpuVsWebgl2DeltaE": 4.34,
-      "previewWebgpuVsWebgl2DeltaE": 0.1
+    "upperFrontWall": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0,
+      "webgl2StageVsPreviewDeltaE00": 0,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0,
+      "webgl2StageVsPreparedDeltaE00": 0,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0966,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0966,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0966
     },
-    "artworkWall": {
-      "webgpuPreviewVsPreparedDeltaE": 3.69,
-      "webgl2PreviewVsPreparedDeltaE": 3.67,
-      "preparedWebgpuVsWebgl2DeltaE": 0.06,
-      "previewWebgpuVsWebgl2DeltaE": 0.07
+    "upperBackWallLit": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0,
+      "webgl2StageVsPreviewDeltaE00": 0,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0,
+      "webgl2StageVsPreparedDeltaE00": 0,
+      "stageWebgpuVsWebgl2DeltaE00": 0,
+      "previewWebgpuVsWebgl2DeltaE00": 0,
+      "preparedWebgpuVsWebgl2DeltaE00": 0
     },
-    "upperSky": {
-      "webgpuPreviewVsPreparedDeltaE": 0,
-      "webgl2PreviewVsPreparedDeltaE": 0,
-      "preparedWebgpuVsWebgl2DeltaE": 0.02,
-      "previewWebgpuVsWebgl2DeltaE": 0.02
+    "paintedFloorChart": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0.2387,
+      "webgl2StageVsPreviewDeltaE00": 0.2499,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0.2387,
+      "webgl2StageVsPreparedDeltaE00": 0.2499,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0285,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0358,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0358
+    },
+    "room2UnpaintedFloor": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0.346,
+      "webgl2StageVsPreviewDeltaE00": 0.3669,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0.346,
+      "webgl2StageVsPreparedDeltaE00": 0.3669,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0042,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0242,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0242
+    },
+    "leftArtwork": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0,
+      "webgl2StageVsPreviewDeltaE00": 0,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0,
+      "webgl2StageVsPreparedDeltaE00": 0,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0428,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0428,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0428
+    },
+    "framedArtwork": {
+      "stageComparable": true,
+      "webgpuStageVsPreviewDeltaE00": 0,
+      "webgl2StageVsPreviewDeltaE00": 0,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 0,
+      "webgl2StageVsPreparedDeltaE00": 0,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0091,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0091,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0091
+    },
+    "exteriorGroundBack": {
+      "stageComparable": false,
+      "note": "StageCanvas passes flatGround (unlit workspace plate); Preview and Prepared render lit ground.",
+      "webgpuStageVsPreviewDeltaE00": 3.0455,
+      "webgl2StageVsPreviewDeltaE00": 3.0309,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 3.0455,
+      "webgl2StageVsPreparedDeltaE00": 3.0309,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0145,
+      "previewWebgpuVsWebgl2DeltaE00": 0.0083,
+      "preparedWebgpuVsWebgl2DeltaE00": 0.0083
+    },
+    "exteriorGroundShadow": {
+      "stageComparable": false,
+      "note": "StageCanvas passes flatGround (unlit workspace plate); Preview and Prepared render lit ground.",
+      "webgpuStageVsPreviewDeltaE00": 2.5719,
+      "webgl2StageVsPreviewDeltaE00": 2.6239,
+      "webgpuPreviewVsPreparedDeltaE00": 0,
+      "webgl2PreviewVsPreparedDeltaE00": 0,
+      "webgpuStageVsPreparedDeltaE00": 2.5719,
+      "webgl2StageVsPreparedDeltaE00": 2.6239,
+      "stageWebgpuVsWebgl2DeltaE00": 0.0813,
+      "previewWebgpuVsWebgl2DeltaE00": 0,
+      "preparedWebgpuVsWebgl2DeltaE00": 0
     }
+  },
+  "summary": {
+    "passed": true,
+    "maxComparableDeltaE00": 0.3669,
+    "maxPreviewVsPreparedDeltaE00": 0,
+    "maxBackendDeltaE00": 0.0966,
+    "withinHistoricalSkyControl": true,
+    "failures": []
   }
 }

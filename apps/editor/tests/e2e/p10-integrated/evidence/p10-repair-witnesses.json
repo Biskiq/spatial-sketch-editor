@@ -1,0 +1,78 @@
+{
+  "capturedAt": "2026-12-04T19:10:32.586Z",
+  "editor": "http://localhost:5175",
+  "projectId": "project:87237f5e-8240-4328-bd45-038e8facccd3",
+  "colourAssetId": "092c94ec-1e06-4355-9571-3cf0e3ea13e0",
+  "backends": {
+    "webgpu": {
+      "coldR2": {
+        "strictRefusalShown": true,
+        "stageBlocked": true,
+        "wrongFileRefused": true,
+        "exactFileRestoredStage": true,
+        "restoredBackend": "webgpu",
+        "wrongFileError": "That file could not restore the saved image. Retry the repair or replace the image."
+      },
+      "liveRetry": {
+        "stageBackend": "webgpu",
+        "drawerOpened": true,
+        "issueCode": "image-unreachable",
+        "affectedTargetsText": "Room 1 · Floor",
+        "humanReadableTarget": true,
+        "healthySiblingExcluded": true,
+        "cardActions": [
+          "Retry"
+        ],
+        "failedRetryKeptIssue": true,
+        "retryRecovered": true,
+        "repairedDrawerEntry": null
+      },
+      "liveRelink": {
+        "wrongBytesRefused": true,
+        "refusalMessage": "That file could not restore the saved image. Retry the repair or replace the image.",
+        "exactRelinkRecovered": true,
+        "saveStillCleanAfterRelink": true
+      },
+      "liveFallback": {
+        "fallbackApplied": true,
+        "saveDirtyAfterFallback": true,
+        "undoRestored": true
+      }
+    },
+    "webgl2": {
+      "coldR2": {
+        "strictRefusalShown": true,
+        "stageBlocked": true,
+        "wrongFileRefused": true,
+        "exactFileRestoredStage": true,
+        "restoredBackend": "webgl2",
+        "wrongFileError": "That file could not restore the saved image. Retry the repair or replace the image."
+      },
+      "liveRetry": {
+        "stageBackend": "webgl2",
+        "drawerOpened": true,
+        "issueCode": "image-unreachable",
+        "affectedTargetsText": "Room 1 · Floor",
+        "humanReadableTarget": true,
+        "healthySiblingExcluded": true,
+        "cardActions": [
+          "Retry"
+        ],
+        "failedRetryKeptIssue": true,
+        "retryRecovered": true,
+        "repairedDrawerEntry": null
+      },
+      "liveRelink": {
+        "wrongBytesRefused": true,
+        "refusalMessage": "That file could not restore the saved image. Retry the repair or replace the image.",
+        "exactRelinkRecovered": true,
+        "saveStillCleanAfterRelink": true
+      },
+      "liveFallback": {
+        "fallbackApplied": true,
+        "saveDirtyAfterFallback": true,
+        "undoRestored": true
+      }
+    }
+  }
+}
