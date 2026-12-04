@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 122,
+		"filesOver600": 121,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
 		"functionsOver200": 94,
@@ -42,7 +42,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/stage-facade.ts",
-			"lines": 1062,
+			"lines": 1058,
 			"reason": "The Stage facade: accepted content, selection and Camera tickets share one adapter registry and one read snapshot."
 		},
 		{
@@ -72,7 +72,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
-			"lines": 1022,
+			"lines": 1020,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -222,7 +222,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
-			"lines": 795,
+			"lines": 794,
 			"reason": "The route's unfold gestures: pin, peel and Opening offset share one Wall sheet session and one acceptance port."
 		},
 		{
@@ -372,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 820,
+			"lines": 819,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -477,7 +477,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
-			"lines": 665,
+			"lines": 630,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -524,11 +524,6 @@
 			"path": "packages/layout-core/src/geometry/types.ts",
 			"lines": 673,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
-		},
-		{
-			"path": "apps/editor/src/lib/authoring/adapters/layout/layout-card-actions.ts",
-			"lines": 644,
-			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
@@ -640,7 +635,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/workspace-host.svelte.ts",
 			"name": "createWorkspaceHost",
 			"line": 105,
-			"lines": 916,
+			"lines": 914,
 			"reason": "The route's one composition root: core factories, feature entries and the lifecycle run share one mount sequence."
 		},
 		{
@@ -703,7 +698,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
 			"name": "createStageUnfoldGestures",
 			"line": 148,
-			"lines": 614,
+			"lines": 613,
 			"reason": "The route's unfold gestures over one Wall sheet session and one acceptance port."
 		},
 		{
@@ -717,7 +712,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
 			"name": "createAdapter",
 			"line": 64,
-			"lines": 601,
+			"lines": 577,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -794,7 +789,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 274,
-			"lines": 547,
+			"lines": 546,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -1018,7 +1013,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-viewport.svelte.ts",
 			"name": "createStageViewport",
 			"line": 113,
-			"lines": 307,
+			"lines": 306,
 			"reason": "The Stage viewport over one measured rect and one evaluation."
 		},
 		{
@@ -1151,7 +1146,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-project-epoch.svelte.ts",
 			"name": "createStageProjectEpoch",
 			"line": 139,
-			"lines": 250,
+			"lines": 242,
 			"reason": "The project epoch over one replacement boundary and its cancellations."
 		},
 		{
@@ -1179,7 +1174,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 258,
+			"lines": 257,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

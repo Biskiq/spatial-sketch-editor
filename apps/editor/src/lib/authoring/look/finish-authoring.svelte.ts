@@ -15,6 +15,7 @@
  * service reads the live accepted snapshot each time, so the Card and the
  * planner compute the same reach.
  */
+import { stageSubjectLevel } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	PALETTE_NAME_MAX_LENGTH,
 	catalogueBaseOf,
@@ -62,7 +63,6 @@ export type {
 	PaintTrayView,
 	PaintableSurface,
 } from './finish-authoring-contract';
-
 import { getMaterial, materialById } from '$lib/content/materials';
 import {
 	colourKey,
@@ -741,7 +741,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 				instancePath: [],
 				location: {
 					kind: 'layout-location',
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevel(snapshot, surfaceTargetSubject(surface)),
 					structureInstancePath: [],
 				},
 				componentId: surfaceTargetComponent(surface),
@@ -824,7 +824,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			instancePath: [],
 			location: {
 				kind: 'layout-location',
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevel(snapshot, surfaceTargetSubject(surface)),
 				structureInstancePath: [],
 			},
 			componentId: surfaceTargetComponent(surface),

@@ -70,6 +70,7 @@ import {
 import { createSplitPlanners } from '$lib/authoring/adapters/layout/split-planners';
 import { createJoinPlanners } from '$lib/authoring/adapters/layout/join-planners';
 import { createOpeningRepeatPlanners } from '$lib/authoring/adapters/layout/opening-repeat';
+import { createLevelPlanners } from '$lib/authoring/adapters/layout/level-planners';
 import { createRegionPlanners } from '$lib/authoring/adapters/layout/region-planners';
 import { createCardFieldsInstrument, createPlacementInstrument } from '$lib/authoring/adapters/layout/adapter-support';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -204,6 +205,7 @@ describe('Layout precision', () => {
 				createOpeningPlanners().length +
 				createOpeningRepeatPlanners().length +
 				createRegionPlanners().length +
+				createLevelPlanners().length +
 				1
 		);
 		expect(registeredPlanners.every((planner) =>

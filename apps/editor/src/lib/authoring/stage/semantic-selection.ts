@@ -7,10 +7,7 @@ import {
 } from '@portfolio/project-model/references';
 import { immutableF4Data } from '@portfolio/project-model/f4';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
-import type { UnitDomain } from '@portfolio/project-model/units';
 import type { StageReadSnapshot } from './accepted-read';
-
-const layoutUnitDomain: UnitDomain = 'layout';
 
 export type StageSelectionEntry = {
 	readonly reference: SemanticReference;
@@ -149,35 +146,4 @@ export function isSelectionSet(selection: {
 	readonly primary: SemanticReference | null;
 }): boolean {
 	return selection.ordered.length >= 2 && selection.primary === null;
-}
-
-/** Explicit Layout convenience conversion; no Scene identity is forced into a PlanSourceRef. */
-export function layoutSelectionReference(
-	ref: PlanSourceRef,
-	snapshot: StageReadSnapshot,
-): SemanticReference {
-	return {
-		version: 1,
-		domain: 'layout',
-		subject: { kind: ref.sourceKind === 'room-floor' ? 'room' : ref.sourceKind, id: ref.sourceId },
-		revision: {
-			kind: 'exact',
-			contentRevision:
-				(snapshot.domain.unitRevisions as Record<string, string>)[layoutUnitDomain] ??
-				snapshot.sourceContentId,
-		},
-		instancePath: [],
-		// The authored level, not the compiled floor list: a source with objects and no
-		// enclosure compiles to no floors and its Layout subjects still resolve.
-		location: {
-			kind: 'layout-location',
-			levelId: snapshot.domain.layoutLevelId,
-			structureInstancePath: [],
-		},
-		componentId:
-			ref.sourceKind !== 'region' && ref.subRef?.kind === 'component'
-				? ref.subRef.componentId
-				: null,
-		capabilityId: null,
-	};
 }

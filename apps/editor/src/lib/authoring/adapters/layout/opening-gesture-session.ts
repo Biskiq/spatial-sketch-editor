@@ -7,7 +7,6 @@ import {
 	type LayoutDocumentWallFirst,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
-
 import {
 	type StageAdapterContext,
 	type StageCandidatePreview,
@@ -15,6 +14,7 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
 import { wallBaseY, type GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
+import { subjectPlanner } from '$lib/authoring/stage/stage-adapter-host';
 import { perfMark } from '$lib/platform/perf-marks';
 
 import {
@@ -51,7 +51,7 @@ import {
 	type LayoutManipulationPorts,
 	type NumericGestureTarget,
 } from './manipulation-support';
-import { type LayoutSessionPorts } from './session-ports';
+import { stageSubjectLevelId, type LayoutSessionPorts } from './session-ports';
 
 /** One claimed Opening mark: slide position or width, through the Opening planner. */
 type OpeningMarkGesture = {
@@ -119,7 +119,7 @@ export function createOpeningGestureSession({
 			instancePath: [],
 			location: {
 				kind: 'layout-location',
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'opening', openingId),
 				structureInstancePath: [],
 			},
 			componentId: null,
@@ -146,7 +146,7 @@ export function createOpeningGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'opening', request.openingId),
 				targets: [openingReference(request.openingId)],
 				payload: {
 					openingId: request.openingId,
@@ -171,7 +171,7 @@ export function createOpeningGestureSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: services.authoring.acceptedRevision().revisionId,
 				contentRevision: stageUnitRevision(snapshot, 'layout'),
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'opening', payload.openingId),
 			}),
 		);
 		publishRefusal(outcome.kind === 'refused' ? outcome.message : null);
@@ -476,8 +476,8 @@ export function createOpeningGestureSession({
 		openingGesture.snap = winner;
 		openingGesture.pointerPoint = [point[0], point[1]];
 		openingGesture.pointerWorld = openingWorldPoint;
-		const planned = planUpdateWallFirstOpening(
-			openingGesture.baseline,
+		const planned = subjectPlanner(openingGesture.baseline, 'opening')(
+			planUpdateWallFirstOpening,
 			openingGesture.openingId,
 			patch,
 		);

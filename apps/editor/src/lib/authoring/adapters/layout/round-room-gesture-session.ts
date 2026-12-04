@@ -15,6 +15,11 @@
  * the knob to the same 0.5 m grid every scalar grip uses, and the candidate
  * names the winning family.
  */
+import {
+	layoutSubjectLevelId,
+	planOnLevel,
+	stageSubjectLevelId,
+} from '$lib/authoring/stage/stage-adapter-host';
 import { planResizeRoundRoomRadius } from '@portfolio/layout-core/room';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
@@ -161,11 +166,14 @@ export function createRoundRoomRadiusSession({
 				active.center[1] + active.direction[1] * radius,
 			];
 			active.snap = drafted.snapped ? { world: knob, name: 'Grid' } : null;
-			const planned = planResizeRoundRoomRadius({
-				document: stageLayout(ctx.snapshot),
-				roomId: active.roomId,
-				radius,
-			});
+			// ML8: planned on the Room's own Level, as its commit is.
+			const whole = stageLayout(ctx.snapshot);
+			const planned = planOnLevel(
+				whole,
+				layoutSubjectLevelId(whole, 'room', active.roomId, ctx.snapshot.domain.layoutLevelId),
+				(baseline) =>
+					planResizeRoundRoomRadius({ document: baseline, roomId: active.roomId, radius }),
+			);
 			if (planned.kind === 'rejected') {
 				active.preview = null;
 				active.changedWallIds = new Set();
@@ -216,7 +224,7 @@ export function createRoundRoomRadiusSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: revision,
 				contentRevision,
-				levelId: snapshot.domain.layoutLevelId,
+				levelId: stageSubjectLevelId(snapshot, 'room', roomId),
 			}),
 		);
 		if (outcome.kind === 'refused') publishRefusal(outcome.message);

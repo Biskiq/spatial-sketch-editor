@@ -5,6 +5,9 @@
  * Region removal each disclose the canonical planner's consequence before the
  * click; every run is one ordinary F.4 acceptance and one history entry.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
+import { layoutLevelActions } from './level-actions';
+import { layoutRegionCardActions } from './layout-region-card-actions';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	isClosedWall,
@@ -12,7 +15,6 @@ import {
 	type LayoutDocumentWallFirst,
 } from '@portfolio/layout-core/wall';
 import { resolveRoomCopyEnclosure } from '@portfolio/layout-core/room';
-import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	StageAdapterContext,
 	StageAdapterServices,
@@ -20,7 +22,6 @@ import type {
 	StageCardActionOutcome,
 	StageCardSubject,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { restingObjectsOnFloorRegion } from './region-resting';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { WALL_UNFOLD_SHAPE_REFUSAL } from '$lib/layout/wall-unfold';
@@ -28,6 +29,7 @@ import { wallFaceFrame, wallSheetFaceFrame } from '$lib/layout/wall-face';
 import type { LayoutSessionPorts } from './session-ports';
 import type { ActiveKnot } from './layout-marks';
 import { stageUnitRevision, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
+import { roomFloorAboveAction } from './floor-above-accept';
 import { interiorLift } from '$lib/authoring/layout/interior-lift-store.svelte';
 import {
 	droppedRoomRelationWords,
@@ -41,11 +43,6 @@ import {
 	type WallDeletionPreview,
 } from './drawing-planners';
 import { wallSplitIntent } from './split-planners';
-import {
-	LAYOUT_REGION_FOOTPRINT_KIND,
-	LAYOUT_REGION_REMOVE_KIND,
-	regionEditIntent,
-} from './region-planners';
 import type { RegionEdgePick } from './session-ports';
 import {
 	LAYOUT_ROOM_OVERHEAD_KIND,
@@ -118,6 +115,11 @@ export function layoutCardActions(
 		selectLayoutSubject,
 		readActiveKnot,
 	} = input;
+	// ML8 (§6.8, §6.11): a Level is its own Card subject. Its actions are
+	// navigation, the two add-a-storey writes and the one delete.
+	if (cardSubject.sourceKind === 'level') {
+		return layoutLevelActions(services, cardSubject.sourceId);
+	}
 	// A5 — Duplicate is the Room's one scoped action and it works for every
 	// Room. The disclosure comes from the same copy-enclosure resolver the
 	// acceptance re-proves: a shared boundary Wall copies privately, and
@@ -159,6 +161,7 @@ export function layoutCardActions(
 		const nextOverhead = room.overhead === 'open-to-sky' ? 'closed' : 'open-to-sky';
 		return [
 			roomLiftAction(services, roomId, room.name),
+			roomFloorAboveAction(services, roomId, room.name),
 			{
 				id: 'layout-room-duplicate',
 				label: 'Duplicate',
@@ -185,7 +188,7 @@ export function layoutCardActions(
 				run: async () => {
 					const snapshot = services.stage.snapshot();
 					const contentRevision = stageUnitRevision(snapshot, 'layout');
-					const levelId = snapshot.domain.layoutLevelId;
+					const levelId = stageSubjectLevelId(snapshot, 'room', room.id);
 					const outcome = await services.authoring.accept(
 						buildLayoutIntent({
 							kind: LAYOUT_ROOM_OVERHEAD_KIND,
@@ -220,7 +223,7 @@ export function layoutCardActions(
 							run: async (): Promise<StageCardActionOutcome> => {
 								const snapshot = services.stage.snapshot();
 								const contentRevision = stageUnitRevision(snapshot, 'layout');
-								const levelId = snapshot.domain.layoutLevelId;
+								const levelId = stageSubjectLevelId(snapshot, 'room', room.id);
 								const outcome = await services.authoring.accept(
 									buildLayoutIntent({
 										kind: LAYOUT_SPACE_REMOVE_KIND,
@@ -301,7 +304,7 @@ export function layoutCardActions(
 							projectId: snapshot.acceptedRevision.projectId,
 							revisionId: services.authoring.acceptedRevision().revisionId,
 							contentRevision: stageUnitRevision(snapshot, 'layout'),
-							levelId: snapshot.domain.layoutLevelId,
+							levelId: stageSubjectLevelId(snapshot, 'opening', opening.id),
 						}),
 					);
 					if (outcome.kind === 'refused') {
@@ -318,89 +321,14 @@ export function layoutCardActions(
 		];
 	}
 	if (cardSubject.sourceKind === 'region') {
-		const region = document.regions.find((entry) => entry.id === cardSubject.sourceId);
-		if (region === undefined) return [];
-		const resting = restingObjectsOnFloorRegion(context.snapshot, region.id);
-		const kind = region.role === 'overhead' ? 'Flat Roof' : 'Terrace';
-		const edge = regionEdgePick.read();
-		const picked = edge !== null && edge.regionId === region.id ? edge.index : null;
-		const addCorner: StageCardAction | null =
-			picked === null || picked < 0 || picked >= region.footprint.points.length
-				? null
-				: {
-						id: 'layout-region-add-corner',
-						label: 'Add corner here',
-						detail: `Adds a corner at the midpoint of edge ${picked + 1}. The Region, its elevation and its thickness stay.`,
-						run: async (): Promise<StageCardActionOutcome> => {
-							const points = region.footprint.points.map(([x, z]): LayoutVec2 => [x, z]);
-							if (points.length >= 1024) {
-								return {
-									kind: 'refused',
-									message: 'A region footprint can store at most 1024 corners.',
-								};
-							}
-							const start = points[picked]!;
-							const end = points[(picked + 1) % points.length]!;
-							points.splice(picked + 1, 0, [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]);
-							const snapshot = services.stage.snapshot();
-							const outcome = await services.authoring.accept(
-								regionEditIntent({
-									kind: LAYOUT_REGION_FOOTPRINT_KIND,
-									regionId: region.id,
-									payload: { points },
-									operationId: globalThis.crypto.randomUUID(),
-									projectId: snapshot.acceptedRevision.projectId,
-									revisionId: services.authoring.acceptedRevision().revisionId,
-									contentRevision: stageUnitRevision(snapshot, 'layout'),
-									levelId,
-								}),
-							);
-							if (outcome.kind === 'refused') {
-								return { kind: 'refused', message: outcome.message };
-							}
-							regionEdgePick.write(null);
-							services.stage.notifySurfaceChange();
-							return { kind: 'accepted' };
-						},
-					};
-		return [
-			...(addCorner === null ? [] : [addCorner]),
-			{
-				id: 'layout-region-delete',
-				label: `Delete ${kind}`,
-				destructive: true,
-				detail: [
-					region.role !== 'floor'
-						? 'Removes this slab in one undo step; the Rooms and objects under it stay.'
-						: resting === 1
-							? '1 object rests on this platform and stays where it is when the platform is gone.'
-							: `${resting} objects rest on this platform and stay where they are when the platform is gone.`,
-					'Walls are unchanged.',
-				].join(' '),
-				run: async (): Promise<StageCardActionOutcome> => {
-					const snapshot = services.stage.snapshot();
-					const outcome = await services.authoring.accept(
-						regionEditIntent({
-							kind: LAYOUT_REGION_REMOVE_KIND,
-							regionId: region.id,
-							payload: { regionId: region.id },
-							operationId: globalThis.crypto.randomUUID(),
-							projectId: snapshot.acceptedRevision.projectId,
-							revisionId: services.authoring.acceptedRevision().revisionId,
-							contentRevision: stageUnitRevision(snapshot, 'layout'),
-							levelId: snapshot.domain.layoutLevelId,
-						}),
-					);
-					if (outcome.kind === 'refused') {
-						return { kind: 'refused', message: outcome.message };
-					}
-					services.stage.notifySurfaceChange();
-					return outcome.kind === 'no-op'
-						? { kind: 'no-op', message: `The ${kind} was already gone.` }
-						: { kind: 'accepted' };
-				},
-			},
-		];
+		return layoutRegionCardActions({
+			services,
+			context,
+			document,
+			levelId,
+			regionEdgePick,
+			regionId: cardSubject.sourceId,
+		});
 	}
 	if (cardSubject.sourceKind !== 'wall') return [];
 	const wallId = cardSubject.sourceId;
@@ -522,7 +450,7 @@ export function layoutCardActions(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 				}),
 			);
 			if (outcome.kind === 'refused') {
@@ -564,7 +492,7 @@ export function layoutCardActions(
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId,
+					levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					wallId,
 				}),
 			);
@@ -628,7 +556,7 @@ export function layoutCardActions(
 						projectId: snapshot.acceptedRevision.projectId,
 						revisionId: services.authoring.acceptedRevision().revisionId,
 						contentRevision: stageUnitRevision(snapshot, 'layout'),
-						levelId: snapshot.domain.layoutLevelId,
+						levelId: stageSubjectLevelId(snapshot, 'wall', wallId),
 					}),
 				);
 				services.stage.notifySurfaceChange();

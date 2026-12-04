@@ -34,6 +34,20 @@ export {
 } from './stage-drafting';
 export { isStageDrag, readingIntentClockSeconds } from './stage-input';
 export { sameSubject } from './semantic-selection';
+// ML8 — which Level a Layout operation belongs to: creation the working Level,
+// an existing subject its own.
+export {
+	layoutInstrumentLevels,
+	layoutLevelWorkingSet,
+	layoutSubjectLevelId,
+	planOnLevel,
+	spliceLayoutWorkingSet,
+	stageSubjectLevel,
+	stageSubjectLevelId,
+	stageWorkingLevelId,
+	stageWorkingSet,
+	subjectPlanner,
+} from './layout-level-ownership';
 // ML6b — the subject's own base. Adapters and authored domains read it here,
 // never from a second subject-base owner.
 export {
@@ -188,6 +202,12 @@ export type StageFinishCardPort = {
 
 export type StageAdapterServices = {
 	readonly stage: StageAdapterPort;
+	/**
+	 * The route's explicit Level navigation: the Level menu, a Card action, the
+	 * Index heading and PageUp/PageDown all reach the one Camera lift through
+	 * this port. Absent in tests and simple hosts, so the Card omits the action.
+	 */
+	readonly levels?: StageLevelPort;
 	/** The route session's content-addressed material proofs. */
 	readonly materialProofs: import('$lib/authoring/material-proof').MaterialProofRegistry;
 	/**
@@ -220,6 +240,11 @@ export type StageAdapterServices = {
 	readonly objectStudio?: StageObjectStudio;
 	/** Lazy because the adapter services bind the admitted epoch to the Card. */
 	readonly finishCard?: { readonly current: StageFinishCardPort | null };
+};
+
+export type StageLevelPort = {
+	/** Navigate to a Level's own floor: one horizon move and the fit rule (§6.5). */
+	navigate(levelId: string): void;
 };
 
 export type StageAdapterFactory = (services: StageAdapterServices) => StageAdapter;
@@ -283,9 +308,12 @@ export function createStageAdapterServices(
 	finishCard?: () => StageFinishCardPort | null,
 	materialProofs?: import('$lib/authoring/material-proof').MaterialProofRegistry,
 	targetSources?: StageTargetSources,
+	levels?: () => StageLevelPort | null,
 ): StageAdapterServices {
+	const resolvedLevels = levels?.() ?? null;
 	return {
 		stage,
+		...(resolvedLevels === null ? {} : { levels: resolvedLevels }),
 		materialProofs: materialProofs ?? createMaterialProofRegistry(),
 		targetAnalysis: createSceneTargetAnalysis({
 			read: () => {

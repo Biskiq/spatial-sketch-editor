@@ -19,7 +19,7 @@
  *  captured from the *pre-commit* document and passed as an allocation, so the
  *  retained preset planner must agree with it or the placement is refused.
  */
-
+import { layoutInstrumentLevels } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	exceedsLayoutDimension,
 	LAYOUT_DIMENSION_LIMIT_MESSAGE,
@@ -37,7 +37,6 @@ import {
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import { perfMark } from '$lib/platform/perf-marks';
-
 import {
 	clearPausedProposal,
 	pausedWallProposal,
@@ -101,6 +100,7 @@ export type LayoutInstrumentOptions = {
 	/** Present in the mounted host; absent in pure controller tests. */
 	readonly gesture?: LayoutGesturePort;
 	readonly mintOperationId?: () => string;
+	readonly workingLevelId?: string; // ML8: placements create here; edits use the subject's Level.
 };
 
 export type LayoutFieldState = {
@@ -199,7 +199,7 @@ export function layoutSubjectReference(input: {
 
 export function createLayoutInstrument(options: LayoutInstrumentOptions): LayoutInstrument {
 	const mint = options.mintOperationId ?? (() => globalThis.crypto.randomUUID());
-	const levelId = options.document.levels[0]!.id;
+	const { levelId, placement: placementLevel } = layoutInstrumentLevels(options);
 	const accepted = new Map<string, string>(
 		layoutWritableFacts(options.document, options.subject).map((fact) => [
 			fact.id,
@@ -781,11 +781,11 @@ export function createLayoutInstrument(options: LayoutInstrumentOptions): Layout
 						projectId: options.projectId,
 						revisionId: options.port.acceptedRevision().revisionId,
 						contentRevision: options.contentRevision,
-						levelId,
+						levelId: placementLevel.id,
 						targets: [],
 						payload: {
 							point: [point[0], point[1]],
-							floorElevation: options.document.levels[0]!.elevation,
+							floorElevation: placementLevel.elevation,
 							objectId,
 						},
 						capture,

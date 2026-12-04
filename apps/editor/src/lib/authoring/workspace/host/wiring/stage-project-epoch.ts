@@ -17,6 +17,7 @@ export type StageProjectEpochWiring = Omit<EpochInput, 'ports'> & {
 	readonly objectStudio: EpochPorts['objectStudio'];
 	readonly openSpaceCreated: EpochPorts['openSpaceCreated'];
 	readonly selectTool: EpochPorts['selectTool'];
+	readonly levels: EpochPorts['levels'];
 };
 
 export function wireStageProjectEpoch(input: StageProjectEpochWiring) {
@@ -30,6 +31,7 @@ export function wireStageProjectEpoch(input: StageProjectEpochWiring) {
 			objectStudio: input.objectStudio,
 			openSpaceCreated: input.openSpaceCreated,
 			selectTool: input.selectTool,
+			levels: input.levels,
 		},
 		projectSession: input.projectSession,
 		preview: input.preview,

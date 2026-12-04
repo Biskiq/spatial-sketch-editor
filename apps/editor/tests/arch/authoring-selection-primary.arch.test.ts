@@ -26,6 +26,12 @@ type PrimaryConsumer = {
  * set. `single-subject` entries must also contain an explicit null guard.
  */
 const CONSUMERS: Readonly<Record<string, PrimaryConsumer>> = {
+	// §6.5 — the Level Card reads the working Level from the canonical primary,
+	// because a Level is a semantic subject with no plan source of its own.
+	'adapters/layout/LayoutLevelCard.svelte': {
+		kind: 'single-subject',
+		why: 'The Level Card reads the one working Level from the canonical primary; a set has no Level.',
+	},
 	'stage/semantic-selection.ts': {
 		kind: 'owner',
 		why: 'The one normalizer: a set is admitted with primary null.',

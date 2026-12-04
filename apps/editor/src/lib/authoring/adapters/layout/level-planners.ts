@@ -74,7 +74,10 @@ export type LevelPlannerOptions = {
 	 * admitted ceiling fixtures, hung artwork). Without them such roots stay with
 	 * `unknown-contact`, never guessed.
 	 */
-	readonly carryHost?: (source: ProjectEnvelope) => ArchitecturalMovementHost;
+	readonly carryHost?: (
+		source: ProjectEnvelope,
+		geometry: CompiledLayoutGeometry,
+	) => ArchitecturalMovementHost;
 };
 
 type Payload = Readonly<Record<string, unknown>>;
@@ -246,168 +249,193 @@ function compiled(document: LayoutDocument): CompiledLayoutGeometry {
 }
 
 function createLevelPlanner(): DomainPlanner<ProjectEnvelope> {
-	return layoutPlanner(LAYOUT_LEVEL_CREATE_KIND, (request) => {
-		const payload = readPayload(request.intent.payload, [
-			'sourceLevelId',
-			'direction',
-			'defaultStoreyHeight',
-		]);
-		if (!payload.ok) return refused(payload.message);
-		const { sourceLevelId, direction, defaultStoreyHeight } = payload.value;
-		if (
-			!text(sourceLevelId) ||
-			(direction !== 'above' && direction !== 'below') ||
-			!finite(defaultStoreyHeight)
-		) {
-			return refused('Adding a level needs a source level, a direction and a storey height.');
-		}
-		if (!addresses(request, 'level', sourceLevelId)) {
-			return refused(`The intent must address the level "${sourceLevelId}" it adds beside.`);
-		}
-		const capture = readLayoutIdCapture(request.capturedInputs);
-		if (capture === null)
-			return refused('The operation must capture its Layout identity before evaluation.');
-		const document = layoutOf(request);
-		const plan = planCreateLevel(
-			document,
-			compiled(document),
-			{ sourceLevelId, direction, defaultStoreyHeight },
-			capture,
-		);
-		if (plan.kind === 'rejected') return rejectedPlan(plan);
-		return levelCandidate(request, LAYOUT_LEVEL_CREATE_KIND, plan, {
-			relation: 'created',
-			kind: 'level',
-			id: plan.levelId,
-		});
-	});
+	return layoutPlanner(
+		LAYOUT_LEVEL_CREATE_KIND,
+		(request) => {
+			const payload = readPayload(request.intent.payload, [
+				'sourceLevelId',
+				'direction',
+				'defaultStoreyHeight',
+			]);
+			if (!payload.ok) return refused(payload.message);
+			const { sourceLevelId, direction, defaultStoreyHeight } = payload.value;
+			if (
+				!text(sourceLevelId) ||
+				(direction !== 'above' && direction !== 'below') ||
+				!finite(defaultStoreyHeight)
+			) {
+				return refused('Adding a level needs a source level, a direction and a storey height.');
+			}
+			if (!addresses(request, 'level', sourceLevelId)) {
+				return refused(`The intent must address the level "${sourceLevelId}" it adds beside.`);
+			}
+			const capture = readLayoutIdCapture(request.capturedInputs);
+			if (capture === null)
+				return refused('The operation must capture its Layout identity before evaluation.');
+			const document = layoutOf(request);
+			const plan = planCreateLevel(
+				document,
+				compiled(document),
+				{ sourceLevelId, direction, defaultStoreyHeight },
+				capture,
+			);
+			if (plan.kind === 'rejected') return rejectedPlan(plan);
+			return levelCandidate(request, LAYOUT_LEVEL_CREATE_KIND, plan, {
+				relation: 'created',
+				kind: 'level',
+				id: plan.levelId,
+			});
+		},
+		'document',
+	);
 }
 
 function setLevelPlanner(): DomainPlanner<ProjectEnvelope> {
-	return layoutPlanner(LAYOUT_LEVEL_SET_KIND, (request) => {
-		const payload = readPayload(request.intent.payload, ['levelId', 'name']);
-		if (!payload.ok) return refused(payload.message);
-		const { levelId, name } = payload.value;
-		if (!text(levelId) || typeof name !== 'string')
-			return refused('Renaming a level needs its id and a name.');
-		if (!addresses(request, 'level', levelId))
-			return refused(`The intent must address the level "${levelId}".`);
-		const plan = planSetLevel(layoutOf(request), levelId, { name });
-		if (plan.kind === 'rejected') return rejectedPlan(plan);
-		return levelCandidate(request, LAYOUT_LEVEL_SET_KIND, plan, {
-			relation: 'preserved',
-			kind: 'level',
-			id: levelId,
-		});
-	});
+	return layoutPlanner(
+		LAYOUT_LEVEL_SET_KIND,
+		(request) => {
+			const payload = readPayload(request.intent.payload, ['levelId', 'name']);
+			if (!payload.ok) return refused(payload.message);
+			const { levelId, name } = payload.value;
+			if (!text(levelId) || typeof name !== 'string')
+				return refused('Renaming a level needs its id and a name.');
+			if (!addresses(request, 'level', levelId))
+				return refused(`The intent must address the level "${levelId}".`);
+			const plan = planSetLevel(layoutOf(request), levelId, { name });
+			if (plan.kind === 'rejected') return rejectedPlan(plan);
+			return levelCandidate(request, LAYOUT_LEVEL_SET_KIND, plan, {
+				relation: 'preserved',
+				kind: 'level',
+				id: levelId,
+			});
+		},
+		'document',
+	);
 }
 
 function removeLevelPlanner(): DomainPlanner<ProjectEnvelope> {
-	return layoutPlanner(LAYOUT_LEVEL_REMOVE_KIND, (request) => {
-		const payload = readPayload(request.intent.payload, ['levelId']);
-		if (!payload.ok) return refused(payload.message);
-		const { levelId } = payload.value;
-		if (!text(levelId)) return refused('Deleting a level needs its id.');
-		if (!addresses(request, 'level', levelId))
-			return refused(`The intent must address the level "${levelId}".`);
-		const plan = planRemoveLevel(layoutOf(request), levelId);
-		if (plan.kind === 'rejected') return rejectedPlan(plan);
-		return levelCandidate(request, LAYOUT_LEVEL_REMOVE_KIND, plan, {
-			relation: 'retired',
-			kind: 'level',
-			id: levelId,
-		});
-	});
+	return layoutPlanner(
+		LAYOUT_LEVEL_REMOVE_KIND,
+		(request) => {
+			const payload = readPayload(request.intent.payload, ['levelId']);
+			if (!payload.ok) return refused(payload.message);
+			const { levelId } = payload.value;
+			if (!text(levelId)) return refused('Deleting a level needs its id.');
+			if (!addresses(request, 'level', levelId))
+				return refused(`The intent must address the level "${levelId}".`);
+			const plan = planRemoveLevel(layoutOf(request), levelId);
+			if (plan.kind === 'rejected') return rejectedPlan(plan);
+			return levelCandidate(request, LAYOUT_LEVEL_REMOVE_KIND, plan, {
+				relation: 'retired',
+				kind: 'level',
+				id: levelId,
+			});
+		},
+		'document',
+	);
 }
 
 function levelElevationPlanner(options: LevelPlannerOptions): DomainPlanner<ProjectEnvelope> {
-	return layoutPlanner(LAYOUT_LEVEL_ELEVATION_KIND, (request) => {
-		const payload = readPayload(request.intent.payload, ['levelId', 'elevation', 'carry']);
-		if (!payload.ok) return refused(payload.message);
-		const { levelId, elevation, carry } = payload.value;
-		if (!text(levelId) || !finite(elevation) || typeof carry !== 'boolean') {
-			return refused('Moving a level needs its id, a finite elevation and the carry choice.');
-		}
-		if (!addresses(request, 'level', levelId))
-			return refused(`The intent must address the level "${levelId}".`);
-		const document = layoutOf(request);
-		const before = document.levels.find(({ id }) => id === levelId);
-		const plan = planSetLevelElevation(document, levelId, elevation);
-		if (plan.kind === 'rejected') return rejectedPlan(plan);
-		const source = request.snapshot.domain.source;
-		const movement =
-			carry && before !== undefined
-				? planArchitecturalMovement({
-						geometry: compiled(document),
-						scene: source.units.scene.data,
-						movement: levelDatumMovement(levelId, elevation - before.elevation),
-						...(options.carryHost ? { host: options.carryHost(source) } : {}),
-					})
-				: null;
-		return levelCandidate(
-			request,
-			LAYOUT_LEVEL_ELEVATION_KIND,
-			plan,
-			{ relation: 'preserved', kind: 'level', id: levelId },
-			[],
-			movement,
-		);
-	});
+	return layoutPlanner(
+		LAYOUT_LEVEL_ELEVATION_KIND,
+		(request) => {
+			const payload = readPayload(request.intent.payload, ['levelId', 'elevation', 'carry']);
+			if (!payload.ok) return refused(payload.message);
+			const { levelId, elevation, carry } = payload.value;
+			if (!text(levelId) || !finite(elevation) || typeof carry !== 'boolean') {
+				return refused('Moving a level needs its id, a finite elevation and the carry choice.');
+			}
+			if (!addresses(request, 'level', levelId))
+				return refused(`The intent must address the level "${levelId}".`);
+			const document = layoutOf(request);
+			const before = document.levels.find(({ id }) => id === levelId);
+			const plan = planSetLevelElevation(document, levelId, elevation);
+			if (plan.kind === 'rejected') return rejectedPlan(plan);
+			const source = request.snapshot.domain.source;
+			const geometry = carry && before !== undefined ? compiled(document) : null;
+			const movement =
+				geometry !== null && before !== undefined
+					? planArchitecturalMovement({
+							geometry,
+							scene: source.units.scene.data,
+							movement: levelDatumMovement(levelId, elevation - before.elevation),
+							...(options.carryHost ? { host: options.carryHost(source, geometry) } : {}),
+						})
+					: null;
+			return levelCandidate(
+				request,
+				LAYOUT_LEVEL_ELEVATION_KIND,
+				plan,
+				{ relation: 'preserved', kind: 'level', id: levelId },
+				[],
+				movement,
+			);
+		},
+		'document',
+	);
 }
 
 function floorAbovePlanner(): DomainPlanner<ProjectEnvelope> {
-	return layoutPlanner(LAYOUT_ROOM_FLOOR_ABOVE_KIND, (request) => {
-		const payload = readPayload(request.intent.payload, ['roomId'], ['slabThickness', 'overhead']);
-		if (!payload.ok) return refused(payload.message);
-		const { roomId, slabThickness, overhead } = payload.value;
-		if (!text(roomId)) return refused('Adding a floor above needs one room id.');
-		if (slabThickness !== undefined && !finite(slabThickness))
-			return refused('A slab thickness must be finite.');
-		const choices: Record<string, OverheadOverRoomChoice> = {};
-		if (overhead !== undefined) {
-			if (typeof overhead !== 'object' || overhead === null || Array.isArray(overhead)) {
-				return refused('Overhead choices must name each Region with lift or leave.');
+	return layoutPlanner(
+		LAYOUT_ROOM_FLOOR_ABOVE_KIND,
+		(request) => {
+			const payload = readPayload(
+				request.intent.payload,
+				['roomId'],
+				['slabThickness', 'overhead'],
+			);
+			if (!payload.ok) return refused(payload.message);
+			const { roomId, slabThickness, overhead } = payload.value;
+			if (!text(roomId)) return refused('Adding a floor above needs one room id.');
+			if (slabThickness !== undefined && !finite(slabThickness))
+				return refused('A slab thickness must be finite.');
+			const choices: Record<string, OverheadOverRoomChoice> = {};
+			if (overhead !== undefined) {
+				if (typeof overhead !== 'object' || overhead === null || Array.isArray(overhead)) {
+					return refused('Overhead choices must name each Region with lift or leave.');
+				}
+				for (const [regionId, choice] of Object.entries(overhead)) {
+					if (choice !== 'lift' && choice !== 'leave')
+						return refused(`Region '${regionId}' needs lift or leave.`);
+					choices[regionId] = choice;
+				}
 			}
-			for (const [regionId, choice] of Object.entries(overhead)) {
-				if (choice !== 'lift' && choice !== 'leave')
-					return refused(`Region '${regionId}' needs lift or leave.`);
-				choices[regionId] = choice;
-			}
-		}
-		if (!addresses(request, 'room', roomId))
-			return refused(`The intent must address the room "${roomId}".`);
-		const capture = readLayoutIdCapture(request.capturedInputs);
-		if (capture === null)
-			return refused('The operation must capture its Layout identity before evaluation.');
-		const document = layoutOf(request);
-		const geometry = compiled(document);
-		const roomLevel = geometry.rooms.find((room) => room.roomId === roomId)?.floorId;
-		const plan = planAddFloorAbove(
-			document,
-			geometry,
-			{
-				roomId,
-				...(slabThickness !== undefined ? { slabThickness } : {}),
-				...(overhead !== undefined ? { overhead: choices } : {}),
-			},
-			capture,
-		);
-		if (plan.kind === 'rejected') return rejectedPlan(plan);
-		const made = plan.floorAbove!;
-		return levelCandidate(
-			request,
-			LAYOUT_ROOM_FLOOR_ABOVE_KIND,
-			plan,
-			{ relation: 'preserved', kind: 'room', id: roomId, levelId: roomLevel },
-			[
-				...(made.levelCreated ? [{ kind: 'level', id: plan.levelId }] : []),
-				...made.createdJunctionIds.map((id) => ({ kind: 'junction', id })),
-				...made.createdWallIds.map((id) => ({ kind: 'wall', id })),
-				{ kind: 'room', id: made.roomId },
-				...(made.slabRegionId !== undefined ? [{ kind: 'region', id: made.slabRegionId }] : []),
-			],
-		);
-	});
+			if (!addresses(request, 'room', roomId))
+				return refused(`The intent must address the room "${roomId}".`);
+			const capture = readLayoutIdCapture(request.capturedInputs);
+			if (capture === null)
+				return refused('The operation must capture its Layout identity before evaluation.');
+			const document = layoutOf(request);
+			const geometry = compiled(document);
+			const roomLevel = geometry.rooms.find((room) => room.roomId === roomId)?.floorId;
+			const plan = planAddFloorAbove(
+				document,
+				geometry,
+				{
+					roomId,
+					...(slabThickness !== undefined ? { slabThickness } : {}),
+					...(overhead !== undefined ? { overhead: choices } : {}),
+				},
+				capture,
+			);
+			if (plan.kind === 'rejected') return rejectedPlan(plan);
+			const made = plan.floorAbove!;
+			return levelCandidate(
+				request,
+				LAYOUT_ROOM_FLOOR_ABOVE_KIND,
+				plan,
+				{ relation: 'preserved', kind: 'room', id: roomId, levelId: roomLevel },
+				[
+					...(made.levelCreated ? [{ kind: 'level', id: plan.levelId }] : []),
+					...made.createdJunctionIds.map((id) => ({ kind: 'junction', id })),
+					...made.createdWallIds.map((id) => ({ kind: 'wall', id })),
+					{ kind: 'room', id: made.roomId },
+					...(made.slabRegionId !== undefined ? [{ kind: 'region', id: made.slabRegionId }] : []),
+				],
+			);
+		},
+		'document',
+	);
 }
 
 export function createLevelPlanners(

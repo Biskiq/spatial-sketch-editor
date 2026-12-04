@@ -38,7 +38,7 @@ import { sceneEntityLift } from '@portfolio/project-model/scene-planning';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import { planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
-import { pickPlanSceneSubject } from '$lib/authoring/scene/plan-scene-hit';
+import { pickPlanSceneSubject, planSceneReading } from '$lib/authoring/scene/plan-scene-hit';
 import SceneObjectCardFields from './SceneObjectCardFields.svelte';
 import SceneGroupCardFields from './SceneGroupCardFields.svelte';
 import SceneSelectionSetFields from './SceneSelectionSetFields.svelte';
@@ -578,10 +578,9 @@ export function createSceneContributions(
 				if (hit.kind !== 'intersected' || !Number.isFinite(hit.distanceMeters)) return null;
 				const point: [number, number] = [hit.worldPoint[0], hit.worldPoint[2]];
 				const planHit = pickPlanSceneSubject({
-					footprints:
-						scope === null
-							? footprints
-							: footprints.filter((footprint) => admitted(footprint.entityId)),
+					footprints: scope === null ? footprints : footprints.filter((f) => admitted(f.entityId)),
+					reading: planSceneReading(live.snapshot.domain.geometry, services.stage.plan()),
+					bounds: (id) => live.sceneBounds(id),
 					point,
 					edgeHaloMeters: 6 * live.evaluation.targetPlaneMetersPerCssPixel,
 					datumMeters: live.snapshot.domain.datumMeters,

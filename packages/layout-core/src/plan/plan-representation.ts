@@ -90,6 +90,8 @@ export {
 	planMembershipOf,
 	planFragmentOf,
 } from './representation/membership';
+export { planBodyInReading, planBodyReading } from './representation/level-below';
+export type { PlanBodyReading } from './representation/level-below';
 export { createPlanRetainer } from './representation/retainer';
 export type { PlanRetainer } from './representation/retainer';
 export { openingPlanSymbol, openingAttemptSymbolSource } from './representation/symbols';

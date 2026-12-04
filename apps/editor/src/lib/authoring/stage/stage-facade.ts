@@ -157,7 +157,6 @@ export function createStageFacade(input: {
 		target: () => camera.state().pose.target,
 	});
 	/** The Sheet's role registration; one per facade lifetime, released on dispose. */
-	let planCutUnsubscribe: (() => void) | null = null;
 
 	function select(selection: StageSelection | null): void {
 		if (!isLive()) return;
@@ -963,9 +962,7 @@ export function createStageFacade(input: {
 			const claim = entry?.contributions.keyIntent;
 			if (claim === undefined) return { claimed: false, adapterId: null };
 			try {
-				if (claim(intent, handle.context)) {
-					return { claimed: true, adapterId: taskOwner.adapterId };
-				}
+				if (claim(intent, handle.context)) return { claimed: true, adapterId: taskOwner.adapterId };
 			} catch {
 				// A throwing claim is a refusal, never a stolen key.
 			}
@@ -1046,17 +1043,16 @@ export function createStageFacade(input: {
 			if (session.isCurrent(lifetimeToken) && contributedTaskOwner !== null) session.closeTask();
 			contributedTaskOwner = null;
 			bindings.dispose();
-			planCutUnsubscribe?.();
-			planCutUnsubscribe = null;
+			planCut.dispose();
 		},
 	};
 	const planCut = createHorizonPlanCut({
 		sheet: () => session.heightSheet(),
 		levels: () => horizonLevelsOf(currentSnapshot.domain.levels),
+		geometry: () => currentSnapshot.domain.geometry,
 		setParameters: (parameters) => facade.setPlanParameters(parameters),
+		rebind: { isLive, contributions, rebindAdapters, notifyAdaptersChanged },
 	});
-	// One consumer: mount, replacement and every horizon move push the cut.
-	planCutUnsubscribe = session.heightSheet().subscribeHorizon('plan-cut', () => planCut.apply());
 	planCut.apply();
 	return facade;
 }

@@ -45,6 +45,7 @@ import {
 	type LayoutSurfaceLineage,
 } from '@portfolio/layout-core/plan';
 import { recordPreparedCowCandidate } from '@portfolio/layout-core/world';
+import { prepareOnCapturedLevel } from './level-projection-planner';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	AuthoringIntent,
@@ -256,6 +257,12 @@ export function rejected(code: string, message: string): PlannerOutcome<ProjectE
 export function layoutPlanner(
 	kind: string,
 	prepare: (request: PlannerRequest<ProjectEnvelope>) => PlannerOutcome<ProjectEnvelope>,
+	/**
+	 * `document` for a planner that edits the storey stack itself (Level create,
+	 * move, remove, floor above): it reads the stored document whatever working
+	 * Level its intent captured. Everything else plans on that Level's projection.
+	 */
+	scope: 'level' | 'document' = 'level',
 ): DomainPlanner<ProjectEnvelope> {
 	return {
 		id: `layout.${kind}`,
@@ -270,7 +277,10 @@ export function layoutPlanner(
 		sourceKinds: [UNIT_SOURCE_KIND],
 		sourceVersions: [UNIT_SOURCE_VERSION],
 		prepare(request) {
-			const outcome = prepare(request);
+			const outcome =
+				scope === 'document'
+					? prepare(request)
+					: prepareOnCapturedLevel(request, prepare, carryLineage);
 			if (outcome.kind !== 'prepared') return outcome;
 			const lineage = layoutSurfaceLineage.get(outcome.candidate);
 			if (lineage === undefined) {
@@ -334,6 +344,10 @@ export function layoutPlanner(
 
 /** Planner lineage is runtime metadata and never enters a serialized source. */
 const layoutSurfaceLineage = new WeakMap<object, LayoutSurfaceLineage>();
+const carryLineage = (from: object, to: object) => {
+	const lineage = layoutSurfaceLineage.get(from);
+	if (lineage !== undefined) layoutSurfaceLineage.set(to, lineage);
+};
 
 export function registerLayoutSurfaceLineage<T extends PreparedCandidate<ProjectEnvelope>>(
 	candidate: T,

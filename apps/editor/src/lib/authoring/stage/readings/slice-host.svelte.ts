@@ -30,6 +30,8 @@ import { createSliceDraw } from '../slice/slice-draw.svelte';
 import { SLICE_FACE_KEY, sliceFaceFrame, sliceVerticalRange } from '../slice/slice-face';
 import { sliceReading } from '../slice/slice-reading.svelte';
 import { setResolvedSlice } from '../slice/slice-resolved';
+import { stagePlanCut } from '../stage-plan-cut';
+import { nextStoreySlabUndersides } from '../stage-reveal-interior';
 
 /** Face's one refusal: the cut has nothing the Camera can square to. */
 const SLICE_FACE_REFUSAL = "This cut can't be faced from here.";
@@ -40,7 +42,7 @@ export function createSliceHost(input: {
 	readonly draw: Parameters<typeof createSliceDraw>[0];
 	readonly shell: Pick<
 		StageShellState,
-		'heightMeters' | 'heightTicks' | 'activeWorldTool' | 'setActiveWorldTool'
+		'heightMeters' | 'heightLevelId' | 'heightTicks' | 'activeWorldTool' | 'setActiveWorldTool'
 	>;
 	readonly snapshot: () => StageReadSnapshot | null;
 	readonly lens: () => StageLens;
@@ -67,10 +69,38 @@ export function createSliceHost(input: {
 		const snapshot = input.snapshot();
 		if (snapshot === null) return null;
 		return resolveSlice(reading, {
-			sheetHeight: shell.heightMeters,
+			sheetHeight: cutHeightMeters(),
 			datumMeters: snapshot.domain.datumMeters,
 		});
 	});
+
+	/**
+	 * The Level reading's plane above the working datum. A Sheet-anchored Level
+	 * cuts at the Sheet; `Reveal interior` cuts at the Plan cut the same horizon
+	 * implies (§6.4), with the next storey's slab undersides, so the two can never
+	 * disagree about where a storey is opened.
+	 */
+	function cutHeightMeters(): number {
+		const reading = sliceReading.reading;
+		const snapshot = input.snapshot();
+		if (reading?.kind !== 'level' || reading.anchor !== 'plan-cut' || snapshot === null) {
+			return shell.heightMeters;
+		}
+		const levels = snapshot.domain.levels;
+		const levelId = shell.heightLevelId ?? snapshot.domain.layoutLevelId;
+		const datum = levels.find((level) => level.id === levelId)?.elevationMeters ?? 0;
+		const cut = stagePlanCut({
+			levels,
+			levelId,
+			heightMeters: shell.heightMeters,
+			nextStoreySlabUndersidesMeters: nextStoreySlabUndersides({
+				geometry: snapshot.domain.geometry,
+				levels,
+				horizonMeters: datum + shell.heightMeters,
+			}),
+		});
+		return cut.cutWorldMeters - snapshot.domain.datumMeters;
+	}
 
 	/**
 	 * The Section's evaluation (SL3c). One evaluation per accepted change: the memo
@@ -179,7 +209,7 @@ export function createSliceHost(input: {
 		}
 		const items = sliceDepthItems({
 			reading,
-			sheetHeightMeters: shell.heightMeters,
+			sheetHeightMeters: cutHeightMeters(),
 			ticks: shell.heightTicks,
 		});
 		const depth = reading.depth;
@@ -194,7 +224,7 @@ export function createSliceHost(input: {
 				? (current?.label ?? `${depth.meters.toFixed(2)} m below`)
 				: 'To the floor';
 		return {
-			cutLabel: shell.heightMeters.toFixed(2),
+			cutLabel: cutHeightMeters().toFixed(2),
 			depthLabel,
 			items: items.map((item) =>
 				item.kind === 'below'
@@ -338,6 +368,15 @@ export function createSliceHost(input: {
 		sliceReading.level();
 	}
 
+	/** `Reveal interior` (§6.5): the Level reading at the Plan cut; Put back is unchanged. */
+	function revealInterior(): void {
+		sliceDraw.disarm();
+		if (sliceReading.reading?.kind === 'drawn' && input.face.isActive(SLICE_FACE_KEY)) {
+			input.face.clear();
+		}
+		sliceReading.revealInterior();
+	}
+
 	function draw(): void {
 		sliceDraw.arm();
 		shell.setActiveWorldTool('slice');
@@ -437,6 +476,7 @@ export function createSliceHost(input: {
 		attachTeardown,
 		clear,
 		level,
+		revealInterior,
 		draw,
 		controller: sliceDraw,
 		resolved: () => resolvedSlice,

@@ -37,7 +37,7 @@ export function stagePlanCut(input: {
 	readonly heightMeters: number;
 	/**
 	 * World elevations of the undersides of flat floor carriers owned by the next
-	 * Level's storey. Empty until a multi-Level source can supply them.
+	 * Level's storey (`nextStoreySlabUndersides`); omitted means none.
 	 */
 	readonly nextStoreySlabUndersidesMeters?: readonly number[];
 }): StagePlanCut {

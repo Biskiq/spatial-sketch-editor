@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 	/**
 	 * The Room Card's writer: the Room's area facts, its Radius and Diameter for
 	 * a Round Room, then its Floor and Ceiling Finishes through the shared
@@ -15,6 +16,7 @@
 	import { indexLabels, stageLayout, stageUnitRevision, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 	import { resolveLayoutSurface } from '@portfolio/layout-core/plan';
 	import FinishCardSection, { type FinishCardPart } from '$lib/authoring/look/FinishCardSection.svelte';
+	import LayoutRoomFloorAbove from './LayoutRoomFloorAbove.svelte';
 	import { layoutRoomFacts } from './precision-facts';
 	import { roundRoomRadiusIntent } from './round-room-planners';
 
@@ -99,7 +101,7 @@
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: stageUnitRevision(snapshot, 'layout'),
-					levelId: snapshot.domain.layoutLevelId
+					levelId: stageSubjectLevelId(snapshot, 'room', target.roomId)
 				})
 			);
 			if (outcome.kind === 'refused') {
@@ -155,6 +157,7 @@
 				{#if refusal !== null}<p class="refusal" role="alert">{refusal}</p>{/if}
 			</div>
 		{/if}
+		<LayoutRoomFloorAbove {services} roomId={room.roomId} />
 		<FinishCardSection {services} {parts} subjectLabel={room.label} />
 		{#if footer}{@render footer()}{/if}
 		{#if more}{@render more()}{/if}

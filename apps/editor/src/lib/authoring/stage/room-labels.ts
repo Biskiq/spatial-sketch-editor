@@ -3,14 +3,21 @@ import {
 	type CompiledLayoutGeometry,
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
+import type { PlanBodyReading } from '@portfolio/layout-core/world';
 
-/** Presentation over the compiler's usable floor. No Room is inferred from a draft. */
+/**
+ * Presentation over the compiler's usable floor. No Room is inferred from a draft.
+ * ML8: with a multi-Level Plan `reading`, only Rooms whose floor lies in the
+ * working storey (its datum up to the next Level) are labelled.
+ */
 export function roomLabelFacts(
 	geometry: CompiledLayoutGeometry,
 	rooms: readonly { id: string; name: string }[],
+	reading: PlanBodyReading | null = null,
 ) {
 	const names = new Map(rooms.map((room) => [room.id, room.name]));
 	return geometry.rooms.flatMap((room) => {
+		if (!floorInReading(room.floorElevation, reading)) return [];
 		const polygon = room.floorPolygon;
 		const area = faceArea({ polygon });
 		if (!Number.isFinite(area) || area <= 0 || polygon.length < 3) return [];
@@ -45,6 +52,15 @@ export function roomLabelFacts(
 			},
 		];
 	});
+}
+
+function floorInReading(elevation: number, reading: PlanBodyReading | null): boolean {
+	if (reading === null) return true;
+	const { depthBottomMeters, ceilingMeters } = reading.tiers;
+	return (
+		elevation >= depthBottomMeters - 1e-6 &&
+		(ceilingMeters === null || elevation < ceilingMeters - 1e-6)
+	);
 }
 export type RoomLabelView = {
 	id: string;

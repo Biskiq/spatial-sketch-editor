@@ -31,8 +31,9 @@ import type { ProjectedJunction, ProjectedWall } from './ink';
 export function pointerDatumPoint(
 	context: StageAdapterContext,
 	css: readonly [number, number],
+	datumMeters = context.snapshot.domain.datumMeters,
 ): readonly [number, number] | null {
-	return pointerWorkingPlanePoint(context, css, context.snapshot.domain.datumMeters);
+	return pointerWorkingPlanePoint(context, css, datumMeters);
 }
 
 /**
@@ -123,11 +124,11 @@ export function junctionMarkDistance(
 export function projectedScene(
 	document: LayoutDocumentWallFirst,
 	adapterContext: StageAdapterContext,
+	y = adapterContext.snapshot.domain.datumMeters,
 ): {
 	junctions: readonly ProjectedJunction[];
 	walls: readonly ProjectedWall[];
 } {
-	const y = adapterContext.snapshot.domain.datumMeters;
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	const junctions: ProjectedJunction[] = [];
 	for (const junction of document.junctions) {

@@ -536,7 +536,7 @@ const domainRoots = new Set([
 	'a11y', 'adapters', 'artwork', 'camera', 'environment', 'experience', 'f4', 'layout',
 	'library', 'look', 'materials', 'project-session', 'save', 'scene', 'studio', 'world-toolbar'
 ]);
-const domainFiles = new Set(['exact-number.ts', 'material-proof.ts', 'model-contact.ts']);
+const domainFiles = new Set(['exact-number.ts', 'material-proof.ts', 'model-contact.ts', 'movement-carry-host.ts']);
 
 function layerOf(file: string) {
 	if (/^src\/lib\/(render|content)\//.test(file)) return 'domain';

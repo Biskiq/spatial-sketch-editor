@@ -55,6 +55,7 @@ import { providePrivateLibrary } from '$lib/authoring/library/private-library-pr
 import { createModelAnalysisCache } from '$lib/render/materials/model-derivative-analysis';
 import { createVerifiedProjectImageCache } from '$lib/authoring/artwork/project-image-cache';
 import { wireStageProjectEpoch } from '$lib/authoring/workspace/host/wiring/stage-project-epoch';
+import { stopPreviewOperations } from '$lib/authoring/stage/stage-preview-stop';
 import { eyeOfInspectionPose } from '@portfolio/camera-core/viewport';
 import { pickThroughSlice } from '$lib/authoring/stage/slice/stage-slice-pick';
 import { createStagePressTracker } from '$lib/authoring/stage/stage-input';
@@ -97,14 +98,12 @@ import { isStudioWorldTool } from '$lib/authoring/studio/studio-model';
 import { createStudioStagePorts } from '$lib/authoring/studio/studio-stage-ports';
 import { createStudioFeature } from '$lib/authoring/studio/studio-feature.svelte';
 import { createSubjectScope } from '$lib/authoring/stage/subject-scope';
-
 export type WorkspaceHostInput = {
 	readonly page: () => { readonly params: Record<string, string | undefined>; readonly url: URL };
 };
 
 export function createWorkspaceHost(input: WorkspaceHostInput) {
 	installPerfWorkObserver();
-
 	const refresh = () => stageViewport.refresh();
 	const clearHover = () => stageInput.clearHover();
 	const interruptPress = (reason: StageInterruptionReason) => stageInput.interrupt(reason);
@@ -120,7 +119,6 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const modelAnalyses = createModelAnalysisCache();
 	const lightPreview = createStageLightPreview();
 	const scenePick = createScenePickSource();
-
 	/*
 	 * SL1: the Stage's one hit path, with the cut folded in. The reading is read on the
 	 * pointer, so arming, dragging and putting a Slice back change what a click can
@@ -207,6 +205,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		objectStudio: () => studioFeature.ports.objectStudio,
 		openSpaceCreated: () => commands.openSpaceCreated,
 		selectTool: () => commands.armWorldTool('select'),
+		levels: () => ({ navigate: (levelId: string) => viewing.navigateToLevel(levelId) }),
 		projectSession: () => projectSession,
 		preview: () => previewController,
 		createFacade: (snapshot) =>
@@ -300,15 +299,12 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		focus: experienceBinding.readFocus,
 		setProblem: (problem) => shell.setPreviewProblem(problem as ExperienceProblem | null),
 		stage: () => stageEpoch.facade,
-		stopAndRestore: () => {
-			// Preview takes the one Camera output: the light inspection restores its
-			// entry standpoint synchronously before the ticket moves.
-			lightInspection.ports.cancel();
-			// Align, the material Editor, Import and the repair pickers end by their
-			// cancel paths; Align restores its entry standpoint first.
-			appearance.ports.endOperations(true);
-			experienceBinding.stopAndRestore();
-		},
+		stopAndRestore: () =>
+			stopPreviewOperations({
+				cancelInspection: () => lightInspection.ports.cancel(),
+				endAppearance: () => appearance.ports.endOperations(true),
+				stopAndRestore: () => experienceBinding.stopAndRestore(),
+			}),
 		snapSuspended: () => shell.drafting.snapSuspended,
 		patchDrafting: (patch) => shell.patchDrafting(patch),
 		notice: (message) => shell.setNotice(message),
@@ -337,6 +333,9 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 			setReading: (reading) => viewing.setReading(reading),
 			patchDrafting: (patch) => viewing.patchDrafting(patch),
 			armWorldTool: (tool) => commands.armWorldTool(tool),
+			services: () => stageEpoch.services,
+			navigateLevel: (levelId) => viewing.navigateToLevel(levelId),
+			revealLevel: () => readings.ports.revealInterior(),
 			studioWhileEditing: () => sky.studioWhileEditing,
 			setStudioWhileEditing: (value) => sky.ports.setStudioWhileEditing(value),
 			liftControl: () => readings.liftControl,
@@ -726,8 +725,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 	const sliceDraw = readings.ports.sliceDraw;
 	const stageInput = wireStageInput({
 		facade: () => stageEpoch.facade,
-		// The accepted Scene, for group-first hover. Null before admission is
-		// simply no group to resolve.
+		// The accepted Scene, for group-first hover; null before admission is no group.
 		scene: () => {
 			const snapshot = stageEpoch.facade?.snapshot() ?? ready.snapshot();
 			return snapshot === null ? null : stageScene(snapshot);

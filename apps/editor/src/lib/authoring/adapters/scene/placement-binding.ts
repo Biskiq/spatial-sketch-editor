@@ -239,7 +239,7 @@ export function createPlacementBinding(
 		adapterContext: StageAdapterContext,
 		css: readonly [number, number],
 	): void {
-		const world = pointerDatumPoint(adapterContext, css);
+		const world = pointerDatumPoint(adapterContext, css, services.stage.heightSheet?.());
 		const visible = pointerFloorSupport(adapterContext, css, null);
 		const horizonMeters = services.stage.heightSheet?.().worldHeightMeters() ?? 0;
 		const message = supportPointerRefusalMessage(visible, horizonMeters);

@@ -24,7 +24,7 @@
 	import {
 		compactMeasure,
 		indexLabels, levelBaseY,
-		stageLayout,
+		stageLayout, stageSubjectLevelId,
 		type StageAdapterServices
 	} from '$lib/authoring/stage/stage-adapter-host';
 	import { regionShape } from '$lib/authoring/layout/region-shape-store';
@@ -321,7 +321,7 @@
 					projectId: fresh.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: fresh.domain.unitRevisions.layout,
-					levelId: fresh.domain.layoutLevelId
+					levelId: stageSubjectLevelId(fresh, 'region', region.id)
 				})
 			);
 			if (outcome.kind === 'refused') error = refusalWords?.(outcome.message) ?? outcome.message;
@@ -513,7 +513,7 @@
 					projectId: fresh.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
 					contentRevision: fresh.domain.unitRevisions.layout,
-					levelId: fresh.domain.layoutLevelId
+					levelId: stageSubjectLevelId(fresh, 'region', region.id)
 				})
 			);
 			if (outcome.kind === 'refused') {

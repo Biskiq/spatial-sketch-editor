@@ -81,13 +81,12 @@ export const ADMITTED_UNIT_VERSIONS: Readonly<Record<UnitDomain, number>> = {
 /**
  * The Layout capabilities this reader admits (T1 §7).
  *
- * Format 13 can encode several Levels, but the one check below refuses a
- * multi-Level document as `multilevel_unavailable` until ML8 lifts it. This is a
- * production constant, not a test seam: the codec and document gate admit
- * multi-Level documents from ML1, while Editor admission, Save and Load, image
- * repair and visitor reads all pass through this one payload reader.
+ * ML8 lifts the capability: Editor admission, Save and Load, image repair and
+ * visitor reads all pass through this one payload reader, and a multi-Level
+ * document is admitted everywhere at once. This is a production constant, not a
+ * test seam; Publish stays globally refused as `prepared-reader-required`.
  */
-export const ADMITTED_LAYOUT_CAPABILITIES = { multilevel: false } as const;
+export const ADMITTED_LAYOUT_CAPABILITIES = { multilevel: true } as const;
 
 /**
  * `UnitHeader` — one stable codec identity per admitted domain. `formatVersion`

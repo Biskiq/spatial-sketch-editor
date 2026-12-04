@@ -1,11 +1,24 @@
-import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
+import {
+	planBodyReading,
+	type PlanBodyReading,
+	type PlanEvaluation,
+} from '@portfolio/layout-core/world';
 import type { PointerRay } from '@portfolio/camera-core/viewport';
 import type { Vec3 } from '@portfolio/camera-core/camera';
 import type { SceneRenderedHit } from './scene-pick-source';
-import type { PlanSceneFootprint } from './plan-scene-footprint';
+import {
+	planSceneFootprintInReading,
+	type PlanSceneBodyBounds,
+	type PlanSceneFootprint,
+} from './plan-scene-footprint';
 
 /** CSS-pixel tolerance used by Scene Plan's footprint edge hit target. */
 export const PLAN_SCENE_HIT_HALO_PX = 6;
+
+/** Out-of-reading bodies one Plan pick may look through, and the step past each. */
+const PLAN_SCENE_PICK_SKIPS = 16;
+const PLAN_SCENE_PICK_STEP_METERS = 1e-4;
 
 export type PlanSceneHitReason = 'containment' | 'edge-halo';
 
@@ -147,9 +160,14 @@ function distanceToPlanSegment(point: LayoutVec2, start: LayoutVec2, end: Layout
  * `point` is the pointer's intersection with the level datum and `datumDistanceMeters`
  * is the ray distance to it; the adapter keeps both because they are already the
  * answer when the ray hit no entity.
+ *
+ * ML8: with a vertical `reading`, a body outside it is neither a footprint
+ * candidate nor a rendered hit, by the same qualification Paper draws with.
  */
 export function pickPlanSceneSubject(input: {
 	readonly footprints: readonly PlanSceneFootprint[];
+	readonly reading?: PlanBodyReading | null;
+	readonly bounds?: PlanSceneBodyBounds;
 	readonly point: LayoutVec2;
 	readonly edgeHaloMeters: number;
 	readonly datumMeters: number;
@@ -164,12 +182,32 @@ export function pickPlanSceneSubject(input: {
 	readonly distanceMeters: number;
 	readonly cssDistance: number;
 } | null {
-	const drawn = input.pickScene(input.ray);
+	const outside = outsideReading(input.footprints, input.reading ?? null, input.bounds);
+	const footprints = input.footprints.filter(({ entityId }) => !outside.has(entityId));
+	// A body outside the reading is not drawn, so it must not occlude one that is:
+	// continue the ray past it rather than stopping on it.
+	const pickScene = (ray: PointerRay): SceneRenderedHit | null => {
+		let travelled = 0;
+		for (let skipped = 0; skipped <= PLAN_SCENE_PICK_SKIPS; skipped += 1) {
+			const origin = ray.origin.map(
+				(value, axis) => value + ray.direction[axis]! * travelled,
+			) as unknown as Vec3;
+			const rendered = input.pickScene({ origin, direction: ray.direction });
+			if (rendered?.kind !== 'entity' || !outside.has(rendered.entityId ?? '')) {
+				return rendered === null || travelled === 0
+					? rendered
+					: { ...rendered, distanceMeters: rendered.distanceMeters + travelled };
+			}
+			travelled += rendered.distanceMeters + PLAN_SCENE_PICK_STEP_METERS;
+		}
+		return null;
+	};
+	const drawn = pickScene(input.ray);
 	if (drawn?.kind === 'layout') return null;
 	const eligible =
 		drawn?.kind === 'entity'
-			? input.footprints.filter((footprint) => footprint.entityId === drawn.entityId)
-			: input.footprints;
+			? footprints.filter((footprint) => footprint.entityId === drawn.entityId)
+			: footprints;
 	const hit = resolvePlanSceneHit(eligible, input.point, input.edgeHaloMeters);
 	if (hit === null) return null;
 	let cssDistance = 0;
@@ -192,13 +230,35 @@ export function pickPlanSceneSubject(input: {
 				? null
 				: input.projectWorld([probe[0], hit.footprint.worldY ?? input.datumMeters, probe[1]]);
 		const probeRay = projected === null ? null : input.rayAtCss(projected);
-		if (probeRay === null || input.pickScene(probeRay)?.entityId !== hit.entityId) return null;
+		if (probeRay === null || pickScene(probeRay)?.entityId !== hit.entityId) return null;
 	}
 	return {
 		entityId: hit.entityId,
 		distanceMeters: drawn?.distanceMeters ?? input.datumDistanceMeters,
 		cssDistance,
 	};
+}
+
+function outsideReading(
+	footprints: readonly PlanSceneFootprint[],
+	reading: PlanBodyReading | null,
+	bounds: PlanSceneBodyBounds = () => null,
+): ReadonlySet<string> {
+	if (reading === null) return new Set();
+	const outside = footprints.filter(
+		(entry) => !planSceneFootprintInReading(entry, reading, bounds),
+	);
+	return new Set(outside.map(({ entityId }) => entityId));
+}
+
+/** The Plan's vertical reading for Scene bodies; `null` (keep every body) off an evaluated Plan. */
+export function planSceneReading(
+	geometry: CompiledLayoutGeometry,
+	result: { readonly kind: string; readonly plan?: PlanEvaluation },
+): PlanBodyReading | null {
+	return result.kind === 'evaluated' && result.plan !== undefined
+		? planBodyReading(geometry, result.plan)
+		: null;
 }
 
 /** A point just inside the nearest footprint edge, for rendered visibility of a halo hit. */

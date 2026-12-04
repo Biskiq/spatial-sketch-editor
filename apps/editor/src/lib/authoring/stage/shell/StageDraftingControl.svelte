@@ -11,6 +11,8 @@
 	import type { AppPreferences } from '$lib/platform/app-preferences';
 	import ShellIcon from './ShellIcon.svelte';
 	import StageViewingPanel from './StageViewingPanel.svelte';
+	import StageLevelControl from './StageLevelControl.svelte';
+	import type { StageLevelControl as StageLevelControlState } from './stage-level-control';
 
 	type ViewPreferencePatch = Partial<
 		Pick<AppPreferences, 'roomLabels2d' | 'roomLabels3d' | 'paperTone2d' | 'paperTone3d'>
@@ -42,7 +44,8 @@
 		paperTone3d = 'current',
 		onViewPreference = () => {},
 		lift = null,
-		nearWalls = null
+		nearWalls = null,
+		levelControl = null
 	}: {
 		drafting: StageDraftingState;
 		/** The settled reading the segmented control reports. */
@@ -85,6 +88,8 @@
 		 * in the Escape ladder. Null hides it.
 		 */
 		nearWalls?: { readonly mode: 'cut' | 'whole'; set(mode: 'cut' | 'whole'): void } | null;
+		/** §6.5: the `Level ▾` control, or null while the gate is closed. */
+		levelControl?: StageLevelControlState | null;
 	} = $props();
 
 	let viewingOpen = $state(false);
@@ -122,9 +127,15 @@
 		closeLift(true);
 		lift?.toggle();
 	}
+
 </script>
 
-<svelte:window onpointerdowncapture={onWindowPointerDown} />
+<svelte:window
+	onpointerdowncapture={(event) => {
+		onWindowPointerDown(event);
+		
+	}}
+/>
 
 <div
 	class="bar"
@@ -216,6 +227,17 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if levelControl !== null}
+		{@const workingLevel = levelControl.levels.find((level) => level.id === levelControl?.levelId)}
+		{#if workingLevel !== undefined}
+			<span class="sr-only" role="status" aria-live="polite">Level: {workingLevel.name}, {workingLevel
+					.elevationMeters.toFixed(2)} m</span
+			>
+		{/if}
+		<span class="divider" aria-hidden="true"></span>
+		<StageLevelControl control={levelControl} />
+	{/if}
 
 	<span class="divider" aria-hidden="true"></span>
 

@@ -60,7 +60,7 @@ import {
 	LAYOUT_WALL_TOP_KIND,
 } from '$lib/authoring/adapters/layout/precision';
 import { LAYOUT_OPENING_RESIZE_KIND } from '$lib/authoring/adapters/layout/opening-planners';
-import { stageUnitRevision } from '../unit-stage-source';
+import { stageLayout, stageUnitRevision } from '../unit-stage-source';
 import { edgeCandidates, wallStationAtPointer } from './stage-unfold-pick-geometry';
 import type { StageAdapterServices } from '../stage-adapter-host';
 import type { StageFacade } from '../stage-facade';
@@ -564,18 +564,17 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 		const active = sheetOpeningDrag;
 		if (active === null || active.pointerId !== event.pointerId) return;
 		sheetOpeningDrag = null;
-		// An unmoved press selected the Opening at press time; it owes no edit.
-		if (!active.moved) {
-			wallUnfold.setOpeningPreview(null);
-			return;
-		}
 		const services = input.services();
 		const stage = input.facade();
-		if (services === null || stage === null) {
+		// An unmoved press selected the Opening at press time; it owes no edit.
+		if (!active.moved || services === null || stage === null) {
 			wallUnfold.setOpeningPreview(null);
 			return;
 		}
 		const snapshot = stage.snapshot();
+		// ML8: the Opening's own Level is its Wall's, not the first authored Level.
+		const wall = stageLayout(snapshot).walls.find(({ id }) => id === active.wallId);
+		const levelId = wall?.levelId ?? snapshot.domain.layoutLevelId;
 		// A jamb drag previews both fields. The left edge therefore commits through
 		// the coupled resize planner (fixed right edge), not a width-only measure.
 		const edge = active.mode === 'left' ? ('left' as const) : ('right' as const);
@@ -589,7 +588,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			instancePath: [] as const,
 			location: {
 				kind: 'layout-location' as const,
-				levelId: snapshot.domain.layoutLevelId,
+				levelId,
 				structureInstancePath: [] as const,
 			},
 			componentId: null,
@@ -600,7 +599,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			projectId: snapshot.acceptedRevision.projectId,
 			revisionId: services.authoring.acceptedRevision().revisionId,
 			contentRevision: stageUnitRevision(snapshot, 'layout'),
-			levelId: snapshot.domain.layoutLevelId,
+			levelId,
 			targets: [target],
 		};
 		const outcome =

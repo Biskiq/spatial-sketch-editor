@@ -6,6 +6,7 @@
  * snapshot, to allocate exactly the Finish ids the coat creates; it never
  * edits a Finish and never decides the recipe itself.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	SCENE_COLOUR_COAT,
 	coatKeepsRelief,
@@ -59,7 +60,7 @@ export function layoutSurfaceTarget(
 		instancePath: [],
 		location: {
 			kind: 'layout-location',
-			levelId: snapshot.domain.layoutLevelId,
+			levelId: stageSubjectLevelId(snapshot, subject.kind, subject.id),
 			structureInstancePath: [],
 		},
 		componentId,

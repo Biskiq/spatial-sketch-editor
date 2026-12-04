@@ -7,6 +7,7 @@ import {
 	type LayoutDocumentWallFirst,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
+import { stageSubjectLevelId, subjectPlanner } from '$lib/authoring/stage/stage-adapter-host';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	axisTravelFromRay,
@@ -47,7 +48,6 @@ import { wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 export function createWallScalarSession({
 	services,
 	document,
-	levelId,
 	contentRevision,
 	publishRefusal,
 	settleRefusal,
@@ -210,12 +210,19 @@ export function createWallScalarSession({
 					rayDirection: ray.direction,
 				});
 	}
+	const onWall = subjectPlanner(document, 'wall');
 	function previewScalar(value: number): boolean {
 		const current = scalarGesture;
 		if (!current) return false;
 		if (current.spec.subject === 'opening') {
 			const opening = document.openings.find((o) => o.id === current.spec.subjectId);
-			const plan = planUpdateWallFirstOpening(document, current.spec.subjectId, { height: value });
+			const plan = subjectPlanner(document, 'opening')(
+				planUpdateWallFirstOpening,
+				current.spec.subjectId,
+				{
+					height: value,
+				},
+			);
 			if (plan.kind === 'rejected') {
 				current.value = null;
 				current.candidate = null;
@@ -248,7 +255,7 @@ export function createWallScalarSession({
 				topLocal: value,
 				length: current.spec.length,
 			});
-			const plan = planSetWallTop(document, current.spec.subjectId, dragged.top, dragged.height);
+			const plan = onWall(planSetWallTop, current.spec.subjectId, dragged.top, dragged.height);
 			if (plan.kind === 'rejected') {
 				current.value = null;
 				current.candidate = null;
@@ -264,8 +271,8 @@ export function createWallScalarSession({
 		}
 		const plan =
 			current.spec.field === 'height'
-				? planExactWallHeight(document, current.spec.subjectId, value)
-				: planExactWallThickness(document, current.spec.subjectId, value);
+				? onWall(planExactWallHeight, current.spec.subjectId, value)
+				: onWall(planExactWallThickness, current.spec.subjectId, value);
 		if (plan.kind === 'rejected') {
 			current.value = null;
 			current.candidate = null;
@@ -299,7 +306,7 @@ export function createWallScalarSession({
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: current.revision,
 				contentRevision,
-				levelId,
+				levelId: stageSubjectLevelId(snapshot, subject, id),
 				targets: [
 					{
 						version: 1,
@@ -309,7 +316,7 @@ export function createWallScalarSession({
 						instancePath: [],
 						location: {
 							kind: 'layout-location',
-							levelId,
+							levelId: stageSubjectLevelId(snapshot, subject, id),
 							structureInstancePath: [],
 						},
 						componentId: null,

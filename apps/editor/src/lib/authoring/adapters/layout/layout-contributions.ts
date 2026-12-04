@@ -1,10 +1,12 @@
 import { selectedRegion, selectedRoomLabel } from './layout-subjects';
+import { stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutMarkDescriptors, type ActiveKnot, type LayoutMarkState } from './layout-marks';
 import { layoutDeletionPreview } from './layout-deletion-preview';
 import { layoutCardActions } from './layout-card-actions';
 import { previewCoordinates, type SettledLayoutRefusal } from './manipulation-support';
-import { findEnclosingRoundRoomForWall, regionWallRelations } from '@portfolio/layout-core/room';
+import { findEnclosingRoundRoomForWall } from '@portfolio/layout-core/room';
 import { candidatePreviewOf } from './candidate-preview';
+import { regionGapPreviews } from './region-gap-previews';
 import { restingObjectsOnFloorRegion } from './region-resting';
 import type { StageCandidatePreview } from '$lib/authoring/stage/stage-adapter-host';
 import {
@@ -31,6 +33,8 @@ import LayoutPlacementInstrument from './LayoutPlacementInstrument.svelte';
 import LayoutCardFields from './LayoutCardFields.svelte';
 import LayoutRegionCard from './LayoutRegionCard.svelte';
 import LayoutRoomCard from './LayoutRoomCard.svelte';
+import LayoutLevelCard from './LayoutLevelCard.svelte';
+import { layoutLevelFacts, levelNameTarget } from './level-card';
 import { independentWallOverlapGuides } from './room-overlap-cue';
 import { type WallDeletionPreview } from './drawing-planners';
 import { LAYOUT_ROOM_DUPLICATE_KIND } from './room-duplicate-planners';
@@ -150,11 +154,17 @@ export function createLayoutContributions({
 		};
 	}
 
+	/** The working Level a placement creates on (ML8). */
+	function workingLevel() {
+		const id = stageWorkingLevelId(context.snapshot, services.stage.heightSheet?.().levelId());
+		return document.levels.find((level) => level.id === id) ?? document.levels[0]!;
+	}
+
 	function plinthInstrument() {
 		return {
 			summary: 'Place plinth',
 			facts: [
-				{ label: 'Floor datum', value: `${document.levels[0]!.elevation} m` },
+				{ label: 'Floor datum', value: `${workingLevel().elevation} m` },
 				{ label: 'Creates', value: 'One ordinary Layout box' },
 			],
 			view: { component: LayoutPlacementInstrument, services },
@@ -311,6 +321,11 @@ export function createLayoutContributions({
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				return layoutRoomFacts(document, context.snapshot.domain.geometry, cardSubject.sourceId);
 			}
+			// ML8 (§6.8): the Level Card reads its own facts, and its writer
+			// owns Elevation, so that fact is not printed twice.
+			if (cardSubject.sourceKind === 'level') {
+				return layoutLevelFacts(document, context.snapshot.domain.geometry, cardSubject.sourceId);
+			}
 			const subject = layoutSubjectOf({
 				sourceKind: cardSubject.sourceKind,
 				sourceId: cardSubject.sourceId,
@@ -361,6 +376,9 @@ export function createLayoutContributions({
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				return layoutRoomNameTarget(services, cardSubject.sourceId);
 			}
+			if (cardSubject.sourceKind === 'level') {
+				return levelNameTarget(services, cardSubject.sourceId);
+			}
 			if (cardSubject.sourceKind === 'region') {
 				return layoutRegionNameTarget(services, cardSubject.sourceId);
 			}
@@ -378,6 +396,16 @@ export function createLayoutContributions({
 		 * Dimensions task and its Find/keyboard route are retired in this cutover.
 		 */
 		cardWriter(cardSubject: StageCardSubject) {
+			// ML8 (§6.8, §6.10): the Level Card's writer owns Elevation and
+			// previews the datum edit's carry; Height to level above and
+			// Contents stay read-only facts.
+			if (cardSubject.sourceKind === 'level') {
+				return {
+					summary: 'Level fields',
+					fieldIds: ['elevation'],
+					view: { component: LayoutLevelCard, services },
+				};
+			}
 			if (cardSubject.sourceKind === 'room' || cardSubject.sourceKind === 'room-floor') {
 				// A Room's Floor and Ceiling Finishes, plus the Room-owned Radius and
 				// Diameter writer when the Room states Round. The values are facts; the
@@ -495,64 +523,6 @@ export function createLayoutContributions({
 			return ticks;
 		},
 	} satisfies Partial<StageAdapterBinding>;
-	/**
-	 * The selected Region's measured gaps.
-	 *
-	 * Relations are the derived authority and already carry the measure; this
-	 * function only places the ink. A gap is a dimension between the footprint's
-	 * nearest corner and the related Wall's nearest compiled sample, at the slab's
-	 * own elevation (horizontal) or across the vertical clearance. An unselected
-	 * Region draws no cue, which is why this reads the selection first.
-	 */
-	function regionGapPreviews(
-		adapterContext: StageAdapterContext,
-	): readonly StageCandidatePreview[] | null {
-		const selected = selectedRegion(document, adapterContext);
-		if (selected === null) return null;
-		const geometry = adapterContext.snapshot.domain.geometry;
-		const relations = regionWallRelations(geometry, selected.region);
-		if (relations.kind !== 'relations') return null;
-		const gaps = relations.relations.filter(
-			(relation) => relation.reading === 'gap' && relation.measureMeters !== null,
-		);
-		if (gaps.length === 0) return null;
-		const previews: StageCandidatePreview[] = [];
-		for (const relation of gaps) {
-			// The relation owns the pair its measure is read from: a corner-to-centerline
-			// chord would be longer than the labelled Wall-body gap, and a vertical
-			// segment from the slab top would be longer than the underside measure.
-			const segment = relation.measureSegment;
-			if (segment === null) continue;
-			const text = `Gap ${relation.measureMeters!.toFixed(2)} m${relation.intended ? ' · intended' : ''}`;
-			previews.push(
-				candidatePreviewOf({
-					id: `layout-region-gap:${relation.wallId}`,
-					role: 'affected',
-					geometry: {
-						polygons: [],
-						segments: [
-							[
-								[segment.from[0], segment.from[1], segment.from[2]],
-								[segment.to[0], segment.to[1], segment.to[2]],
-							],
-						],
-					},
-					labels: [
-						{
-							world: [
-								(segment.from[0] + segment.to[0]) / 2,
-								(segment.from[1] + segment.to[1]) / 2,
-								(segment.from[2] + segment.to[2]) / 2,
-							],
-							text,
-						},
-					],
-				}),
-			);
-		}
-		return previews.length === 0 ? null : previews;
-	}
-
 	function settledPreviews(
 		adapterContext: StageAdapterContext,
 		_workingY: number,
@@ -589,7 +559,7 @@ export function createLayoutContributions({
 			];
 		}
 
-		const gaps = regionGapPreviews(adapterContext);
+		const gaps = regionGapPreviews(document, adapterContext);
 		if (gaps !== null) return gaps;
 		return null;
 	}

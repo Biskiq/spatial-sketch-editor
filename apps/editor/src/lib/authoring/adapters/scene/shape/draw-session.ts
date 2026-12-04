@@ -131,6 +131,10 @@ function sharp(point: ShapePoint): ShapeOutlineAnchor {
 	return { u: point.u, v: point.v, smooth: false };
 }
 
+/**
+ * Native Draw reads the same Alt horizon Place does, on hover and on the press,
+ * so the candidate moves with the modifier instead of jumping on the press.
+ */
 export function createObjectDrawSession(
 	services: StageAdapterServices,
 	hooks: ObjectDrawHooks,
@@ -344,7 +348,7 @@ export function createObjectDrawSession(
 				const support =
 					retained && planeElevation !== null
 						? retainedPoint(context, intent.css, planeElevation, planeChoice)
-						: supportPoint(context, intent.css, services.stage);
+						: supportPoint(context, intent.css, services.stage, intent.altKey === true);
 				if (support === null) {
 					refused = 'That press does not land on a visible Stage support.';
 					hooks.changed();
@@ -437,7 +441,7 @@ export function createObjectDrawSession(
 				refresh();
 				return false;
 			}
-			const supported = supportPoint(context, intent.css, services.stage);
+			const supported = supportPoint(context, intent.css, services.stage, intent.altKey === true);
 			const next = supported?.point ?? null;
 			if (
 				next?.u === pointer?.u &&

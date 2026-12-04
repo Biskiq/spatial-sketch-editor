@@ -104,6 +104,7 @@ function harness(): Harness {
 		},
 		shell: {
 			heightMeters: 1.2,
+			heightLevelId: 'level-ground',
 			heightTicks: [],
 			activeWorldTool: 'slice',
 			setActiveWorldTool: () => {}

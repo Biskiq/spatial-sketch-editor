@@ -136,12 +136,17 @@ export function pointerPlanePoint(
 	return point.every(Number.isFinite) ? point : null;
 }
 
-/** The pointer ray's datum-plane point, even when support refuses it. */
+/**
+ * The pointer ray's datum-plane point, even when support refuses it. ML8: with a
+ * Height Sheet, the datum is the working Level's, not the first Level's.
+ */
 export function pointerDatumPoint(
 	context: StageAdapterContext,
 	css: readonly [number, number],
+	sheet?: { worldHeightMeters(): number; height(): number },
 ): Vec3 | null {
-	return pointerPlanePoint(context, css, context.snapshot.domain.datumMeters);
+	const datum = sheet ? sheet.worldHeightMeters() - sheet.height() : undefined;
+	return pointerPlanePoint(context, css, datum ?? context.snapshot.domain.datumMeters);
 }
 
 /** Apply the Stage's shared CSS-pixel click/drag boundary to a captured body press. */

@@ -52,7 +52,7 @@ import {
 	type StageKeyboardIntent,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { stageSubjectLevelId, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { LayoutRegion, LayoutRegionForm } from '@portfolio/layout-core/wall';
@@ -316,7 +316,7 @@ function sectionPreview(section: RegionSection): StageCandidatePreview {
 export function createRegionGestureSession(
 	ports: LayoutManipulationPorts & { readonly edgePick: RegionEdgePick },
 ) {
-	const { services, document, levelId, contentRevision, edgePick } = ports;
+	const { services, document, contentRevision, edgePick } = ports;
 	let gesture: RegionGesture | null = null;
 	let edgeHover: { readonly regionId: string; readonly index: number } | null = null;
 
@@ -1106,7 +1106,7 @@ export function createRegionGestureSession(
 				projectId: snapshot.acceptedRevision.projectId,
 				revisionId: revision,
 				contentRevision,
-				levelId,
+				levelId: stageSubjectLevelId(snapshot, 'region', regionId),
 			}),
 		);
 		if (outcome.kind === 'refused') {

@@ -22,6 +22,8 @@ export type InkTargetState = {
 	readonly memory: { readonly wallMode: string };
 	readonly draft: () => ChainDraft;
 	readonly document: LayoutDocumentWallFirst;
+	/** ML8: the working Level's datum, the plane Ink draws on. */
+	readonly datumMeters: number;
 	readonly linePreviewBase: () => ChainDraft;
 	readonly setSnap: (winner: LayoutSnapWinner | null) => void;
 };
@@ -43,11 +45,7 @@ export function inkTargetAt(
 		memory.wallMode === 'line' && draft.points.length >= 3 ? draft.points[0] : undefined;
 	if (start !== undefined) {
 		const { left, top } = adapterContext.evaluation.rect;
-		const projected = adapterContext.project([
-			start.point[0],
-			adapterContext.snapshot.domain.datumMeters,
-			start.point[1],
-		]);
+		const projected = adapterContext.project([start.point[0], state.datumMeters, start.point[1]]);
 		if (
 			projected !== null &&
 			Math.hypot(css[0] + left - projected[0], css[1] + top - projected[1]) <=
@@ -57,7 +55,7 @@ export function inkTargetAt(
 			return { ...start, css };
 		}
 	}
-	const projected = projectedScene(document, adapterContext);
+	const projected = projectedScene(document, adapterContext, state.datumMeters);
 	const hit = classifyInkPointerTarget({
 		css,
 		junctions: projected.junctions,
@@ -69,7 +67,7 @@ export function inkTargetAt(
 		state.setSnap({ point: junction.point, kind: 'junction', name: 'Junction' });
 		return { target: hit, point: junction.point, css };
 	}
-	const point = pointerDatumPoint(adapterContext, css);
+	const point = pointerDatumPoint(adapterContext, css, state.datumMeters);
 	if (point === null) return null;
 	if (hit?.kind === 'host') {
 		const wall = projected.walls.find((candidate) => candidate.id === hit.wallId);

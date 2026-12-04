@@ -5,6 +5,7 @@
  * assign/register intent onto the captured target and consumes the resulting
  * key. It never edits a definition or another user's Finish.
  */
+import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { SceneFinishRef } from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
@@ -73,7 +74,11 @@ export async function commitDerivedDraft(input: {
 						instancePath: [],
 						location: {
 							kind: 'layout-location',
-							levelId: snapshot.domain.layoutLevelId,
+							levelId: stageSubjectLevelId(
+								snapshot,
+								surfaceTargetSubject(target.surface as PaintableSurface).kind,
+								surfaceTargetSubject(target.surface as PaintableSurface).id,
+							),
 							structureInstancePath: [],
 						},
 						componentId: surfaceTargetComponent(target.surface as PaintableSurface),

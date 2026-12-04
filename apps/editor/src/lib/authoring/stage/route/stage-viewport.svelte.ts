@@ -26,7 +26,7 @@
  * a domain planner.
  */
 import type { ViewportEvaluation, ViewportRect } from '@portfolio/camera-core/viewport';
-import type { PlanEvaluation } from '@portfolio/layout-core/world';
+import { planBodyReading, type PlanEvaluation } from '@portfolio/layout-core/world';
 import {
 	perfMark,
 	perfMarksEnabled,
@@ -274,11 +274,9 @@ export function createStageViewport(input: StageViewportInput) {
 		const snapshot = stage.snapshot();
 		const evaluationId = stage.evaluationId();
 		// Room labels are a per-view ⚙ preference: on in 2D, off in 3D by default.
-		const labelsShown =
-			nextEvaluation.settledReading === 'plan'
-				? input.roomLabels().plan
-				: input.roomLabels().threeD;
-		const nextLabelsKey = `${evaluationId ?? ''}|${input.lens()}|${labelsShown ? '1' : '0'}`;
+		const inPlan = nextEvaluation.settledReading === 'plan';
+		const labelsShown = inPlan ? input.roomLabels().plan : input.roomLabels().threeD;
+		const nextLabelsKey = `${evaluationId ?? ''}|${planKey}|${input.lens()}|${labelsShown ? 1 : 0}`;
 		if (nextLabelsKey !== labelsKey) {
 			labelsKey = nextLabelsKey;
 			const nextLabels =
@@ -288,6 +286,7 @@ export function createStageViewport(input: StageViewportInput) {
 							roomLabelFacts(
 								snapshot.domain.geometry,
 								stageEnvelope(snapshot).units.layout.data.rooms,
+								inPlan && planView ? planBodyReading(snapshot.domain.geometry, planView) : null,
 							),
 							(point) => {
 								const projected = stage.projectWorld(point, evaluationId);

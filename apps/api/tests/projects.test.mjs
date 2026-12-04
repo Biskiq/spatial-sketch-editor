@@ -354,22 +354,35 @@ test('project payload just under 2 MiB is accepted', async () => {
 	assert.equal(response.json().version, 1);
 });
 
-test('a two-Level Layout Save is refused by the capability gate', async () => {
+test('a two-Level Layout Save persists both Levels and still validates content identity', async () => {
 	const projectId = track(nextProjectId());
 	const cookie = await sessionCookie(app, 'google:ml1-owner');
-	const request = await saveRequestBody(projectDocument('Two levels', { id: projectId }));
+	const current = projectDocument('Two levels', { id: projectId });
+	current.units.layout.data.levels.push({ id: 'upper', name: 'Upper', elevation: 3 });
+	const request = await saveRequestBody(current);
+
+	// Editing the captured bytes without recapturing still trips content identity,
+	// even with the Layout unit's own revision recomputed; nothing is stored.
 	const envelope = JSON.parse(request.capture.canonicalJson);
-	envelope.units.layout.data.levels.push({ id: 'upper', name: 'Upper', elevation: 3 });
+	envelope.units.layout.data.levels[1].elevation = 4;
 	envelope.units.layout.header.contentRevision =
 		`sha256-${createHash('sha256').update(canonicalUnitJson(envelope.units.layout.data)).digest('hex')}`;
-	request.capture.canonicalJson = serializeValidatedProjectEnvelope(envelope);
+	const tampered = await save(projectId, cookie, {
+		...request,
+		capture: { ...request.capture, canonicalJson: serializeValidatedProjectEnvelope(envelope) }
+	});
+	assert.equal(tampered.statusCode, 400, tampered.body);
+	assert.equal(tampered.json().error.code, 'content-identity-mismatch', tampered.body);
 
-	const refused = await save(projectId, cookie, request);
-	assert.equal(refused.statusCode, 400, refused.body);
-	assert.equal(refused.json().error.code, 'invalid_project');
-	assert.ok(
-		refused.json().issues?.some((issue) => issue.code === 'multilevel_unavailable'),
-		refused.body
+	// ML8 lifts the Multi-Level gate: the honest capture saves and reloads intact.
+	const saved = await save(projectId, cookie, request);
+	assert.equal(saved.statusCode, 200, saved.body);
+	const loaded = await app.inject({ method: 'GET', url: `/projects/${projectId}`, headers: { cookie } });
+	assert.equal(loaded.statusCode, 200, loaded.body);
+	assert.deepEqual(loaded.json().document, JSON.parse(request.capture.canonicalJson));
+	assert.deepEqual(
+		loaded.json().document.units.layout.data.levels.map(({ id, elevation }) => [id, elevation]),
+		current.units.layout.data.levels.map(({ id, elevation }) => [id, elevation])
 	);
 });
 

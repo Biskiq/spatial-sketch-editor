@@ -31,11 +31,11 @@ import { createStageSessionLens } from './stage-session-lens.svelte';
 import type { EntryRequalification } from './selection-requalification';
 import type { PlanSourceKind, PlanSourceRef } from '@portfolio/layout-core/world';
 import type { StageReadSnapshot } from './accepted-read';
+import { layoutSelectionReference } from './layout-selection-reference';
 import {
 	EMPTY_SELECTION,
 	admitSelection,
 	primaryEntry,
-	layoutSelectionReference,
 	sameReference,
 	type StageSelectionState,
 	type StageSelectionChange,

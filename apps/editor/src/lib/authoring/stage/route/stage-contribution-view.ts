@@ -9,11 +9,8 @@
  * source or allocate a renderer object.
  */
 import type { ViewportRect } from '@portfolio/camera-core/viewport';
-import {
-	layoutSelectionReference,
-	sameReference,
-	type StageSelectionEntry,
-} from '../semantic-selection';
+import { sameReference, type StageSelectionEntry } from '../semantic-selection';
+import { layoutSelectionReference } from '../layout-selection-reference';
 import { planSourceKindOf } from './plan-source-kind';
 import type { StageFacade, StageInstrumentContent, StageSourceHit } from '../stage-facade';
 import type { StageTask } from '../stage-session';

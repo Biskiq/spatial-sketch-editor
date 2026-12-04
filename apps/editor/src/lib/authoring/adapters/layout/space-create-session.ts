@@ -26,7 +26,6 @@ import {
 	type StageKeyboardIntent,
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-
 import { candidatePreviewOf } from './candidate-preview';
 import { layoutSubjectReference } from './drawing-planners';
 import {
@@ -38,7 +37,7 @@ import {
 	type RoomInkSnapshot,
 } from './ink';
 import { openWallFrame, wallStationAtPoint } from './precision-frames';
-import type { LayoutSessionPorts } from './session-ports';
+import { stageWorkingLevelId, type SpaceCreatePorts } from './session-ports';
 import { resolveJunctionPointSnap } from './snap';
 import { spaceCreateIntent } from './space-create-planners';
 import { pointerDatumPoint, projectedScene } from './stage-pointer';
@@ -68,12 +67,9 @@ function nearest<T>(options: { value: T; distance: number }[], radius: number): 
 }
 
 export function createSpaceCreateSession(
-	ports: Pick<LayoutSessionPorts, 'document' | 'levelId' | 'services' | 'inkTaskOpen'> & {
-		publish: () => void;
-		planCandidate<T>(body: () => T): T;
-	},
+	ports: SpaceCreatePorts & { planCandidate<T>(body: () => T): T },
 ) {
-	const { document, levelId, services } = ports;
+	const { document, levelId, services, datumMeters } = ports;
 	const autoOutlineAt = createSpaceCreationOutlineQuery(document, levelId);
 	let mode: RoomInkSnapshot['mode'] = 'hover';
 	let start: SpaceCreationAnchor | null = null;
@@ -150,12 +146,16 @@ export function createSpaceCreateSession(
 	}
 
 	function currentSource() {
-		return ports.inkTaskOpen() && services.stage.snapshot().domain.layoutLevelId === levelId;
+		const level = services.stage.heightSheet?.().levelId();
+		return ports.inkTaskOpen() && stageWorkingLevelId(services.stage.snapshot(), level) === levelId;
 	}
 
 	function sceneFor(context: StageAdapterContext) {
 		if (projected?.evaluationId !== context.evaluationId) {
-			projected = { evaluationId: context.evaluationId, scene: projectedScene(document, context) };
+			projected = {
+				evaluationId: context.evaluationId,
+				scene: projectedScene(document, context, datumMeters),
+			};
 		}
 		return projected.scene;
 	}
@@ -295,7 +295,7 @@ export function createSpaceCreateSession(
 		const radius = intent.coarse ? 22 : INK_JUNCTION_HIT_CSS_PX;
 		const { left, top } = context.evaluation.rect;
 		const project = ([x, z]: LayoutVec2) => {
-			const p = context.project([x, context.snapshot.domain.datumMeters, z]);
+			const p = context.project([x, datumMeters, z]);
 			return p && ([p[0] - left, p[1] - top] as const);
 		};
 		if (mode === 'follow') {

@@ -68,7 +68,14 @@ export function createStageHorizonControls(input: {
 		input.height.setPlaneActive(active);
 	}
 
-	return { setHeight, setHorizon, navigateHorizon, stepLevel, addHeightPin, setHeightPlaneActive };
+	return {
+		setHeight,
+		setHorizon,
+		navigateHorizon,
+		stepLevel,
+		addHeightPin,
+		setHeightPlaneActive,
+	};
 }
 
 /**

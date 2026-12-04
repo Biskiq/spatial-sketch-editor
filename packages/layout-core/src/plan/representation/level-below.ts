@@ -9,12 +9,14 @@
  * membership and bounds, so no pick path can reach it.
  */
 import { LAYOUT_SLICE_CONTACT_METERS } from '../../room/region-validation';
-import { compareFragments } from './geometry';
+import type { CompiledLayoutGeometry } from '../../geometry/types';
+import { compareFragments, planTiers } from './geometry';
 import type { MeasurementContext } from './membership';
 import type {
 	Candidate,
 	Evaluated,
 	PlanFragment,
+	PlanEvaluation,
 	PlanLevelBelow,
 	PlanSourceKind,
 	PlanTiers,
@@ -152,4 +154,48 @@ export function levelBelowTrace(
 		cutElevationMeters,
 		fragments,
 	};
+}
+
+/**
+ * The vertical reading a body outside the Layout compile is admitted against.
+ *
+ * Scene bodies are not Plan candidates, but a multi-Level Plan must read them in
+ * the same physical tier as the architecture it draws. `null` is the single-Level
+ * reading, which keeps every body exactly as before.
+ */
+export type PlanBodyReading = {
+	readonly tiers: PlanTiers;
+	readonly cutElevationMeters: number;
+	readonly depthMeters: number;
+};
+
+/** The body reading of one evaluated Plan over the compile it was evaluated from. */
+export function planBodyReading(
+	compiled: CompiledLayoutGeometry,
+	plan: Pick<PlanEvaluation, 'datumMeters' | 'cutElevationMeters' | 'depthMeters'>,
+): PlanBodyReading | null {
+	const tiers = planTiers(compiled, plan.datumMeters);
+	return tiers === null
+		? null
+		: { tiers, cutElevationMeters: plan.cutElevationMeters, depthMeters: plan.depthMeters };
+}
+
+/**
+ * Whether a body with this world-space vertical extent belongs to the reading,
+ * by the rule a non-carrier Layout candidate is measured with: a body based at or
+ * above the next Level's datum, or wholly at or beneath the working Level's datum,
+ * is physically absent; one deeper than the depth window is outside depth. A tall
+ * body spanning the working datum stays present, as a tall Wall does.
+ */
+export function planBodyInReading(
+	extent: { readonly minY: number; readonly maxY: number },
+	reading: PlanBodyReading | null,
+): boolean {
+	if (reading === null) return true;
+	const { tiers, cutElevationMeters, depthMeters } = reading;
+	if (!Number.isFinite(extent.minY) || !Number.isFinite(extent.maxY)) return false;
+	if (tiers.ceilingMeters !== null && extent.minY >= tiers.ceilingMeters - TIER_EPSILON_METERS)
+		return false;
+	if (extent.maxY <= tiers.depthBottomMeters + TIER_EPSILON_METERS) return false;
+	return extent.maxY >= cutElevationMeters || cutElevationMeters - extent.maxY <= depthMeters;
 }

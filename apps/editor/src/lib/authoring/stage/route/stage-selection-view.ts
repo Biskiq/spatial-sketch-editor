@@ -373,9 +373,8 @@ export function createStageSelectionView() {
 					};
 				const selected = input.selection;
 				if (selected === null) return null;
-				const key = selectedLocatorId ?? '';
-				const entry = entryMap.get(key);
-				const label = labels.get(key);
+				const entry = entryMap.get(selectedLocatorId ?? '');
+				const label = labels.get(selectedLocatorId ?? '');
 				const domainWord = selected.reference.domain === 'layout' ? 'Layout' : 'Scene';
 				const cluster =
 					selected.reference.domain === 'scene' && scenePayload !== null
@@ -402,6 +401,7 @@ export function createStageSelectionView() {
 							: selectedMembership !== null
 								? membershipLabel(selectedMembership)
 								: 'Not in the current Plan',
+					...levelIdentity(worldIndex, selected.reference),
 				};
 			})();
 
@@ -500,4 +500,14 @@ export function stageWorldCardView(input: StageWorldCardInput): StageWorldCardVi
 			...input.look.actions,
 		],
 	};
+}
+
+/** ML8: a Level is no published subject; its Card names it from the Index. */
+function levelIdentity(
+	worldIndex: WorldIndexModel,
+	reference: StageSelectionEntry['reference'],
+): { label: string; kind: string; status: string } | null {
+	if (reference.subject.kind !== 'level') return null;
+	const level = worldIndex.levels.find(({ id }) => id === reference.subject.id);
+	return level === undefined ? null : { label: level.name, kind: 'Level', status: 'Layout' };
 }

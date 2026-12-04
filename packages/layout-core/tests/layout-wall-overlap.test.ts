@@ -117,6 +117,18 @@ describe('T1 A5 — independent Wall overlap (derived cue)', () => {
 		]);
 	});
 
+	it('does not report Walls stacked on different Levels (ML8: a floor above stands over, not on)', () => {
+		const stacked = abuttingSquares();
+		const document: LayoutDocumentWallFirst = {
+			...stacked,
+			levels: [...stacked.levels, { id: 'upper', name: 'Floor 2', elevation: 3.25 }],
+			walls: stacked.walls.map((entry) =>
+				entry.id.startsWith('b-') ? { ...entry, levelId: 'upper' } : entry
+			)
+		};
+		expect(independentWallOverlaps(document)).toEqual([]);
+	});
+
 	it('does not report a same-component pair, even when the two Walls coincide', () => {
 		const doubled = documentWith({ 'j-0': [0, 0], 'j-1': [4, 0] }, [
 			wall('w-1', 'j-0', 'j-1'),

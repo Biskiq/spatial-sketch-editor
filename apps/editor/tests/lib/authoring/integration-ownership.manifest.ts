@@ -385,7 +385,9 @@ export const CONTROLLER_BOUNDARIES = [
 		controller: core + 'stage-input.svelte.ts',
 		approved: [
 			stage + 'stage-input.ts', stage + 'stage-wheel-zoom.ts', stage + 'stage-glyphs.ts',
-			stage + 'semantic-selection.ts', 'src/lib/platform/perf-marks.ts', '@portfolio/camera-core'
+			stage + 'semantic-selection.ts', 'src/lib/platform/perf-marks.ts', '@portfolio/camera-core',
+			// ML8: the Layout selection reference names its subject's own Level.
+			stage + 'layout-selection-reference.ts'
 		]
 	},
 	{ controller: core + 'stage-keyboard.ts', approved: [stage + 'stage-input.ts'] },
@@ -452,7 +454,7 @@ export const SINGLETON_MEMBERS = {
 	sliceReading: {
 		lifecycle: ['clear'],
 		sync: [],
-		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack', 'setSection'],
+		intent: ['set', 'level', 'drawn', 'setDepth', 'flipDrawn', 'setDrawnDepth', 'setDrawnSegment', 'putBack', 'setSection', 'revealInterior'],
 		read: ['reading', 'isActive', 'section']
 	},
 	nearWallCutaway: {

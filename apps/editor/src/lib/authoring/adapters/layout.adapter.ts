@@ -2,33 +2,25 @@ import type { SettledLayoutRefusal } from './layout/manipulation-support';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
 import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
-import { withSectionPick } from '$lib/authoring/stage/stage-adapter-host';
-import type { StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
+import { withSectionPick, type StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	type StageAdapter,
 	type StageAdapterBinding,
 	type StageAdapterContext,
 	type StageCandidatePreview,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
+import { stageLayout, stageWorkingSet } from '$lib/authoring/stage/stage-adapter-host';
 
-import { createOpeningPlanners } from './layout/opening-planners';
-import { createDrawingPlanners, type WallDeletionPreview } from './layout/drawing-planners';
-import { createSplitPlanners } from './layout/split-planners';
+import type { WallDeletionPreview } from './layout/drawing-planners';
 import {
 	bindLayoutCompileContext,
 	createLayoutCompileContext,
-	plannerInContext,
 	type LayoutAdapterLifetime,
 } from './layout/compile-context';
+import { registerLayoutPlanners } from './layout/planner-registry';
 import { createLayoutCandidatePresenter } from './layout/candidate-presenter';
-import { createJoinPlanners } from './layout/join-planners';
-import {
-	createRoomDuplicatePlanners,
-	LAYOUT_ROOM_DUPLICATE_KIND,
-} from './layout/room-duplicate-planners';
+import { LAYOUT_ROOM_DUPLICATE_KIND } from './layout/room-duplicate-planners';
 import { LAYOUT_INK_TASK } from './layout/ink';
-import { createSpaceCreatePlanner } from './layout/space-create-planners';
 import { createSpaceCreateSession } from './layout/space-create-session';
 import { createInkSession } from './layout/ink-session';
 import { createOpeningPlacementSession } from './layout/opening-placement-session';
@@ -39,10 +31,8 @@ import {
 	planNumericEntryOpen,
 	planNumericEntryTab,
 } from '$lib/authoring/layout/plan-numeric-entry';
-import { createLayoutPlanners } from './layout/precision-planners';
 import { LAYOUT_PLINTH_PLACE_KIND } from './layout/precision';
 import { type CandidatePaperGeometry, type LayoutCandidatePaper } from './layout/candidate-preview';
-import { createOpeningRepeatPlanners } from './layout/opening-repeat';
 import {
 	selectedWall,
 	selectedCurvedWall,
@@ -56,11 +46,10 @@ import { createJunctionGestureSession } from './layout/junction-gesture-session'
 import { createOpeningGestureSession } from './layout/opening-gesture-session';
 import { createRoomGestureSession } from './layout/room-gesture-session';
 import { createRegionGestureSession } from './layout/region-gesture-session';
-import { createRegionPlanners } from './layout/region-planners';
 import { createOpenSideGestureSession } from './layout/open-side-gesture-session';
-import { createOpenSidePlanners } from './layout/open-side-planners';
 import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
 import { createLayoutContributions } from './layout/layout-contributions';
+import { levelDatumStagePreviews } from './layout/level-datum-proposal';
 
 export const createAdapter: StageAdapterFactory = (services) => {
 	// The live Lift reading answers lifted outlines; the Section answers first while presented.
@@ -68,30 +57,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };
-	const planners = [
-		...createLayoutPlanners(),
-		...createDrawingPlanners(),
-		...createSplitPlanners(),
-		...createJoinPlanners(),
-		...createRoomDuplicatePlanners(),
-		...createOpenSidePlanners(),
-		createSpaceCreatePlanner(),
-		...createOpeningPlanners(),
-		// V1c — Terrace and Flat Roof authoring through the same planners the
-		// Card and the direct marks use.
-		...createRegionPlanners(),
-		// Repeat is one retained planner beside the other Opening
-		// operations, on the same registry, admission and coordinator.
-		...createOpeningRepeatPlanners(),
-	].map((planner) => plannerInContext(compileContext, planner));
-	for (const planner of planners) {
-		const registration = services.authoring.registerPlanner(planner);
-		if (registration.kind !== 'registered') {
-			throw new Error(
-				`Layout adapter planner "${planner.kind}" was refused: ${registration.reason} — ${registration.message}`,
-			);
-		}
-	}
+	const plannerKinds = registerLayoutPlanners(compileContext, services.authoring.registerPlanner);
 	/**
 	 * Ink defaults are the **adapter's** memory, not a binding's: thickness, height,
 	 * reading, wall mode and the next Opening's options survive an accepted chain's
@@ -113,7 +79,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 		requiredCapabilities: ['stage-instrument-v1', 'ink-readings-v1'],
 		// Handle admission reads the planner kinds this factory actually registered;
 		// a mark cannot promise an operation the coordinator never received.
-		plannerKinds: planners.map((planner) => planner.kind),
+		plannerKinds,
 		/** Ends the registration: release this project's compile context. */
 		dispose: () => compileContext.dispose(),
 		bind(context): StageAdapterBinding {
@@ -122,6 +88,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			const presenter = createLayoutCandidatePresenter(compileContext);
 			lifetime.memoHeld = presenter.held;
 			const levelId = context.snapshot.domain.layoutLevelId;
+			const working = stageWorkingSet(context.snapshot, services.stage.heightSheet?.().levelId());
 			const contentRevision = context.snapshot.domain.unitRevisions.layout;
 			/** The task this binding is showing; pointer handles belong to it. */
 			let openTaskKind: string | null = null;
@@ -212,8 +179,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			 */
 			const sessionPorts = {
 				services,
-				document,
-				levelId,
+				...working,
 				presenter,
 				memory: inkMemory,
 				inkTaskOpen: () => openTaskKind === LAYOUT_INK_TASK,
@@ -228,7 +194,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			const spaceCreate = createSpaceCreateSession({
 				...sessionPorts,
 				publish: () => ink.publish(),
-				planCandidate: (body) => compileContext.plan(document, body),
+				planCandidate: (body) => compileContext.plan(working.document, body),
 			});
 			const ink = createInkSession({
 				...sessionPorts,
@@ -628,14 +594,14 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			function candidatePreviews(
 				adapterContext: StageAdapterContext,
 			): readonly StageCandidatePreview[] {
-				const y = adapterContext.snapshot.domain.datumMeters;
+				const y = working.datumMeters;
 				const priority =
+					levelDatumStagePreviews(services, presenter, adapterContext.snapshot) ??
 					room.previews(adapterContext, y) ??
 					region.previews(adapterContext, y) ??
-					wall.scalarPreviews(y);
+					wall.scalarPreviews(y) ??
+					openSide.previews(y);
 				if (priority !== null) return priority;
-				const openSidePreview = openSide.previews(y);
-				if (openSidePreview !== null) return openSidePreview;
 				if (
 					!wall.active &&
 					!junction.active &&
@@ -645,7 +611,6 @@ export const createAdapter: StageAdapterFactory = (services) => {
 					const settled = settledPreviews(adapterContext, y, settledRefusal);
 					if (settled !== null) return settled;
 				}
-
 				const manipulationPreview =
 					wall.refusedPreviews(y, refusal) ??
 					roundRadius.previews(y) ??
