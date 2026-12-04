@@ -723,9 +723,7 @@ export function createWorkspaceHost(input: WorkspaceHostInput) {
 		scenePick,
 		artworkScope: () => stageAssets.artworkScope,
 	});
-
 	const sliceDraw = readings.ports.sliceDraw;
-
 	const stageInput = wireStageInput({
 		facade: () => stageEpoch.facade,
 		// The accepted Scene, for group-first hover. Null before admission is

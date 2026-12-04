@@ -133,12 +133,10 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		pickingUnavailable: input.artworkPickingUnavailable,
 		retryPicking: input.retryArtworkPicking,
 	});
-
 	let resize = $state.raw<StageArtworkResizeDrag | null>(null);
 	let resizeGhost = $state.raw<SceneArtworkEntity | null>(null);
 	let resizeBlocked = $state(false);
 	let placementCss = $state<readonly [number, number] | null>(null);
-
 	/**
 	 * The Artwork placement lifecycle's one Stage chip. The ghost's
 	 * projected centre anchors Click / Placing / refusal text; before any pose

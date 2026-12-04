@@ -996,9 +996,9 @@
 		{
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
-			"line": 86,
-			"lines": 317,
-			"reason": "The Stage asset leases over one epoch and one release protocol; P7 bumps texture and route revisions when a carrier is verified."
+			"line": 154,
+			"lines": 305,
+			"reason": "The Stage asset leases over one epoch and one release protocol; the Artwork lease owns its verified source scope, picking failures and Retry."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",

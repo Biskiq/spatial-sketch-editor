@@ -86,22 +86,72 @@ export type StageAssetLeaseInput = {
 
 export type StageAssetLeases = ReturnType<typeof createStageAssetLeases>;
 
-export function createStageAssetLeases(input: StageAssetLeaseInput) {
-	const resolveModels = input.resolveModels ?? resolveApprovedModels;
-	let artworkPickingFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
-	let artworkRevision = $state(0);
-	let artworkNotice: string | null = null;
-	const createStageArtworkScope = () =>
+/**
+ * The route's one Artwork lease: verified source scopes, the terminal picking
+ * failure map and the targeted Retry that re-creates the scope after a source
+ * or session replacement. State work stays outside derived reads.
+ */
+function createStageArtworkLease(input: StageAssetLeaseInput) {
+	let failures = $state.raw<ReadonlyMap<string, string>>(new Map());
+	let revision = $state(0);
+	let notice: string | null = null;
+	let disposed = false;
+	const createScope = () =>
 		(input.createScope ?? createArtworkScope)(input.resolveArtwork, true, {
 			onPickingUnavailable: (image, message) => {
-				if (artworkDisposed || artworkPickingFailures.get(image.assetId) === message) return;
-				artworkPickingFailures = new Map(artworkPickingFailures).set(image.assetId, message);
-				artworkNotice = `${message} Open it from the Index, then Retry image.`;
-				input.notice.write(artworkNotice);
+				if (disposed || failures.get(image.assetId) === message) return;
+				failures = new Map(failures).set(image.assetId, message);
+				notice = `${message} Open it from the Index, then Retry image.`;
+				input.notice.write(notice);
 			},
 		});
-	let artworkScope = createStageArtworkScope();
-	let artworkToken = input.session.token();
+	let scope = createScope();
+	let token = input.session.token();
+	return {
+		get scope(): ArtworkScope {
+			void revision;
+			if (!disposed && !input.session.isCurrent(token)) {
+				const stale = scope;
+				token = input.session.token();
+				scope = createScope();
+				// Clearing failures is state work; it must run outside the derived /
+				// template read that asks for the new scope.
+				queueMicrotask(() => {
+					stale.dispose();
+					failures = new Map();
+					notice = null;
+				});
+			}
+			return scope;
+		},
+		get failures(): ReadonlyMap<string, string> {
+			return failures;
+		},
+		retry(assetId: string): void {
+			if (disposed || !failures.has(assetId)) return;
+			const next = new Map(failures);
+			next.delete(assetId);
+			failures = next;
+			if (notice !== null && input.notice.read() === notice) {
+				input.notice.write('');
+				notice = null;
+			}
+			queueMicrotask(scope.dispose);
+			token = input.session.token();
+			scope = createScope();
+			revision += 1;
+		},
+		dispose(): void {
+			if (disposed) return;
+			disposed = true;
+			scope.dispose();
+		},
+	};
+}
+
+export function createStageAssetLeases(input: StageAssetLeaseInput) {
+	const resolveModels = input.resolveModels ?? resolveApprovedModels;
+	const artworkLease = createStageArtworkLease(input);
 	/** Pins from the accepted Scene's `texture` resources; never from a client hint. */
 	let texturePins = new Map<string, ProjectTexturePin>();
 	let texturePinsSignature = '';
@@ -156,7 +206,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	/** The model-failure notice this resolver last set, so an unrelated notice survives. */
 	let modelNotice: string | null = null;
 	let disposed = false;
-	let artworkDisposed = false;
 
 	/**
 	 * Resolve every approved creator-model derivative for one accepted source.
@@ -324,33 +373,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		}
 	}
 
-	function disposeArtwork(): void {
-		if (artworkDisposed) return;
-		artworkDisposed = true;
-		artworkScope.dispose();
-	}
-
-	/**
-	 * One targeted Artwork image Retry: drop the terminal picking failure and
-	 * re-create the route's artwork scope, the same lease recovery a source or
-	 * session replacement uses. The next Scene update re-sources every hanging
-	 * from verified bytes; the failed source's alpha cache starts empty.
-	 */
-	function retryArtwork(assetId: string): void {
-		if (artworkDisposed || !artworkPickingFailures.has(assetId)) return;
-		const next = new Map(artworkPickingFailures);
-		next.delete(assetId);
-		artworkPickingFailures = next;
-		if (artworkNotice !== null && input.notice.read() === artworkNotice) {
-			input.notice.write('');
-			artworkNotice = null;
-		}
-		queueMicrotask(artworkScope.dispose);
-		artworkToken = input.session.token();
-		artworkScope = createStageArtworkScope();
-		artworkRevision += 1;
-	}
-
 	/**
 	 * One targeted texture Retry: drop that source failure, reload the URI and ask
 	 * the Stage to re-bind the items whose textures never arrived.
@@ -384,10 +406,9 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		inFlight = null;
 		installedModelSignature = '';
 		modelNotice = null;
-		disposeArtwork();
+		artworkLease.dispose();
 		disposeTextures();
 	}
-
 	return {
 		get urls(): ReadonlyMap<string, string> {
 			return modelUrls;
@@ -396,25 +417,13 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 			return modelFailures;
 		},
 		get artworkScope(): ArtworkScope {
-			void artworkRevision;
-			if (!artworkDisposed && !input.session.isCurrent(artworkToken)) {
-				const stale = artworkScope;
-				artworkToken = input.session.token();
-				artworkScope = createStageArtworkScope();
-				// Clearing failures is state work; it must run outside the derived /
-				// template read that asks for the new scope.
-				queueMicrotask(() => {
-					stale.dispose();
-					artworkPickingFailures = new Map();
-					artworkNotice = null;
-				});
-			}
-			return artworkScope;
+			return artworkLease.scope;
 		},
 		get artworkPickingFailures(): ReadonlyMap<string, string> {
-			return artworkPickingFailures;
+			return artworkLease.failures;
 		},
-		retryArtwork,
+		retryArtwork: artworkLease.retry,
+		disposeArtwork: artworkLease.dispose,
 		get textureScope(): ProjectTextureScope {
 			return textureScope;
 		},
@@ -442,7 +451,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		setDraftOverlay: draftTextures.set,
 		retryTexture,
 		resolve,
-		disposeArtwork,
 		dispose,
 	};
 }
