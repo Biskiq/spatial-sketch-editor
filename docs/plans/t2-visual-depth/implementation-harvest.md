@@ -74,7 +74,7 @@ Adam's final node is one `renderOutput(color, toneMapping, SRGBColorSpace)` (`Po
 
 Theo's `05-moss` is the clearest precedent for a selective transform: tone mapping is applied **inside the moss shaders only**, so the white rock, ground and page keep exact colours (`05/src/shaders.ts:120-130`; `05/README.md`). It demonstrates that a per-material transform is possible, and that it creates a compositing boundary the rest of the scene does not share. It is a precedent for an Artwork lane, not a qualified lane.
 
-Theo's `27-burrow` uses ACES in its final pass (`27/src/post.ts`), which conflicts with Gate A's measured Artwork failures. It must not become a default.
+Theo's `27-burrow` sets renderer-level ACES (`27/src/ui.ts:313`), which conflicts with Gate A's measured Artwork failures. It must not become a default.
 
 ### 3.3 Compile the graph the first real frame will use
 
@@ -87,6 +87,8 @@ Adam's warm-up is the most consequential engineering and the most version-brittl
 
 The transferable invariant is: **compile the graph the first real frame uses, including hidden variants, and do not judge cost until compile work has drained.** The implementation is not portable: private fields, scene-graph visibility mutation, a continuous-frame FPS assumption and r187-specific APIs. A production path needs progress, cancellation and a visible failure state.
 
+**Advantage.** The existing companions state warm-up as a requirement; this source supplies a concrete r187 graph-compilation sequence and the reasons a bare-scene compile is insufficient.
+
 ### 3.4 Disposal is an ownership graph, not a scene teardown
 
 `RenderPipeline.dispose()` frees only its last quad; passes own their render targets. Adam walks the output node and disposes every pass/RTT node before the stack (`Post.tsx:493-501`), after observing **30–60 MB leaked per scene/tier move on a phone** [R]. It also guards against a compile leaving a pass target bound: the frame is drawn to the screen and the previous target/MRT restored (`:503-517`).
@@ -94,6 +96,8 @@ The transferable invariant is: **compile the graph the first real frame uses, in
 `useDispose` (`dispose.ts:8-29`) defers disposal by a tick so React StrictMode's mount/unmount/mount does not free buffers a live mesh is still using. `30-dissolve/calendar/build.ts:357-361` disposes every geometry, material and texture it created, next to the construction code.
 
 For Biskiq, the relevant rule is that a Canvas/device generation owns a complete resource graph with an explicit release path; a scene teardown is not proof that pass targets, PMREM targets and captured textures were released.
+
+**Advantage.** The existing ownership requirements do not name these two concrete failures. Leaked pass targets and a compile-bound target are implementation-level hazards that can survive an apparently correct scene teardown and produce either steady memory growth or a black frame.
 
 ### 3.5 Retained environments and sky radiance
 
@@ -137,6 +141,8 @@ The map is `HalfFloatType`, no depth, 768/1280/2048 by tier, softened by two sep
 
 **Dispersion.** `spectrum(3, 0.012)` returns three bands with IOR offsets −0.0096/0/+0.012 and pure R/G/B weights (`light.tsx:126-142`); each band is a separate mesh and trace, summing to white. This is a three-sample approximation that produces coloured fringes, not spectral rendering or wavelength-dependent absorption. Cost is three times the caustic geometry and tracing.
 
+**Advantage.** No other inspected source in this corpus provides a working retained caustic implementation. The transport companion treats caustics as one family among several; this supplies a bounded estimator, a receiver contract and the specific places where it loses energy.
+
 **Retention.** A module-level stillness counter counts frames without motion; `stir()` resets it and dirties kept shadow maps. The caustic pass skips after three still frames (`light.tsx:29-36`, `:247`); the table sleeps after 0.75 s without a piece moving more than 1 mm (`glass.tsx:528-545`). Colourway changes update uniforms and call `stir()` without rebuilding shaders. Inactive studies are warmed for 40 frames behind the loader, then idle (`:214`, `:436-447`). This is a directly reusable **invalidations, not frames** pattern for retained lighting.
 
 ### 4.2 Thick glass: recipe and image-space tracing
@@ -146,6 +152,8 @@ The authoring recipe is `MeshPhysicalNodeMaterial` with `transmission: 1`, `ior:
 For an imported mesh without an analytic tracer, `10-caustic/mesh.tsx` renders the glass from the Sun into two `RGBA16F` targets: front faces give entry normal and depth along the Sun; back faces give exit normal and depth (`:80-118`). The normal is packed `*0.5+0.5` in RGB; alpha stores `dot(positionWorld, sun.dir) + 8`, positive-only because negative values do not survive the target (`:97-107`). A ray reconstructs entry from the near map, refracts, walks the far map twice to refine exit distance, then refracts out (`:192-216`). Map size 512/1024, fixed view 3.4, depth 8 (`:80-85`).
 
 This is a Wyman-style approximation [A] with a single crossing. It fails for concave, layered or overlapping glass, thin grazing regions and pieces outside the fixed view volume. It is a deferred reference, not a candidate for admission without a correctness argument and a map budget.
+
+**Advantage.** The existing material discussion is family-level. This supplies a concrete target packing, a two-step far-map walk and a precise failure envelope for imported forms that have no analytic tracer.
 
 ### 4.3 Economical reflections
 
@@ -226,13 +234,15 @@ Lighting is a moon term, a lamp halo `4/(1+0.01·distance²)`, and two analytic 
 
 `27/src/fog.ts:1-230` marches 20 front-loaded steps from eye to depth at half resolution, then upsamples and composites. Density is base fog × 3D noise billows × a height term × an interior mask. Up to 12 analytic dust puffs are injected as Gaussian densities without a fluid sim. The torch term uses the same cookie and shadow map as direct light; the mouth contributes a hand-shaped HG day shaft. Transmittance uses `tau += dens·60·dt`, output `(scattered, exp(−tau))`; a 5×5 Gaussian blurs the half-res result before compositing, and the composite clamps negatives so a stain does not smear through bloom (`:126-146`).
 
-The upsample is not depth-aware, so geometry edges bleed. The march is capped at 7 m; puffs do not collide; there is no multiple scattering or temporal reprojection. It is a strong reference for interior haze and window shafts after V1, provided it is keyed to the optical scene and does not double-count direct/sky terms.
+The upsample is not depth-aware, so geometry edges bleed. The march is capped at 7 m; puffs do not collide; there is no multiple scattering or temporal reprojection. It is a strong reference for interior haze and window shafts once a frame pipeline is admitted, provided it is keyed to the optical scene and does not double-count direct/sky terms.
 
 ### 5.4 Exposure: what exists and what does not
 
 - Adam: authored scalar exposure, `NeutralToneMapping` or `NoToneMapping`, bloom before the transform, grain/vignette after. **No adaptation.**
 - Theo's `27-burrow`: a concrete CPU meter (`27/src/main.ts:541-581`). Nine rays in a 3×3 center-weighted (3:1) pattern sample first hit or sky; luminance is square-rooted; `target = clamp(0.3 / mean(sqrt(lum))², 0.12, 90)`, then capped so the torch hotspot cannot burn out: `target = min(target, 1 / (I·1.16·0.04 / (hotspotDist² + 0.012)))`. Adaptation is asymmetric: `tau = 0.22` darkening, `0.85` brightening, with a 0.4 s initial snap. View exposure is separate from scene light.
 - Theo's `06-orrery`: one point light with `decay = 1`, no ambient and no environment, explicitly because physical decay 2 left the outer rings black (`06/README.md`; `06/src/Sun.tsx:12-30`).
+
+**Advantage.** The celestial companion discusses adaptation as a requirement; this is the only inspected implementation with a concrete meter, and the other repository explicitly has none. That contrast is useful evidence in itself.
 
 The meter is cheap and explicable, but nine rays miss small bright sources and can pop on thin geometry; the constants are scene-specific; there is no histogram or temporal reprojection. It is a candidate for a later “metered” creative view, not a qualified algorithm, and it must be evaluated against the existing `NoToneMapping` Artwork oracle. The Orrery decay is a good precedent for making non-physical light an explicit artistic choice.
 
@@ -242,14 +252,16 @@ Neither repository implements a physical atmosphere: no transmittance LUT, multi
 
 ## 6. Celestial and creative interactions
 
-Adam's `06-orrery` and Theo's `06` both separate **astronomical position** from **artistic readability**:
+The two Orrery experiments separate **astronomical position** from **artistic readability**, but by different means:
 
-- JPL approximate Keplerian elements (1800–2050) with per-century rates, Kepler's equation solved by Newton, then rotation into the ecliptic and Three's y-up frame (`06-orrery` in both trees; Theo `06/README.md`, `06/src/kepler.ts`, `06/src/planets.ts`).
-- Four scale modes (true, sizes, sqrt default, hand-picked orrery) and orbit spacing chosen so each perihelion clears the previous aphelion including rails and marbles (`06/src/scale.ts`).
-- Adam's train uses true involute gear flanks, a tooth-count speed graph `ω_b = −ω_a z_a / z_b`, phase alignment and a `Part` abstraction coupling mesh, pose and collider (`06-orrery/train.ts:140-152`; `parts.ts:14-30`).
-- Theo's README records a tone-mapping trap: a composer's filmic curve tone-maps the clear colour, so a white page goes grey. That is directly relevant to global display transforms and background/Artwork handling.
+- **Theo's ephemeris [X/R].** JPL approximate Keplerian elements (1800–2050) with per-century rates; Kepler's equation solved by Newton; rotation into the ecliptic and then Three's y-up frame (`06/README.md`; `06/src/kepler.ts`, `planets.ts`). Four scale modes — `true`, `sizes`, `sqrt` default and a hand-picked `orrery` mode — are documented in `06/README.md` and selected in the UI; `06/src/scale.ts` implements the monotone log-distance mapping that preserves each orbit's shape.
+- **Adam's clockwork [X/R].** A 26-gear train in 13 meshed pairs sets every planet's speed from real tooth counts; planets open at J2000 mean longitudes; gears use true involute flanks, spoke windows and lathe-turned collars (`06-orrery/README.md`; `train.ts:43-107`; `gears.ts:28`). The train's speed graph is `ω_b = −ω_a z_a / z_b`, with phase alignment and a `Part` abstraction coupling mesh, pose and collider (`train.ts:140-152`; `parts.ts:14-30`).
+- **Artistic light.** Theo's bulb uses `decay = 1`, no ambient and no environment, because physical decay 2 left the outer rings black (`06/README.md`; `Sun.tsx:12-30`). Adam's marble glass uses low thickness and emissive vanes so the far side does not go black. Both are explicit readability choices, not physical light.
+- **Display trap.** Theo's README records that a composer's filmic curve tone-maps the clear colour, so a white page goes grey. That is directly relevant to global display transforms and background/Artwork handling.
 
-These are precedents for “physically meaningful, artistically legible” controls, not an ephemeris. Neither implements topocentric parallax, refraction, time zones or lunar photometry.
+These are precedents for “physically meaningful, artistically legible” controls, not an ephemeris or a shared implementation. Neither repository implements topocentric parallax, refraction, time zones or lunar photometry.
+
+**T3 boundary.** Celestial Dial controls, ephemeris UI, authored time semantics and visitor-facing interpretation remain T3/#361. This harvest supplies geometry and photometry references only and does not expand T3's approved scope.
 
 ## 7. Geometry and material mechanisms with Factory relevance
 
