@@ -170,6 +170,7 @@ function placementPorts(
 				projectId: snapshot.acceptedRevision.projectId,
 				sourceContentId: snapshot.sourceContentId,
 				layout: stageLayout(snapshot),
+				geometry: snapshot.domain.geometry,
 				scene: stageScene(snapshot),
 				envelope: stageEnvelope(snapshot),
 				definitions: scenePlacementDefinitions(services, admitted),

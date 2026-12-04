@@ -153,18 +153,22 @@ function refused(
  */
 export function qualifySceneFixtureMount(
 	witness: SceneFixtureMountWitness,
-	accepted?: Pick<SceneFixtureMountRevisions, 'sourceContentId' | 'revisionId'>,
+	accepted?: Pick<SceneFixtureMountRevisions, 'sourceContentId' | 'revisionId'> & {
+		readonly layoutGenerationId?: string;
+	},
 ): SceneFixtureMountQualification {
 	if (accepted !== undefined) {
 		if (
 			accepted.sourceContentId !== witness.revisions.sourceContentId ||
-			accepted.revisionId !== witness.revisions.revisionId
+			accepted.revisionId !== witness.revisions.revisionId ||
+			(accepted.layoutGenerationId !== undefined &&
+				accepted.layoutGenerationId !== witness.revisions.layoutGenerationId)
 		) {
 			return refused(
 				witness,
 				'stale-revisions',
 				'The Scene changed since this fixture preview. Preview the placement again.',
-				`The witness was prepared for ${witness.revisions.sourceContentId}/${witness.revisions.revisionId} and acceptance is installing ${accepted.sourceContentId}/${accepted.revisionId}.`,
+				`The witness was prepared for ${witness.revisions.sourceContentId}/${witness.revisions.revisionId}/${witness.revisions.layoutGenerationId} and acceptance is installing ${accepted.sourceContentId}/${accepted.revisionId}/${accepted.layoutGenerationId ?? 'the current Layout'}.`,
 				witness.frame.origin,
 			);
 		}

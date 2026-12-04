@@ -7,6 +7,7 @@
  * Plan outline only the adapter may project).
  */
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
 import type {
 	GroupTemplate,
@@ -63,6 +64,8 @@ export type GroupCopyPlacementSource = {
 	/** The accepted source content id the support generation is derived from. */
 	readonly sourceContentId: string;
 	readonly layout: LayoutUnitPayload;
+	/** The compiled surface stage the preview's host facets came from. */
+	readonly geometry: CompiledLayoutGeometry;
 	readonly scene: CameraFreeSceneDocument;
 	/** The accepted envelope whose resources and lock the D8a grant rule reads. */
 	readonly envelope: ProjectEnvelope;

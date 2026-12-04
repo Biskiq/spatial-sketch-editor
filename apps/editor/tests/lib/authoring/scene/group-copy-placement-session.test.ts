@@ -361,6 +361,7 @@ async function boot(input: {
 				projectId: state.revision.projectId,
 				sourceContentId: state.sourceContentId,
 				layout: state.source.units.layout.data,
+				geometry: compileWallFirstLayoutGeometry(state.source.units.layout.data).geometry,
 				scene: state.source.units.scene.data,
 				envelope: state.source,
 				definitions,
@@ -1213,6 +1214,29 @@ describe('group-copy placement session — fixture mount witness (T2 P8)', () =>
 		expect(
 			harness.session.begin(armed, pointerAt(3, 3), 'eval-1', null, evidence).kind,
 		).toBe('candidate');
+		expect(await harness.session.commit()).toMatchObject({
+			kind: 'refused',
+			code: 'stale-revisions',
+		});
+		expect(harness.intents).toHaveLength(0);
+		expect(harness.scene().entities).toHaveLength(3);
+		expect(harness.session.armed()).not.toBeNull();
+	});
+
+	it('previews a stale compiled Layout but refuses the commit with no write', async () => {
+		const fixture = CURATED_FIXTURES[0]!;
+		const harness = await boot({ layout: overheadLayout('Soffit'), scene: sourceScene(), fixtureId: fixture.id });
+		const armed = harness.armCuratedFixture(fixture);
+		const evidence = ceilingEvidence(harness, armed.fixture!, [3, 2.1, 3], 'revision-0');
+		if (evidence.kind !== 'witness') throw new Error(JSON.stringify(evidence));
+		const stale = {
+			...evidence,
+			witness: {
+				...evidence.witness,
+				revisions: { ...evidence.witness.revisions, layoutGenerationId: 'stale-layout' },
+			},
+		};
+		expect(harness.session.begin(armed, pointerAt(3, 3), 'eval-1', null, stale).kind).toBe('candidate');
 		expect(await harness.session.commit()).toMatchObject({
 			kind: 'refused',
 			code: 'stale-revisions',

@@ -271,6 +271,7 @@ async function commitCopy(state: SessionState): Promise<GroupCopyOutcome> {
 		const qualified = qualifySceneFixtureMount(shown.mountWitness, {
 			sourceContentId: current.sourceContentId,
 			revisionId: state.ports.acceptedRevisionId(),
+			layoutGenerationId: current.geometry.surfaceRevision,
 		});
 		if (qualified.kind === 'refused') {
 			withdraw(state);
