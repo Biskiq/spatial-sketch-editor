@@ -1,0 +1,60 @@
+[
+  {
+    "name": "webgpu-desktop",
+    "observedBackend": "webgpu",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "246ff6eb19b9f15610512461b934e58bbecab3593dcfa72b4774273eb0b2612c"
+  },
+  {
+    "name": "webgl2-desktop",
+    "observedBackend": "webgl2",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "246ff6eb19b9f15610512461b934e58bbecab3593dcfa72b4774273eb0b2612c"
+  },
+  {
+    "name": "webgpu-portrait-touch",
+    "observedBackend": "webgpu",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "246ff6eb19b9f15610512461b934e58bbecab3593dcfa72b4774273eb0b2612c"
+  },
+  {
+    "name": "webgl2-portrait-touch",
+    "observedBackend": "webgl2",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "246ff6eb19b9f15610512461b934e58bbecab3593dcfa72b4774273eb0b2612c"
+  }
+]

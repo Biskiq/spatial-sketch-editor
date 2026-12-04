@@ -1,0 +1,556 @@
+{
+  "formatVersion": 1,
+  "id": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223",
+  "name": "P10 Gallery B",
+  "acceptedRevision": {
+    "projectId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223",
+    "revisionId": "f6be4563-b394-41d4-8d91-a21d3815945b"
+  },
+  "dependencyLock": {
+    "formatVersion": 1,
+    "entries": [
+      {
+        "domain": "resource:material",
+        "subjectKind": "resource",
+        "subjectId": "sha256-0f123c51e3abcc81c06c929dbcc3dfb92246fe59692e912d6026837385bc1f59",
+        "instancePath": [],
+        "contentRevision": "sha256-0f123c51e3abcc81c06c929dbcc3dfb92246fe59692e912d6026837385bc1f59",
+        "requiredCapabilities": [
+          {
+            "id": "pbr-metallic-roughness",
+            "version": "1"
+          }
+        ],
+        "pin": null
+      },
+      {
+        "domain": "resource:material",
+        "subjectKind": "resource",
+        "subjectId": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+        "instancePath": [],
+        "contentRevision": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+        "requiredCapabilities": [
+          {
+            "id": "pbr-metallic-roughness",
+            "version": "1"
+          }
+        ],
+        "pin": null
+      }
+    ]
+  },
+  "units": {
+    "layout": {
+      "header": {
+        "domain": "layout",
+        "unitId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223:layout",
+        "formatVersion": 13,
+        "contentRevision": "sha256-e8b19f373e74810c37f87dc8deb8570f8717e0b7da4a686afa18d84fd75eb997"
+      },
+      "data": {
+        "units": "meters",
+        "formatVersion": 13,
+        "levels": [
+          {
+            "id": "floor",
+            "name": "Floor",
+            "elevation": 0
+          }
+        ],
+        "junctions": [
+          {
+            "id": "junction-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "point": [
+              -2,
+              -3
+            ]
+          },
+          {
+            "id": "junction-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "point": [
+              5,
+              -3
+            ]
+          },
+          {
+            "id": "junction-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "point": [
+              5,
+              2
+            ]
+          },
+          {
+            "id": "junction-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "point": [
+              -2,
+              2
+            ]
+          }
+        ],
+        "walls": [
+          {
+            "id": "wall-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "endJunctionId": "junction-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "endJunctionId": "junction-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "endJunctionId": "junction-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "endJunctionId": "junction-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          }
+        ],
+        "rooms": [
+          {
+            "id": "room.5:4:face51:wall-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445-F.50a250dc-dd11-417d-84eb-46a4aab12445",
+            "name": "Room 1",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          }
+        ],
+        "openings": [],
+        "objects": [],
+        "regions": [],
+        "identity": {
+          "cursor": 0,
+          "rooms": {},
+          "junctions": {},
+          "walls": {},
+          "openings": {},
+          "regions": {}
+        }
+      }
+    },
+    "scene": {
+      "header": {
+        "domain": "scene",
+        "unitId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223:scene",
+        "formatVersion": 16,
+        "contentRevision": "sha256-c18173fe62cbb1fbdf9309a90db96146e18754d148fc26445cc07b80dc26942a"
+      },
+      "data": {
+        "formatVersion": 16,
+        "textures": [
+          {
+            "id": "142c5312-6c13-4428-82cc-6d95684b3aab",
+            "name": "library-72aa55153030",
+            "uri": "/project-assets/142c5312-6c13-4428-82cc-6d95684b3aab"
+          },
+          {
+            "id": "b36fffe5-6a7f-49d2-9981-eadacedf4f97",
+            "name": "library-f6113bd5a730",
+            "uri": "/project-assets/b36fffe5-6a7f-49d2-9981-eadacedf4f97"
+          },
+          {
+            "id": "182daa06-b630-46e9-8d65-e8f402120485",
+            "name": "library-70eee93b9988",
+            "uri": "/project-assets/182daa06-b630-46e9-8d65-e8f402120485"
+          }
+        ],
+        "materials": [
+          {
+            "id": "finish-80d60409-1171-46cf-90e6-8dc407b41738",
+            "name": "P10 Asymmetric Glaze",
+            "base": {
+              "material": "sha256-0f123c51e3abcc81c06c929dbcc3dfb92246fe59692e912d6026837385bc1f59"
+            }
+          },
+          {
+            "id": "finish-a77d2b62-fb7c-4505-a78a-1a4a79f8789a",
+            "name": "P10 Asymmetric Glaze 2",
+            "base": {
+              "material": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90"
+            },
+            "overrides": {
+              "mapping": {
+                "kind": "target",
+                "metric": {
+                  "tileMeters": [
+                    2,
+                    2
+                  ],
+                  "rotation": 0,
+                  "offset": [
+                    0,
+                    0
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "entities": [
+          {
+            "kind": "form",
+            "id": "entity-3d2042dd-9562-40d8-88de-b6cad3b54702",
+            "name": "Shape",
+            "position": [
+              0,
+              0,
+              -1.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "form": {
+              "generator": {
+                "kind": "extrude",
+                "plane": "plan",
+                "outline": [
+                  {
+                    "key": 1,
+                    "u": -0.75,
+                    "v": -1.25,
+                    "smooth": false
+                  },
+                  {
+                    "key": 2,
+                    "u": 0.75,
+                    "v": -1.25,
+                    "smooth": false
+                  },
+                  {
+                    "key": 3,
+                    "u": 0.75,
+                    "v": 1.25,
+                    "smooth": false
+                  },
+                  {
+                    "key": 4,
+                    "u": -0.75,
+                    "v": 1.25,
+                    "smooth": false
+                  }
+                ],
+                "extent": 1
+              },
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "nextKey": 5
+            },
+            "materialId": "pbr-neutral-v1",
+            "castShadow": true,
+            "receiveShadow": true,
+            "materialInstanceId": "finish-a77d2b62-fb7c-4505-a78a-1a4a79f8789a"
+          }
+        ],
+        "surfaceFinishes": [
+          {
+            "surface": {
+              "kind": "room-floor",
+              "roomId": "room.5:4:face51:wall-chain-1.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-2.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-3.50a250dc-dd11-417d-84eb-46a4aab12445-F51:wall-chain-4.50a250dc-dd11-417d-84eb-46a4aab12445-F.50a250dc-dd11-417d-84eb-46a4aab12445"
+            },
+            "finish": {
+              "materialInstanceId": "finish-80d60409-1171-46cf-90e6-8dc407b41738"
+            }
+          }
+        ],
+        "palette": [
+          {
+            "id": "chalk",
+            "name": "Chalk",
+            "color": "#ece7dc"
+          },
+          {
+            "id": "sage",
+            "name": "Sage",
+            "color": "#9aa58c"
+          },
+          {
+            "id": "clay",
+            "name": "Clay",
+            "color": "#b9775a"
+          },
+          {
+            "id": "ink",
+            "name": "Ink",
+            "color": "#2f3a44"
+          }
+        ]
+      }
+    },
+    "camera": {
+      "header": {
+        "domain": "camera",
+        "unitId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223:camera",
+        "formatVersion": 1,
+        "contentRevision": "sha256-bc34d5cbec17db2aed8857f8d0489e4917e5832839aeec337e42934abca17df0"
+      },
+      "data": {
+        "formatVersion": 1,
+        "views": [],
+        "connections": []
+      }
+    },
+    "experience": {
+      "header": {
+        "domain": "experience",
+        "unitId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223:experience",
+        "formatVersion": 4,
+        "contentRevision": "sha256-6330329d2f6c7a92008f553b1cc3c5de6ff34588bd6cb896e9b75d955d9667bb"
+      },
+      "data": {
+        "formatVersion": 4,
+        "experiences": []
+      }
+    },
+    "resources": {
+      "header": {
+        "domain": "resources",
+        "unitId": "project:a1eb217c-88c5-4d3c-9c24-bd82fa1f9223:resources",
+        "formatVersion": 4,
+        "contentRevision": "sha256-8e6f34f75ac077e8d2b5567c4fd03fe46e034eeb28ac49a50e30f6995a056534"
+      },
+      "data": {
+        "formatVersion": 4,
+        "resources": [
+          {
+            "kind": "texture",
+            "id": "142c5312-6c13-4428-82cc-6d95684b3aab",
+            "contentRevision": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+            "pin": {
+              "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+              "mime": "image/png",
+              "size": 544,
+              "locator": "/project-assets/142c5312-6c13-4428-82cc-6d95684b3aab"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "texture",
+            "id": "b36fffe5-6a7f-49d2-9981-eadacedf4f97",
+            "contentRevision": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+            "pin": {
+              "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+              "mime": "image/png",
+              "size": 827,
+              "locator": "/project-assets/b36fffe5-6a7f-49d2-9981-eadacedf4f97"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "material",
+            "id": "sha256-0f123c51e3abcc81c06c929dbcc3dfb92246fe59692e912d6026837385bc1f59",
+            "contentRevision": "sha256-0f123c51e3abcc81c06c929dbcc3dfb92246fe59692e912d6026837385bc1f59",
+            "pin": null,
+            "unresolved": null,
+            "material": {
+              "recipe": {
+                "profile": "pbr-metallic-roughness/v1",
+                "color": "#ece7dc",
+                "roughness": 1,
+                "metalness": 1,
+                "occlusionStrength": 1,
+                "normalScale": 1,
+                "mapping": {
+                  "kind": "target",
+                  "metric": {
+                    "tileMeters": [
+                      1,
+                      1
+                    ],
+                    "rotation": 0,
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "maps": {
+                  "normal": {
+                    "image": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                    "convention": "+Y"
+                  },
+                  "roughness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "g",
+                    "invert": false
+                  },
+                  "metalness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "b",
+                    "invert": false
+                  },
+                  "occlusion": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "r",
+                    "invert": false
+                  }
+                }
+              },
+              "images": [
+                {
+                  "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                  "source": {
+                    "textureId": "142c5312-6c13-4428-82cc-6d95684b3aab"
+                  }
+                },
+                {
+                  "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                  "source": {
+                    "textureId": "b36fffe5-6a7f-49d2-9981-eadacedf4f97"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "kind": "texture",
+            "id": "182daa06-b630-46e9-8d65-e8f402120485",
+            "contentRevision": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+            "pin": {
+              "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+              "mime": "image/png",
+              "size": 849,
+              "locator": "/project-assets/182daa06-b630-46e9-8d65-e8f402120485"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "material",
+            "id": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+            "contentRevision": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+            "pin": null,
+            "unresolved": null,
+            "material": {
+              "recipe": {
+                "profile": "pbr-metallic-roughness/v1",
+                "color": "#ffffff",
+                "roughness": 1,
+                "metalness": 1,
+                "occlusionStrength": 1,
+                "normalScale": 1,
+                "mapping": {
+                  "kind": "target",
+                  "metric": {
+                    "tileMeters": [
+                      1,
+                      1
+                    ],
+                    "rotation": 0,
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "maps": {
+                  "color": {
+                    "image": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81"
+                  },
+                  "normal": {
+                    "image": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                    "convention": "+Y"
+                  },
+                  "roughness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "g",
+                    "invert": false
+                  },
+                  "metalness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "b",
+                    "invert": false
+                  },
+                  "occlusion": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "r",
+                    "invert": false
+                  }
+                }
+              },
+              "images": [
+                {
+                  "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+                  "source": {
+                    "textureId": "182daa06-b630-46e9-8d65-e8f402120485"
+                  }
+                },
+                {
+                  "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                  "source": {
+                    "textureId": "142c5312-6c13-4428-82cc-6d95684b3aab"
+                  }
+                },
+                {
+                  "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                  "source": {
+                    "textureId": "b36fffe5-6a7f-49d2-9981-eadacedf4f97"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

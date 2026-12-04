@@ -1,0 +1,754 @@
+{
+  "formatVersion": 1,
+  "id": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
+  "name": "P10 Gallery A",
+  "acceptedRevision": {
+    "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
+    "revisionId": "400b4097-88ec-4be2-8474-1820da3ad34a"
+  },
+  "dependencyLock": {
+    "formatVersion": 1,
+    "entries": [
+      {
+        "domain": "resource:material",
+        "subjectKind": "resource",
+        "subjectId": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+        "instancePath": [],
+        "contentRevision": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+        "requiredCapabilities": [
+          {
+            "id": "pbr-metallic-roughness",
+            "version": "1"
+          }
+        ],
+        "pin": null
+      }
+    ]
+  },
+  "units": {
+    "layout": {
+      "header": {
+        "domain": "layout",
+        "unitId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa:layout",
+        "formatVersion": 13,
+        "contentRevision": "sha256-0e409fb04a11a187b928fd5dcab9fd0c6fd414a215ec4dad41eb661821574340"
+      },
+      "data": {
+        "units": "meters",
+        "formatVersion": 13,
+        "levels": [
+          {
+            "id": "floor",
+            "name": "Floor",
+            "elevation": 0
+          },
+          {
+            "id": "level.dbc04011-1828-47c2-82b3-6ada33f1edc2",
+            "name": "Level 1",
+            "elevation": 3
+          }
+        ],
+        "junctions": [
+          {
+            "id": "junction-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "point": [
+              -4.5,
+              -3.5
+            ]
+          },
+          {
+            "id": "junction-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "point": [
+              2.7209302325581404,
+              -3.5
+            ]
+          },
+          {
+            "id": "junction-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "point": [
+              2.7209302325581404,
+              1.22482778859693
+            ]
+          },
+          {
+            "id": "junction-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "point": [
+              -4.5,
+              1.22482778859693
+            ]
+          },
+          {
+            "id": "junction-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "point": [
+              -0.06976744186046524,
+              -3.5
+            ]
+          },
+          {
+            "id": "junction-chain-2.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "point": [
+              -0.06976744186046524,
+              1.22482778859693
+            ]
+          },
+          {
+            "id": "junction-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "point": [
+              -4,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "point": [
+              1.5,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "point": [
+              1.5,
+              0.5
+            ]
+          },
+          {
+            "id": "junction-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "point": [
+              -4,
+              0.5
+            ]
+          }
+        ],
+        "walls": [
+          {
+            "id": "wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "endJunctionId": "junction-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091-b.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "endJunctionId": "junction-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "endJunctionId": "junction-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "endJunctionId": "junction-chain-2.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091-b.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-2.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "endJunctionId": "junction-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "endJunctionId": "junction-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "endJunctionId": "junction-chain-2.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "levelId": "level.dbc04011-1828-47c2-82b3-6ada33f1edc2",
+            "startJunctionId": "junction-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "endJunctionId": "junction-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "levelId": "level.dbc04011-1828-47c2-82b3-6ada33f1edc2",
+            "startJunctionId": "junction-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "endJunctionId": "junction-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "levelId": "level.dbc04011-1828-47c2-82b3-6ada33f1edc2",
+            "startJunctionId": "junction-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "endJunctionId": "junction-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "levelId": "level.dbc04011-1828-47c2-82b3-6ada33f1edc2",
+            "startJunctionId": "junction-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "endJunctionId": "junction-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "thickness": 0.2,
+            "height": 3,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          }
+        ],
+        "rooms": [
+          {
+            "id": "room.5:4:face51:wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091-F.4aff01d0-cc11-458a-9894-03a7d5640091",
+            "name": "Room 1",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091-b.61b25364-28cb-4385-a7a2-1ad24ed51759",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.5:4:face90:wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091-b.61b25364-28cb-4385-a7a2-1ad24ed51759-F51:wall-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759-R.61b25364-28cb-4385-a7a2-1ad24ed51759",
+            "name": "Room 2",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091-b.61b25364-28cb-4385-a7a2-1ad24ed51759",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-1.61b25364-28cb-4385-a7a2-1ad24ed51759",
+                "direction": "reverse"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.5:4:face51:wall-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb-F51:wall-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb-F51:wall-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb-F51:wall-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb-F.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+            "name": "Room 1",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.e68d2686-ca86-4b61-91e5-104eec8c33cb",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          }
+        ],
+        "openings": [],
+        "objects": [],
+        "regions": [],
+        "identity": {
+          "cursor": 0,
+          "rooms": {},
+          "junctions": {},
+          "walls": {},
+          "openings": {},
+          "regions": {}
+        }
+      }
+    },
+    "scene": {
+      "header": {
+        "domain": "scene",
+        "unitId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa:scene",
+        "formatVersion": 16,
+        "contentRevision": "sha256-ee9a87811524940aefcfe0f31c1c3c91e43c1bb3726aef204b8e3282a00462df"
+      },
+      "data": {
+        "formatVersion": 16,
+        "textures": [
+          {
+            "id": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "name": "P10_colour.png",
+            "uri": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a"
+          },
+          {
+            "id": "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+            "name": "P10_nor_gl.png",
+            "uri": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          },
+          {
+            "id": "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "name": "P10_ARM.png",
+            "uri": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d"
+          }
+        ],
+        "materials": [
+          {
+            "id": "finish-04dfb5cf-4726-431d-8afe-58803c00b3e9",
+            "name": "P10 Asymmetric Glaze",
+            "base": {
+              "material": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90"
+            }
+          }
+        ],
+        "entities": [
+          {
+            "kind": "artwork",
+            "id": "19a9dbc1-813a-4e0a-a819-5d1c9901b1a1",
+            "name": "P10_colour.png",
+            "position": [
+              -3.087030937947969,
+              4.286146620686536,
+              -2.3980000953674327
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "source": {
+              "kind": "image",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "pixelWidth": 128,
+              "pixelHeight": 128
+            },
+            "widthMeters": 1
+          },
+          {
+            "kind": "artwork",
+            "id": "8cf69211-48bf-44d7-8a5d-34a6d2e64627",
+            "name": "P10_colour.png",
+            "position": [
+              0.5942473261545753,
+              4.286146620686536,
+              -2.3980000953674305
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "source": {
+              "kind": "image",
+              "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+              "pixelWidth": 128,
+              "pixelHeight": 128
+            },
+            "widthMeters": 1,
+            "trim": {
+              "center": [
+                0.4921875,
+                0.5
+              ],
+              "size": [
+                0.984375,
+                1
+              ],
+              "angle": 0
+            },
+            "frame": {
+              "style": "gallery",
+              "mat": false,
+              "color": "walnut"
+            }
+          },
+          {
+            "kind": "light",
+            "id": "light-69c6a47b-8254-4ea3-bf38-b4030b9472cc",
+            "name": "Picture spot",
+            "light": "spot",
+            "color": "#ffffff",
+            "intensity": 3.141592653589793,
+            "angle": 0.560949472508243,
+            "castShadow": false,
+            "position": [
+              0.5942473261545753,
+              5.0944369975520125,
+              -0.9980000953674306
+            ],
+            "rotation": [
+              -0.5235987755982987,
+              0,
+              0
+            ],
+            "range": 2.541470165947025
+          }
+        ],
+        "surfaceFinishes": [
+          {
+            "surface": {
+              "kind": "room-floor",
+              "roomId": "room.5:4:face51:wall-chain-1.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-2.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-3.4aff01d0-cc11-458a-9894-03a7d5640091-F51:wall-chain-4.4aff01d0-cc11-458a-9894-03a7d5640091-F.4aff01d0-cc11-458a-9894-03a7d5640091"
+            },
+            "finish": {
+              "materialInstanceId": "finish-04dfb5cf-4726-431d-8afe-58803c00b3e9"
+            }
+          }
+        ],
+        "artworkLibrary": [
+          {
+            "assetId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "pixelWidth": 128,
+            "pixelHeight": 128,
+            "name": "P10_colour.png"
+          }
+        ],
+        "palette": [
+          {
+            "id": "chalk",
+            "name": "Chalk",
+            "color": "#ece7dc"
+          },
+          {
+            "id": "sage",
+            "name": "Sage",
+            "color": "#9aa58c"
+          },
+          {
+            "id": "clay",
+            "name": "Clay",
+            "color": "#b9775a"
+          },
+          {
+            "id": "ink",
+            "name": "Ink",
+            "color": "#2f3a44"
+          }
+        ],
+        "environment": {
+          "sky": {
+            "preset": "overcast",
+            "time": 13,
+            "heading": 0,
+            "arcHeight": 62,
+            "haze": 85,
+            "exposure": 0.3,
+            "softness": 0.9,
+            "sunShadows": true,
+            "moon": {
+              "color": "#c9d6ff",
+              "strength": 0.25
+            },
+            "skyColor": "#b7cfcd",
+            "groundColor": "#e0e4d3"
+          }
+        }
+      }
+    },
+    "camera": {
+      "header": {
+        "domain": "camera",
+        "unitId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa:camera",
+        "formatVersion": 1,
+        "contentRevision": "sha256-c2074483553392123e61d74d8913b3985ae884a6308b9ceaea0eeb95bcac91b3"
+      },
+      "data": {
+        "formatVersion": 1,
+        "views": [
+          {
+            "id": "7479e1f0-81d0-45aa-9f96-9741f99d729c",
+            "label": "View 1",
+            "eye": [
+              -0.8895348837209296,
+              12.888075615096328,
+              8.750489509394795
+            ],
+            "target": [
+              -0.8895348837209296,
+              3,
+              -1.1375861057015348
+            ],
+            "fov": 54,
+            "connectedViewIds": []
+          }
+        ],
+        "connections": []
+      }
+    },
+    "experience": {
+      "header": {
+        "domain": "experience",
+        "unitId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa:experience",
+        "formatVersion": 4,
+        "contentRevision": "sha256-8ffc6926a25c3c3af56c2eadbf219e7eaabe0166272352f1e36146b23eeeb119"
+      },
+      "data": {
+        "formatVersion": 4,
+        "experiences": [
+          {
+            "id": "1d028ac0-1f99-4f15-845c-58de24c35bbc",
+            "label": "Untitled experience",
+            "entryGuideId": "3ff99ddd-e66c-4704-9589-6dd3399c99a3",
+            "welcome": null,
+            "presentations": [
+              {
+                "id": "ae927bcb-c6a9-4e13-bed9-c7f846a443b0",
+                "label": "Presentation 1",
+                "views": [
+                  {
+                    "viewId": "7479e1f0-81d0-45aa-9f96-9741f99d729c"
+                  }
+                ],
+                "subject": null,
+                "text": null,
+                "explorable": true
+              }
+            ],
+            "stops": [
+              {
+                "id": "484bc60a-5e48-49ef-9c56-ace848855e8a",
+                "presentationId": "ae927bcb-c6a9-4e13-bed9-c7f846a443b0",
+                "entryViewId": null,
+                "staySeconds": 5,
+                "invitation": null,
+                "transition": "cut"
+              }
+            ],
+            "guides": [
+              {
+                "id": "3ff99ddd-e66c-4704-9589-6dd3399c99a3",
+                "label": "Tour",
+                "stopIds": [
+                  "484bc60a-5e48-49ef-9c56-ace848855e8a"
+                ],
+                "pacing": "automatic"
+              }
+            ],
+            "detours": []
+          }
+        ]
+      }
+    },
+    "resources": {
+      "header": {
+        "domain": "resources",
+        "unitId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa:resources",
+        "formatVersion": 4,
+        "contentRevision": "sha256-bd2e4ccb82b002ecc284ade02c94b0e11a08ffa00c33033d711a02da3b8394a8"
+      },
+      "data": {
+        "formatVersion": 4,
+        "resources": [
+          {
+            "kind": "texture",
+            "id": "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+            "contentRevision": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+            "pin": {
+              "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+              "mime": "image/png",
+              "size": 849,
+              "locator": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "texture",
+            "id": "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+            "contentRevision": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+            "pin": {
+              "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+              "mime": "image/png",
+              "size": 544,
+              "locator": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "texture",
+            "id": "a41302e0-9278-4e49-aa51-c2e47249294d",
+            "contentRevision": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+            "pin": {
+              "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+              "mime": "image/png",
+              "size": 827,
+              "locator": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d"
+            },
+            "unresolved": null
+          },
+          {
+            "kind": "material",
+            "id": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+            "contentRevision": "sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90",
+            "pin": null,
+            "unresolved": null,
+            "material": {
+              "recipe": {
+                "profile": "pbr-metallic-roughness/v1",
+                "color": "#ffffff",
+                "roughness": 1,
+                "metalness": 1,
+                "occlusionStrength": 1,
+                "normalScale": 1,
+                "mapping": {
+                  "kind": "target",
+                  "metric": {
+                    "tileMeters": [
+                      1,
+                      1
+                    ],
+                    "rotation": 0,
+                    "offset": [
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "maps": {
+                  "color": {
+                    "image": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81"
+                  },
+                  "normal": {
+                    "image": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                    "convention": "+Y"
+                  },
+                  "roughness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "g",
+                    "invert": false
+                  },
+                  "metalness": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "b",
+                    "invert": false
+                  },
+                  "occlusion": {
+                    "image": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                    "component": "r",
+                    "invert": false
+                  }
+                }
+              },
+              "images": [
+                {
+                  "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+                  "source": {
+                    "textureId": "1a2a2afb-f861-4acc-90e3-2ab74219d20a"
+                  }
+                },
+                {
+                  "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+                  "source": {
+                    "textureId": "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+                  }
+                },
+                {
+                  "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+                  "source": {
+                    "textureId": "a41302e0-9278-4e49-aa51-c2e47249294d"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
