@@ -43,7 +43,7 @@ mount(PreparedGallery, {
 			target: [...view.target] as [number, number, number],
 			fov: view.fov,
 		},
-		sky: envelope.units.scene.data.sky ?? skyFromPreset('overcast', 0),
+		sky: envelope.units.scene.data.environment?.sky ?? skyFromPreset('overcast', 0),
 		projectId,
 		pins,
 	},
