@@ -96,6 +96,7 @@ type ProbeRecords = {
 	readonly dimensions: Map<string, TextureDimensions>;
 	readonly channels: Map<string, 1 | 2 | 3 | 4>;
 	readonly previews: Map<string, string>;
+	readonly onCarrierVerified?: (uri: string) => void;
 };
 
 /** Construct the canonical project URI for one verified asset id. */
@@ -123,10 +124,9 @@ function publishProbe(
 	blob: Blob,
 	texture: ThreeTexture,
 	sourceBytes: number,
-	onCarrierVerified?: (uri: string) => void,
 ): void {
 	if (recordProbe(records, assetId, probe, blob)) {
-		onCarrierVerified?.(projectUri(assetId));
+		records.onCarrierVerified?.(projectUri(assetId));
 	}
 	(texture.userData ??= {}).s8SourceBytes = sourceBytes;
 	(texture.userData ??= {}).carrierChannels = probe.channels;
@@ -147,7 +147,12 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 	/** Verified storing channels per project asset, from the probed bytes. */
 	const carrierChannels = new Map<string, 1 | 2 | 3 | 4>();
 	const previewUris = new Map<string, string>();
-	const probeRecords = { dimensions, channels: carrierChannels, previews: previewUris };
+	const probeRecords: ProbeRecords = {
+		dimensions,
+		channels: carrierChannels,
+		previews: previewUris,
+		onCarrierVerified: input.onCarrierVerified,
+	};
 	const prepared = new Set<string>();
 	/** The pin each prepared URI was loaded under, so a changed pin invalidates it. */
 	const preparedPins = new Map<string, string>();
@@ -276,7 +281,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					throw new Error('The project texture scope is closed.');
 				}
 				const texture = new ThreeTextureClass(bitmap);
-				publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length, input.onCarrierVerified);
+				publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length);
 				return texture;
 			}
 		}
@@ -298,7 +303,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 				signal.throwIfAborted();
 				throw new Error('The project texture scope is closed.');
 			}
-			publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length, input.onCarrierVerified);
+			publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length);
 			return texture;
 		} finally {
 			URL.revokeObjectURL(url);
