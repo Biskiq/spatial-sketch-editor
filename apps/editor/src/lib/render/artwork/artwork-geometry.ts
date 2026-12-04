@@ -60,3 +60,11 @@ export function artworkMatGeometry(spec: Spec<'artwork-mat'>): BufferGeometry {
 export function artworkBackingGeometry(spec: Spec<'artwork-backing'>): BufferGeometry {
 	return new PlaneGeometry(spec.width, spec.height);
 }
+
+/** Unit plane vertex order is top-left, top-right, bottom-left, bottom-right. */
+export function artworkImageGeometry(spec: Spec<'artwork-image'>): BufferGeometry {
+	const geometry = new PlaneGeometry();
+	const uv = geometry.getAttribute('uv');
+	for (let i = 0; i < 4; i++) uv.setXY(i, spec.uv[2 * i], spec.uv[2 * i + 1]);
+	return geometry;
+}

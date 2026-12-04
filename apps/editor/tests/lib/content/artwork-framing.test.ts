@@ -133,11 +133,15 @@ describe('Artwork hanging guides', () => {
 	});
 });
 
-async function acceptedCoordinator(entity: SceneArtworkEntity, shelf = [OLD_ENTRY]) {
+async function acceptedCoordinator(
+	entity: SceneArtworkEntity,
+	shelf = [OLD_ENTRY],
+	extra: SceneArtworkEntity[] = []
+) {
 	const { createUnitCoordinator, createUnitProject } = await import('../authoring/__fixtures__/unit-envelope-fixtures');
 	const { createArtworkPlanners } = await import('@portfolio/project-model/scene-planning');
 	const baseline = await createUnitProject({
-		id: 'project:artwork-framing', name: 'Artwork framing', scene: scene([entity], shelf)
+		id: 'project:artwork-framing', name: 'Artwork framing', scene: scene([entity, ...extra], shelf)
 	});
 	return createUnitCoordinator({ baseline, planners: createArtworkPlanners() });
 }
@@ -280,5 +284,118 @@ describe('Artwork framing history and Replace image', () => {
 		});
 		expect(refusedMismatch.kind).toBe('rejected');
 		expect(sceneData().data.artworkLibrary).toEqual([OLD_ENTRY]);
+	});
+});
+
+describe('Project Scene Trim', () => {
+	const image = { ...OLD_IMAGE, pixelWidth: 800, pixelHeight: 600 };
+	const entry = { ...image, name: OLD_ENTRY.name };
+	const original = artwork({ source: { kind: 'image', ...image } });
+	const trim = { center: [0.5, 0.5], size: [0.5, 0.75], angle: 0 } as const;
+
+	it('admits Trim only through Scene 16 and normalizes the identity rectangle', async () => {
+		const { validateSceneDocument } = await import('@portfolio/project-model/scene-codec');
+		const input = scene([{ ...original, trim }], [entry]);
+		const current = validateCameraFreeScenePayload(input);
+		expect(current.success).toBe(true);
+		expect(validateCameraFreeScenePayload({ ...input, formatVersion: 15 })).toMatchObject({
+			success: false, issues: expect.arrayContaining([expect.objectContaining({ code: 'unsupported_format_version' })]),
+		});
+		expect(validateSceneDocument({ ...input, formatVersion: 1, navigationNodes: [], connections: [] })).toMatchObject({
+			success: false, issues: expect.arrayContaining([expect.objectContaining({ path: '$.entities[0].trim', code: 'unknown_property' })]),
+		});
+		const identity = validateCameraFreeScenePayload(scene([
+			{ ...original, trim: { center: [0.5, 0.5], size: [1, 1], angle: -0 } }
+		], [entry]));
+		expect(identity.success && identity.value.entities[0]).not.toHaveProperty('trim');
+		expect(validateCameraFreeScenePayload(scene([
+			{ ...original, frame: { ...GALLERY, glazing: 'clear' } as ArtworkFrame }
+		], [entry])).success).toBe(false);
+	});
+
+	it('applies one Trim, clears it on a source swap, and restores both through Undo', async () => {
+		const { ARTWORK_REPLACE, ARTWORK_TRIM } = await import('@portfolio/project-model/scene-planning');
+		const coordinator = await acceptedCoordinator(original, [entry]);
+		const sceneUnit = () => coordinator.current().source.units.scene;
+		const accept = (kind: string, payload: { assetId: string; trim: unknown } | { entry: typeof NEW_ENTRY }) =>
+			coordinator.accept({
+				version: 1, kind, operationId: crypto.randomUUID(),
+				expectedRevision: coordinator.acceptedRevision(), payload: JSON.parse(JSON.stringify(payload)),
+				targets: [{
+					version: 1, domain: 'scene',
+					revision: { kind: 'exact', contentRevision: sceneUnit().header.contentRevision },
+					subject: { kind: 'entity', id: original.id }, instancePath: [],
+					location: { kind: 'project-root' }, componentId: null, capabilityId: null
+				}], allocatedIds: [], capturedInputs: []
+			});
+		expect((await accept(ARTWORK_TRIM, { assetId: NEW_IMAGE.assetId, trim })).kind).toBe('rejected');
+		expect((await accept(ARTWORK_TRIM, { assetId: image.assetId, trim })).kind).toBe('accepted');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect((await accept(ARTWORK_REPLACE, { entry: NEW_ENTRY })).kind).toBe('accepted');
+		expect(sceneUnit().data.entities[0]).not.toHaveProperty('trim');
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual(original);
+	});
+
+	it('keeps two hangings of one source independent through Trim, fit, frame and Undo', async () => {
+		const { ARTWORK_TRIM } = await import('@portfolio/project-model/scene-planning');
+		const { artworkLightRectangle } = await import('$lib/authoring/look/light-recipes');
+		const { describeSceneArtwork } = await import('$lib/render/scene-render-description');
+		const second = artwork({
+			id: 'artwork-2', name: 'Second print', position: [1.6, 1.4, 0],
+			source: { kind: 'image', ...image }
+		});
+		const coordinator = await acceptedCoordinator(original, [entry], [second]);
+		const sceneUnit = () => coordinator.current().source.units.scene;
+		const target = (id: string) => ({
+			version: 1 as const, domain: 'scene' as const,
+			revision: { kind: 'exact' as const, contentRevision: sceneUnit().header.contentRevision },
+			subject: { kind: 'entity' as const, id }, instancePath: [],
+			location: { kind: 'project-root' as const }, componentId: null, capabilityId: null
+		});
+		const applyTrim = (id: string, next: unknown) => coordinator.accept({
+			version: 1, kind: ARTWORK_TRIM, operationId: crypto.randomUUID(),
+			expectedRevision: coordinator.acceptedRevision(),
+			payload: { assetId: image.assetId, trim: JSON.parse(JSON.stringify(next)) },
+			targets: [target(id)], allocatedIds: [], capturedInputs: []
+		});
+		const before = describeSceneArtwork(original);
+		const neighbourBefore = describeSceneArtwork(second);
+
+		expect((await applyTrim(original.id, trim)).kind).toBe('accepted');
+		const [trimmed, neighbour] = sceneUnit().data.entities;
+		expect(trimmed).toEqual({ ...original, trim });
+		expect(neighbour).toEqual(second);
+		if (trimmed?.kind !== 'artwork') throw new Error('Expected Artwork');
+		expect([trimmed.id, trimmed.widthMeters]).toEqual([original.id, 1]);
+
+		const fitted = describeSceneArtwork(trimmed);
+		expect(fitted.imageSize).toEqual([1, 1.125]);
+		expect(fitted.bodyKey).not.toBe(before.bodyKey);
+		expect(fitted.frame!.geometry.outerHeight).not.toBe(before.frame!.geometry.outerHeight);
+		expect(artworkLightRectangle(trimmed).halfHeight)
+			.not.toBe(artworkLightRectangle(original).halfHeight);
+		// The neighbour keeps its own fit, frame and Light it rectangle.
+		expect(neighbour?.kind === 'artwork' ? describeSceneArtwork(neighbour) : null)
+			.toEqual(neighbourBefore);
+		expect(neighbour?.kind === 'artwork' ? artworkLightRectangle(neighbour) : null)
+			.toEqual(artworkLightRectangle(second));
+
+		const guides = artworkHangingGuides({ entities: sceneUnit().data.entities }, trimmed, 0);
+		expect(guides[0]).toMatchObject({ kind: 'eye', y: 1.5 });
+		expect(guides.some((guide) => guide.subjectId === 'artwork-2')).toBe(true);
+
+		const otherTrim = { center: [0.4, 0.5], size: [0.6, 0.8], angle: -0.1 };
+		expect((await applyTrim(second.id, otherTrim)).kind).toBe('accepted');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect(sceneUnit().data.entities[1]).toEqual({ ...second, trim: otherTrim });
+
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual({ ...original, trim });
+		expect(sceneUnit().data.entities[1]).toEqual(second);
+		expect((await coordinator.undo()).kind).toBe('restored');
+		expect(sceneUnit().data.entities[0]).toEqual(original);
 	});
 });

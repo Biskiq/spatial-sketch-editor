@@ -100,6 +100,7 @@ import StageMatGround from './StageMatGround.svelte';
 		textureRevision = 0,
 		artworkScope = null,
 		artworkGhost = null,
+		artworkTrimPreview = null,
 		onArtworkError,
 		plan = null,
 		planAppearance = 'paper',
@@ -168,6 +169,7 @@ import StageMatGround from './StageMatGround.svelte';
 		textureRevision?: number;
 		artworkScope?: ArtworkScope | null;
 		artworkGhost?: SceneArtworkEntity | null;
+		artworkTrimPreview?: SceneArtworkEntity | null;
 		onArtworkError?: (message: string) => void;
 		/** The facade's retained Plan: the drawing and the hit path share this object. */
 		plan?: PlanEvaluation | null;
@@ -307,22 +309,22 @@ import StageMatGround from './StageMatGround.svelte';
 	 */
 	const renderScene = $derived(mergeLightPreview(scene, lightPreview));
 	// A live Artwork manipulation draws one opaque ghost; the accepted body is
-	// hidden so the drag never shows two copies of the same Artwork.
 	const entityScene = $derived(
 		artworkGhost === null || !renderScene.entities.some((entity) => entity.id === artworkGhost.id)
 			? renderScene
 			: { ...renderScene, entities: renderScene.entities.filter((entity) => entity.id !== artworkGhost.id) }
 	);
-	/** The architectural shell's group: Studio's World context mutes it like the other bodies. */
+	const trimScene = $derived(artworkTrimPreview === null ? entityScene : {
+		...entityScene,
+		entities: entityScene.entities.map((entry) => entry.id === artworkTrimPreview?.id ? artworkTrimPreview : entry),
+	});
 	let layoutGroup = $state.raw<Object3D | null>(null);
-	/** The Studio mat unmounts everything but the scoped root: unmounted roots cannot be picked. */
 	const matStudio = $derived(studio?.context === 'mat');
 	const drawnScene = $derived(
 		matStudio
-			? { ...entityScene, entities: entityScene.entities.filter((entity) => entity.id === studio?.rootId) }
-			: entityScene
+			? { ...trimScene, entities: trimScene.entities.filter((entity) => entity.id === studio?.rootId) }
+			: trimScene
 	);
-	// One reveal for the sheet, grid, ink and Camera mask (see `paperStageComposition`).
 	const paperComposition = $derived(
 		paperStageComposition({ evaluation, appearance: planAppearance, framed: framedViewport !== null, hasPlan: plan !== null })
 	);
@@ -410,8 +412,8 @@ import StageMatGround from './StageMatGround.svelte';
 		entityRenderRevision += 1;
 		scenePick.refresh();
 	}
-	function registerSceneRoot(id: string, root: import('three').Object3D): () => void {
-		const unregister = scenePick.register(id, root);
+	const registerSceneRoot: typeof scenePick.register = (id, root, acceptHit) => {
+		const unregister = scenePick.register(id, root, acceptHit);
 		sceneRootRevision += 1;
 		// A primitive mounts in the same render as its root; a model's fallback can
 		// still mount on the next frame. Ask once more after children settle.
@@ -424,7 +426,7 @@ import StageMatGround from './StageMatGround.svelte';
 			unregister();
 			sceneRootRevision += 1;
 		};
-	}
+	};
 </script>
 
 <CanvasHost surface="stage" {capturedPointers}>
@@ -537,10 +539,8 @@ import StageMatGround from './StageMatGround.svelte';
 		includeLights={sky !== null}
 		onFormRendererReady={formRendererReady}
 		onEntityRenderable={entityRendererReady}
-		onEntityRoot={(id, root) =>
-			// The placement candidate renders, but it is not an authored or pickable
-			// entity: keep it out of the Stage pick registry.
-			id === LIGHT_PREVIEW_CANDIDATE_ID ? () => {} : registerSceneRoot(id, root)}
+		onEntityRoot={(id, root, acceptHit) =>
+			id === LIGHT_PREVIEW_CANDIDATE_ID ? () => {} : registerSceneRoot(id, root, (hit) => artworkTrimPreview?.id !== id && (acceptHit?.(hit) ?? true))}
 	/>
 	{#if paperReveal !== null && gridVisible}
 		<StageGrid {evaluation} {datumMeters} {contentBounds} fade={paperReveal.sheet} />

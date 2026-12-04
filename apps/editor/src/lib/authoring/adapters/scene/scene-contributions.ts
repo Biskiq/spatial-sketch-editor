@@ -265,6 +265,12 @@ function formScreenHeight(
 	};
 }
 
+const artworkTrimTask = {
+	id: 'artwork-trim',
+	taskKind: 'artwork-trim',
+	label: 'Crop and Straighten',
+};
+
 export function createSceneContributions(
 	services: StageAdapterServices,
 	context: StageAdapterContext,
@@ -272,11 +278,8 @@ export function createSceneContributions(
 	group: SceneGroupSession,
 ): SceneContributions {
 	const source = stageScene(context.snapshot);
-	// The same projection Paper draws: the accepted runtime Scene the route hands
-	// to the Canvas, not a second projection of the authored unit document.
 	const runtimeScene = context.snapshot.domain.scene;
 	const footprints = planSceneFootprintsFor(runtimeScene, runtimeScene.modelFootprints).footprints;
-	/** The live group, or `null` when it is no longer in the accepted Scene. */
 	const clusterById = (clusterId: string) =>
 		sceneClusterById(stageScene(services.stage.snapshot()), clusterId);
 
@@ -460,10 +463,6 @@ export function createSceneContributions(
 			})),
 		],
 		hostTools: ['erase', 'measure', 'paint'],
-		/**
-		 * Paint assigns a whole Scene object. Artwork keeps its own surface, and a
-		 * Light is owned by the Light adapter, so neither is paintable here.
-		 */
 		paintAnswer(hit) {
 			if (hit.reference?.domain !== 'scene' || hit.sourceKind !== 'entity') {
 				return { kind: 'refused', message: 'That subject has no Finish.' };
@@ -616,6 +615,7 @@ export function createSceneContributions(
 			};
 		},
 		tasks: [
+			artworkTrimTask,
 			{
 				id: SCENE_PLACE_TASK,
 				taskKind: SCENE_PLACE_KIND,

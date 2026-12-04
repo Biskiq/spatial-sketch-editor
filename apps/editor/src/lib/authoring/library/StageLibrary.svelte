@@ -1,25 +1,6 @@
 <script lang="ts">
-	/**
-	 * The professional Library sheet.
-	 *
-	 * One Stage-bounded surface in the measured shell lanes (a bottom sheet in portrait): a kind rail with the Materials families nested under
-	 * it, sources, attribute filters, a searchable grid of square cards and a
-	 * detail pane. Browse cards use `FinishTile` sample-tile derivatives only;
-	 * the one active detail asks the Stage's inspection host for a live draw
-	 * and releases it on change or close.
-	 *
-	 * **One action per card.** Click and keyboard activation do what the
-	 * invocation says, shown before activation in the context line:
-	 * Paint arms (zero writes), Replace assigns to the captured target, Swap
-	 * changes the Card target's material and keeps its treatment, and ordinary
-	 * browse arms Paint for curated cards or selects a project Finish's users.
-	 * The separate detail control never chooses. Shift keeps the Library open
-	 * when choosing a material for Paint, Replace or Swap. A stale or unsupported target refuses in place.
-	 *
-	 * The last browse view is session state the route holds; detail is local and
-	 * ends with the sheet. *Customise…* hands the chosen Finish to the Material
-	 * editor, which owns the draft.
-	 */
+	import type { ArtworkThumbnailLoader } from './artwork-thumbnails';
+	/** The Stage Library owns browse state. Live Finish details use the Stage inspection host. */
 	import { onMount, untrack } from 'svelte';
 	import type { ArtworkLibraryEntry } from '@portfolio/project-model/artwork';
 	import type { MaterialId } from '@portfolio/project-model/scene';
@@ -78,6 +59,9 @@ import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 		onToggleFavourite,
 		onObject,
 		onArtwork,
+		onArtworkAsFinish,
+		loadArtworkThumbnail,
+		artworkThumbnailGeneration = '',
 		onArtworkImport,
 		onMaterialImport,
 		onLook
@@ -118,6 +102,9 @@ import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 		onToggleFavourite: (key: string) => void;
 		onObject: (assetId: string) => void;
 		onArtwork: (entry: ArtworkLibraryEntry) => void;
+		loadArtworkThumbnail?: ArtworkThumbnailLoader;
+		artworkThumbnailGeneration?: string;
+		onArtworkAsFinish?: (entry: ArtworkLibraryEntry) => void;
 		onArtworkImport: (files: File[]) => void;
 		onMaterialImport?: (files: readonly File[], invoker?: HTMLElement | null) => void;
 		onLook: (id: string) => void;
@@ -589,6 +576,7 @@ import type { WorldLightSample } from '$lib/render/materials/inspection-world';
 		onToggleFavourite={onToggleFavourite}
 		onObject={onObject}
 		onArtwork={onArtwork}
+		{...{ onArtworkAsFinish, loadArtworkThumbnail, artworkThumbnailGeneration }}
 		onLook={onLook}
 		detail={selectedCard !== null && kind === 'materials' ? materialDetail : undefined}
 		onShowProject={() => { source = 'project'; selectedKey = null; }}

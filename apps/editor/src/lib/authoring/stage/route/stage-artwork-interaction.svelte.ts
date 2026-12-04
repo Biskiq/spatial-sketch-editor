@@ -36,6 +36,7 @@ import {
 	type ArtworkCorner,
 } from '$lib/authoring/artwork/artwork-resize';
 import { artworkHangingGuides, snapArtworkHeight } from '$lib/authoring/artwork/artwork-hanging';
+import { acceptedArtworkBaseY, artworkBaseY } from '$lib/authoring/artwork/artwork-base';
 import { artworkCommand } from '$lib/authoring/artwork/artwork-command';
 import { artworkPlacement, isArtworkWallFace } from '$lib/authoring/artwork/artwork-placement';
 import {
@@ -47,21 +48,9 @@ import {
 	artworkWallIsCurved,
 } from '$lib/authoring/artwork/artwork-wall-move';
 import { createArtworkAuthoring } from '$lib/authoring/artwork/artwork-authoring.svelte';
-import { sceneEntitySurfaceBaseY } from '../scene-subject-base';
-import { wallBaseY } from '../subject-base';
-
-/**
- * The base a new Artwork stands on: the hit Wall's own Level base, or the
- * working datum when it is created in free air (ML6b).
- */
-function artworkBaseY(
-	domain: Parameters<typeof wallBaseY>[0],
-	hit: { readonly wallId?: string } | null,
-): number {
-	return hit?.wallId === undefined ? domain.datumMeters : wallBaseY(domain, hit.wallId);
-}
 import type { ProjectApi } from '$lib/platform/project-persistence';
 import type { ScenePickSource } from '$lib/authoring/scene/scene-pick-source';
+import { sceneEntitySurfaceBaseY } from '../scene-subject-base';
 import type { StageAdapterServices } from '../stage-adapter-host';
 import type { StageCandidatePreviewView, StageFacade } from '../stage-facade';
 import type { StagePressTracker } from '../stage-input';
@@ -96,6 +85,10 @@ export type StageArtworkInteractionInput = {
 	readonly press: StagePressTracker;
 	readonly capturePointer: (target: Element, pointerId: number) => boolean;
 	readonly onNotice: (message: string) => void;
+	/** True while this exact source's alpha readback is terminally unavailable. */
+	readonly artworkPickingUnavailable?: (assetId: string) => boolean;
+	/** Retry through the route's Artwork image lease recovery. */
+	readonly retryArtworkPicking?: (assetId: string) => void;
 	readonly onSelect: (services: StageAdapterServices, id: string) => void;
 	/** The shell's Select command, run before an imported file is placed. */
 	readonly selectTool: () => void;
@@ -103,20 +96,32 @@ export type StageArtworkInteractionInput = {
 
 export type StageArtworkInteraction = ReturnType<typeof createStageArtworkInteraction>;
 
-function hangingBaseYFor(
-	facade: () => StageFacade | null,
-	resize: StageArtworkResizeDrag | null,
-	ghost: SceneArtworkEntity | null,
-): number {
-	const snapshot = facade()?.snapshot();
-	if (resize !== null) return resize.baseY;
-	if (snapshot === undefined) return 0;
-	return ghost === null
-		? snapshot.domain.datumMeters
-		: sceneEntitySurfaceBaseY(snapshot.domain, ghost.position);
+function pickArtworkWall(input: StageArtworkInteractionInput, ray: PointerRay, except?: string) {
+	const stage = input.facade();
+	if (stage === null) return null;
+	const snapshot = stage.snapshot();
+	return input.pickVisibleFace(
+		ray,
+		snapshot.domain.scene,
+		(candidate) => isArtworkWallFace(candidate, snapshot.domain.geometry),
+		{ except },
+	);
+}
+
+function readAcceptedArtworkBaseY(input: StageArtworkInteractionInput, entity: SceneArtworkEntity) {
+	const snapshot = input.facade()?.snapshot();
+	const base = snapshot && sceneEntitySurfaceBaseY(snapshot.domain, entity.position);
+	return acceptedArtworkBaseY(
+		snapshot,
+		entity,
+		(ray) => pickArtworkWall(input, ray, entity.id),
+		base,
+	);
 }
 
 export function createStageArtworkInteraction(input: StageArtworkInteractionInput) {
+	const wallHit = (ray: PointerRay, except?: string) => pickArtworkWall(input, ray, except);
+	const acceptedBaseY = (entity: SceneArtworkEntity) => readAcceptedArtworkBaseY(input, entity);
 	const authoring = createArtworkAuthoring({
 		api: input.api,
 		services: input.services,
@@ -124,14 +129,14 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		isSaved: input.isSaved,
 		notice: input.onNotice,
 		select: input.onSelect,
+		baseY: acceptedBaseY,
+		pickingUnavailable: input.artworkPickingUnavailable,
+		retryPicking: input.retryArtworkPicking,
 	});
-
 	let resize = $state.raw<StageArtworkResizeDrag | null>(null);
 	let resizeGhost = $state.raw<SceneArtworkEntity | null>(null);
 	let resizeBlocked = $state(false);
-	/** The pointer's local Stage point, the fallback anchor for an Artwork need chip. */
 	let placementCss = $state<readonly [number, number] | null>(null);
-
 	/**
 	 * The Artwork placement lifecycle's one Stage chip. The ghost's
 	 * projected centre anchors Click / Placing / refusal text; before any pose
@@ -170,7 +175,6 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		};
 	});
 
-	/** The one live proposal that can carry hanging guides: placement or Move. */
 	const hangingCandidate = $derived.by<SceneArtworkEntity | null>(() => {
 		const active = resize;
 		if (active !== null) return active.mode === 'move' ? resizeGhost : null;
@@ -184,31 +188,24 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		resizeBlocked = false;
 	}
 
-	function wallHit(ray: PointerRay) {
-		const stage = input.facade();
-		if (stage === null) return null;
-		const snapshot = stage.snapshot();
-		return input.pickVisibleFace(ray, snapshot.domain.scene, (candidate) =>
-			isArtworkWallFace(candidate, snapshot.domain.geometry),
-		);
-	}
-
 	function isHungNow(entity: SceneArtworkEntity): boolean {
-		return artworkIsHung(entity.position, entity.rotation[1], wallHit);
+		return artworkIsHung(entity.position, entity.rotation[1], (ray) => wallHit(ray, entity.id));
 	}
 
 	function startsWallBound(entity: SceneArtworkEntity): boolean {
 		const stage = input.facade();
 		if (stage === null) return false;
 		const snapshot = stage.snapshot();
-		const back = artworkBackWallHit(entity.position, entity.rotation[1], wallHit);
+		const back = artworkBackWallHit(entity.position, entity.rotation[1], (ray) =>
+			wallHit(ray, entity.id),
+		);
 		if (back === null || back.wallId === undefined || back.distanceMeters > 0.01) return false;
 		return artworkFitsWall(
 			entity.position,
 			entity.rotation[1],
 			artworkOuterSize(entity),
 			back.wallId,
-			wallHit,
+			(ray) => wallHit(ray, entity.id),
 			{ curved: artworkWallIsCurved(back, snapshot.domain.geometry) },
 		);
 	}
@@ -237,10 +234,9 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			reading === null ? null : pointerRay([event.clientX, event.clientY], reading, reading.token);
 		const startPoint =
 			mode === 'move' && ray?.kind === 'ray' ? artworkPlanePoint(entity, ray.ray) : null;
-		// An already-overhanging Artwork starts in free move (fix.md §7.3), while a
-		// hung Artwork that still fits follows its wall.
+		// Only a hung Artwork that still fits follows its wall.
 		const hung = mode === 'move' && startsWallBound(entity);
-		const baseY = sceneEntitySurfaceBaseY(stage.snapshot().domain, entity.position);
+		const baseY = acceptedBaseY(entity);
 		resize = {
 			entity,
 			mode,
@@ -274,17 +270,17 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			// A plain drag follows whatever wall face is under the pointer. Shift
 			// keeps the historical free-plane move (used to pull Artwork off a wall).
 			if (!drag.shift) {
-				const hit = wallHit(ray.ray);
+				const hit = wallHit(ray.ray, drag.entity.id);
 				if (hit !== null && hit.wallId !== undefined) {
 					const forward = new Vector3(...reading.target)
 						.sub(new Vector3(...reading.eye))
 						.normalize()
 						.toArray();
-					const nextBaseY = artworkBaseY(snapshot.domain, hit);
+					const nextBaseY = artworkBaseY(snapshot, hit.wallId);
 					const pose = artworkPlacement(
 						ray.ray,
 						hit,
-						nextBaseY,
+						snapshot.domain.levels[0]?.elevationMeters ?? 0,
 						reading.eye,
 						forward,
 						snapshot.domain.geometry,
@@ -301,7 +297,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 							candidate.rotation[1],
 							artworkOuterSize(drag.entity),
 							hit.wallId,
-							wallHit,
+							(ray) => wallHit(ray, drag.entity.id),
 							{ curved: artworkWallIsCurved(hit, snapshot.domain.geometry) },
 						);
 						drag.baseY = artworkBaseAfterWallFit(drag.baseY, nextBaseY, fits);
@@ -315,7 +311,6 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 					}
 				}
 				if (drag.lastPassing !== null) {
-					// A gap, doorway or the floor holds the last pose without an edge tag.
 					drag.blocked = false;
 					return drag.lastPassing;
 				}
@@ -372,24 +367,30 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		const ray = pointerRay([event.clientX, event.clientY], reading, reading.token);
 		if (ray.kind !== 'ray') return null;
 		const snapshot = stage.snapshot();
-		const hit = input.pickVisibleFace(ray.ray, snapshot.domain.scene, (candidate) =>
-			isArtworkWallFace(candidate, snapshot.domain.geometry),
-		);
+		const hit = wallHit(ray.ray);
 		const forward = new Vector3(...reading.target)
 			.sub(new Vector3(...reading.eye))
 			.normalize()
 			.toArray();
-		return artworkPlacement(
+		const pose = artworkPlacement(
 			ray.ray,
 			hit,
-			artworkBaseY(snapshot.domain, hit),
+			snapshot.domain.levels[0]?.elevationMeters ?? 0,
 			reading.eye,
 			forward,
 			snapshot.domain.geometry,
 		);
+		if (pose === null) return null;
+		return {
+			...pose,
+			baseY: artworkBaseY(
+				snapshot,
+				hit?.wallId,
+				sceneEntitySurfaceBaseY(snapshot.domain, pose.position),
+			),
+		};
 	}
 
-	/** The one pointer-move branch: captured resize, then the armed placement ghost. */
 	function pointerMove(event: PointerEvent): void {
 		if (resize?.pointerId === event.pointerId) {
 			resizeGhost = readResize(event);
@@ -404,7 +405,6 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		if (event.buttons === 0) authoring.move(poseAt(event));
 	}
 
-	/** A captured Artwork resize owns this release; `false` falls through. */
 	function pointerUp(event: PointerEvent): boolean {
 		if (resize?.pointerId !== event.pointerId) return false;
 		void finishResize(event);
@@ -423,7 +423,6 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		return true;
 	}
 
-	/** Escape cancels the live resize first, then the armed placement. */
 	function escape(): boolean {
 		if (resize !== null) {
 			cancelResize();
@@ -488,7 +487,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		get placementPrompt() {
 			return authoring.placementPrompt;
 		},
-		get resize(): StageArtworkResizeDrag | null {
+		get resize() {
 			return resize;
 		},
 		get resizeGhost(): SceneArtworkEntity | null {
@@ -500,14 +499,18 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		get hangingCandidate(): SceneArtworkEntity | null {
 			return hangingCandidate;
 		},
-		hangingBaseY: () => hangingBaseYFor(input.facade, resize, authoring.ghost),
+		hangingBaseY: () => resize?.baseY ?? authoring.ghostBaseY,
 		get placementCandidate(): StageCandidatePreviewView | null {
 			return placementCandidate;
+		},
+		get trimPreview() {
+			return authoring.trimPreview;
 		},
 		get card() {
 			return authoring.card;
 		},
 		arm,
+		baseY: acceptedBaseY,
 		cancel(): void {
 			authoring.cancel();
 		},

@@ -148,6 +148,38 @@ export async function readVerifiedArtwork(
 	return content;
 }
 
+export async function readArtworkForFinish(
+	api: ProjectApi,
+	projectId: string,
+	entry: ArtworkLibraryEntry,
+	signal: AbortSignal,
+	expectedPin?: ProjectImagePin | null,
+): Promise<ImportedProjectImage> {
+	const row = (await api.listAssets(projectId, signal)).find(
+		(candidate) => candidate.id === entry.assetId,
+	);
+	if (
+		!ready(row) ||
+		!row.sha256 ||
+		!row.byteSize ||
+		(row.mime !== 'image/png' && row.mime !== 'image/jpeg' && row.mime !== 'image/webp')
+	) {
+		throw new Error('Artwork image is unavailable in this project.');
+	}
+	if (
+		expectedPin &&
+		(expectedPin.hash !== row.sha256 ||
+			expectedPin.mime !== row.mime ||
+			expectedPin.size !== row.byteSize)
+	) {
+		throw new Error('Artwork image differs from the saved source.');
+	}
+	const content = await readVerifiedArtwork(api, projectId, entry, signal, row);
+	await verifyArtworkDecode(content.bytes, content.mime, entry);
+	signal.throwIfAborted();
+	return { ...entry, mime: row.mime, byteSize: row.byteSize, sha256: row.sha256 };
+}
+
 export async function verifyArtworkLibrary(
 	api: ProjectApi,
 	projectId: string,

@@ -21,6 +21,7 @@ export function createLibraryHost(input: {
 		libraryTarget(): NonNullable<LibraryProps['target']> | null;
 		readonly librarySwap: LibraryProps['swap'];
 		readonly busy: boolean;
+		useArtworkAsFinish(entry: ArtworkLibraryEntry): Promise<void>;
 		clearLibrarySwap(): void;
 		pickMaterialKey(key: string): void;
 		applyLibraryFinish(ref: NonNullable<LibraryFinishEntry['ref']>): Promise<boolean>;
@@ -43,6 +44,8 @@ export function createLibraryHost(input: {
 	readonly previewing: () => boolean;
 	readonly available: () => boolean;
 	readonly finishTileSource: (finishId: string) => FinishTileSource | null;
+	readonly loadArtworkThumbnail?: LibraryProps['loadArtworkThumbnail'];
+	readonly artworkThumbnailGeneration?: () => string;
 	readonly armArtwork: (entry: ArtworkLibraryEntry) => void;
 	readonly importArtwork: (files: File[]) => Promise<unknown>;
 	readonly importMaterial: (
@@ -240,10 +243,18 @@ export function createLibraryHost(input: {
 		},
 		onToggleFavourite: (key) => input.finishes().toggleFavouriteMaterial(key),
 		onObject: (id) => input.commands().pickWorldObject(id),
+		loadArtworkThumbnail: input.loadArtworkThumbnail,
+		get artworkThumbnailGeneration() {
+			return input.artworkThumbnailGeneration?.() ?? '';
+		},
 		onArtwork(entry) {
 			closeLibrary();
 			input.commands().selectTool();
 			input.armArtwork(entry);
+		},
+		onArtworkAsFinish(entry) {
+			closeLibrary();
+			void input.finishes().useArtworkAsFinish(entry);
 		},
 		onArtworkImport(files) {
 			closeLibrary();

@@ -96,7 +96,7 @@ type ArtworkRectangle = {
 export function artworkLightRectangle(entity: SceneArtworkEntity): ArtworkRectangle {
 	const layout = artworkFrameLayout(
 		entity.widthMeters,
-		artworkHeight(entity.widthMeters, entity.source),
+		artworkHeight(entity.widthMeters, entity.source, entity.trim),
 		entity.frame,
 	);
 	const halfWidth = layout.outerWidth / 2;

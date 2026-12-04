@@ -21,6 +21,7 @@ export {
 	ARTWORK_PLACE,
 	ARTWORK_REPLACE,
 	ARTWORK_TRANSFORM,
+	ARTWORK_TRIM,
 	createArtworkPlanners,
 } from './artwork-planners';
 

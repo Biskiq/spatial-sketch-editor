@@ -274,8 +274,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 						// and a later selection does not rebuild every contribution; the
 						// selection at the moment of opening is the target that was acted on.
 						// `selectionState` is the canonical selection and is populated by both
-						// selection paths; the convenience `selection` view is null when the
-						// caller used `setSelection` without a plan representation.
+						// selection paths, including `setSelection` without a plan representation.
 						const primary = context.selectionState().primary;
 						const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
 						const content = profile.open(liveTarget ?? task.targetRef?.sourceId ?? null, context);
@@ -286,6 +285,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 						profile.taskClosed();
 						publishProfileRevision(null, profile.session);
 					}
+					if (task.kind === 'artwork-trim') return null;
 					placement.openTask(task.kind);
 					if (task.kind === SCENE_IMPORT_KIND) {
 						return {

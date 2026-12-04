@@ -18,6 +18,7 @@ import {
 import type { SceneRenderDescription, SceneRenderItem } from './resources/scene-render-item';
 import {
 	createSceneArtworkRepresentation,
+	type SceneRootRegistration,
 	type ArtworkImageSource,
 	type SceneArtworkStats,
 } from './scene-artwork-representation';
@@ -88,8 +89,7 @@ export type SceneEntityRepresentationOptions = {
 	 * calls it when an item is built and the returned unregister when it is
 	 * released, so the pick source never walks a subtree to find an entity.
 	 */
-	readonly onRoot?: (id: string, root: Object3D) => (() => void) | void;
-	/** The artwork scope this Canvas draws images from. Read on every update. */
+	readonly onRoot?: SceneRootRegistration;
 	readonly artworkScope?: () => ArtworkImageSource | null;
 	/** An Artwork's image arrived and is drawn. */
 	readonly onArtworkArrival?: (id: string) => void;
@@ -242,10 +242,10 @@ export function createSceneEntityRepresentation(
 	const artworks = createSceneArtworkRepresentation({
 		store: options.store,
 		geometry: options.geometry,
-		onArrival: (id) => options.onArtworkArrival?.(id),
-		onError: (message) => options.onArtworkError?.(message),
+		onArrival: options.onArtworkArrival,
+		onRoot: options.onRoot,
+		onError: options.onArtworkError,
 	});
-	object3d.add(artworks.object3d);
 	const models = createSceneModelRepresentation({
 		store: options.store,
 		geometry: options.geometry,
@@ -256,7 +256,7 @@ export function createSceneEntityRepresentation(
 		onState: (id, state) => options.onModelState?.(id, state),
 		onFinishOutcome: options.onFinishOutcome,
 	});
-	object3d.add(models.object3d);
+	object3d.add(artworks.object3d, models.object3d);
 	const retained = new Map<string, RetainedItem>();
 	const pending = new Set<Promise<void>>();
 	let disposed = false;

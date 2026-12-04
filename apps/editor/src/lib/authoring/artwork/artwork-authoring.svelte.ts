@@ -14,12 +14,11 @@ import {
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { LookCardStratum } from '../look/look-authoring.svelte';
 import { sceneMemberEraseNotice } from '../scene/selection-target';
-import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import ArtworkCard from './ArtworkCard.svelte';
 import { artworkCommand } from './artwork-command';
 import { artworkHangingGuides, snapArtworkHeight } from './artwork-hanging';
 import type { ArtworkPose } from './artwork-placement';
-import { importArtworkFile } from './project-artwork';
+import { importArtworkFile, readVerifiedArtwork } from './project-artwork';
 
 function pickArtworkFile(): Promise<File | null> {
 	return new Promise((resolve) => {
@@ -52,18 +51,22 @@ export function createArtworkAuthoring(host: {
 	services: () => StageAdapterServices | null;
 	canEdit: () => boolean;
 	isSaved: () => boolean;
+	baseY: (entity: SceneArtworkEntity) => number;
 	notice: (message: string) => void;
+	/** The route's recorded terminal alpha-picking failure for one source. */
+	pickingUnavailable?: (assetId: string) => boolean;
+	/** Retry that source through the route's Artwork image lease recovery. */
+	retryPicking?: (assetId: string) => void;
 	select: (services: StageAdapterServices, id: string) => void;
 }) {
 	let armed = $state.raw<ArtworkLibraryEntry | null>(null);
 	let ghost = $state.raw<SceneArtworkEntity | null>(null);
+	let ghostBaseY = $state(0);
+	let trimPreview = $state.raw<SceneArtworkEntity | null>(null);
 	let importing = $state(false);
 	let replacing = $state(false);
 	let placing = $state(false);
-	let refusal = $state<{
-		readonly message: string;
-		readonly until: number;
-	} | null>(null);
+	let refusal = $state<{ readonly message: string; readonly until: number } | null>(null);
 	let refusalTimer: ReturnType<typeof setTimeout> | null = null;
 	let request: AbortController | null = null;
 
@@ -160,7 +163,8 @@ export function createArtworkAuthoring(host: {
 			kind: 'artwork',
 			id: 'artwork-placement-ghost',
 			name,
-			...pose,
+			position: pose.position,
+			rotation: pose.rotation,
 			widthMeters: defaultArtworkWidth(entry),
 			source: { kind: 'image', assetId, pixelWidth, pixelHeight },
 		};
@@ -168,13 +172,10 @@ export function createArtworkAuthoring(host: {
 	function snapped(
 		services: StageAdapterServices,
 		candidate: SceneArtworkEntity,
+		baseY: number,
 	): SceneArtworkEntity {
 		const snapshot = services.stage.snapshot();
-		const guides = artworkHangingGuides(
-			stageScene(snapshot),
-			candidate,
-			sceneEntitySurfaceBaseY(snapshot.domain, candidate.position),
-		);
+		const guides = artworkHangingGuides(stageScene(snapshot), candidate, baseY);
 		const snap = snapArtworkHeight(candidate.position, guides);
 		return snap.guideId === null ? candidate : { ...candidate, position: snap.position };
 	}
@@ -186,7 +187,9 @@ export function createArtworkAuthoring(host: {
 			ghost = null;
 			return;
 		}
-		ghost = snapped(services, ghostFor(armed, pose));
+		const candidate = ghostFor(armed, pose);
+		ghostBaseY = pose.baseY ?? host.baseY(candidate);
+		ghost = snapped(services, candidate, ghostBaseY);
 	}
 	async function place(pose: ArtworkPose | null) {
 		const services = host.services();
@@ -198,7 +201,9 @@ export function createArtworkAuthoring(host: {
 			return;
 		}
 		const entry = armed;
-		const candidate = snapped(services, ghostFor(entry, pose));
+		const initial = ghostFor(entry, pose);
+		ghostBaseY = pose.baseY ?? host.baseY(initial);
+		const candidate = snapped(services, initial, ghostBaseY);
 		// Hold the exact pose the creator saw, under Placing…, until the one
 		// acceptance settles. A refusal keeps it in refusal ink instead of
 		// clearing the ghost before the message is read.
@@ -283,6 +288,24 @@ export function createArtworkAuthoring(host: {
 	function card(entity: SceneArtworkEntity | null): LookCardStratum | null {
 		const services = host.services();
 		if (!entity || !services) return null;
+		const pickingUnavailable = host.pickingUnavailable?.(entity.source.assetId) ?? false;
+		const cardServices = {
+			...services,
+			artworkBaseY: host.baseY,
+			artworkPickingUnavailable: (assetId: string) => host.pickingUnavailable?.(assetId) ?? false,
+			artworkReadSource: (image: SceneArtworkEntity['source'], signal: AbortSignal) => {
+				if (host.api === null) return Promise.reject(new Error('Artwork storage is unavailable.'));
+				return readVerifiedArtwork(
+					host.api,
+					services.stage.snapshot().acceptedRevision.projectId,
+					image,
+					signal,
+				);
+			},
+			artworkTrimPreview: (candidate: SceneArtworkEntity | null) => {
+				trimPreview = candidate;
+			},
+		};
 		return {
 			facts: [
 				{ label: 'Source', value: `${entity.source.pixelWidth} × ${entity.source.pixelHeight} px` },
@@ -291,13 +314,26 @@ export function createArtworkAuthoring(host: {
 				adapterId: 'scene',
 				summary: 'Artwork dimensions, pose and frame',
 				fieldIds: ['position', 'elevation', 'yaw', 'frame'],
-				view: { component: ArtworkCard, services },
+				view: { component: ArtworkCard, services: cardServices },
 			},
 			actions: [
+				...(pickingUnavailable && host.retryPicking !== undefined
+					? [
+							{
+								adapterId: 'scene',
+								id: 'artwork-retry-picking',
+								label: 'Retry image',
+								async run() {
+									host.retryPicking?.(entity.source.assetId);
+									return { kind: 'no-op' as const };
+								},
+							},
+						]
+					: []),
 				{
 					adapterId: 'scene',
 					id: 'artwork-replace',
-					label: 'Replace image',
+					label: entity.trim ? 'Replace image and reset crop' : 'Replace image',
 					async run() {
 						const file = await pickArtworkFile();
 						if (file === null) return { kind: 'no-op' };
@@ -348,6 +384,12 @@ export function createArtworkAuthoring(host: {
 		get armed() {
 			return armed;
 		},
+		get trimPreview() {
+			return trimPreview;
+		},
+		get ghostBaseY() {
+			return ghostBaseY;
+		},
 		get ghost() {
 			return ghost;
 		},
@@ -361,10 +403,7 @@ export function createArtworkAuthoring(host: {
 			return placing;
 		},
 		/** The Stage chip for the armed Artwork placement lifecycle. */
-		get placementPrompt(): {
-			readonly text: string;
-			readonly refused: boolean;
-		} | null {
+		get placementPrompt(): { readonly text: string; readonly refused: boolean } | null {
 			if (armed === null) return null;
 			if (placing) return { text: 'Placing…', refused: false };
 			if (refusal !== null) return { text: refusal.message, refused: true };

@@ -6,6 +6,7 @@ import {
 	isArtworkWidth,
 } from '../../artwork';
 import type { ArtworkFrame } from '../../artwork-frame';
+import { readArtworkTrim } from '../../artwork-trim';
 import { readArtworkFrame } from '../../artwork-frame';
 import type {
 	SceneArtworkEntity,
@@ -456,10 +457,21 @@ function parseArtworkEntity(
 	input: JsonRecord,
 	path: string,
 	issues: SceneDocumentIssue[],
+	options: EntityParserOptions,
 ): SceneArtworkEntity | undefined {
 	assertAllowedKeys(
 		input,
-		['kind', 'id', 'name', 'position', 'rotation', 'source', 'widthMeters', 'frame'],
+		[
+			'kind',
+			'id',
+			'name',
+			'position',
+			'rotation',
+			'source',
+			'widthMeters',
+			'frame',
+			...(options.projectSceneLinks ? ['trim'] : []),
+		],
 		path,
 		issues,
 	);
@@ -487,7 +499,16 @@ function parseArtworkEntity(
 	const image = readArtworkImage(source, sourcePath, issues);
 	if (!id || !name || !position || !rotation || !image || widthMeters === undefined || frameInvalid)
 		return undefined;
-	if (!isArtworkWidth(widthMeters, image)) {
+	const parsed = readArtworkTrim(
+		options.projectSceneLinks ? input.trim : undefined,
+		image,
+		widthMeters,
+	);
+	if (parsed.error !== undefined) {
+		addIssue(issues, `${path}.trim`, 'invalid_artwork_trim', parsed.error);
+		return undefined;
+	}
+	if (!isArtworkWidth(widthMeters, image, parsed.trim)) {
 		addIssue(
 			issues,
 			`${path}.widthMeters`,
@@ -505,6 +526,7 @@ function parseArtworkEntity(
 		widthMeters,
 		source: { kind: 'image', ...image },
 		...(frame === undefined ? {} : { frame }),
+		...(parsed.trim === undefined ? {} : { trim: parsed.trim }),
 	};
 }
 
@@ -523,7 +545,7 @@ export function parseEntity(
 	if (kind === 'primitive') return parsePrimitiveEntity(input, path, issues, options);
 	if (kind === 'form') return parseFormEntity(input, path, issues, options);
 	if (kind === 'light') return parseLightEntity(input, path, issues);
-	if (kind === 'artwork') return parseArtworkEntity(input, path, issues);
+	if (kind === 'artwork') return parseArtworkEntity(input, path, issues, options);
 	if (kind !== undefined) {
 		addIssue(issues, `${path}.kind`, 'invalid_entity_kind', `Invalid scene entity kind: ${kind}`);
 	}

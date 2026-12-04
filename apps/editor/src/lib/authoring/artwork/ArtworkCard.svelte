@@ -4,12 +4,20 @@
 	import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 	import { ARTWORK_TRANSFORM } from '@portfolio/project-model/scene-planning';
 	import { stageScene, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { sceneEntitySurfaceBaseY } from '$lib/authoring/stage/stage-adapter-host';
 	import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
+	import ArtworkTrimControls from './ArtworkTrimControls.svelte';
 	import { artworkCommand } from './artwork-command';
 
 	let { services, secondary, actions = [], onAction, actionControl }: {
-		services: StageAdapterServices;
+		services: StageAdapterServices & {
+			artworkBaseY?: (entity: SceneArtworkEntity) => number;
+			artworkTrimPreview?: (entity: SceneArtworkEntity | null) => void;
+			artworkPickingUnavailable?: (assetId: string) => boolean;
+			artworkReadSource?: (
+				image: SceneArtworkEntity['source'],
+				signal: AbortSignal,
+			) => Promise<{ bytes: Uint8Array; mime: string }>;
+		};
 		secondary?: Snippet<[Snippet?]>;
 		/** The subject's scoped actions, so Light it and Replace image sit in the foot. */
 		actions?: readonly StageCardActionRecord[];
@@ -43,23 +51,23 @@
 	const lightIt = $derived(actions.find((action) => action.id === 'light-it') ?? null);
 	const selectMore = $derived(actions.find((action) => action.id === 'selection-select-more') ?? null);
 	const replaceAction = $derived(actions.find((action) => action.id === 'artwork-replace') ?? null);
+	const retryAction = $derived(actions.find((action) => action.id === 'artwork-retry-picking') ?? null);
 	const duplicateAction = $derived(actions.find((action) => action.id === 'artwork-duplicate') ?? null);
-	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
-	// ML6b: Hang and Elevation measure from the accepted Artwork's own Level,
-	// never the working datum.
-	const datum = $derived(
-		entity === null
-			? Number.NaN
-			: sceneEntitySurfaceBaseY(services.stage.snapshot().domain, entity.position)
+	const pickingUnavailable = $derived(
+		entity !== null && (services.artworkPickingUnavailable?.(entity.source.assetId) ?? false),
 	);
-	const _framed = $derived.by(() => {
-		if (entity === null) return null;
-		return artworkFrameLayout(
-			entity.widthMeters,
-			artworkHeight(entity.widthMeters, entity.source),
-			entity.frame
-		);
-	});
+	const deleteAction = $derived(actions.find((action) => action.id === 'artwork-delete') ?? null);
+	const datum = $derived(entity === null ? 0 : (services.artworkBaseY?.(entity) ?? 0));
+	let trimPreview = $state.raw<SceneArtworkEntity | null>(null);
+	function previewTrim(candidate: SceneArtworkEntity | null) {
+		trimPreview = candidate;
+		services.artworkTrimPreview?.(candidate);
+	}
+	function readTrimSource(signal: AbortSignal) {
+		if (entity === null || services.artworkReadSource === undefined)
+			return Promise.reject(new Error('Artwork storage is unavailable.'));
+		return services.artworkReadSource(entity.source, signal);
+	}
 	function reconcile() {
 		const id = services.stage.selectionState().primary?.subject.id;
 		const current = stageScene(services.stage.snapshot()).entities.find((candidate) => candidate.id === id);
@@ -76,7 +84,7 @@
 	});
 	function reading(field: FieldId, item: SceneArtworkEntity): string {
 		const value = field === 'width' ? item.widthMeters * 100
-			: field === 'height' ? artworkHeight(item.widthMeters, item.source) * 100
+			: field === 'height' ? artworkHeight(item.widthMeters, item.source, item.trim) * 100
 			: field === 'hang' ? (item.position[1] - datum) * 100
 			: field === 'elevation' ? item.position[1] - datum
 			: field === 'x' ? item.position[0]
@@ -89,7 +97,7 @@
 	function framedReading(item: SceneArtworkEntity): string {
 		const layout = artworkFrameLayout(
 			item.widthMeters,
-			artworkHeight(item.widthMeters, item.source),
+			artworkHeight(item.widthMeters, item.source, item.trim),
 			item.frame
 		);
 		const size = `${(layout.outerWidth * 100).toFixed(1)} × ${(layout.outerHeight * 100).toFixed(1)} cm`;
@@ -137,7 +145,7 @@
 	function payloadFor(field: FieldId, value: number, current: SceneArtworkEntity): Parameters<typeof artworkCommand>[2] {
 		if (field === 'width') return { widthMeters: value / 100 };
 		if (field === 'height') {
-			return { widthMeters: value / 100 * current.source.pixelWidth / current.source.pixelHeight };
+			return { widthMeters: value / 100 / artworkHeight(1, current.source, current.trim) };
 		}
 		if (field === 'hang' || field === 'x' || field === 'elevation' || field === 'z') {
 			const position: [number, number, number] = [...current.position];
@@ -194,12 +202,23 @@
 				</label>
 				<span class="lock" title="Aspect locked" aria-label="Aspect locked">🔒</span>
 				<label>Height
-					<span class="field"><input type="text" inputmode="decimal" data-field="height" value={reading('height', entity)}
+					<span class="field"><input type="text" inputmode="decimal" data-field="height" value={reading('height', trimPreview ?? entity)} readonly={trimPreview !== null}
 						onkeydown={(event) => void commit(event, 'height')} aria-invalid={error?.field === 'height'} /><em>cm</em></span>
 				</label>
 			</div>
 			{#if error?.field === 'width' || error?.field === 'height'}<span class="error" role="alert">{error.message}</span>{/if}
-			<p class="reading" data-artwork-framed>Framed {framedReading(entity)}</p>
+			<p class="reading" data-artwork-framed>Framed {framedReading(trimPreview ?? entity)}</p>
+			{#if pickingUnavailable}
+				<p class="error" role="status" data-artwork-picking-unavailable>
+					Transparent pixels can’t be picked. Retry image to read this source again.
+				</p>
+			{/if}
+			{#if services.artworkTrimPreview}
+				{#key entity.id}
+					<ArtworkTrimControls {entity} {services} preview={previewTrim}
+						readSource={services.artworkReadSource ? readTrimSource : undefined} />
+				{/key}
+			{/if}
 		</section>
 
 		<section class="group" aria-labelledby="artwork-hang">
@@ -245,7 +264,8 @@
 				{:else}<button type="button" class="primary" data-card-foot="light-it" onclick={() => run(lightIt)}>Light it</button>{/if}
 			{/if}
 			{#if selectMore && actionControl}{@render actionControl(selectMore)}{/if}
-			{#if replaceAction !== null}<button type="button" data-card-foot="replace" onclick={() => run(replaceAction)}>Replace image</button>{/if}
+			{#if retryAction !== null}<button type="button" data-card-foot="retry-picking" onclick={() => run(retryAction)}>{retryAction.label}</button>{/if}
+			{#if replaceAction !== null}<button type="button" data-card-foot="replace" onclick={() => run(replaceAction)}>{replaceAction.label}</button>{/if}
 			<button type="button" class="advanced" aria-expanded={advancedOpen} data-card-foot="advanced"
 				onclick={() => (advancedOpen = !advancedOpen)}>Advanced <span class="chev" class:open={advancedOpen} aria-hidden="true">⌄</span></button>
 		</div>

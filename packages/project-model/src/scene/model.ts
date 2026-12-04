@@ -121,6 +121,15 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 			rotation: cloneVec3(entity.rotation),
 			source: { ...entity.source },
 			widthMeters: entity.widthMeters,
+			...(entity.trim === undefined
+				? {}
+				: {
+						trim: {
+							center: [...entity.trim.center],
+							size: [...entity.trim.size],
+							angle: entity.trim.angle,
+						},
+					}),
 			...(entity.frame === undefined ? {} : { frame: { ...entity.frame } }),
 		};
 	}
