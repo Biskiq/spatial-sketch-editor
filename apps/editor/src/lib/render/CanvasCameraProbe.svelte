@@ -44,7 +44,7 @@
 			}
 			view.updateMatrixWorld();
 			const world = view.matrixWorld.elements;
-			const dom = renderer.domElement as { width?: number; height?: number };
+			const dom = renderer.domElement;
 			return {
 				position: [world[12]!, world[13]!, world[14]!],
 				// Column 3 of the world matrix is the camera's -Z (looking) axis.
@@ -59,7 +59,9 @@
 		};
 		registry[surface] = read;
 		onDestroy(() => {
-			if (registry[surface] === read) delete registry[surface];
+			if (registry[surface] !== read) return;
+			delete registry[surface];
+			if (Object.keys(registry).length === 0) delete target.__BISKIQ_CANVAS_CAMERAS__;
 		});
 	}
 </script>

@@ -272,6 +272,11 @@ function classifyFailures(sink) {
 	const unresolvedPreviews = allowed.filter(
 		(entry) => entry.kind === 'unscoped-finish-preview' && !entry.sameAssetContentOk,
 	);
+	// A cancelled fetch (scope closed, decode superseded) is not a failure; the
+	// store's own contract distinguishes cancellation from failure the same way.
+	const unexplainedRequestFailures = sink.requestFailures.filter(
+		(entry) => !/ERR_ABORTED$/.test(entry.error ?? ''),
+	);
 	return {
 		allowed,
 		unresolvedPreviews,
@@ -280,6 +285,7 @@ function classifyFailures(sink) {
 		explainedResourceErrors,
 		pageErrors: sink.pageErrors,
 		requestFailures: sink.requestFailures,
+		unexplainedRequestFailures,
 		scopedContentReads: [...new Set(sink.assetContentOk)].sort(),
 	};
 }
@@ -657,6 +663,16 @@ try {
 				`Prepared ${backend} console errors: ${JSON.stringify(preparedClassification.consoleFailures)}`,
 			);
 			assert.deepEqual(
+				editorClassification.unexplainedRequestFailures,
+				[],
+				`Editor ${backend} had failed requests: ${JSON.stringify(editorClassification.unexplainedRequestFailures)}`,
+			);
+			assert.deepEqual(
+				preparedClassification.unexplainedRequestFailures,
+				[],
+				`Prepared ${backend} had failed requests: ${JSON.stringify(preparedClassification.unexplainedRequestFailures)}`,
+			);
+			assert.deepEqual(
 				[...editorClassification.unresolvedPreviews, ...preparedClassification.unresolvedPreviews],
 				[],
 				`A preview <img> requested logical project bytes with no successful scoped read`,
@@ -681,10 +697,18 @@ try {
 					editor: {
 						allowed: editorClassification.allowed,
 						scopedContentReads: editorClassification.scopedContentReads,
+						consoleFailures: editorClassification.consoleFailures,
+						requestFailures: editorClassification.requestFailures,
+						unexplainedRequestFailures: editorClassification.unexplainedRequestFailures,
+						explainedResourceErrors: editorClassification.explainedResourceErrors,
 					},
 					prepared: {
 						allowed: preparedClassification.allowed,
 						scopedContentReads: preparedClassification.scopedContentReads,
+						consoleFailures: preparedClassification.consoleFailures,
+						requestFailures: preparedClassification.requestFailures,
+						unexplainedRequestFailures: preparedClassification.unexplainedRequestFailures,
+						explainedResourceErrors: preparedClassification.explainedResourceErrors,
 					},
 				},
 				stageStats,

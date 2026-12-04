@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-04T22:47:39.329Z",
+  "capturedAt": "2026-12-04T22:54:41.490Z",
   "editor": "http://localhost:5175",
   "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
   "metric": "CIEDE2000 (linear sRGB patch mean -> D65 Lab -> ciede2000)",
@@ -175,6 +175,13 @@
             "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
             "a41302e0-9278-4e49-aa51-c2e47249294d",
             "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ],
+          "consoleFailures": [],
+          "requestFailures": [],
+          "unexplainedRequestFailures": [],
+          "explainedResourceErrors": [
+            "Failed to load resource: the server responded with a status of 404 (Not Found)",
+            "Failed to load resource: the server responded with a status of 404 (Not Found)"
           ]
         },
         "prepared": {
@@ -191,6 +198,12 @@
             "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
             "a41302e0-9278-4e49-aa51-c2e47249294d",
             "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ],
+          "consoleFailures": [],
+          "requestFailures": [],
+          "unexplainedRequestFailures": [],
+          "explainedResourceErrors": [
+            "Failed to load resource: the server responded with a status of 404 (Not Found)"
           ]
         }
       },
@@ -207,7 +220,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 26,
-        "calls": 38
+        "calls": 40
       },
       "patches": {
         "stage": {
@@ -938,6 +951,13 @@
             "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
             "a41302e0-9278-4e49-aa51-c2e47249294d",
             "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ],
+          "consoleFailures": [],
+          "requestFailures": [],
+          "unexplainedRequestFailures": [],
+          "explainedResourceErrors": [
+            "Failed to load resource: the server responded with a status of 404 (Not Found)",
+            "Failed to load resource: the server responded with a status of 404 (Not Found)"
           ]
         },
         "prepared": {
@@ -954,6 +974,12 @@
             "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
             "a41302e0-9278-4e49-aa51-c2e47249294d",
             "dafdda5b-ebf1-4ca4-994d-4fe3d66a141c"
+          ],
+          "consoleFailures": [],
+          "requestFailures": [],
+          "unexplainedRequestFailures": [],
+          "explainedResourceErrors": [
+            "Failed to load resource: the server responded with a status of 404 (Not Found)"
           ]
         }
       },
@@ -970,7 +996,7 @@
         "geometries": 26,
         "textures": 13,
         "programs": 28,
-        "calls": 44
+        "calls": 42
       },
       "patches": {
         "stage": {
@@ -1686,6 +1712,7 @@
         ],
         "pageErrors": [],
         "requestFailures": [],
+        "unexplainedRequestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1710,6 +1737,7 @@
         ],
         "pageErrors": [],
         "requestFailures": [],
+        "unexplainedRequestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1744,6 +1772,7 @@
         ],
         "pageErrors": [],
         "requestFailures": [],
+        "unexplainedRequestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1768,6 +1797,7 @@
         ],
         "pageErrors": [],
         "requestFailures": [],
+        "unexplainedRequestFailures": [],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
