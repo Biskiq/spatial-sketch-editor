@@ -116,6 +116,22 @@ function recordProbe(
 	return channelsChanged;
 }
 
+function publishProbe(
+	records: ProbeRecords,
+	assetId: string,
+	probe: { pixelWidth: number; pixelHeight: number; channels: 1 | 2 | 3 | 4 },
+	blob: Blob,
+	texture: ThreeTexture,
+	sourceBytes: number,
+	onCarrierVerified?: (uri: string) => void,
+): void {
+	if (recordProbe(records, assetId, probe, blob)) {
+		onCarrierVerified?.(projectUri(assetId));
+	}
+	(texture.userData ??= {}).s8SourceBytes = sourceBytes;
+	(texture.userData ??= {}).carrierChannels = probe.channels;
+}
+
 function forgetProbe(records: ProbeRecords, assetId: string): void {
 	records.dimensions.delete(assetId);
 	records.channels.delete(assetId);
@@ -259,12 +275,8 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					bitmap.close();
 					throw new Error('The project texture scope is closed.');
 				}
-				if (recordProbe(probeRecords, assetId, probe, blob)) {
-					input.onCarrierVerified?.(projectUri(assetId));
-				}
 				const texture = new ThreeTextureClass(bitmap);
-				(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
-				(texture.userData ??= {}).carrierChannels = probe.channels;
+				publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length, input.onCarrierVerified);
 				return texture;
 			}
 		}
@@ -286,11 +298,7 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 				signal.throwIfAborted();
 				throw new Error('The project texture scope is closed.');
 			}
-			if (recordProbe(probeRecords, assetId, probe, blob)) {
-				input.onCarrierVerified?.(projectUri(assetId));
-			}
-			(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
-			(texture.userData ??= {}).carrierChannels = probe.channels;
+			publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length, input.onCarrierVerified);
 			return texture;
 		} finally {
 			URL.revokeObjectURL(url);

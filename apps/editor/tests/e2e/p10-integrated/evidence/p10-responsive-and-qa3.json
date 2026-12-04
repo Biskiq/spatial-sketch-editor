@@ -1,0 +1,276 @@
+{
+  "capturedAt": "2026-12-04T16:52:34.973Z",
+  "editor": "http://localhost:5175",
+  "qa3": {
+    "dispDisclosed": false,
+    "registeredVisible": false,
+    "importSnippet": "IMPORT MATERIAL · DRAFT\n4 files dropped\n×\n4 files · P10 · ready — the file names settled everything\n\nRead as one material from 3 images. Unused maps are kept aside for later.\n\nNormal direction: OpenGL (+Y), from “P10_nor_gl.png”.\nChange\nPHYSICAL SIZE\nm per image\nNAME\nRegister on\n\nNothing selected — it lands in This project; paint it from Materials.\n\nShow files (4)\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nDRAFT · FLAT SAMPLE · STUDIO\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nNORMAL TEST · LI"
+  },
+  "qa9": null,
+  "qa11": {
+    "qa11Done": false,
+    "reason": "P10 Clean Separate not visible in My library"
+  },
+  "r9": {
+    "hashBeforeR9": "5bee5d9c8e2130fd7674dff7dc6cd2c36f3826437ee6929c1fea7325df879ff6",
+    "tested": false
+  },
+  "responsive": {
+    "desktop-1440": {
+      "innerWidth": 1440,
+      "innerHeight": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "visibleButtons": 60,
+      "under44Count": 15,
+      "under44Sample": [
+        {
+          "label": "Toggle Index",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "P10 Gallery A ▾",
+          "w": 97,
+          "h": 24
+        },
+        {
+          "label": "World",
+          "w": 56,
+          "h": 26
+        },
+        {
+          "label": "Experience",
+          "w": 84,
+          "h": 26
+        },
+        {
+          "label": "Undo",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Redo",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Saved",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Preview",
+          "w": 90,
+          "h": 30
+        },
+        {
+          "label": "Pin the horizon at 0.00 m",
+          "w": 20,
+          "h": 20
+        },
+        {
+          "label": "Hide Index",
+          "w": 28,
+          "h": 28
+        },
+        {
+          "label": "Project locations",
+          "w": 67,
+          "h": 20
+        },
+        {
+          "label": "All",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Rooms",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Walls",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Openings",
+          "w": 32,
+          "h": 24
+        }
+      ]
+    },
+    "tablet-1024-index": {
+      "innerWidth": 1024,
+      "innerHeight": 768,
+      "coarse": false,
+      "touchPoints": 0,
+      "visibleButtons": 61,
+      "under44Count": 15,
+      "under44Sample": [
+        {
+          "label": "Toggle Index",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "P10 Gallery A ▾",
+          "w": 97,
+          "h": 24
+        },
+        {
+          "label": "World",
+          "w": 56,
+          "h": 26
+        },
+        {
+          "label": "Experience",
+          "w": 84,
+          "h": 26
+        },
+        {
+          "label": "Undo",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Redo",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Saved",
+          "w": 32,
+          "h": 30
+        },
+        {
+          "label": "Preview",
+          "w": 90,
+          "h": 30
+        },
+        {
+          "label": "Pin the horizon at 0.00 m",
+          "w": 20,
+          "h": 20
+        },
+        {
+          "label": "Hide Index",
+          "w": 28,
+          "h": 28
+        },
+        {
+          "label": "Project locations",
+          "w": 67,
+          "h": 20
+        },
+        {
+          "label": "All",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Rooms",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Walls",
+          "w": 32,
+          "h": 24
+        },
+        {
+          "label": "Openings",
+          "w": 32,
+          "h": 24
+        }
+      ]
+    },
+    "portrait-820-coarse": {
+      "innerWidth": 820,
+      "innerHeight": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "visibleButtons": 29,
+      "under44Count": 2,
+      "under44Sample": [
+        {
+          "label": "More readings",
+          "w": 20,
+          "h": 44
+        },
+        {
+          "label": "Level: Floor · 0.00 m",
+          "w": 47,
+          "h": 22
+        }
+      ]
+    }
+  },
+  "studio374": {
+    "1440x900": {
+      "strip": {
+        "x": 360,
+        "y": 96,
+        "width": 720,
+        "height": 82,
+        "top": 96,
+        "right": 1080,
+        "bottom": 178,
+        "left": 360
+      },
+      "dock": {
+        "x": 520,
+        "y": 834,
+        "width": 656,
+        "height": 56,
+        "top": 834,
+        "right": 1176,
+        "bottom": 890,
+        "left": 520
+      },
+      "card": {
+        "x": 360,
+        "y": 96,
+        "width": 720,
+        "height": 82,
+        "top": 96,
+        "right": 1080,
+        "bottom": 178,
+        "left": 360
+      }
+    },
+    "800x600": {
+      "strip": {
+        "x": 200,
+        "y": 96,
+        "width": 400,
+        "height": 118,
+        "top": 96,
+        "right": 600,
+        "bottom": 214,
+        "left": 200
+      },
+      "dock": {
+        "x": 72,
+        "y": 534,
+        "width": 656,
+        "height": 56,
+        "top": 534,
+        "right": 728,
+        "bottom": 590,
+        "left": 72
+      },
+      "card": {
+        "x": 200,
+        "y": 96,
+        "width": 400,
+        "height": 118,
+        "top": 96,
+        "right": 600,
+        "bottom": 214,
+        "left": 200
+      }
+    }
+  }
+}

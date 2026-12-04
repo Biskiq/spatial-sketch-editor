@@ -134,6 +134,7 @@ for (const [expectedBackend, touch] of [
 		if (records.length) assert.equal(stateHash, records[0].stateHash);
 		else await writeFile(join(output, 'accepted-document.json'), JSON.stringify(document, null, 2) + '\n');
 		let chartPixels;
+		let livingPlanChartPixels;
 		if (preservedGalleryB !== null) {
 			let previousPixels;
 			await expect.poll(async () => {
@@ -144,6 +145,25 @@ for (const [expectedBackend, touch] of [
 				return settled && chartPixels.red >= 100 && chartPixels.blue >= 100;
 			}, { message: 'The cold-loaded Form draws the settled RGB chart', timeout: 15_000 }).toBe(true);
 			assert(colourReads > 0 && colourReads <= 12, `Unbounded colour acquisition: ${colourReads}`);
+			const planBtn = page.locator('[data-drafting-reading="plan"]');
+			const livingBtn = page.locator('[data-plan-appearance="living"]');
+			if (touch) {
+				await planBtn.tap();
+				await livingBtn.tap();
+			} else {
+				await planBtn.click();
+				await livingBtn.click();
+			}
+			let previousLivingPixels;
+			await expect.poll(async () => {
+				const screenshot = await page.screenshot({ path: join(output, `${name}-living-plan.png`) });
+				livingPlanChartPixels = await countChartPixels(screenshot, viewport);
+				const settled =
+					previousLivingPixels?.red === livingPlanChartPixels.red &&
+					previousLivingPixels?.blue === livingPlanChartPixels.blue;
+				previousLivingPixels = livingPlanChartPixels;
+				return settled && livingPlanChartPixels.red >= 40 && livingPlanChartPixels.blue >= 40;
+			}, { message: 'The cold-loaded Form in Living Plan draws the settled RGB chart', timeout: 15_000 }).toBe(true);
 		} else {
 			await page.screenshot({ path: join(output, `${name}.png`) });
 		}
@@ -200,7 +220,7 @@ for (const [expectedBackend, touch] of [
 			assert.equal(probe, 'blocked');
 			assert.equal(libraryReadsBlocked, coldLibraryReads + 1);
 		}
-		records.push({ name, observedBackend, previewBackend, input, pointer, stateHash, pins, chartPixels, colourReads, libraryReadsBlocked });
+		records.push({ name, observedBackend, previewBackend, input, pointer, stateHash, pins, chartPixels, livingPlanChartPixels, colourReads, libraryReadsBlocked });
 	} finally {
 		await browser.close();
 		await writeFile(join(output, 'stage-observations.json'), JSON.stringify(records, null, 2) + '\n');

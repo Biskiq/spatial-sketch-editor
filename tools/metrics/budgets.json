@@ -943,7 +943,7 @@
 			"file": "apps/editor/src/lib/render/resources/project-texture-scope.ts",
 			"name": "createProjectTextureScope",
 			"line": 87,
-			"lines": 349,
+			"lines": 344,
 			"reason": "The project texture scope over one generation and its disposal protocol; P7 records carrier verification as one scope fact."
 		},
 		{

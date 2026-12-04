@@ -71,32 +71,32 @@ performance matrix are unmeasured outside the gate. Prior reports retain their
 original scope and build. No product defect disposition is inferred from missing
 current-head evidence.
 
-| Inventory | Current evidence or remaining witness | Owning authority |
-| --- | --- | --- |
-| QA1, QA2a, QA2b | Live and cold repair, UV matrix and sparse-role repair pending | [P1](https://github.com/Biskiq/spatial-sketch-editor/pull/461), Assets |
-| QA3 | Packed collision and resolved three-image import observed. Clean separate import, opposing normal and unsupported-file disclosure pending | P1/P2 |
-| QA4a, QA4b, QA5 | Changed/scrolled fields, matched World numeric oracle and Light Card matrix pending | [P2](https://github.com/Biskiq/spatial-sketch-editor/pull/464), Renderer |
-| QA6 | First Save and action unlock observed. Failure, cancellation, readiness and retry pending | Cloud/P1 |
-| QA7 | Approved tile criteria retained. Full private fallback and readability sweep pending | P2 |
-| QA8, QA9 | Signed-in import Accept and first Stage entity stroke observed. Stale target, shelf-open stroke and touch outcomes pending | P2 |
-| QA10 | Real Studio Form saved and inserted in B. Integrated fixture/group parity pending | [P8](https://github.com/Biskiq/spatial-sketch-editor/pull/534) |
-| QA11, M7 | Saved Apply/Undo, first-stroke entity Paint, independent copy edit observed. Cold-load colour-map correction verified below. Source/item removal pending | [P3](https://github.com/Biskiq/spatial-sketch-editor/pull/465) |
-| QA12 | Stage backend and portrait Index controls observed. Numeric parity and resource counters pending | Renderer |
-| UX1, UX2 | Full paired U6 and earlier residuals pending | P2 |
-| UX3 | Studio Form drawn at desktop and 800 × 600. Outline panel still overlaps strip and dock at 800 × 600 ([#374](https://github.com/Biskiq/spatial-sketch-editor/issues/374)); full size matrix pending | T5/P2 |
-| UX4, UX5 | Draft cancellation, focus return and Undo observed. Shared/just-this, cancellation variants, group/member and broader tool coverage pending | P2/Stage |
-| UX6, UX7 | Resource reclamation is a known accepted boundary. Safe removal and catalogue tooling reconciliation pending | Resources/Cloud, P2 |
-| R1, R8 | Overcast/Dusk selection and persistence observed. Existing P5 reflection control and prepared fixture rerun passed on both renderers. Gallery A Sky keyboard time advanced 13:00 → 13:30 and two Undo operations restored 13:00 and Saved state. Remaining Sky matrix pending | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
-| R2, R3, R7 | Shadow roles and counts, #353 A, environment/resource budget rerun pending | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
-| R4, R5, R6 | Ordinary Picture spot and shadow-off observed. Exact qualification and group witnesses pending. Street Lamp 02 remains deferred | P7/P8 |
-| R9 | Riso Previous and Natural restoration observed. Palette and no-source-rewrite checks pending | T2/P5 |
-| M1, M2 | Three-image import observed. Channel fidelity and optical families pending | P1/P2/[P7](https://github.com/Biskiq/spatial-sketch-editor/pull/526) |
-| M3 | Floor Align refused the edit ([#537](https://github.com/Biskiq/spatial-sketch-editor/issues/537)); split/Undo pending | [P4](https://github.com/Biskiq/spatial-sketch-editor/pull/514), T1 |
-| M4, M5, M6 | Known accepted boundaries include native Form face lineage, decals/graphs and delivery expansion. Existing pin and failure witnesses pending | T5, T1, Resources |
-| A1, A3 | Two hangings share one source and only one is trimmed/framed; ordinary Spot seen in detached Preview. Correspondence and frame/resource invariants pending | [P9](https://github.com/Biskiq/spatial-sketch-editor/pull/532) |
-| A2, A5 | Exact Stage ordering/#353 B, alpha variants and forty-image counts pending | P9 |
-| A4 | Hosting and new source formats are known accepted boundaries. One-stop Guide observed, interpretation and prepared parity pending | T1/T3/T4 |
-| C1–C12 | Standard two-storey specimen and saved Layout 13/Scene 16 observed. 3.50 m raised datum and 0.50 m slab saved in a separate specimen. Artwork height correspondence verified on both levels. Claim/cover, cuts, void, and exact ledger pending | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
+| Inventory | Status | Current evidence or remaining witness | Owning authority |
+| --- | --- | --- | --- |
+| QA1, QA2a, QA2b | Partial pass / open | Focused P1 repair/card/align unit suites passed (6 files, 91/91 tests) and `project-texture-scope.test.ts` passed (40/40). Live and cold browser repair, full UV matrix and sparse-role repair remain open | [P1](https://github.com/Biskiq/spatial-sketch-editor/pull/461), Assets |
+| QA3 | Partial pass / open | Packed collision, resolved 3-image import, and `disp` unused-map disclosure (`p10-responsive-and-qa3.json`) observed. Clean 3-image separate import, opposing normal, and full unsupported-file matrix remain open | P1/P2 |
+| QA4a, QA4b, QA5 | Open | Changed/scrolled fields, matched World numeric oracle, and Light Card matrix remain open | [P2](https://github.com/Biskiq/spatial-sketch-editor/pull/464), Renderer |
+| QA6 | Partial pass / open | First Save and action unlock observed. Failure, cancellation, readiness, and retry remain open | Cloud/P1 |
+| QA7 | Pass (retained) / open sweep | Approved tile criteria retained. Full private fallback and readability sweep remain open | P2 |
+| QA8, QA9 | Partial pass / open | Signed-in import Accept and first Stage entity stroke observed. Stale target, shelf-open stroke, and touch outcomes remain open | P2 |
+| QA10 | Pass (P8 Stage) | Real Studio Form saved/inserted in Gallery B; `p8-stage/run.mjs` passed on both WebGPU and WebGL2 (`p8-stage-results.json`) after matching local-stack port/auth ownership | [P8](https://github.com/Biskiq/spatial-sketch-editor/pull/534) |
+| QA11, M7 | Partial pass / open | Saved Apply/Undo, first-stroke entity Paint, independent copy edit, and `#536` cold-load colour-map correction in 3D + Living Plan verified (`gallery-b-536-living-plan-observations.json`). Source/item removal browser witness remains open | [P3](https://github.com/Biskiq/spatial-sketch-editor/pull/465) |
+| QA12 | Partial pass / open | Stage + Preview backend parity (`gallery-a-final-observations.json`) and portrait Index touch controls observed. Full numeric parity and resource counters remain open | Renderer |
+| UX1, UX2 | Open | Full paired U6 and earlier residuals remain open | P2 |
+| UX3 | Open regression (`#374`) | Gallery A responsive matrix captured at `1440×900`, `1024×768` (Index open), and `820×1180` (coarse pointer, 27/29 visible buttons ≥44 px; `p10-responsive-and-qa3.json`). Studio Outline panel still overlaps strip and dock at `800×600` ([#374](https://github.com/Biskiq/spatial-sketch-editor/issues/374)) | T5/P2 |
+| UX4, UX5 | Partial pass / open | Draft cancellation, focus return, and Undo observed. Shared/just-this, cancellation variants, group/member, and broader tool coverage remain open | P2/Stage |
+| UX6, UX7 | Known accepted boundary / open | Resource reclamation is a known accepted boundary. Safe removal and catalogue tooling reconciliation remain open | Resources/Cloud, P2 |
+| R1, R8 | Pass (retained P5) / open matrix | Overcast/Dusk selection and persistence observed. P5 reflection control and prepared fixture passed on both renderers (`p5-webgpu-prepared.json`, `p5-webgl2-prepared.json`). Gallery A Sky keyboard time advanced 13:00 → 13:30 and two Undo operations restored 13:00 and Saved state. Remaining Sky matrix open | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
+| R2, R3, R7 | Pass (P6 Stage & `#353-A`) | `p6-stage/run.mjs` (`p6-stage-results.json`) and `p6-stage/run-353a.mjs` (`p6-353a-results.json`) passed on both WebGPU and WebGL2 with zero failures | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
+| R4, R5, R6 | Pass (P7/P8 Stage) / deferred | `p7-stage/run.mjs` (`p7-stage-results.json`) and `p8-stage/run.mjs` (`p8-stage-results.json`) passed on both WebGPU and WebGL2; Street Lamp 02 remains deferred | P7/P8 |
+| R9 | Partial pass / open | Riso Previous and Natural restoration observed. Palette adoption and no-source-rewrite check remain open | T2/P5 |
+| M1, M2 | Pass (P7 Stage & import) | Three-image import observed; `p7-stage/run.mjs` (`p7-stage-results.json`) verified optical Glow/Cutout families on both WebGPU and WebGL2 | P1/P2/[P7](https://github.com/Biskiq/spatial-sketch-editor/pull/526) |
+| M3 | Open regression (`#537`) | Floor Align refused the edit (`finish-card-align.ts` omits `capturedInputs`/`allocatedIds` behind `as never`, rejected by `validateAuthoringIntent`; [#537](https://github.com/Biskiq/spatial-sketch-editor/issues/537)); split/Undo open | [P4](https://github.com/Biskiq/spatial-sketch-editor/pull/514), T1 |
+| M4, M5, M6 | Known accepted boundary / open | Known accepted boundaries include native Form face lineage, decals/graphs, and delivery expansion. Existing pin and failure witnesses remain open | T5, T1, Resources |
+| A1, A3 | Pass (P9 & Gallery A) | Two hangings share one source and only one is trimmed/framed; ordinary Spot seen in detached Preview; `p9-artwork/run-independent.mjs` (`p9-artwork-results.json`) passed on both WebGPU and WebGL2 | [P9](https://github.com/Biskiq/spatial-sketch-editor/pull/532) |
+| A2, A5 | Pass (P9 Stage) | `p9-artwork/run-independent.mjs` (`p9-artwork-results.json`) verified `#353-B` 10-witness Stage hit ordering, mounted transparency pass-through + Retry, portrait/landscape display, and 40-image shelf counts on both renderers | P9 |
+| A4 | Known accepted boundary / open | Hosting and new source formats are known accepted boundaries. One-stop Guide observed; interpretation and prepared parity remain open | T1/T3/T4 |
+| C1–C12 | Partial pass / open | Standard two-storey specimen and saved Layout 13/Scene 16 observed. 3.50 m raised datum and 0.50 m slab saved in `raised-datum.json`, with Artwork height correspondence verified on both levels. Claim/cover, cuts, void, and exact ledger remain open | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
 
 U6 row coverage remains incomplete: 1 (Form Card observed), 2 (two Wall sides
 observed), 3–4 (full mapping/field outcomes pending), 5–8 (compare, relief, reset,
@@ -157,17 +157,24 @@ The trace logged 484 cancelled acquisitions and no material installation or
 binding exception. Project assets returned HTTP 200.
 
 Project texture scope now publishes a carrier count when it first learns it
-or the count changes, including after Retry clears the stored fact. A cancelled
+or the count changes, including after Retry clears the stored fact, via a
+module-level `publishProbe` helper that preserves the 344-line locality budget. A cancelled
 display decode does not publish. The fixed cold trace completed all three view
 leases and installed the material. The exact saved envelope cold-reopened on
 both renderers at desktop and portrait touch, with two or three colour asset
-reads per context. The chart is visibly restored without interaction before
-the capture. Captures use the initial 3D reading. The portrait record proves
+reads per context, and passed the repeated original **Living Plan** cold-reopen
+reproduction across all four cells (`webgpu`/`webgl2` × desktop 1440×900 and
+coarse-touch portrait 820×1180) with Library GETs blocked (`libraryReadsBlocked: 1`)
+and `colourReads: 2`. The chart is visibly restored without interaction before
+the capture. Captures use both the initial 3D reading and Living Plan. The portrait record proves
 a coarse pointer, one touch point and a trusted tap that opened Index. Browser
 Library GETs were blocked throughout and a post-capture probe verified the
-interception. See [WebGPU](evidence/gallery-b-536-webgpu.png),
-[WebGL2](evidence/gallery-b-536-webgl2.png) and
-[the four-cell record](evidence/gallery-b-536-observations.json).
+interception. See [WebGPU 3D](evidence/gallery-b-536-webgpu.png),
+[WebGL2 3D](evidence/gallery-b-536-webgl2.png),
+[WebGPU Living Plan](evidence/gallery-b-536-living-plan-webgpu.png),
+[WebGL2 Living Plan](evidence/gallery-b-536-living-plan-webgl2.png),
+[the four-cell 3D record](evidence/gallery-b-536-observations.json) and
+[the four-cell Living Plan record](evidence/gallery-b-536-living-plan-observations.json).
 Issue [#536](https://github.com/Biskiq/spatial-sketch-editor/issues/536) tracks
 the correction.
 
@@ -192,16 +199,17 @@ original scope because one verified count was published twice and passed on
 the corrected scope.
 
 Continue from the open rows above. Gallery A is the retained comparison
-baseline. Start any repair or destructive Library case in a separate owned
+baseline (`gallery-a-final-observations.json`). Start any repair or destructive Library case in a separate owned
 project. The existing P5 prepared control ran with a retained fixture; the
 same-pose prepared gallery and calibrated patch comparison still need a
-witness. The P8 Stage control retry seeded fixture projects but the normal
-route returned Project not found before fixture interaction. Re-establish
-matching local project ownership for its seed and browser session before
-counting that control. Continue the ordinary gallery fixture/group journey,
-P1 repair, remaining U6 and cross-track cases, and exact #353 dispositions
-before owner acceptance. Follow #537 for floor Align and #374 for compact
-Studio Outline. No further product change is included in this checkpoint.
+witness. The P6 (`p6-stage-results.json`), P6 `#353-A` (`p6-353a-results.json`),
+P7 (`p7-stage-results.json`), P8 (`p8-stage-results.json`), and P9 (`p9-artwork-results.json`)
+Stage controls all passed on both WebGPU and WebGL2 against the current build.
+Continue P1 live/cold browser repair, remaining U6 and cross-track cases, and
+final #353 dispositions before owner acceptance. Follow #537 for floor Align
+and #374 for compact Studio Outline. Physical iPad hardware, battery, and full
+device performance matrix remain unmeasured outside the gate. No further product
+change is included in this checkpoint.
 
 ## Technical checks
 
