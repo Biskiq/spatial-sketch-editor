@@ -380,6 +380,69 @@ describe('mount certification — body clearance', () => {
 		if (verdict.kind === 'refused') expect(verdict.code).toBe('overhead-penetration');
 	});
 
+	it('reads the sloped floor only under the body footprint', () => {
+		// The floor rises from 0 m at z = -1 to 2 m at z = 1. Under the body at
+		// z ≈ -0.9 it is ≈ 0.1 m, but the whole facet reaches 2 m.
+		const sloped: MountFacet = {
+			surface: 'room-floor:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[-1, 0, -1],
+				[1, 0, -1],
+				[1, 2, 1],
+				[-1, 2, 1],
+			],
+			normal: [0, Math.SQRT1_2, -Math.SQRT1_2],
+			sloped: true,
+		};
+		const verdict = certifyBodyClearance({
+			body: {
+				footprint: [
+					[-0.1, -0.9],
+					[0.1, -0.9],
+					[0.1, -0.8],
+					[-0.1, -0.8],
+				],
+				minY: 0.2,
+				maxY: 0.8,
+			},
+			facets: [sloped],
+			contact: null,
+		});
+		expect(verdict.kind).toBe('clear');
+	});
+
+	it('refuses a body through the high side of that sloped floor', () => {
+		const sloped: MountFacet = {
+			surface: 'room-floor:room-1',
+			owner: { kind: 'room', id: 'room-1', floorId: 'floor-1' },
+			polygon: [
+				[-1, 0, -1],
+				[1, 0, -1],
+				[1, 2, 1],
+				[-1, 2, 1],
+			],
+			normal: [0, Math.SQRT1_2, -Math.SQRT1_2],
+			sloped: true,
+		};
+		const verdict = certifyBodyClearance({
+			body: {
+				footprint: [
+					[-0.1, 0.8],
+					[0.1, 0.8],
+					[0.1, 0.9],
+					[-0.1, 0.9],
+				],
+				minY: 1.5,
+				maxY: 2.1,
+			},
+			facets: [sloped],
+			contact: null,
+		});
+		expect(verdict.kind).toBe('refused');
+		if (verdict.kind === 'refused') expect(verdict.code).toBe('floor-penetration');
+	});
+
 	it('keeps Wall solids out of body clearance', () => {
 		const verdict = certifyBodyClearance({
 			body: body(0.5, LID),

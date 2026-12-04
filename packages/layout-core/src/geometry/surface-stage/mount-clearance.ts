@@ -64,6 +64,74 @@ function boundsOf(polygon: readonly LayoutVec2[]): {
 	return { min, max };
 }
 
+/** Twice the signed X/Z area; the sign names the polygon winding. */
+function signedArea(polygon: readonly LayoutVec2[]): number {
+	let area = 0;
+	for (let index = 0; index < polygon.length; index += 1) {
+		const a = polygon[index]!;
+		const b = polygon[(index + 1) % polygon.length]!;
+		area += a[0] * b[1] - b[0] * a[1];
+	}
+	return area;
+}
+
+/** The facet plane's elevation at an X/Z point. */
+function elevationAt(facet: MountFacet, point: LayoutVec2): number {
+	const normal = facet.normal;
+	const anchor = facet.polygon[0]!;
+	return (
+		anchor[1] -
+		(normal[0] * (point[0] - anchor[0]) + normal[2] * (point[1] - anchor[2])) / normal[1]
+	);
+}
+
+/**
+ * The facet polygon clipped to the body footprint. A floor or overhead is
+ * planar, so the intersection polygon's elevations are the exact interval the
+ * body overlaps; the whole facet's extrema can belong to geometry metres away.
+ */
+function clipFacetToFootprint(
+	facet: MountFacet,
+	footprint: readonly LayoutVec2[],
+): readonly LayoutVec2[] {
+	const subject = facet.polygon.map(([x, _y, z]): LayoutVec2 => [x, z]);
+	if (signedArea(subject) < 0) subject.reverse();
+	const clip = [...footprint];
+	if (signedArea(clip) < 0) clip.reverse();
+	let polygon = subject;
+	for (let edge = 0; edge < clip.length && polygon.length > 0; edge += 1) {
+		const from = clip[edge]!;
+		const to = clip[(edge + 1) % clip.length]!;
+		const side = (point: LayoutVec2): number =>
+			(to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0]);
+		const clipped: LayoutVec2[] = [];
+		for (let index = 0; index < polygon.length; index += 1) {
+			const current = polygon[index]!;
+			const previous = polygon[(index + polygon.length - 1) % polygon.length]!;
+			const currentSide = side(current);
+			const previousSide = side(previous);
+			if (currentSide >= -CLIP_EPSILON) {
+				if (previousSide < -CLIP_EPSILON) {
+					const t = previousSide / (previousSide - currentSide);
+					clipped.push([
+						previous[0] + (current[0] - previous[0]) * t,
+						previous[1] + (current[1] - previous[1]) * t,
+					]);
+				}
+				clipped.push(current);
+			} else if (previousSide >= -CLIP_EPSILON) {
+				const t = previousSide / (previousSide - currentSide);
+				clipped.push([
+					previous[0] + (current[0] - previous[0]) * t,
+					previous[1] + (current[1] - previous[1]) * t,
+				]);
+			}
+		}
+		polygon = clipped;
+	}
+	return polygon;
+}
+
 function segmentsCross(a0: LayoutVec2, a1: LayoutVec2, b0: LayoutVec2, b1: LayoutVec2): boolean {
 	const orient = (p: LayoutVec2, q: LayoutVec2, r: LayoutVec2): number =>
 		(q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
@@ -185,18 +253,21 @@ export function certifyBodyClearance(input: {
 		// A vertical facet is a Wall solid, not a floor or an overhead; entity
 		// collision behavior owns it.
 		if (Math.abs(facet.normal[1]) <= 0.2) continue;
-		let elevationLow = Infinity;
-		let elevationHigh = -Infinity;
-		for (const vertex of facet.polygon) {
-			if (!Number.isFinite(vertex[1])) continue;
-			elevationLow = Math.min(elevationLow, vertex[1]);
-			elevationHigh = Math.max(elevationHigh, vertex[1]);
-		}
-		if (!Number.isFinite(elevationLow) || !Number.isFinite(elevationHigh)) continue;
 		const polygon = facet.polygon.map(([x, _y, z]): LayoutVec2 => [x, z]);
 		if (!footprintsOverlap(body.footprint, polygon, bodyBounds, boundsOf(polygon))) {
 			continue;
 		}
+		const overlap = clipFacetToFootprint(facet, body.footprint);
+		if (overlap.length < 3 || Math.abs(signedArea(overlap)) <= CLIP_EPSILON) continue;
+		let elevationLow = Infinity;
+		let elevationHigh = -Infinity;
+		for (const point of overlap) {
+			const elevation = elevationAt(facet, point);
+			if (!Number.isFinite(elevation)) continue;
+			elevationLow = Math.min(elevationLow, elevation);
+			elevationHigh = Math.max(elevationHigh, elevation);
+		}
+		if (!Number.isFinite(elevationLow) || !Number.isFinite(elevationHigh)) continue;
 		// A surface is a boundary, not an infinite solid on one side. Only a
 		// body interval that overlaps the facet's own elevation range is a
 		// penetration; the intended canopy is exempt separately and by depth.
@@ -214,7 +285,7 @@ export function certifyBodyClearance(input: {
 				code: 'floor-penetration',
 				message: `The body crosses the floor of "${facet.surface}" below ${elevationHigh} m.`,
 				surface: facet.surface,
-				at: [body.footprint[0]![0], elevationHigh, body.footprint[0]![1]],
+				at: [overlap[0]![0], elevationHigh, overlap[0]![1]],
 			};
 		}
 		if (input.contact !== null && contactAllows(input.contact, facet, body)) continue;
@@ -223,7 +294,7 @@ export function certifyBodyClearance(input: {
 			code: 'overhead-penetration',
 			message: `The body crosses the underside of "${facet.surface}" above ${elevationLow} m.`,
 			surface: facet.surface,
-			at: [body.footprint[0]![0], elevationLow, body.footprint[0]![1]],
+			at: [overlap[0]![0], elevationLow, overlap[0]![1]],
 		};
 	}
 	return { kind: 'clear', witnesses };
