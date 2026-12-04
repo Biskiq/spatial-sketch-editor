@@ -15,16 +15,14 @@
 	 */
 	import { useThrelte } from '@threlte/core';
 	import { onDestroy } from 'svelte';
-	import type { PerspectiveCamera } from 'three';
+	import { PerspectiveCamera } from 'three';
 	import { perfMarksEnabled } from '$lib/platform/perf-marks';
 
 	let { surface }: { surface: string } = $props();
 
 	type CameraRead = {
-		readonly surface: string;
 		readonly position: [number, number, number];
 		readonly forward: [number, number, number];
-		readonly up: [number, number, number];
 		readonly fov: number | null;
 		readonly near: number | null;
 		readonly far: number | null;
@@ -40,16 +38,17 @@
 		};
 		const registry = (target.__BISKIQ_CANVAS_CAMERAS__ ??= {});
 		const read = (): CameraRead => {
-			const view = camera.current as unknown as PerspectiveCamera;
+			const view = camera.current;
+			if (!(view instanceof PerspectiveCamera)) {
+				throw new Error('The camera probe needs the active perspective camera.');
+			}
 			view.updateMatrixWorld();
 			const world = view.matrixWorld.elements;
 			const dom = renderer.domElement as { width?: number; height?: number };
 			return {
-				surface,
 				position: [world[12]!, world[13]!, world[14]!],
 				// Column 3 of the world matrix is the camera's -Z (looking) axis.
 				forward: [-world[8]!, -world[9]!, -world[10]!],
-				up: [world[4]!, world[5]!, world[6]!],
 				fov: typeof view.fov === 'number' ? view.fov : null,
 				near: typeof view.near === 'number' ? view.near : null,
 				far: typeof view.far === 'number' ? view.far : null,

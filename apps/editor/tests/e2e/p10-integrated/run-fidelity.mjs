@@ -238,7 +238,7 @@ function classifyFailures(sink) {
 	const failures = [];
 	for (const response of sink.responses) {
 		const previewAsset = /\/project-assets\/([0-9a-f-]{36})$/.exec(response.url);
-		if (previewAsset !== null) {
+		if (previewAsset !== null && response.status === 404) {
 			allowed.push({
 				kind: 'unscoped-finish-preview',
 				status: response.status,
@@ -254,11 +254,18 @@ function classifyFailures(sink) {
 		}
 		failures.push(response);
 	}
+	// A generic "Failed to load resource" line carries no URL, so it is explained
+	// only up to the number of allowed preview responses. Any extra one stays a
+	// failure rather than being swallowed because some other request failed.
+	const resourceLines = sink.console.filter((text) => /^Failed to load resource/.test(text));
+	const explainedResourceErrors = resourceLines.slice(0, allowed.length);
+	const unexplainedResourceErrors = resourceLines.slice(allowed.length);
 	const consoleFailures = sink.console.filter(
 		(text) =>
-			!(/^Failed to load resource/.test(text) && sink.responses.length > 0) &&
-			!text.startsWith('slice: cap group'),
+			!text.startsWith('slice: cap group') &&
+			!/^Failed to load resource/.test(text),
 	);
+	consoleFailures.push(...unexplainedResourceErrors);
 	const unresolvedPreviews = allowed.filter(
 		(entry) => entry.kind === 'unscoped-finish-preview' && !entry.sameAssetContentOk,
 	);
@@ -267,6 +274,7 @@ function classifyFailures(sink) {
 		unresolvedPreviews,
 		failures,
 		consoleFailures,
+		explainedResourceErrors,
 		pageErrors: sink.pageErrors,
 		requestFailures: sink.requestFailures,
 		scopedContentReads: [...new Set(sink.assetContentOk)].sort(),
@@ -657,6 +665,8 @@ try {
 				preparedBackend: mountedState.backend,
 				preparedStats: mountedState.stats,
 				preparedAssets: assetState,
+				preparedEnvironmentGlobal: mountedState.global,
+				preparedReflectionKeys: mountedState.keys?.length ?? 0,
 				cameras: {
 					stage: stageCameraDiff,
 					preview: previewCameraDiff,

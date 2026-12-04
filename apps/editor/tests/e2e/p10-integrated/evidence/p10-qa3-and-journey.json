@@ -1,8 +1,8 @@
 {
-  "capturedAt": "2026-12-04T22:18:09.763Z",
+  "capturedAt": "2026-12-04T22:39:14.232Z",
   "editor": "http://localhost:5175",
-  "project1Id": "project:6a83dca1-fe66-4509-a3e9-388da16d6562",
-  "project2Id": "project:1f599be1-06ec-4e21-b9d6-ccd2e3ab929d",
+  "project1Id": "project:07ead6f5-1e12-4325-96f9-733e6ceb7d76",
+  "project2Id": "project:fe3eca89-9dbc-4757-a91f-15882739cac5",
   "qa3": {
     "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
     "dispDisclosed": true,
@@ -47,56 +47,56 @@
     "repainted": true
   },
   "qa11": {
-    "project2Id": "project:1f599be1-06ec-4e21-b9d6-ccd2e3ab929d",
+    "project2Id": "project:fe3eca89-9dbc-4757-a91f-15882739cac5",
     "baseline": {
       "webgpu": {
         "rect": {
-          "left": 640,
+          "left": 576,
           "top": 384,
           "width": 96,
           "height": 96
         },
         "pixels": 9216,
         "meanSrgb": [
-          100.21,
-          57.2,
-          78.07
+          97.99,
+          56.85,
+          78.44
         ],
         "meanLinear": [
-          0.15327,
-          0.04508,
-          0.08087
+          0.14768,
+          0.04463,
+          0.08176
         ],
-        "meanChroma": 0.2112,
+        "meanChroma": 0.2075,
         "lab": [
-          31.9603,
-          24.4423,
-          -2.8497
+          31.6297,
+          23.9584,
+          -3.6479
         ]
       },
       "webgl2": {
         "rect": {
-          "left": 640,
+          "left": 576,
           "top": 384,
           "width": 96,
           "height": 96
         },
         "pixels": 9216,
         "meanSrgb": [
-          100.21,
-          57.2,
-          78.07
+          97.99,
+          56.85,
+          78.44
         ],
         "meanLinear": [
-          0.15327,
-          0.04508,
-          0.08087
+          0.14768,
+          0.04463,
+          0.08176
         ],
-        "meanChroma": 0.2112,
+        "meanChroma": 0.2075,
         "lab": [
-          31.9603,
-          24.4422,
-          -2.8495
+          31.6297,
+          23.9584,
+          -3.6479
         ]
       }
     },
@@ -112,13 +112,13 @@
         "failed": []
       },
       "rect": {
-        "left": 640,
+        "left": 576,
         "top": 384,
         "width": 96,
         "height": 96
       },
-      "baselineChroma": 0.2112,
-      "restoredChroma": 0.2112,
+      "baselineChroma": 0.2075,
+      "restoredChroma": 0.2075,
       "deltaE00": 0,
       "stageBackend": "webgpu"
     },
@@ -134,13 +134,13 @@
         "failed": []
       },
       "rect": {
-        "left": 640,
+        "left": 576,
         "top": 384,
         "width": 96,
         "height": 96
       },
-      "baselineChroma": 0.2112,
-      "restoredChroma": 0.2112,
+      "baselineChroma": 0.2075,
+      "restoredChroma": 0.2075,
       "deltaE00": 0,
       "stageBackend": "webgl2"
     }
@@ -154,17 +154,17 @@
       "Previous"
     ],
     "paintedRect": {
-      "left": 896,
+      "left": 576,
       "top": 736,
       "width": 96,
       "height": 96
     },
-    "naturalChroma": 0.0547,
-    "clayDelta": 0.0131,
-    "flatDelta": 0.0131,
-    "risoDelta": 1.8427,
-    "previousDelta": 1.8387,
-    "restoredDelta": 0.0131,
+    "naturalChroma": 0.0694,
+    "clayDelta": 0,
+    "flatDelta": 0,
+    "risoDelta": 38.17,
+    "previousDelta": 38.17,
+    "restoredDelta": 0,
     "clayAccepted": "clay",
     "flatAccepted": "flat-colour",
     "naturalAccepted": "absent",
@@ -198,19 +198,19 @@
       "section": "R9",
       "message": "Clay must visibly change the rendered Finish",
       "detail": {
-        "clayDelta": 0.0131
+        "clayDelta": 0
       }
     },
     {
       "section": "R9",
       "message": "Flat colour must visibly change the rendered Finish",
       "detail": {
-        "flatDelta": 0.0131
+        "flatDelta": 0
       }
     }
   ],
   "privateItem": {
-    "itemId": "3a8b580c-e3fe-441b-b1e7-dc619502f1a0",
+    "itemId": "0446090a-293e-4c8e-9e58-62f34c729271",
     "count": 8
   }
 }

@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-04T22:26:21.103Z",
+  "capturedAt": "2026-12-04T22:37:47.566Z",
   "editor": "http://localhost:5175",
   "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
   "metric": "CIEDE2000 (linear sRGB patch mean -> D65 Lab -> ciede2000)",
@@ -48,6 +48,8 @@
         "completedTextures": 3,
         "completedArtworks": 1
       },
+      "preparedEnvironmentGlobal": false,
+      "preparedReflectionKeys": 1,
       "cameras": {
         "stage": {
           "missing": false,
@@ -809,6 +811,8 @@
         "completedTextures": 3,
         "completedArtworks": 1
       },
+      "preparedEnvironmentGlobal": false,
+      "preparedReflectionKeys": 1,
       "cameras": {
         "stage": {
           "missing": false,
@@ -1676,8 +1680,17 @@
         "unresolvedPreviews": [],
         "failures": [],
         "consoleFailures": [],
+        "explainedResourceErrors": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
         "pageErrors": [],
-        "requestFailures": [],
+        "requestFailures": [
+          {
+            "url": "http://localhost:5175/api/projects/project%3Af59cec66-deba-4d06-a970-de0ebaa440fa/assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c/content",
+            "error": "net::ERR_ABORTED"
+          }
+        ],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1697,6 +1710,9 @@
         "unresolvedPreviews": [],
         "failures": [],
         "consoleFailures": [],
+        "explainedResourceErrors": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
         "pageErrors": [],
         "requestFailures": [],
         "scopedContentReads": [
@@ -1727,8 +1743,17 @@
         "unresolvedPreviews": [],
         "failures": [],
         "consoleFailures": [],
+        "explainedResourceErrors": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
         "pageErrors": [],
-        "requestFailures": [],
+        "requestFailures": [
+          {
+            "url": "http://localhost:5175/api/projects/project%3Af59cec66-deba-4d06-a970-de0ebaa440fa/assets/a41302e0-9278-4e49-aa51-c2e47249294d/content",
+            "error": "net::ERR_ABORTED"
+          }
+        ],
         "scopedContentReads": [
           "1a2a2afb-f861-4acc-90e3-2ab74219d20a",
           "a41302e0-9278-4e49-aa51-c2e47249294d",
@@ -1748,6 +1773,9 @@
         "unresolvedPreviews": [],
         "failures": [],
         "consoleFailures": [],
+        "explainedResourceErrors": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
         "pageErrors": [],
         "requestFailures": [],
         "scopedContentReads": [

@@ -532,7 +532,9 @@ try {
 			.catch(() => null);
 		await page.locator('[data-drafting-reading="plan"]').click();
 		await page.waitForTimeout(400);
-		await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55);
+		// The room was authored on the exposed left strip (0.03–0.28 of the canvas)
+		// so the open shelf could reach it; stroke inside that strip, not at centre.
+		await page.mouse.click(canvasBox.x + canvasBox.width * 0.15, canvasBox.y + canvasBox.height * 0.5);
 		await page.waitForTimeout(600);
 		const dirtyLabel = await waitForAuthored(page);
 		check(
@@ -546,7 +548,7 @@ try {
 		const afterUndo = await saveLabel(page);
 		check(/^Saved/i.test(afterUndo), 'QA9', 'One Undo must restore the saved state', { afterUndo });
 		// Repaint: the Treatment witness below needs a mapped Finish on the floor.
-		await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55);
+		await page.mouse.click(canvasBox.x + canvasBox.width * 0.15, canvasBox.y + canvasBox.height * 0.5);
 		await page.waitForTimeout(600);
 		const repaintLabel = await waitForAuthored(page);
 		check(
