@@ -419,7 +419,7 @@ Old kernel microbenchmarks do not certify integrated editor or visitor responsiv
 
 ### Docking and delivery order
 
-Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel.
+Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel when active; it is currently suspended.
 
 | Order | Owner and deliverable | Acceptance before the next consumer |
 | --- | --- | --- |
@@ -452,7 +452,7 @@ Stop the focus period here. Shared definition edits, general booleans, joint pla
 
 ### After the Study
 
-Use the following order for native modeling depth. Set showcase-polish priorities from deficiencies observed in the constructed Study.
+Use the following order for native modeling depth. This is a capability order after the accepted native slices, not a dependency on the deferred Factory convergence checkpoint. Set showcase-polish priorities from deficiencies observed in the constructed Study.
 
 1. First deliver **reference-guided profile authoring** once the extrusion, holes and full-turn writers have landed. One visible workplane and a dimension suffice for a frontal tracing or rectified planar drawing. Offer direct sketch or keyed numeric input for the same body. For a turned form expose axis, scale and the fitted meridian, with an explicit measure or chosen dimension and editable closure. Oblique fitting follows when a forward-projected visible surface and an independent dimension/view support it. Reuse this interaction as each subsequent family lands. [Reference journey](../../design-system/object-studio.md#working-from-a-reference)
 

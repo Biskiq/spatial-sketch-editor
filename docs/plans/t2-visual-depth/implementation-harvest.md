@@ -119,7 +119,7 @@ Theo's `27-burrow` averages 30 frames, scales resolution between 0.5 and 1.0, pr
 
 - **Camera-matched reprojection** (`26-anamorph/chalk/index.tsx:351-397`): a HalfFloat target sized to the destination view plus margin is rendered from a fixed eye through the exact view matrix, with unrelated content masked; the picture is then projected back onto the destination. This is a precise pattern for a reference/QA view or an anamorphic installation preview, not a general probe.
 - **Non-blocking 2048² export** (`18-pendulum/save.ts`): prewarm the whole path including `readRenderTargetPixelsAsync`; convert half-float bits through a 65,536-entry sRGB LUT; process 128 rows per frame; encode PNG with `toBlob`. The limits are real: 2048² RGBA16F is 32 MB per readback [E], and there is no cancellation or revision check.
-- **Depth-aware DOF alternative** (`27/src/post.ts:15-42`): CoC in dioptres, `min(max, |1/focus − 1/z|·amount)`, 30 golden-angle taps, each tap taking only what its own CoC could spread; the half-res path outputs blurred colour plus coverage and composites over the sharp full-res frame. This is better reasoned than a generic bokeh pass and directly relevant to a future preview DOF. The renderer-level ACES assignment (`27/src/ui.ts:313`) is not.
+- **Depth-aware DOF alternative** (`27/src/post.ts:15-42`): CoC in dioptres, `min(max, |1/focus − 1/z|·amount)`, 30 golden-angle taps, each tap taking only what its own CoC could spread; the half-res path outputs blurred colour plus coverage and composites over the sharp full-res frame. This is better reasoned than a generic bokeh pass and directly relevant to a future preview DOF. The renderer-level ACES assignment (`27/src/ui.ts:313`) is a separate, rejected choice.
 
 ## 4. Optics and secondary rendering
 
@@ -240,7 +240,7 @@ The upsample is not depth-aware, so geometry edges bleed. The march is capped at
 
 - Adam: authored scalar exposure, `NeutralToneMapping` or `NoToneMapping`, bloom before the transform, grain/vignette after. **No adaptation.**
 - Theo's `27-burrow`: a concrete CPU meter (`27/src/main.ts:541-581`). Nine rays in a 3×3 center-weighted (3:1) pattern sample first hit or sky; luminance is square-rooted; `target = clamp(0.3 / mean(sqrt(lum))², 0.12, 90)`, then capped so the torch hotspot cannot burn out: `target = min(target, 1 / (I·1.16·0.04 / (hotspotDist² + 0.012)))`. Adaptation is asymmetric: `tau = 0.22` darkening, `0.85` brightening, with a 0.4 s initial snap. View exposure is separate from scene light.
-- Theo's `06-orrery`: one point light with `decay = 1`, no ambient and no environment, explicitly because physical decay 2 left the outer rings black (`06/README.md`; `06/src/Sun.tsx:12-30`).
+- Theo's `06`: one point light with `decay = 1`, no ambient and no environment, explicitly because physical decay 2 left the outer rings black (`06/README.md`; `06/src/Sun.tsx:12-30`).
 
 **Advantage.** The celestial companion discusses adaptation as a requirement; this is the only inspected implementation with a concrete meter, and the other repository explicitly has none. That contrast is useful evidence in itself.
 
@@ -256,7 +256,7 @@ The two Orrery experiments separate **astronomical position** from **artistic re
 
 - **Theo's ephemeris [X/R].** JPL approximate Keplerian elements (1800–2050) with per-century rates; Kepler's equation solved by Newton; rotation into the ecliptic and then Three's y-up frame (`06/README.md`; `06/src/kepler.ts`, `planets.ts`). Four scale modes — `true`, `sizes`, `sqrt` default and a hand-picked `orrery` mode — are documented in `06/README.md` and selected in the UI; `06/src/scale.ts` implements the monotone log-distance mapping that preserves each orbit's shape.
 - **Adam's clockwork [X/R].** A 26-gear train in 13 meshed pairs sets every planet's speed from real tooth counts; planets open at J2000 mean longitudes; gears use true involute flanks, spoke windows and lathe-turned collars (`06-orrery/README.md`; `train.ts:43-107`; `gears.ts:28`). The train's speed graph is `ω_b = −ω_a z_a / z_b`, with phase alignment and a `Part` abstraction coupling mesh, pose and collider (`train.ts:140-152`; `parts.ts:14-30`).
-- **Artistic light.** Theo's bulb uses `decay = 1`, no ambient and no environment, because physical decay 2 left the outer rings black (`06/README.md`; `Sun.tsx:12-30`). Adam's marble glass uses low thickness and emissive vanes so the far side does not go black. Both are explicit readability choices, not physical light.
+- **Artistic light.** Adam's marble glass uses low thickness and emissive vanes so the far side does not go black; Theo's non-physical `decay = 1` is recorded in §5.4. Both are explicit readability choices, not physical light.
 - **Display trap.** Theo's README records that a composer's filmic curve tone-maps the clear colour, so a white page goes grey. That is directly relevant to global display transforms and background/Artwork handling.
 
 These are precedents for “physically meaningful, artistically legible” controls, not an ephemeris or a shared implementation. Neither repository implements topocentric parallax, refraction, time zones or lunar photometry.
