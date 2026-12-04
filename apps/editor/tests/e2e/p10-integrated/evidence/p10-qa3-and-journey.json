@@ -1,0 +1,34 @@
+{
+  "capturedAt": "2026-12-04T17:54:32.017Z",
+  "editor": "http://localhost:5173",
+  "qa3": {
+    "dispDisclosed": true,
+    "registeredVisible": true,
+    "filesDisclosureSnippet": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
+    "materialId": "finish-bef8c0c6-757a-4255-b2ba-87bc624371e9",
+    "pinnedTextures": 3
+  },
+  "qa3DirectX": {
+    "dxDetected": false,
+    "registered": true
+  },
+  "qa9": {
+    "libraryStillOpen": true,
+    "saveLabelAfterPaint": "Save changes",
+    "undoClicked": true
+  },
+  "qa11": {
+    "project2Id": "project:27f28743-58e4-47af-9209-166c3224376f",
+    "deletedItemId": "f360df75-28b9-4b6b-8992-5005290468e8",
+    "survivingPins": 3
+  },
+  "r9": {
+    "hashBeforeR9": "5964a2a9a4c632002858a5938302a72cdfaec93f713dba4b4a82bae5b1e38df9",
+    "hashAfterR9": "5964a2a9a4c632002858a5938302a72cdfaec93f713dba4b4a82bae5b1e38df9",
+    "noSourceRewrite": true
+  },
+  "artwork353b": {
+    "clicked": true,
+    "note": "Initial camera did not center Artwork at swept coordinates"
+  }
+}

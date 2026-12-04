@@ -1,0 +1,24 @@
+{
+  "capturedAt": "2026-12-04T18:12:22.447Z",
+  "editor": "http://localhost:5173",
+  "backends": {
+    "webgpu": {
+      "projectAId": "project:a555f092-bca0-49f6-93be-9ac58ea773e2",
+      "projectBId": "project:501c26ee-2141-416e-bee9-06cb7e1e981c",
+      "stillSavedAfterRefusal": true,
+      "duplicated": true,
+      "entitiesA": 4,
+      "savedToMyObjects": true,
+      "previewBackend": null
+    },
+    "webgl2": {
+      "projectAId": "project:0c8eabb9-0fc2-4949-a8b0-6771a2226cce",
+      "projectBId": "project:dcbcc403-a186-44f0-bad4-683924242413",
+      "stillSavedAfterRefusal": true,
+      "duplicated": true,
+      "entitiesA": 4,
+      "savedToMyObjects": true,
+      "previewBackend": null
+    }
+  }
+}

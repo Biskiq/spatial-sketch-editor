@@ -1,0 +1,243 @@
+{
+  "capturedAt": "2026-12-04T18:07:44.170Z",
+  "editor": "http://localhost:5173",
+  "projectId": "project:f59cec66-deba-4d06-a970-de0ebaa440fa",
+  "backends": {
+    "webgpu": {
+      "stageBackend": "webgpu",
+      "previewBackend": "webgpu",
+      "preparedBackend": "webgpu",
+      "preparedStats": {
+        "builds": 1,
+        "failures": 0,
+        "running": 0,
+        "ready": 1,
+        "peakReady": 1,
+        "staleResults": 0
+      },
+      "stageStats": {
+        "materials": {
+          "live": 12,
+          "created": 12,
+          "disposed": 0,
+          "acquired": 16,
+          "treated": 0,
+          "treatmentSkipped": 0,
+          "sampled": 1
+        },
+        "geometries": 27,
+        "textures": 11,
+        "programs": 28,
+        "calls": 30
+      },
+      "patches": {
+        "stage": {
+          "centerFloor": {
+            "meanRgb": [
+              231.5,
+              220.54,
+              200.34
+            ],
+            "luminance": 0.8683
+          },
+          "artworkWall": {
+            "meanRgb": [
+              237.05,
+              227.67,
+              204.69
+            ],
+            "luminance": 0.8941
+          },
+          "upperSky": {
+            "meanRgb": [
+              225.47,
+              228.94,
+              214.33
+            ],
+            "luminance": 0.8908
+          }
+        },
+        "preview": {
+          "centerFloor": {
+            "meanRgb": [
+              226.98,
+              217.21,
+              197.27
+            ],
+            "luminance": 0.8543
+          },
+          "artworkWall": {
+            "meanRgb": [
+              238.01,
+              227.11,
+              202.73
+            ],
+            "luminance": 0.8928
+          },
+          "upperSky": {
+            "meanRgb": [
+              234.01,
+              236.76,
+              214.48
+            ],
+            "luminance": 0.9199
+          }
+        },
+        "prepared": {
+          "centerFloor": {
+            "meanRgb": [
+              226.98,
+              217.21,
+              197.27
+            ],
+            "luminance": 0.8543
+          },
+          "artworkWall": {
+            "meanRgb": [
+              246.31,
+              237.46,
+              210.63
+            ],
+            "luminance": 0.931
+          },
+          "upperSky": {
+            "meanRgb": [
+              234.01,
+              236.76,
+              214.48
+            ],
+            "luminance": 0.9199
+          }
+        }
+      }
+    },
+    "webgl2": {
+      "stageBackend": "webgl2",
+      "previewBackend": "webgl2",
+      "preparedBackend": "webgl2",
+      "preparedStats": {
+        "builds": 1,
+        "failures": 0,
+        "running": 0,
+        "ready": 1,
+        "peakReady": 1,
+        "staleResults": 0
+      },
+      "stageStats": {
+        "materials": {
+          "live": 11,
+          "created": 11,
+          "disposed": 0,
+          "acquired": 14,
+          "treated": 0,
+          "treatmentSkipped": 0,
+          "sampled": 0
+        },
+        "geometries": 27,
+        "textures": 8,
+        "programs": 28,
+        "calls": 32
+      },
+      "patches": {
+        "stage": {
+          "centerFloor": {
+            "meanRgb": [
+              231.57,
+              220.69,
+              200.38
+            ],
+            "luminance": 0.8688
+          },
+          "artworkWall": {
+            "meanRgb": [
+              237.08,
+              227.71,
+              204.8
+            ],
+            "luminance": 0.8943
+          },
+          "upperSky": {
+            "meanRgb": [
+              225.58,
+              229.05,
+              214.43
+            ],
+            "luminance": 0.8912
+          }
+        },
+        "preview": {
+          "centerFloor": {
+            "meanRgb": [
+              227.03,
+              217.41,
+              197.36
+            ],
+            "luminance": 0.8549
+          },
+          "artworkWall": {
+            "meanRgb": [
+              238.06,
+              227.16,
+              202.9
+            ],
+            "luminance": 0.893
+          },
+          "upperSky": {
+            "meanRgb": [
+              234.03,
+              236.76,
+              214.52
+            ],
+            "luminance": 0.9199
+          }
+        },
+        "prepared": {
+          "centerFloor": {
+            "meanRgb": [
+              234.23,
+              229.21,
+              207.1
+            ],
+            "luminance": 0.8968
+          },
+          "artworkWall": {
+            "meanRgb": [
+              246.31,
+              237.47,
+              210.76
+            ],
+            "luminance": 0.9311
+          },
+          "upperSky": {
+            "meanRgb": [
+              234.03,
+              236.76,
+              214.52
+            ],
+            "luminance": 0.9199
+          }
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "centerFloor": {
+      "webgpuPreviewVsPreparedDeltaE": 0,
+      "webgl2PreviewVsPreparedDeltaE": 4.26,
+      "preparedWebgpuVsWebgl2DeltaE": 4.34,
+      "previewWebgpuVsWebgl2DeltaE": 0.1
+    },
+    "artworkWall": {
+      "webgpuPreviewVsPreparedDeltaE": 3.69,
+      "webgl2PreviewVsPreparedDeltaE": 3.67,
+      "preparedWebgpuVsWebgl2DeltaE": 0.06,
+      "previewWebgpuVsWebgl2DeltaE": 0.07
+    },
+    "upperSky": {
+      "webgpuPreviewVsPreparedDeltaE": 0,
+      "webgl2PreviewVsPreparedDeltaE": 0,
+      "preparedWebgpuVsWebgl2DeltaE": 0.02,
+      "previewWebgpuVsWebgl2DeltaE": 0.02
+    }
+  }
+}
