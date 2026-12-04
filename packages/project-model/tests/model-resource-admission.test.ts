@@ -172,6 +172,34 @@ describe('the model resource format', () => {
 		);
 	});
 
+	it('refuses an unadmitted nested material profile as a format version', () => {
+		const id = `sha256-${'c'.repeat(64)}`;
+		const result = validateResourcePayload({
+			formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+			resources: [
+				{
+					kind: 'material',
+					id,
+					contentRevision: id,
+					pin: null,
+					unresolved: null,
+					material: {
+						recipe: { profile: 'pbr-thin-pane/v1', color: '#ffffff', roughness: 0.1 },
+						images: []
+					}
+				}
+			]
+		});
+		expect(result.success).toBe(false);
+		if (result.success) return;
+		expect(result.issues).toContainEqual(
+			expect.objectContaining({
+				code: 'unsupported_format_version',
+				path: '$.resources[0].material.recipe.profile'
+			})
+		);
+	});
+
 	it('refuses a model resource with no approved derivative pin or no detail', () => {
 		const noPin = validateResourcePayload({
 			formatVersion: RESOURCE_UNIT_FORMAT_VERSION,

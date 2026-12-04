@@ -44,7 +44,8 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
+import { type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
+import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
 import type { StageSelectionEntry } from '../stage/semantic-selection';
@@ -52,18 +53,19 @@ import { layoutSurfaceTarget } from './colour-coat-port';
 import { createFinishCardAlign } from './finish-card-align';
 import { inspectFinishTarget } from './finish-card-inspect';
 import { materialFamilies, materialFamilyOf } from '$lib/content/material-presentation';
-import type {
-	FinishCardColour,
-	FinishCardHost,
-	FinishCardPattern,
-	FinishCardReach,
-	FinishCardTarget,
-	FinishCardView,
-	FinishReachChoice,
-	FinishRoleImage,
-	FinishWritePlan,
-	Inspected,
+import {
+	type FinishCardColour,
+	type FinishCardHost,
+	type FinishCardPattern,
+	type FinishCardReach,
+	type FinishCardTarget,
+	type FinishCardView,
+	type FinishReachChoice,
+	type FinishRoleImage,
+	type FinishWritePlan,
+	type Inspected,
 } from './finish-card-contract';
+import { composeFinishOpticalRevision, type FinishRevisedBase } from './finish-optical-revision';
 import {
 	RATIO,
 	defaultReach,
@@ -106,6 +108,7 @@ export {
 } from './finish-card-contract';
 
 export function createFinishCard(host: FinishCardHost) {
+	const carrierChannelsOf = host.carrierChannelsOf;
 	/** The open target's reach choice; Card-local session state. */
 	let focusKey = $state<string | null>(null);
 	let openTarget = $state.raw<FinishCardTarget | null>(null);
@@ -508,7 +511,7 @@ export function createFinishCard(host: FinishCardHost) {
 		target: FinishCardTarget,
 		build: (inspected: Inspected) => {
 			readonly edits: readonly FinishPatchEdit[];
-			readonly base?: { readonly catalogue: MaterialId };
+			readonly base?: { readonly catalogue: MaterialId } | FinishRevisedBase;
 			/** Image registrations the edits bind (the S4 import's record and pin). */
 			readonly images?: readonly unknown[];
 			/** Lost project textures this recovery may collect once unbound. */
@@ -815,6 +818,39 @@ export function createFinishCard(host: FinishCardHost) {
 		} finally {
 			busy = false;
 		}
+	}
+
+	/**
+	 * Revise one Finish's optical family: one patch moves its base to a new
+	 * immutable definition for the reach/Ask users. All keeps the Finish (id,
+	 * overrides, alignment, Glow owner); Just this forks it. One Undo.
+	 */
+	async function reviseOptical(
+		target: FinishCardTarget,
+		next: LibraryOpticalEdit,
+	): Promise<boolean> {
+		const services = host.services();
+		const inspected = inspect(target);
+		if (services === null || inspected === null || !('ref' in inspected)) return false;
+		const found = inspected as Inspected;
+		clearPreview();
+		busy = true;
+		const composed = await composeFinishOpticalRevision({
+			services,
+			found,
+			next,
+			...(carrierChannelsOf === undefined ? {} : { carrierChannelsOf }),
+		}).finally(() => (busy = false));
+		if (composed.kind === 'refused') {
+			refusal = { targetKey: found.targetKey, message: composed.message };
+			return false;
+		}
+		if (composed.kind === 'unchanged') return false;
+		const fromBase = JSON.stringify(found.instance.base);
+		// Composed from this base: a Finish that moved since composes again.
+		return write(target, (latest) =>
+			JSON.stringify(latest.instance.base) === fromBase ? { edits: [], base: composed.base } : null,
+		);
 	}
 
 	/** Select all users of this Finish and set reach to All. */
@@ -1166,6 +1202,7 @@ export function createFinishCard(host: FinishCardHost) {
 		swap,
 		resetToOriginal,
 		giveOwnCopy,
+		reviseOptical,
 		selectAllUsers,
 		rename,
 		replaceImage,

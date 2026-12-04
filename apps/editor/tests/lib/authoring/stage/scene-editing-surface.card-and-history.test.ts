@@ -90,7 +90,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 3 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 4 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -514,6 +514,7 @@ describe('card and history', () => {
 		const { facade } = await withSceneSurface();
 		const tasks = facade.tasks().filter((task) => task.adapterId === 'scene');
 		expect(tasks.map((task) => task.taskKind)).toEqual([
+			'artwork-trim',
 			'scene-compose',
 			// T5.2: the Studio-only outline revision, opened from the root's Card.
 			'revise-form-profile',

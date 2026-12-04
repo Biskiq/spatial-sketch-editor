@@ -503,7 +503,6 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		};
 		draftRefusal = null;
 	}
-
 	function setLibraryDraftEdits(edits: readonly FinishPatchEdit[]): void {
 		if (libraryDraft === null) return;
 		libraryDraft = { ...libraryDraft, edits: [...edits] };
@@ -864,6 +863,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 		openLibraryDraft,
 		setLibraryDraftStep,
 		patchLibraryDraft,
+		setLibraryDraftOptical: itemDraft.setOptical,
 		setLibraryDraftEdits,
 		libraryDraftFields,
 		cancelLibraryDraft,

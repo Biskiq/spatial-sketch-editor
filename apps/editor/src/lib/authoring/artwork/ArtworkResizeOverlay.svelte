@@ -24,8 +24,8 @@
 	});
 	const geometry = $derived.by(() => {
 		const imageWidth = entity.widthMeters * 100;
-		const imageHeight = artworkHeight(entity.widthMeters, entity.source) * 100;
-		const layout = artworkFrameLayout(entity.widthMeters, artworkHeight(entity.widthMeters, entity.source), entity.frame);
+		const imageHeight = artworkHeight(entity.widthMeters, entity.source, entity.trim) * 100;
+		const layout = artworkFrameLayout(entity.widthMeters, artworkHeight(entity.widthMeters, entity.source, entity.trim), entity.frame);
 		return artworkSelectionGeometry(points, {
 			imageWidthCm: imageWidth,
 			imageHeightCm: imageHeight,

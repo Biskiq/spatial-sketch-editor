@@ -440,6 +440,40 @@ describe('approved asset leases', () => {
 		expect(subject.controller.urls.size).toBe(0);
 	});
 
+	it('records a terminal picking failure and retries through the artwork scope', async () => {
+		type Failure = (image: { assetId: string }, message: string) => void;
+		let failure: Failure | undefined;
+		const scopes: { dispose: ReturnType<typeof vi.fn> }[] = [];
+		const createScope = ((_resolve: unknown, _picking: boolean, options?: {
+			onPickingUnavailable?: Failure;
+		}) => {
+			failure = options?.onPickingUnavailable;
+			const scope = { acquire: vi.fn(), dispose: vi.fn() };
+			scopes.push(scope);
+			return scope;
+		}) as unknown as StageAssetLeaseInput['createScope'];
+		const subject = controllerWith({
+			resolveModels: vi.fn(async () => approvedSources({})) as unknown as StageAssetLeaseInput['resolveModels'],
+			createScope,
+		});
+		const message = 'Artwork image transparency could not be read for picking.';
+		failure?.({ assetId: 'artwork-a' }, message);
+		expect(subject.controller.artworkPickingFailures.get('artwork-a')).toBe(message);
+		expect(subject.shown).toBe(`${message} Open it from the Index, then Retry image.`);
+
+		subject.controller.retryArtwork('artwork-a');
+		expect(scopes).toHaveLength(2);
+		expect(subject.controller.artworkPickingFailures.size).toBe(0);
+		expect(subject.shown).toBe('');
+		// The replaced scope is retired once, after the new one is installed.
+		expect(scopes[0]!.dispose).not.toHaveBeenCalled();
+		await Promise.resolve();
+		expect(scopes[0]!.dispose).toHaveBeenCalledTimes(1);
+		expect(scopes[1]!.dispose).not.toHaveBeenCalled();
+		subject.controller.dispose();
+		expect(scopes[1]!.dispose).toHaveBeenCalledTimes(1);
+	});
+
 	it('releases artwork exactly once and clears only its own failure notice', async () => {
 		const failedA = approvedSources({ 'model-a': 'blob:a' }, { 'model-a': 'The approved model is unavailable.' });
 		const succeededB = approvedSources({ 'model-b': 'blob:b' });

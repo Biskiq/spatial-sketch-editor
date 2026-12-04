@@ -32,11 +32,8 @@ export function createArtworkHost(input: ArtworkDependencies) {
 		const guides = $derived.by(() => {
 			const stage = input.interaction.facade();
 			if (stage === null || candidate === null) return [];
-			return artworkHangingGuides(
-				stage.snapshot().domain.scene,
-				candidate,
-				interaction.hangingBaseY(),
-			);
+			const snapshot = stage.snapshot();
+			return artworkHangingGuides(snapshot.domain.scene, candidate, interaction.hangingBaseY());
 		});
 		const activeGuideId = $derived(
 			candidate === null ? null : activeArtworkHangGuide(guides, candidate.position[1]),
@@ -64,6 +61,9 @@ export function createArtworkHost(input: ArtworkDependencies) {
 			get artworkScope() {
 				return input.artworkScope();
 			},
+			get artworkTrimPreview() {
+				return interaction.trimPreview;
+			},
 			get artworkGhost() {
 				return interaction.resizeGhost ?? interaction.ghost;
 			},
@@ -90,6 +90,7 @@ export function createArtworkHost(input: ArtworkDependencies) {
 					stage === null ||
 					evaluation?.renderedReading !== '3d' ||
 					!canPlace() ||
+					interaction.trimPreview !== null ||
 					interaction.armed
 				)
 					return null;

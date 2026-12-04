@@ -7,9 +7,9 @@ export type ArtworkWallRayPicker = (ray: PointerRay) => SceneRenderedHit | null;
 
 /** The artwork's outer frame size in metres, including any frame border. */
 export function artworkOuterSize(
-	entity: Pick<SceneArtworkEntity, 'widthMeters' | 'source' | 'frame'>,
+	entity: Pick<SceneArtworkEntity, 'widthMeters' | 'source' | 'frame' | 'trim'>,
 ): { width: number; height: number } {
-	const imageHeight = artworkHeight(entity.widthMeters, entity.source);
+	const imageHeight = artworkHeight(entity.widthMeters, entity.source, entity.trim);
 	const layout = artworkFrameLayout(entity.widthMeters, imageHeight, entity.frame);
 	return { width: layout.outerWidth, height: layout.outerHeight };
 }

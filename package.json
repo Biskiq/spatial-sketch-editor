@@ -12,6 +12,7 @@
 		"dev:local": "node tools/local-dev/dev-local.mjs start",
 		"dev:local:stop": "node tools/local-dev/dev-local.mjs stop",
 		"dev:local:reset": "node tools/local-dev/dev-local.mjs reset",
+		"dev:local:prune": "node tools/local-dev/dev-local.mjs prune",
 		"dev:local:logs": "node tools/local-dev/dev-local.mjs logs",
 		"dev:local:status": "node tools/local-dev/dev-local.mjs status",
 		"dev:api": "npm run dev -w @biskiq/api",

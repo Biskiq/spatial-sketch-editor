@@ -1,3 +1,5 @@
+import type { ArtworkTrim } from './artwork-trim';
+
 /** Artwork dimensions are oriented display pixels and world-space metres. */
 export const ARTWORK_MAX_IMAGE_EDGE = 4096;
 export const ARTWORK_MIN_METERS = 0.001;
@@ -20,12 +22,22 @@ export function isArtworkImageEdge(value: number): boolean {
 	return Number.isInteger(value) && value > 0 && value <= ARTWORK_MAX_IMAGE_EDGE;
 }
 
-export function artworkHeight(widthMeters: number, image: ArtworkImage): number {
-	return widthMeters * (image.pixelHeight / image.pixelWidth);
+export function artworkHeight(
+	widthMeters: number,
+	image: ArtworkImage,
+	trim?: ArtworkTrim,
+): number {
+	const width = image.pixelWidth * (trim?.size[0] ?? 1);
+	const height = image.pixelHeight * (trim?.size[1] ?? 1);
+	return widthMeters * (height / width);
 }
 
-export function isArtworkWidth(widthMeters: number, image: ArtworkImage): boolean {
-	const heightMeters = artworkHeight(widthMeters, image);
+export function isArtworkWidth(
+	widthMeters: number,
+	image: ArtworkImage,
+	trim?: ArtworkTrim,
+): boolean {
+	const heightMeters = artworkHeight(widthMeters, image, trim);
 	return (
 		widthMeters >= ARTWORK_MIN_METERS &&
 		widthMeters <= ARTWORK_MAX_METERS &&

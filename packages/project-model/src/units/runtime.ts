@@ -307,7 +307,9 @@ export function prepareValidatedUnitRuntime(
 					cameraFreeSceneProjection(envelope.units.scene.data),
 					// Force the Camera-unit policy after merging the host's catalogue
 					// options: editor admission and visitor preparation share one answer.
-					{ ...sceneOptions, ...CAMERA_UNIT_SCENE_VALIDATION },
+					// The project-Scene link projection is on because the owning unit's
+					// version check already admitted this payload.
+					{ ...sceneOptions, ...CAMERA_UNIT_SCENE_VALIDATION, projectSceneLinks: true },
 				);
 			});
 		} catch (error) {

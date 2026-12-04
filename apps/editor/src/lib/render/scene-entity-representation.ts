@@ -18,6 +18,7 @@ import {
 import type { SceneRenderDescription, SceneRenderItem } from './resources/scene-render-item';
 import {
 	createSceneArtworkRepresentation,
+	type SceneRootRegistration,
 	type ArtworkImageSource,
 	type SceneArtworkStats,
 } from './scene-artwork-representation';
@@ -41,6 +42,11 @@ import {
 	type FinishViewGeneration,
 	type FinishViewLease,
 } from './resources/finish-views';
+import {
+	applyLinkedEmission,
+	emissionChanged,
+	type EmissiveMaterial,
+} from './resources/finish-sampling';
 import {
 	beginFinishOutcomeRequest,
 	classifyFinishViewIssues,
@@ -83,8 +89,7 @@ export type SceneEntityRepresentationOptions = {
 	 * calls it when an item is built and the returned unregister when it is
 	 * released, so the pick source never walks a subtree to find an entity.
 	 */
-	readonly onRoot?: (id: string, root: Object3D) => (() => void) | void;
-	/** The artwork scope this Canvas draws images from. Read on every update. */
+	readonly onRoot?: SceneRootRegistration;
 	readonly artworkScope?: () => ArtworkImageSource | null;
 	/** An Artwork's image arrived and is drawn. */
 	readonly onArtworkArrival?: (id: string) => void;
@@ -140,7 +145,8 @@ type RetainedItem = {
 	reflection?: ReflectionBinding | null;
 	materialInputs: Parameters<MaterialStore['acquire']>;
 	readonly key: string;
-	readonly item: SceneRenderItem;
+	/** The latest description for this identity, including a changed emission. */
+	item: SceneRenderItem;
 	readonly group: Group;
 	readonly mesh: Mesh;
 	readonly geometry: GeometryLease;
@@ -189,6 +195,13 @@ function withReflection(
 	return [descriptor, maps, source, views, reflection];
 }
 
+/** The descriptor a retained item acquires, with a sampled plan kept beside it. */
+function baseDescriptor(material: SceneRenderItem['material']): StandardMaterialDescriptor {
+	if (material.kind !== 'standard' || material.finish === undefined) return material;
+	const { finish: _finish, textures: _textures, ...plain } = material;
+	return plain as StandardMaterialDescriptor;
+}
+
 function reflectionFor(
 	item: SceneRenderItem,
 	at?: EntityReflection,
@@ -229,10 +242,10 @@ export function createSceneEntityRepresentation(
 	const artworks = createSceneArtworkRepresentation({
 		store: options.store,
 		geometry: options.geometry,
-		onArrival: (id) => options.onArtworkArrival?.(id),
-		onError: (message) => options.onArtworkError?.(message),
+		onArrival: options.onArtworkArrival,
+		onRoot: options.onRoot,
+		onError: options.onArtworkError,
 	});
-	object3d.add(artworks.object3d);
 	const models = createSceneModelRepresentation({
 		store: options.store,
 		geometry: options.geometry,
@@ -243,7 +256,7 @@ export function createSceneEntityRepresentation(
 		onState: (id, state) => options.onModelState?.(id, state),
 		onFinishOutcome: options.onFinishOutcome,
 	});
-	object3d.add(models.object3d);
+	object3d.add(artworks.object3d, models.object3d);
 	const retained = new Map<string, RetainedItem>();
 	const pending = new Set<Promise<void>>();
 	let disposed = false;
@@ -415,11 +428,7 @@ export function createSceneEntityRepresentation(
 		group.scale.set(...item.transform.scale);
 
 		const geometry = options.geometry.acquire(item.geometry);
-		const sampled = item.material.kind === 'standard' && item.material.finish !== undefined;
-		const { finish: _finish, textures: _textures, ...plain } = item.material;
-		const materialInputs: RetainedItem['materialInputs'] = [
-			sampled ? (plain as StandardMaterialDescriptor) : item.material,
-		];
+		const materialInputs: RetainedItem['materialInputs'] = [baseDescriptor(item.material)];
 		const material = options.store.acquire(...withReflection(materialInputs, reflection));
 		const mesh = new Mesh(geometry.geometry, material.material);
 		mesh.name = `SceneEntityBody:${item.id}`;
@@ -491,8 +500,29 @@ export function createSceneEntityRepresentation(
 				const existing = retained.get(item.id);
 				const reflection = reflectionFor(item, options.reflectionAt, layout);
 				if (existing !== undefined && existing.key === item.key) {
+					// The key omits the emission value: a Glow edit keeps the same
+					// material identity. Update the uniform on the instance the lease
+					// already draws, and never acquire a second lease or rebuild.
+					const nextBase = baseDescriptor(item.material);
+					const emissionChangedNow = emissionChanged(existing.item.material, item.material);
+					if (emissionChangedNow) {
+						applyLinkedEmission(
+							existing.material.material as unknown as EmissiveMaterial,
+							nextBase,
+						);
+					}
+					existing.item = item;
+					existing.materialInputs = [
+						nextBase,
+						existing.materialInputs[1],
+						existing.materialInputs[2],
+						existing.materialInputs[3],
+						existing.reflection,
+					];
 					if (existing.reflection !== reflection) {
 						setMaterial(options.store, existing, existing.materialInputs, reflection);
+						options.onItemDrawn?.(item.id);
+					} else if (emissionChangedNow) {
 						options.onItemDrawn?.(item.id);
 					}
 					kept += 1;

@@ -19,13 +19,13 @@
  */
 import {
 	bindFinish,
-	finishSamplingPlan,
 	materialImageIndex,
 	mergeImageIndexes,
 	pruneOverrides,
 	resolveFinish,
 	shippedImage,
 	shippedImageIndex,
+	MATERIAL_CUTOUT_PROFILE,
 	type BoundInputs,
 	type Finish,
 	type FinishOverrides,
@@ -39,16 +39,12 @@ import { computeTextureRepeat, materialById } from '$lib/content/materials';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { MaterialDefinition, MaterialId, MaterialTextureSlot } from '$lib/types/materials';
 import type { RuntimeScene, SceneTextureAsset } from '@portfolio/project-model/scene';
-import type {
-	FinishSamplingPlanEntry as DescriptorPlanEntry,
-	StandardFinishPlan,
-	StandardMaterialDescriptor,
-} from '$lib/render/resources/material-descriptor';
-import type {
-	SceneFinishViewSource,
-	SceneTextureSpec,
-} from '$lib/render/resources/scene-render-item';
+import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import type { SceneTextureSpec } from '$lib/render/resources/scene-render-item';
+import { sampledFinish } from './scene-finish-plan';
 import { applyTreatment } from './treatment';
+import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
+import type { SceneFinishRepresentation } from './finish-family';
 
 const SLOT_ORDER: MaterialTextureSlot[] = [
 	'map',
@@ -93,6 +89,8 @@ export type SceneFinishGeometry =
 			readonly uvSets?: readonly (0 | 1)[];
 			readonly normalFrameSets?: readonly (0 | 1)[];
 	  };
+
+export type { SceneFinishRepresentation } from './finish-family';
 
 export type SceneFinishLook = {
 	/** The catalogue base the look resolved through, if any. */
@@ -148,7 +146,45 @@ function findTexture(
  * view key names the same identity, so bytes are shared by record, not by URI
  * spelling alone.
  */
-function sceneImageIndex(document: LookSource, definitionHash?: string): ImageIndex {
+/**
+ * The verified storing channels of one Scene texture, from the route's byte
+ * authority. Absence is "not verified yet", never "RGB only".
+ */
+export type CarrierChannelsOf = (textureId: string) => 1 | 2 | 3 | 4 | null;
+
+const PROJECT_ASSET_PREFIX = '/project-assets/';
+
+/**
+ * Map a Scene texture id to the route scope's verified byte fact. This is the
+ * only production bridge: it reads the scope, never a second decoder or cache.
+ */
+export function carrierChannelsForScene(
+	document: Pick<LookSource, 'textures'>,
+	channelsOfAsset: ((assetId: string) => 1 | 2 | 3 | 4 | null) | undefined,
+): CarrierChannelsOf | undefined {
+	if (channelsOfAsset === undefined) return undefined;
+	return (textureId) => {
+		const uri = document.textures.find((texture) => texture.id === textureId)?.uri;
+		if (uri === undefined || !uri.startsWith(PROJECT_ASSET_PREFIX)) return null;
+		return channelsOfAsset(uri.slice(PROJECT_ASSET_PREFIX.length));
+	};
+}
+
+function withCarrierChannels(
+	image: import('@portfolio/project-model/materials').ResolvedImage,
+	channelsOf: CarrierChannelsOf | undefined,
+): import('@portfolio/project-model/materials').ResolvedImage {
+	if (image.channels !== undefined || channelsOf === undefined) return image;
+	if (!('textureId' in image.source)) return image;
+	const channels = channelsOf(image.source.textureId);
+	return channels === null ? image : { ...image, channels };
+}
+
+function sceneImageIndex(
+	document: LookSource,
+	definitionHash?: string,
+	carrierChannelsOf?: CarrierChannelsOf,
+): ImageIndex {
 	const allImages = document.materialIndex?.images ?? [];
 	const proofImages =
 		definitionHash === undefined
@@ -159,8 +195,8 @@ function sceneImageIndex(document: LookSource, definitionHash?: string): ImageIn
 	// registry remains a fallback rather than being dropped.
 	return mergeImageIndexes(
 		shippedImageIndex(),
-		materialImageIndex(proofImages),
-		materialImageIndex(allImages),
+		materialImageIndex(proofImages.map((image) => withCarrierChannels(image, carrierChannelsOf))),
+		materialImageIndex(allImages.map((image) => withCarrierChannels(image, carrierChannelsOf))),
 	);
 }
 
@@ -181,17 +217,6 @@ function imageUri(document: LookSource, image: ImageRef): string | null {
 	}
 	const shipped = shippedImage(image.source.shipped);
 	return shipped?.uri ?? null;
-}
-
-function imageIdentity(image: ImageRef): string {
-	return 'textureId' in image.source
-		? `texture:${image.source.textureId}`
-		: `shipped:${image.source.shipped}`;
-}
-
-/** The view key: image identity plus the decode policy the role needs. */
-function viewKey(role: MapRole, image: ImageRef): string {
-	return `${imageIdentity(image)}|${role === 'color' ? 'srgb' : 'raw'}`;
 }
 
 /**
@@ -249,12 +274,14 @@ function targetFacts(
 	instanceId: string | null,
 	catalogueId: string | null,
 	geometry: SceneFinishGeometry,
+	representation: SceneFinishRepresentation,
 ): TargetFacts {
 	const subject = instanceId ?? `catalogue:${catalogueId ?? 'unknown'}`;
 	if (geometry.kind === 'legacy') {
 		return {
 			subject,
 			geometryRevision: `legacy:${(geometry.uvSets ?? [0]).join(',')}`,
+			representation,
 			draws: [
 				{
 					drawKey: 'legacy-draw',
@@ -268,6 +295,7 @@ function targetFacts(
 	return {
 		subject,
 		geometryRevision: revision,
+		representation,
 		metricBasis: {
 			uvMeters: [geometry.uvMeters[0], geometry.uvMeters[1]],
 			surfaceMeters: [geometry.surfaceMeters[0], geometry.surfaceMeters[1]],
@@ -326,23 +354,6 @@ function legacyVariantSeed(
 	)}`;
 }
 
-function descriptorEntry(
-	entry: ReturnType<typeof finishSamplingPlan>['entries'][number],
-): DescriptorPlanEntry {
-	return {
-		role: entry.role,
-		view: viewKey(entry.role, { hash: entry.hash, source: entry.source }),
-		uvSet: entry.uvSet,
-		origin: entry.origin,
-		repeat: [entry.repeat[0], entry.repeat[1]],
-		rotation: entry.rotation,
-		offset: [entry.offset[0], entry.offset[1]],
-		...(entry.convention === undefined ? {} : { convention: entry.convention }),
-		...(entry.component === undefined ? {} : { component: entry.component }),
-		...(entry.invert === undefined ? {} : { invert: entry.invert }),
-	};
-}
-
 /**
  * One Scene look through the canonical contract.
  *
@@ -356,6 +367,8 @@ export function sceneFinishFor(
 	target: ResolveTarget,
 	geometry: SceneFinishGeometry,
 	alignment?: import('@portfolio/project-model/materials').MetricAlignment,
+	representation: SceneFinishRepresentation = 'native',
+	carrierChannelsOf?: CarrierChannelsOf,
 ): SceneFinishLook {
 	countWork('material:resolve');
 	const instance = target.materialInstanceId
@@ -388,17 +401,9 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
+		return repairLook({
 			catalogue: null,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
+			fallback,
 			issues: [
 				{
 					code: 'missing-definition',
@@ -406,7 +411,7 @@ export function sceneFinishFor(
 					action: 'Re-import the material definition so its recipe and images are available.',
 				},
 			],
-		};
+		});
 	}
 	if (catalogueId === null && baseRecipe === null) {
 		const fallback = applyTreatment(document.environment?.treatment, {
@@ -416,17 +421,9 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
+		return repairLook({
 			catalogue: null,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
+			fallback,
 			issues: [
 				{
 					code: 'unknown-catalogue-base',
@@ -434,7 +431,7 @@ export function sceneFinishFor(
 					action: 'Use an admitted catalogue base.',
 				},
 			],
-		};
+		});
 	}
 
 	const issues: MaterialIssue[] = [];
@@ -446,13 +443,13 @@ export function sceneFinishFor(
 					{ material: baseRecipe },
 					source?.overrides,
 					document.palette,
-					sceneImageIndex(document, definitionHash ?? undefined),
+					sceneImageIndex(document, definitionHash ?? undefined, carrierChannelsOf),
 				)
 			: resolveFinish(
 					{ catalogue: catalogue!.id },
 					source?.overrides,
 					document.palette,
-					sceneImageIndex(document),
+					sceneImageIndex(document, undefined, carrierChannelsOf),
 				);
 	issues.push(...resolution.issues);
 	warnIssues(target.materialInstanceId ?? catalogueId ?? 'material', resolution.issues);
@@ -465,23 +462,28 @@ export function sceneFinishFor(
 			slotUris: {},
 			normalScale: null,
 		});
-		return {
-			catalogue: catalogueId,
-			material: {
-				kind: 'standard',
-				color: fallback.color,
-				roughness: fallback.roughness,
-				metalness: fallback.metalness,
-				toneMapped: true,
-			},
-			textures: null,
-			inputs: null,
-			issues,
-		};
+		return repairLook({ catalogue: catalogueId, fallback, issues });
 	}
-	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry);
+	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry, representation);
 	const binding = bindFinish(resolution, { subject: facts.subject, facts, alignment });
 	issues.push(...binding.issues);
+	if (binding.bound === null && inputs.profile === MATERIAL_CUTOUT_PROFILE) {
+		// A cutout without a qualified carrier has no honest silhouette: its
+		// coverage *is* the alpha the plan could not sample. Keep the visible solid
+		// repair (never the RGB image drawn fully opaque) and the typed issue; a
+		// Retry or a verified RGBA image rebuilds this look with a plan.
+		return repairLook({
+			catalogue: catalogueId,
+			fallback: applyTreatment(document.environment?.treatment, {
+				color: inputs.color,
+				roughness: inputs.roughness,
+				metalness: inputs.metalness,
+				slotUris: {},
+				normalScale: null,
+			}),
+			issues,
+		});
+	}
 	warnIssues(
 		target.materialInstanceId ?? catalogue?.id ?? catalogueId ?? 'material',
 		binding.issues,
@@ -517,33 +519,16 @@ export function sceneFinishFor(
 	const offset: [number, number] =
 		geometry.kind === 'metric' ? [metric.offset[0], metric.offset[1]] : [0, 0];
 
+	const carrierSurvives = carrierSurvivesTreatment(inputs, treatment);
 	const bound = binding.bound;
-	let finish: StandardFinishPlan | undefined;
-	let views: SceneFinishViewSource[] = [];
-	if (bound !== null && treatment === undefined) {
-		const portable = finishSamplingPlan(bound);
-		const entries = portable.entries.map(descriptorEntry);
-		const unique = new Map<string, SceneFinishViewSource>();
-		let complete = true;
-		for (const entry of portable.entries) {
-			const uri = uris.get(entry.role);
-			const key = viewKey(entry.role, { hash: entry.hash, source: entry.source });
-			if (uri === undefined) {
-				complete = false;
-				break;
-			}
-			if (!unique.has(key)) unique.set(key, { view: key, uri, role: entry.role, pin: entry.hash });
-		}
-		if (complete && entries.length > 0) {
-			finish = {
-				profile: 'pbr-metallic-roughness/v1',
-				entries,
-				occlusionStrength: inputs.occlusionStrength,
-				normalScale: inputs.normalScale,
-			};
-			views = [...unique.values()];
-		}
-	}
+	// A Treatment is not a textured look: Clay and Flat Colour drop every sample.
+	// The one exception is a cutout's carrier alpha, which is its silhouette and
+	// must survive colour, depth and shadow exactly as authored.
+	const sampled =
+		bound !== null && (treatment === undefined || carrierSurvives)
+			? sampledFinish({ bound, uris, inputs, carrierSurvives })
+			: { finish: undefined, views: [] };
+	const { finish } = sampled;
 
 	const normalBinding = inputs.maps.normal;
 	const normalScale: [number, number] | null =
@@ -554,19 +539,29 @@ export function sceneFinishFor(
 					normalBinding.convention === '-Y' ? -inputs.normalScale : inputs.normalScale,
 				];
 
-	const descriptor: StandardMaterialDescriptor = {
-		kind: 'standard',
+	// The owner of a Glow emission uniform is the Finish itself: every surface
+	// sharing one Finish shares its emission, and two Finishes never collide.
+	const glowKey =
+		instance?.id !== undefined
+			? `project:${instance.id}`
+			: catalogueId !== null
+				? `catalogue:${catalogueId}`
+				: definitionHash !== null
+					? `definition:${definitionHash}`
+					: undefined;
+	const descriptor = standardDescriptor({
+		inputs,
+		treatment,
 		color: colorValue,
 		roughness,
 		metalness,
-		toneMapped: true,
-		...(normalScale === null || treatment !== undefined ? {} : { normalScale }),
-		...(finish === undefined ? {} : { finish }),
-	};
+		normalScale,
+		finish,
+		...(glowKey === undefined ? {} : { glowKey }),
+	});
 
-	// A Treatment is not a textured look: Clay and Flat Colour drop every sample,
-	// exactly as `applyTreatment` always did. Otherwise keep the legacy slot map
-	// for the frozen projection and the sampled views for the new path.
+	// Keep the legacy slot map for the frozen projection and the sampled views
+	// for the new path.
 	const effectiveSlotUris: Partial<Record<MaterialTextureSlot, string>> = {};
 	if (treatment === undefined) {
 		for (const slot of SLOT_ORDER) {
@@ -574,7 +569,11 @@ export function sceneFinishFor(
 			if (uri !== undefined) effectiveSlotUris[slot] = uri;
 		}
 	}
-	const boundTextures = Object.keys(effectiveSlotUris).length > 0;
+	// A treated cutout has no legacy slot map, but it still owns the one sampled
+	// carrier view: dropping that view here would leave the descriptor with an
+	// alphaTest and no image to sample, drawing the solid surface instead of its
+	// silhouette. Keep the spec whenever either route needs textures.
+	const boundTextures = Object.keys(effectiveSlotUris).length > 0 || sampled.views.length > 0;
 	const textures: SceneTextureSpec | null = boundTextures
 		? {
 				variantSeed: legacyVariantSeed(effectiveSlotUris, roughness, metalness, treatment),
@@ -582,7 +581,7 @@ export function sceneFinishFor(
 				repeat: legacyRepeat,
 				rotation,
 				offset,
-				...(views.length === 0 ? {} : { views }),
+				...(sampled.views.length === 0 ? {} : { views: sampled.views }),
 			}
 		: null;
 

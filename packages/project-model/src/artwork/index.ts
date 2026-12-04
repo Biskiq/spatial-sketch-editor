@@ -24,7 +24,9 @@ export {
 	ARTWORK_FRAME_STYLES,
 	ARTWORK_MAT_COLOR,
 	ARTWORK_MAT_METERS,
+	artworkFrameAppearance,
 	artworkFrameBorderMeters,
+	artworkFrameGeometry,
 	artworkFrameColorHex,
 	artworkFrameColorLabel,
 	artworkFrameLayout,
@@ -38,6 +40,7 @@ export {
 export type {
 	ArtworkFrame,
 	ArtworkFrameColor,
+	ArtworkFrameGeometry,
 	ArtworkFrameLayout,
 	ArtworkFramePlate,
 	ArtworkFrameRail,
@@ -52,3 +55,13 @@ export {
 } from '../artwork-image';
 
 export type { ArtworkMime } from '../artwork-image';
+
+export {
+	ARTWORK_TRIM_IDENTITY,
+	ARTWORK_TRIM_MAX_ANGLE,
+	artworkTrimUv,
+	readArtworkTrim,
+	resizeArtworkTrim,
+	straightenArtwork,
+} from '../artwork-trim';
+export type { ArtworkTrim } from '../artwork-trim';

@@ -41,19 +41,12 @@ function containerIds(stack, exec, all) {
 		.filter(Boolean);
 }
 
-/** Stop running containers only; the stack's data stays in place. */
-export function stopProjectContainers(stack, exec = defaultDocker) {
-	const ids = containerIds(stack, exec, false);
-	if (ids.length === 0) return 0;
-	checked(exec, ['stop', ...ids], 'docker stop');
-	return ids.length;
-}
-
-/** Remove every container, running or stopped, before volume cleanup. */
+/** Remove every container, running or stopped; named volumes are untouched. */
 export function removeProjectContainers(stack, exec = defaultDocker) {
 	const ids = containerIds(stack, exec, true);
-	if (ids.length === 0) return;
+	if (ids.length === 0) return 0;
 	checked(exec, ['rm', '-f', ...ids], 'docker rm');
+	return ids.length;
 }
 
 /**
@@ -70,4 +63,40 @@ export function removeProjectVolumes(stack, exec = defaultDocker) {
 	const names = [`${stack}_pgdata`, `${stack}_s3data`].filter((name) => existing.has(name));
 	if (names.length === 0) return;
 	checked(exec, ['volume', 'rm', ...names], 'docker volume rm');
+}
+
+const LOCAL_STACK = /^biskiq-dev-[0-9a-f]{8}$/;
+const LOCAL_VOLUME = /^(biskiq-dev-[0-9a-f]{8})_(?:pgdata|s3data)$/;
+
+function lines(result) {
+	return String(result.stdout ?? '')
+		.split(/\s+/)
+		.filter(Boolean);
+}
+
+/**
+ * Every per-worktree stack Docker still holds, found by its containers or its
+ * volumes, so a stack whose containers were already removed is still listed.
+ */
+export function listLocalStacks(exec = defaultDocker) {
+	const stacks = new Set();
+	const projects = checked(
+		exec,
+		['ps', '-a', '--format', '{{.Label "com.docker.compose.project"}}'],
+		'docker ps',
+		{ encoding: 'utf8' },
+	);
+	for (const name of lines(projects)) if (LOCAL_STACK.test(name)) stacks.add(name);
+	const volumes = checked(exec, ['volume', 'ls', '-q'], 'docker volume ls', { encoding: 'utf8' });
+	for (const name of lines(volumes)) {
+		const match = LOCAL_VOLUME.exec(name);
+		if (match) stacks.add(match[1]);
+	}
+	return [...stacks].sort();
+}
+
+/** Stacks whose worktree is no longer registered with Git. */
+export function orphanStacks(stacks, liveStacks) {
+	const live = new Set(liveStacks);
+	return stacks.filter((stack) => !live.has(stack));
 }

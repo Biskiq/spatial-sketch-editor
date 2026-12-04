@@ -121,6 +121,15 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 			rotation: cloneVec3(entity.rotation),
 			source: { ...entity.source },
 			widthMeters: entity.widthMeters,
+			...(entity.trim === undefined
+				? {}
+				: {
+						trim: {
+							center: [...entity.trim.center],
+							size: [...entity.trim.size],
+							angle: entity.trim.angle,
+						},
+					}),
 			...(entity.frame === undefined ? {} : { frame: { ...entity.frame } }),
 		};
 	}
@@ -134,6 +143,11 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			// The link is a value, not a shared object: a runtime clone and its
+			// accepted source never alias one referent record.
+			...(entity.fixtureGlow === undefined
+				? {}
+				: { fixtureGlow: { emitterId: entity.fixtureGlow.emitterId } }),
 		};
 	}
 

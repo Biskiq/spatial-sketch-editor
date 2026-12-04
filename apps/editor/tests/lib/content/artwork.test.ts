@@ -38,10 +38,40 @@ describe('Scene Artwork', () => {
 	});
 	it('probes original PNG bytes before decode and reports the initial edge limit', () => {
 		const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
-		expect(probeArtworkImage(bytes)).toEqual({ mime: 'image/png', pixelWidth: 1, pixelHeight: 1, orientation: 1 });
+		// The fixture is a grey + alpha PNG (colour type 4), so its verified
+		// storing channels are two: alpha is present, RGB is not.
+		expect(probeArtworkImage(bytes)).toEqual({
+			mime: 'image/png',
+			pixelWidth: 1,
+			pixelHeight: 1,
+			orientation: 1,
+			channels: 2,
+		});
 		new DataView(bytes.buffer).setUint32(16, 4097);
 		expect(() => probeArtworkImage(bytes)).toThrow('4096 px per edge');
 		expect(() => probeArtworkImage(bytes.subarray(0, 34))).toThrow('valid static');
+	});
+	it('reports the stored channels a cutout carrier needs from the PNG colour type', () => {
+		// A header-only container: the probe reads container metadata, never pixels.
+		function pngOf(colourType: number): Uint8Array {
+			const bytes = new Uint8Array(57);
+			bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+			const view = new DataView(bytes.buffer);
+			view.setUint32(8, 13);
+			bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+			view.setUint32(16, 1);
+			view.setUint32(20, 1);
+			bytes[24] = 8;
+			bytes[25] = colourType;
+			view.setUint32(33, 0);
+			bytes.set([0x49, 0x44, 0x41, 0x54], 37);
+			view.setUint32(45, 0);
+			bytes.set([0x49, 0x45, 0x4e, 0x44], 49);
+			return bytes;
+		}
+		expect(probeArtworkImage(pngOf(6)).channels).toBe(4);
+		expect(probeArtworkImage(pngOf(2)).channels).toBe(3);
+		expect(probeArtworkImage(pngOf(0)).channels).toBe(1);
 	});
 	it('mounts on a visible vertical face and uses a free pose on a miss', () => {
 		const ray = { origin: [0, 2, 3], direction: [0, -0.5, -1] } as const;
@@ -153,9 +183,21 @@ it('reads JPEG orientation and static WebP dimensions from the original containe
 		77, 77, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0,
 		0xff, 0xc0, 0, 8, 8, 0, 4, 0, 8, 1, 0xff, 0xda, 0, 2, 0xff, 0xd9
 	]);
-	expect(probeArtworkImage(jpeg)).toEqual({ mime: 'image/jpeg', pixelWidth: 4, pixelHeight: 8, orientation: 6 });
+	expect(probeArtworkImage(jpeg)).toEqual({
+		mime: 'image/jpeg',
+		pixelWidth: 4,
+		pixelHeight: 8,
+		orientation: 6,
+		channels: 3,
+	});
 	const webp = Uint8Array.from(atob('UklGRk4AAABXRUJQVlA4WAoAAAAgAAAABwAAAwAAVlA4IDAAAADQAQCdASoIAAQAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA='), (c) => c.charCodeAt(0));
-	expect(probeArtworkImage(webp)).toEqual({ mime: 'image/webp', pixelWidth: 8, pixelHeight: 4, orientation: 1 });
+	expect(probeArtworkImage(webp)).toEqual({
+		mime: 'image/webp',
+		pixelWidth: 8,
+		pixelHeight: 4,
+		orientation: 1,
+		channels: 3,
+	});
 	webp[20] |= 2;
 	expect(() => probeArtworkImage(webp)).toThrow('Animated images');
 });

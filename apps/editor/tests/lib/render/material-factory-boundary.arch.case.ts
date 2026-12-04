@@ -198,6 +198,7 @@ describe('material-factory-boundary: one factory for world materials', () => {
 	it('the Artwork handler and the world grounds acquire instead of constructing', () => {
 		for (const file of [
 			'lib/render/scene-artwork-representation.ts',
+			'lib/render/artwork/artwork-render-body.ts',
 			'lib/render/resources/StoreMaterial.svelte',
 			'lib/render/WorldEnvironment.svelte',
 			'lib/render/layout/GroundPlinth.svelte',
@@ -207,7 +208,7 @@ describe('material-factory-boundary: one factory for world materials', () => {
 			expect(constructorSites(absolutePath, readFileSync(absolutePath, 'utf8')), file).toBe(0);
 		}
 		const handler = withoutComments(
-			readFileSync(path.join(EDITOR_SRC, 'lib/render/scene-artwork-representation.ts'), 'utf8')
+			readFileSync(path.join(EDITOR_SRC, 'lib/render/artwork/artwork-render-body.ts'), 'utf8')
 		);
 		expect(handler).toContain('store.acquire(');
 		for (const file of [

@@ -86,7 +86,7 @@ function client(overrides: Partial<GroupLibraryClient> = {}): GroupLibraryClient
 			id: '33333333-3333-4333-8333-333333333333',
 			name: payload.name,
 			kind: 'group' as const,
-			formatVersion: 1,
+			formatVersion: 2,
 			contentId: `sha256-${'c'.repeat(64)}`,
 			createdAt: '2026-11-28T12:00:00.000Z',
 		})),

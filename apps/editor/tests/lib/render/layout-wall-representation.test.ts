@@ -26,6 +26,7 @@ import {
 } from '../../../../../packages/layout-core/tests/__fixtures__/raised-datum';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';
 import { createMaterialStore } from '$lib/render/resources/material-store';
+import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 import { renderIdentityOf } from '$lib/render/render-identity';
@@ -133,6 +134,59 @@ describe('T1.P02.S06 H4 — retained wall representation', () => {
 			expect(box.min.y).toBeCloseTo(RAISED_DATUM_METERS, 6);
 			expect(box.max.y).toBeCloseTo(RAISED_DATUM_METERS + wall.height, 6);
 		}
+		representation.dispose();
+	});
+
+	it('updates a retained Wall Glow emission without a new lease, material or buffer', () => {
+		const geometry = compiled(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
+		const store = createMaterialStore();
+		let emission: readonly [number, number, number] = [0.1, 0.05, 0.02];
+		const glow = (): StandardMaterialDescriptor => ({
+			kind: 'standard',
+			color: '#c4b4a0',
+			roughness: 0.5,
+			metalness: 0,
+			glowKey: 'project:wall-glow',
+			emissiveLinear: emission,
+			toneMapped: true
+		});
+		let currentScene: object = { generation: 1 };
+		const representation = createWallRepresentation(
+			store,
+			undefined,
+			currentScene,
+			null,
+			() => {},
+			() => ({ material: glow(), textures: null, finishKey: 'project:wall-glow' })
+		);
+		representation.update(geometry);
+		const wall = geometry.walls[0]!;
+		const mesh = representation.objectOf(wall.wallId) as import('three').Mesh;
+		const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+		// The Glow side is the surface bound from the resolver; a cap/reveal keeps
+		// the default Wall surface with the shell's small unlit share.
+		const material = materials.find(
+			(candidate) => (candidate as import('three').MeshStandardMaterial).emissiveIntensity === 1
+		) as import('three').MeshStandardMaterial;
+		expect(material).toBeDefined();
+		const buffer = mesh.geometry;
+		const before = store.stats();
+
+		emission = [0.4, 0.2, 0.1];
+		currentScene = { generation: 2 };
+		expect(representation.setScene(currentScene, null)).toBe(true);
+
+		expect(representation.objectOf(wall.wallId)).toBe(mesh);
+		expect(mesh.geometry).toBe(buffer);
+		expect(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).toContain(material);
+		expect(store.stats()).toMatchObject({
+			created: before.created,
+			acquired: before.acquired,
+			live: before.live
+		});
+		expect(material.emissive.r).toBeCloseTo(0.4, 12);
+		expect(material.emissive.g).toBeCloseTo(0.2, 12);
+		expect(material.emissive.b).toBeCloseTo(0.1, 12);
 		representation.dispose();
 	});
 

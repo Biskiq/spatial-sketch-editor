@@ -8,6 +8,7 @@
  */
 export {
 	sceneFinishFor,
+	carrierChannelsForScene,
 	sceneLookFor,
 	resolveSceneMaterial,
 	projectSceneLook,
@@ -15,6 +16,7 @@ export {
 	type EffectiveSceneMaterial,
 	type LookSource,
 	type ResolveTarget,
+	type CarrierChannelsOf,
 	type SceneFinishGeometry,
 	type SceneFinishLook,
 	type SceneLook,

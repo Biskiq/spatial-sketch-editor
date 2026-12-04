@@ -2,6 +2,7 @@ import { resolveSceneSurfaceFinish } from '@portfolio/project-model/scene-surfac
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 import type { SceneTreatment } from '@portfolio/project-model/units';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
+import type { CarrierChannelsOf } from '$lib/render/materials/scene-finish';
 import type { SceneSurfaceLook, SceneSurfaceRef } from './surface-look';
 
 /** Resolve one Scene assignment through the same catalogue/instance look used by entities. */
@@ -9,6 +10,7 @@ export function resolveSceneSurfaceLook(
 	scene: RuntimeScene,
 	surface: SceneSurfaceRef,
 	treatment: SceneTreatment | undefined,
+	carrierChannelsOf?: CarrierChannelsOf,
 ): SceneSurfaceLook | null {
 	const assignment = resolveSceneSurfaceFinish(scene, surface);
 	if (assignment === null) return null;
@@ -40,6 +42,8 @@ export function resolveSceneSurfaceLook(
 				surfaceMeters: [1, 1],
 			},
 			assignment.alignment,
+			'native',
+			carrierChannelsOf,
 		),
 		finishKey,
 	};

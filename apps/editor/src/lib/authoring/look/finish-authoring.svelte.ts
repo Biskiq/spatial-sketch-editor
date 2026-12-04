@@ -26,7 +26,6 @@ import {
 	isFinishPaintable,
 	isPristineInstance,
 	materialInstanceById,
-	nextFinishName,
 	paletteHasRoom,
 	surfaceFinishFor,
 	type SceneFinishRef,
@@ -85,6 +84,7 @@ import {
 } from './finish-image.svelte';
 import { captureImageWrite, imageWriteIsCurrent } from './finish-image-write';
 import type { ImportedProjectImage } from '../artwork/project-artwork';
+import { createImageFinishRegistration } from './finish-image-registration';
 import type { CoatReading } from './colour-coat-port';
 import { createFinishCard, type FinishCard, type FinishCardTarget } from './finish-card.svelte';
 import { finishTargetSubjectId } from './finish-card-contract';
@@ -124,7 +124,6 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		isSaved: () => host.isSaved?.() ?? true,
 		onNotice: (message) => host.onNotice(message),
 	});
-
 	const servicesNow = (): StageAdapterServices | null => host.services();
 
 	function scene() {
@@ -429,6 +428,18 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		}
 	}
 
+	const { registerImageFinish, useArtworkAsFinish } = createImageFinishRegistration({
+		servicesNow,
+		accept,
+		activate,
+		noteUsed,
+		host,
+		isBusy: () => busy,
+		setBusy: (value) => {
+			busy = value;
+		},
+	});
+
 	/**
 	 * Library › Finishes › + From image. With a selection the new Finish is
 	 * assigned to it; with nothing selected the Finish is created and Paint arms
@@ -446,38 +457,9 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 			return Promise.resolve();
 		}
 		return imageFlow
-			.begin(file, async (image, warning, label) => {
-				if (!imageWriteIsCurrent(servicesNow, context)) return { kind: 'no-op' };
-				const current = context.services.stage.snapshot().domain.scene;
-				const entityIds = selected === null ? [] : [selected.id];
-				const finishId = crypto.randomUUID();
-				// The planner bounds a Finish name at 120; keep the suffix inside it.
-				const name = nextFinishName(label, current.materials).slice(0, 120);
-				const outcome = await accept(
-					{
-						kind: 'scene-finish-from-image',
-						payload: {
-							name,
-							texture: { assetId: image.assetId, pin: finishImagePin(image) },
-							entityIds,
-						},
-						entityIds,
-						allocatedIds: [newId('scene-finish', finishId)],
-					},
-					context,
-				);
-				if (outcome.kind === 'accepted') {
-					activate(`project:${finishId}`);
-					if (entityIds.length > 0) noteUsed(`project:${finishId}`);
-					if (warning !== null) host.onNotice(warning);
-					if (entityIds.length === 0) host.armPaint({ kind: 'paint' });
-					return { kind: 'accepted' };
-				}
-				if (outcome.kind === 'refused') {
-					return { kind: 'refused', message: outcome.message ?? 'The image could not be saved.' };
-				}
-				return { kind: 'no-op' };
-			})
+			.begin(file, (image, warning, label) =>
+				registerImageFinish(image, warning, label, context, selected),
+			)
 			.then(() => undefined);
 	}
 
@@ -1007,6 +989,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		services: servicesNow,
 		labelForMaterial: catalogueLabel,
 		facts: treatmentFacts,
+		...(host.carrierChannelsOf === undefined ? {} : { carrierChannelsOf: host.carrierChannelsOf }),
 		swatchOf,
 		isFavourite: isFavouriteMaterial,
 		toggleFavourite: toggleFavouriteMaterial,
@@ -1230,6 +1213,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		saveLibraryDraftItem: library.saveLibraryDraftItem,
 		setLibraryDraftStep: library.setLibraryDraftStep,
 		patchLibraryDraft: library.patchLibraryDraft,
+		setLibraryDraftOptical: library.setLibraryDraftOptical,
 		setLibraryDraftEdits: library.setLibraryDraftEdits,
 		libraryDraftFields: library.libraryDraftFields,
 		cancelLibraryDraft: library.cancelLibraryDraft,
@@ -1261,6 +1245,7 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		wornLabel,
 		coatReading,
 		addFromImage,
+		useArtworkAsFinish,
 		retryImageUpload: () => imageFlow.retry().then(() => undefined),
 		cancelImage: () => imageFlow.cancel(),
 		resetImage: () => imageFlow.reset(),

@@ -58,7 +58,38 @@ export {
 	type TargetMetricBasis,
 	type UvMapping,
 	type ValueSource,
+	boundInputsFamily,
+	boundInputsMaps,
+	type CutoutBoundInputs,
+	type CutoutRecipe,
+	type GlowBoundInputs,
+	type GlowRecipe,
+	type OpaqueBoundInputs,
+	type OpaqueRecipe,
+	type PbrBoundSurface,
+	type PbrSurfaceRecipe,
+	type ThinPaneRecipe,
 } from './types';
+
+export {
+	ADMITTED_MATERIAL_PROFILES,
+	MATERIAL_CUTOUT_PROFILE,
+	MATERIAL_FAMILIES,
+	MATERIAL_GLOW_PROFILE,
+	MATERIAL_THIN_PANE_PROFILE,
+	THIN_PANE_ADMITTED,
+	familyAdmitsRepresentation,
+	familyMapRoles,
+	familyReadsMaps,
+	familyRequiredMapRoles,
+	isAdmittedMaterialProfile,
+	materialFamily,
+	materialFamilyCapability,
+	recipeDigests,
+	recipeMapBindings,
+	recipeProfileOf,
+	type MaterialFamily,
+} from './family';
 
 export {
 	alignPoint,
@@ -96,21 +127,24 @@ export {
 } from './issues';
 
 export {
-	finishIdentityKey,
-	finishTextureBindings,
 	isColourLiteral,
 	isHash,
-	isPristineFinish,
 	normalizeOffset,
 	normalizeRotation,
-	pruneOverrides,
-	readFinish,
-	readOverrides,
 	readRecipe,
 	type FinishReadResult,
 	type OverridesReadResult,
 	type RecipeReadResult,
 } from './read';
+
+export {
+	finishIdentityKey,
+	finishTextureBindings,
+	isPristineFinish,
+	pruneOverrides,
+	readFinish,
+	readOverrides,
+} from './read-finish';
 
 export {
 	readMaterialDefinition,

@@ -6,13 +6,23 @@ import type { EntityReflection } from './reflection-bindings';
  * identity. Arrival tokens stop superseded work from mounting; the material
  * store owns every realized surface.
  */
-import { Group, Mesh, type Box3, type Object3D } from 'three';
+import { Group, type Box3, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { CasterChannel } from './resources/caster-channel';
 import type { GeometryLease, GeometryStore } from './resources/geometry-store';
 import type { MaterialLease, MaterialStore } from './resources/material-store';
-import type { SceneModelItem, SceneModelLook } from './resources/scene-render-item';
+import type { SceneModelGlow, SceneModelItem, SceneModelLook } from './resources/scene-render-item';
 import { loadEffectiveTextures, type TextureLoadScope } from './resources/texture-store';
+import {
+	applyGlowEdit,
+	buildFallbackEntry,
+	glowRealization,
+	glowValueOf,
+	placeEntry,
+	releaseFallbackEntry,
+	sourceOfEntry,
+	stateWithGlowIssue,
+} from './scene-model-runtime';
 import {
 	acquireFinishViews,
 	type FinishViewGeneration,
@@ -114,6 +124,8 @@ export type SceneModelState = {
 	readonly bounds?: Box3;
 	/** Animation names of the drawn template. Playback is not a product feature. */
 	readonly animationNames?: readonly string[];
+	/** The linked Glow's receiver roles did not realize; nothing was emitted. */
+	readonly glowIssue?: string;
 };
 
 /** Runtime inputs that are not Scene truth, read on every update. */
@@ -160,6 +172,11 @@ export type SceneModelRepresentationOptions = {
 	readonly viewGeneration?: () => FinishViewGeneration | null;
 	/** Optional Stage-only sink for sampled Finish view outcomes. */
 	readonly onFinishOutcome?: FinishOutcomeSink;
+	/**
+	 * A linked Glow whose exact receiver primitive could not be realized. One
+	 * diagnostic per affected fixture; no emission is delivered.
+	 */
+	readonly onGlowIssue?: (id: string, reason: string) => void;
 };
 
 export type SceneModelRepresentation = {
@@ -198,6 +215,7 @@ type Presentation = {
 	readonly reflection?: ReflectionBinding | null;
 	readonly key: string;
 	readonly look: SceneModelLook | null;
+	readonly glow?: SceneModelGlow;
 	readonly treatment?: 'flat-colour' | 'clay';
 	readonly scope: TextureLoadScope | null;
 	readonly wireframe: boolean;
@@ -235,6 +253,10 @@ type Entry = {
 	generation: number;
 	/** The style and view textures the drawn instance shows now. */
 	shown: string | null;
+	/** The linear emission last applied to this instance, as canonical text. */
+	glowValue: string;
+	/** The linked receiver role realization failed for this fixture. */
+	glowIssue: string | undefined;
 	/** The current presentation's images arrived. */
 	textured: boolean;
 	state: SceneModelState;
@@ -273,55 +295,17 @@ export function createSceneModelRepresentation(
 	}
 
 	function setState(entry: Entry, state: SceneModelState): void {
-		entry.state = state;
-		options.onState?.(entry.id, state);
-	}
-
-	function place(entry: Entry, item: SceneModelItem): void {
-		entry.placement.position.set(...item.transform.position);
-		entry.placement.rotation.set(...item.transform.rotation);
-		entry.placement.scale.set(...item.transform.scale);
-		entry.placement.visible = item.visible;
-	}
-
-	function releaseFallback(entry: Entry): void {
-		const fallback = entry.fallback;
-		if (fallback === null) return;
-		entry.fallback = null;
-		fallback.group.removeFromParent();
-		for (const lease of fallback.materials) lease.release();
-		for (const lease of fallback.geometries) lease.release();
-	}
-
-	function buildFallback(entry: Entry): void {
-		const { fallback } = entry.item;
-		const group = new Group();
-		group.name = `SceneModelFallback:${entry.id}`;
-		const geometries: GeometryLease[] = [];
-		const materials: MaterialLease[] = [];
-		for (const part of fallback.parts) {
-			const geometry = options.geometry.acquire(part.geometry);
-			const material = options.store.acquire(part.material);
-			geometries.push(geometry);
-			materials.push(material);
-			const mesh = new Mesh(geometry.geometry, material.material);
-			mesh.position.set(...part.position);
-			mesh.rotation.set(...part.rotation);
-			mesh.scale.set(...part.geometryScale);
-			mesh.castShadow = fallback.castShadow;
-			mesh.receiveShadow = fallback.receiveShadow;
-			group.add(mesh);
-		}
-		entry.presentation.add(group);
-		entry.fallback = { key: entry.item.fallbackKey, group, geometries, materials };
+		const next = stateWithGlowIssue(state, entry.glowIssue);
+		entry.state = next;
+		options.onState?.(entry.id, next);
 	}
 
 	/** The fallback shows while no instance is drawn, and always matches the item. */
 	function syncFallback(entry: Entry): boolean {
 		if (entry.realization !== null) return false;
 		if (entry.fallback !== null && entry.fallback.key === entry.item.fallbackKey) return false;
-		releaseFallback(entry);
-		buildFallback(entry);
+		releaseFallbackEntry(entry);
+		buildFallbackEntry(entry, options.geometry, (material) => options.store.acquire(material));
 		return true;
 	}
 
@@ -371,6 +355,7 @@ export function createSceneModelRepresentation(
 				look.look === null
 					? null
 					: modelLookFor(look.look, look.scope, textured, look.look.finish, views?.views),
+			...(look.glow === undefined ? {} : { glow: look.glow }),
 			...(look.treatment === undefined ? {} : { treatment: look.treatment }),
 			wireframe: look.wireframe,
 			castShadow: look.castShadow,
@@ -383,6 +368,19 @@ export function createSceneModelRepresentation(
 		if (entry.realization === null) {
 			const next = current.support.realize(current.template, {
 				asset: current.url,
+				assetId: entry.item.assetId,
+				...glowRealization(
+					entry.item,
+					(reason) => {
+						// One diagnostic per affected fixture, not one per restyle.
+						if (entry.glowIssue === reason) return;
+						entry.glowIssue = reason;
+						options.onGlowIssue?.(entry.id, reason);
+					},
+					() => {
+						entry.glowIssue = undefined;
+					},
+				),
 				store: options.store,
 				parts: current.parts,
 				...style,
@@ -392,7 +390,8 @@ export function createSceneModelRepresentation(
 			entry.views?.release();
 			entry.views = views;
 			entry.shown = key;
-			releaseFallback(entry);
+			entry.glowValue = glowValueOf(entry.item);
+			releaseFallbackEntry(entry);
 			entry.presentation.add(next.root);
 			setState(entry, {
 				status: 'ready',
@@ -414,6 +413,7 @@ export function createSceneModelRepresentation(
 		entry.views?.release();
 		entry.views = views;
 		entry.shown = key;
+		entry.glowValue = glowValueOf(entry.item);
 		options.onDrawn?.(entry.id);
 	}
 
@@ -425,6 +425,7 @@ export function createSceneModelRepresentation(
 			key: entry.style,
 			reflection: entry.reflection,
 			look: entry.item.look,
+			...(entry.item.glow === undefined ? {} : { glow: entry.item.glow }),
 			...(entry.item.treatment === undefined ? {} : { treatment: entry.item.treatment }),
 			scope: entry.scope,
 			wireframe: entry.item.wireframe,
@@ -570,14 +571,6 @@ export function createSceneModelRepresentation(
 		return true;
 	}
 
-	function sourceOf(
-		item: SceneModelItem,
-		context: SceneModelContext,
-	): { key: string; url: string | null } {
-		const url = context.urls?.get(item.assetId) ?? item.catalogueUrl;
-		return { key: `${item.sourceKey}|${url ?? '-'}`, url };
-	}
-
 	function build(item: SceneModelItem, context: SceneModelContext): Entry {
 		countWork('representation:scene-model-entry');
 		const root = new Group();
@@ -586,7 +579,7 @@ export function createSceneModelRepresentation(
 		const presentation = new Group();
 		placement.add(presentation);
 		root.add(placement);
-		const source = sourceOf(item, context);
+		const source = sourceOfEntry(item, context);
 		const reflection = context.reflectionAt?.(item.transform.position, context.reflectionLayout);
 		const entry: Entry = {
 			reflection,
@@ -609,14 +602,16 @@ export function createSceneModelRepresentation(
 			controller: null,
 			generation: 0,
 			shown: null,
+			glowValue: glowValueOf(item),
+			glowIssue: undefined,
 			textured: false,
 			state: { status: source.url === null ? 'fallback' : 'loading' },
 			unregister: null,
 		};
-		place(entry, item);
+		placeEntry(entry, item);
 		presentation.rotation.set(...item.presentation.rotation);
 		presentation.scale.setScalar(item.presentation.scale);
-		buildFallback(entry);
+		buildFallbackEntry(entry, options.geometry, (material) => options.store.acquire(material));
 		object3d.add(root);
 		entry.unregister = options.onRoot?.(item.id, root) ?? null;
 		options.onState?.(entry.id, entry.state);
@@ -625,7 +620,7 @@ export function createSceneModelRepresentation(
 
 	function release(entry: Entry): void {
 		releaseSource(entry);
-		releaseFallback(entry);
+		releaseFallbackEntry(entry);
 		entry.unregister?.();
 		entry.unregister = null;
 		entry.root.removeFromParent();
@@ -678,7 +673,7 @@ export function createSceneModelRepresentation(
 				}
 				const entry = existing;
 				const before = entry.item;
-				const source = sourceOf(item, context);
+				const source = sourceOfEntry(item, context);
 				const reflection = context.reflectionAt?.(
 					item.transform.position,
 					context.reflectionLayout,
@@ -688,7 +683,7 @@ export function createSceneModelRepresentation(
 				entry.item = item;
 
 				if (before.placementKey !== item.placementKey) {
-					place(entry, item);
+					placeEntry(entry, item);
 					moved += 1;
 					touched = true;
 				}
@@ -716,6 +711,7 @@ export function createSceneModelRepresentation(
 					restyled += 1;
 					touched = true;
 				}
+				if (applyGlowEdit(entry, before, item)) touched = true;
 				if (ensureLoad(entry, context)) {
 					loads += 1;
 					touched = true;

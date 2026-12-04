@@ -19,6 +19,7 @@ import {
 	MATERIAL_LIBRARY_MAX_THUMBNAIL_EDGE,
 	type FinishLibraryDraft,
 	type FinishRecipeComposition,
+	type LibraryOpticalEdit,
 	type MaterialLibraryImageDependency,
 	type MaterialLibraryIssue,
 	type MaterialLibraryItemSummary,
@@ -218,12 +219,15 @@ export function composeSavedItemRecipe(input: {
 	readonly overrides?: FinishOverrides;
 	readonly palette?: readonly PaletteSlot[];
 	readonly images: readonly MaterialLibraryImageDependency[];
+	/** The draft's family and normalized optical fields, when it selects one. */
+	readonly optical?: LibraryOpticalEdit;
 }): FinishRecipeComposition {
 	return composeFinishLibraryRecipe({
 		name: input.name,
 		base: { material: input.recipe },
 		...(input.overrides === undefined ? {} : { overrides: input.overrides }),
 		...(input.palette === undefined ? {} : { palette: input.palette }),
+		...(input.optical === undefined ? {} : { optical: input.optical }),
 		imageIndex: mergeImageIndexes(
 			shippedImageIndex(),
 			materialImageIndex(

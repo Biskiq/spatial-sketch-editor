@@ -39,6 +39,7 @@ import { refusal } from './operations/refusals';
 import { floorTransformSupport, readContactMinY } from './operations/support';
 import { SCENE_NAME_LIMIT } from './operations/types';
 import { buildLightEntity, type SceneLightSpec } from './light-operations';
+import { clearInvalidFixtureGlow } from './fixture-links';
 
 export const SCENE_GROUP_CREATE = 'scene-group-create';
 export const SCENE_GROUP_UNGROUP = 'scene-group-ungroup';
@@ -327,15 +328,19 @@ export function planGroupUngroup(input: {
 	const after: SceneDocument = { ...scene };
 	if (clusters.length === 0) delete after.clusters;
 	else after.clusters = clusters;
+	// Ungroup detaches every member, so any link among them is no longer a
+	// same-group association. Clear those links in this same write.
+	const cleared = clearInvalidFixtureGlow(after);
+	after.entities = cleared.entities;
 	return createCandidate({
 		context: input.context,
 		operationKind: SCENE_GROUP_UNGROUP,
 		clusterId: input.clusterId,
 		scene: after,
-		fields: ['clusters'],
+		fields: cleared.clearedEntityIds.length === 0 ? ['clusters'] : ['entities', 'clusters'],
 		scope: {
-			changedEntityIds: [],
-			changedEntityFields: [],
+			changedEntityIds: cleared.clearedEntityIds,
+			changedEntityFields: cleared.clearedEntityIds.map(() => 'fixtureGlow'),
 			createdEntityIds: [],
 			removedEntityIds: [],
 			clusters: { created: [], removed: [input.clusterId], renamed: [], pruned: [] },
@@ -396,9 +401,14 @@ export function planGroupErase(input: {
 	if (read.kind !== 'ok') return read;
 	const removed = new Set(read.cluster.memberIds);
 	const clusters = (scene.clusters ?? []).filter((cluster) => cluster.id !== input.clusterId);
-	const after: SceneDocument = {
+	const cleared = clearInvalidFixtureGlow({
 		...scene,
 		entities: scene.entities.filter((entity) => !removed.has(entity.id)),
+		...(clusters.length === 0 ? { clusters: undefined } : { clusters }),
+	} as SceneDocument);
+	const after: SceneDocument = {
+		...scene,
+		entities: cleared.entities,
 	};
 	if (clusters.length === 0) delete after.clusters;
 	else after.clusters = clusters;
@@ -409,8 +419,8 @@ export function planGroupErase(input: {
 		scene: after,
 		fields: ['entities', 'clusters'],
 		scope: {
-			changedEntityIds: [],
-			changedEntityFields: [],
+			changedEntityIds: cleared.clearedEntityIds,
+			changedEntityFields: cleared.clearedEntityIds.map(() => 'fixtureGlow'),
 			createdEntityIds: [],
 			removedEntityIds: [...read.cluster.memberIds],
 			clusters: { created: [], removed: [input.clusterId], renamed: [], pruned: [] },

@@ -36,7 +36,9 @@ establish landed behavior; approved designs set scoped UX targets; contracts sta
    enqueue, and link the passing run in the closeout. Minimal changes and verifier changes use their
    own required verification paths. Fix failures from the originating job's summary. Visual work
    meets the approved target on the live Stage. Commit only when asked, with no agent attribution
-   or co-author trailers. Keep single-PR plans and closeout reports on the PR.
+   or co-author trailers. Keep single-PR plans and closeout reports on the PR. Run
+   `npm run dev:local:stop` before finishing if you started the local stack, and
+   `npm run dev:local:reset` before removing a worktree.
 
 ## Routes
 

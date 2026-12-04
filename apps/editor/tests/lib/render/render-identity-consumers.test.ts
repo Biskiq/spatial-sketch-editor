@@ -135,7 +135,7 @@ describe('Scene entities keep their world frame', () => {
 		expect(source).not.toMatch(/\{#each scene\.entities/);
 		// E8/R5: models are drawn by the retained root; their transform-free roots are
 		// registered through the representation's one `onRoot`, not a per-entity component.
-		expect(source).toContain('onRoot: (id, root) => onEntityRoot?.(id, root)');
+		expect(source).toContain('onRoot: (id, root, acceptHit) => onEntityRoot?.(id, root, acceptHit)');
 		expect(source).not.toMatch(/<Model\b|oncreate=/);
 	});
 

@@ -12,11 +12,17 @@ import {
 	releaseEffectiveVariant,
 } from '$lib/render/resources/texture-store';
 import type { SceneSurfaceLook, SceneSurfaceLookResolver } from './surface-look';
-import type {
-	MaterialTextureSlotKey,
-	MaterialTreatment,
-	StandardMaterialDescriptor,
+import {
+	materialKey,
+	type MaterialTextureSlotKey,
+	type MaterialTreatment,
+	type StandardMaterialDescriptor,
 } from '$lib/render/resources/material-descriptor';
+import {
+	applyLinkedEmission,
+	emissionChanged,
+	type EmissiveMaterial,
+} from '$lib/render/resources/finish-sampling';
 import { surfaceKey, type LayoutWallSide } from '@portfolio/layout-core/plan';
 import type { IndexedWallMesh } from '$lib/layout/wall-mesh-types';
 import {
@@ -46,6 +52,8 @@ type SurfaceLook = SceneSurfaceLook & {
 	loaded: boolean;
 	views: FinishViewLease | null;
 	controller: AbortController | null;
+	/** Every store lease taken from this look, so an emission write reaches them. */
+	readonly leases: Set<ReturnType<MaterialStore['acquire']>>;
 	readonly targets: Set<string>;
 	lastOutcome: {
 		readonly state: FinishTargetOutcomeState;
@@ -120,6 +128,7 @@ export function createVisitorWallMaterialFactory(
 			loaded: true,
 			views: null,
 			controller: null,
+			leases: new Set(),
 			targets: new Set(),
 			lastOutcome: null,
 		};
@@ -140,13 +149,30 @@ export function createVisitorWallMaterialFactory(
 			loaded: sampled ? false : look.textures === null,
 			views: null,
 			controller: null,
+			leases: new Set(),
 			targets: new Set(),
 			lastOutcome: null,
 		};
 	}
 
+	/**
+	 * A look's cache identity is its material identity, not a serialization of
+	 * every value. The Glow emission is deliberately outside `materialKey`, so an
+	 * emission-only edit finds the same retained look and writes uniforms instead
+	 * of taking another lease or rebuilding a Wall.
+	 */
 	function keyForLook(look: SurfaceLook): string {
-		return JSON.stringify([look.material, look.textures, look.finishKey ?? null]);
+		return `${materialKey(look.material)}|${JSON.stringify(look.textures)}|${look.finishKey ?? ''}`;
+	}
+
+	/** Apply a changed emission to every lease the retained look already holds. */
+	function syncEmission(look: SurfaceLook, next: StandardMaterialDescriptor): boolean {
+		if (!emissionChanged(look.material, next)) return false;
+		look.material = next;
+		for (const lease of look.leases) {
+			applyLinkedEmission(lease.material as unknown as EmissiveMaterial, next);
+		}
+		return true;
 	}
 
 	function emitOutcome(
@@ -178,6 +204,7 @@ export function createVisitorWallMaterialFactory(
 			wallId === undefined ? null : `surface:${surfaceKey({ kind: 'wall-side', wallId, side })}`;
 		const existing = looks.get(key);
 		if (existing !== undefined) {
+			syncEmission(existing, candidate.material);
 			if (targetKey !== null && !existing.targets.has(targetKey)) {
 				existing.targets.add(targetKey);
 				if (existing.lastOutcome !== null && existing.finishKey !== undefined) {
@@ -314,12 +341,15 @@ export function createVisitorWallMaterialFactory(
 		binding?: ReflectionBinding | null,
 	): ReturnType<MaterialStore['acquire']> {
 		const resolved = descriptorFor(look);
-		const leaseKey = `${JSON.stringify(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
+		// The emission value is not identity: equal materials share one lease and
+		// an emission-only edit also shares it, applying the new value as a uniform.
+		const leaseKey = `${materialKey(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
 		let lease = leases.get(leaseKey);
 		if (lease === undefined) {
 			lease = store.acquire(resolved.descriptor, resolved.maps, undefined, resolved.views, binding);
 			leases.set(leaseKey, lease);
 		}
+		look.leases.add(lease);
 		return lease;
 	}
 

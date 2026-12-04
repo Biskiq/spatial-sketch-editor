@@ -7,7 +7,7 @@
  * one copy, and hand the resulting key back. It never writes project state
  * itself, so the authority keeps one draft and one refusal channel.
  */
-import type { MaterialLibraryPayload } from '@portfolio/project-model/library';
+import type { LibraryOpticalEdit, MaterialLibraryPayload } from '@portfolio/project-model/library';
 import {
 	canonicalRecipeJson,
 	type PaletteSlot,
@@ -47,6 +47,12 @@ export type ItemDraftSupport = {
 	composed(): ComposedItemDraft;
 	/** The render-only draft subject for the Material editor's sample tile. */
 	view(): ItemDraftView | null;
+	/**
+	 * Select a family or change its normalized fields. View state only: the draft
+	 * preview and the eventual Save/Apply composition read it, and nothing is
+	 * written until a deliberate action.
+	 */
+	setOptical(next: LibraryOpticalEdit): boolean;
 	/** Save as new: one independent private item, no project change. */
 	save(tileSource?: FinishTileSource | null): Promise<boolean>;
 	/** Apply through the one transfer, then the ordinary F4 register. */
@@ -154,6 +160,7 @@ export function createItemDraftSupport(input: {
 			recipe: item.originalRecipe,
 			...(view.instance.overrides === undefined ? {} : { overrides: view.instance.overrides }),
 			...(input.scenePalette() === undefined ? {} : { palette: input.scenePalette() }),
+			...(draft.optical === undefined ? {} : { optical: draft.optical }),
 			images: item.images,
 		});
 		if (!composedValue.ok) {
@@ -175,9 +182,17 @@ export function createItemDraftSupport(input: {
 			name: draft.name,
 			recipe: composedValue.recipe,
 			// A definition key only: edits and the item identity make a new picture.
-			recipeHash: `draft-item:${item.contentId}:${JSON.stringify(draft.edits)}`,
+			recipeHash: `draft-item:${item.contentId}:${JSON.stringify([draft.edits, draft.optical])}`,
 			sources: item.sources,
 		};
+	}
+
+	function setOptical(next: LibraryOpticalEdit): boolean {
+		const draft = input.draft();
+		if (draft === null || draft.item === undefined) return false;
+		input.setDraft({ ...draft, optical: next });
+		input.refuse(null);
+		return true;
 	}
 
 	async function save(tileSource: FinishTileSource | null = null): Promise<boolean> {
@@ -282,7 +297,7 @@ export function createItemDraftSupport(input: {
 		return true;
 	}
 
-	return { composed, view, save, apply, paint, open };
+	return { composed, view, save, apply, paint, open, setOptical };
 }
 
 /** The draft's synthetic item instance: base recipe plus its own overrides. */

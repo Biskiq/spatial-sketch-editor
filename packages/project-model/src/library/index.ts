@@ -80,9 +80,12 @@ export type {
 } from './material-library';
 
 export {
+	LIBRARY_OPTICAL_DEFAULTS,
 	composeFinishLibraryRecipe,
 	finishLibraryDraftFromScene,
 	flattenFinishForLibrary,
+	opticalEditChanged,
+	opticalEditFromRecipe,
 } from './material-composition';
 
 export type {
@@ -90,6 +93,7 @@ export type {
 	FinishLibraryDraft,
 	FinishLibraryDraftResult,
 	FinishRecipeComposition,
+	LibraryOpticalEdit,
 } from './material-composition';
 
 export {

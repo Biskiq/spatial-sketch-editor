@@ -6,6 +6,7 @@ import {
 	isArtworkWidth,
 } from '../../artwork';
 import type { ArtworkFrame } from '../../artwork-frame';
+import { readArtworkTrim } from '../../artwork-trim';
 import { readArtworkFrame } from '../../artwork-frame';
 import type {
 	SceneArtworkEntity,
@@ -78,6 +79,7 @@ export function parseModelEntity(
 			'rotation',
 			'scale',
 			...(options.allowMaterialInstance ? ['materialInstanceId'] : []),
+			...(options.projectSceneLinks ? ['fixtureGlow'] : []),
 		],
 		path,
 		issues,
@@ -85,6 +87,10 @@ export function parseModelEntity(
 	const id = readRequiredString(input, 'id', path, issues);
 	const name = readRequiredString(input, 'name', path, issues);
 	const assetId = readRequiredString(input, 'assetId', path, issues);
+	const fixtureGlow = options.projectSceneLinks
+		? readFixtureGlowLink(input.fixtureGlow, `${path}.fixtureGlow`, issues)
+		: undefined;
+	if (options.projectSceneLinks && 'fixtureGlow' in input && fixtureGlow === null) return undefined;
 	if (assetId && !options.isKnownAssetId(assetId)) {
 		addIssue(issues, `${path}.assetId`, 'unknown_asset', `Unknown asset: ${assetId}`);
 	}
@@ -114,7 +120,31 @@ export function parseModelEntity(
 		fallback: fallback as SceneModelEntity['fallback'],
 		...transform,
 		...(materialInstanceId === undefined ? {} : { materialInstanceId }),
+		...(fixtureGlow === undefined || fixtureGlow === null ? {} : { fixtureGlow }),
 	};
+}
+
+/**
+ * One linked Glow referent: exactly `{ emitterId }`, an opaque entity id.
+ *
+ * The referent's existence, its Point kind and its group membership are
+ * semantic checks the document validator owns; this reader only fixes the
+ * shape, so a foreign key or a second field is a structural refusal.
+ */
+function readFixtureGlowLink(
+	input: unknown,
+	path: string,
+	issues: SceneDocumentIssue[],
+): import('../../scene').SceneFixtureGlowLink | null | undefined {
+	if (input === undefined) return undefined;
+	if (!isRecord(input)) {
+		addIssue(issues, path, 'invalid_type', 'Expected a linked Glow referent object');
+		return null;
+	}
+	assertAllowedKeys(input, ['emitterId'], path, issues);
+	const emitterId = readRequiredString(input, 'emitterId', path, issues);
+	if (emitterId === undefined) return null;
+	return { emitterId };
 }
 
 export function parsePrimitiveEntity(
@@ -427,10 +457,21 @@ function parseArtworkEntity(
 	input: JsonRecord,
 	path: string,
 	issues: SceneDocumentIssue[],
+	options: EntityParserOptions,
 ): SceneArtworkEntity | undefined {
 	assertAllowedKeys(
 		input,
-		['kind', 'id', 'name', 'position', 'rotation', 'source', 'widthMeters', 'frame'],
+		[
+			'kind',
+			'id',
+			'name',
+			'position',
+			'rotation',
+			'source',
+			'widthMeters',
+			'frame',
+			...(options.projectSceneLinks ? ['trim'] : []),
+		],
 		path,
 		issues,
 	);
@@ -458,7 +499,16 @@ function parseArtworkEntity(
 	const image = readArtworkImage(source, sourcePath, issues);
 	if (!id || !name || !position || !rotation || !image || widthMeters === undefined || frameInvalid)
 		return undefined;
-	if (!isArtworkWidth(widthMeters, image)) {
+	const parsed = readArtworkTrim(
+		options.projectSceneLinks ? input.trim : undefined,
+		image,
+		widthMeters,
+	);
+	if (parsed.error !== undefined) {
+		addIssue(issues, `${path}.trim`, 'invalid_artwork_trim', parsed.error);
+		return undefined;
+	}
+	if (!isArtworkWidth(widthMeters, image, parsed.trim)) {
 		addIssue(
 			issues,
 			`${path}.widthMeters`,
@@ -476,6 +526,7 @@ function parseArtworkEntity(
 		widthMeters,
 		source: { kind: 'image', ...image },
 		...(frame === undefined ? {} : { frame }),
+		...(parsed.trim === undefined ? {} : { trim: parsed.trim }),
 	};
 }
 
@@ -494,7 +545,7 @@ export function parseEntity(
 	if (kind === 'primitive') return parsePrimitiveEntity(input, path, issues, options);
 	if (kind === 'form') return parseFormEntity(input, path, issues, options);
 	if (kind === 'light') return parseLightEntity(input, path, issues);
-	if (kind === 'artwork') return parseArtworkEntity(input, path, issues);
+	if (kind === 'artwork') return parseArtworkEntity(input, path, issues, options);
 	if (kind !== undefined) {
 		addIssue(issues, `${path}.kind`, 'invalid_entity_kind', `Invalid scene entity kind: ${kind}`);
 	}

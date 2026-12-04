@@ -73,6 +73,8 @@ export function createRegionRepresentation(
 	let leases: ReturnType<MaterialStore['acquire']>[] = [];
 	let scene: object | null = null;
 	let activeScope: TextureLoadScope | null = textureScope;
+	/** The channel-fact revision the retained looks were last resolved against. */
+	let carrierRevision = 0;
 	let activeTreatment = treatment;
 	/** Session Lift: a lifted slab moves off the Stage camera and out of rays. */
 	let lifted = new Set<string>();
@@ -148,7 +150,9 @@ export function createRegionRepresentation(
 	});
 	function refreshSurfaceMaterials(): void {
 		if (entries.size === 0) return;
+		surfaceMaterials.beginRefresh();
 		for (const entry of entries.values()) applyFaceMaterials(entry);
+		surfaceMaterials.reconcile();
 		onMaterialChange();
 	}
 	function replaceSurfaceMaterials(): void {
@@ -247,11 +251,21 @@ export function createRegionRepresentation(
 			surfaceMaterials.reloadTextures();
 		},
 		/** Re-resolve Scene-owned Region faces without rebuilding geometry. */
-		setScene(next: object | null, scope: TextureLoadScope | null): boolean {
-			if (next === scene && scope === activeScope) return false;
+		setScene(
+			next: object | null,
+			scope: TextureLoadScope | null,
+			nextCarrierRevision = 0,
+		): boolean {
+			const revisionChanged = nextCarrierRevision !== carrierRevision;
+			if (next === scene && scope === activeScope && !revisionChanged) return false;
+			const scopeChanged = scope !== activeScope;
 			scene = next;
 			activeScope = scope;
-			replaceSurfaceMaterials();
+			carrierRevision = nextCarrierRevision;
+			if (scopeChanged) replaceSurfaceMaterials();
+			// Retained looks survive a same-scope Scene edit so an emission-only
+			// change is a uniform write, not a new material or texture upload.
+			else refreshSurfaceMaterials();
 			return true;
 		},
 		/** A Treatment is resolve-time: re-resolve painted Region faces like Rooms. */

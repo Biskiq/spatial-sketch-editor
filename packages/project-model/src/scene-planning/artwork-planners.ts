@@ -1,4 +1,5 @@
 import { defaultArtworkWidth, isArtworkWidth } from '../artwork';
+import { readArtworkTrim } from '../artwork-trim';
 import { readArtworkFrame, type ArtworkFrame } from '../artwork-frame';
 import type { DomainPlanner, PlannerOutcome, PlannerRequest } from '../f4/types';
 import type { SemanticReference } from '../references/types';
@@ -16,6 +17,7 @@ export const ARTWORK_PLACE = 'artwork-place';
 export const ARTWORK_TRANSFORM = 'artwork-transform';
 export const ARTWORK_DUPLICATE = 'artwork-duplicate';
 export const ARTWORK_REPLACE = 'artwork-replace';
+export const ARTWORK_TRIM = 'scene-artwork-trim';
 
 const kinds = [
 	ARTWORK_IMPORT,
@@ -23,6 +25,7 @@ const kinds = [
 	ARTWORK_TRANSFORM,
 	ARTWORK_DUPLICATE,
 	ARTWORK_REPLACE,
+	ARTWORK_TRIM,
 ] as const;
 type Kind = (typeof kinds)[number];
 type Result = PlannerOutcome<ProjectEnvelope>;
@@ -49,6 +52,49 @@ function withFrame(
 	const { frame: _previousFrame, ...rest } = entity;
 	void _previousFrame;
 	return { ...rest, ...(frame === undefined ? {} : { frame }) };
+}
+
+type CompleteArtwork = (
+	after: CameraFreeSceneDocument,
+	grant: Partial<SceneRecordScope>,
+	subjectIds: string[],
+	fields: string[],
+) => Result;
+
+function prepareTrim(
+	request: PlannerRequest<ProjectEnvelope>,
+	before: CameraFreeSceneDocument,
+	entity: SceneArtworkEntity,
+	complete: CompleteArtwork,
+): Result {
+	const reader = new ShapeReader();
+	const payload = reader.object(request.intent.payload, '$.payload', ['assetId', 'trim']);
+	if (
+		!payload ||
+		payload.assetId !== entity.source.assetId ||
+		!('trim' in payload) ||
+		reader.issues.length
+	)
+		return refuse('The Artwork source changed. Reopen Crop and Straighten.');
+	const parsed = readArtworkTrim(
+		payload.trim === null ? undefined : payload.trim,
+		entity.source,
+		entity.widthMeters,
+	);
+	if (parsed.error !== undefined) return refuse(parsed.error);
+	if (!isArtworkWidth(entity.widthMeters, entity.source, parsed.trim))
+		return refuse('The fitted Artwork height would be outside its metre bounds.');
+	if (JSON.stringify(parsed.trim) === JSON.stringify(entity.trim))
+		return refuse('Artwork is unchanged.', 'no-change');
+	const { trim: _trim, ...untouched } = entity;
+	const next = parsed.trim === undefined ? untouched : { ...untouched, trim: parsed.trim };
+	const fields = ['trim'];
+	return complete(
+		{ ...before, entities: before.entities.map((item) => (item.id === entity.id ? next : item)) },
+		{ changedEntityIds: [entity.id], changedEntityFields: fields },
+		[entity.id],
+		fields,
+	);
 }
 
 function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
@@ -194,6 +240,7 @@ function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
 	) {
 		return refuse('Choose one Artwork from the current Scene revision.');
 	}
+	if (kind === ARTWORK_TRIM) return prepareTrim(request, before, entity, complete);
 	if (kind === ARTWORK_REPLACE) {
 		const payload = reader.object(request.intent.payload, '$.payload', ['entry']);
 		if (payload?.entry === undefined || reader.issues.length) {
@@ -219,7 +266,7 @@ function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
 		const widthMeters = isArtworkWidth(entity.widthMeters, entry)
 			? entity.widthMeters
 			: defaultArtworkWidth(entry);
-		const changedFields = ['source'];
+		const changedFields = entity.trim === undefined ? ['source'] : ['source', 'trim'];
 		if (widthMeters !== entity.widthMeters) changedFields.push('widthMeters');
 		const name = prior !== undefined && entity.name === prior.name ? entry.name : entity.name;
 		if (name !== entity.name) changedFields.push('name');
@@ -229,8 +276,9 @@ function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
 			pixelWidth: entry.pixelWidth,
 			pixelHeight: entry.pixelHeight,
 		};
+		const { trim: _trim, ...unchanged } = entity;
 		const next: SceneArtworkEntity = {
-			...entity,
+			...unchanged,
 			source,
 			widthMeters,
 			...(name === entity.name ? {} : { name }),
@@ -256,8 +304,6 @@ function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
 	if (kind === ARTWORK_DUPLICATE) {
 		reader.object(request.intent.payload, '$.payload', []);
 		if (reader.issues.length) return refuse(reader.issues[0]!.message);
-		// Offset along the image's own horizontal axis: a wall hanging stays on its
-		// wall instead of being pushed through the surface by a world-axis nudge.
 		const yaw = entity.rotation[1];
 		const duplicate: SceneArtworkEntity = {
 			...entity,
@@ -309,7 +355,7 @@ function prepare(request: PlannerRequest<ProjectEnvelope>, kind: Kind): Result {
 		!position ||
 		!rotation ||
 		widthMeters === null ||
-		!isArtworkWidth(widthMeters, entity.source) ||
+		!isArtworkWidth(widthMeters, entity.source, entity.trim) ||
 		reader.issues.length
 	) {
 		return refuse('Artwork needs a finite pose and a width and height between 0.001 and 1000 m.');

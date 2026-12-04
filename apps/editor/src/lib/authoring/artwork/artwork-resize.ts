@@ -23,7 +23,7 @@ function orientation(entity: SceneArtworkEntity): Euler {
 export function artworkCornerPoint(entity: SceneArtworkEntity, [x, y]: ArtworkCorner) {
 	return new Vector3(
 		(x * entity.widthMeters) / 2,
-		(y * artworkHeight(entity.widthMeters, entity.source)) / 2,
+		(y * artworkHeight(entity.widthMeters, entity.source, entity.trim)) / 2,
 		0,
 	)
 		.applyEuler(orientation(entity))
@@ -35,7 +35,7 @@ export function artworkHandlePoint(entity: SceneArtworkEntity, [x, y]: ArtworkCo
 	const border = artworkFrameBorderMeters(entity.frame);
 	return new Vector3(
 		(x * (entity.widthMeters + 2 * border)) / 2,
-		(y * (artworkHeight(entity.widthMeters, entity.source) + 2 * border)) / 2,
+		(y * (artworkHeight(entity.widthMeters, entity.source, entity.trim) + 2 * border)) / 2,
 		0,
 	)
 		.applyEuler(orientation(entity))
@@ -56,7 +56,7 @@ export function resizeArtworkAtRay(
 	if (Math.abs(divisor) < 1e-8) return null;
 	const distance = normal.dot(opposite.clone().sub(origin)) / divisor;
 	if (!(distance > 0)) return null;
-	const aspect = entity.source.pixelHeight / entity.source.pixelWidth;
+	const aspect = artworkHeight(1, entity.source, entity.trim);
 	const diagonal = new Vector3(x, y * aspect, 0).applyEuler(rotation);
 	// The pointer addresses the outer grip. Pull it back by the generated border
 	// so the image corner follows while the opposite image corner stays fixed.

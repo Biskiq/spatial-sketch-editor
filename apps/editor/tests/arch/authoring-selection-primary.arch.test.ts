@@ -128,6 +128,10 @@ const CONSUMERS: Readonly<Record<string, PrimaryConsumer>> = {
 		kind: 'null-tolerant',
 		why: 'The Artwork Card reads its own subject and tolerates no primary.',
 	},
+	'artwork/ArtworkTrimControls.svelte': {
+		kind: 'null-tolerant',
+		why: 'Trim closes when its captured Artwork is no longer the primary.',
+	},
 	'look/finish-authoring.svelte.ts': {
 		kind: 'null-tolerant',
 		why: 'Finish authoring targets every ordered entry; a set is supported directly.',

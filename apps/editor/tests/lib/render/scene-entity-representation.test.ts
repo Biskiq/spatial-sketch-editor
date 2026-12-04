@@ -122,6 +122,79 @@ describe('E7/R4 — retained Scene entities', () => {
 		representation.dispose();
 	});
 
+	it('updates a retained Glow emission on the drawn material without a lease or rebuild', () => {
+		const { store, representation } = setup();
+		const glow = (linear: readonly [number, number, number]): SceneRenderItem['material'] => ({
+			kind: 'standard',
+			color: '#c4b4a0',
+			roughness: 0.5,
+			metalness: 0,
+			glowKey: 'project:glow-a',
+			emissiveLinear: linear,
+			toneMapped: true
+		});
+		const key = 'glow-item';
+		representation.update(
+			description(item('glow-a', { key, material: glow([0.1, 0.05, 0.02]) }))
+		);
+		const body = bodyOf(representation, 'glow-a');
+		const material = body.material as MeshStandardMaterial;
+		const geometry = body.geometry;
+		const before = store.stats();
+		const emitted = material.emissive.clone();
+
+		const stats = representation.update(
+			description(item('glow-a', { key, material: glow([0.4, 0.2, 0.1]) }))
+		);
+		expect(stats).toMatchObject({ built: 0, retained: 1, released: 0 });
+		expect(bodyOf(representation, 'glow-a')).toBe(body);
+		expect(body.material).toBe(material);
+		expect(body.geometry).toBe(geometry);
+		expect(store.stats()).toMatchObject({
+			created: before.created,
+			acquired: before.acquired,
+			live: before.live
+		});
+		expect(material.emissive.r).toBeCloseTo(0.4, 12);
+		expect(material.emissive.g).toBeCloseTo(0.2, 12);
+		expect(material.emissive.b).toBeCloseTo(0.1, 12);
+		expect(material.emissive.getHex()).not.toBe(emitted.getHex());
+		representation.dispose();
+	});
+
+	it('keeps independently owned Glow surfaces independent across an emission edit', () => {
+		const { store, representation } = setup();
+		const glow = (owner: string, linear: readonly [number, number, number]): SceneRenderItem['material'] => ({
+			kind: 'standard',
+			color: '#c4b4a0',
+			roughness: 0.5,
+			metalness: 0,
+			glowKey: owner,
+			emissiveLinear: linear,
+			toneMapped: true
+		});
+		representation.update(
+			description(
+				item('glow-a', { key: 'glow-a', material: glow('project:a', [0.4, 0.2, 0.1]) }),
+				item('glow-b', { key: 'glow-b', material: glow('project:b', [0.1, 0.05, 0.02]) })
+			)
+		);
+		const a = bodyOf(representation, 'glow-a').material as MeshStandardMaterial;
+		const b = bodyOf(representation, 'glow-b').material as MeshStandardMaterial;
+		expect(a).not.toBe(b);
+		representation.update(
+			description(
+				item('glow-a', { key: 'glow-a', material: glow('project:a', [0, 0, 0]) }),
+				item('glow-b', { key: 'glow-b', material: glow('project:b', [0.1, 0.05, 0.02]) })
+			)
+		);
+		expect(a.emissive.r).toBe(0);
+		expect(b.emissive.r).toBeCloseTo(0.1, 12);
+		const before = store.stats();
+		expect(before.created).toBe(2);
+		representation.dispose();
+	});
+
 	it('rebuilds only a changed item and keeps every other root and lease', () => {
 		const { store, representation } = setup();
 		representation.update(description(item('box-a'), item('box-b')));

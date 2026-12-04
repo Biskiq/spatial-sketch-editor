@@ -60,6 +60,10 @@ export type FormGeometrySpec = {
  */
 export type ArtworkGeometrySpec =
 	| {
+			readonly kind: 'artwork-image';
+			readonly uv: readonly [number, number, number, number, number, number, number, number];
+	  }
+	| {
 			/** The frame ring, extruded `depth` back from the face. */
 			readonly kind: 'artwork-frame';
 			readonly outerWidth: number;
@@ -122,6 +126,7 @@ export function geometryKeyOf(spec: GeometrySpec): string {
 	if (spec.kind === 'artwork-mat') {
 		return `artwork-mat:${spec.width}x${spec.height}:inner=${spec.innerWidth}x${spec.innerHeight}`;
 	}
+	if (spec.kind === 'artwork-image') return `artwork-image:${spec.uv.join('/')}`;
 	if (spec.kind === 'artwork-backing') return `artwork-backing:${spec.width}x${spec.height}`;
 	if (spec.kind === 'frustum') {
 		return `frustum:${spec.radiusTop}/${spec.radiusBottom}x${spec.height}:${spec.radialSegments}${spec.openEnded ? ':open' : ''}`;
@@ -225,11 +230,13 @@ export type SceneArtworkItem = {
 	readonly image: SceneArtworkImage;
 	readonly sourceKey: string;
 	readonly bodyKey: string;
+	readonly appearanceKey?: string;
 	readonly placementKey: string;
 	readonly position: SceneVec3;
 	readonly rotation: SceneVec3;
 	/** The image surface size: `unit:plane` scaled by `(width, height, 1)`. */
 	readonly imageSize: readonly [number, number];
+	readonly imageGeometry?: Extract<ArtworkGeometrySpec, { kind: 'artwork-image' }>;
 	readonly frame: SceneArtworkBody<'artwork-frame'> | null;
 	readonly mat: SceneArtworkBody<'artwork-mat'> | null;
 	readonly backing: SceneArtworkBody<'artwork-backing'> | null;
@@ -262,6 +269,22 @@ export type SceneModelLook = {
 	readonly views?: readonly SceneFinishViewSource[];
 	/** Canonical Finish key (`project:<id>` or `curated:<id>`) for outcome reporting. */
 	readonly finishKey?: string;
+};
+
+/**
+ * One model's Glow emission, as a uniform the drawn instance owns.
+ *
+ * `identity` is the owner of the uniform and is part of the model style key; the
+ * `linear` value is not. A linked fixture's identity is its emitter, so moving,
+ * dimming or recolouring the Point writes a uniform and nothing else. `receiver`
+ * says where that uniform applies: the exact pinned emitting primitives of an
+ * admitted fixture, or every primitive of a model wearing an authored Glow
+ * Finish. No primitive is inferred from a name, a shadow role or proximity.
+ */
+export type SceneModelGlow = {
+	readonly identity: string;
+	readonly receiver: 'fixture' | 'model';
+	readonly linear: readonly [number, number, number];
 };
 
 /**
@@ -303,6 +326,8 @@ export type SceneModelItem = {
 	};
 	/** The resolved remap, or null to keep the asset's own materials. */
 	readonly look: SceneModelLook | null;
+	/** This model's Glow emission, when it has an admitted source. */
+	readonly glow?: SceneModelGlow;
 	/** The resolve-time Treatment for the asset's own materials (ignored with a remap). */
 	readonly treatment?: 'flat-colour' | 'clay';
 	readonly wireframe: boolean;
