@@ -132,6 +132,12 @@ export type MeasurementContext = {
 	readonly target: LayoutVec2;
 	/** Multi-Level tiers; `null` keeps the single-Level reading unchanged. */
 	readonly tiers: PlanTiers | null;
+	/**
+	 * The whole-building reading: every Level, with no depth window below the
+	 * cut. The horizon's Slice depth is a storey-Plan calibration, and applying
+	 * it here would make a subject on another storey unpickable in 3D (§6.6).
+	 */
+	readonly whole: boolean;
 };
 
 export function measurementContext(
@@ -141,7 +147,9 @@ export function measurementContext(
 ): MeasurementContext {
 	// §6.4's world cut and depth bound: clamp below the next Level, then reach no
 	// deeper than the highest datum at or below this one. Single-Level Plans have
-	// no tiers and keep the landed parameter values exactly.
+	// no tiers and keep the landed parameter values exactly. The whole-building
+	// reading keeps its cut (membership still needs one) but no depth window:
+	// every Level is in the candidate set whatever the horizon's Slice depth.
 	const ceiling = tiers?.ceilingMeters;
 	const cutHeightMeters =
 		ceiling !== null && ceiling !== undefined
@@ -162,6 +170,7 @@ export function measurementContext(
 		reveal: new Set(parameters.reveal),
 		target: context.target,
 		tiers,
+		whole: context.vertical === 'whole',
 	};
 }
 
@@ -215,9 +224,12 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 		// tall Wall that spans the working datum has presence and stays a `cut`.
 		reason = 'outside-depth';
 	} else if (
+		!context.whole &&
 		depthBelowCut !== null &&
 		depthBelowCut > context.depthMeters + (candidate.regionRole ? LAYOUT_SLICE_CONTACT_METERS : 0)
 	) {
+		// A storey Plan's depth window stops below the cut. The whole-building
+		// reading has no such window: it must place every Level for 3D picking.
 		reason = 'outside-depth';
 	} else if (
 		context.lateralSpanHalfWidthMeters !== null &&

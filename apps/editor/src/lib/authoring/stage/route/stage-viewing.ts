@@ -222,6 +222,13 @@ export function createStageViewing(input: {
 		);
 	}
 
+	// The Level port the Card and Level menu share: one camera lift, and the
+	// surface move Work here uses to change the sheet without lifting the camera.
+	const levelPort = {
+		navigate: navigateToLevel,
+		navigateSurface: (levelId: string) => navigateToSurface({ levelId, heightMeters: 0 }),
+	};
+
 	return {
 		submit,
 		setReading,
@@ -231,6 +238,7 @@ export function createStageViewing(input: {
 		requestScaleDetent,
 		navigateToLevel,
 		navigateToSurface,
+		levelPort,
 		navigateHorizon,
 		fit,
 		zoomIn,

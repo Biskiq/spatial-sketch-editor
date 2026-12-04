@@ -586,7 +586,7 @@ describe('ML8 · a Level elevation commits only its live revision-qualified prop
 });
 
 describe('Work here (§6.6, ML9)', () => {
-	it('offers the subject\'s own Level only while the sheet is elsewhere, and only navigates', async () => {
+	it('offers the subject\'s own Level only while the sheet is elsewhere, and only moves the sheet', async () => {
 		const { document, galleryId } = twoStoreys();
 		const s = await boot(document);
 		const envelope = s.now();
@@ -602,18 +602,23 @@ describe('Work here (§6.6, ML9)', () => {
 		const wallId = envelope.units.layout.data.walls.find(
 			(wall: { levelId?: string }) => wall.levelId === 'ground',
 		)!.id;
-		const navigated: string[] = [];
+		const navigatedLevel: string[] = [];
+		const navigatedSurface: string[] = [];
 		const depth = s.coordinator.history().depth;
 		const servicesOn = (levelId: string) =>
 			({
 				stage: { snapshot: () => snapshot, heightSheet: () => ({ levelId: () => levelId }) },
-				levels: { navigate: (id: string) => navigated.push(id) },
+				levels: {
+					navigate: (id: string) => navigatedLevel.push(id),
+					navigateSurface: (id: string) => navigatedSurface.push(id),
+				},
 			}) as unknown as StageAdapterServices;
 		expect(workHereActions(servicesOn('ground'), 'wall', wallId)).toEqual([]);
 		const [action] = workHereActions(servicesOn(galleryId), 'wall', wallId);
 		expect(action?.compactLabel).toBe('On ground · Work here');
 		expect(await action!.run()).toEqual({ kind: 'accepted' });
-		expect(navigated).toEqual(['ground']);
+		expect(navigatedLevel).toEqual([]);
+		expect(navigatedSurface).toEqual(['ground']);
 		expect(s.coordinator.history().depth).toBe(depth);
 	});
 });

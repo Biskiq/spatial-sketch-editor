@@ -22,6 +22,13 @@ import { evaluateLayoutPlan, type PlanEvaluationResult } from '@portfolio/layout
 
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import type { StageAdapterContext, StagePickQuery } from '$lib/authoring/stage/stage-facade';
+import { createStageFacade } from '$lib/authoring/stage/stage-facade';
+import { createStageAcceptanceHost } from '$lib/authoring/stage/host-acceptance';
+import { createStageSession } from '$lib/authoring/stage/stage-session';
+import { admitSource } from '$lib/authoring/stage/source-admission';
+import { mountStageAdapter } from '$lib/authoring/stage/stage-adapter-host';
+import { createAdapter as layoutAdapter } from '$lib/authoring/adapters/layout.adapter';
+import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { storey } from '../../../../../../packages/layout-core/tests/__fixtures__/physical-surface-layout';
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -38,6 +45,7 @@ function stacked() {
 	if (raised.kind !== 'planned') throw new Error(raised.message);
 	const gallery = raised.document.levels.find((level) => level.id === raised.levelId)!;
 	return {
+		document: raised.document,
 		geometry: compileLayoutDocumentFreshly(raised.document).geometry,
 		galleryId: raised.levelId,
 		galleryDatum: gallery.elevation,
@@ -113,4 +121,88 @@ describe('ML9 · 3D picks the storey under the pointer', () => {
 			});
 		});
 	}
+});
+
+describe('ML9 · whole-building 3D picking through the facade', () => {
+	async function mountedStackedFacade() {
+		const { document, geometry, galleryDatum } = stacked();
+		const project = await createUnitProject({
+			id: 'ml9-whole-depth',
+			name: 'ML9 whole depth',
+			layout: document,
+			scene: {
+				formatVersion: 1,
+				textures: [],
+				materials: [],
+				entities: [],
+				navigationNodes: [],
+				connections: [],
+			},
+		});
+		const admitted = await admitSource(project, {
+			sessionEpoch: 'ml9-whole-depth',
+			acceptedRevision: { projectId: project.id, revisionId: 'ml9-whole-depth' },
+		});
+		if (admitted.kind !== 'admitted') throw new Error(`fixture admission refused: ${admitted.kind}`);
+		const snapshot = admitted.snapshot;
+		const session = createStageSession({ sessionEpoch: snapshot.sessionEpoch });
+		session.replace(snapshot);
+		const facade = createStageFacade({ snapshot, session });
+		facade.acquireInspection('exclusive');
+		facade.camera.evaluate(RECT, 1);
+		const host = createStageAcceptanceHost({
+			facade,
+			sessionEpoch: snapshot.sessionEpoch,
+			baseline: {
+				revision: snapshot.acceptedRevision,
+				source: project,
+				canonicalJson: snapshot.canonicalJson,
+				sourceContentId: snapshot.sourceContentId,
+			},
+			planners: [],
+		});
+		const registration = mountStageAdapter(facade, host, layoutAdapter);
+		if (registration.kind !== 'registered') throw new Error('the Layout adapter did not register');
+		return { facade, host, geometry, galleryDatum };
+	}
+
+	it('picks the Ground storey when the horizon Slice depth would exclude it', async () => {
+		const mounted = await mountedStackedFacade();
+		try {
+			mounted.facade.camera.applyIntent({ kind: 'set-reading', reading: '3d' }, 2);
+			mounted.facade.camera.evaluate(RECT, 4);
+			// A Ground wall is behind the Gallery from the north; face the front so the
+			// ray reaches the Ground storey rather than a Gallery surface above it.
+			const eye = eyeOfInspectionPose(mounted.facade.camera.state().pose);
+			const target = mounted.facade.camera.state().pose.target;
+			if (eye[2] > target[2]) {
+				mounted.facade.camera.applyIntent(
+					{ kind: 'orbit', deltaAzimuthRadians: Math.PI, deltaElevationRadians: 0 },
+					5,
+				);
+				mounted.facade.camera.evaluate(RECT, 8);
+			}
+			// The horizon's Slice narrows the storey Plan to half a metre below its cut.
+			mounted.facade.setPlanParameters({ datumMeters: mounted.galleryDatum, depthMeters: 0.5 });
+			const storey = mounted.facade.plan();
+			expect(storey.kind).toBe('evaluated');
+			if (storey.kind !== 'evaluated') return;
+
+			const evaluationId = mounted.facade.evaluationId()!;
+			const projected = mounted.facade.projectWorld([6, 1.5, 0], evaluationId);
+			expect(projected.kind).toBe('projected');
+			if (projected.kind !== 'projected') return;
+			const hit = mounted.facade.resolveSourceHit({ css: projected.css, evaluationId });
+			expect(hit.kind).toBe('resolved');
+			if (hit.kind !== 'resolved') return;
+			const picked = mounted.geometry.walls.find((wall) => wall.wallId === hit.hit.sourceId);
+			expect(picked?.floorId).toBe('ground');
+			expect(
+				storey.plan.membership.find((row) => row.sourceId === hit.hit.sourceId)?.reason,
+			).toBe('outside-depth');
+		} finally {
+			mounted.facade.dispose();
+			mounted.host.dispose();
+		}
+	});
 });

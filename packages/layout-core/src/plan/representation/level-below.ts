@@ -83,6 +83,8 @@ export function levelBelowMeasurement(
 		filter,
 		reveal: new Set(),
 		target,
+		// The below-Level Plan is a storey reading with its own depth window.
+		whole: false,
 		tiers: {
 			datumMeters: below.datumMeters,
 			below: null,

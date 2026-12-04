@@ -2,7 +2,9 @@
  * `Work here` on a Card whose subject is on another Level (§6.5, §6.6).
  *
  * Selecting never moves the working horizon; this explicit action does, through
- * the route's one Level navigation. It writes nothing and adds no history.
+ * surface navigation: the sheet moves to the subject's Level and the camera
+ * stays still unless the destination bounds are out of view (§6.5). It writes
+ * nothing and adds no history.
  */
 import {
 	stageLayout,
@@ -33,7 +35,7 @@ export function workHereActions(
 			inline: true,
 			detail: `This is on ${level.name}. Moves the sheet to ${level.name} at its floor.`,
 			run: async () => {
-				services.levels?.navigate(own);
+				services.levels?.navigateSurface(own);
 				return { kind: 'accepted' };
 			},
 		},

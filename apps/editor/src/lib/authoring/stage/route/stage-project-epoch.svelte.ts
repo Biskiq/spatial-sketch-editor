@@ -50,7 +50,7 @@ import { stageEnvelope } from '../unit-stage-source';
 import { perfMark } from '$lib/platform/perf-marks';
 import type { StageAssetLeases } from './stage-asset-leases.svelte';
 import type { FeatureLifecycle } from '../../workspace/protocol';
-import type { StageFinishCardPort } from '../stage-adapter-host';
+import type { StageFinishCardPort, StageLevelPort } from '../stage-adapter-host';
 import type { MaterialProofRegistry } from '../../material-proof';
 
 /** The existing project-session API, narrowed to what the epoch composes. */
@@ -88,8 +88,8 @@ export type StageProjectEpochInput = {
 			typeof createStageAdapterServices
 		>['openSpaceCreated'];
 		readonly selectTool?: () => void;
-		/** §6.5: the one Camera lift, for the Level menu and Card actions. */
-		readonly levels?: () => { navigate(levelId: string): void } | null;
+		/** §6.5: the Level port: the one Camera lift, and Work here's surface move. */
+		readonly levels?: () => StageLevelPort | null;
 	};
 	readonly lifecycle: () => Pick<
 		FeatureLifecycle,
