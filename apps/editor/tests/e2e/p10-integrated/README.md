@@ -96,7 +96,7 @@ current-head evidence.
 | A1, A3 | Two hangings share one source and only one is trimmed/framed; ordinary Spot seen in detached Preview. Correspondence and frame/resource invariants pending | [P9](https://github.com/Biskiq/spatial-sketch-editor/pull/532) |
 | A2, A5 | Exact Stage ordering/#353 B, alpha variants and forty-image counts pending | P9 |
 | A4 | Hosting and new source formats are known accepted boundaries. One-stop Guide observed, interpretation and prepared parity pending | T1/T3/T4 |
-| C1–C12 | Standard two-storey specimen and saved Layout 13/Scene 16 observed. 3.50 m raised datum and 0.50 m slab saved in a separate specimen. Artwork correspondence, claim/cover, cuts, void, and exact ledger pending | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
+| C1–C12 | Standard two-storey specimen and saved Layout 13/Scene 16 observed. 3.50 m raised datum and 0.50 m slab saved in a separate specimen. Artwork height correspondence verified on both levels. Claim/cover, cuts, void, and exact ledger pending | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
 
 U6 row coverage remains incomplete: 1 (Form Card observed), 2 (two Wall sides
 observed), 3–4 (full mapping/field outcomes pending), 5–8 (compare, relief, reset,
@@ -176,9 +176,11 @@ the correction.
 World → Plan → Build → Walls → Box created a 26.31 m² enclosure. Room Card →
 Slab thickness 0.50 m → Add a floor above created a copied upper enclosure,
 a floor slab and Level 1 at 3.50 m. The lower room was below Plan depth.
-This source is preserved in `evidence/raised-datum.json`. An Artwork placement
-attempt from the elevated camera hit the lower story, with accepted world Y
-0.838 m. That attempt leaves raised Artwork correspondence open.
+In 3D, hang the project image on a wall of each enclosure. In each Artwork
+Card, enter 150 cm above floor, press Enter, and Save changes. After cold
+reopen the upper Artwork Card still reports 150 cm. The accepted source
+records world Y = 1.50 m on Floor and 5.00 m on Level 1. See
+`evidence/raised-datum.json` for Layout and Scene correspondence.
 
 ## Technical checks
 

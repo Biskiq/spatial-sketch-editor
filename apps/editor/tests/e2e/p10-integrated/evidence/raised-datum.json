@@ -4,7 +4,7 @@
   "name": "Untitled project",
   "acceptedRevision": {
     "projectId": "project:1b005e62-d22c-4d2e-87da-2ba4a53f7ee8",
-    "revisionId": "5ee541ca-005a-4536-922e-6556eafce1e1"
+    "revisionId": "aab23487-b903-43aa-960e-60f49edcd905"
   },
   "dependencyLock": {
     "formatVersion": 1,
@@ -307,7 +307,7 @@
         "domain": "scene",
         "unitId": "project:1b005e62-d22c-4d2e-87da-2ba4a53f7ee8:scene",
         "formatVersion": 16,
-        "contentRevision": "sha256-ba109fd26bd95fef22f3593df1f340d7f8892c59d096bb134805a442667598cc"
+        "contentRevision": "sha256-cb8363ef0ededc8278a4008eebf3a3ed71874408987765ad9a0ba7bc9146895b"
       },
       "data": {
         "formatVersion": 16,
@@ -320,8 +320,30 @@
             "name": "P10_colour.png",
             "position": [
               0,
-              0.8383178710937509,
+              1.5,
               -2.6596821289062493
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "source": {
+              "kind": "image",
+              "assetId": "05182182-cfd2-4e12-b48e-5a7d4c737254",
+              "pixelWidth": 128,
+              "pixelHeight": 128
+            },
+            "widthMeters": 1
+          },
+          {
+            "kind": "artwork",
+            "id": "d840a7c7-f642-4193-98d8-d169113eb7bb",
+            "name": "P10_colour.png",
+            "position": [
+              0.7359813084112153,
+              5,
+              -2.65968212890625
             ],
             "rotation": [
               0,
