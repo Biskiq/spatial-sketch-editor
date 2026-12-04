@@ -83,10 +83,10 @@ current-head evidence.
 | QA11, M7 | Saved Apply/Undo, first-stroke entity Paint, independent copy edit observed. Cold-load colour-map correction verified below. Source/item removal pending | [P3](https://github.com/Biskiq/spatial-sketch-editor/pull/465) |
 | QA12 | Stage backend and portrait Index controls observed. Numeric parity and resource counters pending | Renderer |
 | UX1, UX2 | Full paired U6 and earlier residuals pending | P2 |
-| UX3 | Studio action works in ordinary desktop. 800 × 600 #374 and full size matrix pending | T5/P2 |
+| UX3 | Studio Form drawn at desktop and 800 × 600. Outline panel still overlaps strip and dock at 800 × 600 ([#374](https://github.com/Biskiq/spatial-sketch-editor/issues/374)); full size matrix pending | T5/P2 |
 | UX4, UX5 | Draft cancellation, focus return and Undo observed. Shared/just-this, cancellation variants, group/member and broader tool coverage pending | P2/Stage |
 | UX6, UX7 | Resource reclamation is a known accepted boundary. Safe removal and catalogue tooling reconciliation pending | Resources/Cloud, P2 |
-| R1, R8 | Overcast/Dusk selection and persistence observed. Existing P5 reflection control and prepared fixture rerun passed on both renderers. Remaining P10 time control cases pending | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
+| R1, R8 | Overcast/Dusk selection and persistence observed. Existing P5 reflection control and prepared fixture rerun passed on both renderers. Gallery A Sky keyboard time advanced 13:00 → 13:30 and two Undo operations restored 13:00 and Saved state. Remaining Sky matrix pending | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
 | R2, R3, R7 | Shadow roles and counts, #353 A, environment/resource budget rerun pending | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
 | R4, R5, R6 | Ordinary Picture spot and shadow-off observed. Exact qualification and group witnesses pending. Street Lamp 02 remains deferred | P7/P8 |
 | R9 | Riso Previous and Natural restoration observed. Palette and no-source-rewrite checks pending | T2/P5 |
@@ -181,6 +181,27 @@ Card, enter 150 cm above floor, press Enter, and Save changes. After cold
 reopen the upper Artwork Card still reports 150 cm. The accepted source
 records world Y = 1.50 m on Floor and 5.00 m on Level 1. See
 `evidence/raised-datum.json` for Layout and Scene correspondence.
+
+## WIP handoff
+
+Keep PR #535 draft and #405 open. The project assets and accepted envelopes
+must stay together for a repeat of Gallery B. The editor route stays
+`/project/<id>/spatial`. Retain the two desktop renders and the touch/backend
+records as the #536 regression evidence. The focused test failed against the
+original scope because one verified count was published twice and passed on
+the corrected scope.
+
+Continue from the open rows above. Gallery A is the retained comparison
+baseline. Start any repair or destructive Library case in a separate owned
+project. The existing P5 prepared control ran with a retained fixture; the
+same-pose prepared gallery and calibrated patch comparison still need a
+witness. The P8 Stage control retry seeded fixture projects but the normal
+route returned Project not found before fixture interaction. Re-establish
+matching local project ownership for its seed and browser session before
+counting that control. Continue the ordinary gallery fixture/group journey,
+P1 repair, remaining U6 and cross-track cases, and exact #353 dispositions
+before owner acceptance. Follow #537 for floor Align and #374 for compact
+Studio Outline. No further product change is included in this checkpoint.
 
 ## Technical checks
 
