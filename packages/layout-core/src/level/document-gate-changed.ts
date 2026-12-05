@@ -16,6 +16,7 @@ import { junctionOwnershipIssues } from '../wall/junction-ownership';
 import { closedBoundaryChains } from '../wall/codec/document';
 import type { Family, FamilyChange, GateIndex, GateStructureCounters } from './document-gate-index';
 import { checkChangedVoids } from './document-gate-voids';
+import { addFloorSpaceRechecks, checkFloorBackedRoom } from './document-gate-floor-space';
 
 export type ChangedCheckContext = {
 	readonly document: LayoutDocument;
@@ -200,6 +201,15 @@ export function checkChangedReferences(context: ChangedCheckContext): ChangedSco
 		for (const roomId of previousIndex.roomsByJunction.get(junctionId) ?? [])
 			recheckRoomIds.add(roomId);
 	}
+	addFloorSpaceRechecks({
+		rooms: p.rooms,
+		gateIndex,
+		previousIndex,
+		regionIds: [...changedRegions, ...removedRegions],
+		recheckRoomIds,
+		recheckOpeningIds,
+		recheckObjectIds,
+	});
 	for (const roomId of removedRooms) {
 		recheckRoomIds.delete(roomId);
 		for (const openingId of previousIndex.openingsByRoom.get(roomId) ?? [])
@@ -508,6 +518,10 @@ export function checkRoom(
 	counters: GateStructureCounters,
 ): void {
 	counters.roomsChecked += 1;
+	if (room.floorRegionId !== undefined) {
+		checkFloorBackedRoom(roomIndex, room, room.floorRegionId, index, issues);
+		return;
+	}
 	const wallById = index.wallById;
 	let referencesResolve = true;
 	const boundaryLevels = new Set<string>();

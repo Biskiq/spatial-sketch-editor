@@ -102,6 +102,11 @@ type TopologyPassSubject = {
 	evaluateRooms: boolean;
 };
 
+/** FB6 — a floor-backed Space has no Wall cycle to prove; its floor Region is admitted on its own. */
+function walledSpaces(document: LayoutDocumentWallFirst) {
+	return document.rooms.filter((room) => room.floorRegionId === undefined);
+}
+
 /** Closed-Wall contacts use the same predicates for whole-document and edit validation. */
 export function validateClosedWallContacts(
 	document: LayoutDocumentWallFirst,
@@ -435,7 +440,7 @@ export function validateWallFirstTopologyPass(
 		);
 	}
 
-	for (const room of subject && !subject.evaluateRooms ? [] : document.rooms) {
+	for (const room of subject && !subject.evaluateRooms ? [] : walledSpaces(document)) {
 		// An open Space's cycle is Walls + virtual edges; its closure is proven by
 		// composing that mixed sequence, not by the Wall-only chain below.
 		if (room.virtualEdges.length > 0) {

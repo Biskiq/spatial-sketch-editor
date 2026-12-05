@@ -37,6 +37,7 @@ import { evaluateLayoutSection } from '@portfolio/layout-core/world';
 import { levelContents, planRemoveLevel } from '@portfolio/layout-core/level';
 import {
 	LAYOUT_VOID_EDGE_IDS,
+	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	parseWallFirstLayoutDocumentJson,
 	serializeWallFirstLayoutDocument,
 	validateWallFirstLayoutDocument,
@@ -560,7 +561,7 @@ describe('ML10 authored void contract', () => {
 			contour: { kind: 'rectangle', rotation: 0.25 },
 		});
 		expect(serializeWallFirstLayoutDocument(parsed.document)).toBe(json);
-		expect(json).toContain('"formatVersion": 14');
+		expect(json).toContain(`"formatVersion": ${LAYOUT_WALL_FIRST_FORMAT_VERSION}`);
 		expect(json).toContain('"voids"');
 	});
 

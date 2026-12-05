@@ -178,7 +178,6 @@ export function buildWallFirstRoomSource(
 			room: {
 				id: room.id,
 				wallThickness: maps.defaultWallThickness,
-
 				overhead: room.overhead,
 			},
 			boundary: { closed: true, segments },
@@ -225,6 +224,7 @@ export function spacePreflight(document: LayoutDocumentWallFirst): {
 	const invalidRoomIds = new Set<string>();
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall]));
 	document.rooms.forEach((room, index) => {
+		if (room.floorRegionId !== undefined) return; // SP3: the Region gate proved the footprint
 		const path = `floors[0].rooms[${index}]`;
 		// A structurally closed Room keeps the shared core's established
 		// Wall-chain validation and never enters the Space composer. A closed

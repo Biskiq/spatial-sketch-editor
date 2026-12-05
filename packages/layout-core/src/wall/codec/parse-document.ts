@@ -9,13 +9,14 @@ import type {
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
 } from '../types';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '../types';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, isFloorBackedSpace } from '../types';
 import { composeSpaceBoundary } from '../../room/reconciliation-boundary';
 import { regionGeometryIssues } from '../../room/region-validation';
 import { validateRoundRooms } from '../../room/round-room';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { closedBoundaryChains } from './document';
+import { floorSpaceLevel } from './floor-space';
 import { parseObject, parseOpening } from './parse-contents';
 import { parseVoid } from './parse-void';
 import { compiledLayoutVoids } from '../../geometry/voids';
@@ -282,6 +283,7 @@ export function parseDocument(
 
 	const roomLevelById = checkRoomReferences({
 		rooms,
+		regions,
 		wallIds,
 		junctionIds,
 		wallLevelById,
@@ -456,6 +458,7 @@ function isLevelProjection(input: unknown): boolean {
 /** Steps 4–5 — Room boundaries, their derived Level and their closed outline. */
 function checkRoomReferences(input: {
 	rooms: LayoutWallFirstRoom[];
+	regions: readonly LayoutRegion[];
 	wallIds: ReadonlySet<string>;
 	junctionIds: ReadonlySet<string>;
 	wallLevelById: ReadonlyMap<string, string>;
@@ -468,7 +471,15 @@ function checkRoomReferences(input: {
 	const wallById = new Map(walls.map((wall) => [wall.id, wall] as const));
 	const wallSideOwner = new Map<string, string>();
 	const roomLevelById = new Map<string, string>();
+	const regionById = new Map(input.regions.map((region) => [region.id, region] as const));
+	const floorFollower = new Map<string, string>();
 	for (const [index, room] of rooms.entries()) {
+		if (isFloorBackedSpace(room)) {
+			const regionPath = `${path}.rooms[${index}].floorRegionId`;
+			const levelId = floorSpaceLevel(room, regionPath, regionById, floorFollower, issues);
+			if (levelId !== undefined) roomLevelById.set(room.id, levelId);
+			continue;
+		}
 		let referencesResolve = true;
 		const boundaryLevels = new Set<string>();
 		for (const [refIndex, ref] of room.boundary.entries()) {

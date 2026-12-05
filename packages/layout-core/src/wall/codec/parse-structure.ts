@@ -25,6 +25,7 @@ import type { LayoutDocumentIssue } from '../../plan/issue';
 import { MAX_LAYOUT_REGION_POINTS } from '../../room/region-validation';
 import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import { parseRegionForm } from './parse-region-form';
+import { parseFloorSpace } from './floor-space';
 import { wallTopSourceIssues } from '../wall-top';
 import { parseBoundaryRefs, parseVirtualEdge } from './parse-contents';
 import {
@@ -432,6 +433,10 @@ export function parseRoom(
 	const virtualEdges = parseVirtualEdges(record.virtualEdges, `${path}.virtualEdges`, issues);
 	const overhead = readEnum(record.overhead, `${path}.overhead`, SPACE_OVERHEAD_VALUES, issues);
 	const round = parseRoomRound(record.round, `${path}.round`, issues);
+	if (record.floorRegionId !== undefined) {
+		const parts = { id, name, boundary, virtualEdges, overhead, round: record.round };
+		return parseFloorSpace(record.floorRegionId, parts, path, issues);
+	}
 	// A canonical Room with zero boundary references is not a
 	// degenerate architecture, it is invalid state: the codec previously accepted
 	// `boundary: []` because an empty array parses cleanly, which let a Room with

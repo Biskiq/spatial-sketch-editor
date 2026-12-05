@@ -56,11 +56,18 @@ export function projectLevel(document: LayoutDocument, levelId: string): LayoutL
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));
 	const walls = document.walls.filter((wall) => wall.levelId === levelId);
 	const wallIds = new Set(walls.map((wall) => wall.id));
+	const regionLevelById = new Map(
+		document.regions.map((region) => [region.id, region.levelId] as const),
+	);
+	// A floor-backed Space (SP3) has no boundary Walls: `every` would admit it
+	// into every Level. It belongs to its floor Region's Level only.
 	const rooms = document.rooms.filter((room) =>
-		room.boundary.every((ref) => {
-			const wall = wallById.get(ref.wallId);
-			return wall !== undefined && wallIds.has(wall.id);
-		}),
+		room.floorRegionId !== undefined
+			? regionLevelById.get(room.floorRegionId) === levelId
+			: room.boundary.every((ref) => {
+					const wall = wallById.get(ref.wallId);
+					return wall !== undefined && wallIds.has(wall.id);
+				}),
 	);
 	// One ownership rule: incident Walls, else the virtual edges of a Room's
 	// own Level. A conflicting Junction has no owner and is projected into no
@@ -157,6 +164,9 @@ export function spliceLevel(
 	}
 
 	const documentWallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));
+	const regionLevelById = new Map(
+		document.regions.map((region) => [region.id, region.levelId] as const),
+	);
 	const wallLevelById = new Map(document.walls.map((wall) => [wall.id, wall.levelId] as const));
 	const ownership = layoutJunctionOwnership(document);
 	const claimedElsewhere = (junctionId: string): boolean => {
@@ -195,6 +205,19 @@ export function spliceLevel(
 					`Projection Room '${room.id}' boundary references Wall '${ref.wallId}' on Level '${wallLevel}'`,
 				);
 			}
+		}
+	}
+	// A floor-backed Space follows a Region; the projection's own Regions are
+	// on this Level by the guard above, so only a stored Region elsewhere can
+	// make the install cross Levels.
+	const projectionRegionIds = new Set(projection.regions.map((region) => region.id));
+	for (const room of projection.rooms) {
+		if (room.floorRegionId === undefined || projectionRegionIds.has(room.floorRegionId)) continue;
+		const regionLevel = regionLevelById.get(room.floorRegionId);
+		if (regionLevel !== undefined && regionLevel !== levelId) {
+			throw new RangeError(
+				`Projection Room '${room.id}' follows Region '${room.floorRegionId}' on Level '${regionLevel}'`,
+			);
 		}
 	}
 	// A Wall can also name a Junction without carrying its record. Its endpoints
@@ -239,7 +262,7 @@ export function spliceLevel(
 		rooms: spliceRecords(
 			document.rooms,
 			projection.rooms,
-			(room) => roomLevelOf(room, wallLevelById) === levelId,
+			(room) => roomLevelOf(room, wallLevelById, regionLevelById) === levelId,
 		),
 		openings: spliceRecords(
 			document.openings,

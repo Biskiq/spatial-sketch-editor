@@ -2,6 +2,7 @@ import type { CompiledRegion } from './surface-stage/region-types';
 import type { PhysicalSurface, RoomCover } from './surface-stage/types';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
+import type { CompiledRoomFloorFacts } from './floor-backed-types';
 import type {
 	LayoutObject,
 	LayoutDerivedWallRole,
@@ -99,7 +100,6 @@ export type CompilerFloorSource = {
 export type CompilerRoomShell = {
 	id: string;
 	wallThickness: number;
-
 	/** Authored overhead intent; absent keeps the closed lid. */
 	overhead?: 'closed' | 'open-to-sky';
 };
@@ -120,7 +120,7 @@ export type CompilerOpeningHeightLimit =
 			readonly reversed: boolean;
 	  };
 
-export type CompilerRoomSource = {
+export type CompilerRoomSource = CompiledRoomFloorFacts & {
 	room: CompilerRoomShell;
 	boundary: CompilerBoundarySource;
 	openings: readonly CompilerOpening[];
@@ -255,7 +255,8 @@ export type CompiledSpaceEdge = {
 	end: LayoutVec2;
 };
 
-export type CompiledRoom = CompiledIdentity & {
+type CompiledRoomFacts = CompiledIdentity & CompiledRoomFloorFacts; // SP3 floor-backed facts
+export type CompiledRoom = CompiledRoomFacts & {
 	roomId: string;
 	/**
 	 * The compiled Floor — the Level — this Room stands on. Additive in ML0
@@ -277,7 +278,6 @@ export type CompiledRoom = CompiledIdentity & {
 	openSides?: CompiledSpaceEdge[];
 	floorElevation: number;
 	ceilingElevation: number;
-
 	wallThickness: number;
 	floorPolygon: LayoutVec2[];
 	ceilingPolygon: LayoutVec2[];

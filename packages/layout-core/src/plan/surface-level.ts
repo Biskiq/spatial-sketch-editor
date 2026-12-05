@@ -22,7 +22,10 @@ export function surfaceLevelId(
 			const room = layout.rooms.find((candidate) => candidate.id === surface.roomId);
 			if (room === undefined) return null;
 			const wallLevelById = new Map(layout.walls.map((wall) => [wall.id, wall.levelId] as const));
-			return roomLevelOf(room, wallLevelById) ?? null;
+			const regionLevelById = new Map(
+				layout.regions.map((region) => [region.id, region.levelId] as const),
+			);
+			return roomLevelOf(room, wallLevelById, regionLevelById) ?? null;
 		}
 		case 'region-face':
 			return layout.regions.find((region) => region.id === surface.regionId)?.levelId ?? null;

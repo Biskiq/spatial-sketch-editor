@@ -57,7 +57,13 @@ export function layoutOwnerLevel(
 		}
 		case 'room': {
 			const room = document.rooms.find((candidate) => candidate.id === id);
-			return room === undefined ? undefined : roomLevelOf(room, wallLevelById());
+			return room === undefined
+				? undefined
+				: roomLevelOf(
+						room,
+						wallLevelById(),
+						new Map(document.regions.map((region) => [region.id, region.levelId] as const)),
+					);
 		}
 		case 'junction':
 			return junctionLevel(layoutJunctionOwnership(document), id);

@@ -31,7 +31,7 @@ import type {
 	SpaceRetirementReason,
 } from './reconciliation-types';
 
-export function reconcileRooms(options: {
+export function reconcileWalledRooms(options: {
 	baseline: LayoutDocumentWallFirst;
 	candidateDocument: Omit<LayoutDocumentWallFirst, 'rooms'>;
 	extraction: FaceExtractionResult;
@@ -615,8 +615,7 @@ export function reconcileRooms(options: {
 }
 
 /**
- * Alias kept for call-site readability: reconciliation with explicit baseline
- * room polygons (temporary overlap evidence derived from pre-edit compiled
- * geometry; never persisted).
+ * The public entry partitions floor-backed Spaces out first (SP3 FB6), so
+ * this Wall-composed reconciliation never sees a Space without Walls.
  */
-export const reconcileRoomsWithGeometry = reconcileRooms;
+export { reconcileRooms, reconcileRoomsWithGeometry } from './floor-backed-reconciliation';

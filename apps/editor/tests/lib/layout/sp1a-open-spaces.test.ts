@@ -198,7 +198,7 @@ describe('SP1a — format 9 and canonical composition', () => {
 	it('T1 compiles an enclosed Space with the Layout 13 generated-surface bounds', () => {
 		const document = twoRoomDocument();
 		expect(document.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
-		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(14);
+		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(15);
 		const compiled = compileWallFirstLayoutGeometry(document);
 		expect(hasBlockingLayoutIssues(compiled.issues)).toBe(false);
 		expect(compiled.geometry.rooms).toHaveLength(2);
@@ -635,15 +635,15 @@ describe('SP1a — R-2 persistence version ownership', () => {
 		});
 	}
 
-	it('has one authority: the Layout unit header and payload are both format 14', async () => {
+	it('has one authority: the Layout unit header and payload are both the current format', async () => {
 		const project = await projectWithOpenSpace();
 		expect(project.units.layout.header.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
 		expect(project.units.layout.data.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
 		expect(LAYOUT_UNIT_FORMAT_VERSION).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
-		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(14);
+		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(15);
 	});
 
-	it('Save then Load round-trips byte-identically at format 14', async () => {
+	it('Save then Load round-trips byte-identically at the current format', async () => {
 		const project = await projectWithOpenSpace();
 		const saved = serializeProjectEnvelope(project);
 		const loaded = validateProjectEnvelope(JSON.parse(saved));

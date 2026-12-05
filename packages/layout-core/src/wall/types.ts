@@ -91,9 +91,14 @@ export type LayoutObject = {
  * contour edge ids. A document without voids is byte-identical to format 13
  * apart from the version and the empty `voids` array; there is no format-13
  * reader.
+ *
+ * The SP3 format adds an optional Room `floorRegionId`: a floor-backed Space
+ * whose outline follows one floor Region. A document without one is
+ * byte-identical to format 14 apart from the version; there is no format-14
+ * reader.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 14 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 15 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -350,7 +355,10 @@ export type LayoutRoomRound = {
 export type LayoutWallFirstRoom = {
 	id: string;
 	name: string;
-	/** Wall sides only, in cycle order. At least one. */
+	/**
+	 * Wall sides only, in cycle order. At least one, except on a floor-backed
+	 * Space, where it is empty (I1′: Walls or a floor, never both).
+	 */
 	boundary: OrientedWallRef[];
 	/**
 	 * Stated straight segments that close the gaps between consecutive boundary
@@ -368,7 +376,21 @@ export type LayoutWallFirstRoom = {
 	 * `boundary` anchors the canonical seam.
 	 */
 	round?: LayoutRoomRound;
+	/**
+	 * SP3 floor-backed Space: the floor Region whose footprint is this Space's
+	 * outline. Outline only — material, support, finish and cover come from the
+	 * surface stage. Present exactly when `boundary` and `virtualEdges` are empty,
+	 * `round` is absent and `overhead` is `open-to-sky`.
+	 */
+	floorRegionId?: string;
 };
+
+/** A floor-backed Space (SP3): its outline follows one floor Region. */
+export function isFloorBackedSpace(
+	room: Pick<LayoutWallFirstRoom, 'floorRegionId'>,
+): room is LayoutWallFirstRoom & { floorRegionId: string } {
+	return room.floorRegionId !== undefined;
+}
 
 /**
  * One stated straight segment between two Junctions, in a Space's boundary

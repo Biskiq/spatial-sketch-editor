@@ -169,7 +169,7 @@ function screening(document: LayoutDocumentWallFirst) {
 	const boxes = createPlanBoxIndex(paths.map(({ box }) => box));
 	const rooms = document.rooms.flatMap((room) => {
 		const polygon = roomBoundaryPolygon(document, room.id, lookup, sampling);
-		return polygon ? [{ room, polygon }] : [];
+		return polygon && room.floorRegionId === undefined ? [{ room, polygon }] : []; // FB6/D4
 	});
 	const roomBoxes = createPlanBoxIndex(rooms.map(({ polygon }) => planBox(polygon)));
 	const owners = new Map<string, LayoutWallFirstRoom>();

@@ -53,6 +53,9 @@ export function spacePlacementIssues(document: LayoutDocumentWallFirst): SpacePl
 		box: PlanBox;
 	}> = [];
 	for (const room of document.rooms) {
+		// FB6 / D4 — floor-backed Spaces are outside I7 and admit overlap; the
+		// surface stage's total order owns any shared piece.
+		if (room.floorRegionId !== undefined) continue;
 		const polygon = roomBoundaryPolygon(document, room.id);
 		if (polygon) indexedRooms.push({ room, polygon, box: polygonPlanBox(polygon) });
 	}

@@ -532,7 +532,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/compiler.ts",
-			"lines": 608,
+			"lines": 606,
 			"reason": "One compiled-document route: Level merge, retained session and physical publication share one geometry contract; ML10 void inputs join it at the stage seam."
 		},
 		{
@@ -577,7 +577,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/reconciliation.ts",
-			"lines": 622,
+			"lines": 621,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

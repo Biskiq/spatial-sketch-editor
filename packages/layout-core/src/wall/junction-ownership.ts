@@ -223,11 +223,17 @@ export function junctionOwnershipIssues(
 	return issues;
 }
 
-/** The canonical Level of one Room boundary, or `undefined` when it spans. */
+/**
+ * The canonical Level of one Room: its boundary Walls' Level, or for a
+ * floor-backed Space (SP3) its floor Region's Level. `undefined` when the
+ * boundary spans Levels or a reference does not resolve.
+ */
 export function roomLevelOf(
 	room: LayoutWallFirstRoom,
 	wallLevelById: ReadonlyMap<string, string>,
+	regionLevelById: ReadonlyMap<string, string>,
 ): string | undefined {
+	if (room.floorRegionId !== undefined) return regionLevelById.get(room.floorRegionId);
 	let levelId: string | undefined;
 	for (const ref of room.boundary) {
 		const candidate = wallLevelById.get(ref.wallId);

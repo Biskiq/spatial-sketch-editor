@@ -43,12 +43,8 @@ import {
 	includeBounds3,
 	pushRetainedRecords,
 } from './query-records';
-import {
-	buildWallFirstRoomSource,
-	compileRoom,
-	openingsGroupedByWallId,
-	spacePreflight,
-} from './rooms';
+import { buildRoomSource, compileRoomSource, floorBackedRetentionInput } from './floor-backed-room';
+import { openingsGroupedByWallId, spacePreflight } from './rooms';
 import { compileObjects } from './room-objects';
 import type { LayoutGeometryCompileOptions } from './session';
 import {
@@ -306,7 +302,9 @@ function compileWallFirstLayoutGeometryOnce(
 				const retentionKey = reuse
 					? [
 							room,
-							ceilingElevationByRoomId.get(room.id) ?? null,
+							ceilingElevationByRoomId.get(room.id) ??
+								floorBackedRetentionInput(document, room) ??
+								null,
 							floorElevationOf(document),
 							// The Floor datum is part of the Room's *compiled identity*
 							// (`geometryId(['room', floor.id, room.id])`), and the shared core
@@ -355,7 +353,7 @@ function compileWallFirstLayoutGeometryOnce(
 				// One source builder serves the full and delta compiles, so a virtual
 				// edge can never reach one path and not the other. The composer owns the
 				// mixed order; this adapter only realizes it as sampleable segments.
-				const built = buildWallFirstRoomSource(document, room, {
+				const built = buildRoomSource(document, room, {
 					junctionById,
 					pointById,
 					wallById,
@@ -516,7 +514,7 @@ export function compileLayoutGeometrySource(
 			// The Room's records go to their own builder so they can be retained and
 			// spliced back into `queryBuilder` in the same position next time.
 			const roomQueryBuilder = createQueryGeometryBuilder();
-			const compiledRoom = compileRoom(
+			const compiledRoom = compileRoomSource(
 				roomSource,
 				floor,
 				prepared.segments as SampledSegment[],
