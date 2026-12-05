@@ -177,6 +177,27 @@ export function createSceneSurfaceMaterials(input: {
 			const controller = new AbortController();
 			look.controller = controller;
 			const requestGeneration = beginFinishOutcomeRequest();
+			const retryTransient = () => {
+				if (
+					disposed ||
+					controller.signal.aborted ||
+					looks.get(look.key) !== look ||
+					look.controller !== null ||
+					look.transientRetries >= 2
+				)
+					return;
+				look.transientRetries += 1;
+				setTimeout(() => {
+					if (
+						disposed ||
+						controller.signal.aborted ||
+						looks.get(look.key) !== look ||
+						look.controller !== null
+					)
+						return;
+					loadLook(look);
+				}, 60 * look.transientRetries);
+			};
 			emitOutcome(look, 'pending', [], sampledPins, requestGeneration);
 			void acquireFinishViews(
 				sources,
@@ -202,19 +223,7 @@ export function createSceneSurfaceMaterials(input: {
 						// this look would keep drawing the solid fallback forever even
 						// though its images are available. A typed load failure or budget
 						// refusal needs the creator/working set, not another attempt.
-						if (state === 'pending' && !controller.signal.aborted && look.transientRetries < 2) {
-							look.transientRetries += 1;
-							setTimeout(() => {
-								if (
-									disposed ||
-									controller.signal.aborted ||
-									looks.get(look.key) !== look ||
-									look.controller !== null
-								)
-									return;
-								loadLook(look);
-							}, 60 * look.transientRetries);
-						}
+						if (state === 'pending') retryTransient();
 						return;
 					}
 					look.transientRetries = 0;
@@ -224,8 +233,9 @@ export function createSceneSurfaceMaterials(input: {
 				})
 				.catch(() => {
 					// An unexpected rejection must not strand this look behind a
-					// controller that never clears; the next acquire can try again.
+					// controller that never clears; re-ask within the same bound.
 					if (look.controller === controller) look.controller = null;
+					retryTransient();
 				});
 		} else {
 			if (look.finishKey !== undefined) {

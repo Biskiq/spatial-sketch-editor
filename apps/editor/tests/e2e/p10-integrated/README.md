@@ -109,7 +109,7 @@ the Card lists both sides, opens the bare Right side (`Right side No Finish here
 a material first.`), and a Library Swap offers 20 candidates and applies `Oak Veneer` to the
 painted side as one authored change. (The closed Box rooms correctly refuse one-run Align;
 the open Line Wall is the admitted Wall surface.) Row 10: the open Line Wall's Align opens with its grid and both handles, keyboard nudge
-moves the readout `0.25 → 0.26`, blur marks the project dirty, Save accepts the alignment,
+moves the readout `0.25 → 0.26`, the arrow keyup commits and marks the project dirty, Save accepts the alignment,
 Escape closes the overlay, and one Undo returns the pre-Align accepted alignment (document
 values: before `null`, after `offsetMeters: [-0.01, 0]`, after Undo `null`). Rows 3–8: Compare off/on by keyboard doubles
 the split (`33.31`), grazing and three map rows render, Reset all returns `Same as the
@@ -249,8 +249,9 @@ performance matrix remain unmeasured outside the gate.
 
 Architecture passed 463 tests on this head (`npm run test:arch`). `npm run check`
 (Svelte check) exited with 0 errors and 9 warnings. Focused Vitest for
-`finish-align.test.ts` + `finish-card.test.ts` + `texture-store.test.ts` passed 56/56
-(after the cancelled-read regression, `texture-store.test.ts` passed 17/17 alone), and
+`finish-align.test.ts` + `finish-card.test.ts` + `texture-store.test.ts` passed 56/56,
+the new `scene-surface-materials.test.ts` passed 1/1 (rejected acquisition retries),
+`texture-store.test.ts` passed 17/17 alone, and
 `project-texture-scope.test.ts` retains its 40/40. `npm run build` completed, and
 `git diff --check` is clean.
 `run-fidelity.mjs` also fails on any unexplained failed request (cancelled
