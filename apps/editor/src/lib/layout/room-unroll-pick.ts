@@ -216,7 +216,7 @@ export function pickRoomUnroll(strip: RoomUnrollStrip, ray: RoomUnrollRay): Room
 	return nearest;
 }
 
-/** The strip's gap label text, in the shell's metres formatter. */
+/** The strip's gap label text: length to two decimals with the unit. */
 export function roomUnrollGapLabel(panel: RoomUnrollGapPanel): string {
 	return `${panel.lengthMeters.toFixed(2)} m open`;
 }
