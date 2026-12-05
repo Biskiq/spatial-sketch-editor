@@ -250,13 +250,12 @@ function geometryOf(
 				? clusterMembers(entry.reference.subject.id)
 				: [id],
 		);
-		const footprints = drawing.footprints.filter((footprint) => ids.has(footprint.entityId));
-		// Paper already retained the projection's own polygons: a primitive or an
-		// approved model's ring, a tilted form's triangles. The mark overlay tints
-		// exactly those, and never fabricates a bounding box when a footprint retains
-		// no fillable ring. A tilted form's triangles overlap in plan, so an elevation
-		// with several polygons tints their union: no part of the subject is tinted
-		// twice, and a single retained ring is drawn exactly as Paper kept it.
+		const part = entry.reference.componentId;
+		const footprints = drawing.footprints.filter(
+			(footprint) =>
+				ids.has(footprint.entityId) && (part === null || footprint.componentId === part),
+		);
+		// Tint the retained footprint union so tilted triangles do not tint twice.
 		const fillable = footprints.filter((footprint) => footprint.polygons.length > 0);
 		const fills: PaperFillPolygons[] = [
 			...groupByElevation(fillable, (footprint) => footprint.elevationMeters),
