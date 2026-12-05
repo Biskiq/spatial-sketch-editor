@@ -1,7 +1,8 @@
 # T1 SP3 · Space from a floor: implementation blueprint
 
-**Status:** planning PR for owner review. It changes no production code, schema or fixture. Two
-decisions are put to the owner (§15.1). Everything else is settled here under the standing
+**Status:** **accepted by the owner, 2026-12-05, with the rulings in §15.1**, folded in below.
+Implementation follows this PR's merge with no further planning cycle (§18). This file changes no
+production code, schema or fixture. Everything not ruled is settled here under the standing
 delegation ("simple, predictable concepts; sensible defaults; explicit workarounds") and the owner
 rulings already recorded. **Capability:** `layout.space` (extended). **Base:** `main` at
 `719131814` (#542, ML10 merged). **Concurrent lane:** ML11a in review (#543); ML11b follows it.
@@ -89,7 +90,8 @@ SP3 and ML11b both land. SP3 alone qualifies "named mezzanine, gallery, balcony 
 | **F6** | ML11a (#543) partitions Rooms into base classes by their boundary Walls (`room/base-class-reconciliation.ts`) | A Wall-less Room has no class; the wrapper refuses it as mixed or drops it |
 
 Two smaller facts shape the design. `planRemoveRegion` (`room/region/edits.ts:393`) rewrites no Room
-and drops the Region from void `cuts`; `planDuplicateRegion` (`:418`) emits no surface lineage. And
+and drops the Region from void `cuts`; Region duplicate's lineage (`duplicateRegionSurfaceLineage`,
+attached by the editor adapter in `region-planners.ts`) carries only `top` and `underside`. And
 `levelContents` counts `projectLevel(...).rooms` (`level/planners.ts:321`), so F1 also miscounts the
 Delete level confirmation.
 
@@ -129,7 +131,7 @@ already names (Objects, doors, Finishes, Experience targets). The foundation fix
 | **FB4** | A floor-backed Space's `overhead` is `open-to-sky` | Codec | `space_floor_overhead` |
 | **FB5** | The Space's Level is its Region's `levelId` (derived; there is nothing to disagree) | Derivation, step 5 | – |
 | **FB6** | A floor-backed Space never takes part in face extraction, reconciliation, base classes, noding, I5, I6 or I7 | Topology entry points filter it out first | – |
-| **FB7** | Its outline is the Region footprint, simple and positive by the Region's own validation; its area is the Region's evaluated material | Compiler | – |
+| **FB7** | Its outline is the Region footprint, simple and positive by the Region's own validation. Its **owned surface area** is the area of the `room-floor` pieces published under its ref (§4.4) | Compiler, stage | – |
 | **FB8** | Its floor surface is the carrier top inside the footprint, published as `room-floor` by construction; no generated membrane, lid or soffit exists for it | Surface stage | – |
 
 **FB4, decided.** The proposal's rule 6 said Spaces made from a floor *default* to open to sky. A
@@ -147,9 +149,25 @@ fixed with the reason. This narrows a default to a fact; it removes no admissibl
 | Floor elevation (world) | Datum (+ class base from ML11b) | Datum + Region `elevation` (the floor's top) |
 | `CompiledRoom.baseOffset` | Absent (class base from ML11b) | Region `elevation` |
 | Ceiling elevation | Floor + max boundary Wall height | Equal to the floor elevation; no lid exists to place |
-| Area | Compiled `floorPolygon` | Region material area; a void reduces it |
+| Area shown on the Space Card | Compiled `floorPolygon` (unchanged) | Owned surface area (§4.4) |
 | Cover | Stage rule 7 | `open` |
 | Overhead host | Nearest downward stage surface above | Same |
+
+### 4.4 Three areas, never conflated (owner ruling)
+
+| Quantity | Definition | Shown on | Changes when |
+| --- | --- | --- | --- |
+| **Outline area** | Area of the authored footprint polygon | Nowhere as a headline; footprint readouts in the Region's Floor plate | The footprint is edited |
+| **Physical material area** | Area of the carrier's evaluated top material: footprint minus every void that cuts it (`evaluateCarrierMaterial`) | **Region Card** | The footprint or a cutting void changes |
+| **Owned surface area** | Area of the stage pieces published as this Space's `room-floor`: material area minus the pieces another Space owns by §6 precedence (nested walled Rooms, a lower-id overlapping claimant) | **Space Card** | Any of the above, or a nested or overlapping Space appears, moves or retires |
+
+Owned surface area is read from the one stage partition, never recomputed by polygon Booleans in
+the editor. It is exclusive by construction: summed over every Space on one surface, it never
+exceeds that surface's material area, and no piece counts twice (W8). On the Gallery slab with two
+walled rooms, the Region Card reads the slab's material, the Gallery Card reads the walkway, and
+each room's Card keeps its own outline area as today.
+
+### 4.5 One outline reader
 
 `roomBoundaryPolygon` becomes the one **outline reader** for both kinds: it returns the footprint
 for a floor-backed Space. That fixes F3's silent skips in every reader at once. Reconciliation never
@@ -248,8 +266,8 @@ rim. This is the slab-with-rooms case, deterministic and admitted. It is not con
 | Set the floor's elevation or thickness | The Space's floor moves with the top | One entry |
 | A void cuts the floor | Outline unchanged; area reduced; the void's reveal is not part of the Space | Per ML10 |
 | Datum edit with carry | The Space moves with its Level; content resting on it is carried by the existing qualification, since its claimed pieces are owned by the carrier | Per ML5 |
-| **Remove space** on the Space's Card | The record goes; the floor stays; Object `roomId` and door relations naming it are cleared; lineage returns the Finish to the Region top | One entry |
-| **Erase or delete the floor** | The Region and the Space go together; the consequence line names both and the resting disclosure is kept | One entry |
+| **Remove space** on the Space's Card | The Space retires (§8.1); the floor stays; lineage returns the Space's floor Finish to the Region top (§10) | One entry |
+| **Erase or delete the floor** | The Region goes and the Space retires with it in the same candidate (§8.1); the consequence line names both and the resting disclosure is kept | One entry |
 | **Duplicate** the floor (Region Card) or the Space (Space Card) | A new Region and a new Space; the copy carries the same Finish (Q3) | One entry |
 | **Delete level** | The Space is counted and removed with its Level | Per ML8 |
 | **Add a floor above** on a floor-backed Space | Refused, existing words: "Add a floor above needs a room bounded by walls." | None |
@@ -257,12 +275,38 @@ rim. This is the slab-with-rooms case, deterministic and admitted. It is not con
 | Overhead change | Refused with the FB4 reason | None |
 | Undo, Redo | Snapshot restore with captured ids; the Space and the floor return together | – |
 
+### 8.1 Retirement is atomic and local (owner ruling)
+
+A floor-backed Space retires through exactly two operations, Remove space and erasing its floor
+(Delete level removes it with everything else on the Level). Retirement is one candidate, one gate
+run, one history entry:
+
+1. **Layout references** naming the Space are cleared in the same planned document: every Object
+   `roomId` and every Opening `connectsRoomIds` entry (the portal relation). A door left with one
+   remaining related Space keeps it; the gate admits the result or refuses the whole operation.
+2. **Scene references**: the Space's `room-floor` Finish assignment is pruned by the existing
+   lineage application (`applySurfaceLineage` prunes refs that resolve `retired`), in the same
+   compound Layout + Scene candidate. Scene carries no other Room id (the Scene codec rejects
+   `roomId`).
+3. **Nothing else changes.** Walled Rooms, including Rooms drawn on the floor, nested in its
+   footprint or overlapping it, keep their records, ids, boundaries, names, Finishes and every
+   reference to them byte-for-byte. No Wall is created, moved or rewritten; no outline is converted;
+   no other Space is renamed or re-ownered except by the stage re-partitioning pieces the retired
+   Space no longer claims (an overlapping walled Room may now own them).
+4. **When the floor goes too**, walled Rooms that stood on it lose that carrier. Their floors fall
+   back to whatever the stage gives a Room plane with no claiming carrier (their own generated
+   floor), exactly as erasing an unnamed slab does today. Their records are untouched.
+
+Undo restores the Space, the Region, the cleared references and the pruned Finish together from
+the snapshot. A refusal at any step leaves the document, Scene and history unchanged.
+
 **Remove space** is generalised from open Spaces to floor-backed Spaces in `planRemoveSpace`
 (`wall/topology/rooms.ts:141`). Its `not_open_space` refusal stays for enclosed Rooms. A
 floor-backed removal releases no Junction.
 
-**Erasing the floor removes the Space** is §15.1 E1, the one place this plan departs from the
-approved acceptance sentence.
+**Erasing the floor removes the Space** is ruling E1 (§15.1). It supersedes the original
+acceptance sentence "unless a Wall still bounds it": there is no automatic outline-source
+conversion, and independently authored walled Rooms are preserved (§8.1).
 
 **No other operation creates a floor-backed Space.** Add a floor above's storey slab, a Region
 duplicated from a floor without a Space, Cut opening and every fit leave the Spaces table alone.
@@ -293,11 +337,23 @@ duplicated from a floor without a Space, Cut opening and every fit leave the Spa
   | --- | --- |
   | Make a space | `region-face top` → `room-floor` of the new Space |
   | Remove space | `room-floor` → `region-face top` |
-  | Terrace, Duplicate | Duplicate: source Space `room-floor` → copy's `room-floor` |
+  | Terrace | None: nothing is finished yet |
+  | Duplicate | The existing Region rows, plus source Space `room-floor` → copy's `room-floor` |
   | Erase the floor | Both retire; Finish assignments prune; Undo restores (existing rule) |
 
   `RegionPlan` gains the optional `surfaceLineage` already carried by Wall-first plans, and the
-  editor applies it through the existing Layout + Scene compound path.
+  editor applies it through the existing Layout + Scene compound path. Lineage application
+  **copies** an assignment to its target and keeps a live source's own assignment
+  (`project-model/src/surface-lineage.ts`).
+- **Nested Rooms keep their own finishes (owner ruling).** SP3's lineage rows name only two refs:
+  the floor-backed Space's `room-floor` and its Region's `region-face top`. They never source or
+  target another Room's `room-floor`, so a walled Room nested on the slab keeps its own assignment,
+  or its own absence of one, byte-for-byte through Make a space, Remove space, Duplicate and floor
+  erase. Make a space copies the top's Finish to the new Space ref only; because the stage renders
+  each piece by its owner's ref, the walkway keeps its look and each nested Room keeps its own.
+  Remove space copies the Space's Finish back to the top only when the top has no assignment of its
+  own; when it does, the top's own assignment wins (the existing winner rule) and the report says
+  so. W13 and W17 witness both.
 - **C11** holds: each piece has one ref; a floor-backed Space's ref spans the carrier's pieces with
   continuous world phase across void cuts.
 - T2 needs no change. Space scope (`surfacesOfSpace`) answers the floor-backed Space with its floor
@@ -337,7 +393,7 @@ Shell surfaces are reused; no new landmark. Copy below is final unless review ch
 | --- | --- |
 | Kind line | **Open space** (the existing word), with the Level chip on a non-working Level |
 | Name | Editable |
-| Area | Material area; "· 1 opening" when a void cuts it |
+| Area | Owned surface area (§4.4); "· 1 opening" when a void cuts it. The Region Card shows the material area |
 | Floor | `Terrace floor · +0.30 m · 0.10 m thick ›` (the step to the Region Card) |
 | Overhead | **Open to sky**, fixed, with the reason on hover: "A space on a floor has no walls to carry a ceiling. Draw an overhead region to cover it." Reads **· under *name*** where the existing readout applies |
 | Bounds | **Follows a floor** (in place of "3 walls · 1 open side") |
@@ -391,6 +447,9 @@ or the base-class wrapper (SC3) and `plan-hit.ts` (SC4), each a few lines.
 
 - **Provisional reservation:** format 15 for ML11b (`Wall.baseOffset`), format 16 for SP3
   (`Room.floorRegionId`).
+- **State at acceptance (2026-12-05):** `main` admits 14. ML11a (#543) is open and changes no
+  format; ML11b has no PR. SP3 implementation therefore starts by reading `main`'s constant and
+  bumps it by one; it rebases onto whatever lands first and re-reads.
 - **Merge order decides, not the reservation.** Whichever PR merges first takes **15**. The other
   rebases, takes **16**, and regenerates fixtures in its own PR. Neither waits for the other.
   `KNOWN_LAYOUT_FORMAT_VERSIONS` always holds exactly one value.
@@ -456,32 +515,64 @@ core is filters and one compile source, and the editor reuses the Region and Spa
 
 ### 14.2 Acceptance witnesses
 
-Core tests through the real planners and gate; editor journeys in a focused browser check on both
-backends at the approved widths. Every refusal is byte-identical before and after, with no history
-entry.
+Core tests through the real planners and gate. Every refusal is byte-identical before and after,
+with no history entry.
+
+**Browser backend (owner ruling).** **WebGPU is the required acceptance backend**: W12, W15 and W16
+run and are recorded on WebGPU at the approved widths. WebGL2 compatibility is retained, not
+qualified exhaustively: one smoke on WebGL2 loads the W16 project, renders the terrace and the
+gallery walkway with their Finishes, selects a floor-backed Space and reports no console error.
+
+**G0 without fragile goldens (owner ruling).** Exact correspondence is asserted where it is exact
+across runtimes, and differentially in one process where it is computed:
+
+- authored bytes: every regenerated fixture's canonical serialization differs from its base text
+  **only** in `formatVersion` (a string-level assertion; canonical JSON is runtime-stable, as the
+  existing `canonicalSha256` contract already relies on);
+- derived output: a **Space-free differential** in one process. For each fixture with a
+  floor-backed Space, compiling with the Space and with it removed gives identical outputs except
+  that Space's compiled record, its `room-floor` ref on the pieces it owns, and membership read
+  from those pieces. Existing tests run unchanged;
+- SP3 adds **no** frozen digest of derived float geometry. Where an existing frozen derived digest
+  covers a fixture, its expectation must not move in this PR; a move is a G0 failure, not a
+  re-pin.
 
 | # | Witness | Falsifier |
 | --- | --- | --- |
-| **W1** | G0: every existing fixture, regenerated at the new format with no `floorRegionId`, compiles, reconciles and indexes byte-identically to the base | The new key leaks into keys, order or reuse |
+| **W1** | G0 as defined above: authored bytes differ only in `formatVersion`; the Space-free differential holds on the Grand Hall subset, the J10 pavilion and the gallery slab; no existing derived-digest expectation moves | The new key leaks into keys, order or reuse, or a frozen expectation is re-pinned |
 | **W2** | Codec refusals, one fixture each: I1′ neither and both, FB1 round, FB2 missing and overhead Region, FB3 shared, FB4 closed; previous format refused | A greedy parse accepts a mixed record |
 | **W3** | Two-Level document below admission and admitted: the Space projects into its Region's Level only; `levelContents` counts it once; a planner run on either Level splices back with the Space present exactly once; splice refuses a foreign install (F1) | It appears on every Level, or a splice duplicates its id |
 | **W4** | An Object `roomId` and a door `connectsRoomIds` naming a floor-backed Space on another Level refuse `cross_level_reference` (F4) | Silent admission |
 | **W5** | Full-versus-incremental gate differential with make, resize, remove floor (F5) | A Region edit leaves the Space unchecked |
 | **W6** | Every Wall planner (chain, delete, split, join, move, round, duplicate) on a Level with a floor-backed Space carries it verbatim; ML11a raised-class edits likewise (F2, F6) | Retired as `last-boundary-wall`, or refused as mixed |
 | **W7** | Stage: the floor-backed claim equals the geometric claim on a convex, an L-shaped and a 64-point footprint; no `room-floor` membrane piece and no soffit for it; incremental equals from-scratch after each §8 edit | Two partitions disagree, or a membrane reappears inside a void |
-| **W8** | Precedence table of §6, one case per row, including rooms on a slab made a Space (rooms keep their outlines; walkway is the Space's) | A walled Room loses its floor to the slab Space |
+| **W8** | Precedence table of §6, one case per row, including rooms on a slab made a Space (rooms keep their outlines; walkway is the Space's). Owned surface areas on one surface sum to at most its material area; the Space Card reads owned area and the Region Card material area (§4.4) | A walled Room loses its floor to the slab Space, or a piece counts twice |
 | **W9** | Membership: plinths on the mezzanine, beneath it on the hall floor, and on a gallery walkway resolve to Mezzanine, Hall and Gallery | 2D containment groups the plinth beneath into Mezzanine |
 | **W10** | A void through the floor: outline and claim unchanged, area reduced by the cut, Space ref continuous across the cut, Undo restores | The void flips the claim or the outline |
-| **W11** | Lifecycle table §8, one test per row; Undo and Redo byte-identical with the same capture | A floor erase leaves an orphan Space, or Redo mints new ids |
+| **W11** | Lifecycle table §8, one test per row; Undo and Redo byte-identical with the same capture. Retirement (§8.1) by Remove space and by floor erase clears every Object `roomId` and door `connectsRoomIds` naming the Space and prunes its Finish in one candidate | A floor erase leaves an orphan Space or a dangling reference, or cleanup takes a second entry |
 | **W12** | Plan from Ground at the default horizon: a click on the hall floor under a 2.4 m mezzanine selects the hall; from a horizon on the mezzanine it selects the mezzanine (SC4) | Highest floor wins regardless of tier |
-| **W13** | Lineage: Make a space keeps the top's Finish visible on the same pieces; Remove space returns it; Duplicate carries it | A Finish disappears on naming |
+| **W13** | Lineage: Make a space keeps the top's Finish visible on the same pieces; Remove space returns it (and yields to a top that has its own); Duplicate carries it | A Finish disappears on naming, or a Remove overwrites the top's own Finish |
+| **W17** | Nested Rooms preserved: on a slab with two walled rooms, one finished and one unfinished, Make a space, Remove space, Duplicate and floor erase leave both Room records, their references and their Finish assignments byte-identical (rendered floors fall back only when their carrier goes) | Any nested Room record, reference or Finish changes, or a Wall is synthesized |
 | **W14** | Locality counters of §13 on a 40-Space fixture | Any Wall edit counts a floor-backed Space |
 | **W15** | Visitor parity: the visitor's Layout primitives for the Grand Hall subset equal the editor's minus editor streams; no outline ink or label | Editor ink ships |
-| **W16** | Live journey, signed in: draw a terrace, rename it, place a bench, resize the floor, cut an opening, save, reopen, erase the floor, Undo; then name a gallery walkway beside two walled rooms on a slab | Any step needs a workaround |
+| **W16** | Live journey on WebGPU, signed in: draw a terrace, rename it, place a bench, resize the floor, cut an opening, save, reopen, erase the floor, Undo; then name a gallery walkway beside two walled rooms on a slab. Plus the WebGL2 smoke | Any step needs a workaround |
 
 ## 15. Decisions
 
-### 15.1 For the owner
+### 15.1 Owner rulings (2026-12-05)
+
+| # | Ruling | Folded into |
+| --- | --- | --- |
+| **R1** | **E1 accepted**: one outline source; erasing the floor retires the Space. No automatic outline-source conversion. Independently authored walled Rooms are preserved when a floor-backed Space retires | §8, §8.1, W11, W17 |
+| **R2** | **E2 accepted**: Terrace always creates a Space. No Terrace palette toggle | §8, §11 |
+| **R3** | Physical material area and exclusively owned Space surface area are distinct quantities | §4.4, §11, W8 |
+| **R4** | Retirement clears references atomically; Finish lineage preserves independently finished nested Rooms | §8.1, §10, W11, W13, W17 |
+| **R5** | WebGPU is the required browser acceptance backend; WebGL2 compatibility is retained without exhaustive fallback qualification | §14.2 |
+| **R6** | SC1–SC6 are coordinated with ML11b and format admission is reconciled in actual merge order | §12 |
+| **R7** | Exact G0 correspondence without cross-runtime golden-digest fragility | §14.2, W1 |
+| **R8** | Implementation proceeds after this PR merges with no further planning cycle; implementer owns verification and fix–review cycles; a fresh-context frontier reviewer checks consequential correctness and contract violations only; green exact-head CI and durable acceptance evidence; the implementation PR is not merged by the implementer | §18 |
+
+The decision records below are kept as the reasoning behind R1 and R2.
 
 **E1. Erasing the floor removes the Space; Walls never keep a floor-backed Space alive.**
 The approved SP3 sentence reads "removing the floor removes the Space unless a Wall still bounds
@@ -532,9 +623,10 @@ daises and inlays, so a creator drawing a plinth-like platform gets a named Spac
 
 1. **Two names for one floor.** The Space has a name and the Region may have one. The derived
    "*Space* floor" label avoids two invented names; an authored Region name is shown as authored.
-2. **Area reads material, Room area reads outline.** A floor-backed Space's area shrinks with a
-   void; a walled Room's does not (foundation §9 prescribes the former). The Card states the
-   opening count so the difference reads as intended.
+2. **Owned area versus outline area.** A floor-backed Space's Card reads owned surface area,
+   which shrinks with a void or a nested Room; a walled Room's Card reads its outline area, as
+   today. The Card states the opening count so the difference reads as intended. Aligning walled
+   Rooms to owned area is outside SP3.
 3. **Plan picking (SC4)** is the one editor seam whose current tier handling for Room floors was not
    read to the end. W12 is its acceptance; if the tier is not available to `findPlanHitRoom`, the
    PR threads it from the Plan evaluation rather than adding a second tier rule.
@@ -556,3 +648,20 @@ M–L, consistent with foundation §13. Core 3–4 days (gate, projection, parti
 W1–W11, W13–W14); editor 2–3 days (Terrace, Cards, selection, plan-hit, journeys W12, W15–W16).
 No dependency on ML11a or ML11b beyond §12; a concurrent ML11b costs one rebase of the format
 constant and a fixture regeneration.
+
+## 18. Execution and closeout
+
+- **Start.** On this PR's merge, branch from `main`, re-read the format constant (§12.2) and the
+  ML11a/ML11b state, and implement §14.1 in order without another planning cycle.
+- **Verification.** Focused runs of the touched contracts per commit (`layout-core` groups one at
+  a time, `npm run test:arch`, `check:docs`), then the browser witnesses on WebGPU. CI runs the broad
+  lanes.
+- **Review.** After the core and again before closeout, a fresh-context frontier reviewer checks
+  only consequential correctness and architectural-contract violations (the AGENTS.md invariants,
+  FB1–FB8, §8.1, SC1–SC6, G0), reporting every verified finding, ranked. Findings are fixed and
+  re-reviewed until none remain.
+- **Evidence.** The acceptance record (W1–W17 with test names, the WebGPU journey screenshots and
+  the WebGL2 smoke) lives on the implementation PR, linked to the passing run on its exact head.
+- **Closeout.** The PR is marked ready (or labelled `verify`) on its final head and declared
+  ready to enqueue only with that head's required checks green. The implementer does not merge it.
+  §14.1 step 6 promotes this plan into the reference docs and deletes this file in that PR.

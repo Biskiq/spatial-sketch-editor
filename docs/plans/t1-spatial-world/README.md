@@ -23,7 +23,7 @@ that have not been tried by a creator. What still needs a check is listed once, 
 | [Creator journeys](./creator-journeys.md) | Where ordinary work stops today, and what each slice must make pass |
 | [UX proposals](../../design-system/t1-interaction-sketches.html) | Step-by-step interaction designs for the eleven consequential questions |
 | [Implementation slices](./implementation-prs.md) | Slice boundaries, dependencies, acceptance criteria, decision record |
-| [SP3 · Space from a floor](./sp3-plan-floor-spaces.md) | **Planning PR for owner review.** Floor-backed Spaces: the `floorRegionId` relation, gate, Wall-topology exclusion, lifecycle, authoring, ML11b shared contracts and acceptance witnesses |
+| [SP3 · Space from a floor](./sp3-plan-floor-spaces.md) | **Accepted with owner rulings.** Floor-backed Spaces: the `floorRegionId` relation, gate, Wall-topology exclusion, lifecycle, authoring, ML11b shared contracts and acceptance witnesses |
 | [Multilevel foundation](./multilevel-foundation.md) | **Final for owner authorization.** Level projection with a physical surface stage: Wall-owned Levels, slabs with semantic partition, bounded voids, Walls on any surface, the working horizon and Camera grammar, support-qualified carry, `ML0–ML12` (ML11 split into a base-aware topology prerequisite and raised Walls) with SP3, and the Grand Hall assessment; T2 contracts live in the T2 production foundation |
 
 ## Verdict
@@ -460,7 +460,7 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Verticality | **Landed (`V1a–V1d`, `V2a–V2c`, `V3a–V3c`).** Wall top profiles and shed and gable forms shipped | – |
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
 | Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
-| SP3 | **Planned, in owner review** ([sp3-plan-floor-spaces.md](./sp3-plan-floor-spaces.md)). One PR, one Layout bump (15 or 16 by merge order with ML11b), no dependency on ML11a or ML11b beyond its shared contracts | `ML4` (landed) |
+| SP3 | **Accepted 2026-12-05 with owner rulings** ([sp3-plan-floor-spaces.md](./sp3-plan-floor-spaces.md)); implementation follows the plan's merge. One PR, one Layout bump (15 or 16 by merge order with ML11b), no dependency on ML11a or ML11b beyond its shared contracts | `ML4` (landed) |
 | Levels (`ML0–ML12`) | **Landed through `ML10`.** Levels, slabs, the surface stage, authoring and format-14 Voids shipped, with §6.14 pre-commit target/obstruction review and the imported-GLB stair witness verified live in 3D and Visitor, with the slab gaps in Section; ML11a, ML11b, SP3 and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML11a and ML11b |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
