@@ -24,6 +24,8 @@ import { sceneEntityReference } from '$lib/authoring/adapters/scene/placement';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import { resolveStagePick } from '$lib/authoring/stage/stage-pick';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-facade';
+import { EMPTY_CHAIN_DRAFT } from '$lib/authoring/adapters/layout/chain';
+import { inkTargetAt } from '$lib/authoring/adapters/layout/ink-targeting';
 import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain } from '@portfolio/layout-core/wall';
 import { planFragmentOf } from '@portfolio/layout-core/world';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -176,5 +178,44 @@ describe('the Height Sheet drives the Plan cut', () => {
 		off();
 		facade.heightSheet().set(2.1, 'key');
 		expect(seen).toEqual([1.8]);
+	});
+
+	it('lands a raised Ink press in Plan on an empty scene', async () => {
+		// Empty Layout bounds give the Camera a one-metre scene radius, so the Plan
+		// near plane stands 1 m below its eye. A height horizon at 2.6 m is above
+		// that near origin; the mounted pointer must still resolve the plane.
+		const source = await createUnitProject({ id: 'raised-plan-empty', name: 'Raised Plan' });
+		const { facade } = await mount(source, false);
+		facade.acquireInspection('exclusive');
+		expect(facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 0).kind).toBe(
+			'accepted',
+		);
+		const evaluated = facade.camera.evaluate(RECT, 10);
+		if (evaluated.kind !== 'evaluated') throw new Error('the Plan view did not evaluate');
+		expect(evaluated.evaluation.renderedReading).toBe('plan');
+
+		let context: StageAdapterContext | null = null;
+		facade.registerStageAdapter({
+			id: 'raised-plan-probe',
+			bind(next) {
+				context = next;
+				return {};
+			}
+		});
+		if (context === null) throw new Error('the Plan probe did not bind');
+		facade.heightSheet().set(2.6, 'key');
+		const target = inkTargetAt(
+			{
+				memory: { wallMode: 'line' },
+				draft: () => EMPTY_CHAIN_DRAFT,
+				document: source.units.layout.data,
+				workingBaseMeters: () => 2.6,
+				linePreviewBase: () => EMPTY_CHAIN_DRAFT,
+				setSnap: () => {}
+			},
+			context,
+			[RECT.width / 2, RECT.height / 2]
+		);
+		expect(target?.target).toEqual({ kind: 'free' });
 	});
 });

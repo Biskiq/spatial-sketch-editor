@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-12-05T23:08:46.221Z",
-  "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+  "capturedAt": "2026-12-05T23:41:35.229Z",
+  "projectId": "03eb935f-1374-4e66-ac21-46d6a43aa929",
   "editor": "http://localhost:5173",
   "backend": "webgpu",
   "heightBefore": 0,
@@ -31,6 +31,22 @@
     "close": true,
     "finish": false
   },
+  "plan": {
+    "reading": "true",
+    "clicks": [
+      [
+        960,
+        618
+      ],
+      [
+        1110,
+        618
+      ]
+    ],
+    "finish": true,
+    "refusal": null,
+    "body": "Biskiq\nML11b live raised Wall\n▾\nWorld\nExperience\n⌘K\nA Wall chain is live; finish it or cancel it — Undo is available once it settles.\nA Wall chain is live; finish it or cancel it — Undo is available once it settles.\nUnsaved changes\n\nPreview\nCreate an Experience in the Experience lens to Preview it.\nRoom 1\n7.0 m²\n1 m\n\nProject\nAll\nRoom 1\nWALL\nWall 5\nLength\nm\nStart\nEnd\nHeight\nm\nTop\nLevel\nSlope\nGable\nInside\nNo Finish yet\n›\nOutside\nNo Finish yet\n›\n\nInk owns the pointer. Finish or cancel it to move or bend this Wall.\n\nAdvanced\n⌄\n3D\nPlan\n▾\nLevel: Floor, 0.00 m\nFloor 0.00 m\n▾\nLiving\nPaper\nGrid\nSnap\n⚙\nSnap\nWalls\nOpening\nCut opening\nStair\nBuilding\nRoom\nSlice\nLine\nRoom · 3.0 m\nMore\nBack\nFinish\nClose ring\nSelect\nV\nBuild\nForm\nLandscape\nFurnish\nPaint\nB\nErase\nE\nLibrary\nL\nStudio\nEven light\n▴"
+  },
   "created": {},
   "edit": {
     "height": "2.8"
@@ -40,27 +56,32 @@
     "formatVersion": 15,
     "walls": [
       {
-        "id": "wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+        "id": "wall-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
         "baseOffset": 2.6,
         "height": 3
       },
       {
-        "id": "wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+        "id": "wall-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
         "baseOffset": 2.6,
         "height": 3
       },
       {
-        "id": "wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+        "id": "wall-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
         "baseOffset": 2.6,
         "height": 3
       },
       {
-        "id": "wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+        "id": "wall-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
         "baseOffset": 2.6,
         "height": 3
       },
       {
-        "id": "wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+        "id": "wall-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+        "baseOffset": 2.6,
+        "height": 3
+      },
+      {
+        "id": "wall-chain-1.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
         "baseOffset": 2.6,
         "height": 2.8
       }
@@ -72,18 +93,17 @@
   },
   "reloaded": {
     "backend": "webgpu",
-    "body": "Biskiq\nML11b live raised Wall\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\nCreate an Experience in the Experience lens to Preview it.\n\nProject\nAll\nRoom 1\n3D\nPlan\n▾\nLevel: Floor, 0.00 m\nFloor 0.00 m\n▾\nLiving\nPaper\nGrid\nSnap\n⚙\nSnap\nSelect\nV\nBuild\nForm\nLandscape\nFurnish\nPaint\nB\nErase\nE\nLibrary\nL\nStudio\nEven light\n▴"
+    "body": "Biskiq\nML11b live raised Wall\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\nCreate an Experience in the Experience lens to Preview it.\n\nProject\nAll\nWall 2\nRoom 1\n3D\nPlan\n▾\nLevel: Floor, 0.00 m\nFloor 0.00 m\n▾\nLiving\nPaper\nGrid\nSnap\n⚙\nSnap\nSelect\nV\nBuild\nForm\nLandscape\nFurnish\nPaint\nB\nErase\nE\nLibrary\nL\nStudio\nEven light\n▴"
   },
-  "errors": [
-    "slice: cap group \"cutaway:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445\" did not balance (cutaway-seam:cutaway:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445, identity: cutaway-seam:cutaway:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445, unmatchedVertices: 4}"
-  ],
+  "errors": [],
   "captures": [
     "01-open.png",
     "02-height-2.6.png",
     "03-chain-hover.png",
     "04-chain-finished.png",
-    "05-wall-edited.png",
-    "06-reloaded.png"
+    "05-plan-created.png",
+    "06-wall-edited.png",
+    "07-reloaded.png"
   ],
   "bodyBefore": "Biskiq\nML11b live raised Wall\n▾\nWorld\nExperience\n⌘K\nNothing to undo yet — no change has been accepted.\nNothing to redo.\nAll accepted changes are saved.\n\nPreview\nCreate an Experience in the Experience lens to Preview it.\n\nProject\nAll\n\nNo matching subjects\n\n3D\nPlan\n▾\nLevel: Floor, 0.00 m\nFloor 0.00 m\n▾\nLiving\nPaper\nGrid\nSnap\n⚙\nSnap\nSelect\nV\nBuild\nForm\nLandscape\nFurnish\nPaint\nB\nErase\nE\nLibrary\nL\nStudio\nEven light\n▴",
   "bodyAfterChain": "Biskiq\nML11b live raised Wall\n▾\nWorld\nExperience\n⌘K\nNothing to redo.\nUnsaved changes\n\nPreview\nCreate an Experience in the Experience lens to Preview it.\n\nProject\nAll\nRoom 1\nWALL\nWall 5\nLength\nm\nStart\nEnd\nHeight\nm\nTop\nLevel\nSlope\nGable\nInside\nNo Finish yet\n›\nOutside\nNo Finish yet\n›\n\nInk owns the pointer. Finish or cancel it to move or bend this Wall.\n\nAdvanced\n⌄\n3D\nPlan\n▾\nLevel: Floor, 0.00 m\nFloor 0.00 m\n▾\nLiving\nPaper\nGrid\nSnap\n⚙\nSnap\nWalls\nOpening\nCut opening\nStair\nBuilding\nRoom\nSlice\nLine\nRoom · 3.0 m\nMore\nBack\nFinish\nClose ring\nSelect\nV\nBuild\nForm\nLandscape\nFurnish\nPaint\nB\nErase\nE\nLibrary\nL\nStudio\nEven light\n▴",

@@ -86,18 +86,36 @@ project seeded by `apps/editor/tests/e2e/ml11b-live-seed.ts`. Evidence is in
 `apps/editor/tests/e2e/p6-stage/evidence/ml11b-live/`.
 
 1. The observed Stage backend is `webgpu`; the Height Sheet moves from 0.00 m to 2.60 m.
-2. Ink is armed at that horizon. Five clicks continue one chain around a concave ring, then **Close
-   ring** commits it. The saved Layout has five Walls, all `baseOffset: 2.6`, and one Room.
-3. The selected Wall's Card height changes from 3.0 m to 2.8 m.
-4. Save reports `saved`; `saved-project.json` is format 15 and carries all five bases and the edited
-   height. Reload returns the `webgpu` Stage with Room 1 present.
+2. Ink is armed at that horizon in 3D. Five clicks continue one chain around a concave ring, then
+   **Close ring** commits it as five Walls at `baseOffset: 2.6` around Room 1.
+3. The reading switches to Plan at the same horizon and Ink authors a sixth Wall with two free
+   presses and **Finish**. No working-plane refusal is reported. This preserves the 3D journey above
+   and qualifies raised Wall creation through Plan.
+4. The selected Plan Wall's Card height changes from 3.0 m to 2.8 m.
+5. Save reports `saved`; `saved-project.json` is format 15, carries all six bases and the edited
+   height, and keeps Room 1. Reload returns the `webgpu` Stage with the Room present.
 
 Captures: `01-open.png`, `02-height-2.6.png`, `03-chain-hover.png`, `04-chain-finished.png`,
-`05-wall-edited.png`, `06-reloaded.png`; `journey.json` records the clicks, saved facts and reload.
-The run also logged one cutaway diagnostic: the Height Sheet's cut plane equals the new Wall base,
-so the cap group for one Wall is open and its edges are drawn without a filled cap. Geometry,
-topology, Save and reload are unaffected; this is the slice's base-plane cap limitation, not a
-targeting or noding failure.
+`05-plan-created.png`, `06-wall-edited.png`, `07-reloaded.png`; `journey.json` records both readings'
+clicks, saved facts and reload. The run also logged one cutaway diagnostic: the Height Sheet's cut
+plane equals the new Wall base, so the cap group for one Wall is open and its edges are drawn without
+a filled cap. Geometry, topology, Save and reload are unaffected; this is the slice's base-plane cap
+limitation, not a targeting or noding failure.
+
+### Raised-horizon Plan pointer
+
+The closeout reproduced "That press does not land on the working plane" on the live WebGPU empty
+project. It was a **product defect in the pointer/camera seam**, not a test-environment limitation.
+The empty project supplied the Camera's no-bounds fallback `sceneRadiusMeters = 1`. Plan stands its
+eye 100 m above the target, so `depthRange` put the near plane at y = 1 m; the 2.6 m working plane was
+above that orthographic near origin and `intersectWorkingPlane` returned `behind`.
+
+An orthographic pointer ray is a line through the frame, not a sightline from an eye at its
+near-plane origin. `intersectWorkingPlane` therefore accepts a negative line parameter in the Plan
+endpoint and keeps the `behind` refusal for perspective rays. The 3D path is unchanged. Regressions:
+`camera-viewport-evaluation.test.ts` — "keeps a raised Plan working plane on its orthographic pointer
+line"; `stage-facade.the-height-sheet-drives-the-plan.test.ts` — "lands a raised Ink press in Plan on
+an empty scene". The live journey above exercises the same press through the mounted Plan reading.
 
 The Ink rules, the absent-versus-zero chain replay and the horizon intent wire are covered by
 `apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts`. Lifecycle preservation, the
@@ -120,11 +138,24 @@ npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.
   apps/editor/tests/lib/authoring/adapters/layout-ink-base-targeting.test.ts
 # Test Files 2 passed (2) · Tests 10 passed (10)
 
+npx vitest run packages/camera-core/tests/navigation/camera-viewport-evaluation.test.ts
+# Test Files 1 passed (1) · Tests 39 passed (39)
+
+npx vitest run apps/editor/tests/lib/authoring/stage/stage-facade.the-height-sheet-drives-the-plan.test.ts \
+  apps/editor/tests/lib/authoring/adapters/layout-ink-base-targeting.test.ts \
+  apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
+# Test Files 3 passed (3) · Tests 14 passed (14)
+
+cd packages/camera-core && npm test    # 10 files, 183 tests, exit 0
+cd apps/editor && ML11B_PROJECT_ID=<id> ML11B_COOKIE='<name>=<value>' \
+  node tests/e2e/p6-stage/run-ml11b-live.mjs  # exit 0; journey.json and saved-project.json written
+
+npm run check:camera-core    # tsc --noEmit, exit 0
 npm run check:layout-core     # tsc --noEmit, exit 0
 npm run check                 # svelte-check: 0 errors, 9 warnings
 npx biome ci .                # 1688 files checked, 0 errors, 15 pre-existing warnings
 npm run check:docs            # exit 0
-npm run test:fast             # 659 files, 7557 tests, exit 0
+npm run test:fast             # 659 files, 7558 tests, exit 0
 npm run test:arch             # 17 files, 464 tests, exit 0
 ```
 
@@ -147,11 +178,12 @@ files and functions, and the compiler entry was removed because it is now below 
 
 ## Limits
 
-- The live journey uses a 3D Stage reading. In Plan, the working-plane ray at a raised horizon
-  reports "That press does not land on the working plane" on this host; Plan projection of raised
-  subjects is covered by the unit targeting tests, not by a live Plan gesture.
-- The cutaway base-plane cap diagnostic above is left as an observed limitation. It did not affect
-  the authored source, the compiled Room, Save or reload.
+- The live journey authors in 3D and Plan at the same raised horizon. Plan pointer projection beyond
+  the near-plane origin is qualified by the regression above; perspective keeps its behind refusal.
+- The cutaway base-plane cap diagnostic above remains an observed limitation. It did not affect the
+  authored source, the compiled Room, Save or reload. **ML12 integration acceptance carries the
+  obligation** to resolve it or record a product acceptance for the open cap group when the Height
+  Sheet's cut plane equals a raised Wall base (recorded in `multilevel-foundation.md` under ML12).
 - Format 15 is not merged. This branch is based on merged ML11a `5e6a8dfc0` (`origin/main`); the
   preferred merge order is ML11b then SP3, so SP3 follows with format 16.
 - The plan's `ML11b` status stays “remaining” until this branch merges.

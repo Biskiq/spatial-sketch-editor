@@ -1,15 +1,15 @@
 {
-  "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+  "projectId": "03eb935f-1374-4e66-ac21-46d6a43aa929",
   "name": "ML11b live raised Wall",
   "version": 2,
-  "updatedAt": "2026-12-05T23:08:56.027Z",
+  "updatedAt": "2026-12-05T23:41:49.419Z",
   "document": {
     "formatVersion": 1,
-    "id": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+    "id": "03eb935f-1374-4e66-ac21-46d6a43aa929",
     "name": "ML11b live raised Wall",
     "acceptedRevision": {
-      "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
-      "revisionId": "aaa542b3-b5a5-4526-8f11-567a7ee3836c"
+      "projectId": "03eb935f-1374-4e66-ac21-46d6a43aa929",
+      "revisionId": "2d37f391-5a00-4bbd-b00d-3f80ec942775"
     },
     "dependencyLock": {
       "formatVersion": 1,
@@ -19,9 +19,9 @@
       "layout": {
         "header": {
           "domain": "layout",
-          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:layout",
+          "unitId": "03eb935f-1374-4e66-ac21-46d6a43aa929:layout",
           "formatVersion": 15,
-          "contentRevision": "sha256-d299fb4a765bfee11cb1556a47a30a5923fee49f716b04a4b7e58a54a871f3d3"
+          "contentRevision": "sha256-da6cf4af530be4841ba05dcb1732db1ed6a05a4c940ac05e7b85b4e9261a24df"
         },
         "data": {
           "units": "meters",
@@ -35,48 +35,62 @@
           ],
           "junctions": [
             {
-              "id": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "junction-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "point": [
                 -1.5,
                 1
               ]
             },
             {
-              "id": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "junction-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "point": [
                 0.5,
                 1
               ]
             },
             {
-              "id": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "junction-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "point": [
                 1.5,
                 2.5
               ]
             },
             {
-              "id": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "junction-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "point": [
                 0.5,
                 4
               ]
             },
             {
-              "id": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "junction-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "point": [
                 -1.2923507017926443,
                 3.818439926545028
+              ]
+            },
+            {
+              "id": "junction-chain-1.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
+              "point": [
+                3.5,
+                2.5
+              ]
+            },
+            {
+              "id": "junction-chain-2.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
+              "point": [
+                5.5,
+                2.5
               ]
             }
           ],
           "walls": [
             {
-              "id": "wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "wall-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "levelId": "floor",
               "baseOffset": 2.6,
-              "startJunctionId": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
-              "endJunctionId": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "startJunctionId": "junction-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "endJunctionId": "junction-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "thickness": 0.2,
               "height": 3,
               "top": {
@@ -87,11 +101,11 @@
               }
             },
             {
-              "id": "wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "wall-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "levelId": "floor",
               "baseOffset": 2.6,
-              "startJunctionId": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
-              "endJunctionId": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "startJunctionId": "junction-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "endJunctionId": "junction-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "thickness": 0.2,
               "height": 3,
               "top": {
@@ -102,11 +116,11 @@
               }
             },
             {
-              "id": "wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "wall-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "levelId": "floor",
               "baseOffset": 2.6,
-              "startJunctionId": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
-              "endJunctionId": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "startJunctionId": "junction-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "endJunctionId": "junction-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "thickness": 0.2,
               "height": 3,
               "top": {
@@ -117,11 +131,11 @@
               }
             },
             {
-              "id": "wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "wall-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "levelId": "floor",
               "baseOffset": 2.6,
-              "startJunctionId": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
-              "endJunctionId": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "startJunctionId": "junction-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "endJunctionId": "junction-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "thickness": 0.2,
               "height": 3,
               "top": {
@@ -132,11 +146,26 @@
               }
             },
             {
-              "id": "wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "wall-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "levelId": "floor",
               "baseOffset": 2.6,
-              "startJunctionId": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
-              "endJunctionId": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "startJunctionId": "junction-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "endJunctionId": "junction-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
+              "thickness": 0.2,
+              "height": 3,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            },
+            {
+              "id": "wall-chain-1.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-1.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
+              "endJunctionId": "junction-chain-2.6c4c8ad6-d22d-4737-a5bb-1de9bd6b92cb",
               "thickness": 0.2,
               "height": 2.8,
               "top": {
@@ -149,27 +178,27 @@
           ],
           "rooms": [
             {
-              "id": "room.6:4:face51:wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "id": "room.6:4:face51:wall-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d-F51:wall-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d-F51:wall-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d-F51:wall-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d-F51:wall-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d-F.4d53315a-e5fb-48dd-bff5-959285fcb78d",
               "name": "Room 1",
               "boundary": [
                 {
-                  "wallId": "wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "wallId": "wall-chain-1.4d53315a-e5fb-48dd-bff5-959285fcb78d",
                   "direction": "forward"
                 },
                 {
-                  "wallId": "wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "wallId": "wall-chain-2.4d53315a-e5fb-48dd-bff5-959285fcb78d",
                   "direction": "forward"
                 },
                 {
-                  "wallId": "wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "wallId": "wall-chain-3.4d53315a-e5fb-48dd-bff5-959285fcb78d",
                   "direction": "forward"
                 },
                 {
-                  "wallId": "wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "wallId": "wall-chain-4.4d53315a-e5fb-48dd-bff5-959285fcb78d",
                   "direction": "forward"
                 },
                 {
-                  "wallId": "wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "wallId": "wall-chain-5.4d53315a-e5fb-48dd-bff5-959285fcb78d",
                   "direction": "forward"
                 }
               ],
@@ -195,7 +224,7 @@
       "scene": {
         "header": {
           "domain": "scene",
-          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:scene",
+          "unitId": "03eb935f-1374-4e66-ac21-46d6a43aa929:scene",
           "formatVersion": 17,
           "contentRevision": "sha256-c6748676b0bf9570b331c913dde6c361fdaade01fd3e689f56f07bec4df27487"
         },
@@ -209,7 +238,7 @@
       "camera": {
         "header": {
           "domain": "camera",
-          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:camera",
+          "unitId": "03eb935f-1374-4e66-ac21-46d6a43aa929:camera",
           "formatVersion": 1,
           "contentRevision": "sha256-bc34d5cbec17db2aed8857f8d0489e4917e5832839aeec337e42934abca17df0"
         },
@@ -222,7 +251,7 @@
       "experience": {
         "header": {
           "domain": "experience",
-          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:experience",
+          "unitId": "03eb935f-1374-4e66-ac21-46d6a43aa929:experience",
           "formatVersion": 4,
           "contentRevision": "sha256-6330329d2f6c7a92008f553b1cc3c5de6ff34588bd6cb896e9b75d955d9667bb"
         },
@@ -234,7 +263,7 @@
       "resources": {
         "header": {
           "domain": "resources",
-          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:resources",
+          "unitId": "03eb935f-1374-4e66-ac21-46d6a43aa929:resources",
           "formatVersion": 5,
           "contentRevision": "sha256-ac2169024e15277aeeb9ddbe5c022c009ab8a7d4d6aef166fd14abc744952a41"
         },
@@ -246,10 +275,10 @@
     }
   },
   "sourceFormat": "unit-envelope-v1",
-  "savedBaseToken": "saved-base:bded48f1-b917-49b3-a942-1435836c6c7c",
+  "savedBaseToken": "saved-base:7fb6666b-6107-4d24-81b6-bdd95acbf1fa",
   "savedRevision": {
-    "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
-    "revisionId": "aaa542b3-b5a5-4526-8f11-567a7ee3836c"
+    "projectId": "03eb935f-1374-4e66-ac21-46d6a43aa929",
+    "revisionId": "2d37f391-5a00-4bbd-b00d-3f80ec942775"
   },
-  "savedSourceContentId": "sha256-6a25afc1eb2a2d405f8568fe7cd72dac8bef6b1b7252be375eea72073aaeb3fd"
+  "savedSourceContentId": "sha256-2b33124881878819aa14c1005b474ecc69b59c3bb8254094c1ae6c46adb37df8"
 }

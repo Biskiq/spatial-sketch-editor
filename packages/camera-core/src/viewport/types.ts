@@ -361,6 +361,7 @@ export type WorkingPlaneHit =
 			readonly worldPoint: Vec3;
 			/** In-plane coordinates in meters relative to the plane origin, on the plane's own axes. */
 			readonly local: { readonly x: number; readonly y: number };
+			/** Signed ray parameter; negative only for an orthographic line before its near-plane origin. */
 			readonly distanceMeters: number;
 	  }
 	| {

@@ -4,8 +4,8 @@
  *
  * Requires the local stack and an empty project seeded by `ml11b-live-seed.ts`.
  * Drives the real editor: raise the Height Sheet to 2.6 m, draw and continue a
- * raised chain in Plan, close and finish it, edit a Wall's height, Save, reload
- * and verify persistence.
+ * raised ring in 3D, close and finish it, author another raised Wall in Plan,
+ * edit a Wall's height, Save, reload and verify persistence.
  *
  *   ML11B_PROJECT_ID=<id> ML11B_COOKIE='name=value' \
  *     node tests/e2e/p6-stage/run-ml11b-live.mjs [output-dir]
@@ -43,6 +43,7 @@ const record = {
 	heightBefore: null,
 	heightAfter: null,
 	chain: { clicks: [], close: false, finish: false },
+	plan: { reading: null, clicks: [], finish: false, refusal: null },
 	created: {},
 	edit: {},
 	saved: {},
@@ -162,6 +163,40 @@ try {
 	if (refusal.some((text) => text.trim().length > 0)) fail('chain-refused', refusal.join(' | '));
 	if (!/Room 1/.test(record.bodyAfterChain)) fail('chain-commit', 'Room 1 did not appear');
 
+	// Plan at the same raised horizon: creation must not depend on the 3D reading's
+	// near plane. Two free presses author one new Wall while the 3D chain above
+	// stays untouched.
+	const planButton = page.locator('[data-drafting-reading="plan"]');
+	await planButton.click();
+	await sleep(1400);
+	record.plan.reading = await planButton.getAttribute('aria-pressed');
+	if (record.plan.reading !== 'true')
+		fail('plan-reading', `expected Plan pressed, observed ${record.plan.reading}`);
+	const planPoints = [
+		[cx + 240, cy + 190],
+		[cx + 390, cy + 190]
+	];
+	for (const [x, y] of planPoints) {
+		await canvas.click({ position: { x, y } });
+		record.plan.clicks.push([Math.round(x), Math.round(y)]);
+		await sleep(350);
+	}
+	record.plan.body = (await page.locator('body').innerText()).slice(0, 8000);
+	record.plan.refusal =
+		record.plan.body
+			.split('\n')
+			.find((line) => line.trim() === 'That press does not land on the working plane.') ?? null;
+	if (record.plan.refusal !== null) fail('plan-press', record.plan.refusal);
+	const planFinish = page.locator('[data-ink-finish]');
+	if ((await planFinish.getAttribute('disabled')) !== null)
+		fail('plan-finish', 'Finish stayed disabled after the Plan chain');
+	else {
+		await planFinish.click();
+		record.plan.finish = true;
+		await sleep(1600);
+	}
+	await shot('05-plan-created');
+
 	// Edit the selected Wall's height through the Card, then Save and reload.
 	const heightField = page.locator('[data-field="height"]').first();
 	await heightField.waitFor({ state: 'visible', timeout: 20_000 });
@@ -169,7 +204,7 @@ try {
 	await heightField.press('Enter');
 	await sleep(1200);
 	record.edit.height = await heightField.inputValue();
-	await shot('05-wall-edited');
+	await shot('06-wall-edited');
 
 	const save = page.locator('[data-head-save-button]');
 	await save.click();
@@ -193,7 +228,7 @@ try {
 	}));
 	record.saved.rooms = layout?.rooms?.length;
 	record.saved.levels = layout?.levels?.map((level) => level.elevation);
-	if ((layout?.walls?.length ?? 0) !== 5) fail('saved-walls', `expected 5, got ${layout?.walls?.length}`);
+	if ((layout?.walls?.length ?? 0) !== 6) fail('saved-walls', `expected 6, got ${layout?.walls?.length}`);
 	if (!layout?.walls?.every((wall) => wall.baseOffset === 2.6)) {
 		fail('saved-base', JSON.stringify(layout?.walls?.map((wall) => wall.baseOffset)));
 	}
@@ -210,7 +245,7 @@ try {
 	record.reloaded.backend = await page.locator('[data-canvas-host]').getAttribute('data-backend');
 	record.reloaded.body = (await page.locator('body').innerText()).slice(0, 5000);
 	if (!/Room 1/.test(record.reloaded.body)) fail('reload-room', 'Room 1 did not survive reload');
-	await shot('06-reloaded');
+	await shot('07-reloaded');
 
 	writeFileSync(join(out, 'journey.json'), JSON.stringify(record, null, 2));
 	console.log(JSON.stringify({ failures, record }, null, 2));

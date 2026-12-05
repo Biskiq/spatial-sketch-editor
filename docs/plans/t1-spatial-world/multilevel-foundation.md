@@ -1458,6 +1458,11 @@ contours remain deferred under the current format. ML11a has landed; ML11b, SP3 
 - **Exit.** Every §11 category 1–2 row works natively. Category 3 rows are recorded as their follow-up
   plans. An imported stair is witnessed through the drawn Slice in 3D, not on the Section sheet,
   which is Layout-only until a Scene section unit exists (SL3 §B.9).
+- **Carried obligation.** When the Height Sheet's cut plane exactly equals a raised Wall's base,
+  the cutaway currently leaves that Wall's cap group open (edges without a filled cap). ML12
+  integration acceptance must resolve this or record an explicit product acceptance; ML11b records
+  the observed diagnostic without claiming it fixed. Geometry, topology, Save and reload are
+  unaffected.
 
 ## 9. SP3 and R [P]
 
