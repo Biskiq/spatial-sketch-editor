@@ -181,6 +181,15 @@ export function pickRoomUnroll(strip: RoomUnrollStrip, ray: RoomUnrollRay): Room
 				origin[1] + direction[1] * along,
 				origin[2] + direction[2] * along,
 			];
+			// A void's own triangles are skipped, so an Opening is picked by its centre
+			// line — but only where that line crosses the Opening's own span of the strip.
+			// Without this bound a click far down the same line would select it.
+			const alongStrip =
+				(closest[0] - strip.frame.origin[0]) * strip.frame.direction[0] +
+				(closest[2] - strip.frame.origin[1]) * strip.frame.direction[1];
+			const bandStart = panel.stripStart + Math.min(band.stationStart, band.stationEnd);
+			const bandEnd = panel.stripStart + Math.max(band.stationStart, band.stationEnd);
+			if (alongStrip < bandStart - 0.05 || alongStrip > bandEnd + 0.05) continue;
 			const perpendicular = Math.hypot(
 				closest[0] - world[0],
 				closest[1] - world[1],

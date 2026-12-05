@@ -151,7 +151,7 @@ language, reusing the same materials and marks:
 - a quiet elevation grid and a station ruler in metres at the strip scale;
 - the as-built centreline of each panel drawn as a subdued dashed reference, at each panel's base;
 - a dashed frame and a mono length label for each gap;
-- the strip's selected panel in the shell's selection gold.
+- the strip's selected panel in the shell's selection gold, on its sheet tint and its contour.
 
 No new panel, dock slot or second viewport. The strip is `3d` only; in Plan the reading persists but
 draws nothing, as the Wall sheet does.
@@ -254,7 +254,9 @@ synthetic pointer events on the Stage element, the same path ordinary picking us
 answers `getContext('webgpu')`). Images live under [`evidence/`](./evidence).
 
 1. **Entry** — a rectangular Room (four Walls, 23.9 m²); Wall `•••` → **Unroll the room** draws one
-   band with four panels, dashed joins and a label, starting at the selected Wall: `r-room-unroll-strip.png`.
+   band with four panels and its joins, starting at the selected Wall (`r-room-unroll-3d.png`).
+   In Plan the reading keeps the session and draws nothing, as D4 says (`r-room-unroll-strip.png`
+   shows the Plan lines and the selected Wall, not a band).
 2. **3D reading** — the same strip with the boundary Walls gone from the shell. Entered through
    **Face this wall**, the selected Wall's panel carries the reading's tint and the Card names it:
    `r-room-unroll-3d-face.png` (after the ink moved onto the panel; `r-room-unroll-3d.png` is the

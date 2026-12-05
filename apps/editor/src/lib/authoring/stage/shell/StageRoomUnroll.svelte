@@ -283,18 +283,22 @@
 		// and sits on the strip plane at zero thickness.
 		const bottom = base.lift;
 		const top = bottom + Math.max(0.4, height);
+		// `roomUnrollWorldPoint`'s sheet coordinate is panel-local, while a gap's ends
+		// are strip-local: rebase both ends onto the carrier panel.
+		const start = gap.stripStart - base.panel.stripStart;
+		const end = start + gap.lengthMeters;
 		const positions: number[] = [];
 		positions.push(
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, bottom),
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, end, 0, bottom),
+			...roomUnrollWorldPoint(strip, base.panel, end, 0, top),
 		);
 		positions.push(
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, bottom),
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, start, 0, bottom),
+			...roomUnrollWorldPoint(strip, base.panel, start, 0, top),
 		);
 		positions.push(
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, top),
-			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, start, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, end, 0, top),
 		);
 		return positions;
 	}
@@ -332,7 +336,7 @@
 		const sprite = new Sprite(material);
 		sprite.center.set(0.5, 0);
 		sprite.scale.set(1.32, 0.34, 1);
-		const mid = gap.stripStart + gap.lengthMeters / 2;
+		const mid = gap.stripStart + gap.lengthMeters / 2 - base.panel.stripStart;
 		const point = roomUnrollWorldPoint(
 			strip,
 			base.panel,
@@ -388,7 +392,7 @@
 		);
 		for (const panel of strip.panels) {
 			if (panel.kind !== 'gap') continue;
-			addLines(gapFrame(panel, tallest * 0.4), gapMaterial, `RoomUnrollGap:${panel.index}`, built);
+			addLines(gapFrame(panel, tallest), gapMaterial, `RoomUnrollGap:${panel.index}`, built);
 			const label = gapLabel(panel, tallest);
 			if (label !== null) built.add(label);
 		}
