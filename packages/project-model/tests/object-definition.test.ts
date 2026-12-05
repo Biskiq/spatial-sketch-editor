@@ -187,8 +187,9 @@ describe('local object definitions', () => {
 		});
 		const before = host.current();
 		expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({
-			kind: 'rejected',
-			code: 'already-grouped',
+			kind: 'refused',
+			code: 'planner-rejected',
+			reason: 'already-grouped',
 			message: 'Ungroup this form before making it an assembly.',
 		});
 		expect(host.current()).toBe(before);

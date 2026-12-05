@@ -9,7 +9,7 @@ import {
 	type ObjectDefinition,
 	type SceneAssemblyEntity,
 } from '../object-definition';
-import type { SceneEntity, SceneFormEntity } from '../scene';
+import type { SceneEntity } from '../scene';
 import { ShapeReader } from '../strict-shape';
 import { replaceUnitData } from '../units/envelope';
 import { compareLockEntries, reference, refuse } from '../units/planning/shared';
@@ -21,17 +21,6 @@ import { planDuplicateOne } from './operations/lifecycle';
 import { sameSceneValues } from './record-scope';
 
 export const EDIT_OBJECT_DEFINITION = 'edit-object-definition';
-
-function componentFromForm(form: SceneFormEntity, id: string): ObjectComponent {
-	const { materialId, castShadow, receiveShadow } = form;
-	return {
-		id,
-		name: form.name,
-		position: [0, 0, 0],
-		rotation: [0, 0, 0],
-		leaf: { kind: 'form', form: form.form, materialId, castShadow, receiveShadow },
-	};
-}
 
 function writeDefinition(
 	source: ProjectEnvelope,
@@ -94,6 +83,55 @@ export function pruneObjectDefinitions(source: ProjectEnvelope): ProjectEnvelope
 			),
 		},
 	};
+}
+
+function promoteDefinition(
+	source: ProjectEnvelope,
+	root: SceneEntity | undefined,
+	componentId: string | null,
+	revision: string,
+	take: (kind: string) => string | null,
+) {
+	if (
+		root?.kind !== 'form' ||
+		componentId !== null ||
+		root.rotation[0] !== 0 ||
+		root.rotation[2] !== 0 ||
+		root.materialInstanceId !== undefined ||
+		root.scale !== undefined
+	) {
+		return refuse('unsupported-object', 'Choose an upright native form with a catalogue Finish.');
+	}
+	if (source.units.scene.data.clusters?.some((cluster) => cluster.memberIds.includes(root.id))) {
+		return refuse('already-grouped', 'Ungroup this form before making it an assembly.');
+	}
+	const definitionId = take('object-definition');
+	const id = take('object-component');
+	if (
+		!definitionId ||
+		!id ||
+		source.units.resources.data.resources.some((entry) => entry.id === definitionId)
+	) {
+		return refuse('invalid-allocation', 'Capture a fresh definition and part ID.');
+	}
+	const { position, rotation, name, form, materialId, castShadow, receiveShadow } = root;
+	const assembly: SceneAssemblyEntity = {
+		kind: 'assembly',
+		id: root.id,
+		name,
+		position,
+		rotation,
+		definitionId,
+		definitionRevision: revision,
+	};
+	const component: ObjectComponent = {
+		id,
+		name,
+		position: [0, 0, 0],
+		rotation: [0, 0, 0],
+		leaf: { kind: 'form', form, materialId, castShadow, receiveShadow },
+	};
+	return { kind: 'promoted' as const, root: assembly, component };
 }
 
 function duplicateDefinition(
@@ -197,40 +235,11 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 	let definition: ObjectDefinition;
 	let changedPart: string | null = null;
 	if (action === 'promote') {
-		if (
-			root?.kind !== 'form' ||
-			target.componentId !== null ||
-			root.rotation[0] !== 0 ||
-			root.rotation[2] !== 0 ||
-			root.materialInstanceId !== undefined ||
-			root.scale !== undefined
-		) {
-			return refuse('unsupported-object', 'Choose an upright native form with a catalogue Finish.');
-		}
-		if (scene.clusters?.some((cluster) => cluster.memberIds.includes(root.id))) {
-			return refuse('already-grouped', 'Ungroup this form before making it an assembly.');
-		}
-		const definitionId = take('object-definition');
-		const id = take('object-component');
-		if (
-			!definitionId ||
-			!id ||
-			source.units.resources.data.resources.some((entry) => entry.id === definitionId)
-		) {
-			return refuse('invalid-allocation', 'Capture a fresh definition and part ID.');
-		}
-		const { position, rotation, name } = root;
-		next = {
-			kind: 'assembly',
-			id: root.id,
-			name,
-			position,
-			rotation,
-			definitionId,
-			definitionRevision: revision,
-		};
-		definition = { components: [componentFromForm(root, id)] };
-		changedPart = id;
+		const result = promoteDefinition(source, root, target.componentId, revision, take);
+		if (result.kind === 'rejected') return result;
+		next = result.root;
+		definition = { components: [result.component] };
+		changedPart = result.component.id;
 	} else {
 		if (root?.kind !== 'assembly') return refuse('missing-object', 'Choose an assembly.');
 		const previous = objectDefinitionOf(source, root)?.objectDefinition;
