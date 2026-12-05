@@ -48,11 +48,16 @@
 		void selectionKey;
 		return stageLayout(services.stage.snapshot());
 	});
+	const geometry = $derived.by(() => {
+		void revision;
+		void selectionKey;
+		return services.stage.snapshot().domain.geometry;
+	});
 	const voidRecord = $derived<LayoutVoid | null>(
 		voidId === null ? null : (document.voids.find((entry) => entry.id === voidId) ?? null)
 	);
 	const model = $derived<VoidCardModel | null>(
-		voidRecord === null ? null : voidCardModel(document, voidRecord)
+		voidRecord === null ? null : voidCardModel(document, geometry, voidRecord)
 	);
 	const edits = $derived(voidEdits(services, document));
 	const actions = $derived(
@@ -229,7 +234,10 @@
 				<p class="empty">No flat carrier meets this opening at its current size.</p>
 			{/if}
 			{#if model.obstructions.length > 0}
-				<p class="stops-at">Stops at {model.obstructions.map(({ name }) => name).join(' · ')}</p>
+				<p class="stops-at">
+					Stops at {model.obstructions[0]!.name}{#if model.obstructions.length > 1} · {model.obstructions.length - 1} lower
+						membrane{model.obstructions.length > 2 ? 's' : ''} stay whole{/if}
+				</p>
 			{/if}
 		</div>
 

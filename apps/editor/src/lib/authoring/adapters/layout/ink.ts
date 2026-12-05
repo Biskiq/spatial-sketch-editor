@@ -16,6 +16,7 @@
  *  buffer it reports is the adapter's draft.
  */
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+import type { VoidInkProposal } from './void-ink-session';
 
 /** The dock tool's contributed task and Find-entry id. */
 export const LAYOUT_INK_TASK = 'layout-ink';
@@ -396,6 +397,8 @@ export type InkPaletteSnapshot = {
 	/** The Opening candidate while that reading is armed; `null` for the Wall reading. */
 	readonly opening: InkOpeningSnapshot | null;
 	readonly room?: RoomInkSnapshot;
+	/** The void proposal waiting for target choices and acceptance. */
+	readonly proposal?: VoidInkProposal | null;
 	/** V1c/V3c — the Terrace/Roof draft, read from the region drawing session. */
 	readonly region?: {
 		readonly role: 'floor' | 'overhead';
@@ -443,6 +446,8 @@ export type InkController = {
 	 * exact center; a typed offset is used exactly (never clamped).
 	 */
 	readonly placeOpening: (offsetText: string) => void;
+	/** Include or exclude one discovered target from the pending void proposal. */
+	readonly setVoidTarget?: (regionId: string, chosen: boolean) => void;
 	/** Finish the chain as it stands (open chain or explicit ring). */
 	readonly finish: () => void;
 	/** Close the ring and finish it in one accepted step. */

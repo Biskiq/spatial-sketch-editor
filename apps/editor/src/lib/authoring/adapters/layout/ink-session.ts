@@ -539,6 +539,7 @@ export function createInkSession(
 			},
 			setOpeningOptions: (options) => opening.setOptions(options),
 			placeOpening: (offsetText) => opening.placeAtOffset(offsetText),
+			setVoidTarget: (regionId, chosen) => voidInk.setTarget(regionId, chosen),
 			finish: () => {
 				if (memory.reading === 'room') {
 					room.finish();
@@ -548,7 +549,7 @@ export function createInkSession(
 					region.finish();
 					return;
 				}
-				if (memory.reading === 'void') return;
+				if (memory.reading === 'void') return void voidInk.accept();
 				if (memory.reading === 'wall' && memory.wallMode === 'arc') {
 					if (draft.points.length < 2 || inkArcApex === null) {
 						inkNotice = 'An Arc needs a start, an end and a bulge.';
@@ -610,8 +611,7 @@ export function createInkSession(
 			},
 		};
 		publishInkSurface({ snapshot: snapshotForPalette, controller });
-	}
-
+		}
 	/** Append one deliberate point, closing the ring when it returns to the start. */
 	function appendInkPoint(next: ChainDraftPoint): void {
 		if (draft.points.length === 0) {

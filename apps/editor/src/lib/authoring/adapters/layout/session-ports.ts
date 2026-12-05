@@ -93,6 +93,10 @@ export type LayoutSessionPorts = {
 	readonly services: StageAdapterServices;
 	/** The accepted Layout document this binding was built from. */
 	readonly document: LayoutDocumentWallFirst;
+	/**
+	 * The full accepted Layout, when the binding's `document` is a Level
+	 * projection. Void discovery and acceptance address carriers on any Level.
+	 */
 	readonly levelId: string;
 	/** ML8: the working Level's datum; creation's pointer plane and candidates stand on it. */
 	readonly datumMeters: number;

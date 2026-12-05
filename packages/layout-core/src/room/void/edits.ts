@@ -88,8 +88,7 @@ function withContour(
 	if (!finitePoint(contour.center))
 		return voidReject('invalid_value', 'Void centre must be finite', [voidRecord.id]);
 	const contourMessage = contourIssue(contour);
-	if (contourMessage !== null)
-		return voidReject('invalid_value', contourMessage, [voidRecord.id]);
+	if (contourMessage !== null) return voidReject('invalid_value', contourMessage, [voidRecord.id]);
 	return finalizeVoidCandidate(
 		withVoid(document, voidRecord.id, { ...voidRecord, contour: canonicalContour(contour) }),
 		operation,
@@ -106,12 +105,19 @@ export function planMoveVoid(
 	delta: LayoutVec2,
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
-	if (!finitePoint(delta)) return voidReject('invalid_value', 'Opening move delta must be finite', [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (!finitePoint(delta))
+		return voidReject('invalid_value', 'Opening move delta must be finite', [voidId]);
 	if (delta[0] === 0 && delta[1] === 0)
 		return voidReject('no_op', `Opening '${voidId}' already has that position`, [voidId]);
 	const [x, z] = voidRecord.contour.center;
-	return withContour(document, voidRecord, { ...voidRecord.contour, center: [x + delta[0], z + delta[1]] }, 'void-move');
+	return withContour(
+		document,
+		voidRecord,
+		{ ...voidRecord.contour, center: [x + delta[0], z + delta[1]] },
+		'void-move',
+	);
 }
 
 /** Resize the rectangle about its own centre. */
@@ -121,7 +127,8 @@ export function planSetVoidSize(
 	size: { readonly width: number; readonly depth: number },
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
 	if (voidRecord.contour.width === size.width && voidRecord.contour.depth === size.depth)
 		return voidReject('no_op', `Opening '${voidId}' already has that size`, [voidId]);
 	return withContour(document, voidRecord, { ...voidRecord.contour, ...size }, 'void-contour');
@@ -134,13 +141,19 @@ export function planRotateVoid(
 	rotation: number,
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
 	if (!Number.isFinite(rotation))
 		return voidReject('invalid_value', 'Opening rotation must be finite', [voidId]);
 	const canonical = normalizeVoidRotation(rotation);
 	if (canonical === voidRecord.contour.rotation)
 		return voidReject('no_op', `Opening '${voidId}' already has that rotation`, [voidId]);
-	return withContour(document, voidRecord, { ...voidRecord.contour, rotation: canonical }, 'void-rotate');
+	return withContour(
+		document,
+		voidRecord,
+		{ ...voidRecord.contour, rotation: canonical },
+		'void-rotate',
+	);
 }
 
 /** Set the floor-local absent-material band. */
@@ -150,7 +163,8 @@ export function planSetVoidSpan(
 	span: { readonly bottom: number; readonly top: number },
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
 	const message = spanIssue(span);
 	if (message !== null) return voidReject('invalid_value', message, [voidId]);
 	if (voidRecord.span.bottom === span.bottom && voidRecord.span.top === span.top)
@@ -172,7 +186,8 @@ export function planSetVoidCuts(
 	cuts: readonly string[],
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
 	const canonical = [...cuts].sort();
 	if (canonical.length === 0)
 		return voidReject('invalid_value', 'An opening needs at least one explicit target', [voidId]);
@@ -182,8 +197,7 @@ export function planSetVoidCuts(
 	)
 		return voidReject('no_op', `Opening '${voidId}' already has those targets`, [voidId]);
 	const message = cutsIssue(document, canonical);
-	if (message !== null)
-		return voidReject(message.code, message.message, [voidId], message.issues);
+	if (message !== null) return voidReject(message.code, message.message, [voidId], message.issues);
 	return finalizeVoidCandidate(
 		withVoid(document, voidId, { ...voidRecord, cuts: canonical }),
 		'void-cuts',
@@ -198,8 +212,10 @@ export function planRenameVoid(
 	patch: { readonly name?: string | null },
 ): VoidPlan {
 	const voidRecord = findVoid(document, voidId);
-	if (voidRecord === undefined) return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
-	if (!('name' in patch)) return voidReject('no_op', `Opening '${voidId}' has no name change`, [voidId]);
+	if (voidRecord === undefined)
+		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
+	if (!('name' in patch))
+		return voidReject('no_op', `Opening '${voidId}' has no name change`, [voidId]);
 	const value = patch.name;
 	if (value === null) {
 		if (voidRecord.name === undefined)

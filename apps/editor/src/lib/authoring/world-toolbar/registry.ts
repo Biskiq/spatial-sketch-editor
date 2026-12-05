@@ -12,6 +12,7 @@ export type WorldToolId =
 	| 'select'
 	| 'walls'
 	| 'opening'
+	| 'cut'
 	| 'stair'
 	| 'building'
 	| 'room'
@@ -114,6 +115,14 @@ export const WORLD_TOOLS: readonly WorldTool[] = [
 				options: [{ label: 'Square' }, { label: 'Arch' }, { label: 'Pointed', disabled: true }],
 			},
 		],
+	},
+	{
+		id: 'cut',
+		label: 'Cut opening',
+		icon: 'opening',
+		family: 'build',
+		stage: 'landed',
+		summary: 'Cut a rectangular opening through flat slabs and ceilings.',
 	},
 	{
 		id: 'stair',
@@ -325,7 +334,7 @@ export const WORLD_FAMILIES: readonly WorldFamily[] = [
 		icon: 'fam-build',
 		accent: '#c2643f',
 		defaultTool: 'walls',
-		tools: ['walls', 'opening', 'stair', 'building', 'room', 'slice'],
+		tools: ['walls', 'opening', 'cut', 'stair', 'building', 'room', 'slice'],
 	},
 	{
 		id: 'form',

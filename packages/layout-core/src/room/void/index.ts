@@ -8,9 +8,10 @@ export {
 	planSetVoidSize,
 	planSetVoidSpan,
 } from './edits';
-export { discoverVoidColumn } from './targets';
+export { discoverVoidColumn, voidColumnSpanForTargets } from './targets';
 export type {
 	VoidColumn,
+	VoidColumnObstruction,
 	VoidColumnTarget,
 	VoidContourInput,
 	VoidCreateIntent,

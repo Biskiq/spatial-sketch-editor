@@ -97,6 +97,7 @@ export function snapshotForPalette(state: InkPaletteState): InkPaletteSnapshot {
 			box: null,
 			readings: paletteReadings(state.contributedReadings()),
 			opening: null,
+			proposal: view.proposal,
 			points: view.points,
 			closed: false,
 			canFinish: false,

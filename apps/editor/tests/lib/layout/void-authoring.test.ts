@@ -7,7 +7,7 @@
  * the Card's target list distinguishes a listed target from one no longer met,
  * and a datum edit warns without blocking.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import {
 	compileLayoutDocumentFreshly,
@@ -22,6 +22,14 @@ import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { buildPaperPlan, type PaperVoid } from '$lib/authoring/stage/paper-plan';
 import { buildRegionMeshGeometry } from '$lib/render/layout/region-mesh-builder';
 import { voidCardModel } from '$lib/authoring/adapters/layout/layout-void-card-actions';
+import { createVoidInkSession, pickVoidCarrier } from '$lib/authoring/adapters/layout/void-ink-session';
+import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
+import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+
+vi.mock('$lib/authoring/stage/unit-stage-source', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/authoring/stage/unit-stage-source')>();
+	return { ...actual, stageUnitRevision: () => 'test-content-revision' };
+});
 import { levelDatumOpeningWarnings } from '$lib/authoring/adapters/layout/level-card';
 
 const box = (x0: number, z0: number, x1: number, z1: number): LayoutVec2[] => [
@@ -75,6 +83,12 @@ const EMPTY_PROJECTION = { footprints: [] } as const;
 
 function paperVoids(source: LayoutDocumentWallFirst): readonly PaperVoid[] {
 	return compiledLayoutVoids(source);
+}
+
+function geometryOf(source: LayoutDocumentWallFirst) {
+	const { geometry, issues } = compileLayoutDocumentFreshly(source);
+	if (issues.length > 0) throw new Error(JSON.stringify(issues));
+	return geometry;
 }
 
 describe('ML10 Paper symbology', () => {
@@ -145,7 +159,7 @@ describe('ML10 render and picking geometry', () => {
 describe('ML10 Opening Card readings', () => {
 	it('lists a met target and then reports it as no longer cut when the contour leaves it', () => {
 		const source = document();
-		const met = voidCardModel(source, source.voids[0]!);
+		const met = voidCardModel(source, geometryOf(source), source.voids[0]!);
 		expect(met.targets).toHaveLength(1);
 		expect(met.targets[0]).toMatchObject({
 			listed: true,
@@ -166,7 +180,7 @@ describe('ML10 Opening Card readings', () => {
 				},
 			],
 		};
-		const stale = voidCardModel(moved, moved.voids[0]!);
+		const stale = voidCardModel(moved, geometryOf(moved), moved.voids[0]!);
 		expect(stale.targets[0]).toMatchObject({
 			listed: true,
 			met: false,
@@ -176,7 +190,7 @@ describe('ML10 Opening Card readings', () => {
 			...source,
 			voids: [{ ...source.voids[0]!, span: { bottom: -0.3, top: -0.26 } }],
 		};
-		expect(voidCardModel(shortSpan, shortSpan.voids[0]!).targets[0]).toMatchObject({
+		expect(voidCardModel(shortSpan, geometryOf(shortSpan), shortSpan.voids[0]!).targets[0]).toMatchObject({
 			listed: true,
 			met: false,
 		});
@@ -196,7 +210,7 @@ describe('ML10 Opening Card readings', () => {
 				},
 			],
 		});
-		expect(voidCardModel(withFloor, withFloor.voids[0]!).obstructions.map(({ name }) => name)).toEqual([
+		expect(voidCardModel(withFloor, geometryOf(withFloor), withFloor.voids[0]!).obstructions.map(({ name }) => name)).toEqual([
 			'ground-floor',
 		]);
 
@@ -218,9 +232,240 @@ describe('ML10 Opening Card readings', () => {
 			],
 			voids: [{ ...source.voids[0]!, cuts: ['ground-ceiling'] }],
 		});
-		const lowerModel = voidCardModel(lower, lower.voids[0]!);
+		const lowerModel = voidCardModel(lower, geometryOf(lower), lower.voids[0]!);
 		expect(lowerModel.column!.hostRegionId).toBe('ground-ceiling');
 		expect(lowerModel.targets.map(({ target }) => target.regionId)).toEqual(['ground-ceiling']);
+	});
+
+	it('lists each discovered target once when the authored span no longer reaches it', () => {
+		const base = document();
+		const source: LayoutDocumentWallFirst = {
+			...base,
+			regions: [
+				...base.regions,
+				{
+					id: 'ground-ceiling',
+					levelId: 'ground',
+					role: 'overhead',
+					footprint: { kind: 'polygon', points: box(4, 3, 8, 5) },
+					elevation: 3.5,
+					thickness: 0.25,
+					form: { kind: 'flat' },
+					intendedGaps: [],
+				},
+			],
+			voids: [
+				{
+					...base.voids[0]!,
+					cuts: ['slab', 'ground-ceiling'],
+					span: { bottom: -0.4, top: -0.4 },
+				},
+			],
+		};
+		const model = voidCardModel(source, geometryOf(source), source.voids[0]!);
+		expect(model.targets.map(({ target }) => target.regionId)).toEqual([
+			'slab',
+			'ground-ceiling',
+		]);
+		expect(model.targets.find(({ target }) => target.regionId === 'slab')!.met).toBe(false);
+		expect(
+			model.targets.find(({ target }) => target.regionId === 'ground-ceiling')!.met,
+		).toBe(true);
+	});
+});
+
+describe('ML10 Ink carrier plane', () => {
+	it('picks through the viewport ray and draws on the picked carrier plane, not the horizon', () => {
+		const rays: (readonly [number, number])[] = [];
+		const planes: number[] = [];
+		const context = {
+			evaluation: { rect: { left: 10, top: 20 } },
+			ray: (css: readonly [number, number]) => {
+				rays.push(css);
+				return {};
+			},
+			pickScene: () => ({ layoutKind: 'region', layoutId: 'slab', worldPoint: [2, 4, 3] }),
+			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => {
+				planes.push(plane.originMeters[1]);
+				return { kind: 'intersected', worldPoint: [2, plane.originMeters[1], 3] };
+			},
+		} as unknown as StageAdapterContext;
+		const pick = pickVoidCarrier({
+			context,
+			css: [4, 5],
+			fallbackWorldY: 0,
+		});
+		expect(pick).toEqual({ point: [2, 3], hostRegionId: 'slab', worldY: 4 });
+		// The pick and the working-plane projection consume the same translated
+		// viewport ray; the plane is the carrier's world height, not the horizon.
+		expect(rays).toEqual([
+			[14, 25],
+			[14, 25],
+		]);
+		expect(planes).toEqual([4]);
+	});
+
+	it('keeps the horizon when the 3D pick is not a flat carrier', () => {
+		const context = {
+			evaluation: { rect: { left: 0, top: 0 } },
+			ray: () => ({}),
+			pickScene: () => ({
+				layoutKind: 'object',
+				layoutId: 'stair-1',
+				worldPoint: [2, 1.8, 3],
+			}),
+			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
+				kind: 'intersected',
+				worldPoint: [1, plane.originMeters[1], 2],
+			}),
+		} as unknown as StageAdapterContext;
+		expect(
+			pickVoidCarrier({ context, css: [0, 0], fallbackWorldY: 4 }),
+		).toEqual({ point: [1, 2], hostRegionId: null, worldY: 4 });
+	});
+
+	it('keeps the horizon when Plan has no scene hit', () => {
+		const context = {
+			evaluation: { rect: { left: 0, top: 0 } },
+			ray: () => ({}),
+			pickScene: () => null,
+			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
+				kind: 'intersected',
+				worldPoint: [1, plane.originMeters[1], 2],
+			}),
+		} as unknown as StageAdapterContext;
+		expect(
+			pickVoidCarrier({ context, css: [0, 0], fallbackWorldY: 1.5 }),
+		).toEqual({ point: [1, 2], hostRegionId: null, worldY: 1.5 });
+	});
+
+	it('keeps the horizon when Plan sees the roof through the working Level', () => {
+		const context = {
+			evaluation: { rect: { left: 0, top: 0 }, orthographicWeight: 1, renderedReading: 'plan' },
+			ray: () => ({}),
+			pickScene: () => ({ layoutKind: 'region', layoutId: 'slab-roof', worldPoint: [2, 6.3, 3] }),
+			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
+				kind: 'intersected',
+				worldPoint: [2, plane.originMeters[1], 3],
+			}),
+		} as unknown as StageAdapterContext;
+		expect(
+			pickVoidCarrier({ context, css: [0, 0], fallbackWorldY: 3.2 }),
+		).toEqual({ point: [2, 3], hostRegionId: null, worldY: 3.2 });
+	});
+});
+
+describe('ML10 Ink pre-commit proposal', () => {
+	it('reviews discovered targets, excludes one, refuses an empty cuts list and then accepts', async () => {
+		const base = document({ voids: [] });
+		const source: LayoutDocumentWallFirst = {
+			...base,
+			regions: [
+				...base.regions,
+				{
+					id: 'ground-ceiling',
+					levelId: 'ground',
+					role: 'overhead',
+					footprint: { kind: 'polygon', points: box(4, 3, 8, 5) },
+					elevation: 3.5,
+					thickness: 0.25,
+					form: { kind: 'flat' },
+					intendedGaps: [],
+				},
+			],
+		};
+		const geometry = geometryOf(source);
+		const accepted: {
+			readonly intent: {
+				readonly payload?: unknown;
+				readonly [key: string]: unknown;
+			};
+		}[] = [];
+		const selected: string[] = [];
+		const services = {
+			stage: {
+				notifySurfaceChange: () => {},
+				heightSheet: () => undefined,
+				snapshot: () => ({
+					domain: { datumMeters: 4, geometry, unitRevisions: { layout: 1 } },
+					acceptedRevision: { projectId: 'project' },
+				}),
+				acquireGesture: () => ({
+					kind: 'granted',
+					owner: 'layout-void-draw',
+					lease: { active: true, release: () => {} },
+				}),
+			},
+			authoring: {
+				accept: async (intent: unknown) => {
+					accepted.push({ intent: intent as never });
+					return { kind: 'accepted' };
+				},
+				acceptedRevision: () => ({ revisionId: 'revision' }),
+			},
+		} as unknown as StageAdapterServices;
+		let cursor: [number, number] = [2, 3];
+		const context = {
+			evaluation: { rect: { left: 0, top: 0 } },
+			ray: () => ({}),
+			pickScene: () => ({
+				layoutKind: 'region',
+				layoutId: 'slab',
+				worldPoint: [2, 4, 3],
+			}),
+			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
+				kind: 'intersected',
+				worldPoint: [cursor[0], plane.originMeters[1], cursor[1]],
+			}),
+		} as unknown as StageAdapterContext;
+		const session = createVoidInkSession({
+			services,
+			document: source,
+			levelId: 'upper',
+			inkTaskOpen: () => true,
+			publish: () => {},
+			select: (kind, id) => selected.push(`${kind}:${id}`),
+		});
+		session.pointer({ phase: 'down', css: [10, 10], evaluationId: 'e1' }, context);
+		cursor = [5, 5];
+		session.pointer({ phase: 'move', css: [60, 60], evaluationId: 'e1' }, context);
+		// A surface publish refreshes the evaluation id mid-press; the captured
+		// gesture lease, not that id, still owns the drag.
+		session.pointer({ phase: 'move', css: [70, 70], evaluationId: 'e2' }, context);
+		session.pointer({ phase: 'up', css: [60, 60], evaluationId: 'e1' }, context);
+		const proposal = session.snapshot().proposal;
+		expect(proposal).not.toBeNull();
+		expect(proposal!.targets).toEqual([
+			{ regionId: 'slab', name: 'slab', chosen: true },
+			{ regionId: 'ground-ceiling', name: 'ground-ceiling', chosen: true },
+		]);
+		expect(accepted).toHaveLength(0);
+
+		session.setTarget('slab', false);
+		const ceilingOnly = session.snapshot().proposal!;
+		expect(ceilingOnly.targets[0]!.chosen).toBe(false);
+		// Excluding the highest target lowers the top to the remaining carrier's
+		// band instead of leaving a cut through the air above it.
+		expect(ceilingOnly.span.top).toBeCloseTo(-0.24, 9);
+		expect(ceilingOnly.span.bottom).toBeCloseTo(-0.51, 9);
+		session.setTarget('ground-ceiling', false);
+		await session.accept();
+		expect(session.snapshot().refusal).toContain('at least one target');
+		expect(accepted).toHaveLength(0);
+
+		session.setTarget('ground-ceiling', true);
+		await session.accept();
+		expect(accepted).toHaveLength(1);
+		const payload = accepted[0]!.intent.payload as {
+			readonly cuts: readonly string[];
+			readonly top: number;
+			readonly bottom: number;
+		};
+		expect(payload.cuts).toEqual(['ground-ceiling']);
+		expect(payload.top).toBeCloseTo(-0.24, 9);
+		expect(payload.bottom).toBeCloseTo(-0.51, 9);
+		expect(session.snapshot().proposal).toBeNull();
+		expect(selected).toHaveLength(1);
 	});
 });
 

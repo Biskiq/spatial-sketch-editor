@@ -320,6 +320,7 @@ export { overheadHostFacets, stageSurfaceOffersSupport } from './floor-support/s
 
 export {
 	discoverVoidColumn,
+	voidColumnSpanForTargets,
 	planCreateVoid,
 	planMoveVoid,
 	planRemoveVoid,
@@ -332,6 +333,7 @@ export {
 
 export type {
 	VoidColumn,
+	VoidColumnObstruction,
 	VoidColumnTarget,
 	VoidContourInput,
 	VoidCreateIntent,

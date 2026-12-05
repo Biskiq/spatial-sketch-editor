@@ -34,6 +34,12 @@ import { createStageShellSelection } from './stage-shell-selection';
 import type { StageHeadFindEntry } from './stage-contribution-view';
 import { stageArmedDockId } from './stage-contribution-view';
 import type { WorldScope } from '../shell/world-index-model';
+import {
+	INK_READING_BY_WORLD_TOOL,
+	INK_WORLD_TOOLS,
+	WORLD_TOOL_BY_READING,
+	type VoidInkReading,
+} from './stage-shell-ink-tools';
 
 export type StageShellCommandInput = {
 	readonly facade: () => StageFacade | null;
@@ -279,10 +285,8 @@ export function createStageShellCommands(input: StageShellCommandInput) {
 	}
 
 	/** The World row tool an Ink reading belongs to: Wall is `walls`, Roof is `roofline`. */
-	function worldToolOfReading(
-		reading: 'wall' | 'opening' | 'room' | 'terrace' | 'roof',
-	): WorldToolId {
-		return reading === 'wall' ? 'walls' : reading === 'roof' ? 'roofline' : reading;
+	function worldToolOfReading(reading: VoidInkReading): WorldToolId {
+		return WORLD_TOOL_BY_READING[reading];
 	}
 
 	/** The Living Draft row's one bridge into the existing dock/host controllers. */
@@ -302,19 +306,13 @@ export function createStageShellCommands(input: StageShellCommandInput) {
 			selectTool();
 			return;
 		}
-		if (
-			id === 'walls' ||
-			id === 'opening' ||
-			id === 'room' ||
-			id === 'terrace' ||
-			id === 'roofline'
-		) {
+		if (INK_WORLD_TOOLS.has(id)) {
 			const key = input.dockKeys().find((candidate) => candidate.slot === 'ink');
 			if (key === undefined) {
 				input.notice('Ink is not available in this project.');
 				return;
 			}
-			const reading = id === 'walls' ? 'wall' : id === 'roofline' ? 'roof' : id;
+			const reading = INK_READING_BY_WORLD_TOOL[id]!;
 			shell.setInkReading(reading);
 			armDockTool({ id: key.id, adapterId: key.adapterId });
 			inkSurface()?.controller.setReading(reading);

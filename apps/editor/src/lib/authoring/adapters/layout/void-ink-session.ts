@@ -12,7 +12,7 @@
  */
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { discoverVoidColumn } from '@portfolio/layout-core/room';
+import { discoverVoidColumn, voidColumnSpanForTargets } from '@portfolio/layout-core/room';
 import type {
 	StageAdapterContext,
 	StageCandidatePreview,
@@ -27,18 +27,70 @@ import {
 
 import type { LayoutSessionPorts } from './session-ports';
 import { candidatePreviewOf } from './candidate-preview';
-import { pointerWorkingPlanePoint } from './stage-pointer';
+import { pointerViewportRay, pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import { voidCreateIntent, voidIdFromCapture } from './void-planners';
 
 /** The smallest opening the tool authors, in meters. */
 export const VOID_MIN_SIDE_METERS = 0.05;
 
+/**
+ * The carrier and exact plane a first press names.
+ *
+ * The pick and the working-plane projection must consume the same viewport
+ * ray. A 3D pick also returns its world point: the rectangle is drawn on the
+ * carrier's own plane, not the session horizon, so opposite corners stay under
+ * the pointer when the picked carrier sits at another elevation. Plan is
+ * orthographic, so a scene hit there is the roof seen down through the Level,
+ * not a carrier choice: Plan keeps the horizon.
+ */
+export function pickVoidCarrier(input: {
+	readonly context: StageAdapterContext;
+	readonly css: readonly [number, number];
+	readonly fallbackWorldY: number;
+	readonly priorWorldY?: number | null;
+}): {
+	readonly point: LayoutVec2;
+	readonly hostRegionId: string | null;
+	readonly worldY: number;
+} | null {
+	const ray = pointerViewportRay(input.context, input.css);
+	const plan = input.context.evaluation.renderedReading === 'plan';
+	const hit = plan || ray === null ? null : input.context.pickScene(ray);
+	const pickedCarrier = hit !== null && hit.layoutKind === 'region' ? hit : null;
+	const hostRegionId = pickedCarrier === null ? null : (pickedCarrier.layoutId ?? null);
+	// Only a picked carrier names a different drawing plane. A hit on a Wall,
+	// stair or other object is not a carrier authority: keep the working horizon
+	// rather than projecting the rectangle onto that object's height.
+	const worldY =
+		input.priorWorldY ??
+		(pickedCarrier === null ? input.fallbackWorldY : pickedCarrier.worldPoint[1]);
+	const point = pointerWorkingPlanePoint(input.context, input.css, worldY);
+	return point === null ? null : { point: [point[0], point[1]], hostRegionId, worldY };
+}
+
 export type VoidInkSnapshot = {
 	readonly points: readonly LayoutVec2[];
 	readonly elevation: number;
 	readonly hint: string;
 	readonly refusal: string | null;
+	/** The proposal awaiting the creator's target choices, before planCreateVoid. */
+	readonly proposal: VoidInkProposal | null;
+};
+
+export type VoidInkProposal = {
+	readonly targets: readonly {
+		readonly regionId: string;
+		readonly name: string;
+		readonly chosen: boolean;
+	}[];
+	readonly obstructions: readonly {
+		readonly kind: string;
+		readonly name: string;
+		readonly top: number;
+		readonly bottom: number;
+	}[];
+	readonly span: { readonly bottom: number; readonly top: number };
 };
 
 type Press = {
@@ -55,6 +107,18 @@ export function createVoidInkSession(
 	},
 ) {
 	const { services, document, levelId } = ports;
+	/**
+	 * The adapter's `document` can be the working Level projection; discovery
+	 * and acceptance read the full Layout document so a carrier picked on
+	 * another Level is a real Region with its authored name, and the created
+	 * opening is authored on that carrier's Level.
+	 */
+	function fullDocument() {
+		// The binding context can be scoped to the working Level. Discovery still
+		// uses compiled geometry for Levels and elevations; this document supplies
+		// the authored names and forms available to the binding.
+		return document;
+	}
 	let points: LayoutVec2[] = [];
 	let hoverPoint: LayoutVec2 | null = null;
 	let press: Press | null = null;
@@ -63,6 +127,16 @@ export function createVoidInkSession(
 	let capture: LayoutIdCapture | null = null;
 	let lease: GestureAcquisition | null = null;
 	let committing = false;
+	let drawWorldY: number | null = null;
+	let pending: {
+		readonly levelId: string;
+		readonly center: LayoutVec2;
+		readonly width: number;
+		readonly depth: number;
+		readonly ring: readonly LayoutVec2[];
+		readonly column: NonNullable<ReturnType<typeof discoverVoidColumn>>;
+		readonly chosen: Set<string>;
+	} | null = null;
 
 	function publish(): void {
 		services.stage.notifySurfaceChange();
@@ -81,6 +155,8 @@ export function createVoidInkSession(
 		refusal = null;
 		hostRegionId = null;
 		capture = null;
+		drawWorldY = null;
+		pending = null;
 		endLease();
 	}
 
@@ -114,7 +190,7 @@ export function createVoidInkSession(
 		return anchor !== undefined && hoverPoint !== null ? boxRing(anchor, hoverPoint) : [];
 	}
 
-	async function commit(ring: readonly LayoutVec2[]): Promise<void> {
+	function propose(ring: readonly LayoutVec2[]): void {
 		if (committing) return;
 		const xs = ring.map(([x]) => x);
 		const zs = ring.map(([, z]) => z);
@@ -129,16 +205,17 @@ export function createVoidInkSession(
 			(Math.min(...xs) + Math.max(...xs)) / 2,
 			(Math.min(...zs) + Math.max(...zs)) / 2,
 		];
-		const column = discoverVoidColumn(document, {
+		const column = discoverVoidColumn(fullDocument(), services.stage.snapshot().domain.geometry, {
 			levelId,
 			contour: { kind: 'rectangle', center, width, depth, rotation: 0 },
 			...(hostRegionId === null ? {} : { hostRegionId }),
+			horizonMeters: sheetWorldHeight(),
 		});
 		if (column === null) {
 			const picked =
 				hostRegionId === null
 					? undefined
-					: document.regions.find((region) => region.id === hostRegionId);
+					: fullDocument().regions.find((region) => region.id === hostRegionId);
 			refusal =
 				picked !== undefined && picked.form.kind !== 'flat'
 					? 'Skylights through sloped roofs come later.'
@@ -148,9 +225,48 @@ export function createVoidInkSession(
 			publish();
 			return;
 		}
-		const cuts = column.targets.map(({ regionId }) => regionId);
-		if (cuts.length === 0) {
+		if (column.targets.length === 0) {
 			refusal = 'That opening would not cut any carrier.';
+			publish();
+			return;
+		}
+		pending = {
+			levelId: column.hostLevelId,
+			center,
+			width,
+			depth,
+			ring,
+			column,
+			chosen: new Set(column.targets.map(({ regionId }) => regionId)),
+		};
+		points = [
+			[center[0] - width / 2, center[1] - depth / 2],
+			[center[0] + width / 2, center[1] + depth / 2],
+		];
+		press = null;
+		hoverPoint = null;
+		refusal = null;
+		publish();
+	}
+
+	async function accept(): Promise<void> {
+		const proposal = pending;
+		if (proposal === null || committing) return;
+		const cuts = proposal.column.targets
+			.map(({ regionId }) => regionId)
+			.filter((regionId) => proposal.chosen.has(regionId));
+		if (cuts.length === 0) {
+			refusal = 'Choose at least one target before creating the opening.';
+			publish();
+			return;
+		}
+		const span = voidColumnSpanForTargets(
+			proposal.column,
+			cuts,
+			proposal.column.hostElevationMeters,
+		);
+		if (span === null) {
+			refusal = 'Those targets no longer meet the opening. Resize it and try again.';
 			publish();
 			return;
 		}
@@ -158,18 +274,18 @@ export function createVoidInkSession(
 		try {
 			const snapshot = services.stage.snapshot();
 			const voidCapture = capture ?? mintLayoutIdCapture();
-			const voidId = voidIdFromCapture(document, voidCapture);
+			const voidId = voidIdFromCapture(fullDocument(), voidCapture);
 			const outcome = await services.authoring.accept(
 				voidCreateIntent({
 					voidId,
-					levelId,
-					center,
-					width,
-					depth,
+					levelId: proposal.levelId,
+					center: proposal.center,
+					width: proposal.width,
+					depth: proposal.depth,
 					rotation: 0,
 					cuts,
-					bottom: column.span.bottom,
-					top: column.span.top,
+					bottom: span.bottom,
+					top: span.top,
 					capture: voidCapture,
 					operationId: globalThis.crypto.randomUUID(),
 					projectId: snapshot.acceptedRevision.projectId,
@@ -193,6 +309,15 @@ export function createVoidInkSession(
 		}
 	}
 
+	function setTarget(regionId: string, chosen: boolean): void {
+		if (pending === null) return;
+		if (pending.chosen.has(regionId) === chosen) return;
+		if (chosen) pending.chosen.add(regionId);
+		else pending.chosen.delete(regionId);
+		refusal = null;
+		publish();
+	}
+
 	function pointer(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
 		if (!ports.inkTaskOpen()) return false;
 		if (intent.phase === 'cancel') {
@@ -200,10 +325,22 @@ export function createVoidInkSession(
 			publish();
 			return true;
 		}
-		const worldY = sheetWorldHeight();
 		if (intent.phase === 'down') {
-			const point = pointerWorkingPlanePoint(ctx, intent.css, worldY);
-			if (point === null) return true;
+			if (pending !== null) return true;
+			// §6.14: the carrier picked under the pointer hosts the opening. A 3D
+			// pick also names the plane the rectangle is drawn on: drawing on the
+			// working horizon would skew opposite corners whenever the carrier is
+			// at another elevation. Plan has no scene hit and uses the horizon.
+			const pick = pickVoidCarrier({
+				context: ctx,
+				css: intent.css,
+				fallbackWorldY: sheetWorldHeight(),
+				priorWorldY: points.length === 0 ? null : drawWorldY,
+			});
+			if (pick === null) return true;
+			const point = pick.point;
+			const picked = pick.hostRegionId;
+			const worldY = pick.worldY;
 			const acquisition = services.stage.acquireGesture({
 				owner: 'layout-void-draw',
 				evaluationId: intent.evaluationId,
@@ -218,12 +355,8 @@ export function createVoidInkSession(
 			refusal = null;
 			if (capture === null) capture = mintLayoutIdCapture();
 			if (points.length === 0) {
-				// §6.14: the carrier picked under the pointer hosts the opening. In 3D
-				// the scene hit names the Region; Plan has no scene hit and the
-				// column's topmost carrier is the fallback.
-				const ray = ctx.ray(intent.css);
-				const hit = ray === null ? null : ctx.pickScene(ray);
-				hostRegionId = hit !== null && hit.layoutKind === 'region' ? (hit.layoutId ?? null) : null;
+				hostRegionId = picked;
+				drawWorldY = worldY;
 				points = [[point[0], point[1]]];
 				press = {
 					evaluationId: intent.evaluationId,
@@ -233,15 +366,18 @@ export function createVoidInkSession(
 				};
 				hoverPoint = [point[0], point[1]];
 			} else {
-				void commit(boxRhombus(points[0]!, [point[0], point[1]]));
+				propose(boxRhombus(points[0]!, [point[0], point[1]]));
 			}
 			publish();
 			return true;
 		}
 		if (intent.phase === 'move') {
-			const point = pointerWorkingPlanePoint(ctx, intent.css, worldY);
+			const point = pointerWorkingPlanePoint(ctx, intent.css, drawWorldY ?? sheetWorldHeight());
 			if (point !== null) hoverPoint = [point[0], point[1]];
-			if (press !== null && intent.evaluationId === press.evaluationId) {
+			// A surface publish may refresh the evaluation id between two samples of
+			// the same captured press. The gesture lease, not this id, owns the
+			// lifetime; a genuine reading change cancels the lease before this runs.
+			if (press !== null) {
 				press.dragging =
 					press.dragging ||
 					isStageDrag({ x: press.css[0], y: press.css[1] }, { x: intent.css[0], y: intent.css[1] });
@@ -252,7 +388,7 @@ export function createVoidInkSession(
 		const current = press;
 		press = null;
 		if (current !== null && intent.phase === 'up' && current.dragging && hoverPoint !== null) {
-			void commit(boxRhombus(current.point, hoverPoint));
+			propose(boxRhombus(current.point, hoverPoint));
 		}
 		endLease();
 		publish();
@@ -266,7 +402,8 @@ export function createVoidInkSession(
 
 	function hover(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
 		if (intent.phase !== 'move') return false;
-		const point = pointerWorkingPlanePoint(ctx, intent.css, sheetWorldHeight());
+		if (pending !== null) return true;
+		const point = pointerWorkingPlanePoint(ctx, intent.css, drawWorldY ?? sheetWorldHeight());
 		if (point === null) return false;
 		hoverPoint = [point[0], point[1]];
 		publish();
@@ -281,9 +418,10 @@ export function createVoidInkSession(
 			return true;
 		}
 		if (intent.kind === 'backtrack') {
-			if (points.length === 0) return false;
+			if (points.length === 0 && pending === null) return false;
 			points = [];
 			press = null;
+			pending = null;
 			publish();
 			return true;
 		}
@@ -291,21 +429,47 @@ export function createVoidInkSession(
 	}
 
 	function snapshot(): VoidInkSnapshot {
+		const datum = services.stage.snapshot().domain.datumMeters;
+		const span =
+			pending === null
+				? null
+				: (voidColumnSpanForTargets(
+						pending.column,
+						[...pending.chosen],
+						pending.column.hostElevationMeters,
+					) ?? pending.column.span);
 		return {
 			points,
-			elevation: sheetLocalHeight(),
+			elevation: drawWorldY === null ? sheetLocalHeight() : drawWorldY - datum,
 			hint: 'Press one corner and drag to the opposite corner, or click two opposite corners.',
 			refusal,
+			proposal:
+				pending === null
+					? null
+					: {
+							targets: pending.column.targets.map(({ regionId, name }) => ({
+								regionId,
+								name,
+								chosen: pending!.chosen.has(regionId),
+							})),
+							obstructions: pending.column.obstructions.map(({ kind, name, top, bottom }) => ({
+								kind,
+								name,
+								top,
+								bottom,
+							})),
+							span: span!,
+						},
 		};
 	}
 
 	function previews(_ctx: StageAdapterContext, y: number): readonly StageCandidatePreview[] {
-		const ring = liveRing();
+		const ring = pending?.ring ?? liveRing();
 		if (ring.length < 3) return [];
 		const { world } = previewCoordinates(y);
 		const first = ring[0]!;
 		const last = ring.at(-1)!;
-		const elevation = y + sheetLocalHeight();
+		const elevation = drawWorldY ?? y + sheetLocalHeight();
 		return [
 			candidatePreviewOf({
 				id: 'layout-void-ink-candidate',
@@ -319,7 +483,7 @@ export function createVoidInkSession(
 		];
 	}
 
-	return { pointer, hover, key, clear, snapshot, previews };
+	return { pointer, hover, key, clear, snapshot, previews, accept, setTarget };
 }
 
 export type VoidInkSession = ReturnType<typeof createVoidInkSession>;

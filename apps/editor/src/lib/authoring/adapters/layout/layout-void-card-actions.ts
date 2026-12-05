@@ -11,9 +11,11 @@ import {
 	discoverVoidColumn,
 	regionVerticalBand,
 	type VoidColumn,
+	type VoidColumnObstruction,
 	type VoidColumnTarget,
 } from '@portfolio/layout-core/room';
 import { layoutVoidWorldSpan } from '@portfolio/layout-core/geometry';
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type {
 	LayoutDocumentWallFirst,
 	LayoutRegion,
@@ -50,7 +52,7 @@ export type VoidCardModel = {
 	/** Every flat carrier in the current column, plus listed targets no longer met. */
 	readonly targets: readonly VoidTargetReading[];
 	/** The carriers that stop the span below the last target (§6.14). */
-	readonly obstructions: readonly VoidColumnTarget[];
+	readonly obstructions: readonly VoidColumnObstruction[];
 	readonly width: number;
 	readonly depth: number;
 	readonly rotationDegrees: number;
@@ -60,6 +62,7 @@ export type VoidCardModel = {
 
 export function voidCardModel(
 	document: LayoutDocumentWallFirst,
+	geometry: CompiledLayoutGeometry,
 	voidRecord: LayoutVoid,
 ): VoidCardModel {
 	const level = document.levels.find((candidate) => candidate.id === voidRecord.levelId);
@@ -80,24 +83,24 @@ export function voidCardModel(
 	const column =
 		document.regions.length === 0
 			? null
-			: (discoverVoidColumn(document, {
+			: (discoverVoidColumn(document, geometry, {
 					...discovery,
 					...(authoredHost === undefined ? {} : { hostRegionId: authoredHost.id }),
-				}) ?? discoverVoidColumn(document, discovery));
+				}) ?? discoverVoidColumn(document, geometry, discovery));
 	const listed = new Set(voidRecord.cuts);
 	// "Met" means the authored span still reaches the target's band as well as
 	// its contour: a listed target the span no longer reaches cuts no material.
 	const reaches = (target: VoidColumnTarget) =>
 		worldSpan[0] < target.top && worldSpan[1] > target.bottom;
-	const met = new Set((column?.targets ?? []).filter(reaches).map(({ regionId }) => regionId));
 	const targets: VoidTargetReading[] = [];
 	for (const target of column?.targets ?? []) {
 		const isListed = listed.has(target.regionId);
 		if (!isListed && !reaches(target)) continue;
 		targets.push({ target, listed: isListed, met: reaches(target) });
 	}
+	const discovered = new Set(targets.map(({ target }) => target.regionId));
 	for (const regionId of voidRecord.cuts) {
-		if (met.has(regionId)) continue;
+		if (discovered.has(regionId)) continue;
 		const region = document.regions.find((candidate) => candidate.id === regionId);
 		targets.push({
 			target: {

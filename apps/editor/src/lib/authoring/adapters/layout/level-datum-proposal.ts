@@ -87,7 +87,18 @@ const stores = new WeakMap<object, LevelDatumProposalStore>();
  * The one store for this adapter epoch. Keyed by the epoch's authoring port,
  * which every Card view and binding of the epoch share; a new epoch starts empty.
  */
-export function levelDatumProposalFor(services: StageAdapterServices): LevelDatumProposalStore {
+const EMPTY_PROPOSAL: LevelDatumProposalStore = {
+	current: () => null,
+	propose: () => null,
+	committable: () => null,
+	setCarry: () => {},
+	clear: () => {},
+};
+
+export function levelDatumProposalFor(
+	services: StageAdapterServices | null,
+): LevelDatumProposalStore {
+	if (services === null) return EMPTY_PROPOSAL;
 	const key = services.authoring;
 	const existing = stores.get(key);
 	if (existing !== undefined) return existing;

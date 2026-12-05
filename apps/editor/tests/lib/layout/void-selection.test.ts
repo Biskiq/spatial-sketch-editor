@@ -189,9 +189,12 @@ describe('ML10 · Plan picks an opening by its contour', () => {
 				{
 					id: 'slab',
 					levelId: 'ground',
-					role: 'overhead',
+					role: 'floor',
 					footprint: { kind: 'polygon', points: box(0, 0, 12, 8) },
-					elevation: 2.5,
+					// A Plan cut at the Ground datum hosts the carrier at that datum;
+					// the earlier fixture sat 2.5 m overhead and only worked through a
+					// scene hit, which Plan must not use as a carrier pick.
+					elevation: 0,
 					thickness: 0.25,
 					form: { kind: 'flat' },
 					intendedGaps: [],
@@ -290,15 +293,19 @@ describe('ML10 · Plan picks an opening by its contour', () => {
 				// so the next projected point and working plane are the same frame.
 				settle(mounted);
 			}
+			// §6.14 keeps the discovered targets reviewable: the second tap opens the
+			// proposal and Create commits it.
+			inkSurface()!.controller.finish();
 			await vi.waitFor(() => {
 				expect(acceptedLayout(mounted).voids).toHaveLength(1);
 			});
 			const authored = acceptedLayout(mounted).voids[0]!;
-			expect(authored.contour.center).toEqual([6, 4.5]);
+			expect(authored.contour.center[0]).toBeCloseTo(6, 9);
+			expect(authored.contour.center[1]).toBeCloseTo(4.5, 9);
 			expect(authored.contour.width).toBeCloseTo(3, 9);
 			expect(authored.contour.depth).toBeCloseTo(2, 9);
 			expect(authored.cuts).toEqual(['slab']);
-			expect(authored.span).toEqual({ bottom: 2.49, top: 2.76 });
+			expect(authored.span).toEqual({ bottom: -0.26, top: 0.01 });
 			expect(mounted.facade.selection()?.sourceKind).toBe('void');
 			// The Ink task keeps the surface; its handles appear when it closes.
 			mounted.session.closeTask();

@@ -75,12 +75,34 @@ export type VoidColumnTarget = {
 
 export type VoidColumn = {
 	readonly levelId: string;
+	/** The Level of the host carrier; the opening is authored here. */
+	readonly hostLevelId: string;
+	/** World elevation of the host Level's datum, from compiled Floors. */
+	readonly hostElevationMeters: number;
 	/** The flat carrier the pointer picked, or the highest meeting one. */
 	readonly hostRegionId: string;
 	/** Flat carriers the opening cuts, the picked host first in top order. */
 	readonly targets: readonly VoidColumnTarget[];
-	/** The storey floor surface that ends the column; it is not cut. */
-	readonly obstructions: readonly VoidColumnTarget[];
+	/** The surfaces that end the column; they are not cut. */
+	readonly obstructions: readonly VoidColumnObstruction[];
 	/** Floor-local span from just above the highest target to just below the lowest obstruction. */
 	readonly span: { readonly bottom: number; readonly top: number };
+};
+
+/**
+ * One physical surface that stops a target column without being a cut target.
+ *
+ * An authored floor-role Region is a storey slab. A Room floor or lid is a
+ * generated membrane from the compiled surface stage: the opening may reach
+ * it, but it must never become a carrier cut by inference.
+ */
+export type VoidColumnObstruction = {
+	readonly kind: 'region' | 'room-floor' | 'room-lid';
+	/** Region id for `region`, Room id for a generated Room membrane. */
+	readonly id: string;
+	readonly levelId: string;
+	readonly name: string;
+	/** World top and bottom of the obstruction surface. */
+	readonly top: number;
+	readonly bottom: number;
 };

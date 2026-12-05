@@ -402,7 +402,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-shell-commands.ts",
-			"lines": 748,
+			"lines": 746,
 			"reason": "The shell command entry keeps tool arming and task lifecycle; hit/source selection and its card links live in stage-shell-selection."
 		},
 		{
@@ -701,7 +701,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-shell-commands.ts",
 			"name": "createStageShellCommands",
 			"line": 85,
-			"lines": 662,
+			"lines": 654,
 			"reason": "One command surface: the armed dock/world tool, contributed tasks and their instrument share the shell state; selection delegates to its own factory."
 		},
 		{
@@ -1191,7 +1191,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 257,
+			"lines": 254,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
