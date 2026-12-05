@@ -105,7 +105,7 @@
 			{#if current.part}
 				{@const part = current.part.part}
 				{@const size = formSizeMeasurement(current.part.form)}
-				<p>Part of {current.root.name} <button type="button" onclick={() => selectObjectPart(services, current.root.id, null)}>Up to object</button></p>
+				<p class="parent">Part of {current.root.name} <button type="button" onclick={() => selectObjectPart(services, current.root.id, null)}>Up to object</button></p>
 				<div class="fields" aria-label="Part position in object frame">
 					{#each axisNames as axis, i}
 						{@render numberField(`Local ${axis} (m)`, part.position[i]!, (value) =>
@@ -155,12 +155,72 @@
 {@render more?.()}
 
 <style>
-	.assembly-fields { display: grid; gap: 0.5rem; padding: 0.5rem 0.75rem; }
-	.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; }
-	label { display: grid; gap: 0.2rem; font-size: 0.75rem; }
-	input, button { min-width: 0; min-height: 2rem; font: inherit; }
-	input { width: 100%; box-sizing: border-box; }
-	fieldset { min-width: 0; }
-	p { margin: 0; }
-	@media (pointer: coarse) { input, button { min-height: 44px; } }
+	.assembly-fields {
+		display: grid;
+		gap: 8px;
+		padding: 8px 12px;
+	}
+	.fields {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 6px;
+	}
+	label, legend {
+		color: var(--shell-ink-2);
+		font-size: 11px;
+	}
+	label {
+		display: grid;
+		gap: 2px;
+	}
+	input, button {
+		min-width: 0;
+		min-height: 30px;
+		border: 1px solid var(--shell-field-line);
+		border-radius: 6px;
+		background: var(--shell-field);
+		color: var(--shell-ink);
+	}
+	input {
+		width: 100%;
+		padding: 0 6px;
+		box-sizing: border-box;
+		font: 12px var(--shell-mono);
+	}
+	button {
+		padding: 4px 10px;
+		font: inherit;
+		cursor: pointer;
+	}
+	input:hover, button:hover {
+		border-color: var(--shell-field-line-strong);
+	}
+	input:focus {
+		background: var(--shell-field-focus);
+		border-color: var(--shell-leaf);
+	}
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
+	}
+	fieldset {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		min-width: 0;
+		margin: 0;
+		padding: 4px 0 0;
+		border: 0;
+	}
+	.parent {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	p { margin: 0; overflow-wrap: anywhere; }
+	@media (pointer: coarse) {
+		input, button { min-height: 44px; }
+	}
 </style>
