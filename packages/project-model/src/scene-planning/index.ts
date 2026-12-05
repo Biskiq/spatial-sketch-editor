@@ -452,9 +452,9 @@ export {
 	rotationForwardVector,
 	turnPointAboutPivot,
 	yawMatrix,
-} from './rigid';
+} from '../scene-rigid';
 
-export type { RotationMatrix } from './rigid';
+export type { RotationMatrix } from '../scene-rigid';
 
 export {
 	resolveSceneOverheadSupport,

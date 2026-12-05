@@ -19,7 +19,7 @@ import {
 } from './operations/support';
 import type { SceneOperationRefusal } from './operations/types';
 import { refusal } from './operations/refusals';
-import { rigidPivot } from './rigid';
+import { rigidPivot } from '../scene-rigid';
 import { resolveSceneSupportAtOrBelow } from './support';
 import type { NormalizedPlacementDefinition } from './types';
 import {

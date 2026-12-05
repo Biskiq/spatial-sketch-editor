@@ -1,5 +1,5 @@
 import { evaluateSceneForm } from './form';
-import { rigidOriginPosition, rigidTurnRotation, eulerXyzToMatrix } from './scene-planning/rigid';
+import { rigidOriginPosition, rigidTurnRotation, eulerXyzToMatrix } from './scene-rigid';
 import type { SceneFormEntity, Vec3 } from './scene';
 import type { ProjectEnvelope, TypedResource } from './units/types';
 
