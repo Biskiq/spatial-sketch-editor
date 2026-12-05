@@ -1,8 +1,8 @@
 {
-  "capturedAt": "2026-12-05T04:38:06.678Z",
+  "capturedAt": "2026-12-05T05:54:49.161Z",
   "editor": "http://localhost:5175",
-  "project1Id": "project:beae125a-b087-434c-b9b6-28610704fdb5",
-  "project2Id": "project:30d8087e-943c-4417-8ba3-6db5b4a93dd3",
+  "project1Id": "project:c36e386f-c8ce-440c-b4c0-62e8bc1df7a3",
+  "project2Id": "project:0b3c2774-e262-4e76-94cb-bc5d72fd56f2",
   "qa3": {
     "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
     "dispDisclosed": true,
@@ -41,8 +41,8 @@
         "height": 856
       },
       "point": {
-        "x": 1350,
-        "y": 750
+        "x": 1380,
+        "y": 763
       },
       "camera": "3D · ArrowUp ×7 · ArrowLeft ×16 before the shelf opens",
       "note": "The press lands on the visible right-hand Wall side, below the shelf (ends y706) and right of the armed Paint tray (ends x1175); the accepted envelope records that wall-side Finish."
@@ -51,60 +51,60 @@
     "afterUndo": "Saved"
   },
   "qa11": {
-    "project2Id": "project:30d8087e-943c-4417-8ba3-6db5b4a93dd3",
+    "project2Id": "project:0b3c2774-e262-4e76-94cb-bc5d72fd56f2",
     "baseline": {
       "webgpu": {
         "rect": {
-          "left": 576,
+          "left": 608,
           "top": 384,
           "width": 96,
           "height": 96
         },
         "pixels": 9216,
         "meanSrgb": [
-          97.99,
-          56.85,
-          78.44
+          98.43,
+          56.99,
+          78.62
         ],
         "meanLinear": [
-          0.14768,
-          0.04463,
-          0.08176
+          0.14889,
+          0.04498,
+          0.08211
         ],
-        "meanChroma": 0.2075,
-        "stdLuma": 0.0637,
-        "edgeEnergy": 0.0117,
+        "meanChroma": 0.2086,
+        "stdLuma": 0.0649,
+        "edgeEnergy": 0.0119,
         "lab": [
-          31.6297,
-          23.9584,
-          -3.6479
+          31.7518,
+          24.0033,
+          -3.5701
         ]
       },
       "webgl2": {
         "rect": {
-          "left": 576,
+          "left": 608,
           "top": 384,
           "width": 96,
           "height": 96
         },
         "pixels": 9216,
         "meanSrgb": [
-          97.99,
-          56.85,
-          78.44
+          98.43,
+          56.99,
+          78.62
         ],
         "meanLinear": [
-          0.14768,
-          0.04463,
-          0.08176
+          0.14889,
+          0.04498,
+          0.08211
         ],
-        "meanChroma": 0.2075,
-        "stdLuma": 0.0637,
-        "edgeEnergy": 0.0117,
+        "meanChroma": 0.2086,
+        "stdLuma": 0.0649,
+        "edgeEnergy": 0.0119,
         "lab": [
-          31.6297,
-          23.9584,
-          -3.6479
+          31.7518,
+          24.0032,
+          -3.57
         ]
       }
     },
@@ -120,13 +120,13 @@
         "failed": []
       },
       "rect": {
-        "left": 576,
+        "left": 608,
         "top": 384,
         "width": 96,
         "height": 96
       },
-      "baselineChroma": 0.2075,
-      "restoredChroma": 0.2075,
+      "baselineChroma": 0.2086,
+      "restoredChroma": 0.2086,
       "deltaE00": 0,
       "stageBackend": "webgpu"
     },
@@ -142,13 +142,13 @@
         "failed": []
       },
       "rect": {
-        "left": 576,
+        "left": 608,
         "top": 384,
         "width": 96,
         "height": 96
       },
-      "baselineChroma": 0.2075,
-      "restoredChroma": 0.2075,
+      "baselineChroma": 0.2086,
+      "restoredChroma": 0.2086,
       "deltaE00": 0,
       "stageBackend": "webgl2"
     }
@@ -167,21 +167,21 @@
       "note": "Canvas ancestor chain retained; every other DOM element hidden; painted patch located by maximum chroma over the full canvas."
     },
     "paintedRect": {
-      "left": 1280,
-      "top": 704,
+      "left": 1344,
+      "top": 640,
       "width": 96,
       "height": 96
     },
-    "naturalChroma": 0.1661,
-    "clayDelta": 27.2327,
-    "flatDelta": 33.0352,
+    "naturalChroma": 0.1852,
+    "clayDelta": 28.5925,
+    "flatDelta": 34.0303,
     "flatFlattened": true,
-    "naturalStdLuma": 0.0623,
-    "flatStdLuma": 0.0277,
-    "naturalEdgeEnergy": 0.0099,
-    "flatEdgeEnergy": 0.0005,
-    "risoDelta": 51.0032,
-    "previousDelta": 51.0032,
+    "naturalStdLuma": 0.0332,
+    "flatStdLuma": 0,
+    "naturalEdgeEnergy": 0.006,
+    "flatEdgeEnergy": 0,
+    "risoDelta": 51.9529,
+    "previousDelta": 51.9529,
     "previousRestoreDelta": 0,
     "restoredDelta": 0,
     "clayAccepted": "clay",
@@ -200,7 +200,7 @@
   },
   "failures": [],
   "privateItem": {
-    "itemId": "432c8b00-55fb-4437-9d9e-da6ee17f5286",
+    "itemId": "34936d2a-cb3f-4310-b406-354958a719f1",
     "count": 11
   }
 }

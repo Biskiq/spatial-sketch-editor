@@ -272,11 +272,11 @@ describe('material-factory-boundary: one factory for world materials', () => {
 		expect(shell).toContain('useRenderResources()');
 		expect(shell).not.toContain('createMaterialStore');
 		expect(shell).toMatch(
-			/createWallRepresentation\(\s*materials,\s*undefined,\s*null,\s*null,\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration(?:,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\))?,\s*reflections\?\.forSurface\s*\)/
+			/createWallRepresentation\(\s*materials,\s*untrack\(\(\) => treatment\),\s*untrack\(\(\) => scene\),\s*untrack\(\(\) => textureScope\),\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration(?:,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\))?,\s*reflections\?\.forSurface\s*\)/
 		);
 		expect(shell).toContain('createObjectRepresentation(materials, resources.geometry)');
 		expect(shell).toMatch(
-			/createRoomRepresentation\(\s*materials,\s*undefined,\s*null,\s*null,\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration(?:,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\))?,\s*reflections\?\.forSurface\s*\)/
+			/createRoomRepresentation\(\s*materials,\s*untrack\(\(\) => treatment\),\s*untrack\(\(\) => scene\),\s*untrack\(\(\) => textureScope\),\s*\(\) => invalidate\(\),\s*resolveSurfaceLook,\s*viewGeneration(?:,\s*\(outcome\) => onFinishOutcome\?\.\(outcome\))?,\s*reflections\?\.forSurface\s*\)/
 		);
 		// The representations release their leases; the Canvas frees what is left.
 		expect(shell).not.toMatch(/materials\.dispose\(\)/);

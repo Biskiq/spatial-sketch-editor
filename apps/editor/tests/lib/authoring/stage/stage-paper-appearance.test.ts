@@ -475,6 +475,10 @@ describe('Paper Plan — appearance is a camera layer mask', () => {
 			'utf8'
 		);
 		expect(matGround).toContain('createMatGroundMaterial');
+		// Keep the exterior shadow catcher behind y = 0 room floors: push the opaque litPlate back
+		// rather than pulling ShadowMaterial forward with negative polygonOffset.
+		expect(matGround).toMatch(/<T\.MeshBasicMaterial[^>]*polygonOffsetFactor=\{1\}/);
+		expect(matGround).not.toMatch(/<T\.ShadowMaterial[^>]*polygonOffsetFactor=\{-1\}/);
 		const groundShader = readFileSync(join(REPO_ROOT, 'apps/editor/src/lib/authoring/stage/shell/stage-mat-grid.ts'), 'utf8');
 		expect(groundShader).toContain('uMatInk: uniform(new Color(MAT_BACKGROUND_INK))');
 

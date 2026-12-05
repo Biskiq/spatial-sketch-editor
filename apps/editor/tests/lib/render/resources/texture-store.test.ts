@@ -468,5 +468,27 @@ describe('texture-cache extensions', () => {
 			const legacyTex = await loadSourceTexture('/textures/post-reset.png', 'map');
 			expect(legacyTex.uuid).toBe('/textures/post-reset.png');
 		});
+
+		it('refuses unscoped private /project-assets/ URIs without poisoning scoped loads', async () => {
+			const uri = '/project-assets/private-asset-123';
+			await expect(loadSourceTexture(uri, 'map', null)).rejects.toMatchObject({
+				name: 'ImageLoadFailure',
+				phase: 'acquire',
+			});
+			await expect(loadFinishTexture(uri, 'color', null)).rejects.toMatchObject({
+				name: 'ImageLoadFailure',
+				phase: 'acquire',
+			});
+
+			const scoped = await loadFinishTexture(uri, 'color', {
+				scopeId: 'project:scoped-test',
+				loader: async () => new (await import('three')).Texture(),
+			});
+			expect(scoped).toBeDefined();
+			releaseFinishTexture(uri, 'color', { scopeId: 'project:scoped-test', loader: async () => scoped });
+
+			const publicTex = await loadSourceTexture('/textures/public-fallback.png', 'map');
+			expect(publicTex.uuid).toBe('/textures/public-fallback.png');
+		});
 	});
 });

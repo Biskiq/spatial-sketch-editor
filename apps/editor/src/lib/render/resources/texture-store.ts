@@ -516,6 +516,9 @@ function loadSource(
 		return Promise.reject(new Error('Texture load is not available.'));
 	}
 	if (signal?.aborted) return Promise.reject(abortReason(signal));
+	if (!scope && !defaultSourceLoader && url.startsWith('/project-assets/')) {
+		return Promise.reject(new ImageLoadFailure('Private texture requires a scope.', 'acquire'));
+	}
 	// The entry is the identity a late completion must still own. A Retry, a pin
 	// change or a disposed scope replaces the entry; an older promise must not
 	// write its result into the newer one.
@@ -529,22 +532,12 @@ function loadSource(
 		compressedBytes: 0,
 		decodedBytes: 0,
 	};
-	const sourceSignal = controller.signal;
+	const sig = controller.signal;
 	const promise = scope
-		? loadViaScopedLoader(
-				key,
-				url,
-				slot,
-				materialId,
-				scope.loader,
-				entry,
-				policy,
-				storage,
-				sourceSignal,
-			)
+		? loadViaScopedLoader(key, url, slot, materialId, scope.loader, entry, policy, storage, sig)
 		: defaultSourceLoader
-			? loadViaDefaultSourceLoader(key, url, slot, materialId, entry, policy, storage, sourceSignal)
-			: loadViaTextureLoader(key, url, slot, materialId, entry, policy, storage, sourceSignal);
+			? loadViaDefaultSourceLoader(key, url, slot, materialId, entry, policy, storage, sig)
+			: loadViaTextureLoader(key, url, slot, materialId, entry, policy, storage, sig);
 	entry.promise = promise;
 	sourceCache.set(key, entry);
 	entry.cacheOwned = true;

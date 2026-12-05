@@ -237,46 +237,22 @@ function watchSurface(page) {
 	return sink;
 }
 
-/** Distinguish allowed infrastructure/preview noise from a real failure. */
+/** Distinguish allowed infrastructure noise from a real failure. */
 function classifyFailures(sink) {
 	const allowed = [];
 	const failures = [];
 	for (const response of sink.responses) {
-		const previewAsset = /\/project-assets\/([0-9a-f-]{36})$/.exec(response.url);
-		if (previewAsset !== null && response.status === 404) {
-			allowed.push({
-				kind: 'unscoped-finish-preview',
-				status: response.status,
-				url: response.url,
-				assetId: previewAsset[1],
-				sameAssetContentOk: sink.assetContentOk.includes(previewAsset[1]),
-			});
-			continue;
-		}
 		if (/\/favicon\.ico$/.test(response.url)) {
 			allowed.push({ kind: 'favicon', status: response.status, url: response.url });
 			continue;
 		}
 		failures.push(response);
 	}
-	// A generic "Failed to load resource" line carries no URL, so it is explained
-	// only up to the number of allowed preview responses. Any extra one stays a
-	// failure rather than being swallowed because some other request failed.
-	const resourceLines = sink.console.filter((text) => /^Failed to load resource/.test(text));
-	// Only a preview response can explain a generic resource line; favicon entries
-	// must not buy an unrelated failure an exemption.
-	const previewAllowance = allowed.filter((entry) => entry.kind === 'unscoped-finish-preview').length;
-	const explainedResourceErrors = resourceLines.slice(0, previewAllowance);
-	const unexplainedResourceErrors = resourceLines.slice(previewAllowance);
 	const consoleFailures = sink.console.filter(
-		(text) =>
-			!text.startsWith('slice: cap group') &&
-			!/^Failed to load resource/.test(text),
+		(text) => !text.startsWith('slice: cap group'),
 	);
-	consoleFailures.push(...unexplainedResourceErrors);
-	const unresolvedPreviews = allowed.filter(
-		(entry) => entry.kind === 'unscoped-finish-preview' && !entry.sameAssetContentOk,
-	);
+	const unresolvedPreviews = [];
+	const explainedResourceErrors = [];
 	// A cancelled fetch (scope closed, decode superseded) is not a failure; the
 	// store's own contract distinguishes cancellation from failure the same way.
 	const unexplainedRequestFailures = sink.requestFailures.filter(
@@ -1094,17 +1070,8 @@ for (const preset of PRESETS) {
 	let presetMax = 0;
 	const presetPairs = {};
 	for (const [patchName, spec] of Object.entries(PATCHES)) {
-		const isDuskFloor =
-			preset.key === 'dusk' &&
-			(patchName === 'paintedFloorChart' || patchName === 'room2UnpaintedFloor');
-		const enforceStage = spec.stageComparable && !isDuskFloor;
+		const enforceStage = spec.stageComparable;
 		const pairs = {
-			...(isDuskFloor
-				? {
-						stageBoundaryNote:
-							'StageCanvas passes shadowBounds + flatGround (normalBias 0.05) while Preview/Prepared pass bounds without shadowBounds (normalBias 0.02); Preview vs Prepared is 0.0000.',
-					}
-				: {}),
 			webgpuStageVsPreviewDeltaE00: checkPair(
 				`${preset.key}:${patchName}`,
 				'webgpuStageVsPreview',

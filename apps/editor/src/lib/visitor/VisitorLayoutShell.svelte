@@ -120,15 +120,76 @@
 	const reflections = useWorldReflections();
 	const walls = createWallRepresentation(
 		materials,
-		undefined,
-		null,
-		null,
+		untrack(() => treatment),
+		untrack(() => scene),
+		untrack(() => textureScope),
 		() => invalidate(),
 		resolveSurfaceLook,
 		viewGeneration,
 		(outcome) => onFinishOutcome?.(outcome),
 		reflections?.forSurface
 	);
+
+	/**
+	 * The retained Layout object representation: one mesh per
+	 * compiled object, reconciled in place. The compiled object's own `cacheKey` is
+	 * the retention proof.
+	 */
+	const objects = createObjectRepresentation(materials, resources.geometry);
+
+	/**
+	 * The retained Room representation: one group per compiled Room, keyed
+	 * by the Room's `cacheKey`, two triangulations and a shared floor buffer, and
+	 * three materials for every Room. The shell mounts its root once — there is no
+	 * per-Room component, geometry component or material component left.
+	 */
+	const rooms = createRoomRepresentation(
+		materials,
+		untrack(() => treatment),
+		untrack(() => scene),
+		untrack(() => textureScope),
+		() => invalidate(),
+		resolveSurfaceLook,
+		viewGeneration,
+		(outcome) => onFinishOutcome?.(outcome),
+		reflections?.forSurface
+	);
+	const regions = createRegionRepresentation(
+		materials,
+		untrack(() => textureScope),
+		() => invalidate(),
+		resolveSurfaceLook,
+		untrack(() => treatment),
+		viewGeneration,
+		(outcome) => onFinishOutcome?.(outcome),
+		reflections?.forSurface
+	);
+
+	// A Treatment is a resolve-time choice: swapping it re-leases the default
+	// surfaces, never rewrites the document. Both representations answer whether a
+	// material moved so the on-demand Stage draws exactly one frame.
+	// Propagate treatment and scene/scope before updating geometry so newly
+	// mounted or rebuilt surfaces never resolve `/project-assets/...` unscoped.
+	$effect(() => {
+		if (walls.setTreatment(treatment)) invalidate();
+	});
+	$effect(() => {
+		// A verified carrier fact is a new resolve input, and a same-scope Scene
+		// edit re-resolves through retained looks.
+		if (walls.setScene(scene, textureScope, textureRevision)) invalidate();
+	});
+	$effect(() => {
+		if (rooms.setTreatment(treatment)) invalidate();
+	});
+	$effect(() => {
+		if (rooms.setScene(scene, textureScope, textureRevision)) invalidate();
+	});
+	$effect(() => {
+		if (regions.setScene(scene, textureScope, textureRevision)) invalidate();
+	});
+	$effect(() => {
+		if (regions.setTreatment(treatment)) invalidate();
+	});
 
 	// Update and teardown are separate effects on purpose: Svelte runs a
 	// returned cleanup before each re-run of the same effect, and `geometry`
@@ -149,73 +210,12 @@
 	$effect(() => {
 		if (walls.setCutaway(new Set(cutawayWallIds))) invalidate();
 	});
-
-	/**
-	 * The retained Layout object representation: one mesh per
-	 * compiled object, reconciled in place. The compiled object's own `cacheKey` is
-	 * the retention proof.
-	 */
-	const objects = createObjectRepresentation(materials, resources.geometry);
-
 	$effect(() => {
 		objects.update(geometry);
 	});
-
-	/**
-	 * The retained Room representation: one group per compiled Room, keyed
-	 * by the Room's `cacheKey`, two triangulations and a shared floor buffer, and
-	 * three materials for every Room. The shell mounts its root once — there is no
-	 * per-Room component, geometry component or material component left.
-	 */
-	const rooms = createRoomRepresentation(
-		materials,
-		undefined,
-		null,
-		null,
-		() => invalidate(),
-		resolveSurfaceLook,
-		viewGeneration,
-		(outcome) => onFinishOutcome?.(outcome),
-		reflections?.forSurface
-	);
-	const regions = createRegionRepresentation(
-		materials,
-		null,
-		() => invalidate(),
-		resolveSurfaceLook,
-		undefined,
-		viewGeneration,
-		(outcome) => onFinishOutcome?.(outcome),
-		reflections?.forSurface
-	);
 	$effect(() => { if (regions.update(geometry)) invalidate(); });
-
 	$effect(() => {
 		rooms.update(geometry);
-	});
-
-	// A Treatment is a resolve-time choice: swapping it re-leases the default
-	// surfaces, never rewrites the document. Both representations answer whether a
-	// material moved so the on-demand Stage draws exactly one frame.
-	$effect(() => {
-		if (walls.setTreatment(treatment)) invalidate();
-	});
-	$effect(() => {
-		// A verified carrier fact is a new resolve input, and a same-scope Scene
-		// edit re-resolves through retained looks.
-		if (walls.setScene(scene, textureScope, textureRevision)) invalidate();
-	});
-	$effect(() => {
-		if (rooms.setTreatment(treatment)) invalidate();
-	});
-	$effect(() => {
-		if (rooms.setScene(scene, textureScope, textureRevision)) invalidate();
-	});
-	$effect(() => {
-		if (regions.setScene(scene, textureScope, textureRevision)) invalidate();
-	});
-	$effect(() => {
-		if (regions.setTreatment(treatment)) invalidate();
 	});
 
 	/** The revision already applied; mounting asks for every image by itself. */

@@ -94,7 +94,7 @@ passes before saving evidence. The repository's documentation links are checked 
 
 ## Design inputs
 
-[S8 plan § First deliverable of U](../../docs/plans/t2-look-atmosphere/s8-professional-material-foundation/implementation-plan.md)
+[S8 plan § First deliverable of U](https://github.com/Biskiq/spatial-sketch-editor/blob/e41b80c30/docs/plans/t2-look-atmosphere/s8-professional-material-foundation/implementation-plan.md)
 and [E7 report](../../broad-research/t2-s8-e7-material-inspection.md)
 set the questions; the [Light & Sky design](../light-and-sky-ux/index.html)
 is the visual foundation. Production contracts and design review are routed by

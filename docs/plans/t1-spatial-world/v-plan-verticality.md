@@ -14,7 +14,7 @@ journeys [J7–J9](./creator-journeys.md#j7-a-courtyard-and-a-canopy) and
 [Layout contract](../../reference/layout.md) (the P26 verticality vocabulary and
 mechanisms D2 and D3), [persistence](../../reference/persistence.md), the
 [editing-path rules](../../reference/layout.md#editing-path-rules) and the T2 proposal's
-[coordination section](../t2-look-atmosphere/README.md#10-coordination).
+[coordination section](https://github.com/Biskiq/spatial-sketch-editor/blob/e41b80c30/docs/plans/t2-look-atmosphere/README.md#10-coordination).
 
 **Evidence:** repository code, contracts and tests at the audited base. Deployed project and release
 inventories require the cutover evidence in §9.
