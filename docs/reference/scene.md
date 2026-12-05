@@ -55,6 +55,21 @@ Camera Views and connectivity live in the Camera unit; Experience owns editorial
   whole selection. An unfinished interaction is cancelled by its owner before a reading change;
   the cancellation writes no history and preserves committed selection.
 
+## Local object definitions
+
+A native form can become an assembly in place. The placed root keeps its Scene ID and
+world pose. Its original form becomes the first part at the identity pose. An assembly
+stores its pivot, upright pose and exact definition reference in Scene. The local resource
+owns 1–128 named parts with opaque IDs, a rigid pose in the root frame, and a tagged
+native form with a catalogue Finish. Each part stores its own shape scale. The root
+has rigid movement and yaw with no scale field.
+
+Stage, Plan and Preview draw the same evaluated form bodies. A part is addressed by its
+root entity ID and F.1 component ID. Part edits preserve the root pivot and other part IDs.
+Place on floor re-grounds the complete object using the union's lowest contact. Removing
+the last part is refused. Duplicate creates a new root, definition and part IDs. Deleting
+the final use removes its definition and exact lock in the same accepted operation.
+
 ## Entity kinds
 
 | Kind | Contract |

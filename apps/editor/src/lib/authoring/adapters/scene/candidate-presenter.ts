@@ -69,7 +69,8 @@ export function sceneEntityAtCandidate(
 ): SceneEntity | null {
 	if (candidate.entityId !== null) {
 		const accepted = acceptedEntities.find((entity) => entity.id === candidate.entityId);
-		if (accepted === undefined || accepted.kind === 'artwork') return null;
+		if (accepted === undefined || accepted.kind === 'artwork' || accepted.kind === 'assembly')
+			return null;
 		if (accepted.kind === 'form') {
 			return {
 				...accepted,

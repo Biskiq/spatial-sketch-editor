@@ -59,10 +59,10 @@ export const UNIT_ENVELOPE_FORMAT_VERSION = 1 as const;
 
 /** Admitted unit versions (AM-2). Layout tracks the landed wall-first format. */
 export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-export const SCENE_UNIT_FORMAT_VERSION = 16 as const;
+export const SCENE_UNIT_FORMAT_VERSION = 17 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
-export const RESOURCE_UNIT_FORMAT_VERSION = 4 as const;
+export const RESOURCE_UNIT_FORMAT_VERSION = 5 as const;
 
 /** The five admitted unit domains, in stable order. */
 export const UNIT_DOMAINS = ['layout', 'scene', 'camera', 'experience', 'resources'] as const;
@@ -391,7 +391,13 @@ export type ExperienceUnitPayload = {
  * The admitted typed-resource kinds: textures, catalogue assets, creator models
  * and immutable material definitions.
  */
-export const RESOURCE_KINDS = ['texture', 'asset', 'model', 'material'] as const;
+export const RESOURCE_KINDS = [
+	'texture',
+	'asset',
+	'model',
+	'material',
+	'object-definition',
+] as const;
 
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
@@ -485,6 +491,7 @@ export type TypedResource = {
 	model?: ModelResourceDetail;
 	/** Present only on a `material` resource. */
 	material?: MaterialResourceDetail;
+	objectDefinition?: import('../object-definition').ObjectDefinition;
 };
 
 /** The resource payload is a collection; an empty registry is valid only when unused. */

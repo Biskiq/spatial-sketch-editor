@@ -37,6 +37,7 @@ import {
 	rejectRoomId,
 } from '../readers';
 import type { EntityParserOptions } from './contracts';
+import { parseAssemblyEntity } from './assembly';
 import { parseFormEntity } from './forms';
 import { parsePrimitiveDimensions } from './materials';
 
@@ -543,6 +544,8 @@ export function parseEntity(
 	const kind = readRequiredString(input, 'kind', path, issues);
 	if (kind === 'model') return parseModelEntity(input, path, issues, options);
 	if (kind === 'primitive') return parsePrimitiveEntity(input, path, issues, options);
+	if (kind === 'assembly' && options.projectSceneLinks)
+		return parseAssemblyEntity(input, path, issues);
 	if (kind === 'form') return parseFormEntity(input, path, issues, options);
 	if (kind === 'light') return parseLightEntity(input, path, issues);
 	if (kind === 'artwork') return parseArtworkEntity(input, path, issues, options);

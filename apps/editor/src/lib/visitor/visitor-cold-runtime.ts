@@ -261,7 +261,7 @@ export function validateColdReleaseReferences(input: {
 			}
 			continue;
 		}
-		if (entity.kind === 'form') {
+		if (entity.kind === 'form' || entity.kind === 'assembly') {
 			issues.push({
 				path: `$.scene.entities[${index}]`,
 				message: 'Native forms are not admitted for publication',

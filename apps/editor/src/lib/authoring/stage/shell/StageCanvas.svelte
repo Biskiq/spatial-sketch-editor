@@ -672,7 +672,7 @@ import StageMatGround from './StageMatGround.svelte';
 					metersPerCssPixel={evaluation?.targetPlaneMetersPerCssPixel ?? 0.01}
 					form={ghost.shape.form}
 					position={ghost.center}
-					yaw={ghost.yaw}
+					yaw={ghost.yaw} rotation={ghost.rotation}
 					treatment={ghost.treatment}
 				/>
 			{:else}

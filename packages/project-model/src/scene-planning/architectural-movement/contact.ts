@@ -23,6 +23,9 @@ export type MovementBounds = {
 
 /** Host facts a pure planner cannot read itself, each optional. */
 export type ArchitecturalMovementHost = {
+	readonly assemblyBounds?: (
+		entity: import('../../object-definition').SceneAssemblyEntity,
+	) => MovementBounds | null;
 	/**
 	 * An approved model resource's local, unscaled facts: its verified
 	 * `contactMinY` (or `null` when unverified) and its bounds.
@@ -142,6 +145,8 @@ function localBoundsOf(
 	host: ArchitecturalMovementHost,
 ): MovementBounds | null {
 	switch (entity.kind) {
+		case 'assembly':
+			return host.assemblyBounds?.(entity) ?? null;
 		case 'primitive': {
 			const d = entity.dimensions as Record<string, number>;
 			if (entity.primitive === 'box') {
@@ -252,7 +257,10 @@ export function rootContactOf(entity: SceneEntity, host: ArchitecturalMovementHo
 	}
 
 	const resource = entity.kind === 'model' ? (host.modelResource?.(entity) ?? null) : null;
-	const contact = sceneRootContactMinY(entity, resource?.contactMinY ?? null);
+	const contact =
+		entity.kind === 'assembly'
+			? (local?.min[1] ?? null)
+			: sceneRootContactMinY(entity, resource?.contactMinY ?? null);
 	if (contact === null || !upright) return { kind: 'unknown', bounds };
 	const plane = entity.position[1] + contact * scale;
 	const resting = (

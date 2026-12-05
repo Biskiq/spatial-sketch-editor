@@ -1,3 +1,4 @@
+import { pruneObjectDefinitions } from '../object-definition-planner';
 /**
  * The one accepted-outcome builder shared by every Scene planner.
  *
@@ -33,7 +34,8 @@ export function toOutcome(
 			result.diagnostics.map((issue) => issue.message),
 		);
 	}
-	const sceneSource = replaceUnitData(request.snapshot.domain.source, 'scene', result.scene);
+	const updatedScene = replaceUnitData(request.snapshot.domain.source, 'scene', result.scene);
+	const sceneSource = kind === 'delete-one' ? pruneObjectDefinitions(updatedScene) : updatedScene;
 	const experiencedSource =
 		unlinkedExperience === null
 			? sceneSource
@@ -61,6 +63,15 @@ export function toOutcome(
 		sourceVersion: request.snapshot.sourceVersion,
 		source,
 		changes: [
+			...(sceneSource === updatedScene
+				? []
+				: [
+						{
+							kind: 'resource.object-definition.pruned',
+							subjectIds: [result.entityId],
+							fields: ['resources', 'lock'],
+						},
+					]),
 			{
 				kind: `scene-${kind}`,
 				subjectIds: [result.entityId],

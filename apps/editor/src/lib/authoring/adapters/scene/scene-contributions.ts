@@ -34,11 +34,18 @@ import {
 	stageScene,
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
-import { sceneEntityLift } from '@portfolio/project-model/scene-planning';
+import { componentForm, sceneEntityLift } from '@portfolio/project-model/scene-planning';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import { planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
 import { pickPlanSceneSubject, planSceneReading } from '$lib/authoring/scene/plan-scene-hit';
+import SceneAssemblyCard from './SceneAssemblyCard.svelte';
+import {
+	assemblyOf,
+	assemblyPartOf,
+	changeAssemblyPart,
+	objectPartReference,
+} from './assembly-commands';
 import SceneObjectCardFields from './SceneObjectCardFields.svelte';
 import SceneGroupCardFields from './SceneGroupCardFields.svelte';
 import SceneSelectionSetFields from './SceneSelectionSetFields.svelte';
@@ -48,12 +55,11 @@ import { sceneGroupGeometry, sceneGroupMarkDescriptors } from './group-marks';
 import {
 	sceneClusterById,
 	sceneClusterMembers,
-	sceneMemberEraseNotice,
 	sceneClusterReference,
 } from '../../scene/selection-target';
 import { requestObjectsPrecision } from './shape/armed-tile';
 import { acceptFormCommand } from './form-card-command';
-import { deleteSceneObject, duplicateSceneObject } from './object-card';
+import { sceneCardActions } from './scene-card-actions';
 import {
 	isSceneObjectEntity,
 	primitiveBounds,
@@ -85,7 +91,6 @@ import {
 	SCENE_IMPORT_TASK,
 	SCENE_PLACE_KIND,
 	SCENE_PLACE_TASK,
-	SCENE_PROFILE_REVISION_ACTION,
 	SCENE_PROFILE_REVISION_KIND,
 	SCENE_PROFILE_REVISION_TASK,
 } from './scene-task-ids';
@@ -357,88 +362,6 @@ export function createSceneContributions(
 		});
 	}
 
-	function cardActions(subject: Parameters<NonNullable<StageAdapterBinding['cardActions']>>[0]) {
-		if (subject.reference?.domain !== 'scene') return [];
-		// Read the live accepted source: an immediate command can install a
-		// copy whose action row is requested before the next binding rebuild.
-		const snapshot = services.stage.snapshot();
-		const scene = stageScene(snapshot);
-		if (subject.reference.subject.kind === 'cluster') {
-			const cluster = sceneClusterById(scene, subject.reference.subject.id);
-			return cluster === null ? [] : groupCardActions(services, cluster);
-		}
-		const entity = scene.entities.find((entity) => entity.id === subject.sourceId);
-		if (entity === undefined) return [];
-		if (!isSceneObjectEntity(entity)) return [];
-		// Immediate commands sit beside the object writer’s exact fields.
-		const studio = services.objectStudio;
-		return [
-			// The scoped root's generator revision is a Studio task; the World offers
-			// the same form's Edit in Studio action instead.
-			...(entity.kind === 'form' && services.stage.postureScoped()
-				? [
-						{
-							id: SCENE_PROFILE_REVISION_ACTION,
-							label: 'Edit outline',
-							compactLabel: 'Outline',
-							group: 'primary' as const,
-							inline: true,
-							detail: `Revise ${entity.name}'s existing outline anchors and extent. Nothing changes until Apply.`,
-							async run() {
-								const opened = services.stage.openContributedTask(
-									SCENE_PROFILE_REVISION_TASK,
-									'scene',
-								);
-								return opened.kind === 'opened'
-									? { kind: 'accepted' as const }
-									: { kind: 'refused' as const, message: opened.message };
-							},
-						},
-					]
-				: []),
-			// Studio edits a native form only; imported models and primitives have no Studio.
-			...(entity.kind === 'form' && studio !== undefined && studio.available()
-				? [
-						{
-							id: 'scene-object-edit-in-studio',
-							label: 'Edit in Studio',
-							compactLabel: 'Studio',
-							group: 'primary' as const,
-							// Directly discoverable in the Card foot, not only behind the overflow.
-							inline: true,
-							detail: `Open ${entity.name} in Object Studio. Nothing changes until you edit.`,
-							async run() {
-								const outcome = studio.edit(entity.id);
-								return outcome.kind === 'entered'
-									? { kind: 'accepted' as const }
-									: { kind: 'refused' as const, message: outcome.message };
-							},
-						},
-					]
-				: []),
-			{
-				id: 'scene-object-duplicate',
-				label: 'Duplicate',
-				// Not destructive: a copy is added and Undo removes it. It sits in the
-				// Card's More disclosure, so Delete is the one destructive control.
-				group: 'secondary' as const,
-				detail: `Add one copy of ${entity.name} at +0.5 m X/Z. Undo removes it.`,
-				async run() {
-					return duplicateSceneObject(services, services.stage.snapshot(), entity.id);
-				},
-			},
-			{
-				id: 'scene-object-delete',
-				label: 'Delete object',
-				destructive: true,
-				detail: `Remove ${entity.name}.${sceneMemberEraseNotice(scene, entity.id)} Undo restores it.`,
-				async run() {
-					return deleteSceneObject(services, services.stage.snapshot(), entity.id);
-				},
-			},
-		];
-	}
-
 	return {
 		/** Owner-declared found surfaces; the host merges and sorts them. */
 		heightTicks(adapterContext: StageAdapterContext): readonly StageHeightTick[] {
@@ -453,6 +376,16 @@ export function createSceneContributions(
 					reference: sceneEntityReference(entity.id, context.snapshot.domain.unitRevisions.scene),
 					worldPoint: entity.kind !== 'form' ? entity.position : formCenter(entity),
 				})),
+			...source.entities.flatMap((entity) => {
+				if (entity.kind !== 'assembly' || !services.stage.postureScoped()) return [];
+				const assembly = assemblyOf(context.snapshot, entity.id);
+				return (assembly?.definition.components ?? []).map((part) => ({
+					id: `scene:part:${JSON.stringify([entity.id, part.id])}`,
+					label: part.name,
+					worldPoint: formCenter(componentForm(entity, part)),
+					reference: objectPartReference(context.snapshot, entity.id, part.id),
+				}));
+			}),
 			...(source.clusters ?? []).map((cluster) => ({
 				id: `scene:cluster:${cluster.id}`,
 				label: cluster.name,
@@ -468,7 +401,12 @@ export function createSceneContributions(
 				return { kind: 'refused', message: 'That subject has no Finish.' };
 			}
 			const entity = source.entities.find((candidate) => candidate.id === hit.sourceId);
-			if (entity === undefined || entity.kind === 'light' || entity.kind === 'artwork') {
+			if (
+				entity === undefined ||
+				entity.kind === 'light' ||
+				entity.kind === 'artwork' ||
+				entity.kind === 'assembly'
+			) {
 				return { kind: 'refused', message: 'That subject has no Finish.' };
 			}
 			return { kind: 'paintable', entityId: entity.id };
@@ -493,7 +431,7 @@ export function createSceneContributions(
 					? { kind: 'refused', message: 'That group cannot be erased.' }
 					: { kind: 'action', action: groupAction, confirm: true };
 			}
-			const action = cardActions({
+			const action = sceneCardActions(services, {
 				sourceId: hit.sourceId,
 				sourceKind: hit.sourceKind,
 				reference: hit.reference,
@@ -572,6 +510,7 @@ export function createSceneContributions(
 			}
 			let entityId: string | null = drawn?.entityId ?? null;
 			let distance = drawn?.distanceMeters ?? Infinity;
+			let componentId = drawn?.componentId ?? null;
 			let cssDistance = 0;
 			if (live.evaluation.renderedReading === 'plan') {
 				const hit = live.intersect(ray, datumWorkingPlane(live.snapshot.domain.datumMeters));
@@ -594,6 +533,7 @@ export function createSceneContributions(
 				if (planHit === null) return null;
 				entityId = planHit.entityId;
 				distance = planHit.distanceMeters;
+				componentId = planHit.componentId ?? null;
 				cssDistance = planHit.cssDistance;
 			}
 			if (entityId === null) return null;
@@ -604,7 +544,11 @@ export function createSceneContributions(
 				hit: {
 					sourceId: entityId,
 					sourceKind: 'entity',
-					reference: sceneEntityReference(entityId, live.snapshot.domain.unitRevisions.scene),
+					reference: objectPartReference(
+						live.snapshot,
+						entityId,
+						scope === null ? null : componentId,
+					),
 					worldPoint,
 				},
 				refusal: null,
@@ -752,6 +696,14 @@ export function createSceneContributions(
 			const entity = source.entities.find((entry) => entry.id === subject.sourceId);
 			// Every Scene object — model, primitive or drawn form — gets the one
 			// writer; only its size row differs by kind.
+			if (entity?.kind === 'assembly') {
+				return {
+					summary: subject.reference.componentId === null ? 'Whole object' : 'Part fields',
+					fieldIds: [],
+					subjectPanel: true,
+					view: { component: SceneAssemblyCard, services },
+				};
+			}
 			if (!isSceneObjectEntity(entity)) return null;
 			return {
 				summary: 'Object fields',
@@ -775,6 +727,35 @@ export function createSceneContributions(
 				(entry) => entry.id === subject.sourceId,
 			);
 			if (entity === undefined || entity.kind === 'light') return null;
+			const componentId = subject.reference.componentId;
+			if (entity.kind === 'assembly' && componentId !== null) {
+				const part = assemblyPartOf(services.stage.snapshot(), entity.id, componentId)?.part;
+				if (part === undefined) return null;
+				return {
+					value: part.name,
+					async commit(name: string) {
+						const opening = services.stage.snapshot();
+						const current = assemblyPartOf(opening, entity.id, componentId)?.part;
+						if (current === undefined)
+							return {
+								kind: 'refused' as const,
+								code: 'refused',
+								message: 'The part is unavailable.',
+							};
+						const result = await changeAssemblyPart(
+							services,
+							opening,
+							entity.id,
+							componentId,
+							'revise',
+							{ ...current, name: name.trim() },
+						);
+						return result.kind === 'refused'
+							? { kind: 'refused' as const, code: 'refused', message: result.message }
+							: { kind: 'accepted' as const };
+					},
+				};
+			}
 			return {
 				value: entity.name,
 				async commit(name: string) {
@@ -791,7 +772,7 @@ export function createSceneContributions(
 				},
 			};
 		},
-		cardActions,
+		cardActions: (subject) => sceneCardActions(services, subject),
 		/** The Set Card's own operations: Group, Light it and Showcase. */
 		setActions: () => groupSetActions(services),
 		/** The set's rows and its domain-stated reasons, in the adapter's own words. */

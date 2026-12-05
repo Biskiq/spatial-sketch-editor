@@ -90,7 +90,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 4 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 5 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -164,10 +164,9 @@ describe('card and history', () => {
 			] }, scale: [1, 1, 1], nextKey: 5 } };
 	}
 
-	// A Scene object is one thing wherever it came from: a primitive, a catalogue
-	// model and a drawn form share one Card writer, one action set and one mark
-	// vocabulary. Only sizing differs (a uniform Size, or a form's per-axis rays).
-	it('gives every Scene object kind the same Card, actions and shared marks', async () => {
+	// Primitives and native forms share the object Card and common marks.
+	// Native forms also offer assembly promotion and per-axis size rays.
+	it('shares common Card controls and marks and offers assembly promotion on native forms', async () => {
 		const { facade, host } = await mounted(await supportedProject([boxEntity('box-1', [2, 0.5, 2]), nativeForm('plan', 4)]));
 		mountStageAdapter(facade, host, createAdapter);
 		try {
@@ -194,12 +193,12 @@ describe('card and history', () => {
 			expect(form.summary).toBe(box.summary);
 			expect(form.component).toBe(box.component);
 			expect(form.component).toBeDefined();
-			expect(form.actions).toEqual(box.actions);
+			expect(form.actions).toEqual([...box.actions, 'scene-object-promote']);
 			for (const id of [SCENE_OBJECT_MARK.move, SCENE_OBJECT_MARK.turn, SCENE_OBJECT_MARK.scalePoint, SCENE_OBJECT_MARK.lift]) {
 				expect(box.marks.has(id)).toBe(true);
 				expect(form.marks.has(id)).toBe(true);
 			}
-			// The one kind-specific capability: per-axis rays on a form only.
+			// Per-axis rays belong to native forms.
 			expect(form.marks.has('scene-form-mark-width')).toBe(true);
 			expect(box.marks.has('scene-form-mark-width')).toBe(false);
 		} finally { facade.dispose(); }

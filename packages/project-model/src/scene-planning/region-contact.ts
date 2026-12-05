@@ -50,7 +50,7 @@ export function sceneRootContactMinY(
 			? modelContactMinY
 			: null;
 	}
-	return primitiveContactMinY(entity);
+	return entity.kind === 'primitive' ? primitiveContactMinY(entity) : null;
 }
 
 function primitiveContactMinY(entity: ScenePrimitiveEntity): number | null {
