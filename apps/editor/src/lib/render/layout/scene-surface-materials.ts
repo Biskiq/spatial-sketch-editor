@@ -34,9 +34,19 @@ import type { Material } from 'three';
 import type { SceneSurfaceLook, SceneSurfaceLookResolver, SceneSurfaceRef } from './surface-look';
 
 type SurfaceLook = SceneSurfaceLook & {
+	readonly key: string;
 	loaded: boolean;
 	views: FinishViewLease | null;
 	controller: AbortController | null;
+	retryTimer: ReturnType<typeof setTimeout> | null;
+	attempt: number;
+	/**
+	 * Transient acquisition failures already retried. A Canvas replacement can
+	 * refuse the first token before the new generation is visible; one bounded
+	 * re-acquire turns that into a rendered Finish instead of a permanent solid
+	 * fallback. Typed image failures and a tight budget are never retried here.
+	 */
+	transientRetries: number;
 	/** Every store lease taken from this look, so an emission write reaches them. */
 	readonly leases: Set<ReturnType<MaterialStore['acquire']>>;
 	readonly targets: Set<string>;
@@ -145,9 +155,13 @@ export function createSceneSurfaceMaterials(input: {
 		const sampled = resolved.material.kind === 'standard' && resolved.material.finish !== undefined;
 		const look: SurfaceLook = {
 			...resolved,
+			key,
 			loaded: sampled ? false : resolved.textures === null,
 			views: null,
 			controller: null,
+			retryTimer: null,
+			attempt: 0,
+			transientRetries: 0,
 			leases: new Set(),
 			targets: new Set([targetKey]),
 			lastOutcome: null,
@@ -158,8 +172,24 @@ export function createSceneSurfaceMaterials(input: {
 		return look;
 	}
 
+	function clearRetry(look: SurfaceLook): void {
+		if (look.retryTimer === null) return;
+		clearTimeout(look.retryTimer);
+		look.retryTimer = null;
+	}
+
+	function cancelLook(look: SurfaceLook): void {
+		clearRetry(look);
+		look.controller?.abort();
+		look.controller = null;
+		look.attempt += 1;
+	}
+
 	function loadLook(look: SurfaceLook): void {
 		if (look.material.kind === 'standard' && look.material.finish !== undefined) {
+			clearRetry(look);
+			if (look.loaded) return;
+			const attempt = ++look.attempt;
 			const sources = look.textures?.views ?? [];
 			const sampledPins = [
 				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
@@ -167,38 +197,80 @@ export function createSceneSurfaceMaterials(input: {
 			const controller = new AbortController();
 			look.controller = controller;
 			const requestGeneration = beginFinishOutcomeRequest();
+			const retryTransient = () => {
+				if (
+					disposed ||
+					controller.signal.aborted ||
+					looks.get(look.key) !== look ||
+					look.attempt !== attempt ||
+					look.loaded ||
+					look.controller !== null ||
+					look.retryTimer !== null ||
+					look.transientRetries >= 2
+				)
+					return;
+				look.transientRetries += 1;
+				look.retryTimer = setTimeout(() => {
+					look.retryTimer = null;
+					if (
+						disposed ||
+						controller.signal.aborted ||
+						looks.get(look.key) !== look ||
+						look.attempt !== attempt ||
+						look.loaded ||
+						look.controller !== null
+					)
+						return;
+					loadLook(look);
+				}, 60 * look.transientRetries);
+			};
 			emitOutcome(look, 'pending', [], sampledPins, requestGeneration);
 			void acquireFinishViews(
 				sources,
 				input.scope,
 				controller.signal,
 				input.viewGeneration?.() ?? undefined,
-			)
-				.then((lease) => {
+			).then(
+				(lease) => {
 					if (look.controller === controller) look.controller = null;
-					if (disposed || controller.signal.aborted) {
+					if (
+						disposed ||
+						controller.signal.aborted ||
+						looks.get(look.key) !== look ||
+						look.attempt !== attempt
+					) {
 						lease.release();
 						return;
 					}
 					const named = new Set(sources.map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(
-						look,
-						classifyFinishViewIssues(lease.issues, complete),
-						lease.issues,
-						sampledPins,
-						requestGeneration,
-					);
+					const state = classifyFinishViewIssues(lease.issues, complete);
+					emitOutcome(look, state, lease.issues, sampledPins, requestGeneration);
 					if (!complete) {
 						lease.release();
+						// A replaced Canvas refuses the token it issued under the old
+						// generation. Re-ask once the new generation is current: otherwise
+						// this look would keep drawing the solid fallback forever even
+						// though its images are available. A typed load failure or budget
+						// refusal needs the creator/working set, not another attempt.
+						if (state === 'pending') retryTransient();
 						return;
 					}
+					look.transientRetries = 0;
+					const previous = look.views;
 					look.views = lease;
 					look.loaded = true;
+					previous?.release();
 					input.onMaterialChange();
-				})
-				.catch(() => undefined);
+				},
+				() => {
+					// An unexpected rejection must not strand this look behind a
+					// controller that never clears; re-ask within the same bound.
+					if (look.controller === controller) look.controller = null;
+					retryTransient();
+				},
+			);
 		} else {
 			if (look.finishKey !== undefined) {
 				// No sampled image remains: the Finish is healthy and an older
@@ -301,7 +373,7 @@ export function createSceneSurfaceMaterials(input: {
 			if (disposed) return;
 			for (const [key, look] of looks) {
 				if (touched.has(look)) continue;
-				look.controller?.abort();
+				cancelLook(look);
 				look.views?.release();
 				for (const lease of look.leases) {
 					for (const [leaseKey, held] of leases) {
@@ -318,7 +390,11 @@ export function createSceneSurfaceMaterials(input: {
 			if (disposed) return;
 			// An unfinished Finish acquisition follows a Retry by itself.
 			for (const look of looks.values()) {
-				if (!look.loaded && look.controller === null) loadLook(look);
+				if (!look.loaded && look.controller === null) {
+					clearRetry(look);
+					look.transientRetries = 0;
+					loadLook(look);
+				}
 			}
 		},
 		dispose() {
@@ -336,7 +412,7 @@ export function createSceneSurfaceMaterials(input: {
 				);
 			}
 			for (const look of looks.values()) {
-				look.controller?.abort();
+				cancelLook(look);
 				look.views?.release();
 			}
 			leases.clear();

@@ -80,7 +80,7 @@
 {#if litPlate !== null}
 	<T.Mesh position={plateCenter} scale={[plate.maxX - plate.minX, plate.maxZ - plate.minZ, 1]} rotation={[-Math.PI / 2, 0, 0]}>
 		<T.PlaneGeometry args={[1, 1]} />
-		<T.MeshBasicMaterial color={litPlate} toneMapped={false} />
+		<T.MeshBasicMaterial color={litPlate} toneMapped={false} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
 	</T.Mesh>
 	<T.Mesh
 		position={plateCenter}
@@ -89,7 +89,7 @@
 		receiveShadow
 	>
 		<T.PlaneGeometry args={[1, 1]} />
-		<T.ShadowMaterial opacity={0.2} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} depthWrite={false} />
+		<T.ShadowMaterial opacity={0.2} depthWrite={false} />
 	</T.Mesh>
 {:else}
 	<T.Mesh

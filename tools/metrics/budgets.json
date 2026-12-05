@@ -22,7 +22,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/resources/texture-store.ts",
-			"lines": 1202,
+			"lines": 1195,
 			"reason": "The texture-resource store: source cache, variant pool and reference counts share one disposal protocol."
 		},
 		{

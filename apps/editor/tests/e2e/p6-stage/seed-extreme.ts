@@ -20,8 +20,11 @@ import {
 } from '@portfolio/project-model/save';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 
-const editor = 'http://localhost:5173';
-const api = 'http://localhost:49790';
+const stack = JSON.parse(
+	(await import('node:fs')).readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'),
+);
+const editor = `http://localhost:${stack.ports.editor}`;
+const api = `http://localhost:${stack.ports.api}`;
 const password = 'p6-seed-password';
 
 const entities: SceneEntity[] = [

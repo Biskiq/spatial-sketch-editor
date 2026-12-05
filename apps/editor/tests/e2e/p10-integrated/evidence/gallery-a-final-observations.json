@@ -1,0 +1,140 @@
+[
+  {
+    "name": "webgpu-desktop",
+    "observedBackend": "webgpu",
+    "previewBackend": "webgpu",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "pins": [
+      {
+        "locator": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      },
+      {
+        "locator": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      }
+    ],
+    "colourReads": 0,
+    "libraryReadsBlocked": 0
+  },
+  {
+    "name": "webgl2-desktop",
+    "observedBackend": "webgl2",
+    "previewBackend": "webgl2",
+    "input": {
+      "width": 1440,
+      "height": 900,
+      "coarse": false,
+      "touchPoints": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "pins": [
+      {
+        "locator": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      },
+      {
+        "locator": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      }
+    ],
+    "colourReads": 0,
+    "libraryReadsBlocked": 0
+  },
+  {
+    "name": "webgpu-portrait-touch",
+    "observedBackend": "webgpu",
+    "previewBackend": "webgpu",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "pins": [
+      {
+        "locator": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      },
+      {
+        "locator": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      }
+    ],
+    "colourReads": 0,
+    "libraryReadsBlocked": 0
+  },
+  {
+    "name": "webgl2-portrait-touch",
+    "observedBackend": "webgl2",
+    "previewBackend": "webgl2",
+    "input": {
+      "width": 820,
+      "height": 1180,
+      "coarse": true,
+      "touchPoints": 1,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36"
+    },
+    "pointer": {
+      "type": "touch",
+      "trusted": true,
+      "target": "Toggle Index"
+    },
+    "stateHash": "ae02d7227775b74a34e2f1c00b6f01a8ebf1d225cde2697330b97e75e3f0f292",
+    "pins": [
+      {
+        "locator": "/project-assets/1a2a2afb-f861-4acc-90e3-2ab74219d20a",
+        "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
+        "size": 849
+      },
+      {
+        "locator": "/project-assets/dafdda5b-ebf1-4ca4-994d-4fe3d66a141c",
+        "hash": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c",
+        "size": 544
+      },
+      {
+        "locator": "/project-assets/a41302e0-9278-4e49-aa51-c2e47249294d",
+        "hash": "sha256-f6113bd5a7303b31fb7a2b39d62af79d72223cf6b133df086b1228a7d387f841",
+        "size": 827
+      }
+    ],
+    "colourReads": 0,
+    "libraryReadsBlocked": 0
+  }
+]

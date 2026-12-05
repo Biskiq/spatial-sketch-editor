@@ -19,7 +19,7 @@ claims were tested against the repository, not adopted on authority. **Companion
 - **[A]** audit fact read from code at the base, with no experiment.
 - **[P]** prescribed by this blueprint. Each [P] item is the single chosen direction.
 
-[t2-ml]: ../t2-look-atmosphere/production-foundation.md#multilevel-compatibility-shared-with-t1
+[t2-ml]: https://github.com/Biskiq/spatial-sketch-editor/blob/e41b80c30/docs/plans/t2-look-atmosphere/production-foundation.md#multilevel-compatibility-shared-with-t1
 [pin1]: https://github.com/Biskiq/spatial-sketch-editor/tree/b0f93c4fa4be84351ecb1a64fb7a1c60d06b5a16/packages/layout-core/tests/t1ml
 [pin2]: https://github.com/Biskiq/spatial-sketch-editor/tree/0f7217b4baad99a962ccf20d799a5d4639c553d5/packages/layout-core/tests/t1ml
 

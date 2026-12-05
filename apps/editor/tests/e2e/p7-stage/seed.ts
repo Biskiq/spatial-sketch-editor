@@ -48,10 +48,10 @@ import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry'
 import { twoRoomDocument } from '../../lib/layout/__fixtures__/two-room-fixture';
 import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
 
-const editor = 'http://localhost:5173';
 const stack = JSON.parse(
 	(await import('node:fs')).readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'),
 );
+const editor = `http://localhost:${stack.ports.editor}`;
 const api = `http://localhost:${stack.ports.api}`;
 /** Assignment-local Align on the shared Glow wall side; run.mjs reads it back. */
 const GLOW_WALL_ALIGNMENT = { scale: 2, angle: 0.5, offsetMeters: [0.25, -0.5] as [number, number] };

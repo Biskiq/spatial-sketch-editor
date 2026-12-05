@@ -1,0 +1,222 @@
+{
+  "capturedAt": "2026-12-04T16:54:46.076Z",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "observedBackend": "webgpu",
+      "projectAId": "d4d27691-f7e3-4763-a3c6-ce6bf1636dd1",
+      "projectBId": "41f84c24-96ce-4729-8339-c169f6a3dd99",
+      "steps": [
+        {
+          "step": "refusal",
+          "hasRefusal": true
+        },
+        {
+          "step": "placed-stats",
+          "stats": {
+            "materials": {
+              "live": 8,
+              "created": 10,
+              "disposed": 2,
+              "acquired": 12,
+              "treated": 0,
+              "treatmentSkipped": 0,
+              "sampled": 0
+            },
+            "geometries": 264,
+            "textures": 8,
+            "programs": 20,
+            "calls": 40
+          }
+        },
+        {
+          "step": "undo-1",
+          "done": true
+        },
+        {
+          "step": "duplicate",
+          "done": true
+        },
+        {
+          "step": "save-to-my-objects",
+          "done": true
+        },
+        {
+          "step": "group-drill-edit",
+          "intensity": 1.5
+        },
+        {
+          "step": "save-A",
+          "entitiesA": 4,
+          "clustersA": 2,
+          "datumErr1": 0,
+          "datumErr2": 0,
+          "alignErr1": 0,
+          "alignErr2": 0,
+          "intensities": [
+            3.141592653589793,
+            8.885765876316732
+          ],
+          "distinctIntensities": true
+        },
+        {
+          "step": "library-saved-groups",
+          "text": "Saved groups (1)\nRefresh\n\nPlace a copy on the floor from a saved group. The copy is ordinary Scene source: edits to it and to the saved group never reach each other.\n\n▣\nModern Ceiling Lamp 01\nSaved gr"
+        },
+        {
+          "step": "reopen-A",
+          "stats": {
+            "materials": {
+              "live": 9,
+              "created": 11,
+              "disposed": 2,
+              "acquired": 18,
+              "treated": 0,
+              "treatmentSkipped": 0,
+              "sampled": 0
+            },
+            "geometries": 18,
+            "textures": 8,
+            "programs": 18,
+            "calls": 6
+          },
+          "done": true
+        },
+        {
+          "step": "save-B",
+          "entitiesB": 2,
+          "clustersB": 1,
+          "freshIds": true,
+          "glowLinked": true,
+          "alignErrB": 0,
+          "modelY": 3,
+          "supportedY": true
+        },
+        {
+          "step": "preview-B",
+          "done": true
+        }
+      ],
+      "screenshots": [
+        "webgpu-stage-initial.png",
+        "webgpu-refusal.png",
+        "webgpu-placed-1.png",
+        "webgpu-placed-repeat.png",
+        "webgpu-duplicated.png",
+        "webgpu-living-stage.png",
+        "webgpu-reopen-A.png",
+        "webgpu-project-B-stage.png",
+        "webgpu-project-B-preview.png"
+      ]
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "observedBackend": "webgl2",
+      "projectAId": "f2901225-1291-4436-8541-1b2523651ffc",
+      "projectBId": "054e613c-6776-4f9b-a001-37289da52f7c",
+      "steps": [
+        {
+          "step": "refusal",
+          "hasRefusal": true
+        },
+        {
+          "step": "placed-stats",
+          "stats": {
+            "materials": {
+              "live": 8,
+              "created": 10,
+              "disposed": 2,
+              "acquired": 12,
+              "treated": 0,
+              "treatmentSkipped": 0,
+              "sampled": 0
+            },
+            "geometries": 264,
+            "textures": 8,
+            "programs": 20,
+            "calls": 40
+          }
+        },
+        {
+          "step": "undo-1",
+          "done": true
+        },
+        {
+          "step": "duplicate",
+          "done": true
+        },
+        {
+          "step": "save-to-my-objects",
+          "done": true
+        },
+        {
+          "step": "group-drill-edit",
+          "intensity": 1.5
+        },
+        {
+          "step": "save-A",
+          "entitiesA": 4,
+          "clustersA": 2,
+          "datumErr1": 0,
+          "datumErr2": 0,
+          "alignErr1": 0,
+          "alignErr2": 0,
+          "intensities": [
+            3.141592653589793,
+            8.885765876316732
+          ],
+          "distinctIntensities": true
+        },
+        {
+          "step": "library-saved-groups",
+          "text": "Saved groups (1)\nRefresh\n\nPlace a copy on the floor from a saved group. The copy is ordinary Scene source: edits to it and to the saved group never reach each other.\n\n▣\nModern Ceiling Lamp 01\nSaved gr"
+        },
+        {
+          "step": "reopen-A",
+          "stats": {
+            "materials": {
+              "live": 9,
+              "created": 11,
+              "disposed": 2,
+              "acquired": 18,
+              "treated": 0,
+              "treatmentSkipped": 0,
+              "sampled": 0
+            },
+            "geometries": 18,
+            "textures": 8,
+            "programs": 18,
+            "calls": 6
+          },
+          "done": true
+        },
+        {
+          "step": "save-B",
+          "entitiesB": 2,
+          "clustersB": 1,
+          "freshIds": true,
+          "glowLinked": true,
+          "alignErrB": 0,
+          "modelY": 3,
+          "supportedY": true
+        },
+        {
+          "step": "preview-B",
+          "done": true
+        }
+      ],
+      "screenshots": [
+        "webgl2-stage-initial.png",
+        "webgl2-refusal.png",
+        "webgl2-placed-1.png",
+        "webgl2-placed-repeat.png",
+        "webgl2-duplicated.png",
+        "webgl2-living-stage.png",
+        "webgl2-reopen-A.png",
+        "webgl2-project-B-stage.png",
+        "webgl2-project-B-preview.png"
+      ]
+    }
+  },
+  "failures": []
+}

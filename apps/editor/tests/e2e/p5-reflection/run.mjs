@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 
+const port = process.env.D8C_PROBE_PORT ?? '5379';
 const out = process.argv[2];
 if (!out) throw new Error('Provide a directory for the proof results');
 await mkdir(out, { recursive: true });
@@ -28,7 +29,7 @@ try {
 		page.on('console', (message) => {
 			if (['warning', 'error'].includes(message.type())) console.error(message.text());
 		});
-		await page.goto(`http://127.0.0.1:5379/tests/e2e/p5-reflection/index.html?backend=${backend}`);
+		await page.goto(`http://127.0.0.1:${port}/tests/e2e/p5-reflection/index.html?backend=${backend}`);
 		await page.waitForFunction(() => 'p5Proof' in window);
 		const { frames, ...report } = await page.evaluate(() => window.p5Proof);
 		if (report.backend !== backend) throw new Error(`Expected ${backend}, observed ${report.backend}`);
@@ -43,7 +44,7 @@ try {
 			await parity.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }));
 		}
 		parity.on('pageerror', console.error);
-		await parity.goto('http://127.0.0.1:5379/tests/e2e/p5-reflection/index.html?parity');
+		await parity.goto(`http://127.0.0.1:${port}/tests/e2e/p5-reflection/index.html?parity`);
 		await parity.waitForFunction(() => 'p5Proof' in window);
 		const { frames: parityFrames, ...parityReport } = await parity.evaluate(() => window.p5Proof);
 		if (parityReport.backend !== backend) throw new Error(`Unexpected parity backend: ${parityReport.backend}`);
@@ -57,7 +58,7 @@ try {
 			await mounted.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }));
 		}
 		mounted.on('pageerror', console.error);
-		await mounted.goto('http://127.0.0.1:5379/tests/e2e/p5-reflection/mounted.html');
+		await mounted.goto(`http://127.0.0.1:${port}/tests/e2e/p5-reflection/mounted.html`);
 		await waitForMounted(mounted, (state) => state.backend === backend);
 		await mounted.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 		const golden = await mounted.evaluate(() => window.p5ReadMountedWorld());

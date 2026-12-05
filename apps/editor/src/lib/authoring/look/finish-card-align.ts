@@ -8,6 +8,7 @@ import {
 	type FinishInstancePreview,
 } from '@portfolio/project-model/scene-planning';
 import type { SceneSurfaceAlignment } from '@portfolio/project-model/scene';
+import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import { layoutSurfaceTarget } from './colour-coat-port';
 import type { FinishCardHost, FinishCardTarget, Inspected } from './finish-card-contract';
 
@@ -60,7 +61,7 @@ export function createFinishCardAlign(ports: FinishCardAlignPorts) {
 		ports.setPreview(null);
 		ports.setBusy(true);
 		try {
-			const outcome = await services.authoring.accept({
+			const intent: AuthoringIntent = {
 				version: 1,
 				kind: 'scene-surface-align',
 				operationId: crypto.randomUUID(),
@@ -78,7 +79,12 @@ export function createFinishCardAlign(ports: FinishCardAlignPorts) {
 									offsetMeters: [alignment.offsetMeters[0], alignment.offsetMeters[1]],
 								},
 				},
-			} as never);
+				// Align edits one existing assignment: no input is captured and no
+				// identity is allocated, but the deterministic intent still declares both.
+				capturedInputs: [],
+				allocatedIds: [],
+			};
+			const outcome = await services.authoring.accept(intent);
 			if (outcome.kind === 'installed') {
 				ports.setRefusal(null);
 				ports.onAccepted?.(found.finishKey);

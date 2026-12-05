@@ -1,0 +1,542 @@
+{
+  "capturedAt": "2026-12-05T05:51:14.001Z",
+  "editor": "http://localhost:5175",
+  "requestedBackend": "webgpu",
+  "observedBackends": {
+    "stage": "webgpu"
+  },
+  "projectId": "project:413f3bfd-de33-4ffd-bba3-76a4f87baf48",
+  "authored": {
+    "firstSave": {
+      "status": "saved",
+      "unsaved": false,
+      "label": "Saved"
+    },
+    "secondSave": {
+      "status": "saved",
+      "unsaved": false,
+      "label": "Saved"
+    },
+    "studioSave": {
+      "status": "saved",
+      "unsaved": false,
+      "label": "Saved"
+    },
+    "rooms": [
+      "room.5:4:face51:wall-chain-1.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-2.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-4.70fd520e-be9b-4219-ac6d-99a354061d55-F.70fd520e-be9b-4219-ac6d-99a354061d55",
+      "room.5:4:face51:wall-chain-1.a50aa090-353d-4967-83ea-02dea0aade81-F51:wall-chain-2.a50aa090-353d-4967-83ea-02dea0aade81-F51:wall-chain-3.a50aa090-353d-4967-83ea-02dea0aade81-F51:wall-chain-4.a50aa090-353d-4967-83ea-02dea0aade81-F.a50aa090-353d-4967-83ea-02dea0aade81"
+    ],
+    "walls": [
+      "wall-chain-1.70fd520e-be9b-4219-ac6d-99a354061d55",
+      "wall-chain-2.70fd520e-be9b-4219-ac6d-99a354061d55",
+      "wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55",
+      "wall-chain-4.70fd520e-be9b-4219-ac6d-99a354061d55",
+      "wall-chain-1.a50aa090-353d-4967-83ea-02dea0aade81",
+      "wall-chain-2.a50aa090-353d-4967-83ea-02dea0aade81",
+      "wall-chain-3.a50aa090-353d-4967-83ea-02dea0aade81",
+      "wall-chain-4.a50aa090-353d-4967-83ea-02dea0aade81",
+      "wall-chain-1.7c8b4c17-ed00-44b8-843d-a5475a122e1d"
+    ],
+    "objects": [
+      "layout-object-1.d684c098-e6c3-4f7f-ae5d-8da3fbef59a5"
+    ],
+    "materialInstances": [
+      {
+        "id": "finish-79ad8a40-5b09-4f08-92fe-7a143a6775ff",
+        "name": "P10 U6 Glaze"
+      }
+    ],
+    "surfaceFinishes": [
+      {
+        "surface": {
+          "kind": "room-floor",
+          "roomId": "room.5:4:face51:wall-chain-1.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-2.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55-F51:wall-chain-4.70fd520e-be9b-4219-ac6d-99a354061d55-F.70fd520e-be9b-4219-ac6d-99a354061d55"
+        },
+        "finish": {
+          "materialInstanceId": "finish-79ad8a40-5b09-4f08-92fe-7a143a6775ff"
+        }
+      }
+    ]
+  },
+  "row1ObjectCard": {
+    "sourceId": "69716bbf-01fb-48ba-a0c0-0c5b76b1357f",
+    "rowId": "scene:entity:69716bbf-01fb-48ba-a0c0-0c5b76b1357f",
+    "parts": 1,
+    "finishName": "Painted Plaster",
+    "reach": "this",
+    "reachBeforeEdit": "On Shape · only here",
+    "tileRendered": true,
+    "iconCount": 5,
+    "footer": {
+      "favourite": 1,
+      "editMaterial": 1,
+      "librarySave": 1,
+      "more": 1
+    },
+    "tabOrder": [
+      {
+        "inCard": false,
+        "tag": "BUTTON",
+        "label": "Subject actions"
+      },
+      {
+        "inCard": false,
+        "tag": "BUTTON",
+        "label": "Close selection card"
+      },
+      {
+        "inCard": false,
+        "tag": "BUTTON",
+        "label": "Rename Shape"
+      },
+      {
+        "inCard": true,
+        "tag": "BUTTON",
+        "label": "Swap ›"
+      },
+      {
+        "inCard": true,
+        "tag": "BUTTON",
+        "label": "Natural"
+      },
+      {
+        "inCard": true,
+        "tag": "BUTTON",
+        "label": "Stained"
+      },
+      {
+        "inCard": true,
+        "tag": "BUTTON",
+        "label": "Painted"
+      },
+      {
+        "inCard": true,
+        "tag": "BUTTON",
+        "label": "Chalk"
+      }
+    ],
+    "change": {
+      "beforeSwap": "Painted Plaster",
+      "afterSwapName": "Oak Veneer",
+      "dirtyAfterSwap": {
+        "status": "dirty",
+        "unsaved": true,
+        "label": "Save changes"
+      },
+      "afterUndoName": "Painted Plaster",
+      "afterUndo": {
+        "status": "saved",
+        "unsaved": false,
+        "label": "Saved"
+      }
+    }
+  },
+  "row2WallCard": {
+    "sourceId": "wall-chain-1.7c8b4c17-ed00-44b8-843d-a5475a122e1d",
+    "partCount": 2,
+    "partLabels": [
+      "Left side P10 U6 Glaze ›",
+      "Right side No Finish yet ›"
+    ],
+    "curatedName": "Oak Veneer",
+    "sideLabel": "Curated material · your first change makes a Finish",
+    "backToSubjectVisible": true,
+    "swapCandidates": 20,
+    "alignEntryVisible": true,
+    "secondSide": {
+      "label": "Right side No Finish yet ›",
+      "finishName": null,
+      "noFinish": false,
+      "cardText": "WALL Wall 2 Length m Start End Height m Top Level Slope Gable ‹ Right side No Finish here yet. Paint a material first. Advanced ⌄"
+    }
+  },
+  "wallLine": {
+    "wallId": "wall-chain-1.7c8b4c17-ed00-44b8-843d-a5475a122e1d",
+    "kind": "line",
+    "paint": {
+      "attempts": [
+        {
+          "fx": 0.33,
+          "fy": 0.3,
+          "unsaved": false
+        },
+        {
+          "fx": 0.42,
+          "fy": 0.39,
+          "unsaved": true
+        },
+        {
+          "fx": 0.34,
+          "fy": 0.31,
+          "unsaved": false
+        },
+        {
+          "fx": 0.32,
+          "fy": 0.31,
+          "unsaved": false
+        },
+        {
+          "fx": 0.31,
+          "fy": 0.29,
+          "unsaved": false
+        },
+        {
+          "fx": 0.35,
+          "fy": 0.3,
+          "unsaved": false
+        }
+      ],
+      "accepted": {
+        "kind": "wall-side",
+        "wallId": "wall-chain-1.7c8b4c17-ed00-44b8-843d-a5475a122e1d",
+        "side": "left"
+      }
+    }
+  },
+  "rows3to8MaterialEditor": {
+    "row3ReadOnlyMapping": {
+      "tested": false,
+      "reason": "This exhibition has no imported model; the model mapping reason needs a GLB target."
+    },
+    "row4ThisWorld": {
+      "probe": "hover to probe",
+      "note": "Approximates this project’s Sky sun.",
+      "ready": true
+    },
+    "row5Compare": {
+      "labels": 1,
+      "splitDelta": 33.31,
+      "probeTextBefore": "#7c6957 L* 46",
+      "probeTextAfter": "#9c856f L* 57",
+      "compareOffByKeyboard": true,
+      "compareOnByKeyboard": true
+    },
+    "row6Grazing": {
+      "note": "Low light across the surface: relief and scale errors show first.",
+      "normalRowVisible": true,
+      "normalRowText": "Relief wood-oak-veneer/normal.webp View",
+      "mapRows": 3
+    },
+    "row7Changed": {
+      "statusAfterEdit": "1 change from original\nReset all\nDone",
+      "statusAfterReset": "Same as the original material\nDone",
+      "cleanAfterReset": {
+        "status": "saved",
+        "unsaved": false,
+        "label": "Saved"
+      },
+      "afterUndo": {
+        "status": "dirty",
+        "unsaved": true,
+        "label": "Save changes"
+      }
+    },
+    "row8Scroll": {
+      "scrollHeight": 744,
+      "clientHeight": 641,
+      "before": 0,
+      "after": 103,
+      "scrolled": true,
+      "previewVisible": true,
+      "lastMapRowVisible": true,
+      "overflowX": false
+    }
+  },
+  "row10WallAlign": {
+    "tested": true,
+    "waitingForView": false,
+    "readoutBefore": "offset 0.25 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "readoutAfter": "offset 0.26 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "previewFollowed": true,
+    "gridCount": 1,
+    "handlesPresent": true,
+    "offsetHandleValue": null,
+    "afterBlur": {
+      "status": "dirty",
+      "unsaved": true,
+      "label": "Save changes"
+    },
+    "closedByEscape": true,
+    "afterEscape": {
+      "status": "dirty",
+      "unsaved": true,
+      "label": "Save changes"
+    },
+    "savedAfterAlign": {
+      "status": "saved",
+      "unsaved": false,
+      "label": "Saved"
+    },
+    "afterUndo": {
+      "status": "dirty",
+      "unsaved": true,
+      "label": "Save changes"
+    },
+    "alignmentBeforeAlign": null,
+    "alignmentAfterAlign": {
+      "scale": 1,
+      "angle": 0,
+      "offsetMeters": [
+        -0.01,
+        0
+      ]
+    },
+    "alignmentAfterUndo": null
+  },
+  "row11FloorAlign": {
+    "parts": "Floor Oak Veneer › | Ceiling No Finish yet ›",
+    "floorName": "Oak Veneer",
+    "alignVisible": true,
+    "presentation": "floor",
+    "readoutBefore": "offset 0.46 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "readoutDuring": "offset 0.47 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "readoutAfter": "offset 0.47 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "offsetBefore": "0.46",
+    "offsetDuring": "0.47",
+    "offsetAfter": "0.47",
+    "acceptedAlignmentAfter": {
+      "scale": 1,
+      "angle": 0,
+      "offsetMeters": [
+        -0.01,
+        0
+      ]
+    },
+    "keyboardFocused": true,
+    "keyboardStillFocusedDuringPreview": true,
+    "handlesPresent": true,
+    "refusal": null,
+    "surfaceRefusal": null,
+    "dirtyBeforeEscape": {
+      "status": "dirty",
+      "unsaved": true,
+      "label": "Save changes"
+    },
+    "dirtyAfterNudge": {
+      "status": "dirty",
+      "unsaved": true,
+      "label": "Save changes"
+    },
+    "closedByEscape": true,
+    "blockedBy537": false,
+    "resetEnabledAfterCommit": true,
+    "readoutAfterUndoInSession": "offset 0.46 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "resetDisabledAfterUndoInSession": true
+  },
+  "responsiveMatrix": {
+    "desktop-1440": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "pointerProps": {
+        "coarsePointer": false,
+        "noHover": false,
+        "maxTouchPoints": 0,
+        "innerWidth": 1440,
+        "innerHeight": 900,
+        "overflowX": false
+      },
+      "indexOpenBy": "already-open",
+      "editor": {
+        "overflowX": false,
+        "editorRect": {
+          "x": 868,
+          "y": 54,
+          "width": 562,
+          "height": 776
+        },
+        "fitsViewportWidth": true,
+        "controlCount": 37,
+        "controlsAtLeast44": 28,
+        "focusableCount": 37,
+        "previewVisible": true
+      },
+      "focusOrder": [
+        "Back to the Finish Card",
+        "Close Material editor",
+        "Sphere",
+        "Flat",
+        "Tile"
+      ],
+      "pointerTypes": []
+    },
+    "tablet-1024-index": {
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "touch": false,
+      "pointerProps": {
+        "coarsePointer": false,
+        "noHover": false,
+        "maxTouchPoints": 0,
+        "innerWidth": 1024,
+        "innerHeight": 768,
+        "overflowX": false
+      },
+      "indexOpenBy": "already-open",
+      "editor": {
+        "overflowX": false,
+        "editorRect": {
+          "x": 452,
+          "y": 54,
+          "width": 562,
+          "height": 644
+        },
+        "fitsViewportWidth": true,
+        "controlCount": 37,
+        "controlsAtLeast44": 28,
+        "focusableCount": 37,
+        "previewVisible": true
+      },
+      "focusOrder": [
+        "Back to the Finish Card",
+        "Close Material editor",
+        "Sphere",
+        "Flat",
+        "Tile"
+      ],
+      "pointerTypes": []
+    },
+    "portrait-820-coarse": {
+      "viewport": {
+        "width": 820,
+        "height": 1180
+      },
+      "touch": true,
+      "pointerProps": {
+        "coarsePointer": true,
+        "noHover": true,
+        "maxTouchPoints": 1,
+        "innerWidth": 820,
+        "innerHeight": 1180,
+        "overflowX": false
+      },
+      "indexOpenBy": "tap",
+      "editor": {
+        "overflowX": false,
+        "editorRect": {
+          "x": 10,
+          "y": 333,
+          "width": 800,
+          "height": 781
+        },
+        "fitsViewportWidth": true,
+        "controlCount": 37,
+        "controlsAtLeast44": 36,
+        "focusableCount": 37,
+        "previewVisible": true
+      },
+      "focusOrder": [
+        "Back to the Finish Card",
+        "Close Material editor",
+        "Sphere",
+        "Flat",
+        "Tile"
+      ],
+      "pointerTypes": [
+        "touch",
+        "touch",
+        "touch",
+        "touch"
+      ]
+    }
+  },
+  "consoleErrors": [
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id",
+    "slice: cap group \"cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55\" did not balance (cutaway-seam:cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.70fd520e-be9b-4219-ac6d-99a354061d55, id"
+  ],
+  "failures": [],
+  "wallPaint": {
+    "attempts": [
+      {
+        "fx": 0.36,
+        "fy": 0.39,
+        "unsaved": false
+      },
+      {
+        "fx": 0.42,
+        "fy": 0.39,
+        "unsaved": true
+      }
+    ],
+    "authored": true,
+    "acceptedSurfaces": [
+      {
+        "kind": "wall-side",
+        "wallId": "wall-chain-1.7c8b4c17-ed00-44b8-843d-a5475a122e1d",
+        "side": "left"
+      }
+    ]
+  },
+  "prototypes": {
+    "appearance-ux": {
+      "title": "Appearance prototype · U",
+      "buttons": 0,
+      "overflowX": false,
+      "coarsePointer": false,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      }
+    },
+    "appearance-ux-1024": {
+      "title": "Appearance prototype · U",
+      "buttons": 0,
+      "overflowX": false,
+      "coarsePointer": false,
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      }
+    },
+    "appearance-ux-820": {
+      "title": "Appearance prototype · U",
+      "buttons": 0,
+      "overflowX": false,
+      "coarsePointer": true,
+      "viewport": {
+        "width": 820,
+        "height": 1180
+      }
+    },
+    "light-and-sky-1440": {
+      "title": "T2 Lighting, Sky and Shell",
+      "buttons": 236,
+      "overflowX": false,
+      "coarsePointer": false,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      }
+    },
+    "light-and-sky-1024": {
+      "title": "T2 Lighting, Sky and Shell",
+      "buttons": 236,
+      "overflowX": false,
+      "coarsePointer": false,
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      }
+    },
+    "light-and-sky-820": {
+      "title": "T2 Lighting, Sky and Shell",
+      "buttons": 236,
+      "overflowX": false,
+      "coarsePointer": true,
+      "viewport": {
+        "width": 820,
+        "height": 1180
+      }
+    }
+  },
+  "passed": true
+}

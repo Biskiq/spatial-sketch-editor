@@ -25,6 +25,8 @@ import { chromium } from '@playwright/test';
 const out = process.argv[2] ?? 'tests/e2e/p6-stage/evidence/353a';
 mkdirSync(join(out, 'png'), { recursive: true });
 const seeds = JSON.parse(readFileSync('/tmp/p6-353a-seeds.json', 'utf8'));
+const stack = JSON.parse(readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'));
+const api = `http://localhost:${stack.ports.api}`;
 const results = { capturedAt: new Date().toISOString(), seeds: {}, conditions: [] };
 const failures = [];
 
@@ -153,7 +155,7 @@ async function runSeed(seed) {
 	page.on('pageerror', (error) => errors.push((error.stack ?? error.message).slice(0, 800)));
 
 	try {
-		const login = await context.request.post(`http://localhost:49790/auth/login`, {
+		const login = await context.request.post(`${api}/auth/login`, {
 			data: { username: seed.username, password: seed.password },
 			headers: { Origin: seed.editor }
 		});

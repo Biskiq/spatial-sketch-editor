@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import { surfaceFinishFor } from '@portfolio/project-model/scene-planning';
 import { ALIGN_CARD_COVER_PX, ALIGN_INDEX_LANE_PX, regionFraming } from '../align-chart';
 import { finishCardTargetKey } from '../finish-card.svelte';
 import type { StageFacade } from '../../stage/facade/view-contract';
@@ -170,10 +171,9 @@ export function createAlignSession(input: {
 		const scene = input.snapshot()?.domain.scene;
 		if (inspectedNow === null || scene === undefined) return null;
 		const viewport = input.rect();
-		void inspectedNow;
-		void scene;
+		const alignment = surfaceFinishFor(scene, active.target.surface)?.alignment ?? null;
 		return {
-			align: active,
+			align: alignment === active.alignment ? active : { ...active, alignment },
 			refusal: input.finishes().align.refusal,
 			project: project,
 			viewportWidth: viewport?.width ?? 856,

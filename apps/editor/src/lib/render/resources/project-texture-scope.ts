@@ -88,7 +88,7 @@ export type ProjectTextureScopeInput = {
 	readonly pins: () => ReadonlyMap<string, ProjectTexturePin>;
 	readonly onFailure?: (uri: string, message: string) => void;
 	readonly onSuccess?: (uri: string) => void;
-	/** The bytes' storing channels were verified; the preview may now settle. */
+	/** A newly verified channel count can settle a waiting material binding. */
 	readonly onCarrierVerified?: (uri: string) => void;
 };
 
@@ -96,6 +96,7 @@ type ProbeRecords = {
 	readonly dimensions: Map<string, TextureDimensions>;
 	readonly channels: Map<string, 1 | 2 | 3 | 4>;
 	readonly previews: Map<string, string>;
+	readonly onCarrierVerified?: (uri: string) => void;
 };
 
 /** Construct the canonical project URI for one verified asset id. */
@@ -108,10 +109,27 @@ function recordProbe(
 	assetId: string,
 	probe: { pixelWidth: number; pixelHeight: number; channels: 1 | 2 | 3 | 4 },
 	blob: Blob,
-): void {
+): boolean {
+	const channelsChanged = records.channels.get(assetId) !== probe.channels;
 	records.dimensions.set(assetId, { width: probe.pixelWidth, height: probe.pixelHeight });
 	records.channels.set(assetId, probe.channels);
 	if (!records.previews.has(assetId)) records.previews.set(assetId, URL.createObjectURL(blob));
+	return channelsChanged;
+}
+
+function publishProbe(
+	records: ProbeRecords,
+	assetId: string,
+	probe: { pixelWidth: number; pixelHeight: number; channels: 1 | 2 | 3 | 4 },
+	blob: Blob,
+	texture: ThreeTexture,
+	sourceBytes: number,
+): void {
+	if (recordProbe(records, assetId, probe, blob)) {
+		records.onCarrierVerified?.(projectUri(assetId));
+	}
+	(texture.userData ??= {}).s8SourceBytes = sourceBytes;
+	(texture.userData ??= {}).carrierChannels = probe.channels;
 }
 
 function forgetProbe(records: ProbeRecords, assetId: string): void {
@@ -129,7 +147,12 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 	/** Verified storing channels per project asset, from the probed bytes. */
 	const carrierChannels = new Map<string, 1 | 2 | 3 | 4>();
 	const previewUris = new Map<string, string>();
-	const probeRecords = { dimensions, channels: carrierChannels, previews: previewUris };
+	const probeRecords: ProbeRecords = {
+		dimensions,
+		channels: carrierChannels,
+		previews: previewUris,
+		onCarrierVerified: input.onCarrierVerified,
+	};
 	const prepared = new Set<string>();
 	/** The pin each prepared URI was loaded under, so a changed pin invalidates it. */
 	const preparedPins = new Map<string, string>();
@@ -257,11 +280,8 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					bitmap.close();
 					throw new Error('The project texture scope is closed.');
 				}
-				recordProbe(probeRecords, assetId, probe, blob);
-				input.onCarrierVerified?.(projectUri(assetId));
 				const texture = new ThreeTextureClass(bitmap);
-				(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
-				(texture.userData ??= {}).carrierChannels = probe.channels;
+				publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length);
 				return texture;
 			}
 		}
@@ -278,14 +298,12 @@ export function createProjectTextureScope(input: ProjectTextureScopeInput): Proj
 					'decode',
 				);
 			}
-			if (disposed || !isCurrent()) {
+			if (signal.aborted || disposed || !isCurrent()) {
 				texture.dispose();
+				signal.throwIfAborted();
 				throw new Error('The project texture scope is closed.');
 			}
-			recordProbe(probeRecords, assetId, probe, blob);
-			input.onCarrierVerified?.(projectUri(assetId));
-			(texture.userData ??= {}).s8SourceBytes = content.bytes.length;
-			(texture.userData ??= {}).carrierChannels = probe.channels;
+			publishProbe(probeRecords, assetId, probe, blob, texture, content.bytes.length);
 			return texture;
 		} finally {
 			URL.revokeObjectURL(url);

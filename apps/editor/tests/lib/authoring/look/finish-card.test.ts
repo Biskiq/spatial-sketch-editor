@@ -191,6 +191,21 @@ describe('the reach table (pure)', () => {
 	});
 });
 
+describe('T2 P10 #537 — the Card commits a deterministic Align intent', () => {
+	it('accepts one surface Align instead of refusing the intent for missing capture fields', async () => {
+		const finish = { materialId: 'wood-oak-veneer' as const };
+		const { card, accepted, scene } = await harness({
+			entities: [box('a')],
+			surfaces: [{ surface: LEFT, finish }],
+		});
+		const alignment = { scale: 2, angle: 0.4, offsetMeters: [1, -2] as [number, number] };
+		expect(await card.alignSurface(surface(LEFT), alignment)).toBe(true);
+		expect(card.refusalFor(surface(LEFT))).toBeNull();
+		expect(accepted).toEqual(['scene-surface-align']);
+		expect(scene().surfaceFinishes).toEqual([{ surface: LEFT, finish, alignment }]);
+	});
+});
+
 describe('T2.S8 U4 — Finish Card adapter', () => {
 	it('shows a curated shared Finish as This by default and Satin changes only the target, one Undo', async () => {
 		const { card, accepted, scene, coordinator } = await harness({ entities: [box('a'), box('b')] });

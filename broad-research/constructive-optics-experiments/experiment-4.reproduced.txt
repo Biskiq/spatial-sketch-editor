@@ -1,0 +1,6 @@
+ZH3 / L1+L2-zonal (32 B)    : 500k texels -> 15.26 MB (double-buffered: 30.52 MB)
+SH L2 full (54 B)           : 500k texels -> 25.75 MB (double-buffered: 51.50 MB)
+4x4 Octahedral (96 B)       : 500k texels -> 45.78 MB (double-buffered: 91.55 MB)
+30x20x12m volume at 10cm = 7.2M voxels (10% shell = 720k cells; 6-sided = 4.32M entries)
+At 100M SW rays/s -> 400k rays per 4ms slice -> 16.0 rays/texel/frame on 5% edit footprint (or 0.80 rays/texel globally)
+At 300M SW rays/s -> 1200k rays per 4ms slice -> 48.0 rays/texel/frame on 5% edit footprint (or 2.40 rays/texel globally)

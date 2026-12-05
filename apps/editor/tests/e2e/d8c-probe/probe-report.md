@@ -270,7 +270,7 @@ stated rather than the reference test standing in for a browser load.
 
 ## System findings
 
-These are recorded in the T2-owned [renderer follow-ups register](../../../../../docs/plans/t2-look-atmosphere/renderer-follow-ups.md), which
+These are recorded in the T2-owned [renderer follow-ups register](https://github.com/Biskiq/spatial-sketch-editor/blob/e41b80c30/docs/plans/t2-look-atmosphere/renderer-follow-ups.md), which
 separates what was demonstrated from what is inferred and survives the D8 plan's retirement.
 
 - **Sky presets change only the baseline.** Contributions are identical under the default, studio and moonlit skies.

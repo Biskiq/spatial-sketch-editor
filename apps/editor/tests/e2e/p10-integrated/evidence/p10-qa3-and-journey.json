@@ -1,0 +1,206 @@
+{
+  "capturedAt": "2026-12-05T05:54:49.161Z",
+  "editor": "http://localhost:5175",
+  "project1Id": "project:c36e386f-c8ce-440c-b4c0-62e8bc1df7a3",
+  "project2Id": "project:0b3c2774-e262-4e76-94cb-bc5d72fd56f2",
+  "qa3": {
+    "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
+    "dispDisclosed": true,
+    "normalRowOpenGl": true,
+    "materialId": "sha256-5e7ecc1d64c3fb460ce74c2ec6deed53a9cd7a2f737437e129b314191b7d1d5f",
+    "acceptedNormalConvention": "+Y",
+    "pinnedTextures": 3
+  },
+  "qa3DirectX": {
+    "disclosure": "Show files (3)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_nor_dx.png\tNormal\nDirectX (−Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
+    "disclosureDx": true,
+    "normalPath": "detected",
+    "detectedText": "Normal direction: DirectX (−Y), from “P10_nor_dx.png”.\nChange",
+    "promptText": "IMPORT MATERIAL · DRAFT\n3 files dropped\n×\n3 files · P10 · ready — the file names settled everything\n\nRead as one material from 3 images.\n\nNormal direction: DirectX (−Y), from “P10_nor_dx.png”.\nChange\nPHYSICAL SIZE\nm per image\nNAME\nRegister on\n\nNothing selected — it lands in This project; paint it from Materials.\n\nShow files (3)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_nor_dx.png\tNormal\nDirectX (−Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nDRAFT · FLAT SAMPLE · STUDIO\nSphere\nFlat\nBlock\nStudio\nGrazing\nThis World\nNORMAL TEST · LIGHT FROM ABOVE\nReady. One undo removes the import and its assignments.\nCancel\nImport",
+    "materialId": "sha256-3620d54d8fffcededac454c1b7fd9d1ebfc10a34500c7138598a6679ab8afaff",
+    "acceptedNormalConvention": "-Y",
+    "acceptedNormalImage": "sha256-72aa55153030961eaeca0ff96594e672c0c4f794386d0048ac11bfd6f41beb2c"
+  },
+  "qa9": {
+    "libraryStillOpen": true,
+    "libraryIntent": "paint",
+    "leadAfterEscape": null,
+    "shelfOpenAtPress": true,
+    "shelfOpenPressLabel": "Save changes",
+    "shelfOpenStagePoint": {
+      "libraryBox": {
+        "x": 270,
+        "y": 98,
+        "width": 1116,
+        "height": 608
+      },
+      "canvasBox": {
+        "x": 0,
+        "y": 44,
+        "width": 1440,
+        "height": 856
+      },
+      "point": {
+        "x": 1380,
+        "y": 763
+      },
+      "camera": "3D · ArrowUp ×7 · ArrowLeft ×16 before the shelf opens",
+      "note": "The press lands on the visible right-hand Wall side, below the shelf (ends y706) and right of the armed Paint tray (ends x1175); the accepted envelope records that wall-side Finish."
+    },
+    "dirtyLabel": "Save changes",
+    "afterUndo": "Saved"
+  },
+  "qa11": {
+    "project2Id": "project:0b3c2774-e262-4e76-94cb-bc5d72fd56f2",
+    "baseline": {
+      "webgpu": {
+        "rect": {
+          "left": 608,
+          "top": 384,
+          "width": 96,
+          "height": 96
+        },
+        "pixels": 9216,
+        "meanSrgb": [
+          98.43,
+          56.99,
+          78.62
+        ],
+        "meanLinear": [
+          0.14889,
+          0.04498,
+          0.08211
+        ],
+        "meanChroma": 0.2086,
+        "stdLuma": 0.0649,
+        "edgeEnergy": 0.0119,
+        "lab": [
+          31.7518,
+          24.0033,
+          -3.5701
+        ]
+      },
+      "webgl2": {
+        "rect": {
+          "left": 608,
+          "top": 384,
+          "width": 96,
+          "height": 96
+        },
+        "pixels": 9216,
+        "meanSrgb": [
+          98.43,
+          56.99,
+          78.62
+        ],
+        "meanLinear": [
+          0.14889,
+          0.04498,
+          0.08211
+        ],
+        "meanChroma": 0.2086,
+        "stdLuma": 0.0649,
+        "edgeEnergy": 0.0119,
+        "lab": [
+          31.7518,
+          24.0032,
+          -3.57
+        ]
+      }
+    },
+    "webgpu": {
+      "backend": "webgpu",
+      "blocked": {
+        "requests": 1,
+        "fulfilled": 1,
+        "other": 1
+      },
+      "assets": {
+        "ok": 6,
+        "failed": []
+      },
+      "rect": {
+        "left": 608,
+        "top": 384,
+        "width": 96,
+        "height": 96
+      },
+      "baselineChroma": 0.2086,
+      "restoredChroma": 0.2086,
+      "deltaE00": 0,
+      "stageBackend": "webgpu"
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "blocked": {
+        "requests": 1,
+        "fulfilled": 1,
+        "other": 1
+      },
+      "assets": {
+        "ok": 6,
+        "failed": []
+      },
+      "rect": {
+        "left": 608,
+        "top": 384,
+        "width": 96,
+        "height": 96
+      },
+      "baselineChroma": 0.2086,
+      "restoredChroma": 0.2086,
+      "deltaE00": 0,
+      "stageBackend": "webgl2"
+    }
+  },
+  "r9": {
+    "treatments": [
+      "Clay",
+      "Flat colour",
+      "Natural",
+      "Riso",
+      "Previous"
+    ],
+    "capture": {
+      "overlayFree": true,
+      "clip": "full Stage canvas",
+      "note": "Canvas ancestor chain retained; every other DOM element hidden; painted patch located by maximum chroma over the full canvas."
+    },
+    "paintedRect": {
+      "left": 1344,
+      "top": 640,
+      "width": 96,
+      "height": 96
+    },
+    "naturalChroma": 0.1852,
+    "clayDelta": 28.5925,
+    "flatDelta": 34.0303,
+    "flatFlattened": true,
+    "naturalStdLuma": 0.0332,
+    "flatStdLuma": 0,
+    "naturalEdgeEnergy": 0.006,
+    "flatEdgeEnergy": 0,
+    "risoDelta": 51.9529,
+    "previousDelta": 51.9529,
+    "previousRestoreDelta": 0,
+    "restoredDelta": 0,
+    "clayAccepted": "clay",
+    "flatAccepted": "flat-colour",
+    "naturalAccepted": "absent",
+    "risoDirty": "Save changes",
+    "previousVisible": true,
+    "noSourceRewrite": true,
+    "noiseDelta": 0,
+    "restoredTolerance": 4,
+    "liveState": "accepted by Save after each treatment"
+  },
+  "artwork353b": {
+    "clicked": true,
+    "note": "Initial camera did not centre Artwork at swept coordinates"
+  },
+  "failures": [],
+  "privateItem": {
+    "itemId": "34936d2a-cb3f-4310-b406-354958a719f1",
+    "count": 11
+  }
+}

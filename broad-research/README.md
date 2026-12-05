@@ -59,6 +59,19 @@ Panels marked *reconstruction* are rebuilt from flattened widget snapshots. Pane
 *illustrative* act out a mechanism the report describes, using sample content that is not in
 the source. Each page's Source notes say which is which.
 
+## Constructive optics
+
+- [Specialist entry point](./constructive-optics/README.md) connects the selected creative direction,
+  cross-domain synthesis, technical transport corrections, experiments and existing T2 Visual Depth
+  companions. It separates research from the proposed LF engineering programme and product contracts.
+- [Creative direction](./constructive-optics/creative-direction.md) records the selected capability
+  destinations separately from unverified mechanisms and technical sequencing.
+- [Reproducible experiments](./constructive-optics-experiments/README.md) retain the four original
+  scripts and recorded outputs, the reproduction environment and supplementary checks.
+- The two new original research reports and the creative-director roadmap are retained losslessly
+  under [`constructive-optics-sources/`](./constructive-optics/README.md#source-preservation-and-reproducibility),
+  with exact decompressed hashes and recovery commands. They are historical evidence, not contracts.
+
 ## T2 Visual Depth source reports
 
 The owner-supplied originals below are retained verbatim as provenance for the consolidated
