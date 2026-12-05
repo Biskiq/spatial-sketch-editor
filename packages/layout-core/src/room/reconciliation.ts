@@ -31,7 +31,7 @@ import type {
 	SpaceRetirementReason,
 } from './reconciliation-types';
 
-export function reconcileRooms(options: {
+export function reconcileRoomsInBaseClass(options: {
 	baseline: LayoutDocumentWallFirst;
 	candidateDocument: Omit<LayoutDocumentWallFirst, 'rooms'>;
 	extraction: FaceExtractionResult;
@@ -613,10 +613,3 @@ export function reconcileRooms(options: {
 		spaceRetirements,
 	};
 }
-
-/**
- * Alias kept for call-site readability: reconciliation with explicit baseline
- * room polygons (temporary overlap evidence derived from pre-edit compiled
- * geometry; never persisted).
- */
-export const reconcileRoomsWithGeometry = reconcileRooms;

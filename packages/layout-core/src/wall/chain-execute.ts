@@ -23,7 +23,7 @@ import {
 	interiorWitness,
 	roomBoundaryPolygon,
 } from '../room/reconciliation-boundary';
-import { reconcileRooms } from '../room/reconciliation';
+import { reconcileRooms } from '../room/base-class-reconciliation';
 import { createAuthoringRoomAllocator } from './topology-ops';
 import { allocateCapturedId } from '../plan/id-capture';
 import { validateClosedWallContacts } from '../topology/wall-first';

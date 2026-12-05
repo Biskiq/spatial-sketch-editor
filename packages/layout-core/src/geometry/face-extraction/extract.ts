@@ -12,8 +12,39 @@ import type {
 } from './contracts';
 import { canonicalFaceKey, keyFloorlessTokens } from './identity';
 import { polygonSignedArea, reportNestedLoops } from './polygons';
+import { countWork } from '../../kernel/work-observer';
+import { hasSingleBaseClass, wallsByBaseClass } from '../../topology/base-class';
 
+/**
+ * Candidate faces per **base class** (ML11a): each class's Walls form their own
+ * planar graph, so another class never bounds, splits or holes a class's faces and
+ * nesting is reported within a class only. A one-class Level (every admitted
+ * document until ML11b) takes the single-graph path unchanged (G0).
+ */
 export function extractBoundaryCandidateFaces(
+	document: LayoutDocumentWallFirst,
+	sampling?: WallSamplingDerivation,
+): FaceExtractionResult {
+	if (hasSingleBaseClass(document.walls)) return extractGraphFaces(document, sampling);
+	const merged: FaceExtractionResult = {
+		faces: [],
+		diagnostics: [],
+		danglingWallIds: [],
+		cutEdgeWallIds: [],
+	};
+	for (const walls of wallsByBaseClass(document.walls).values()) {
+		countWork('faces:base-class');
+		const part = extractGraphFaces({ ...document, walls }, sampling);
+		merged.faces.push(...part.faces);
+		merged.diagnostics.push(...part.diagnostics);
+		merged.danglingWallIds.push(...part.danglingWallIds);
+		merged.cutEdgeWallIds.push(...part.cutEdgeWallIds);
+	}
+	merged.faces.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+	return merged;
+}
+
+function extractGraphFaces(
 	document: LayoutDocumentWallFirst,
 	sampling?: WallSamplingDerivation,
 ): FaceExtractionResult {

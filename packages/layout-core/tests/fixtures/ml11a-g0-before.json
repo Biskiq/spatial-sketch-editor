@@ -1,0 +1,673 @@
+{
+	"source": "719131814 (main after ML10, before ML11a)",
+	"runtimes": {
+		"8021df604e4d8887": {
+			"runtime": "node v26.7.0 darwin arm64",
+			"digests": {
+				"p23b-12-wall-straight-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "ce13105709267e7306eef01459c886c313b95853adad95aaba8a730562c1e872",
+					"reconciliation": "36fd7e7db6ba2ba9a4ec98d8ac2dd0ed3146fd041ede9fec874cbc6fd2406904",
+					"planners": {
+						"delete:room-0:wall-0": "563d33eaaf95f472a0caa650af0790d4ca9a05650261ce3845443a138f5dc0c4",
+						"delete:room-0:wall-1": "aaa58fdcd837f61e80d2d0ec36b083b1b6e091e472f048ba420acab6415acd20",
+						"delete:room-0:wall-2": "6c8894ca01cbacc75f3cac3860741c8bcae46d9fe107d56d6b43d47fb12b5e3b",
+						"delete:room-0:wall-3": "e423dfabeb09e31eaf892d27954018d978442c64e37353842456727dc511c0c4",
+						"chain": "23de888f674aaef51501f46bafc74f909be0574b4fcbc34d4ac833503b261df5"
+					}
+				},
+				"p23b-12-wall-target-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "a53dd8df68036cb8d9a20bd9cd3eda630dd558a7988eac2c9401a89632b064c7",
+					"reconciliation": "b020dc1434fc46c52eb4258d9369e9f033242586549fbfa33912acfcc732a4a4",
+					"planners": {
+						"delete:room-0:wall-0": "563d33eaaf95f472a0caa650af0790d4ca9a05650261ce3845443a138f5dc0c4",
+						"delete:room-0:wall-1": "bbd0069666040b8dc14b2f60d2b10e4d77163f117f0e327af2483ecb263a95de",
+						"delete:room-0:wall-2": "385ccd1bff62c1ea6e40cd193f9e2a37db41ffba36b06e370b59ae0ef6301073",
+						"delete:room-0:wall-3": "54c2a9393936f1aadc97f8e4c27995c1e1935c3ed2382c517a7749f30eaf786b",
+						"chain": "6b21243cc81978534da6365203b717edf287da0086ea60cd3f12296980d6b6b6"
+					}
+				},
+				"p23b-12-wall-all-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "21fc3798ae6deb339e96271098db5abf0b6a6b4b86515e069caf0fa5d6ca4131",
+					"reconciliation": "f1357bd03c91f1af53b8e0c0a2ad92c26905863a0a97609dd98eebfe3e974400",
+					"planners": {
+						"delete:room-0:wall-0": "66b3a8bb8090a043549164550121532822aa05e82ae4ed80ee2ef925e7faa558",
+						"delete:room-0:wall-1": "2b2c2a918c1c60700ed335f1c7217436a08b4409e7f1b8501acdf23f7a877290",
+						"delete:room-0:wall-2": "a45ab8cce1e27d857c8e9793064bc894056cddfa556207c5af8e1ca804308812",
+						"delete:room-0:wall-3": "846a9feee355f9abd63ea581d50d86d198de094e748f2d6f0a00ac0c8fa2ac48",
+						"chain": "bb049e6cfecfa381ee31a38515076f62ec19c001188c8e3a0164cbf739ee3421"
+					}
+				},
+				"p23b-40-wall-straight-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "622c954cd8e5d8bf7df005858308b1f50d45ab716eb9092a5e7ab85fdd79d431",
+					"reconciliation": "7fd988348358f66ab74c6c3ba40a01368c7b577db53603de3ba0b79ff865788e",
+					"planners": {
+						"delete:room-0:wall-0": "d468cb371c087311e0cc62cb9612a9b28d12358b76211849b283ab6d6100b0cc",
+						"delete:room-0:wall-1": "ab9abff2c0fbf47f64e198410521e4cf74ce61cae4a6bf1e810d2aaeb7f53e9e",
+						"delete:room-0:wall-2": "e4979c63687cb5dbf0507ad1d39c01e1786f02c16b261c29d4015cfa5a56f8d7",
+						"delete:room-0:wall-3": "dd8de4320e526941caf2d3d79bfee7cfb0403b4dc8b3b7c3d2c1641ed37ba760",
+						"chain": "06c1836221262d5968b74236c8c01f219b2f50a41379a23da2b991a80a088e34"
+					}
+				},
+				"p23b-40-wall-target-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "6cd2051cc8229c0762974ca1d394dbe42e916d67b7cd202f4a2d6cdf665a4104",
+					"reconciliation": "c402be3d2e4e5c7cc19a4c3ac7239b45539e38fff4b408f212702f3dca41fb83",
+					"planners": {
+						"delete:room-0:wall-0": "d468cb371c087311e0cc62cb9612a9b28d12358b76211849b283ab6d6100b0cc",
+						"delete:room-0:wall-1": "43c8b7af1e6a02adf1725f2176bba5337101f98610aff3b4ceb2f70ad159b181",
+						"delete:room-0:wall-2": "34c1c5aee5a615e66238092873916a9829b9fd7bf4f83bd33b8474deece86554",
+						"delete:room-0:wall-3": "d9337ca487f23cb1cc2f497c656f82d52e4a4635e46d6403a187095410b5f80f",
+						"chain": "daa64e163f4c30240017eea245319ec9ba57e90f69945feba0fde4a56bd3b428"
+					}
+				},
+				"p23b-40-wall-all-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "12e1486183490bd7c5a2366ad54d38df58e519ecb0d19cc4104e2d181a44246e",
+					"reconciliation": "42753f6d8b72e07e3478c5c8417c1473ccae492ab20bf9520137a5828196e949",
+					"planners": {
+						"delete:room-0:wall-0": "e33d40ce9285132fe297abb4fa988d8577d4401ff1005fa8c65a533b7683003c",
+						"delete:room-0:wall-1": "64de3b330c4406ad3e601a78292487c5fa23c2874ab02dae8cb2fb93de50081f",
+						"delete:room-0:wall-2": "affcaf337bde480f7066bae0e8dbf31ff2ff0af11a807853e3933bfcba0510b6",
+						"delete:room-0:wall-3": "3767e24ae0b594899f175349b9c4a13f38ae8272ad3349804e006abcce8d6c61",
+						"chain": "50d9c5b08ce1bfac4e7b9757b76ec9cfb46701ffa64924ddaf341293e81a3ead"
+					}
+				},
+				"d12-exact-coincidence-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "eae56093813a3dd707e19b79413f760ecebc2a3853466b54bc2a6063af02aea0",
+					"reconciliation": "473bc908da96af5f516f3f7d3ab2691ad7cbed955d03b49e588efb7de5e82257",
+					"planners": {
+						"delete:k-a1": "64e72a8bcbf45f1889fff78703a750f3c3f9bd72e3b21f431d837801fb154daf",
+						"delete:k-b1": "4c3843e42da16c2486170bfcd4d1aa89a3173dbf3ba481a3ff3dcadf73efcbb3",
+						"delete:k-c1": "43b4e2e0f63961ebafb43158933ad1c9b5c0157415c37b07add4b846b28d2923",
+						"delete:k-d1": "3e75bedfaefd2d83e926b896cc085e38c434922f679d9ec83d9f10ed5d0b0a41",
+						"chain": "b80f98678dffd5b10260412ea0896323a9c852132d9bad7780ccae0362bae302"
+					}
+				},
+				"d12-partial-overlap-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "4572122116b9ae164af7d3fac48ec5b8336190b62f870ddb7a0d0ac68d1ff2a6",
+					"reconciliation": "58f246f1cb960bfed87a6437304510b5dac4224e83227a03b4fa68a72d25c6a3",
+					"planners": {
+						"delete:k-a1": "810866355856bb28d17563375138bd379561723e931a9ec7d46a1b913e0c0bcc",
+						"delete:k-b1": "eb101e4dae7f9418f70d83f8d8b561a03fcbe411678ba1dd535cfd3a88f929fd",
+						"delete:k-c1": "f28d889ae9686e350984bc996ce4a656d2004352f1768bc00506f34cc0ee2811",
+						"delete:k-d1": "63596cee8e8e14242be7dbbc90c357191003751e37d4a9932ee00dea46bb4267",
+						"chain": "15ccd74def677c0c02d04d1153d2fa099d8dea4a57306589add3e80b9dda9290"
+					}
+				},
+				"d12-full-containment-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "4a80a21911c67f8dd80f6ef7f0f74cf26d7f2ed2afc06c7ef3f713d6de370174",
+					"reconciliation": "15258e0a079a37d72a3fc8acf048ccd844d9e20755d052eb7735f0557c9139e5",
+					"planners": {
+						"delete:k-a1": "fdcb845fdfd7a815fe2b6a7666a439fe242c9e2265857ea24c6f85d5efc96df1",
+						"delete:k-b1": "83d1f97deffdef1753f9f4069adbf2eeb3299f57e6fd547021be5ce6b29bb676",
+						"delete:k-c1": "dd21b9c6ab66962e9c07a465ce010c24c9fde57dd9996103ff79e6e02388a4c7",
+						"delete:k-d1": "14381e51216a9bf436658cf69e389d3f6dce7e0c59f4c133e74a584cc585be97",
+						"chain": "2807397ab67f44e750b7136b37d7a4f82c02e24dcc6345df834fad404bd841f4"
+					}
+				},
+				"N-2": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "9d83e2f52e775d64c5c57303e94bab98466f848284796ff982ee4032c1d076cf",
+					"reconciliation": "ecdc9effa10463ed72284abe3a4e7e410cbb40f6f972bcb6cc691d7359bd0e92",
+					"planners": {
+						"delete:wall-straight": "5dfa7b0a5150dd34d7b030df748ff3dbc8839de91748a3b30a68cc781e6c3087",
+						"delete:wall-curved": "c57b1334b92af2340142c0aed32bfe9031f05f8d21791afd4051da5baa5548e8",
+						"chain": "e00e5a85d49e9978ab1f51160efa248bd162ba028aba913d7cc36d53ca8e2579"
+					}
+				},
+				"N-2i": {
+					"topology": "57820a4c5fa80f3938abd505069a02efc97c3a91c4cddda8efab72e1b8063ccd",
+					"extraction": "9d83e2f52e775d64c5c57303e94bab98466f848284796ff982ee4032c1d076cf",
+					"reconciliation": "38bdf2f02af587aab361bf782b6cb48bf43cda654b4090e1f5a489f2e2203330",
+					"planners": {
+						"delete:wall-straight": "f8082cbe8df40c8ec43497ffb8f0888f68d2061e1116b1f9a2290e2d0a4ea844",
+						"delete:wall-curved": "a57b7b7472a97ccbc95a3940f396504189529d423605c63ec870e0096b67a81c",
+						"chain": "9e51552a88c673654da9387d727064e1615b9547df7a0a659733f8772879a2c1"
+					}
+				},
+				"class4-self-intersection-v1": {
+					"topology": "1ac08a7db2cf9065270dc0bad28d96bbb6608b0f0d47284dff787db1d4249424",
+					"extraction": "fd76efac9877f40b82a7bfef222a3a02e810c29ecef9fa97c53e7c2eea597434",
+					"reconciliation": "d2752d78469217b826880e5747663afb31ce9b5d52040c88800886b7f2af00a7",
+					"planners": {
+						"delete:wall-self-crossing": "e5a64cc70f372e27a4b2269611da3b3affd3753b4831ef626280147ca7ff7778",
+						"chain": "7775d5eef652f21d949d18b4ff6c0c91bc68a1ecc66b134c28572842af159814"
+					}
+				},
+				"class4-zero-length-wall-v1": {
+					"topology": "c168457f1896ead731f56df8d7d239c3cb5bf7c0c5130514aa0f90ef8a2631f3",
+					"extraction": "bb93f42d835a97bf88b6c6f3b54dbaad9bfb6b24720c17599753a0065fc6366c",
+					"reconciliation": "3a8ed0227d53bbed3b3812ad857fbfa32c3bccc8d2203bd24356ba1f545d6f0d",
+					"planners": {
+						"delete:wall-zero-length": "e5a64cc70f372e27a4b2269611da3b3affd3753b4831ef626280147ca7ff7778",
+						"chain": "1b50c96c62d427749d5773d56db718e7975176b9861a31049f642a7e9fe08c17"
+					}
+				},
+				"class4-open-room-boundary-v1": {
+					"topology": "ea059dc8ba62e5dd8bdfb611aee5070e3fd9135877e2b7d9f15b7fe3c0d01090",
+					"extraction": "ebe8be12a9ed1ddf4bb3ab0c0336afbceae36c1e8dde65fd597c505af134ff55",
+					"reconciliation": "58f5a93decc13e90da6995761f23494c289c69cc4b4d0efb452a2d3848a44c71",
+					"planners": {
+						"delete:wall-0": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"delete:wall-1": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"delete:wall-2": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"chain": "1fa0331897815ad2c37d8887ac94d744d2f2f6658a825beee3df45203f2fced8"
+					}
+				},
+				"class4-component-duplicate-junction-v1": {
+					"topology": "45b97023800ace260fe8a3ad8ac7caaf5fc5a0b64c06b8aa44a12ca21ea05df2",
+					"extraction": "4a1c8589e66120bd0419e02043d49492b322fb083ffc9218a40a81ada9277039",
+					"reconciliation": "358ed2b5492e81c9da62837cbd7a22f5949174e9bf386534e74de9982f00ddb0",
+					"planners": {
+						"delete:p-a1": "3318748aa80d00b4084beeb8a6fc55d4bebb30a472ee306b08a2e449c9de74e1",
+						"delete:p-b1": "c042942a6840050a05af17c2f5fc8fa109accb9634d21bce308bae9c6eec51a0",
+						"delete:p-c1": "c042942a6840050a05af17c2f5fc8fa109accb9634d21bce308bae9c6eec51a0",
+						"delete:p-d1": "ea3448f3dd5874b455cbdf40c6194bcad453d9d39ee7a349c0351838268a2282",
+						"chain": "63240eecfdb5c97bb2a6c2ba01f8a00302c1d55169888680056aaa5947cc3903"
+					}
+				},
+				"scale-small": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "da640d66c7a581474458189869af7e0a23bb7190ad80c317c003fe945b90f1b6",
+					"reconciliation": "15a6add918c1001731f93ccef4e7fc732936d007f861c71b8a51f6f1f3b85323",
+					"planners": {
+						"delete:room-0:wall:0": "1786e8c8fa09630827b880896b1432cb17f7e2cc7931689be0a77ddc2d7512fd",
+						"delete:room-0:wall:1": "d320b152200c2e971d1ae287fcc38f4965e6305dc6dface04d75066b18128f5a",
+						"delete:room-0:wall:2": "15f183e95ecf3047e014b0669026d3c0bf25529c43b52c0e21f4f2471dbe2fea",
+						"delete:room-0:wall:3": "001fa17504db232fa93a323f3bf759e28079d532d1406a7bb1684f131a84436c",
+						"chain": "bf14a5f168436e71378573e2101a8a103b38d25362fbf1229caa2c01fe355737"
+					}
+				},
+				"scale-medium": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "bbd07fdf82c2c77b0bb4749d187519a7220cc8e225de43bb2363b61d57f44a5e",
+					"reconciliation": "30c56d00d7360c926646be0c671438f02709563c3c6eb30d5146358faf6c2cb4",
+					"planners": {
+						"delete:room-0:wall:0": "3869876bc879d3075e754f29c9e4abb860adbf3468ff95f73127c5fdbc8236d9",
+						"delete:room-0:wall:1": "0452b24cbc1eedc57589d7efced3fc153c280ea42451f37ab5b8e75dd57e3d76",
+						"delete:room-0:wall:2": "42f4a40c7e3ff2d078e3dc0a812a9f1214ebc40fce6a1702d81163a1ba29cd81",
+						"delete:room-0:wall:3": "a3276e9e839cfa134271033b1a272f70dce1893d638be29ad551b1ccb6267ab0",
+						"chain": "50690429118c1791f3adc43c7a4b08ec51afb7beda1edd804c72a189aa4c82b6"
+					}
+				},
+				"g1-rectangle": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "d409a6aab4efa6613d27fb0842bf8a8f756bd886b4539fddde45acb5a753cdad",
+					"reconciliation": "4b3428df0aa5ed8aa8f7d2981c351bfed94dff22f14a3ee352d9eca7595c9b83",
+					"planners": {
+						"delete:room-rectangle:wall:0": "7fa140c44bf25a664ec06b2d8f5b5fe4b1606f3dd72d711fbc3b062b8a353cac",
+						"delete:room-rectangle:wall:1": "0e38f77a3aa2e1917ef66153154b74c15a0daedb6649c2b2f7467e523712526f",
+						"delete:room-rectangle:wall:2": "bcb8ff3ce0b6c141a3ed7393f18b1dc7af33a40f6541dc9af9ad707b04bedc6e",
+						"delete:room-rectangle:wall:3": "33a9e598671179fed72b5f82a43dd1ffbd37224075539d44618eb6f6cc17f41f",
+						"chain": "38bf47048a8840f3acaec9ec0e84595cb25a6a56791dc2ee390f5bdd1c7e3845"
+					}
+				},
+				"g1-l-shaped": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "124e723a732a4ecc01e49ba441b82b322bbdc0a397e1451dd7217199780e6f06",
+					"reconciliation": "b5eee795a4dc5468f1329ecc049e93aeada8e2f51a0869b965c0786163f28b64",
+					"planners": {
+						"delete:room-l:wall:0": "3e677d8b34cff72fc53076ba00c6a787efc4ba332d78c8483e105687dd585f07",
+						"delete:room-l:wall:1": "886317b0e4c9e84bc75b729b0451173aa77e94a0966efd7872e886d7da87d6f0",
+						"delete:room-l:wall:2": "6467cfad4d268c14f8fc46e0fb8b7dd39f509b920ffa85f1e2bc1245cc26f0aa",
+						"delete:room-l:wall:3": "4ea0b27d1fc2e5d84cbde792f2b210a6b198c73deb02e7f39f76931cba75d4fc",
+						"chain": "02ef7c1016c1a690edac192da136c365831ef4b392d06fe732bfbe29eec7fe2b"
+					}
+				},
+				"g1-auto-bezier": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "0ed407c8665531b4635adb10496ff040092aa4e14f4832febcdf73052c51be7e",
+					"reconciliation": "79996826d41994b19f83ef4ec116cba7d44614226b4488d2e8720deb1f48f932",
+					"planners": {
+						"delete:room-rectangle:wall:0": "7fa140c44bf25a664ec06b2d8f5b5fe4b1606f3dd72d711fbc3b062b8a353cac",
+						"delete:room-rectangle:wall:1": "5caa81a2374884cd2b8e4f4fb7e7b4b851b4b35d816844d9d7201faddeaf8571",
+						"delete:room-rectangle:wall:2": "e2a5012020e41c92dc638863f1ee62263a62e2a2b2aa77f3273b236d2c715b4e",
+						"delete:room-rectangle:wall:3": "111ce814c94925121ae245473503bdd428e154543177fc8eff63ae3d18ad5953",
+						"chain": "0a0a61114a34d104685589af63877bc1987a13ecd37d4ecf08cace0b9b707d5c"
+					}
+				},
+				"g1-openings": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "82c8f2756cf3442ab0f15ad94c9731ccbc67d5b296eac18d5b42f05d8badba54",
+					"reconciliation": "f26513347fe6a9c62c7f387cfe7c9208f8e3648d8a91bdabc7591881b0c8fe56",
+					"planners": {
+						"delete:room-openings:wall:0": "9318f2c8c46220b19223ffeb402d10e6047f317198b4fc06cf240f0a54548dad",
+						"delete:room-openings:wall:1": "5e2289c3237d94677a822fb723820f4b2d29e95f66c2c9c9c84baef2d0198f06",
+						"delete:room-openings:wall:2": "c9fb512e90e1e570a59202f63c5910a40ad469502967b5aedbfc31f4c3380e9a",
+						"delete:room-openings:wall:3": "ab64bbc513363ed6cc6f3cfd98da88e29ed1845476803c0561acd38174728c9e",
+						"chain": "951ee9e694f8a224656b40731915e74d829e5c1252871e69eb1c006123bea895"
+					}
+				},
+				"g1-profiles": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "75311621bc3d7360632d047501abed136039d7ed8ad92427bc4b69596cc2f82b",
+					"reconciliation": "fcf93ec27a474242f69d24387b3c95dccfa0dc6376b5595be3c072d482d18089",
+					"planners": {
+						"delete:room-profiles:wall:0": "4e8618ef963236c4135d79ffddeea9df6512da33aaf5cd972f8d8e357ef745c9",
+						"delete:room-profiles:wall:1": "b0beb1ac3226a9b38edd35e17c7cc83644ed8100e10cc160627bd147009492b9",
+						"delete:room-profiles:wall:2": "c8c859b7ae810dca341844c9bee324003c5b35317fc463e44b9d4bdb52644af6",
+						"delete:room-profiles:wall:3": "ba68f84b8c7096534f9dbd56cacac9bac2d6adcbcfa43a9b3b51f79d68f05314",
+						"chain": "25cd35b0db2f5a74ddeadc11b81bbb324affec6b1d930f8012d65e81b8263781"
+					}
+				},
+				"g1-elevated": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "d409a6aab4efa6613d27fb0842bf8a8f756bd886b4539fddde45acb5a753cdad",
+					"reconciliation": "3268dc843dceb89307a145a5581891c083f97c33d8f39c85d3adacd06ca1cbe8",
+					"planners": {
+						"delete:room-rectangle:wall:0": "ed95e6a68b1a2d8dabc235ab9947acd0d2421b090a140dc24ef9688f5f6005b8",
+						"delete:room-rectangle:wall:1": "514594ea53d4d9ceb55c2e6044931f346c64955586799414f0d9438e8ea63622",
+						"delete:room-rectangle:wall:2": "892ed17ed7623bd17116f242b002765a551f362107aa006f235ca6f72f3f483e",
+						"delete:room-rectangle:wall:3": "5ed3f4ccc186473b620b3f03b6268d0d01da92d9449f8e64779f4fb59082675b",
+						"chain": "d2c8086f36f2a90c79281181dd12809ce0946c5a5560b0cd9af82d07cd0d445a"
+					}
+				},
+				"g1-objects": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "2743e2ad7acdca16383a1fb638963ce7bfa9796c01329bb9eea806f381290701",
+					"reconciliation": "66bef7d1ee944792ed1fe3d6545a8e71f329c3bb526fb4427e73afe40b2a4e75",
+					"planners": {
+						"delete:room-objects:wall:0": "9c686cc153ebc2eeed3d8d92f40145e35c4f53c53c9c310c41135c8b2c5e163d",
+						"delete:room-objects:wall:1": "02f877e7193728a24f9b5159eea0b46a33f2efabbd89e84f6cfa18c158f846a8",
+						"delete:room-objects:wall:2": "8929ec31775dba5425f5901ea929221470c3aa0df04106daa21132a053ef9dc2",
+						"delete:room-objects:wall:3": "9f1f44967cfd4f09464524518e21c249fc1bc659c1263f4d8ffce5b97c99f8e1",
+						"chain": "f62be3bc5e9ad9ee5e527e247ca5279df4341ad13ae0ad409e3ed0ab15bbce1b"
+					}
+				},
+				"g1-invalid": {
+					"topology": "38e774576370a9ce8a60143129ec00d491a04e8e6b54267d50a274946badd7c6",
+					"extraction": "a2464d8f6859db76b64e9942e57178512eaf0ae0c235acd96f1acae496be9244",
+					"reconciliation": "2d3c1eecb2684328a0e5995b67717812784ba5db108b858eb5a521f1175a7fbc",
+					"planners": {
+						"delete:room-good:wall:0": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:1": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:2": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:3": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"chain": "71575ed47605677edf4de82857bc68570cc8a6536e486e92702b18cae1edc92a"
+					}
+				},
+				"curved-repro": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "52eae52b91ec37df17d958afb626ce74a6d0c8ba3ab97059f3945021bbfbc65a",
+					"reconciliation": "c51b9a12406c73d0d3082f1cf22afc927c87dc751e3928a2a597efb9ca3298b6",
+					"planners": {
+						"delete:wall-chain-1": "3e504f6fd88eb66c81f3f4f49188480b0a2f4e7caf69e97a6ab69d51272b586e",
+						"delete:wall-chain-1-b": "3d28987ead29b4376d30eea6301ac7a782efd88c44a58e2bd7caf2fd0d8359ad",
+						"delete:wall-chain-1.2": "cc177aea19303c0066355a7256d6ae8b9d150fa7a1ff642f64c421d4b016c1ce",
+						"delete:wall-chain-1.3": "ba11c074722b0ca7881a9147ae5d936095e8fa947c35a2e3a28b0ae0e18a34f1",
+						"chain": "951a4a2339b66f3e46c65d2fa08eaa10507b81366aa63b538f81f9b2e53a8f99"
+					}
+				}
+			},
+			"inputs": {
+				"p23b-12-wall-straight-v1": "32aeac354f6d3ed12e4046486e77172892262f671e4d4e2cf3b6831661c14340",
+				"p23b-12-wall-target-curved-v1": "f626565017f24783648a828c2f5b12c0413b008450156458d6f49ea3b6057cda",
+				"p23b-12-wall-all-curved-v1": "3f58c83fb4e2a645a3ebcd14ebdede9cf822a61815b7d3d1970687139be33f82",
+				"p23b-40-wall-straight-v1": "d45b5b99bb434a5c47ff7619af5993af5d28514690bcfb1533bc2925fdf4c92d",
+				"p23b-40-wall-target-curved-v1": "26ee0108b942f617e2caa571f207868a0539a2ca9620f523ca0319c43152b2d4",
+				"p23b-40-wall-all-curved-v1": "9d06e6eadfeaba07bc991bb68e5a362e05037b5c4829c17b6dcad7969ccf77e5",
+				"d12-exact-coincidence-v1": "3967b3820862602ebd2a18ab04c980edc14aea4afb313015b8695f17757b6377",
+				"d12-partial-overlap-v1": "c6343fc8e7ef0d0eec662298ca9c1d8ee14d84cf671a48771a0017d29b87fdfd",
+				"d12-full-containment-v1": "94c37c4825ff903452fc92cdf285d9ec201233e595b0b86c0f6ee0727e907923",
+				"N-2": "42b9a48a6c4d3a801d4d583e396db62c456dea4bfe8b4d25ff1e93eb78e24e0b",
+				"N-2i": "01fb9b496e86b01715b74e710b4ae4a5b090cb66d1d2146ed8edcd1d4ba3ddc0",
+				"class4-self-intersection-v1": "21cb872fecc214014e8879fdf329d1768f9aba493705e5d39ed1006a3b21dc3a",
+				"class4-zero-length-wall-v1": "693ac95d1ff0079b5a31ce30efe06c7a82b8398b0f2d97c26f7b6409c6e2a6e9",
+				"class4-open-room-boundary-v1": "a308fa5175aedb4a645760fd3a69051a6c29bdfa51cb824252eac118bb020690",
+				"class4-component-duplicate-junction-v1": "5feeb2be08e8a31a00c69ea4d910b260b6596682f37222ddcac81fa93eb78c86",
+				"scale-small": "7d97144475df8ac225e1db2e3bce9c0aaab16f9f3f821722613906ea2caa77e0",
+				"scale-medium": "19759239829dbbf4112c1b942c4c263f6e92769c0055fa4a6b1de5a4af9cd3e4",
+				"g1-rectangle": "def2a3a80d758a634554dec9a3dd15457a7c193dd661d53b3b971497af4e5e42",
+				"g1-l-shaped": "8aef91b9623a1898f96522b23d3d893fc35692ba2a92cb953e39512e380b22c5",
+				"g1-auto-bezier": "616259189aa6affd32749aae3422da0ed93863a5164fc59c528e0aef7ee83d3a",
+				"g1-openings": "0da5c7bfe57cdaa8f9eefafe3a6eef10bc730c5b8040f3a8bd3acc977bd5a8ae",
+				"g1-profiles": "245f1d7b1c510e0e6d713933f67b8ec381dfdb5216f4bcc67df3037eb72e566a",
+				"g1-elevated": "f6e546b5fa74d07b52e175d2aa0b139e59640ac99d75f2adb1bdba6cf46d2d56",
+				"g1-objects": "c48417a41707d351353a1916238b610fc057b128aff19bd2db00d3f30721db61",
+				"g1-invalid": "6948e68599698aacb9f584fe829997b219008c91e77f92a7e1d91490d90ff369",
+				"curved-repro": "60d6509af1a23a333ea9bc7e18528c3fc3fc9073e345626f638f32299de5f88b"
+			}
+		},
+		"dc7f7a21fc41a8cd": {
+			"runtime": "node v22.23.5 linux x64",
+			"digests": {
+				"p23b-12-wall-straight-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "ce13105709267e7306eef01459c886c313b95853adad95aaba8a730562c1e872",
+					"reconciliation": "36fd7e7db6ba2ba9a4ec98d8ac2dd0ed3146fd041ede9fec874cbc6fd2406904",
+					"planners": {
+						"delete:room-0:wall-0": "563d33eaaf95f472a0caa650af0790d4ca9a05650261ce3845443a138f5dc0c4",
+						"delete:room-0:wall-1": "aaa58fdcd837f61e80d2d0ec36b083b1b6e091e472f048ba420acab6415acd20",
+						"delete:room-0:wall-2": "6c8894ca01cbacc75f3cac3860741c8bcae46d9fe107d56d6b43d47fb12b5e3b",
+						"delete:room-0:wall-3": "e423dfabeb09e31eaf892d27954018d978442c64e37353842456727dc511c0c4",
+						"chain": "23de888f674aaef51501f46bafc74f909be0574b4fcbc34d4ac833503b261df5"
+					}
+				},
+				"p23b-12-wall-target-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "a53dd8df68036cb8d9a20bd9cd3eda630dd558a7988eac2c9401a89632b064c7",
+					"reconciliation": "b020dc1434fc46c52eb4258d9369e9f033242586549fbfa33912acfcc732a4a4",
+					"planners": {
+						"delete:room-0:wall-0": "563d33eaaf95f472a0caa650af0790d4ca9a05650261ce3845443a138f5dc0c4",
+						"delete:room-0:wall-1": "bbd0069666040b8dc14b2f60d2b10e4d77163f117f0e327af2483ecb263a95de",
+						"delete:room-0:wall-2": "385ccd1bff62c1ea6e40cd193f9e2a37db41ffba36b06e370b59ae0ef6301073",
+						"delete:room-0:wall-3": "54c2a9393936f1aadc97f8e4c27995c1e1935c3ed2382c517a7749f30eaf786b",
+						"chain": "6b21243cc81978534da6365203b717edf287da0086ea60cd3f12296980d6b6b6"
+					}
+				},
+				"p23b-12-wall-all-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "21fc3798ae6deb339e96271098db5abf0b6a6b4b86515e069caf0fa5d6ca4131",
+					"reconciliation": "f1357bd03c91f1af53b8e0c0a2ad92c26905863a0a97609dd98eebfe3e974400",
+					"planners": {
+						"delete:room-0:wall-0": "66b3a8bb8090a043549164550121532822aa05e82ae4ed80ee2ef925e7faa558",
+						"delete:room-0:wall-1": "2b2c2a918c1c60700ed335f1c7217436a08b4409e7f1b8501acdf23f7a877290",
+						"delete:room-0:wall-2": "a45ab8cce1e27d857c8e9793064bc894056cddfa556207c5af8e1ca804308812",
+						"delete:room-0:wall-3": "846a9feee355f9abd63ea581d50d86d198de094e748f2d6f0a00ac0c8fa2ac48",
+						"chain": "bb049e6cfecfa381ee31a38515076f62ec19c001188c8e3a0164cbf739ee3421"
+					}
+				},
+				"p23b-40-wall-straight-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "622c954cd8e5d8bf7df005858308b1f50d45ab716eb9092a5e7ab85fdd79d431",
+					"reconciliation": "7fd988348358f66ab74c6c3ba40a01368c7b577db53603de3ba0b79ff865788e",
+					"planners": {
+						"delete:room-0:wall-0": "d468cb371c087311e0cc62cb9612a9b28d12358b76211849b283ab6d6100b0cc",
+						"delete:room-0:wall-1": "ab9abff2c0fbf47f64e198410521e4cf74ce61cae4a6bf1e810d2aaeb7f53e9e",
+						"delete:room-0:wall-2": "e4979c63687cb5dbf0507ad1d39c01e1786f02c16b261c29d4015cfa5a56f8d7",
+						"delete:room-0:wall-3": "dd8de4320e526941caf2d3d79bfee7cfb0403b4dc8b3b7c3d2c1641ed37ba760",
+						"chain": "06c1836221262d5968b74236c8c01f219b2f50a41379a23da2b991a80a088e34"
+					}
+				},
+				"p23b-40-wall-target-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "6cd2051cc8229c0762974ca1d394dbe42e916d67b7cd202f4a2d6cdf665a4104",
+					"reconciliation": "c402be3d2e4e5c7cc19a4c3ac7239b45539e38fff4b408f212702f3dca41fb83",
+					"planners": {
+						"delete:room-0:wall-0": "d468cb371c087311e0cc62cb9612a9b28d12358b76211849b283ab6d6100b0cc",
+						"delete:room-0:wall-1": "43c8b7af1e6a02adf1725f2176bba5337101f98610aff3b4ceb2f70ad159b181",
+						"delete:room-0:wall-2": "34c1c5aee5a615e66238092873916a9829b9fd7bf4f83bd33b8474deece86554",
+						"delete:room-0:wall-3": "d9337ca487f23cb1cc2f497c656f82d52e4a4635e46d6403a187095410b5f80f",
+						"chain": "daa64e163f4c30240017eea245319ec9ba57e90f69945feba0fde4a56bd3b428"
+					}
+				},
+				"p23b-40-wall-all-curved-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "12e1486183490bd7c5a2366ad54d38df58e519ecb0d19cc4104e2d181a44246e",
+					"reconciliation": "42753f6d8b72e07e3478c5c8417c1473ccae492ab20bf9520137a5828196e949",
+					"planners": {
+						"delete:room-0:wall-0": "e33d40ce9285132fe297abb4fa988d8577d4401ff1005fa8c65a533b7683003c",
+						"delete:room-0:wall-1": "64de3b330c4406ad3e601a78292487c5fa23c2874ab02dae8cb2fb93de50081f",
+						"delete:room-0:wall-2": "affcaf337bde480f7066bae0e8dbf31ff2ff0af11a807853e3933bfcba0510b6",
+						"delete:room-0:wall-3": "3767e24ae0b594899f175349b9c4a13f38ae8272ad3349804e006abcce8d6c61",
+						"chain": "50d9c5b08ce1bfac4e7b9757b76ec9cfb46701ffa64924ddaf341293e81a3ead"
+					}
+				},
+				"d12-exact-coincidence-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "eae56093813a3dd707e19b79413f760ecebc2a3853466b54bc2a6063af02aea0",
+					"reconciliation": "473bc908da96af5f516f3f7d3ab2691ad7cbed955d03b49e588efb7de5e82257",
+					"planners": {
+						"delete:k-a1": "64e72a8bcbf45f1889fff78703a750f3c3f9bd72e3b21f431d837801fb154daf",
+						"delete:k-b1": "4c3843e42da16c2486170bfcd4d1aa89a3173dbf3ba481a3ff3dcadf73efcbb3",
+						"delete:k-c1": "43b4e2e0f63961ebafb43158933ad1c9b5c0157415c37b07add4b846b28d2923",
+						"delete:k-d1": "3e75bedfaefd2d83e926b896cc085e38c434922f679d9ec83d9f10ed5d0b0a41",
+						"chain": "b80f98678dffd5b10260412ea0896323a9c852132d9bad7780ccae0362bae302"
+					}
+				},
+				"d12-partial-overlap-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "4572122116b9ae164af7d3fac48ec5b8336190b62f870ddb7a0d0ac68d1ff2a6",
+					"reconciliation": "58f246f1cb960bfed87a6437304510b5dac4224e83227a03b4fa68a72d25c6a3",
+					"planners": {
+						"delete:k-a1": "810866355856bb28d17563375138bd379561723e931a9ec7d46a1b913e0c0bcc",
+						"delete:k-b1": "eb101e4dae7f9418f70d83f8d8b561a03fcbe411678ba1dd535cfd3a88f929fd",
+						"delete:k-c1": "f28d889ae9686e350984bc996ce4a656d2004352f1768bc00506f34cc0ee2811",
+						"delete:k-d1": "63596cee8e8e14242be7dbbc90c357191003751e37d4a9932ee00dea46bb4267",
+						"chain": "15ccd74def677c0c02d04d1153d2fa099d8dea4a57306589add3e80b9dda9290"
+					}
+				},
+				"d12-full-containment-v1": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "4a80a21911c67f8dd80f6ef7f0f74cf26d7f2ed2afc06c7ef3f713d6de370174",
+					"reconciliation": "15258e0a079a37d72a3fc8acf048ccd844d9e20755d052eb7735f0557c9139e5",
+					"planners": {
+						"delete:k-a1": "fdcb845fdfd7a815fe2b6a7666a439fe242c9e2265857ea24c6f85d5efc96df1",
+						"delete:k-b1": "83d1f97deffdef1753f9f4069adbf2eeb3299f57e6fd547021be5ce6b29bb676",
+						"delete:k-c1": "dd21b9c6ab66962e9c07a465ce010c24c9fde57dd9996103ff79e6e02388a4c7",
+						"delete:k-d1": "14381e51216a9bf436658cf69e389d3f6dce7e0c59f4c133e74a584cc585be97",
+						"chain": "2807397ab67f44e750b7136b37d7a4f82c02e24dcc6345df834fad404bd841f4"
+					}
+				},
+				"N-2": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "9d83e2f52e775d64c5c57303e94bab98466f848284796ff982ee4032c1d076cf",
+					"reconciliation": "ecdc9effa10463ed72284abe3a4e7e410cbb40f6f972bcb6cc691d7359bd0e92",
+					"planners": {
+						"delete:wall-straight": "5dfa7b0a5150dd34d7b030df748ff3dbc8839de91748a3b30a68cc781e6c3087",
+						"delete:wall-curved": "c57b1334b92af2340142c0aed32bfe9031f05f8d21791afd4051da5baa5548e8",
+						"chain": "e00e5a85d49e9978ab1f51160efa248bd162ba028aba913d7cc36d53ca8e2579"
+					}
+				},
+				"N-2i": {
+					"topology": "57820a4c5fa80f3938abd505069a02efc97c3a91c4cddda8efab72e1b8063ccd",
+					"extraction": "9d83e2f52e775d64c5c57303e94bab98466f848284796ff982ee4032c1d076cf",
+					"reconciliation": "38bdf2f02af587aab361bf782b6cb48bf43cda654b4090e1f5a489f2e2203330",
+					"planners": {
+						"delete:wall-straight": "f8082cbe8df40c8ec43497ffb8f0888f68d2061e1116b1f9a2290e2d0a4ea844",
+						"delete:wall-curved": "a57b7b7472a97ccbc95a3940f396504189529d423605c63ec870e0096b67a81c",
+						"chain": "9e51552a88c673654da9387d727064e1615b9547df7a0a659733f8772879a2c1"
+					}
+				},
+				"class4-self-intersection-v1": {
+					"topology": "1ac08a7db2cf9065270dc0bad28d96bbb6608b0f0d47284dff787db1d4249424",
+					"extraction": "fd76efac9877f40b82a7bfef222a3a02e810c29ecef9fa97c53e7c2eea597434",
+					"reconciliation": "d2752d78469217b826880e5747663afb31ce9b5d52040c88800886b7f2af00a7",
+					"planners": {
+						"delete:wall-self-crossing": "e5a64cc70f372e27a4b2269611da3b3affd3753b4831ef626280147ca7ff7778",
+						"chain": "7775d5eef652f21d949d18b4ff6c0c91bc68a1ecc66b134c28572842af159814"
+					}
+				},
+				"class4-zero-length-wall-v1": {
+					"topology": "c168457f1896ead731f56df8d7d239c3cb5bf7c0c5130514aa0f90ef8a2631f3",
+					"extraction": "bb93f42d835a97bf88b6c6f3b54dbaad9bfb6b24720c17599753a0065fc6366c",
+					"reconciliation": "3a8ed0227d53bbed3b3812ad857fbfa32c3bccc8d2203bd24356ba1f545d6f0d",
+					"planners": {
+						"delete:wall-zero-length": "e5a64cc70f372e27a4b2269611da3b3affd3753b4831ef626280147ca7ff7778",
+						"chain": "1b50c96c62d427749d5773d56db718e7975176b9861a31049f642a7e9fe08c17"
+					}
+				},
+				"class4-open-room-boundary-v1": {
+					"topology": "ea059dc8ba62e5dd8bdfb611aee5070e3fd9135877e2b7d9f15b7fe3c0d01090",
+					"extraction": "ebe8be12a9ed1ddf4bb3ab0c0336afbceae36c1e8dde65fd597c505af134ff55",
+					"reconciliation": "58f5a93decc13e90da6995761f23494c289c69cc4b4d0efb452a2d3848a44c71",
+					"planners": {
+						"delete:wall-0": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"delete:wall-1": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"delete:wall-2": "e52eb7aa12b0cddc1a513f8ae43bd46ea41d517eed4e2c22a023c404a063c720",
+						"chain": "1fa0331897815ad2c37d8887ac94d744d2f2f6658a825beee3df45203f2fced8"
+					}
+				},
+				"class4-component-duplicate-junction-v1": {
+					"topology": "45b97023800ace260fe8a3ad8ac7caaf5fc5a0b64c06b8aa44a12ca21ea05df2",
+					"extraction": "4a1c8589e66120bd0419e02043d49492b322fb083ffc9218a40a81ada9277039",
+					"reconciliation": "358ed2b5492e81c9da62837cbd7a22f5949174e9bf386534e74de9982f00ddb0",
+					"planners": {
+						"delete:p-a1": "3318748aa80d00b4084beeb8a6fc55d4bebb30a472ee306b08a2e449c9de74e1",
+						"delete:p-b1": "c042942a6840050a05af17c2f5fc8fa109accb9634d21bce308bae9c6eec51a0",
+						"delete:p-c1": "c042942a6840050a05af17c2f5fc8fa109accb9634d21bce308bae9c6eec51a0",
+						"delete:p-d1": "ea3448f3dd5874b455cbdf40c6194bcad453d9d39ee7a349c0351838268a2282",
+						"chain": "63240eecfdb5c97bb2a6c2ba01f8a00302c1d55169888680056aaa5947cc3903"
+					}
+				},
+				"scale-small": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "da640d66c7a581474458189869af7e0a23bb7190ad80c317c003fe945b90f1b6",
+					"reconciliation": "15a6add918c1001731f93ccef4e7fc732936d007f861c71b8a51f6f1f3b85323",
+					"planners": {
+						"delete:room-0:wall:0": "1786e8c8fa09630827b880896b1432cb17f7e2cc7931689be0a77ddc2d7512fd",
+						"delete:room-0:wall:1": "d320b152200c2e971d1ae287fcc38f4965e6305dc6dface04d75066b18128f5a",
+						"delete:room-0:wall:2": "15f183e95ecf3047e014b0669026d3c0bf25529c43b52c0e21f4f2471dbe2fea",
+						"delete:room-0:wall:3": "001fa17504db232fa93a323f3bf759e28079d532d1406a7bb1684f131a84436c",
+						"chain": "6e897d733820b50625dfbd25667815580564be6e39cc6b3d0d5906785d5cf933"
+					}
+				},
+				"scale-medium": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "bbd07fdf82c2c77b0bb4749d187519a7220cc8e225de43bb2363b61d57f44a5e",
+					"reconciliation": "30c56d00d7360c926646be0c671438f02709563c3c6eb30d5146358faf6c2cb4",
+					"planners": {
+						"delete:room-0:wall:0": "3869876bc879d3075e754f29c9e4abb860adbf3468ff95f73127c5fdbc8236d9",
+						"delete:room-0:wall:1": "0452b24cbc1eedc57589d7efced3fc153c280ea42451f37ab5b8e75dd57e3d76",
+						"delete:room-0:wall:2": "42f4a40c7e3ff2d078e3dc0a812a9f1214ebc40fce6a1702d81163a1ba29cd81",
+						"delete:room-0:wall:3": "a3276e9e839cfa134271033b1a272f70dce1893d638be29ad551b1ccb6267ab0",
+						"chain": "50690429118c1791f3adc43c7a4b08ec51afb7beda1edd804c72a189aa4c82b6"
+					}
+				},
+				"g1-rectangle": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "d409a6aab4efa6613d27fb0842bf8a8f756bd886b4539fddde45acb5a753cdad",
+					"reconciliation": "4b3428df0aa5ed8aa8f7d2981c351bfed94dff22f14a3ee352d9eca7595c9b83",
+					"planners": {
+						"delete:room-rectangle:wall:0": "7fa140c44bf25a664ec06b2d8f5b5fe4b1606f3dd72d711fbc3b062b8a353cac",
+						"delete:room-rectangle:wall:1": "0e38f77a3aa2e1917ef66153154b74c15a0daedb6649c2b2f7467e523712526f",
+						"delete:room-rectangle:wall:2": "bcb8ff3ce0b6c141a3ed7393f18b1dc7af33a40f6541dc9af9ad707b04bedc6e",
+						"delete:room-rectangle:wall:3": "33a9e598671179fed72b5f82a43dd1ffbd37224075539d44618eb6f6cc17f41f",
+						"chain": "38bf47048a8840f3acaec9ec0e84595cb25a6a56791dc2ee390f5bdd1c7e3845"
+					}
+				},
+				"g1-l-shaped": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "124e723a732a4ecc01e49ba441b82b322bbdc0a397e1451dd7217199780e6f06",
+					"reconciliation": "b5eee795a4dc5468f1329ecc049e93aeada8e2f51a0869b965c0786163f28b64",
+					"planners": {
+						"delete:room-l:wall:0": "3e677d8b34cff72fc53076ba00c6a787efc4ba332d78c8483e105687dd585f07",
+						"delete:room-l:wall:1": "886317b0e4c9e84bc75b729b0451173aa77e94a0966efd7872e886d7da87d6f0",
+						"delete:room-l:wall:2": "6467cfad4d268c14f8fc46e0fb8b7dd39f509b920ffa85f1e2bc1245cc26f0aa",
+						"delete:room-l:wall:3": "4ea0b27d1fc2e5d84cbde792f2b210a6b198c73deb02e7f39f76931cba75d4fc",
+						"chain": "02ef7c1016c1a690edac192da136c365831ef4b392d06fe732bfbe29eec7fe2b"
+					}
+				},
+				"g1-auto-bezier": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "0ed407c8665531b4635adb10496ff040092aa4e14f4832febcdf73052c51be7e",
+					"reconciliation": "79996826d41994b19f83ef4ec116cba7d44614226b4488d2e8720deb1f48f932",
+					"planners": {
+						"delete:room-rectangle:wall:0": "7fa140c44bf25a664ec06b2d8f5b5fe4b1606f3dd72d711fbc3b062b8a353cac",
+						"delete:room-rectangle:wall:1": "5caa81a2374884cd2b8e4f4fb7e7b4b851b4b35d816844d9d7201faddeaf8571",
+						"delete:room-rectangle:wall:2": "e2a5012020e41c92dc638863f1ee62263a62e2a2b2aa77f3273b236d2c715b4e",
+						"delete:room-rectangle:wall:3": "111ce814c94925121ae245473503bdd428e154543177fc8eff63ae3d18ad5953",
+						"chain": "0a0a61114a34d104685589af63877bc1987a13ecd37d4ecf08cace0b9b707d5c"
+					}
+				},
+				"g1-openings": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "82c8f2756cf3442ab0f15ad94c9731ccbc67d5b296eac18d5b42f05d8badba54",
+					"reconciliation": "f26513347fe6a9c62c7f387cfe7c9208f8e3648d8a91bdabc7591881b0c8fe56",
+					"planners": {
+						"delete:room-openings:wall:0": "9318f2c8c46220b19223ffeb402d10e6047f317198b4fc06cf240f0a54548dad",
+						"delete:room-openings:wall:1": "5e2289c3237d94677a822fb723820f4b2d29e95f66c2c9c9c84baef2d0198f06",
+						"delete:room-openings:wall:2": "c9fb512e90e1e570a59202f63c5910a40ad469502967b5aedbfc31f4c3380e9a",
+						"delete:room-openings:wall:3": "ab64bbc513363ed6cc6f3cfd98da88e29ed1845476803c0561acd38174728c9e",
+						"chain": "951ee9e694f8a224656b40731915e74d829e5c1252871e69eb1c006123bea895"
+					}
+				},
+				"g1-profiles": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "75311621bc3d7360632d047501abed136039d7ed8ad92427bc4b69596cc2f82b",
+					"reconciliation": "fcf93ec27a474242f69d24387b3c95dccfa0dc6376b5595be3c072d482d18089",
+					"planners": {
+						"delete:room-profiles:wall:0": "4e8618ef963236c4135d79ffddeea9df6512da33aaf5cd972f8d8e357ef745c9",
+						"delete:room-profiles:wall:1": "b0beb1ac3226a9b38edd35e17c7cc83644ed8100e10cc160627bd147009492b9",
+						"delete:room-profiles:wall:2": "c8c859b7ae810dca341844c9bee324003c5b35317fc463e44b9d4bdb52644af6",
+						"delete:room-profiles:wall:3": "ba68f84b8c7096534f9dbd56cacac9bac2d6adcbcfa43a9b3b51f79d68f05314",
+						"chain": "25cd35b0db2f5a74ddeadc11b81bbb324affec6b1d930f8012d65e81b8263781"
+					}
+				},
+				"g1-elevated": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "d409a6aab4efa6613d27fb0842bf8a8f756bd886b4539fddde45acb5a753cdad",
+					"reconciliation": "3268dc843dceb89307a145a5581891c083f97c33d8f39c85d3adacd06ca1cbe8",
+					"planners": {
+						"delete:room-rectangle:wall:0": "ed95e6a68b1a2d8dabc235ab9947acd0d2421b090a140dc24ef9688f5f6005b8",
+						"delete:room-rectangle:wall:1": "514594ea53d4d9ceb55c2e6044931f346c64955586799414f0d9438e8ea63622",
+						"delete:room-rectangle:wall:2": "892ed17ed7623bd17116f242b002765a551f362107aa006f235ca6f72f3f483e",
+						"delete:room-rectangle:wall:3": "5ed3f4ccc186473b620b3f03b6268d0d01da92d9449f8e64779f4fb59082675b",
+						"chain": "d2c8086f36f2a90c79281181dd12809ce0946c5a5560b0cd9af82d07cd0d445a"
+					}
+				},
+				"g1-objects": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "2743e2ad7acdca16383a1fb638963ce7bfa9796c01329bb9eea806f381290701",
+					"reconciliation": "66bef7d1ee944792ed1fe3d6545a8e71f329c3bb526fb4427e73afe40b2a4e75",
+					"planners": {
+						"delete:room-objects:wall:0": "9c686cc153ebc2eeed3d8d92f40145e35c4f53c53c9c310c41135c8b2c5e163d",
+						"delete:room-objects:wall:1": "02f877e7193728a24f9b5159eea0b46a33f2efabbd89e84f6cfa18c158f846a8",
+						"delete:room-objects:wall:2": "8929ec31775dba5425f5901ea929221470c3aa0df04106daa21132a053ef9dc2",
+						"delete:room-objects:wall:3": "9f1f44967cfd4f09464524518e21c249fc1bc659c1263f4d8ffce5b97c99f8e1",
+						"chain": "08e605d01f0738b4ed491addd9624694e4ba61ba5d2e524f542a129bcbe8ac46"
+					}
+				},
+				"g1-invalid": {
+					"topology": "38e774576370a9ce8a60143129ec00d491a04e8e6b54267d50a274946badd7c6",
+					"extraction": "a2464d8f6859db76b64e9942e57178512eaf0ae0c235acd96f1acae496be9244",
+					"reconciliation": "2d3c1eecb2684328a0e5995b67717812784ba5db108b858eb5a521f1175a7fbc",
+					"planners": {
+						"delete:room-good:wall:0": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:1": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:2": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"delete:room-good:wall:3": "54c1c7728bcbdccbad3a221b56b24ea89ed761959afa0d842a0d856f6a6e86ea",
+						"chain": "71575ed47605677edf4de82857bc68570cc8a6536e486e92702b18cae1edc92a"
+					}
+				},
+				"curved-repro": {
+					"topology": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+					"extraction": "52eae52b91ec37df17d958afb626ce74a6d0c8ba3ab97059f3945021bbfbc65a",
+					"reconciliation": "c51b9a12406c73d0d3082f1cf22afc927c87dc751e3928a2a597efb9ca3298b6",
+					"planners": {
+						"delete:wall-chain-1": "3e504f6fd88eb66c81f3f4f49188480b0a2f4e7caf69e97a6ab69d51272b586e",
+						"delete:wall-chain-1-b": "3d28987ead29b4376d30eea6301ac7a782efd88c44a58e2bd7caf2fd0d8359ad",
+						"delete:wall-chain-1.2": "cc177aea19303c0066355a7256d6ae8b9d150fa7a1ff642f64c421d4b016c1ce",
+						"delete:wall-chain-1.3": "ba11c074722b0ca7881a9147ae5d936095e8fa947c35a2e3a28b0ae0e18a34f1",
+						"chain": "951a4a2339b66f3e46c65d2fa08eaa10507b81366aa63b538f81f9b2e53a8f99"
+					}
+				}
+			},
+			"inputs": {
+				"p23b-12-wall-straight-v1": "32aeac354f6d3ed12e4046486e77172892262f671e4d4e2cf3b6831661c14340",
+				"p23b-12-wall-target-curved-v1": "f626565017f24783648a828c2f5b12c0413b008450156458d6f49ea3b6057cda",
+				"p23b-12-wall-all-curved-v1": "3f58c83fb4e2a645a3ebcd14ebdede9cf822a61815b7d3d1970687139be33f82",
+				"p23b-40-wall-straight-v1": "d45b5b99bb434a5c47ff7619af5993af5d28514690bcfb1533bc2925fdf4c92d",
+				"p23b-40-wall-target-curved-v1": "26ee0108b942f617e2caa571f207868a0539a2ca9620f523ca0319c43152b2d4",
+				"p23b-40-wall-all-curved-v1": "9d06e6eadfeaba07bc991bb68e5a362e05037b5c4829c17b6dcad7969ccf77e5",
+				"d12-exact-coincidence-v1": "3967b3820862602ebd2a18ab04c980edc14aea4afb313015b8695f17757b6377",
+				"d12-partial-overlap-v1": "c6343fc8e7ef0d0eec662298ca9c1d8ee14d84cf671a48771a0017d29b87fdfd",
+				"d12-full-containment-v1": "94c37c4825ff903452fc92cdf285d9ec201233e595b0b86c0f6ee0727e907923",
+				"N-2": "42b9a48a6c4d3a801d4d583e396db62c456dea4bfe8b4d25ff1e93eb78e24e0b",
+				"N-2i": "01fb9b496e86b01715b74e710b4ae4a5b090cb66d1d2146ed8edcd1d4ba3ddc0",
+				"class4-self-intersection-v1": "21cb872fecc214014e8879fdf329d1768f9aba493705e5d39ed1006a3b21dc3a",
+				"class4-zero-length-wall-v1": "693ac95d1ff0079b5a31ce30efe06c7a82b8398b0f2d97c26f7b6409c6e2a6e9",
+				"class4-open-room-boundary-v1": "a308fa5175aedb4a645760fd3a69051a6c29bdfa51cb824252eac118bb020690",
+				"class4-component-duplicate-junction-v1": "5feeb2be08e8a31a00c69ea4d910b260b6596682f37222ddcac81fa93eb78c86",
+				"scale-small": "7d97144475df8ac225e1db2e3bce9c0aaab16f9f3f821722613906ea2caa77e0",
+				"scale-medium": "19759239829dbbf4112c1b942c4c263f6e92769c0055fa4a6b1de5a4af9cd3e4",
+				"g1-rectangle": "def2a3a80d758a634554dec9a3dd15457a7c193dd661d53b3b971497af4e5e42",
+				"g1-l-shaped": "8aef91b9623a1898f96522b23d3d893fc35692ba2a92cb953e39512e380b22c5",
+				"g1-auto-bezier": "616259189aa6affd32749aae3422da0ed93863a5164fc59c528e0aef7ee83d3a",
+				"g1-openings": "0da5c7bfe57cdaa8f9eefafe3a6eef10bc730c5b8040f3a8bd3acc977bd5a8ae",
+				"g1-profiles": "245f1d7b1c510e0e6d713933f67b8ec381dfdb5216f4bcc67df3037eb72e566a",
+				"g1-elevated": "f6e546b5fa74d07b52e175d2aa0b139e59640ac99d75f2adb1bdba6cf46d2d56",
+				"g1-objects": "c48417a41707d351353a1916238b610fc057b128aff19bd2db00d3f30721db61",
+				"g1-invalid": "6948e68599698aacb9f584fe829997b219008c91e77f92a7e1d91490d90ff369",
+				"curved-repro": "60d6509af1a23a333ea9bc7e18528c3fc3fc9073e345626f638f32299de5f88b"
+			}
+		}
+	}
+}

@@ -53,7 +53,7 @@ import {
 	interiorWitness,
 	roomBoundaryPolygon,
 } from '../room/reconciliation-boundary';
-import { reconcileRooms } from '../room/reconciliation';
+import { reconcileRooms } from '../room/base-class-reconciliation';
 import { type RoomLineageRecord } from '../room/reconciliation-types';
 import {
 	createAuthoringRoomAllocator,

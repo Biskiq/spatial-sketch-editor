@@ -1378,6 +1378,57 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
     - an edit in one class leaves the other class's reconciliation untouched, shown by counters.
 - **Falsifier.** A co-base Room whose discovery needs another class's Walls. Borrowed boundaries
   (§12.1) would then become an ML11b prerequisite.
+- **Implementation notes (ML11a).** The falsifier was not met: a raised ring inside a Room, and a
+  raised partition across one, leave the co-base face unchanged. Rulings that refine the scope:
+  - The band top is `base + height + max top rise`, not the eave. A gable apex that rises into a
+    railing above the eave is a physical clash, and the eave band would admit it.
+  - The cross-class rule is one predicate on the compiled solids: two different-base Walls with
+    overlapping bands may touch, but their solids may not overlap by more than ε. It refuses
+    crossing, collinear overlap, a T, an end inside the thickness and side-by-side
+    interpenetration. It admits a square end flush on a face, a parallel Wall flush on a face and
+    end-to-end contact. With no Junction a Wall compiles square ends, so an oblique square end on a
+    face, or one on a concave face, overlaps at its corners and is refused. A different-base pair
+    involving a closed Wall takes this rule too, not the closed-Wall contact codes.
+  - The 1 mm rule carries a 1e-9 m rounding slack: `1.001 − 1` evaluates just under 1 mm.
+  - Same-base Walls in different Junction components keep the landed component-scoped rule and may
+    still cross. Only different-base pairs with overlapping bands are refused.
+  - A Space bounded by two classes is `space_mixed_base`. Reconciliation refuses a mixed Room or a
+    lineage component spanning classes as `unsupported_component`.
+  - **The compiled solid** is the strip of quads between consecutive samples offset by
+    ±thickness/2 along each sample's own normal, as the face builder emits it. A centerline-only
+    test admits side-by-side interpenetration. A rectangle per segment differs at a curved Wall's
+    sample joints: it leaves a wedge on the convex side through which a radial Wall reaches the
+    centerline, and it overhangs both chord faces.
+  - A carried (untouched) class returns exactly the single-class result: one `preserved` record per
+    Room, in component order. It is taken only when the components claim every face and every Room
+    of the class once, each Room's boundary is its face's, and no Room is Round or open. Any other
+    lineage, including a duplicate or missing claim, takes the single-class pass and its refusal.
+  - Planners, the document gate and the session are untouched: topology-changing edits reach the new
+    stages through `validateWallFirstTopology` and `reconcileRooms`. The admitted format still
+    refuses `baseOffset`, so base-aware chain noding and open-Space placement have no reachable case
+    until ML11b. ML11b owns them with its first raised planner input.
+- **ML11b obligations from ML11a.** These assumptions hold only while every base is fixed and 0:
+  - A scoped (patch) topology pass skips `validateBaseClasses`, because no ML11a patch changes a
+    base or Junction membership. Once `baseOffset` is editable, or a merge, split or rewire changes
+    which Walls meet at a Junction, the scoped pass must re-run the class rules for the touched
+    Junctions and Walls, or that edit must take the full pass.
+  - The scoped cross-class stage checks only pairs with an affected Wall. The subject's Wall set
+    must then include every Wall whose base, height or top changed, since those move its band, and
+    not only Walls whose plan geometry changed.
+  - The carry trusts record identity: a class whose Wall, Junction and Room records are the same
+    objects is untouched. Records stay immutable. A planner that rebuilds unchanged records only
+    loses locality.
+  - Exact Wall height and thickness edits certify as scalar deltas and never run the topology
+    gate, because before ML11a neither could change topology. Under several classes, height and top
+    move a band and thickness moves a solid. Those edits must run the cross-class stage for the
+    edited Wall, and the "height is independent of X/Z topology" premise retires.
+  - The cross-class stage samples every Wall and builds a fresh plan index per call, even in a
+    scoped pass, and filters affected pairs afterwards. That is inert on one-class Levels. With
+    several classes, a scoped pass must read a maintained Level Wall index and sample only affected
+    Walls and their candidates, to keep the affected-extent locality the scoped verdict promises.
+  - The quad-strip predicate assumes a fold-free offset (convex quads), which the compiler enforces
+    (`wall_offset_fold`). If raised Walls reach the topology gate before compile, the gate must
+    refuse a fold first, or the predicate must handle non-convex quads.
 
 **ML11b · Walls on any surface.**
 

@@ -13,7 +13,7 @@ import {
 	interiorWitness,
 	roomBoundaryPolygon,
 } from '../../room/reconciliation-boundary';
-import { reconcileRooms } from '../../room/reconciliation';
+import { reconcileRooms } from '../../room/base-class-reconciliation';
 import type { SpaceRetirement } from '../../room/reconciliation-types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { CURVE_ARC_LENGTH_TOLERANCE } from '../../geometry/curve';
