@@ -298,6 +298,29 @@ never a second Wall model, writer or topology source.
   Opening placement/measures and Wall height remain canonical edits.
 - **UI words:** Unroll, Put back, pin, bend point. Unfold, Refold, Flip, Done and Peel are not used.
 
+**Unroll the room** is the same reading applied to one Space: its boundary Walls developed as one
+straight band, from the same development maps, with no second geometry. Order is
+`composeSpaceBoundary`'s cycle, rotated to start at the selected Wall or at the first boundary Wall
+when the Space is selected. The cycle is developed so the Space is always on the band's `+lateral`
+side: a cycle whose winding puts the interior on its right is walked backwards, and a Wall whose
+reference opposes that walk has its samples reversed (order, `distance → L − distance`, tangent and
+normal negated, Openings re-based and their profiles mirrored in `u`). A station-dependent Wall top
+is mirrored with them (`topProfile`: `distance → L − distance`, reversed), so an asymmetric slope
+keeps its high end at the correct end of the developed band. An open Space's virtual edges are **gaps**: a labelled span with
+its measured length and no body. Each panel stands on its own subject base, so a raised Wall needs
+no special case. Openings are the as-built canonical Openings at their canonical stations, cut from
+the developed body as real voids. The whole strip is a pure function of the accepted revision and
+never writes the document, history, Save, Preview or a release. A Space with no Walls refuses with
+words; a Wall that is not on the Space's boundary refuses rather than starting elsewhere. A press
+picks the canonical Wall, or the Opening whose **displayed** band contains the ray's hit on the
+panel's sheet plane; a press in Plan belongs to the Plan, because the strip draws nothing there.
+**Camera:** the reading makes no intent — entering and Put back leave the standpoint exactly where
+it is. The strip contributes no bounds to **Fit**; framing stays explicit through **Face this wall**,
+which squares up to the selected Wall's developed panel while the strip is open, or manual
+navigation, never an automatic consequence of entering. When an accepted revision removes the Room, replaces the document or makes
+the boundary (or its starting Wall) stop composing, the reading ends rather than leaving the last
+strip pickable; a valid edit rebuilds it and keeps the session.
+
 **Face this wall** is one explicit Look action on the selected Wall, offered from the Card's `•••`
 menu. Layout supplies the framed **bounds** and a horizontal **look** direction; camera-core's
 `face` intent derives eye, target and distance and its evaluator realises them, so no UI component
@@ -305,7 +328,9 @@ writes the Camera. A folded Wall is faced at the station nearest the view centre
 settled eye is on; Plan has no eye and faces the Wall's left/Room face. A curved Wall is faced as one
 plane at that station and framed by its whole extent as a face footprint — the extent moved so the
 eye's side sits on the target plane, keeping the near station inside the same padding. While the
-Unroll sheet is open the same action faces the displayed sheet. **Put back** returns the Camera to
+Unroll sheet is open the same action faces the displayed sheet; while a Room strip is open it faces
+the selected Wall's developed panel from the Room side (Plan keeps the canonical face, where the
+strip draws nothing). **Put back** returns the Camera to
 the exact standpoint Face started from — pose and reading. One Face exists at a time; it is a
 session reading, never serialized, never in history, never in Preview, a snapshot or a release.
 

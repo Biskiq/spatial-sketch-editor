@@ -1,6 +1,14 @@
 import { eyeOfInspectionPose, fovYDegreesOf } from '@portfolio/camera-core/viewport';
 import { wallUnfoldShouldReturn, wallUnfoldViewCentreStation } from '$lib/layout/wall-unfold';
+import { buildRoomUnrollStrip } from '$lib/layout/room-unroll';
 import { wallUnfold } from '../../layout/wall-unfold-store.svelte';
+import {
+	applyRoomUnrollRebuild,
+	roomUnroll,
+	roomUnrollRebuild,
+} from '../../layout/room-unroll-store.svelte';
+import { wallBaseY } from '../subject-base';
+import { stageLayout, stageUnitRevision } from '../unit-stage-source';
 import { contribution } from '../../workspace/region-ownership';
 import type { StageReadSnapshot } from '../accepted-read';
 import type { StageSelectionEntry } from '../semantic-selection';
@@ -73,6 +81,56 @@ export function createUnfoldHost(input: {
 		});
 	}
 
+	/**
+	 * Rebuild the live strip from the accepted revision, once per layout change.
+	 * A Room that disappears, or a boundary or starting Wall that no longer
+	 * composes, ends the reading: the last strip never stays pickable after an
+	 * accepted edit has invalidated it. A valid edit keeps the session; only the
+	 * strip is rebuilt.
+	 */
+	function attachRoomSync(): void {
+		let syncedRoom: string | null = null;
+		let syncedRevision: string | null = null;
+		// One reading owns the wall bodies. A Wall sheet opened over a Room strip
+		// takes the surface; the strip drops without a second camera intent.
+		$effect(() => {
+			if (wallUnfold.state !== null && roomUnroll.state !== null) roomUnroll.clear();
+		});
+		$effect(() => {
+			const state = roomUnroll.state;
+			if (state === null) {
+				syncedRoom = null;
+				syncedRevision = null;
+				return;
+			}
+			const snapshot = input.snapshot();
+			if (snapshot === null) return;
+			const roomIds = new Set(snapshot.domain.geometry.rooms.map((room) => room.roomId));
+			const revision = stageUnitRevision(snapshot, 'layout');
+			// A valid revision the strip already matches needs no rebuild; a missing
+			// Room or a changed revision always goes through the decision.
+			if (roomIds.has(state.roomId) && syncedRoom === state.roomId && syncedRevision === revision)
+				return;
+			const rebuilt = roomUnrollRebuild({
+				state,
+				roomIds,
+				read: () => {
+					const document = stageLayout(snapshot);
+					return buildRoomUnrollStrip({
+						layout: document,
+						geometry: snapshot.domain.geometry,
+						roomId: state.roomId,
+						startWallId: state.strip.startWallId,
+						baseYOf: (wallId) => wallBaseY(snapshot.domain, wallId),
+					});
+				},
+			});
+			syncedRoom = state.roomId;
+			syncedRevision = revision;
+			applyRoomUnrollRebuild(rebuilt);
+		});
+	}
+
 	const canvas = contribution<'layout-readings', 'canvas'>()({
 		get unfoldPinHovered() {
 			return gestures.pinHovered;
@@ -91,7 +149,11 @@ export function createUnfoldHost(input: {
 		gestures,
 		attachAnchor,
 		attachCameraPort,
-		active: () => wallUnfold.state !== null,
+		attachRoomSync,
+		active: () => wallUnfold.state !== null || roomUnroll.state !== null,
+		roomUnrollActive: () => roomUnroll.state !== null,
+		putBackRoom: () => roomUnroll.exit(),
+		clearRoomUnroll: () => roomUnroll.clear(),
 		dispose: gestures.dispose,
 	};
 }

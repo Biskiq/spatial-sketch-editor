@@ -222,7 +222,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
-			"lines": 794,
+			"lines": 790,
 			"reason": "The route's unfold gestures: pin, peel and Opening offset share one Wall sheet session and one acceptance port."
 		},
 		{
@@ -412,8 +412,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 697,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them."
+			"lines": 711,
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 → 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -703,7 +703,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
 			"name": "createStageUnfoldGestures",
 			"line": 148,
-			"lines": 613,
+			"lines": 607,
 			"reason": "The route's unfold gestures over one Wall sheet session and one acceptance port."
 		},
 		{
@@ -962,7 +962,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts",
 			"name": "createStageKeyboard",
 			"line": 132,
-			"lines": 354,
+			"lines": 347,
 			"reason": "The Stage keyboard router over one precedence ladder and one active gesture."
 		},
 		{

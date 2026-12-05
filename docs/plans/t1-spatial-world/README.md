@@ -30,9 +30,9 @@ that have not been tried by a creator. What still needs a check is listed once, 
 **At planning time (`97e208d7`), T1 had a wiring gap, not a design gap, in its fundamentals.** Split,
 join, isolated Room duplicate and Opening Repeat existed as tested layout-core planners that no editor
 intent reached, and Arc was disabled on the Walls plate. Those initial wiring slices (`A0–A8`), along
-with `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c`, `V3a–V3c` and `SL3a–SL3c`, have
-since landed; the sections below keep the planning baseline and design rationale intact for the
-remaining unshipped slices (`SP3` and `R`).
+with `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c`, `V3a–V3c`, `SL3a–SL3c` and `R`
+(Unroll the room), have since landed; the sections below keep the planning baseline and design
+rationale intact for the remaining unshipped slice (`SP3`).
 
 Behind them sit five pieces of real design, now resolved to the level a plan can start from:
 
@@ -434,7 +434,7 @@ Wave 3   SP1 opened Room stays a Space · SP2 Space from partial Walls          
          J   surface references and lineage, with T2's S5a                      joint plan
          X2  near-wall cutaway switch                                           implement
 
-Wave 4   R  Unroll the room
+Wave 4   R  Unroll the room                                                   landed
          SL2 Drawn cut · SP3 Space from a floor
          V2  Wall top profiles → V3 shed and gable → SL3 Section
 

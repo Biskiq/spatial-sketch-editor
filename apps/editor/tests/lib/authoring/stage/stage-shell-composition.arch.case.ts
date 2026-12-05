@@ -300,6 +300,9 @@ describe('Stage shell composition', () => {
 			// C3 checkpoint 5 — the unfolded Wall sheet. It draws the checkpoint-4
 			// developed mesh on the existing Canvas and owns no camera or pick root.
 			'apps/editor/src/lib/authoring/stage/shell/StageWallDevelopment.svelte',
+			// T1 R — the Room strip: one developed band drawn on the existing Canvas;
+			// it owns no camera, control object, pick root or second renderer.
+			'apps/editor/src/lib/authoring/stage/shell/StageRoomUnroll.svelte',
 			// The one Wall-unroll pin material. It is a shared marker, not a camera,
 			// control object or second renderer.
 			'apps/editor/src/lib/authoring/stage/shell/StageWallPin.svelte',
@@ -828,5 +831,33 @@ describe('Ink row, constrained Index and scrim (R217.S23)', () => {
 		expect(panels).toContain('{#if !previewing && scrim}');
 		expect(panels).toContain('onclick={() => onCloseScrim?.()}');
 		expect(panels).toContain('tabindex="-1"');
+	});
+
+	it('keeps the Room reading camera-free and ends it on any invalid rebuild', () => {
+		const store = stripComments(
+			readFileSync(join(STAGE_DIR, '..', 'layout', 'room-unroll-store.svelte.ts'), 'utf8'),
+		);
+		const host = stripComments(readFileSync(UNFOLD_OWNER, 'utf8'));
+		const press = stripComments(readFileSync(join(STAGE_DIR, 'route', 'room-unroll-press.ts'), 'utf8'));
+
+		// Entering the reading and Put back never move the camera: framing stays an
+		// explicit action through the Stage's own viewing intents, never a
+		// consequence of the reading.
+		expect(store).not.toContain('setCameraPort');
+		expect(store).not.toContain('requestViewingIntent');
+		expect(host).not.toContain('attachRoomCameraPort');
+
+		// The rebuild rule is one pure decision (`roomUnrollRebuild`) applied through
+		// one tested function (`applyRoomUnrollRebuild`): a Room that disappears, a
+		// thrown read and a build that is no longer a strip all end the session, so
+		// the last accepted strip can never stay pickable after the revision
+		// invalidated it.
+		expect(host).toContain('roomUnrollRebuild({');
+		expect(host).toContain('applyRoomUnrollRebuild(rebuilt)');
+		expect(store).toContain('export function applyRoomUnrollRebuild');
+		expect(store).toContain('roomUnroll.exit();');
+
+		// A live strip behind a Plan frame draws nothing, so it must not take a press.
+		expect(press).toContain("current.settledReading === 'plan'");
 	});
 });
