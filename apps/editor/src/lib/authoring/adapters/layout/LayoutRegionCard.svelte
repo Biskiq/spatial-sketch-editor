@@ -19,7 +19,7 @@
 		regionWallRelations
 	} from '@portfolio/layout-core/room';
 	import type { LayoutRegion } from '@portfolio/layout-core/wall';
-	import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+	import { carrierMaterialArea, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 	import { restingObjectsOnFloorRegion } from './region-resting';
 	import {
 		compactMeasure,
@@ -118,16 +118,9 @@
 	});
 	const width = $derived(bounds === null ? 0 : bounds.maxX - bounds.minX);
 	const depth = $derived(bounds === null ? 0 : bounds.maxZ - bounds.minZ);
-	const area = $derived.by(() => {
-		const points = region?.footprint.points ?? [];
-		let twice = 0;
-		for (let index = 0; index < points.length; index++) {
-			const [x, z] = points[index]!;
-			const [nx, nz] = points[(index + 1) % points.length]!;
-			twice += x * nz - nx * z;
-		}
-		return Math.abs(twice) / 2;
-	});
+	// SP3 §4.4: the physical material area (footprint minus cutting voids);
+	// a Space on this floor shows its own owned area on its Card.
+	const area = $derived(compiled === undefined ? 0 : carrierMaterialArea(compiled));
 	const roleWords = $derived(
 		region === null
 			? ''

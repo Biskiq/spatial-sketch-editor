@@ -73,6 +73,7 @@ import { createJoinPlanners } from '$lib/authoring/adapters/layout/join-planners
 import { createOpeningRepeatPlanners } from '$lib/authoring/adapters/layout/opening-repeat';
 import { createLevelPlanners } from '$lib/authoring/adapters/layout/level-planners';
 import { createRegionPlanners } from '$lib/authoring/adapters/layout/region-planners';
+import { createFloorSpacePlanners } from '$lib/authoring/adapters/layout/floor-space-planners';
 import { createCardFieldsInstrument, createPlacementInstrument } from '$lib/authoring/adapters/layout/adapter-support';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -193,7 +194,8 @@ describe('Layout precision', () => {
 	it('registers one planner per writable fact and contributes only through the AM-5 surface', async () => {
 		const { facade, host, services, wallId } = await mount();
 		// The precision set S05 shipped plus S02's two drawing operations, S03's
-		// two Opening operations, A4's Room duplicate and SP2's Room tool, on the one registry,
+		// two Opening operations, A4's Room duplicate, SP2's Room tool and SP3's Terrace and
+		// Make a space, on the one registry,
 		// admission and coordinator: no family owns a second acceptance path.
 		const registeredPlanners = host.coordinator().planners();
 		expect(registeredPlanners).toHaveLength(
@@ -206,6 +208,7 @@ describe('Layout precision', () => {
 				createOpeningPlanners().length +
 				createOpeningRepeatPlanners().length +
 				createRegionPlanners().length +
+				createFloorSpacePlanners().length +
 				createLevelPlanners().length +
 				createVoidPlanners().length +
 				1

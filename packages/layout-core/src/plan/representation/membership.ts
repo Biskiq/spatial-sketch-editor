@@ -245,7 +245,11 @@ export function measureCandidate(candidate: Candidate, context: MeasurementConte
 	// Drawing and picking differ at the overhead tier: a carrier or lid above the cut
 	// is inked, but never picked. Physical absence stays absent even when revealed.
 	const drawn = !physicallyAbsent && (reason === 'included' || revealed);
-	const overhead = context.tiers !== null && overheadCarrier(candidate, context.cutElevation);
+	// A Room floor above the cut is never picked, on any Level count (SP3 SC4): a
+	// floor-backed mezzanine or a raised Room must not steal the floor beneath it.
+	const overhead =
+		(context.tiers !== null || candidate.sourceKind === 'room-floor') &&
+		overheadCarrier(candidate, context.cutElevation);
 	const eligible = drawn && !overhead;
 	// No geometry means no stream: a revealed source with nothing to project stays a
 	// membership row and never becomes an empty primitive a consumer must defend against.

@@ -17,7 +17,7 @@
 	import { resolveLayoutSurface } from '@portfolio/layout-core/plan';
 	import FinishCardSection, { type FinishCardPart } from '$lib/authoring/look/FinishCardSection.svelte';
 	import LayoutRoomFloorAbove from './LayoutRoomFloorAbove.svelte';
-	import { layoutRoomFacts } from './precision-facts';
+	import { FLOOR_SPACE_OVERHEAD_REASON, layoutRoomFacts } from './precision-facts';
 	import { roundRoomRadiusIntent } from './round-room-planners';
 
 	let {
@@ -45,12 +45,16 @@
 		const roomId = selection.sourceId;
 		const entry = layout.rooms.find((candidate) => candidate.id === roomId);
 		if (entry === undefined) return null;
+		const facts = layoutRoomFacts(layout, snapshot.domain.geometry, roomId);
+		const fact = (id: string) => facts.find((candidate) => candidate.fieldId === id)?.value ?? null;
 		const label = indexLabels(layout.rooms.map((candidate) => ({ identity: candidate.id, kind: 'Room', name: candidate.name ?? null }))).get(roomId)?.label ?? 'Room';
 		return {
 			roomId,
 			label,
 			round: entry.round ?? null,
-			areaFacts: layoutRoomFacts(layout, snapshot.domain.geometry, roomId).filter((fact) => fact.label.toLowerCase().includes('area')),
+			areaFacts: facts.filter((candidate) => candidate.label.toLowerCase().includes('area')),
+			// SP3 §11: a floor-backed Space steps to its floor and reads a fixed overhead.
+			floor: entry.floorRegionId === undefined ? null : { regionId: entry.floorRegionId, words: fact('floor'), overhead: fact('overhead') },
 			hasCeiling: resolveLayoutSurface(layout, { kind: 'room-lid', roomId }) === 'present'
 		};
 	});
@@ -65,6 +69,18 @@
 		}
 		return list;
 	});
+
+	/** The step from a floor-backed Space to the floor it follows. */
+	function selectFloor(regionId: string): void {
+		const generationId = services.stage.snapshot().compileGeneration;
+		services.stage.select({
+			sourceId: regionId,
+			sourceKind: 'region',
+			generationId,
+			ref: { sourceId: regionId, sourceKind: 'region', generationId, stream: 'projected', subRef: null }
+		});
+		services.stage.notifySurfaceChange();
+	}
 
 	/** The live draft, keyed by field so a re-render of the other field cannot eat it. */
 	let draft = $state<{ field: 'radius' | 'diameter'; text: string } | null>(null);
@@ -157,7 +173,17 @@
 				{#if refusal !== null}<p class="refusal" role="alert">{refusal}</p>{/if}
 			</div>
 		{/if}
-		<LayoutRoomFloorAbove {services} roomId={room.roomId} />
+		{#if room.floor !== null}
+			<dl class="facts" data-layout-floor-space>
+				{#if room.floor.words !== null}
+					<dt>Floor</dt>
+					<dd><button type="button" class="step" data-floor-space-floor onclick={() => selectFloor(room.floor!.regionId)}>{room.floor.words} ›</button></dd>
+				{/if}
+				<dt>Overhead</dt><dd title={FLOOR_SPACE_OVERHEAD_REASON}>{room.floor.overhead}</dd>
+			</dl>
+		{:else}
+			<LayoutRoomFloorAbove {services} roomId={room.roomId} />
+		{/if}
 		<FinishCardSection {services} {parts} subjectLabel={room.label} />
 		{#if footer}{@render footer()}{/if}
 		{#if more}{@render more()}{/if}
@@ -183,6 +209,18 @@
 	.facts dd {
 		margin: 0;
 		font-family: var(--shell-mono);
+	}
+	.step {
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: none;
+		padding: 0;
+		cursor: pointer;
+		text-align: left;
+	}
+	.step:hover {
+		text-decoration: underline;
 	}
 	.round-fields {
 		display: grid;

@@ -60,6 +60,27 @@ export type StageIndexEntry = {
 	relation?: string;
 };
 
+type LayoutPayload = ReturnType<typeof stageLayout>;
+
+/** A Region's name; an unnamed floor that carries a Space reads "*Space* floor" (SP3). */
+function floorRegionName(layout: LayoutPayload, regionId: string): string | null {
+	const name = layout.regions.find((region) => region.id === regionId)?.name;
+	if (name !== undefined) return name;
+	const space = layout.rooms.find((room) => room.floorRegionId === regionId);
+	return space === undefined ? null : `${space.name} floor`;
+}
+
+/** The Index relation of a floor that carries a Space: "Floor of *Space*" (SP3 §11). */
+function floorRelation(
+	layout: LayoutPayload | null,
+	sourceKind: string,
+	sourceId: string,
+): Pick<StageIndexEntry, 'relation'> {
+	if (layout === null || sourceKind !== 'region') return {};
+	const space = layout.rooms.find((room) => room.floorRegionId === sourceId);
+	return space === undefined ? {} : { relation: `Floor of ${space.name}` };
+}
+
 /** The Card's identity line: authored/generated name, kind and Plan status. */
 export type StageCardIdentity = {
 	readonly sourceId: string;
@@ -239,9 +260,7 @@ export function createStageSelectionView() {
 			if (sourceKind === 'room-floor' || sourceKind === 'room') {
 				return layoutPayload.rooms.find((room) => room.id === sourceId)?.name ?? null;
 			}
-			if (sourceKind === 'region') {
-				return layoutPayload.regions.find((region) => region.id === sourceId)?.name ?? null;
-			}
+			if (sourceKind === 'region') return floorRegionName(layoutPayload, sourceId);
 			return null;
 		};
 
@@ -252,7 +271,8 @@ export function createStageSelectionView() {
 			}
 			if (sourceKind === 'room-floor' || sourceKind === 'room') {
 				const room = layoutPayload?.rooms.find((candidate) => candidate.id === sourceId);
-				return layoutKindWord(sourceKind, undefined, !!room?.virtualEdges.length, !!room?.round);
+				const open = !!room?.virtualEdges.length || room?.floorRegionId !== undefined;
+				return layoutKindWord(sourceKind, undefined, open, !!room?.round);
 			}
 			return layoutKindWord(sourceKind);
 		};
@@ -271,6 +291,7 @@ export function createStageSelectionView() {
 					eligible: membership.eligible,
 					revealed: membership.revealed,
 					membership: membershipKey(membership),
+					...floorRelation(layoutPayload, membership.sourceKind, membership.sourceId),
 				});
 			}
 		}

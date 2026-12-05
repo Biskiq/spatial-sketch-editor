@@ -12,7 +12,6 @@
  */
 import {
 	allocateCapturedId,
-	duplicateRegionSurfaceLineage,
 	layoutIdCaptureInput,
 	layoutWorkingLevelInput,
 	readLayoutIdCapture,
@@ -53,6 +52,7 @@ import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { stageLayout, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 
 import { compileLayoutGeometryNow } from './compile-context';
+import { withFloorSpaceCorrespondence } from './floor-space-planners';
 import { layoutSubjectReference } from './drawing-planners';
 import { layoutPlanner, preparedLayoutCandidate } from './precision';
 
@@ -292,7 +292,7 @@ function regionPlanOutcome(
 		return rejected(plan.rejection.code, plan.rejection.message);
 	}
 	const regionId = options.id ?? plan.regionId;
-	return preparedLayoutCandidate(
+	const outcome = preparedLayoutCandidate(
 		request,
 		kind,
 		{ kind: 'region', id: regionId },
@@ -302,11 +302,12 @@ function regionPlanOutcome(
 			...(options.created === true ? { created: true } : {}),
 			...(options.retired === true ? { retired: true } : {}),
 			id: regionId,
-			// Edits keep their ids and removal is pruned by the Scene applicator.
-			// Duplicate is the one operation that carries a shared Finish.
-			surfaceLineage: options.surfaceLineage ?? [],
+			// Edits keep their ids and removal is pruned by the Scene applicator;
+			// Duplicate and a following Space (SP3) carry the plan's own lineage.
+			surfaceLineage: options.surfaceLineage ?? plan.surfaceLineage ?? [],
 		},
 	);
+	return withFloorSpaceCorrespondence(request, outcome, plan);
 }
 
 /* --- Intent builders --------------------------------------------------- */
@@ -711,7 +712,6 @@ function regionDuplicatePlanner(): DomainPlanner<ProjectEnvelope> {
 		return regionPlanOutcome(request, LAYOUT_REGION_DUPLICATE_KIND, plan, ['regions'], {
 			created: true,
 			id: expected,
-			surfaceLineage: duplicateRegionSurfaceLineage(sourceRegionId, expected),
 		});
 	});
 }

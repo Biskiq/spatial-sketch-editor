@@ -152,7 +152,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/LayoutRegionCard.svelte",
-			"lines": 940,
+			"lines": 933,
 			"reason": "One selected Region Card: form fields, procedure fits and the Edit shape/Section reading share one subject, one writer and one consequence message."
 		},
 		{

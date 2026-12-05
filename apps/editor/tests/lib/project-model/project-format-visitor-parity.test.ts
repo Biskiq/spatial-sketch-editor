@@ -26,7 +26,7 @@ import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall'
 import { prepareUnitRuntime } from '@portfolio/project-model/units';
 import { composeColdReleaseBundle } from '$lib/visitor/visitor-cold-runtime';
 import { planFirstEnclosureCreation } from '@portfolio/layout-core/wall';
-import { planCreateCircularRoom } from '@portfolio/layout-core/room';
+import { planCreateCircularRoom, planCreateTerrace } from '@portfolio/layout-core/room';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
 import { createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
 import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -149,6 +149,53 @@ describe('P23.0 stage 4 — visitor compile parity for wall-first', () => {
 		const prepared = prepareUnitRuntime(structuredClone(payload));
 		if (prepared.kind === 'rejected') throw new Error(JSON.stringify(prepared.issues));
 		expect(prepared.geometry).toEqual(compileWallFirstLayoutGeometry(payload.units.layout.data).geometry);
+	});
+
+	it('SP3 W15: a floor-backed Space reaches the visitor as its carrier, with no editor stream', async () => {
+		const terrace = planCreateTerrace({
+			baseline: (await wallFirstPayload()).units.layout.data,
+			capture: freshCapture(),
+			intent: {
+				footprint: [
+					[8, 0],
+					[12, 0],
+					[12, 3],
+					[8, 3]
+				],
+				elevation: 0.3,
+				thickness: 0.1
+			}
+		});
+		if (terrace.kind !== 'success') throw new Error(JSON.stringify(terrace.rejection));
+		const payload = await createUnitProject({
+			id: 'project-sp3-visitor-parity',
+			name: 'SP3 visitor parity',
+			layout: terrace.document,
+			camera: (await wallFirstPayload()).units.camera.data
+		});
+		const direct = compileWallFirstLayoutGeometry(payload.units.layout.data);
+		const prepared = prepareUnitRuntime(structuredClone(payload));
+		if (prepared.kind === 'rejected') throw new Error(JSON.stringify(prepared.issues));
+		expect(prepared.geometry).toEqual(direct.geometry);
+		const visitor = composeColdReleaseBundle({ document: payload, manifest: coldManifest() });
+		try {
+			const space = visitor.geometry.rooms.find((room) => room.roomId === terrace.createdRoomId);
+			// The Space has no open-side ink and no lid; its floor is the carrier's top.
+			expect(space).toBeDefined();
+			expect(space).not.toHaveProperty('openSides');
+			const floors = (visitor.geometry.surfaces ?? []).filter(
+				({ ref }) => ref.kind === 'room-floor' && ref.roomId === terrace.createdRoomId
+			);
+			expect(floors.length).toBeGreaterThan(0);
+			expect(floors.every(({ owner }) => owner.kind === 'region' && owner.id === terrace.createdRegionId)).toBe(true);
+			expect(
+				(visitor.geometry.surfaces ?? []).some(
+					({ ref }) => ref.kind === 'room-lid' && ref.roomId === terrace.createdRoomId
+				)
+			).toBe(false);
+		} finally {
+			visitor.dispose();
+		}
 	});
 
 	it('runtime preparation equals the direct wall-first compiler output (one shared core)', async () => {

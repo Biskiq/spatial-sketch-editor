@@ -427,7 +427,12 @@ export function createLayoutContributions({
 				const room = document.rooms.find((entry) => entry.id === cardSubject.sourceId);
 				return {
 					summary: 'Room surfaces',
-					fieldIds: room?.round === undefined ? [] : ['radius', 'diameter'],
+					fieldIds:
+						room?.floorRegionId !== undefined
+							? ['floor', 'overhead']
+							: room?.round === undefined
+								? []
+								: ['radius', 'diameter'],
 					view: { component: LayoutRoomCard, services },
 				};
 			}

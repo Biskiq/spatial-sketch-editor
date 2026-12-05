@@ -25,6 +25,9 @@ import { candidatePreviewOf } from './candidate-preview';
 import { pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
+import { selectCreatedSpace } from './floor-space-card-actions';
+import { signedMeters } from './precision-facts';
+import { floorSpaceIdFromCapture, terraceCreateIntent } from './floor-space-planners';
 import {
 	LAYOUT_REGION_CREATE_KIND,
 	regionCreateIntent,
@@ -233,6 +236,37 @@ export function createRegionInkSession(
 			const regionCapture = capture ?? mintLayoutIdCapture();
 			const regionId = regionIdFromCapture(document, regionCapture);
 			const elevation = birthElevationNow();
+			const envelope = {
+				capture: regionCapture,
+				operationId: globalThis.crypto.randomUUID(),
+				projectId: snapshot.acceptedRevision.projectId,
+				revisionId: services.authoring.acceptedRevision().revisionId,
+				contentRevision,
+				levelId,
+			};
+			// SP3: a Terrace is a floor and the Space following it, born together.
+			if (ports.role() === 'floor') {
+				const roomId = floorSpaceIdFromCapture(regionCapture);
+				const made = await services.authoring.accept(
+					terraceCreateIntent({
+						...envelope,
+						regionId,
+						roomId,
+						footprint: ring,
+						elevation,
+						thickness: REGION_BIRTH_THICKNESS_METERS,
+					}),
+				);
+				if (made.kind === 'refused') {
+					refusal = made.message;
+					publish();
+					return;
+				}
+				clear();
+				selectCreatedSpace(services, roomId, levelId);
+				services.stage.notifySurfaceChange();
+				return;
+			}
 			const outcome = await services.authoring.accept(
 				regionCreateIntent({
 					regionId,
@@ -421,7 +455,7 @@ export function createRegionInkSession(
 		const elevation = y + birthElevationNow();
 		const label =
 			ports.role() === 'floor'
-				? `Terrace · ${birthElevationNow().toFixed(2)} m`
+				? `Terrace · new space · ${signedMeters(birthElevationNow())}`
 				: `${roofWords()} · ${birthElevationNow().toFixed(2)} m underside`;
 		const first = ring[0]!;
 		const last = ring.at(-1)!;

@@ -8,6 +8,8 @@
 import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutLevelActions } from './level-actions';
 import { layoutRegionCardActions } from './layout-region-card-actions';
+import { floorSpaceCardActions } from './floor-space-card-actions';
+import { regionsOverSpace } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	isClosedWall,
@@ -142,6 +144,18 @@ export function layoutCardActions(
 					}),
 				},
 			];
+		}
+		// SP3 §11: a Space that follows a floor offers only what keeps the floor.
+		if (room.floorRegionId !== undefined) {
+			const covered = regionsOverSpace(context.snapshot.domain.geometry, roomId).some(
+				(region) => region.role === 'overhead',
+			);
+			return floorSpaceCardActions({
+				services,
+				document,
+				roomId,
+				lift: covered ? roomLiftAction(services, roomId, room.name) : null,
+			});
 		}
 		const resolved = resolveRoomCopyEnclosure(document, roomId);
 		let detail: string;

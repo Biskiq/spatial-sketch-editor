@@ -32,6 +32,24 @@ export function planSurfaceRef(
 	return matched;
 }
 
+/**
+ * SP3 §11: the carrier is a floor-backed Space's material, so selecting the
+ * piece that Space owns on its own floor selects the Space. A walled Room's
+ * claim on the slab keeps the landed physical selection.
+ */
+function followingSpaceFloor(
+	ref: PlanSourceRef,
+	geometry: CompiledLayoutGeometry,
+	surfaceRef: LayoutGeometrySurfaceRef | undefined,
+): Extract<LayoutGeometrySurfaceRef, { kind: 'room-floor' }> | null {
+	if (ref.sourceKind !== 'region' || surfaceRef?.kind !== 'room-floor') return null;
+	const roomId = surfaceRef.roomId;
+	const followed = geometry.rooms.some(
+		(room) => room.roomId === roomId && room.floorRegionId === ref.sourceId,
+	);
+	return followed ? surfaceRef : null;
+}
+
 /** Preserve physical selection while forwarding only a qualified semantic target to Paint. */
 export function planSurfaceHit(
 	ref: PlanSourceRef,
@@ -43,7 +61,7 @@ export function planSurfaceHit(
 	const room =
 		painting && (surfaceRef?.kind === 'room-floor' || surfaceRef?.kind === 'room-lid')
 			? surfaceRef
-			: null;
+			: followingSpaceFloor(ref, geometry, surfaceRef);
 	const carrier = ref.sourceKind === 'region';
 	return {
 		...ref,
