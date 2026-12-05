@@ -61,7 +61,7 @@ npx vitest run packages/layout-core/tests/ml11b-walls-any-surface.test.ts \
   packages/layout-core/tests/layout-voids.test.ts \
   packages/layout-core/tests/ml11a-g0-differential.test.ts \
   packages/layout-core/tests/layout-curve-correspondence.test.ts
-# Test Files 5 passed (5) · Tests 143 passed (143)
+# Test Files 5 passed (5) · Tests 144 passed (144)
 
 npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
 # Test Files 1 passed (1) · Tests 5 passed (5)
@@ -73,6 +73,11 @@ npm run check:docs            # exit 0
 ```
 
 `npm run test:arch -- --maxWorkers=1 --testTimeout=180000` passed all 463 tests in 17 files, exit 0.
+The required PR preflight then caught two incremental-path regressions: the raised-Wall retained
+guard materialized every source Wall, and a precise height edit dropped the authored base. The
+guard now reads only the COW-dirtied Walls, and scalar edits preserve the base; the 100-Room
+persistence case is 4/4 and the ML11b suite is 22/22. The API oversized-Wall fixture now reads the
+current source format instead of pinning 14.
 Single-worker execution avoided host-load `onTaskUpdate` timeouts from unrelated worktrees; an
 earlier parallel run passed every assertion except the then-stale shrink-only budget. The
 locality budgets in `tools/metrics/budgets.json` were lowered to the measured values for the split

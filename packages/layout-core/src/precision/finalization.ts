@@ -25,7 +25,7 @@ import type { LayoutDocumentWallFirst } from '../wall/types';
 import { createWallSamplingDerivation } from '../wall/centerline';
 import type { PrecisionOperation, PrecisionPlan, PrecisionRejection } from './types';
 import { validateWallFirstTopology } from '../topology/wall-first';
-import { hasSingleBaseClass } from '../topology/base-class';
+import { hasSingleBaseClassDocument } from '../topology/base-class';
 import { WALL_TOP_APEX_OUTSIDE_CODE } from '../wall/wall-top';
 import { isReconciliationFailure, reject } from './rejections';
 
@@ -65,7 +65,7 @@ export function finalizeCandidate(
 	// edits take the full topology gate instead of the certified fast path.
 	if (
 		cowDelta &&
-		hasSingleBaseClass(candidate.walls) &&
+		hasSingleBaseClassDocument(candidate) &&
 		!createdWallIds?.length &&
 		(operation === 'wall-thickness' ||
 			operation === 'wall-height' ||
@@ -208,8 +208,8 @@ export function finalizeWallGeometryCandidate(options: {
 		if (
 			cowDelta &&
 			cowDelta.baseline === baseline &&
-			hasSingleBaseClass(baseline.walls) &&
-			hasSingleBaseClass(candidate.walls)
+			hasSingleBaseClassDocument(baseline) &&
+			hasSingleBaseClassDocument(candidate)
 		) {
 			const fastSampling = createWallSamplingDerivation();
 			// The world index refuses self-connected Walls. Those baselines always

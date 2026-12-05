@@ -29,6 +29,7 @@ import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
 import {
 	createEmptyWallFirstLayoutDocument,
 	planDissolveJunction,
+	planExactWallHeight,
 	planWallChain,
 	planWallSegment,
 	planWallSplit,
@@ -484,6 +485,27 @@ describe('ML11b G0 and locality', () => {
 			expect(entry.bounds3.min[1]).toBe(3);
 			expect(entry.bounds3.max[1]).toBe(5.8);
 		}
+	});
+
+	it('preserves a raised authored base across a precise height edit', () => {
+		const balcony = ring('height-base', [0, 0, 5, 2], { base: 3, height: 2.6 });
+		const document = documentOf({
+			junctions: balcony.junctions,
+			walls: balcony.walls,
+			rooms: [balcony.room],
+		});
+		const wallId = document.walls[0]!.id;
+		const plan = planExactWallHeight(document, wallId, 2.8);
+		if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
+		const edited = plan.document.walls.find((entry) => entry.id === wallId)!;
+		expect(edited.baseOffset).toBe(3);
+		expect(edited.height).toBe(2.8);
+		const compiled = compile(plan.document);
+		const compiledWall = compiled.walls.find((entry) => entry.wallId === wallId)!;
+		expect(compiledWall.baseOffset).toBe(3);
+		expect(compiledWall.bounds3.min[1]).toBe(3);
+		expect(compiledWall.bounds3.max[1]).toBe(5.8);
+		expect(compiled.walls.every((entry) => entry.baseOffset === 3)).toBe(true);
 	});
 
 	it('compiles an absent offset and an explicit zero identically', () => {

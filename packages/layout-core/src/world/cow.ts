@@ -371,6 +371,7 @@ export function cowSetWallScalar(
 			endJunctionId: w.endJunctionId,
 			thickness: patch.thickness ?? w.thickness,
 			height: patch.height ?? w.height,
+			...(w.baseOffset !== undefined ? { baseOffset: w.baseOffset } : {}),
 			// A scalar edit shifts the whole top rigidly: the rises are unchanged.
 			top: w.top,
 			centerline: cloneWallCenterline(w.centerline),

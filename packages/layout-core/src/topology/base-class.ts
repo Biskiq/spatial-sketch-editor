@@ -23,6 +23,7 @@ import { JUNCTION_BAND_EPSILON } from '../wall/junction/geometry';
 import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import { wallBase } from '../wall/base';
 import { wallTopMaxRise } from '../wall/wall-top';
+import { layoutItem, layoutLength } from '../kernel/source-collections';
 
 export { wallBase } from '../wall/base';
 
@@ -56,6 +57,21 @@ export function hasSingleBaseClass(walls: readonly Pick<LayoutWall, 'baseOffset'
 	if (walls.length === 0) return true;
 	const first = wallBase(walls[0]!);
 	for (const wall of walls) if (wallBase(wall) !== first) return false;
+	return true;
+}
+
+/**
+ * The G0 fast-path test over a source document: reading the array would
+ * materialize a persistent source on every incremental edit, so walk the
+ * indexed collection instead.
+ */
+export function hasSingleBaseClassDocument(document: LayoutDocumentWallFirst): boolean {
+	const length = layoutLength(document, 'walls');
+	if (length === 0) return true;
+	const first = wallBase(layoutItem(document, 'walls', 0)!);
+	for (let index = 1; index < length; index += 1) {
+		if (wallBase(layoutItem(document, 'walls', index)!) !== first) return false;
+	}
 	return true;
 }
 

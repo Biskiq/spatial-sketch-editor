@@ -46,14 +46,11 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 	)
 		return null;
 	const defaultWallThickness = layoutItem(document, 'walls', 0)?.thickness ?? 0.1;
-	const raised =
-		document.walls.some((wall) => wallBase(wall) !== 0) ||
-		world.document.walls.some((wall) => wallBase(wall) !== 0);
 	if (
 		!Object.is(firstLevel(document).id, world.floorId) ||
 		!Object.is(firstLevel(document).elevation, world.floorElevation) ||
 		!Object.is(defaultWallThickness, world.defaultWallThickness) ||
-		raised
+		world.hasRaisedWalls
 	) {
 		return null;
 	}
@@ -93,6 +90,9 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		if (docIdx === undefined) return null;
 		const nextW = layoutItem(document, 'walls', docIdx);
 		if (!nextW || nextW.id !== wId) return null;
+		// Raised candidates take the fresh pass; only a dirtied Wall can raise
+		// here, and scanning every source Wall would materialize the vector.
+		if (wallBase(nextW) !== 0) return null;
 		const prevW = world.wallById.get(wId)!;
 		if (
 			nextW.startJunctionId !== prevW.startJunctionId ||
