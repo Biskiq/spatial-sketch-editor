@@ -24,7 +24,7 @@ import {
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { validateLayoutDocument } from '@portfolio/layout-core/level';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
-import { planCreateCircularRoom } from '@portfolio/layout-core/room';
+import { planCreateCircularRoom, spacePlacementIssues } from '@portfolio/layout-core/room';
 import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
 import {
 	createEmptyWallFirstLayoutDocument,
@@ -298,6 +298,29 @@ describe('ML11b compile from the base', () => {
 		expect(validateWallFirstTopology(mixed)).toMatchObject({ code: 'junction_mixed_base' });
 	});
 
+	it('keeps each base\'s bands for a different-base abutment', () => {
+		const tall = line('tall', [0, -5], [0, 5], { height: 6 });
+		const upper = line('upper', [0, 5], [0, 8], { base: 3, height: 2.5 });
+		const document = documentOf({
+			junctions: [...tall.junctions, ...upper.junctions],
+			walls: [tall.wall, upper.wall],
+		});
+		expect(validateWallFirstTopology(document)).toBeUndefined();
+		const geometry = compile(document);
+		const tallJunction = geometry.junctions!.find((entry) => entry.junctionId === 'tall-b')!;
+		expect(tallJunction.baseOffset).toBeUndefined();
+		expect(tallJunction.bounds3.min[1]).toBe(0);
+		expect(tallJunction.bounds3.max[1]).toBe(6);
+		expect(tallJunction.legs[0]!.bottomY).toBe(0);
+		expect(tallJunction.legs[0]!.topY).toBe(6);
+		const upperJunction = geometry.junctions!.find((entry) => entry.junctionId === 'upper-a')!;
+		expect(upperJunction.baseOffset).toBe(3);
+		expect(upperJunction.bounds3.min[1]).toBe(3);
+		expect(upperJunction.bounds3.max[1]).toBe(5.5);
+		expect(upperJunction.legs[0]!.bottomY).toBe(0);
+		expect(upperJunction.legs[0]!.topY).toBe(2.5);
+	});
+
 	it('keeps E1b bands from the base for a raised junction', () => {
 		// A T at world base 3: a through Wall along z and a branch along x. The
 		// branch begins with a full-height Opening, so its junction end is open;
@@ -418,6 +441,24 @@ describe('ML11b G0 and locality', () => {
 		expect(explicit.document.walls[0]!.height).toBe(4);
 	});
 
+	it('recomputes junction records for a base-only edit with reuse', () => {
+		const flat = ring('flat', [0, 0, 4, 3], { height: 3 });
+		const document = documentOf({ junctions: flat.junctions, walls: flat.walls });
+		const reuse = createLayoutCompileReuse();
+		const cold = compileWallFirstLayoutGeometry(document, undefined, reuse);
+		expect(cold.issues).toEqual([]);
+		const coldKeys = (cold.geometry.junctions ?? []).map((entry) => entry.cacheKey);
+		const raised = {
+			...document,
+			walls: document.walls.map((entry) => ({ ...entry, baseOffset: 3 })),
+		};
+		const retained = compileWallFirstLayoutGeometry(raised, undefined, reuse);
+		expect(retained.issues).toEqual([]);
+		const fresh = compileWallFirstLayoutGeometryFresh(raised);
+		expect(retained.geometry.junctions).toEqual(fresh.geometry.junctions);
+		expect((retained.geometry.junctions ?? []).map((entry) => entry.cacheKey)).not.toEqual(coldKeys);
+	});
+
 	it('recompiles a raised document instead of retaining datum-level walls', () => {
 		const balcony = ring('balcony', [0, 0, 5, 2], { base: 3, height: 2.6 });
 		const document = documentOf({
@@ -461,6 +502,36 @@ describe('ML11b G0 and locality', () => {
 		const zeroGeometry = compile(zero);
 		expect(JSON.stringify(zeroGeometry)).toBe(JSON.stringify(absentGeometry));
 		expect(zeroGeometry.walls.every((entry) => !('baseOffset' in entry))).toBe(true);
+	});
+
+	it('lets open Spaces on different bases share plan area and keeps one base conservative', () => {
+		const open = (prefix: string, base: number) => {
+			const ringed = ring(prefix, [0, 0, 4, 3], { base, height: 2.6 });
+			const missing = ringed.walls[0]!;
+			return {
+				...ringed,
+				room: {
+					...ringed.room,
+					boundary: ringed.room.boundary.slice(1),
+					virtualEdges: [
+						{ startJunctionId: missing.startJunctionId, endJunctionId: missing.endJunctionId },
+					],
+				},
+			};
+		};
+		const lower = open('lower', 0);
+		const upper = open('upper', 2.6);
+		const document = documentOf({
+			junctions: [...lower.junctions, ...upper.junctions],
+			walls: [...lower.walls, ...upper.walls],
+			rooms: [lower.room, upper.room],
+		});
+		expect(spacePlacementIssues(document)).toEqual([]);
+		const sameBase = {
+			...document,
+			walls: document.walls.map((entry) => ({ ...entry, baseOffset: 0 })),
+		};
+		expect(spacePlacementIssues(sameBase).length).toBeGreaterThan(0);
 	});
 
 	it('scopes a planar pair pass to the affected entry over a maintained index', () => {

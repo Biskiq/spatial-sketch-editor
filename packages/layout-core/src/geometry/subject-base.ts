@@ -101,7 +101,7 @@ function liftedBase(datum: number | null, subject: SubjectBase): number | null {
 /**
  * The world elevation a subject's floor-local values are measured from.
  *
- * The Level datum, plus the Wall's `baseOffset` once ML11b lands. A Scene entity
+ * The Level datum, plus the Wall's authored `baseOffset`. A Scene entity
  * reads the elevation of the qualified surface it rests on instead; that is a
  * Scene-side subject and never reaches this layout-core reader.
  */

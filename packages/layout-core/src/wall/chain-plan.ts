@@ -149,7 +149,6 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 
 	const resolvedHeight = resolveChainHeight(options, resolved[0]?.junctionId ?? null);
 	if (typeof resolvedHeight !== 'number') return reject(resolvedHeight.rejection);
-	const baseOffset = base;
 	const height = resolvedHeight;
 
 	// Chain legs: consecutive resolved points, wrapping when closed.

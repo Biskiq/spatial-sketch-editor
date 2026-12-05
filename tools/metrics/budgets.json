@@ -810,7 +810,7 @@
 			"file": "packages/layout-core/src/wall/chain-plan.ts",
 			"name": "planWallChainInternal",
 			"line": 57,
-			"lines": 463,
+			"lines": 462,
 			"reason": "One chain plan: chord, arc and noding phases share the candidate document and rejection state."
 		},
 		{

@@ -238,7 +238,7 @@ export type CompiledWall = CompiledIdentity & {
 	segmentId: string;
 	thickness: number;
 	length: number;
-	/** Compiled top above the Floor datum; absent for a level top. */
+	/** Compiled top above the subject's base; absent for a level top. */
 	topProfile?: WallTopProfile;
 	samples: CompiledCurveSample[];
 	sections: CompiledWallSection[];
@@ -404,7 +404,7 @@ export type CompiledPhysicalWall = CompiledIdentity &
 		thickness: number;
 		/** Height above `baseOffset`; world extent is `[floor.elevation + baseOffset, bounds3.max[1]]`. */
 		height: number;
-		/** Compiled top above the Floor datum; absent for a level top. */
+		/** Compiled top above the subject's base; absent for a level top. */
 		topProfile?: WallTopProfile;
 		length: number;
 		samples: CompiledCurveSample[];
@@ -618,7 +618,7 @@ export type CompiledJunction = CompiledIdentity &
 		junctionId: string;
 		/**
 		 * The compiled Floor — the Level — this Junction belongs to. Additive in ML0
-		 * (C2). Its leg bands are floor-local; `bounds3` is world.
+		 * (C2). Legs and bands are class-local; `baseOffset` names the class.
 		 */
 		floorId: string;
 		point: LayoutVec2;

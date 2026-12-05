@@ -92,13 +92,13 @@ baking a datum into every scalar. `CompiledPhysicalWall.height`, `sections[].bot
 Junction's own `baseOffset`; a Wall's sections and solid spans are relative to that Wall's base. A
 floor-local value becomes world only through the
 subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
-subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
+subject's compiled `floorId` (the Level datum) and a Wall's authored `baseOffset`.
 `floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
 subject with no compiled Floor has no datum rather than datum 0. Missing and non-finite are the
 same fact to both readers — neither is a height — so `subjectBaseY` reports `null` and the indexed
 reader reports the origin for exactly the same subjects; they cannot disagree about which subjects
 have a base. A consumer that lifts many subjects builds `subjectBaseReader(compiled)` once: it
-indexes the Floor table and takes the record, so a Wall's future `baseOffset` reaches Section,
+indexes the Floor table and takes the record, so a Wall's `baseOffset` reaches Section,
 Plan, route, occlusion, cutaway, pick, visitor, Region relations and fits without a second lift.
 The indexed reader is the one **total** policy: a compiled record always names the Floor it was
 compiled against, so its origin is reached only by geometry the compiler did not emit or by a

@@ -79,13 +79,11 @@ export function compileWallFirstJunctions(
 				(a.wallId < b.wallId ? -1 : a.wallId > b.wallId ? 1 : 0) ||
 				(a.end < b.end ? -1 : a.end > b.end ? 1 : 0),
 		);
-		const { authored: junctionAuthored, roundedContinuation } = junctionInputs(
-			document,
-			point,
-			legs,
-			wallById,
-			pointById,
-		);
+		const {
+			authored: junctionAuthored,
+			roundedContinuation,
+			baseOffset,
+		} = junctionInputs(document, point, legs, wallById, pointById);
 		if (reuse) reuse.counters.signatureVisits += 1;
 		const retainedJunction = reuse?.junctions.get(junctionId);
 		if (reuse && retainedJunction && sameAuthored(retainedJunction.authored, junctionAuthored)) {
@@ -120,10 +118,6 @@ export function compileWallFirstJunctions(
 		for (const issue of junctionIssues) issues.push(issue);
 		const minBand = Math.min(...legs.map((leg) => leg.bottomY));
 		const maxBand = Math.max(...legs.map((leg) => leg.topY));
-		// Legs and bands are measured from the class base; the Junction record
-		// names that base and `bounds3` is the only world value.
-		const firstWall = legs[0] ? wallById.get(legs[0].wallId) : undefined;
-		const baseOffset = firstWall?.baseOffset ?? 0;
 		const resolvedJunction: CompiledJunction = {
 			id: compiledJunctionId(firstLevel(document).id, junctionId),
 			cacheKey: cacheKeyOf([
@@ -131,6 +125,7 @@ export function compileWallFirstJunctions(
 				firstLevel(document).id,
 				junctionId,
 				point,
+				baseOffset,
 				// Every resolution-affecting endpoint fact: thickness, frame, extent,
 				// role and the compiled Opening facts (solid bands). A changed endpoint
 				// Opening height/sill therefore changes the key even when
@@ -200,15 +195,21 @@ export function junctionInputs(
 	const tangentAnchors = junctionTangentAnchors(legs, wallById, pointById);
 	const roundedContinuation =
 		tangentAnchors !== undefined && tangentAnchorsAllowContinuation(point, tangentAnchors);
+	// One owner for the class lift: legs and bands are class-local, so the base
+	// is part of both the retention signature and the compiled cache key.
+	const firstWall = legs[0] ? wallById.get(legs[0].wallId) : undefined;
+	const baseOffset = firstWall?.baseOffset ?? 0;
 	return {
 		authored: [
 			point,
 			legs,
 			firstLevel(document).id,
 			floorElevationOf(document),
+			baseOffset,
 			roundedContinuation,
 		],
 		roundedContinuation,
+		baseOffset,
 	};
 }
 

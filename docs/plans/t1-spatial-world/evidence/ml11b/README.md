@@ -20,8 +20,10 @@ byte-identical. Format 15 belongs to SP3; this slice does not depend on it.
   inherited height is never capped. A pre-ML11b caller that supplies neither a base nor headroom
   keeps the historical compound-chain default exactly.
 - Lifecycle: split, dissolve, duplicate, round-room release and Circle birth preserve the class base.
-- Incremental compile: a document with any raised Wall bypasses the datum-relative retained delta and
-  recompiles through the base-aware compiler, so a retained result always matches a fresh compile.
+- Retention: the Junction signature and cache key include the class base, so a base-only edit
+  recomputes its records. A document with any raised Wall also bypasses the datum-relative retained
+  delta and recompiles through the base-aware compiler, so a retained result matches a fresh compile.
+- Placement: open Spaces on different bases may share plan area; one base stays conservative.
 - Ink: the height sheet's working horizon is the Wall base, and the commit intent replays the base
   and headroom for both chains and Circles. The retired `wall-horizon.ts` refusal is gone: a Wall may
   now start at any horizon.
@@ -35,12 +37,13 @@ All are executable in `packages/layout-core/tests/ml11b-walls-any-surface.test.t
 | --- | --- |
 | Mezzanine railing and the closet under it on one Level, without joining | `admits a mezzanine railing and the closet under it without joining them` |
 | Balcony partition standing on a slab | `stands a balcony partition on the slab and refuses a mixed-base Room` |
-| E1b band case for a different-base pair meeting by abutment | `keeps E1b bands from the base for a raised junction` |
+| E1b band case for a different-base pair meeting by abutment | `keeps each base's bands for a different-base abutment` |
 | G0 at offset 0 | `compiles an absent offset and an explicit zero identically` |
 
 The Ink rules are covered by `apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts`
-(including intent replay) and by the Ink section of the same suite. Lifecycle preservation and the
-retained-vs-fresh differential are cases in the same ML11b suite.
+(including intent replay) and by the Ink section of the same suite. Lifecycle preservation, the
+base-only Junction retention case, the raised-Wall fresh differential and open-Space placement are
+cases in the same ML11b suite.
 
 ## Commands run
 
@@ -48,7 +51,7 @@ retained-vs-fresh differential are cases in the same ML11b suite.
 npx vitest run packages/layout-core/tests/ml11b-walls-any-surface.test.ts \
   packages/layout-core/tests/ml11a-base-classes.test.ts \
   packages/layout-core/tests/layout-voids.test.ts
-# Test Files 3 passed (3) · Tests 80 passed (80)
+# Test Files 3 passed (3) · Tests 83 passed (83)
 
 npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
 # Test Files 1 passed (1) · Tests 3 passed (3)
