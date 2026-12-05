@@ -31,6 +31,7 @@ type WallSeed = {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }
@@ -159,6 +160,7 @@ function curvedDepartureDocument(): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

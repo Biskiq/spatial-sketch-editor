@@ -66,6 +66,7 @@ function seed(): LayoutDocumentWallFirst {
 			{ id: 'door', wallId: 'w1a', kind: 'door', offset: 0.5, width: 0.9, height: 2, sillHeight: 0, profile: 'rectangular' }
 		],
 		objects: [] as LayoutDocumentWallFirst['objects'],
+		voids: [],
 		regions: []
 	};
 }

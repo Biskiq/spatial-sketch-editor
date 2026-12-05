@@ -5,6 +5,7 @@ import type {
 	LayoutLevel,
 	LayoutObject,
 	LayoutRegion,
+	LayoutVoid,
 	LayoutWall,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
@@ -14,6 +15,7 @@ import { validateRoundRooms } from '../room/round-room';
 import { junctionOwnershipIssues } from '../wall/junction-ownership';
 import { closedBoundaryChains } from '../wall/codec/document';
 import type { Family, FamilyChange, GateIndex, GateStructureCounters } from './document-gate-index';
+import { checkChangedVoids } from './document-gate-voids';
 
 export type ChangedCheckContext = {
 	readonly document: LayoutDocument;
@@ -23,6 +25,7 @@ export type ChangedCheckContext = {
 	readonly openings: LayoutWallOpening[];
 	readonly objects: LayoutObject[];
 	readonly regions: LayoutRegion[];
+	readonly voids: LayoutVoid[];
 	readonly changes: Record<Family, FamilyChange>;
 	readonly gateIndex: GateIndex;
 	readonly previousIndex: GateIndex;
@@ -34,6 +37,7 @@ export type ChangedScopes = {
 	readonly recheckRoomIds: Set<string>;
 	readonly recheckOpeningIds: Set<string>;
 	readonly recheckObjectIds: Set<string>;
+	readonly recheckVoidIds: Set<string>;
 };
 
 function preface(context: ChangedCheckContext) {
@@ -44,6 +48,7 @@ function preface(context: ChangedCheckContext) {
 		openings,
 		objects,
 		regions,
+		voids,
 		gateIndex,
 		previousIndex,
 		counters,
@@ -58,6 +63,9 @@ function preface(context: ChangedCheckContext) {
 	const changedOpenings = changes.openings.changed;
 	const changedObjects = changes.objects.changed;
 	const changedRegions = changes.regions.changed;
+	const removedRegions = changes.regions.removed;
+	const changedVoids = changes.voids.changed;
+	const changedLevels = changes.levels.changed;
 	const removedLevels = changes.levels.removed;
 	return {
 		changedWalls,
@@ -69,12 +77,16 @@ function preface(context: ChangedCheckContext) {
 		changedOpenings,
 		changedObjects,
 		changedRegions,
+		removedRegions,
+		changedVoids,
+		changedLevels,
 		removedLevels,
 		walls,
 		rooms,
 		openings,
 		objects,
 		regions,
+		voids,
 		gateIndex,
 		previousIndex,
 		counters,
@@ -94,11 +106,32 @@ export function checkChangedReferences(context: ChangedCheckContext): ChangedSco
 		changedJunctions,
 		removedJunctions,
 		changedOpenings,
+		changedRegions,
+		removedRegions,
+		changedVoids,
+		changedLevels,
 		removedLevels,
 	} = p;
 	const recheckRoomIds = new Set<string>(changedRooms);
 	const recheckOpeningIds = new Set<string>(changedOpenings);
 	const recheckObjectIds = new Set<string>();
+	const recheckVoidIds = new Set<string>(changedVoids);
+	// A void's explicit cut is a reference into the Region family. A changed or
+	// removed Region makes every opening that named it re-check its cuts.
+	for (const regionId of changedRegions) {
+		for (const voidId of gateIndex.voidsByRegion.get(regionId) ?? []) recheckVoidIds.add(voidId);
+	}
+	for (const regionId of removedRegions) {
+		for (const voidId of previousIndex.voidsByRegion.get(regionId) ?? [])
+			recheckVoidIds.add(voidId);
+	}
+	// A void's span check is world-valued. A datum edit changes the world band
+	// without changing the authored void record, so re-check every opening on a
+	// changed Level as well as those on a removed one.
+	for (const voidRecord of context.voids) {
+		if (removedLevels.has(voidRecord.levelId) || changedLevels.has(voidRecord.levelId))
+			recheckVoidIds.add(voidRecord.id);
+	}
 	// Step 4 — references and document-global Room side ownership.
 
 	for (const [index, wall] of walls.entries()) {
@@ -175,7 +208,7 @@ export function checkChangedReferences(context: ChangedCheckContext): ChangedSco
 			recheckObjectIds.add(objectId);
 	}
 
-	return { recheckRoomIds, recheckOpeningIds, recheckObjectIds };
+	return { recheckRoomIds, recheckOpeningIds, recheckObjectIds, recheckVoidIds };
 }
 
 export function checkChangedRoomsAndPairs(
@@ -243,6 +276,14 @@ export function checkChangedRoomsAndPairs(
 
 export function checkChangedRest(context: ChangedCheckContext, scopes: ChangedScopes): void {
 	checkChangedRegionsAndObjects(context, scopes);
+	checkChangedVoids({
+		voids: context.voids,
+		levels: context.levels,
+		gateIndex: context.gateIndex,
+		counters: context.counters,
+		issues: context.issues,
+		recheckVoidIds: scopes.recheckVoidIds,
+	});
 	checkChangedRoomsAndPairs(context, scopes);
 	checkChangedOwnership(context, scopes);
 	checkChangedOpenings(context, scopes);

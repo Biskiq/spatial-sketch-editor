@@ -4,9 +4,13 @@ import { MAX_LAYOUT_DIMENSION_METERS } from '../geometry/limits';
 import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import type { LayoutDocumentIssue } from '../plan/issue';
 import { evaluateCarrierMaterial } from '../geometry/surface-stage/material';
+import { convexRings, intersectRings, signedArea } from '../geometry/surface-stage/clip';
+import type { SurfaceVoid } from '../geometry/surface-stage/types';
+import { compileLayoutVoid } from '../geometry/voids';
+import { voidsTargetingRegion } from '../geometry/voids';
 import { orientXZ } from '../geometry/robust-orientation';
 import { spaceOutlineSelfIntersects, spaceOutlineSignedArea } from './space-outline';
-import type { LayoutRegion } from '../wall/types';
+import type { LayoutRegion, LayoutVoid } from '../wall/types';
 import { normalizeRegionAzimuth, regionFormProfile } from './region/form';
 
 /**
@@ -51,6 +55,10 @@ export type RegionGeometryCandidate = {
 	readonly index: number;
 	readonly band: [number, number];
 	readonly bounds: ReturnType<typeof regionFootprintBounds>;
+	/** Canonical evaluated material: the stage's own pieces, void cuts included. */
+	readonly material: LayoutVec2[][];
+	/** The explicit target voids this material was evaluated with, by identity. */
+	readonly voids: readonly SurfaceVoid[];
 };
 
 export type RegionGeometryAdmission = {
@@ -68,6 +76,7 @@ export function admitRegionGeometry(
 	region: LayoutRegion,
 	index: number,
 	levelElevationOf?: (levelId: string) => number,
+	voids: readonly SurfaceVoid[] = [],
 ): RegionGeometryAdmission {
 	const issues: LayoutDocumentIssue[] = [];
 	const { points } = region.footprint;
@@ -193,15 +202,38 @@ export function admitRegionGeometry(
 		reject('region_nonpositive_area', 'Region footprint must have positive signed area in X/Z');
 		return { issues };
 	}
+	const band = regionVerticalBand(region, levelElevationOf?.(region.levelId) ?? 0);
+	const targeting = voidsTargetingRegion(voids, region.id);
 	return {
 		candidate: {
 			region,
 			index,
-			band: regionVerticalBand(region, levelElevationOf?.(region.levelId) ?? 0),
+			band,
 			bounds: regionFootprintBounds(points),
+			material: regionMaterial(region, band, targeting),
+			voids: targeting,
 		},
 		issues,
 	};
+}
+
+/**
+ * One Region's canonical material for a world band.
+ *
+ * A flat Region loses every void that names it, in void-id order, through the
+ * one `evaluateCarrierMaterial` function; a sloped Region keeps today's
+ * conservative footprint because format 14 never admits a sloped void target.
+ */
+function regionMaterial(
+	region: LayoutRegion,
+	band: [number, number],
+	targeting: readonly SurfaceVoid[],
+): LayoutVec2[][] {
+	if (region.form.kind !== 'flat') return [region.footprint.points];
+	return evaluateCarrierMaterial(
+		{ footprint: region.footprint.points, bottomY: band[0], topY: band[1] },
+		targeting,
+	).pieces;
 }
 
 /** One G5 pair issue, or `undefined` when the two bands/bounds do not meet. */
@@ -217,16 +249,8 @@ export function regionOverlapIssue(
 		Math.min(a.band[1], b.band[1]) - Math.max(a.band[0], b.band[0]) <= LAYOUT_GEOMETRY_EPSILON
 	)
 		return undefined;
-	const material = ({ region, band }: RegionGeometryCandidate) =>
-		region.form.kind === 'flat'
-			? evaluateCarrierMaterial({
-					footprint: region.footprint.points,
-					bottomY: band[0],
-					topY: band[1],
-				}).pieces
-			: [region.footprint.points];
-	const left = material(a);
-	const right = material(b);
+	const left = a.material;
+	const right = b.material;
 	if (!left.some((ring) => right.some((other) => polygonsShareInteriorArea(ring, other)))) {
 		return undefined;
 	}
@@ -247,11 +271,12 @@ export function regionOverlapIssue(
 export function regionGeometryIssues(
 	regions: readonly LayoutRegion[],
 	levelElevationOf?: (levelId: string) => number,
+	voids: readonly SurfaceVoid[] = [],
 ): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
 	const candidates: RegionGeometryCandidate[] = [];
 	for (const [index, region] of regions.entries()) {
-		const admission = admitRegionGeometry(region, index, levelElevationOf);
+		const admission = admitRegionGeometry(region, index, levelElevationOf, voids);
 		issues.push(...admission.issues);
 		if (admission.candidate) candidates.push(admission.candidate);
 	}
@@ -268,6 +293,67 @@ export function regionGeometryIssues(
 	}
 	overlaps.sort((a, b) => a.first - b.first || a.second - b.second);
 	issues.push(...overlaps.map(({ issue }) => issue));
+	return issues;
+}
+
+/**
+ * `void_consumes_region` — an opening may not remove a carrier whole (§6.14).
+ *
+ * The check reads the same canonical material the stage reads: a flat Region
+ * evaluated with every void that names it. When nothing remains, the named
+ * void is the one that removes the most plan area (lowest id breaks a tie), so
+ * the refusal is deterministic and names a target the creator can edit.
+ */
+export function voidConsumptionIssues(
+	voids: readonly LayoutVoid[],
+	regions: readonly LayoutRegion[],
+	levelElevationOf?: (levelId: string) => number,
+): LayoutDocumentIssue[] {
+	if (voids.length === 0) return [];
+	const issues: LayoutDocumentIssue[] = [];
+	// Compile each void once against its own Level datum, keeping authored order
+	// so a refusal can name the exact record it came from.
+	const entries = voids.map((voidRecord, index) => ({
+		index,
+		compiled: compileLayoutVoid(voidRecord, levelElevationOf?.(voidRecord.levelId) ?? 0),
+	}));
+	const compiledVoids = entries.map(({ compiled }) => compiled);
+	for (const region of regions) {
+		if (region.form.kind !== 'flat') continue;
+		const targeting = voidsTargetingRegion(compiledVoids, region.id);
+		if (targeting.length === 0) continue;
+		const datum = levelElevationOf?.(region.levelId) ?? 0;
+		const band = regionVerticalBand(region, datum);
+		const pieces = evaluateCarrierMaterial(
+			{ footprint: region.footprint.points, bottomY: band[0], topY: band[1] },
+			targeting,
+		).pieces;
+		if (pieces.length > 0) continue;
+		const footprint = convexRings(region.footprint.points);
+		const removedBy = (voidRecord: SurfaceVoid) => {
+			const ring = convexRings(voidRecord.ring);
+			return intersectRings(footprint, ring).reduce(
+				(total, piece) => total + Math.abs(signedArea(piece)),
+				0,
+			);
+		};
+		const offender = entries
+			.filter(({ compiled }) => compiled.cuts.includes(region.id))
+			.sort(
+				(left, right) =>
+					removedBy(right.compiled) - removedBy(left.compiled) ||
+					(left.compiled.id < right.compiled.id
+						? -1
+						: left.compiled.id > right.compiled.id
+							? 1
+							: 0),
+			)[0]!;
+		issues.push({
+			path: `$.voids[${offender.index}].cuts`,
+			code: 'void_consumes_region',
+			message: `That opening would remove all of ${region.name ?? region.id}`,
+		});
+	}
 	return issues;
 }
 

@@ -79,6 +79,9 @@ export function withLayoutVectors(
 		units: baseline.units,
 		formatVersion: baseline.formatVersion,
 		levels: baseline.levels,
+		// Voids and the identity ledger are plain document values, not vectorised
+		// collections; a Wall/Opening/Room edit carries them by reference.
+		voids: baseline.voids,
 	} as LayoutDocumentWallFirst;
 	const entries: Partial<Record<LayoutCollectionKey, Entry>> = {};
 	for (const key of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {

@@ -95,6 +95,7 @@ function roomlessDocument(
 		rooms: [],
 		openings: [],
 		objects: [] as LayoutDocumentWallFirst['objects'],
+		voids: [],
 		regions: []
 	};
 }
@@ -427,6 +428,7 @@ describe('curve dissolve', () => {
 				{ id: 'door', wallId: 'w1', kind: 'door', offset: 2.6, width: 0.9, height: 2, sillHeight: 0, profile: 'rectangular' }
 			],
 			objects: [] as LayoutDocumentWallFirst['objects'],
+			voids: [],
 			regions: []
 		};
 		const curved = planConvertWallToCurve(document, 'w1');

@@ -58,6 +58,7 @@
 			{ id: 'opening', label: 'Opening', summary: 'A straight door or window on one Wall face.' }
 		],
 		opening: null,
+		proposal: null,
 		points: [],
 		closed: false,
 		canFinish: false,
@@ -175,6 +176,9 @@
 			? null
 			: `Rise ${Math.abs(snapshot.arc.rise).toFixed(2)} m · R ${Number.isFinite(snapshot.arc.radius) ? snapshot.arc.radius.toFixed(2) : '∞'} m${snapshot.arc.belowMinimum ? ' · Line' : ''}`
 	);
+	const voidChosen = $derived(
+		snapshot.proposal?.targets.some((target) => target.chosen) ?? false
+	);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -195,6 +199,41 @@
 	{:else if snapshot.reading === 'room'}
 		<RoomInkControls room={snapshot.room} />
 		{#if snapshot.room?.refusal}<span role="status">{snapshot.room.refusal}</span>{/if}
+	{:else if snapshot.reading === 'void' && snapshot.proposal !== null && snapshot.proposal !== undefined}
+		<div class="panel void-proposal" data-void-proposal role="group" aria-label="Opening targets">
+			<strong>Cut opening</strong>
+			{#each snapshot.proposal.targets as target (target.regionId)}
+				<label class="target">
+					<input
+						type="checkbox"
+						checked={target.chosen}
+						onchange={(event) =>
+							inkSurface()?.controller.setVoidTarget?.(
+								target.regionId,
+								event.currentTarget.checked
+							)}
+					/>
+					<span>{target.name}</span>
+				</label>
+			{/each}
+			{#if snapshot.proposal.obstructions.length > 0}
+				<p class="stops-at">
+					Stops at {snapshot.proposal.obstructions[0]!.name}{#if snapshot.proposal.obstructions.length > 1} · {snapshot.proposal.obstructions.length - 1} lower
+						membrane{snapshot.proposal.obstructions.length > 2 ? 's stay' : ' stays'} whole{/if}
+				</p>
+			{/if}
+			<div class="void-actions">
+				<button
+					type="button"
+					data-void-accept
+					disabled={!voidChosen}
+					onclick={() => inkSurface()?.controller.finish()}>Create opening</button
+				>
+				<button type="button" data-void-cancel onclick={() => inkSurface()?.controller.cancel()}
+					>Cancel</button
+				>
+			</div>
+		</div>
 	{:else if disclosed === 'pens'}
 		<div class="panel" aria-label="Ink settings">
 			{#if snapshot.reading !== 'opening'}<button
@@ -424,6 +463,33 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
+	}
+	.void-proposal strong {
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.void-proposal .target {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: var(--shell-text-control);
+	}
+	.void-proposal .stops-at {
+		margin: 0;
+		color: var(--shell-ink-quiet);
+		font-size: 11px;
+	}
+	.void-actions {
+		display: flex;
+		gap: 6px;
+	}
+	.void-actions button {
+		flex: 1;
+		text-align: center;
+	}
+	.void-actions button[disabled] {
+		opacity: 0.45;
+		cursor: default;
 	}
 	.options,
 	.typed-point {

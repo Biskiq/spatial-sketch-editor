@@ -89,6 +89,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 				: []
 		) as LayoutDocumentWallFirst['openings']),
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }
@@ -200,6 +201,7 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 			rooms: [],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: []
 		} as LayoutDocumentWallFirst;
 		const { compilation, union } = buildUnion(documentValue);

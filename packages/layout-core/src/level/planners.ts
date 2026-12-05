@@ -42,6 +42,8 @@ export type LevelContents = {
 	readonly openings: number;
 	readonly regions: number;
 	readonly objects: number;
+	/** Authored openings whose Level this is (§6.11). */
+	readonly voids: number;
 };
 
 /** What a planner created or removed, beyond the edited Level itself. */
@@ -324,6 +326,7 @@ export function levelContents(document: LayoutDocument, levelId: string): LevelC
 		openings: projection.openings.length,
 		regions: projection.regions.length,
 		objects: projection.objects.length,
+		voids: projection.voids.length,
 	};
 }
 
@@ -352,11 +355,24 @@ export function planRemoveLevel(document: LayoutDocument, levelId: string): Leve
 		openings: [],
 		objects: [],
 		regions: [],
+		voids: [],
 	} as unknown as LayoutLevelProjection;
 	const spliced = spliceLevel(document, levelId, empty);
+	// Openings on surviving Levels may name a Region that just left. A deleted
+	// target is dropped from their explicit cuts, never silently re-homed: the
+	// gate then checks the lighter opening like any other edit, and an opening
+	// that exposed an overlap refuses as `region_overlap`.
+	const remainingRegionIds = new Set(spliced.regions.map((region) => region.id));
+	const voids = spliced.voids
+		.map((voidRecord) => {
+			if (voidRecord.cuts.every((id) => remainingRegionIds.has(id))) return voidRecord;
+			return { ...voidRecord, cuts: voidRecord.cuts.filter((id) => remainingRegionIds.has(id)) };
+		})
+		.filter((voidRecord) => voidRecord.cuts.length > 0);
 	return gateLevelCandidate(
 		{
 			...spliced,
+			voids,
 			levels: spliced.levels.filter((entry) => entry.id !== levelId),
 		},
 		levelId,

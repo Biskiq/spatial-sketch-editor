@@ -5,7 +5,7 @@ import type {
 	CompiledQueryPolygon,
 } from '../types';
 import { evaluateSurfaceStage, roomsWithSurfaces, type SurfaceStage } from './stage';
-import type { PhysicalSurface } from './types';
+import type { PhysicalSurface, SurfaceVoid } from './types';
 
 const rawByPublished = new WeakMap<CompiledLayoutGeometry, CompiledLayoutGeometry>();
 
@@ -41,7 +41,24 @@ function publishedPolygons(
 	});
 }
 
-type Projection = { readonly stage: SurfaceStage; readonly geometry: CompiledLayoutGeometry };
+type Projection = {
+	readonly stage: SurfaceStage;
+	readonly geometry: CompiledLayoutGeometry;
+	/** The compiled voids this projection evaluated, by identity. */
+	readonly voids: readonly SurfaceVoid[];
+};
+
+/** Inputs are memoised per record, so identity is the complete equality. */
+function sameVoids(
+	left: readonly SurfaceVoid[] | undefined,
+	right: readonly SurfaceVoid[],
+): boolean {
+	return (
+		left !== undefined &&
+		left.length === right.length &&
+		left.every((voidRecord, index) => voidRecord === right[index])
+	);
+}
 
 /** Built on first read; frozen then when the snapshot is already sealed. */
 function lazySealed<T>(build: () => T) {
@@ -122,7 +139,15 @@ function publish(
 }
 
 export type PhysicalCompileRetention = {
-	publish(result: CompiledLayoutGeometryResult): CompiledLayoutGeometryResult;
+	/**
+	 * Publish one compiled document's physical projection. `voids` are the
+	 * document's compiled openings; the retention keeps them because a void edit
+	 * can leave the raw geometry array identical while changing the stage.
+	 */
+	publish(
+		result: CompiledLayoutGeometryResult,
+		voids?: readonly SurfaceVoid[],
+	): CompiledLayoutGeometryResult;
 	reset(): void;
 };
 
@@ -130,10 +155,10 @@ export function createPhysicalCompileRetention(): PhysicalCompileRetention {
 	let previous: Projection | undefined;
 	let lastRaw: CompiledLayoutGeometry | undefined;
 	return {
-		publish(result) {
+		publish(result, voids = []) {
 			const raw = result.geometry;
-			const prior = lastRaw === raw ? previous : undefined;
-			const projection = prior ?? projectionOf(raw, previous);
+			const prior = lastRaw === raw && sameVoids(previous?.voids, voids) ? previous : undefined;
+			const projection = prior ?? projectionOf(raw, previous, voids);
 			previous = projection;
 			lastRaw = raw;
 			return withPhysicalResult(result, projection);
@@ -146,13 +171,19 @@ export function createPhysicalCompileRetention(): PhysicalCompileRetention {
 }
 
 const passiveProjections = new WeakMap<CompiledLayoutGeometry, Projection>();
-function projectionOf(raw: CompiledLayoutGeometry, previous?: Projection): Projection {
+function projectionOf(
+	raw: CompiledLayoutGeometry,
+	previous: Projection | undefined,
+	voids: readonly SurfaceVoid[],
+): Projection {
 	const passive = passiveProjections.get(raw);
-	if (passive) return passive;
-	const staged = evaluateSurfaceStage(raw, previous?.stage);
-	const projection = { stage: staged, geometry: publish(raw, staged, previous?.geometry) };
-	// A bare read of the same raw record publishes the session's geometry by identity.
-	passiveProjections.set(raw, projection);
+	if (passive && sameVoids(passive.voids, voids)) return passive;
+	const staged = evaluateSurfaceStage(raw, previous?.stage, voids);
+	const projection = { stage: staged, geometry: publish(raw, staged, previous?.geometry), voids };
+	// A bare read of the same raw record publishes the session's geometry by
+	// identity. Only the void-free projection is a safe passive record: a
+	// document store owns the void-bearing one.
+	if (voids.length === 0) passiveProjections.set(raw, projection);
 	return projection;
 }
 
@@ -163,9 +194,10 @@ function withPhysicalResult(result: CompiledLayoutGeometryResult, { geometry }: 
 /** The common bare compile and post-merge publication seam. */
 export function publishPhysicalLayout(
 	result: CompiledLayoutGeometryResult,
+	voids: readonly SurfaceVoid[] = [],
 ): CompiledLayoutGeometryResult {
 	if (result.geometry.surfaces !== undefined) return result;
-	return withPhysicalResult(result, projectionOf(result.geometry));
+	return withPhysicalResult(result, projectionOf(result.geometry, undefined, voids));
 }
 
 const physicalByReuse = new WeakMap<object, PhysicalCompileRetention>();
@@ -173,9 +205,10 @@ const physicalByReuse = new WeakMap<object, PhysicalCompileRetention>();
 export function retainPhysicalLayout(
 	result: CompiledLayoutGeometryResult,
 	reuse?: object,
+	voids: readonly SurfaceVoid[] = [],
 ): CompiledLayoutGeometryResult {
-	if (!reuse) return publishPhysicalLayout(result);
+	if (!reuse) return publishPhysicalLayout(result, voids);
 	let physical = physicalByReuse.get(reuse);
 	if (!physical) physicalByReuse.set(reuse, (physical = createPhysicalCompileRetention()));
-	return physical.publish(result);
+	return physical.publish(result, voids);
 }

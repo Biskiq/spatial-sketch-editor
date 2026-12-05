@@ -81,6 +81,7 @@ function scene(walls: readonly WallSeed[]): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

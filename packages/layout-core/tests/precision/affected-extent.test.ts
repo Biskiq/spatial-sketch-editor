@@ -53,6 +53,7 @@ function documentOf(input: {
 		rooms: input.rooms ?? [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

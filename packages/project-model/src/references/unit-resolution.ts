@@ -261,7 +261,7 @@ export function createUnitSubjectResolvers(envelope: ProjectEnvelope): Reference
 		{
 			id: 'unit.layout@1',
 			domain: 'layout',
-			subjectKinds: ['level', 'room', 'wall', 'opening', 'junction', 'object', 'region'],
+			subjectKinds: ['level', 'room', 'wall', 'opening', 'junction', 'object', 'region', 'void'],
 			owner: 'layout',
 			resolve(reference, request) {
 				const accepted = request.context.snapshot.acceptedRevision;

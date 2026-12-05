@@ -48,7 +48,7 @@ export type CarrierMaterial = {
 	readonly edges: readonly CarrierEdge[];
 };
 
-/** Derived input seam. The Layout codec does not admit Void records until ML10. */
+/** Derived input seam. ML10's authored `LayoutVoid` compiles into this world value. */
 export type SurfaceVoid = {
 	readonly id: string;
 	readonly ring: LayoutVec2[];

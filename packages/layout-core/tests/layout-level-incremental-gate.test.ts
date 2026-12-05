@@ -17,6 +17,7 @@ import {
 	type LayoutLevel,
 	type LayoutObject,
 	type LayoutRegion,
+	type LayoutVoid,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 
@@ -130,6 +131,23 @@ function region(
 		thickness: 0.2,
 		form: { kind: 'flat' },
 		intendedGaps: [],
+	};
+}
+
+function voidRecord(
+	id: string,
+	levelId: string,
+	center: readonly [number, number],
+	size: readonly [number, number],
+	cuts: readonly string[],
+	top = 0.1,
+): LayoutVoid {
+	return {
+		id,
+		levelId,
+		contour: { kind: 'rectangle', center: [center[0], center[1]], width: size[0], depth: size[1], rotation: 0 },
+		cuts: [...cuts],
+		span: { bottom: -0.1, top },
 	};
 }
 
@@ -309,7 +327,7 @@ describe('ML1 · incremental document gate', () => {
 		expect(observed.counts.get('validation:gate:level-topology-evaluated')).toBe(1);
 	});
 
-	it('holds incremental equal to full over the §4.2 edit list (void cases deferred to ML10)', () => {
+	it('holds incremental equal to full over the §4.2 edit list, including voids', () => {
 		const base = withRegions(twoLevelOpenDocument());
 		const gate = createLayoutDocumentGateSession();
 		sameGateResult(gate.validate(base), validateLayoutDocument(base));
@@ -364,6 +382,34 @@ describe('ML1 · incremental document gate', () => {
 			regions: [...removedAgain.regions, region('ground-region-b', GROUND.id, 10, 10)],
 		};
 		sameGateResult(gate.validate(addedRegion), validateLayoutDocument(addedRegion));
+
+		// ML10: an accepted opening and its material pass stay equal. A consumed
+		// carrier is refused by both readers with the identical issue list.
+		const addedVoid = {
+			...removedAgain,
+			voids: [voidRecord('V-2345', GROUND.id, [2, 2], [1, 1], ['ground-region'])],
+		};
+		sameGateResult(gate.validate(addedVoid), validateLayoutDocument(addedVoid));
+		const consumed = {
+			...addedVoid,
+			voids: [voidRecord('V-2345', GROUND.id, [2, 2], [4, 4], ['ground-region'])],
+		};
+		const consumedResult = gate.validate(consumed);
+		sameGateResult(consumedResult, validateLayoutDocument(consumed));
+		expect(codes(consumedResult)).toContain('void_consumes_region');
+
+		// A datum edit changes the world span without editing the void record;
+		// the incremental reader must still refuse the out-of-range world band.
+		const lifted = {
+			...addedVoid,
+			levels: addedVoid.levels.map((level) =>
+				level.id === UPPER.id ? { ...level, elevation: 999 } : level,
+			),
+			voids: [voidRecord('V-2345', UPPER.id, [2, 2], [1, 1], ['upper-region'], 2)],
+		};
+		const liftedResult = gate.validate(lifted);
+		sameGateResult(liftedResult, validateLayoutDocument(lifted));
+		expect(codes(liftedResult)).toContain('dimension_out_of_range');
 
 		const movedRegion = {
 			...addedRegion,

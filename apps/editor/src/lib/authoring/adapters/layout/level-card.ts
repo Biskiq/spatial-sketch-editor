@@ -17,6 +17,7 @@
  * the carry that is written cannot disagree, and a refusal writes nothing.
  */
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { regionVerticalBand } from '@portfolio/layout-core/room';
 import {
 	formatLevelElevation,
 	levelContents,
@@ -84,7 +85,7 @@ function countWord(count: number, noun: string): string {
  *
  * The datum is a world elevation; the storey height is the next Level's datum
  * minus this one and is absent on the top Level. Contents count the records the
- * Level owns; voids join them when format 14 lands.
+ * Level owns, including its authored voids.
  */
 export function layoutLevelFacts(
 	document: LayoutDocumentWallFirst,
@@ -130,6 +131,7 @@ export function levelContentsWords(
 		...(slabs === 0 ? [] : [countWord(slabs, 'slab')]),
 		...(contents.regions - slabs === 0 ? [] : [countWord(contents.regions - slabs, 'region')]),
 		...(contents.objects === 0 ? [] : [countWord(contents.objects, 'object')]),
+		...(contents.voids === 0 ? [] : [countWord(contents.voids, 'void')]),
 	];
 	return words.join(' · ');
 }
@@ -337,8 +339,51 @@ export type LevelDatumPreview =
 			readonly document: LayoutDocumentWallFirst;
 			/** World metres the Level moves by. */
 			readonly delta: number;
+			/**
+			 * ML10: authored openings on the moved Level whose floor-local span no
+			 * longer meets any explicit target. A warning, never a block.
+			 */
+			readonly openingWarnings: readonly string[];
 	  }
 	| { readonly kind: 'refused'; readonly message: string };
+
+/**
+ * `opening-no-longer-reaches` — a datum move carries the Level's voids rigidly,
+ * but a target on another Level stays put. When the moved span stops overlapping
+ * every listed target's material band, the edit is still allowed and the opening
+ * is named.
+ */
+export function levelDatumOpeningWarnings(
+	document: LayoutDocumentWallFirst,
+	levelId: string,
+): readonly string[] {
+	const level = document.levels.find((candidate) => candidate.id === levelId);
+	if (level === undefined) return [];
+	const elevationById = new Map(
+		document.levels.map((entry) => [entry.id, entry.elevation] as const),
+	);
+	return document.voids
+		.filter((voidRecord) => voidRecord.levelId === levelId)
+		.filter((voidRecord) => {
+			const bottom = level.elevation + voidRecord.span.bottom;
+			const top = level.elevation + voidRecord.span.top;
+			return !voidRecord.cuts.some((regionId) => {
+				const region = document.regions.find((candidate) => candidate.id === regionId);
+				if (region === undefined) return false;
+				const band = regionVerticalBand(region, elevationById.get(region.levelId) ?? 0);
+				return bottom < band[1] && top > band[0];
+			});
+		})
+		.map((voidRecord) => {
+			const targets = voidRecord.cuts
+				.map(
+					(regionId) =>
+						document.regions.find((candidate) => candidate.id === regionId)?.name ?? regionId,
+				)
+				.join(' · ');
+			return `${voidRecord.name ?? 'Opening'} · Opening no longer reaches ${targets}`;
+		});
+}
 
 /**
  * The datum edit's preview: the planner's own carry, stay and warning sets.
@@ -371,6 +416,10 @@ export function previewLevelDatum(input: {
 			movement: levelDatumMovement(input.levelId, delta),
 			host: architecturalMovementHost(input.envelope, input.geometry),
 		}),
+		openingWarnings: levelDatumOpeningWarnings(
+			plan.document as unknown as LayoutDocumentWallFirst,
+			input.levelId,
+		),
 	};
 }
 

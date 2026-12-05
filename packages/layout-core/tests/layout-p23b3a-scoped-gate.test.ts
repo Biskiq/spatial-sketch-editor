@@ -91,6 +91,7 @@ function documentOf(options: {
 		rooms: options.rooms ?? [],
 		openings: options.openings ?? [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

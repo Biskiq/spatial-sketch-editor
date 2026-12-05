@@ -35,6 +35,7 @@ export function layoutIds(document: LayoutDocumentWallFirst): Set<string> {
 		document.openings,
 		document.objects,
 		document.regions,
+		document.voids,
 	]) {
 		for (const entry of collection as readonly { id: string }[]) ids.add(entry.id);
 	}

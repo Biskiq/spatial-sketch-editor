@@ -25,7 +25,14 @@ import {
 import type { StageReadSnapshot } from './accepted-read';
 import { stageLayout } from './unit-stage-source';
 
-export type LayoutOwnedKind = 'wall' | 'room' | 'region' | 'opening' | 'object' | 'junction';
+export type LayoutOwnedKind =
+	| 'wall'
+	| 'room'
+	| 'region'
+	| 'opening'
+	| 'object'
+	| 'junction'
+	| 'void';
 
 /** The authored Level a Layout subject lives on, or `undefined` when it spans or is absent. */
 export function layoutOwnerLevel(
@@ -40,6 +47,8 @@ export function layoutOwnerLevel(
 			return document.walls.find((wall) => wall.id === id)?.levelId;
 		case 'region':
 			return document.regions.find((region) => region.id === id)?.levelId;
+		case 'void':
+			return document.voids.find((voidRecord) => voidRecord.id === id)?.levelId;
 		case 'object':
 			return document.objects.find((object) => object.id === id)?.levelId;
 		case 'opening': {

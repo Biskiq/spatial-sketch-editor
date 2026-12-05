@@ -293,6 +293,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 			],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: []
 		};
 		const { geometry } = compileWallFirstLayoutGeometry(document);
@@ -333,6 +334,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 			rooms: [],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: []
 		};
 		const { geometry } = compileWallFirstLayoutGeometry(document);
@@ -419,6 +421,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 			],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: []
 		};
 		const { geometry, issues } = compileWallFirstLayoutGeometry(document);

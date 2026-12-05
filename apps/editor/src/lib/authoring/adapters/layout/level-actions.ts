@@ -132,6 +132,31 @@ export function layoutLevelActions(
 		resting === 0
 			? ''
 			: ` ${resting} ${resting === 1 ? 'thing' : 'things'} resting on it ${resting === 1 ? 'stays' : 'stay'} where ${resting === 1 ? 'it is' : 'they are'}.`;
+	const removedRegions = new Set(
+		document.regions.filter((region) => region.levelId === levelId).map((region) => region.id),
+	);
+	const affectedVoids = document.voids.filter(
+		(voidRecord) =>
+			voidRecord.levelId !== levelId &&
+			voidRecord.cuts.some((regionId) => removedRegions.has(regionId)),
+	);
+	const removedOpenings = affectedVoids.filter((voidRecord) =>
+		voidRecord.cuts.every((regionId) => removedRegions.has(regionId)),
+	).length;
+	const retargetedOpenings = affectedVoids.length - removedOpenings;
+	const lostTargets =
+		affectedVoids.length === 0
+			? ''
+			: ` ${[
+					removedOpenings === 0
+						? null
+						: `${removedOpenings} ${removedOpenings === 1 ? 'opening on another level is' : 'openings on other levels are'} removed with it`,
+					retargetedOpenings === 0
+						? null
+						: `${retargetedOpenings} ${retargetedOpenings === 1 ? 'opening on another level loses' : 'openings on other levels lose'} a target`,
+				]
+					.filter((part): part is string => part !== null)
+					.join('; ')}.`;
 	actions.push({
 		id: 'layout-level-delete',
 		label: 'Delete level',
@@ -141,7 +166,7 @@ export function layoutLevelActions(
 		detail:
 			removable.kind !== 'planned'
 				? removable.message
-				: `Deletes ${level.name} and its ${levelContentsWords(contents, geometry, levelId).replaceAll(' · ', ', ')}.${stays}`,
+				: `Deletes ${level.name} and its ${levelContentsWords(contents, geometry, levelId).replaceAll(' · ', ', ')}.${stays}${lostTargets}`,
 		run: async (): Promise<StageCardActionOutcome> => {
 			const outcome = await services.authoring.accept(levelRemoveIntent(services, levelId));
 			if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };

@@ -25,7 +25,14 @@ export function createContributedInkReader(input: {
 		null;
 	const reading = (): StageInkReadingRecord | null => {
 		const id = input.readingId();
-		if (id === 'wall' || id === 'opening' || id === 'room' || id === 'terrace' || id === 'roof') {
+		if (
+			id === 'wall' ||
+			id === 'opening' ||
+			id === 'room' ||
+			id === 'terrace' ||
+			id === 'roof' ||
+			id === 'void'
+		) {
 			return null;
 		}
 		return input.services.stage.inkReadings().find((candidate) => candidate.id === id) ?? null;

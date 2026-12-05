@@ -229,6 +229,7 @@ describe('wall mount facets — standalone Wall with a suppressed Junction end',
 			rooms: [],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: [],
 		};
 	}

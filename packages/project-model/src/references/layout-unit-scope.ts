@@ -78,6 +78,15 @@ export function layoutUnitSubjects(
 			revision: layoutRevision,
 			...onLevel(region.levelId),
 		})),
+		// A void is level-owned like a Region; its explicit target list does not
+		// change its level qualification.
+		...layout.voids.map((voidRecord) => ({
+			kind: 'void',
+			id: voidRecord.id,
+			instancePath: [] as readonly string[],
+			revision: layoutRevision,
+			...onLevel(voidRecord.levelId),
+		})),
 		...layout.walls.map((wall) => ({
 			kind: 'wall',
 			id: wall.id,

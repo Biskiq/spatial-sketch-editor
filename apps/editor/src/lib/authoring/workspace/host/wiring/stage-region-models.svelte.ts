@@ -60,6 +60,8 @@ function artworkShelf(view: StageSelectionView) {
  * Builds the toolbar, panel and Card projections. Each getter reads the owner
  * that supplies the value, so the host never carries the region shape itself.
  */
+const INK_PLATE_TOOLS = ['walls', 'opening', 'cut', 'room', 'terrace', 'roofline'] as const;
+
 export function createStageRegionModels(input: StageRegionInput) {
 	const studio = input.studioFeature.controller;
 	const finishes = input.appearance.ports.finishes();
@@ -198,18 +200,13 @@ export function createStageRegionModels(input: StageRegionInput) {
 					onLookPick: input.sky.ports.pickLibraryEntry,
 					trayOwnsPlate: input.appearance.regions.ownsPaintPlate,
 					paintChip: input.appearance.regions.paintChip,
-					plateKind:
-						input.shell.activeWorldTool === 'walls' ||
-						input.shell.activeWorldTool === 'opening' ||
-						input.shell.activeWorldTool === 'room' ||
-						input.shell.activeWorldTool === 'terrace' ||
-						input.shell.activeWorldTool === 'roofline'
-							? 'ink'
-							: input.shell.activeWorldTool === 'objects'
-								? 'objects'
-								: input.shell.activeWorldTool === 'slice'
-									? 'slice'
-									: null,
+					plateKind: INK_PLATE_TOOLS.some((tool) => tool === input.shell.activeWorldTool)
+						? 'ink'
+						: input.shell.activeWorldTool === 'objects'
+							? 'objects'
+							: input.shell.activeWorldTool === 'slice'
+								? 'slice'
+								: null,
 					inkReading: input.shell.inkReading,
 					sliceMode: input.readings.sliceMode,
 					sliceDrawing: input.readings.ports.sliceDraw.armed,

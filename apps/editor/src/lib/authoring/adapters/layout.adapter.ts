@@ -1,5 +1,6 @@
 import type { SettledLayoutRefusal } from './layout/manipulation-support';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { compiledLayoutVoids } from '@portfolio/layout-core/geometry';
 
 import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import { withSectionPick, type StageAdapterFactory } from '$lib/authoring/stage/stage-adapter-host';
@@ -46,6 +47,7 @@ import { createJunctionGestureSession } from './layout/junction-gesture-session'
 import { createOpeningGestureSession } from './layout/opening-gesture-session';
 import { createRoomGestureSession } from './layout/room-gesture-session';
 import { createRegionGestureSession } from './layout/region-gesture-session';
+import { createVoidGestureSession } from './layout/void-gesture-session';
 import { createOpenSideGestureSession } from './layout/open-side-gesture-session';
 import { liftedSourcesNow } from '../layout/interior-lift-store.svelte';
 import { createLayoutContributions } from './layout/layout-contributions';
@@ -53,7 +55,15 @@ import { levelDatumStagePreviews } from './layout/level-datum-proposal';
 
 export const createAdapter: StageAdapterFactory = (services) => {
 	// The live Lift reading answers lifted outlines; the Section answers first while presented.
-	const pick = withSectionPick(planPickProvider((o) => services.stage.plan(o), liftedSourcesNow));
+	const pick = withSectionPick(
+		planPickProvider(
+			(o) => services.stage.plan(o),
+			liftedSourcesNow,
+			undefined,
+			undefined,
+			() => compiledLayoutVoids(stageLayout(services.stage.snapshot())),
+		),
+	);
 	/** This project's compile context; bindings borrow it, the registration end releases it. */
 	const compileContext = createLayoutCompileContext();
 	const lifetime: LayoutAdapterLifetime = { context: compileContext, memoHeld: null };
@@ -130,6 +140,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			const room = createRoomGestureSession(manipulation);
 			const regionEdgePick = createRegionEdgePick();
 			const region = createRegionGestureSession({ ...manipulation, edgePick: regionEdgePick });
+			const openingVoid = createVoidGestureSession(manipulation);
 			const openSide = createOpenSideGestureSession(manipulation);
 			const {
 				markDescriptors: projectMarks,
@@ -204,7 +215,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			});
 			/** Install one created Opening as the selection, by id, on the fresh source. */
 			function selectLayoutSubject(
-				sourceKind: 'wall' | 'opening' | 'region',
+				sourceKind: 'wall' | 'opening' | 'region' | 'void',
 				sourceId: string,
 			): void {
 				const fresh = services.stage.snapshot();
@@ -230,6 +241,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 				...contributions,
 				keyIntent(intent, adapterContext) {
 					if (openTaskKind === LAYOUT_INK_TASK) return ink.key(intent, adapterContext);
+					if (openingVoid.key(intent)) return true;
 					if (region.key(intent)) return true;
 					if (openSide.key(intent)) return true;
 					if (wall.scalarKey(intent)) return true;
@@ -301,6 +313,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 					return [
 						...marks,
 						...region.descriptors(adapterContext),
+						...openingVoid.descriptors(adapterContext),
 						...room.roomMoveDescriptors(adapterContext),
 						...openSide.descriptors(adapterContext),
 						...wall.scalarDescriptors(adapterContext),
@@ -346,6 +359,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 						services.stage.notifySurfaceChange();
 					if (openTaskKind === LAYOUT_INK_TASK) return ink.pointer(intent, adapterContext);
 					if (openTaskKind !== null) return false;
+					if (openingVoid.pointer(intent, adapterContext)) return true;
 					if (region.pointer(intent, adapterContext)) return true;
 					if (roundRadius.pointer(intent, adapterContext)) return true;
 					if (curve.circleRadiusPointer(intent, adapterContext)) return true;
@@ -371,6 +385,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 						settledRefusal = null;
 						// A selected region's body is the one press surface for its move:
 						// there is no glyph to aim at, and the selected subject owns the press.
+						if (openingVoid.beginBody(intent, adapterContext)) return true;
 						if (region.beginBody(intent, adapterContext)) return true;
 						if (intent.handleId === 'layout-junction-hover')
 							return junction.begin(intent, adapterContext);
@@ -598,6 +613,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 				const priority =
 					levelDatumStagePreviews(services, presenter, adapterContext.snapshot) ??
 					room.previews(adapterContext, y) ??
+					openingVoid.previews(adapterContext, y) ??
 					region.previews(adapterContext, y) ??
 					wall.scalarPreviews(y) ??
 					openSide.previews(y);

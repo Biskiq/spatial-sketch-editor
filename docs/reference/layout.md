@@ -1,9 +1,9 @@
 # Layout — architectural authority
 
 **Owns:** architectural topology, levels, placed structures, reusable definitions, validated
-alternatives, Walls/Junctions, Rooms/Spaces, hosted Openings, Horizontal Regions and the runtime-safe
-representation. One canonical compiler produces geometry and query records. Representation consumes
-that output; it never reconstructs a second topology or navigation authority.
+alternatives, Walls/Junctions, Rooms/Spaces, hosted Openings, Horizontal Regions, Voids and the
+runtime-safe representation. One canonical compiler produces geometry and query records.
+Representation consumes that output; it never reconstructs a second topology or navigation authority.
 
 ## Wall-first model
 
@@ -129,10 +129,11 @@ profiled Wall level at the fitted height; under a sloped Region it derives the t
 (§ Horizontal Regions). Flat Region relations
 and the flat roof fit read a Wall's top over each station interval the footprint covers, never the
 continuous hull of disjoint intervals. The landed model
-is format 13. The document gate admits several Levels, and the product capability gate refuses a
-project with more than one as `multilevel_unavailable` until ML8. An Object's authored `position[1]`
+is format 14. The document gate admits several Levels, and the product capability gate admits a
+multi-Level project. An Object's authored `position[1]`
 is floor-local to its Level (`worldY = level.elevation + position[1]`), so a datum edit carries it
-without rewriting the Object. There is no format-12 reader; canonical reads accept format 13 only.
+without rewriting the Object. There is no format-12 or format-13 reader; canonical reads accept
+format 14 only.
 
 A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
 Space's virtual edges, that Space names it. The two routes must agree; otherwise
@@ -453,6 +454,49 @@ undersides; open-to-sky is no lid. For a sloped Region it evaluates the undersid
 point and reports that point's true downward normal; a flat face reports exactly `(0, -1, 0)`.
 Height Sheet ticks and surface references continue to name the whole Region face, not one split
 piece.
+
+## Voids
+
+A **Void** is authored absent material through one or more flat carrier Regions: a stairwell, an
+atrium or a ceiling opening. It is not a visual hole and not a second geometry authority. The
+record is persisted in format 14 as a required `voids` array (empty on a document without
+openings) and is compiled into world geometry by the physical surface stage:
+
+```text
+LayoutVoid = {
+  id; levelId; name?;
+  contour: { kind: 'rectangle'; center: [x, z]; width; depth; rotation };
+  cuts: string[];              // explicit Region ids, any Level, ordinal order, unique
+  span: { bottom; top };       // floor-local, bottom < top
+}
+```
+
+- **Contour.** A rectangle in its Level's plan frame, with `width`, `depth` and a canonical
+  `rotation` in `(-π, π]`. The ring is `[back-left, back-right, front-right, front-left]` in world
+  X/Z; its four logical edge ids rotate with the contour as `back`, `right`, `front`, `left`.
+  Resizing, moving or turning the void keeps those edge identities, so reveal provenance is stable.
+- **Span.** The absent-material band is floor-local: world band = `level.elevation + span`. It is
+  the full material band, never a partial-depth cut. Authoring requires at least one explicit
+  `cuts` target; discovery proposes targets, planning never adds one implicitly.
+- **Targets.** Every id in `cuts` names a Horizontal Region on any Level. First delivery admits
+  flat Regions only: a sloped target refuses as `void_target_sloped` ("Skylights through sloped
+  roofs come later"). A void that removes a carrier whole refuses as `void_consumes_region`
+  ("That opening would remove all of …"). Moving a void off a target keeps the target listed; it
+  simply cuts nothing there. Deleting a Region drops it from every opening's `cuts`, and an
+  opening left without targets is removed with that carrier.
+- **Material.** `evaluateCarrierMaterial` is the one subtraction function, shared by the surface
+  stage and G5. It returns the remaining pieces, `outline: null` when anything was cut, carrier
+  edges split at the opening, and four reveal edges with provenance
+  `{ kind: 'void', voidId, edge }`. Those pieces are the only physical material the renderer,
+  picking, Plan, Section, floor and overhead support, Finishes and Visitor read; there is no uncut
+  footprint behind them. Removing a void restores the exact uncut material. Because G5 compares the
+  same evaluated material, an opening that exposes an overlap refuses as `region_overlap`.
+- **Identity and ownership.** Voids are an identity family (`voids`) with the `V-` reference
+  prefix, allocated from the captured nonce like every other authored record. `levelId` owns the
+  contour and span; `cuts` may cross Levels. Datum edits move a void rigidly with its Level, and an
+  opening whose span no longer meets a target reports `opening-no-longer-reaches` in the editor.
+
+The approved first delivery excludes sloped targets, partial-depth voids and general 3D CSG.
 
 ## Canonical compiler and representation
 

@@ -97,6 +97,18 @@ const allowed = new Map<string, readonly string[]>([
 		]
 	],
 	[
+		path.join(layout, 'void-gesture-session.ts'),
+		[
+			host,
+			core,
+			'./candidate-preview',
+			'./layout-subjects',
+			'./manipulation-support',
+			'./stage-pointer',
+			'./void-planners'
+		]
+	],
+	[
 		path.join(layout, 'room-gesture-session.ts'),
 		[
 			host,
@@ -165,6 +177,10 @@ const allowed = new Map<string, readonly string[]>([
 			'$lib/layout/wall-face',
 			'./LayoutCardFields.svelte',
 			'./LayoutRegionCard.svelte',
+			// ML10 — the Opening Card, its edit helpers and the void planner set.
+			'./LayoutVoidCard.svelte',
+			'./layout-void-card-actions',
+			'./void-planners',
 			// T2.S8 U4 — the Room Card's writer: area facts and the shared Finish section.
 			'./LayoutRoomCard.svelte',
 			// ML8 §6.5/§6.10 — the Level Card's writer and the Level facts it reads:
@@ -244,6 +260,8 @@ const allowed = new Map<string, readonly string[]>([
 			'./layout/opening-planners',
 			'./layout/region-gesture-session',
 			'./layout/region-planners',
+			'./layout/void-gesture-session',
+			'./layout/void-planners',
 			'./layout/opening-repeat',
 			'./layout/precision',
 			// T1 SL3c — the Section's pick composes in front of the Plan provider
@@ -353,6 +371,7 @@ describe('Layout manipulation ownership', () => {
 			],
 			'junction-gesture-session.ts': ['junctionGesture', 'idleJunctionHover'],
 			'opening-gesture-session.ts': ['openingGesture'],
+			'void-gesture-session.ts': ['voidGesture'],
 			'room-gesture-session.ts': [
 				'roomMove',
 				'roomDuplicate',

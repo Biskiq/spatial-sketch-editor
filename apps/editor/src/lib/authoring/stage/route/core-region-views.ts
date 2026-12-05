@@ -13,7 +13,8 @@ import type { createStageViewport } from './stage-viewport.svelte';
 import type { createStageHistoryCommand } from './stage-history-command';
 import type { createProjectSession } from '../../project-session/project-session.svelte';
 import type { StageHistoryState } from '../host-acceptance';
-import { stageScene } from '$lib/authoring/stage/stage-adapter-host';
+import { stageLayout, stageScene } from '$lib/authoring/stage/stage-adapter-host';
+import { compiledLayoutVoids } from '@portfolio/layout-core/geometry';
 import { sceneClusterMemberIds } from '$lib/authoring/scene/selection-target';
 
 type Viewport = ReturnType<typeof createStageViewport>;
@@ -66,6 +67,20 @@ export function createCoreRegionViews(input: {
 
 	const paperVisible = () => isPaperPlanVisible(viewport.evaluation, input.planAppearance());
 
+	/**
+	 * One compiled opening list per accepted Layout document. Paper rebuilds when
+	 * its `voids` prop changes identity, so a fresh array on every render would
+	 * redraw the whole Plan on unrelated updates.
+	 */
+	const compiledVoidsByDocument = new WeakMap<object, ReturnType<typeof compiledLayoutVoids>>();
+	function compiledVoidsOf(document: Parameters<typeof compiledLayoutVoids>[0]) {
+		const retained = compiledVoidsByDocument.get(document);
+		if (retained !== undefined) return retained;
+		const compiled = compiledLayoutVoids(document);
+		compiledVoidsByDocument.set(document, compiled);
+		return compiled;
+	}
+
 	function canvas(snapshot: StageReadSnapshot) {
 		return contribution<'core', 'canvas'>()({
 			scenePick: input.scenePick,
@@ -76,6 +91,11 @@ export function createCoreRegionViews(input: {
 			capturedPointers: stageInput.capturedPointers,
 			lightPreview: input.lightPreview,
 			geometry: snapshot.domain.geometry,
+			// ML10: the authored openings, compiled once to world rings and spans so
+			// Plan's symbology and the stage's material read one value.
+			get voids() {
+				return compiledVoidsOf(stageLayout(snapshot));
+			},
 			sourceContentId: snapshot.sourceContentId,
 			layoutRevision: snapshot.domain.unitRevisions.layout,
 			get evaluation() {

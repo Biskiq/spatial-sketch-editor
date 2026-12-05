@@ -48,6 +48,7 @@ import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { createAdapter } from '$lib/authoring/adapters/layout.adapter';
 import { createLayoutInstrument } from '$lib/authoring/adapters/layout/instrument';
 import { createLayoutPlanners } from '$lib/authoring/adapters/layout/precision-planners';
+import { createVoidPlanners } from '$lib/authoring/adapters/layout/void-planners';
 import { LAYOUT_WALL_TOP_KIND, layoutPlanner, layoutSubjectOf, registerLayoutSurfaceLineage } from '$lib/authoring/adapters/layout/precision';
 import {
 	createDrawingPlanners,
@@ -206,6 +207,7 @@ describe('Layout precision', () => {
 				createOpeningRepeatPlanners().length +
 				createRegionPlanners().length +
 				createLevelPlanners().length +
+				createVoidPlanners().length +
 				1
 		);
 		expect(registeredPlanners.every((planner) =>

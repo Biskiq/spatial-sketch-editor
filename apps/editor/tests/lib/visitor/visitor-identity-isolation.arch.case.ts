@@ -64,6 +64,7 @@ function squareDocument(withMetadata: boolean): LayoutDocumentWallFirst {
 		],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 	if (!withMetadata) return base;
@@ -74,6 +75,7 @@ function squareDocument(withMetadata: boolean): LayoutDocumentWallFirst {
 			rooms: { room: 'R-2QUS' },
 			junctions: { A: 'J-5AEX', B: 'J-7V24', C: 'J-AEM9', D: 'J-CZ7E' },
 			walls: { w1: 'W-FJSK', w2: 'W-J5CR', w3: 'W-MPXW', w4: 'W-Q9J3' },
+			voids: {},
 			openings: {}, regions: {}
 		},
 		walls: base.walls.map((wall, index) => ({ ...wall, name: index === 0 ? 'North' : undefined }))

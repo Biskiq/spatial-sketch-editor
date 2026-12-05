@@ -66,6 +66,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 			wall.opening ? [{ ...wall.opening, wallId: wall.id, kind: 'door' as const, sillHeight: 0, profile: 'rectangular' as const }] : []
 		) as LayoutDocumentWallFirst['openings']),
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

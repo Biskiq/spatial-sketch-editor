@@ -75,6 +75,7 @@ function singleRoomDocument(): LayoutDocumentWallFirst {
 			}
 		],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }
