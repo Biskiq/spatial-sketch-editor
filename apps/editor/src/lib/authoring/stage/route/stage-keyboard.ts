@@ -128,6 +128,8 @@ export type StageKeyboardInput = {
 	/** A Slice cut is on, and Escape exits it after every earlier rung. */
 	readonly sliceActive: () => boolean;
 	readonly putBackSlice: () => void;
+	readonly roomUnrollActive?: () => boolean;
+	readonly putBackRoomUnroll?: () => void;
 	/** The hold-to-show-whole-Walls override. Session-only; released on keyup/blur. */
 	readonly setCutawayHeld?: (held: boolean) => void;
 };
@@ -254,6 +256,11 @@ export function createStageKeyboard(input: StageKeyboardInput): StageKeyboard {
 		selection: ({ claimed }) => {
 			if (claimed || !input.selectionPresent()) return 'pass';
 			input.closeSelection();
+			return 'handled';
+		},
+		unroll: ({ claimed }) => {
+			if (claimed || input.roomUnrollActive?.() !== true) return 'pass';
+			input.putBackRoomUnroll?.();
 			return 'handled';
 		},
 		lift: ({ claimed }) => {

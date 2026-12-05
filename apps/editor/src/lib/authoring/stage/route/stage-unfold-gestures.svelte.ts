@@ -53,6 +53,8 @@ import {
 	type SheetOpeningMode,
 } from '$lib/layout/wall-unfold-opening-drag';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
+import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
+import { pickRoomUnroll } from '$lib/layout/room-unroll-pick';
 import {
 	buildLayoutIntent,
 	LAYOUT_OPENING_MEASURE_KIND,
@@ -258,6 +260,19 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			(mark.mark.planner === LAYOUT_WALL_HEIGHT_KIND || mark.mark.planner === LAYOUT_WALL_TOP_KIND)
 		)
 			return false;
+		// The Room strip is an addressed surface while it is open: one press picks
+		// its canonical Wall or Opening and consumes the press. A miss falls through
+		// to the ordinary pick, which cannot reach the now-hidden boundary Walls.
+		const liveRoom = roomUnroll.state;
+		if (liveRoom !== null) {
+			const roomRay = pointerRay([event.clientX, event.clientY], current, current.token);
+			const roomPick = roomRay.kind === 'ray' ? pickRoomUnroll(liveRoom.strip, roomRay.ray) : null;
+			if (roomPick !== null) {
+				input.selectSubject(roomPick.wallId, roomPick.openingId);
+				input.press.refuse(event.pointerId);
+				return true;
+			}
+		}
 		if (state === null) {
 			// Before Unroll the pin is the only developed-sheet gesture: it seeds the
 			// anchor and never starts a peel.
@@ -724,9 +739,9 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 	}
 
 	return {
-		/** The developed sheet owns the Stage surface while it is unfolded. */
+		/** A developed sheet owns the Stage surface while it is unfolded. */
 		get active(): boolean {
-			return wallUnfold.state !== null;
+			return wallUnfold.state !== null || roomUnroll.state !== null;
 		},
 		get pinHovered(): boolean {
 			return pinHovered;

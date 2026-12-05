@@ -105,8 +105,8 @@ Unroll.
    its wall selects that Wall, with its own Openings and Unroll, and one step returns to the whole.
 6. He tries to bend one stretch. It refuses and offers **Release round**. He leaves it round.
 
-**Needs:** S1, then C. Unroll the room (R) serves step 4's last clause and blocks nothing. **Proves:** this is the journey that
-cannot be met by a small change.
+**Needs:** S1, then C. Unroll the room serves step 4's last clause; it landed with the strip and
+blocks nothing. **Proves:** this is the journey that cannot be met by a small change.
 
 ## Depth journeys (not part of the completeness lane)
 

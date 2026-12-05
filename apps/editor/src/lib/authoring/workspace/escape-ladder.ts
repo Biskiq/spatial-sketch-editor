@@ -36,6 +36,8 @@ export const ESCAPE_LADDER = [
 	// A drilled member returns to the group that owns it before the clear.
 	{ rung: 'group-drill', owner: 'core' },
 	{ rung: 'selection', owner: 'core' },
+	// A developed Room strip is a reading over the selection; it folds before Lift.
+	{ rung: 'unroll', owner: 'layout-readings' },
 	{ rung: 'lift', owner: 'layout-readings' },
 	// The earlier tool rung keeps the cut. A later Escape puts it back.
 	{ rung: 'slice', owner: 'layout-readings' },

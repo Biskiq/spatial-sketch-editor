@@ -597,7 +597,8 @@ function wrap(value: number, length: number): number {
 	return result < 0 ? result + length : result;
 }
 
-function rayTriangle(
+/** One ray/triangle intersection: Möller–Trumbore, front and back faces both admissible. */
+export function rayTriangle(
 	origin: readonly [number, number, number],
 	direction: readonly [number, number, number],
 	ax: number,

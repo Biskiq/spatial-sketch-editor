@@ -142,7 +142,7 @@ Core only, on fixtures, no editor change.
 | **V2** | `layout.wall-top-profile` | Slope and gable Wall tops, edited on the Unroll sheet | V-plan; after V1 by order |
 | **V3** | `layout.horizontal-region` | Shed and gable forms; Edit shape; fit both ways | V1, V2 |
 | **C** | `layout.connected-curve` *new* | Connected circles on the arc-ring model with the Room as carrier. Landed as `C1–C4`; the C-plan is retired after acceptance | S1 |
-| **R** | `layout.room-unroll` *new* | **Unroll the room** as one strip, starting at the selected Wall, clockwise from inside. Own plan | – |
+| **R** | `layout.room-unroll` *new* | **Unroll the room** as one strip, starting at the selected Wall, clockwise from inside. Landed; the [R-plan](./r-plan-room-unroll.md) is retired after acceptance and stays as evidence | – |
 | **J** | – | Surface references and lineage, with #289's S5a | A1, A2 lineage rules |
 
 **Acceptance.**

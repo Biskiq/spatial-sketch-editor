@@ -280,6 +280,21 @@ never a second Wall model, writer or topology source.
   Opening placement/measures and Wall height remain canonical edits.
 - **UI words:** Unroll, Put back, pin, bend point. Unfold, Refold, Flip, Done and Peel are not used.
 
+**Unroll the room** is the same reading applied to one Space: its boundary Walls developed as one
+straight band, from the same development maps, with no second geometry. Order is
+`composeSpaceBoundary`'s cycle, rotated to start at the selected Wall or at the first boundary Wall
+when the Space is selected. The cycle is developed so the Space is always on the band's `+lateral`
+side: a cycle whose winding puts the interior on its right is walked backwards, and a Wall whose
+reference opposes that walk has its samples reversed (order, `distance → L − distance`, tangent and
+normal negated, Openings re-based). An open Space's virtual edges are **gaps**: a labelled span with
+its measured length and no body. Each panel stands on its own subject base, so a raised Wall needs
+no special case. Openings are the as-built canonical Openings at their canonical stations, cut from
+the developed body as real voids. The whole strip is a pure function of the accepted revision and
+never writes the document, history, Save, Preview or a release. A Space with no Walls refuses with
+words; a Wall that is not on the Space's boundary refuses rather than starting elsewhere. **Camera:**
+entry is one bounded `fit` on the strip (the strip is longer than the Room), and Put back restores
+the exact entry standpoint through the Wall Unroll's own return rule — never a second one.
+
 **Face this wall** is one explicit Look action on the selected Wall, offered from the Card's `•••`
 menu. Layout supplies the framed **bounds** and a horizontal **look** direction; camera-core's
 `face` intent derives eye, target and distance and its evaluator realises them, so no UI component
