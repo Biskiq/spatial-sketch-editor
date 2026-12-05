@@ -182,8 +182,9 @@ and its derived ceiling is that floor plus the boundary Walls' highest height, s
 mezzanine and the mezzanine above it remain separate surfaces on one Level. Ink takes the working
 horizon as the base: an explicit height wins, else the start Junction's unique height on that base,
 else `min(3 m, headroom to the next Level)`. The compiled `CompiledPhysicalWall.baseOffset`,
-`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps G0 byte-identical in every field but
-the schema version (the shared oracle projects that one field).
+`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps the
+compiled G0 behavioural output byte-identical in every field but the schema version (the shared
+oracle projects that one field). An authored explicit `baseOffset: 0` stays explicit in the document.
 
 ## Spaces (persisted Room records)
 

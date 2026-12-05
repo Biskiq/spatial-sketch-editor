@@ -114,7 +114,7 @@ export type WallTopKnob = 'start' | 'apex' | 'end';
 /**
  * The authored top implied by dragging one breakpoint to an absolute local top.
  *
- * `topLocal` is measured from the Floor datum, exactly like `wall.height`, so a
+ * `topLocal` is measured from the Wall base, exactly like `wall.height`, so a
  * knob at 4.2 m always commits a 4.2 m top at that station. The lowest
  * breakpoint becomes `height` (the planner's normal form); collapsing a slope
  * to equal ends becomes level, and collapsing a gable's apex onto its ends
@@ -122,7 +122,7 @@ export type WallTopKnob = 'start' | 'apex' | 'end';
  */
 export function wallTopForKnobDrag(input: {
 	readonly current: LayoutWallTop;
-	/** The Wall's authored eave above the Floor datum, the norm form's base. */
+	/** The Wall's authored eave above its base, the norm form's base. */
 	readonly height: number;
 	readonly knob: WallTopKnob;
 	readonly topLocal: number;

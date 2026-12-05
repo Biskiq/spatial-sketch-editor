@@ -250,11 +250,12 @@ export type LayoutWallTop =
  * crossing or endpoint attachment.
  *
  * `height` is the **authoritative eave height** of this Wall, measured upward
- * from its Level datum; `top` adds the rise above it:
+ * from its Wall base (`level.elevation + wallBase(wall)`), with `top` adding
+ * the rise above it:
  *
  * ```text
- * bottomY = level.elevation
- * topY(s) = level.elevation + wall.height + top.rise(s)
+ * bottomY = level.elevation + wallBase(wall)
+ * topY(s) = bottomY + wall.height + top.rise(s)
  * ```
  *
  * It is finite and strictly positive, per physical Wall, shared by both sides of
@@ -483,7 +484,7 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Unbranded format-14 document fields shared by codecs and planners.
+ * Unbranded format-15 document fields shared by codecs and planners.
  *
  * This alias is not evidence that a value is a **stored** document:
  * `LayoutLevelProjection` is structurally compatible with it. Identity functions
