@@ -3,8 +3,9 @@
  * reconciliation outputs must stay byte-identical while every Wall base is 0.
  *
  * The digests in `../fixtures/ml11a-g0-before.json` were frozen from `main` before
- * ML11a landed. Each entry is a SHA-256 of canonical JSON, so the differential is
- * exact, not a structural approximation.
+ * ML11a landed, one set per math runtime because arc sampling and angles carry the
+ * runtime's last-bit `Math` results. Each entry is a SHA-256 of canonical JSON, so
+ * the differential is exact, not a structural approximation.
  */
 import { createHash } from 'node:crypto';
 import {

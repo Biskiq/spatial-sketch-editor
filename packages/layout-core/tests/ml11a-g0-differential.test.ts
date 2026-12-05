@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { extractBoundaryCandidateFaces } from '@portfolio/layout-core/geometry';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
+import { mathRuntimeFingerprint } from './__fixtures__/math-runtime';
 import {
 	digest,
 	g0DigestOf,
@@ -11,6 +12,16 @@ import {
 	type G0Digest,
 } from './__fixtures__/ml11a-g0-corpus';
 
+/**
+ * The pre-ML11a digests, one set per math runtime (see `math-runtime.ts`). Every
+ * set is produced by the frozen tree `c7701179a`, never by ML11a code: check it
+ * out, run its copy of this test with `ML11A_G0_WRITE=1`, and file the written
+ * digests under the key `math-runtime.ts` prints for that runtime.
+ */
+type FrozenG0 = {
+	source: string;
+	runtimes: Record<string, { runtime: string; digests: Record<string, G0Digest> }>;
+};
 const FROZEN = new URL('./fixtures/ml11a-g0-before.json', import.meta.url);
 
 describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate', () => {
@@ -18,18 +29,24 @@ describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate', () =>
 	const actual: Record<string, G0Digest> = {};
 	for (const entry of corpus) actual[entry.id] = g0DigestOf(entry);
 
-	if (process.env.ML11A_G0_WRITE === '1') {
-		writeFileSync(FROZEN, `${JSON.stringify(actual, null, '\t')}\n`);
-	}
-	const frozen = JSON.parse(readFileSync(FROZEN, 'utf8')) as Record<string, G0Digest>;
+	const frozen = JSON.parse(readFileSync(FROZEN, 'utf8')) as FrozenG0;
+	const runtime = mathRuntimeFingerprint();
+	const oracle = frozen.runtimes[runtime.key]?.digests ?? {};
+
+	it('has the pre-ML11a digests for this math runtime', () => {
+		expect(
+			frozen.runtimes[runtime.key],
+			`no pre-ML11a digests for math runtime ${runtime.key} (${runtime.description}); generate them from ${frozen.source}`,
+		).toBeDefined();
+	});
 
 	it('covers the whole frozen corpus', () => {
-		expect(Object.keys(actual).sort()).toEqual(Object.keys(frozen).sort());
+		expect(Object.keys(actual).sort()).toEqual(Object.keys(oracle).sort());
 	});
 
 	for (const entry of corpus) {
 		it(`${entry.id}: validator, extraction, reconciliation and planner outputs`, () => {
-			expect(actual[entry.id]).toEqual(frozen[entry.id]);
+			expect(actual[entry.id]).toEqual(oracle[entry.id]);
 		});
 	}
 });
