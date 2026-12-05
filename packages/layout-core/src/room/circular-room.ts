@@ -45,7 +45,7 @@ import {
 	interiorWitness,
 	roomBoundaryPolygon,
 } from './reconciliation-boundary';
-import { reconcileRooms } from './reconciliation';
+import { reconcileRooms } from './base-class-reconciliation';
 import { type ComponentLineage } from './reconciliation-types';
 import { createAuthoringRoomAllocator } from '../wall/topology-ops';
 import type { LayoutSurfaceLineage } from '../plan/surface-reference';

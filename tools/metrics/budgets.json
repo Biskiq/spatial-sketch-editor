@@ -567,7 +567,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/reconciliation.ts",
-			"lines": 622,
+			"lines": 615,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1005,8 +1005,8 @@
 		{
 			"file": "packages/layout-core/src/topology/wall-first.ts",
 			"name": "validateWallFirstTopologyPass",
-			"line": 222,
-			"lines": 304,
+			"line": 233,
+			"lines": 262,
 			"reason": "One whole-document topology pass: its phases share the junction and wall indexes and the first-failure order; splitting would forward them."
 		},
 		{
