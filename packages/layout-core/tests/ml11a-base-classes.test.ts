@@ -248,7 +248,9 @@ describe('ML11a band-gated planarity', () => {
 		const over = line('beam', [-5, 0.5], [5, 0.5], { base: 4.5, height: 0.5 });
 		const through = line('beam', [-5, 0.5], [5, 0.5], { base: 3, height: 2 });
 		expect(validateWallFirstTopology(withLines(level, over))).toBeUndefined();
-		expect(validateWallFirstTopology(withLines(level, through))).toBeDefined();
+		expect(validateWallFirstTopology(withLines(level, through))).toMatchObject({
+			code: 'wall_crossing',
+		});
 	});
 });
 
@@ -263,9 +265,22 @@ describe('ML11a abutment', () => {
 		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
 	});
 
-	it('admits an oblique flush end', () => {
+	it('refuses an oblique square end on the face: its corner enters the thickness', () => {
 		const partition = line('partition', [0.1, 2], [5, 4], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toMatchObject({ code: 'wall_crossing' });
+	});
+
+	it('admits an oblique Wall whose leading corner touches the face', () => {
+		// Direction (2, 1)/√5 away from the face; the end's near corner sits at x = 0.1.
+		const reach = 0.1 / Math.sqrt(5);
+		const end: LayoutVec2 = [0.1 + reach, 2];
+		const partition = line('partition', end, [end[0] + 4, end[1] + 2], { base: 3, height: 2.5 });
 		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
+	});
+
+	it('refuses a Wall side by side whose thickness overlaps the face by 5 cm', () => {
+		const partition = line('partition', [0.15, -2], [0.15, 2], { base: 3, height: 2 });
+		expect(validateWallFirstTopology(level(partition))).toMatchObject({ code: 'wall_crossing' });
 	});
 
 	it('refuses an end that enters the thickness', () => {
@@ -327,14 +342,23 @@ describe('ML11a abutment on a curved Wall, against its compiled faces', () => {
 		expect(verdict(at(10, -2), at(10, -0.01))).toMatchObject({ code: 'wall_crossing' });
 	});
 
-	it('admits an end flush on the outer face at a sample joint, radially and obliquely', () => {
+	it('admits a square end flush on the convex outer face at a sample joint', () => {
 		expect(verdict(at(10, -2), at(10, -0.15))).toBeUndefined();
-		expect(verdict(at(14, -2), at(10, -0.15))).toBeUndefined();
 	});
 
-	it('admits an end flush on the inner face at a sample joint and mid-chord', () => {
-		expect(verdict(at(10, 2), at(10, 0.15))).toBeUndefined();
-		expect(verdict(at(10, 2), mid(at(10, 0.15), at(11, 0.15)))).toBeUndefined();
+	it('refuses an oblique square end on the outer face: its corner enters', () => {
+		expect(verdict(at(14, -2), at(10, -0.15))).toMatchObject({ code: 'wall_crossing' });
+	});
+
+	it('refuses a square end on the concave inner face: its corners enter', () => {
+		expect(verdict(at(10, 2), at(10, 0.15))).toMatchObject({ code: 'wall_crossing' });
+		expect(verdict(at(10, 2), mid(at(10, 0.15), at(11, 0.15)))).toMatchObject({
+			code: 'wall_crossing',
+		});
+	});
+
+	it('refuses a beam touching the closed Wall centerline as wall_crossing', () => {
+		expect(verdict(at(10, -2), at(10, 0))).toMatchObject({ code: 'wall_crossing' });
 	});
 
 	it('admits an end flush on the outer face mid-chord, and refuses one just inside it', () => {
@@ -545,6 +569,27 @@ describe('ML11a Room discovery and reconciliation per base class', () => {
 			allocator: createAuthoringRoomAllocator(captureFor('ml11a-duplicate')),
 		});
 		expect('rejection' in result && result.rejection.code).toBe('ambiguous_room_correspondence');
+	});
+
+	it('an unknown retire id keeps the single-class refusal', () => {
+		const baseline = documentOf({
+			junctions: withMezzanine.junctions,
+			walls: withMezzanine.walls,
+			rooms: [outer.room, mezzanine.room],
+		});
+		const extraction = extractBoundaryCandidateFaces(baseline);
+		const result = reconcileRooms({
+			baseline,
+			candidateDocument: baseline,
+			extraction,
+			components: [outer.room, mezzanine.room].map((room) => ({
+				candidateFaceKeys: [canonicalBoundaryCycleKey(room.boundary)],
+				predecessorRoomIds: [room.id],
+			})),
+			spacePolicy: { invalidOutline: 'reject', retireRoomIds: ['ghost'] },
+			allocator: createAuthoringRoomAllocator(captureFor('ml11a-ghost')),
+		});
+		expect('rejection' in result && result.rejection.code).toBe('unsupported_component');
 	});
 
 	it('a component naming only unknown faces keeps the single-class refusal', () => {

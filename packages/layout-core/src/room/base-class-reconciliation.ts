@@ -60,6 +60,14 @@ export function reconcileRooms(options: ReconcileRoomsOptions): ReconciliationRe
 			roomIds: [room.id],
 		});
 	}
+	for (const roomId of options.spacePolicy?.retireRoomIds ?? []) {
+		if (baselineRoomById.has(roomId)) continue;
+		return failure({
+			code: 'unsupported_component',
+			message: `Retire list references unknown predecessor room '${roomId}'`,
+			roomIds: [roomId],
+		});
+	}
 	const componentClass = new Map<ComponentLineage, number>();
 	const faceByKey = new Map(extraction.faces.map((face) => [face.key, face] as const));
 	for (const component of options.components) {

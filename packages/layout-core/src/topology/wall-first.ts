@@ -24,13 +24,7 @@ import { segmentPlanBox, sharedJunctionIds, wallEndpoints } from '../precision/d
 import type { WallFirstArchitectureCandidatePair } from '../precision/types';
 import { POINT_EPSILON } from '../vec2';
 import { detectWallCurveTopologyCrossings, topologyFailure } from './curve-crossings';
-import {
-	bandsOverlap,
-	hasSingleBaseClass,
-	roomBaseClass,
-	validateBaseClasses,
-	wallBand,
-} from './base-class';
+import { hasSingleBaseClass, roomBaseClass, validateBaseClasses, wallBase } from './base-class';
 import { validateCrossClassPlanarity } from './cross-class-planarity';
 
 /**
@@ -171,7 +165,7 @@ export function validateClosedWallContacts(
 		if (!samples.has(wall.id)) samples.set(wall.id, sample(wall));
 		return samples.get(wall.id);
 	};
-	// Band-gated (ML11a): a Wall whose band misses the closed Wall's may cross it.
+	// ML11a: a different-base pair is the cross-class stage's (band gate, `wall_crossing`).
 	const oneClass = hasSingleBaseClass(document.walls);
 	for (const closed of document.walls) {
 		if (!isClosedWall(closed)) continue;
@@ -181,7 +175,7 @@ export function validateClosedWallContacts(
 			if (other.id === closed.id) continue;
 			if (affectedWallIds && !affectedWallIds.has(closed.id) && !affectedWallIds.has(other.id))
 				continue;
-			if (!oneClass && !bandsOverlap(wallBand(closed), wallBand(other))) continue;
+			if (!oneClass && wallBase(closed) !== wallBase(other)) continue;
 			if (
 				other.startJunctionId === closed.startJunctionId ||
 				other.endJunctionId === closed.startJunctionId

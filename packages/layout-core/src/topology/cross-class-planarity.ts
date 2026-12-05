@@ -13,18 +13,26 @@
  *                              -> otherwise `wall_crossing`
  * ```
  *
- * "Entering the thickness" is one predicate: some point of one Wall's centerline
- * lies strictly inside the other's solid. The solid is the compiled one: the strip
- * of quads between consecutive centerline samples offset by ±thickness/2 along
- * each sample's own normal, exactly the face polylines the compiler emits, with
- * square ends. (A rectangle per segment differs from it at a curved Wall's sample
- * joints: it leaves a wedge open on the convex side, through which a radial Wall
- * reaches the centerline, and overhangs both chord faces.) A crossing, a collinear
- * overlap, a T onto the centerline and an end stopping inside the thickness all
- * satisfy it; an end stopping flush on a face, at any angle, or two ends meeting
- * end to end do not. Faces and the Wall's own end caps are shrunk by
- * `LAYOUT_GEOMETRY_EPSILON`, so a flush end computed with rounding noise is still
- * flush; the shared edges between quads are not, so no point falls between them.
+ * "Entering the thickness" is one predicate on the compiled solids: two Walls of
+ * different bases with overlapping bands may touch, but their solids may not
+ * overlap by more than `LAYOUT_GEOMETRY_EPSILON`. A Wall's solid is the strip of
+ * quads between consecutive centerline samples offset by ±thickness/2 along each
+ * sample's own normal, exactly the face polylines the compiler emits, with the
+ * square ends a Wall without a Junction compiles to. So:
+ *
+ * ```text
+ * square end flush on a face         touches            admitted
+ * parallel Wall flush on a face      touches            admitted
+ * end to end, collinear              touches            admitted
+ * crossing, T, end inside thickness  overlap            wall_crossing
+ * side by side, faces interpenetrate overlap            wall_crossing
+ * oblique square end on a face       corner overlaps    wall_crossing
+ * square end on a concave face       corners overlap    wall_crossing
+ * ```
+ *
+ * A centerline-only test, or a rectangle per segment, differs from the compiled
+ * solids: it admits side-by-side interpenetration, and at a curved Wall's sample
+ * joints it leaves a wedge open on the convex side and overhangs both chord faces.
  *
  * The candidates come from one plan index over every Wall of the Level, boxes padded
  * by half the thickness, filtered by class and band, so the work is the pairs that
@@ -37,7 +45,6 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import { countWork } from '../kernel/work-observer';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineSamples } from '../wall/centerline';
-import { isClosedWall } from '../wall/closed-wall';
 import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
 import type { PlanBox } from '../world/plan-box-index';
 import { createPlanBoxIndex } from '../world/plan-box-index';
@@ -49,7 +56,6 @@ type ClassWall = {
 	band: WallBand;
 	points: readonly LayoutVec2[];
 	normals: readonly LayoutVec2[];
-	closed: boolean;
 	box: PlanBox;
 };
 
@@ -76,7 +82,6 @@ export function validateCrossClassPlanarity(
 			band: wallBand(wall),
 			points,
 			normals,
-			closed: isClosedWall(wall),
 			box: paddedBox(points, wall.thickness / 2),
 		});
 	}
@@ -92,13 +97,11 @@ export function validateCrossClassPlanarity(
 			}
 			if (!bandsOverlap(a.band, b.band)) continue;
 			countWork('pairs:wall-wall:cross-class');
-			const entering = entersSolid(a, b) ? a : entersSolid(b, a) ? b : undefined;
-			if (!entering) continue;
-			const host = entering === a ? b : a;
+			if (!solidsOverlap(a, b)) continue;
 			return {
 				path: `topology.${a.wall.id}`,
 				code: 'wall_crossing',
-				message: `Walls '${a.wall.id}' and '${b.wall.id}' stand on different bases with overlapping heights and no Junction: '${entering.wall.id}' enters the thickness of '${host.wall.id}'`,
+				message: `Walls '${a.wall.id}' and '${b.wall.id}' stand on different bases with overlapping heights and no Junction, and their thicknesses overlap`,
 				targetId: b.wall.id,
 			};
 		}
@@ -145,80 +148,79 @@ function paddedBox(points: readonly LayoutVec2[], pad: number): PlanBox {
 	return { minX: minX - pad, minZ: minZ - pad, maxX: maxX + pad, maxZ: maxZ + pad };
 }
 
-/** Does some point of `mover`'s centerline lie strictly inside `host`'s compiled solid? */
-function entersSolid(mover: ClassWall, host: ClassWall): boolean {
-	const half = host.wall.thickness / 2;
-	if (!(half > LAYOUT_GEOMETRY_EPSILON)) return false;
-	const last = host.points.length - 2;
+/** The compiled solid as convex quads, one per sample interval (fold-free offset). */
+function solidQuads(entry: ClassWall): LayoutVec2[][] {
+	const half = entry.wall.thickness / 2;
 	const side = (index: number, sign: number): LayoutVec2 => {
-		const point = host.points[index]!;
-		const normal = host.normals[index]!;
+		const point = entry.points[index]!;
+		const normal = entry.normals[index]!;
 		return [point[0] + sign * half * normal[0], point[1] + sign * half * normal[1]];
 	};
-	for (let index = 0; index <= last; index += 1) {
-		// Quad A B C D: front face A→B, back face C→D, joints B→C and D→A. Only the
-		// faces and the Wall's own ends are shrunk; an interior joint stays closed
-		// so adjacent quads of one solid share it.
-		const quad = [side(index, 1), side(index + 1, 1), side(index + 1, -1), side(index, -1)];
-		const shrink = [
-			LAYOUT_GEOMETRY_EPSILON,
-			!host.closed && index === last ? LAYOUT_GEOMETRY_EPSILON : 0,
-			LAYOUT_GEOMETRY_EPSILON,
-			!host.closed && index === 0 ? LAYOUT_GEOMETRY_EPSILON : 0,
-		];
-		for (let step = 0; step + 1 < mover.points.length; step += 1) {
-			if (segmentMeetsConvex(mover.points[step]!, mover.points[step + 1]!, quad, shrink)) {
-				return true;
+	const quads: LayoutVec2[][] = [];
+	for (let index = 0; index + 1 < entry.points.length; index += 1) {
+		quads.push([side(index, 1), side(index + 1, 1), side(index + 1, -1), side(index, -1)]);
+	}
+	return quads;
+}
+
+/** Do two Walls' compiled solids overlap by more than ε (touching is not overlap)? */
+function solidsOverlap(first: ClassWall, second: ClassWall): boolean {
+	const secondQuads = solidQuads(second);
+	const secondBoxes = secondQuads.map((quad) => paddedBox(quad, 0));
+	for (const quad of solidQuads(first)) {
+		const box = paddedBox(quad, 0);
+		for (let index = 0; index < secondQuads.length; index += 1) {
+			const other = secondBoxes[index]!;
+			if (
+				box.minX >= other.maxX - LAYOUT_GEOMETRY_EPSILON ||
+				other.minX >= box.maxX - LAYOUT_GEOMETRY_EPSILON ||
+				box.minZ >= other.maxZ - LAYOUT_GEOMETRY_EPSILON ||
+				other.minZ >= box.maxZ - LAYOUT_GEOMETRY_EPSILON
+			) {
+				continue;
 			}
+			if (convexOverlap(quad, secondQuads[index]!)) return true;
 		}
 	}
 	return false;
 }
 
 /**
- * Cyrus–Beck: does segment p→q meet the convex polygon whose edge `i` is moved
- * inward by `shrink[i]`? A degenerate polygon meets nothing.
+ * Separating axes: two convex polygons overlap by more than ε unless some edge
+ * normal of either separates their projections, or overlaps them by at most ε.
+ * A degenerate polygon overlaps nothing.
  */
-function segmentMeetsConvex(
-	p: LayoutVec2,
-	q: LayoutVec2,
-	polygon: readonly LayoutVec2[],
-	shrink: readonly number[],
-): boolean {
-	let area = 0;
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		area += a[0] * b[1] - b[0] * a[1];
-	}
-	if (!(Math.abs(area) > 0)) return false;
-	const orientation = area > 0 ? 1 : -1;
-	let enter = 0;
-	let leave = 1;
-	const du = q[0] - p[0];
-	const dv = q[1] - p[1];
-	for (let index = 0; index < polygon.length; index += 1) {
-		const a = polygon[index]!;
-		const b = polygon[(index + 1) % polygon.length]!;
-		const ex = b[0] - a[0];
-		const ez = b[1] - a[1];
-		const length = Math.hypot(ex, ez);
-		if (!(length > 0)) continue;
-		// Inward unit normal of edge a→b.
-		const nx = (-ez / length) * orientation;
-		const nz = (ex / length) * orientation;
-		// Constraint: n · (x − a) ≥ shrink, with x = p + t (q − p).
-		const start = nx * (p[0] - a[0]) + nz * (p[1] - a[1]) - shrink[index]!;
-		const rate = nx * du + nz * dv;
-		if (rate === 0) {
-			if (start < 0) return false;
-			continue;
+function convexOverlap(first: readonly LayoutVec2[], second: readonly LayoutVec2[]): boolean {
+	for (const polygon of [first, second]) {
+		let edges = 0;
+		for (let index = 0; index < polygon.length; index += 1) {
+			const a = polygon[index]!;
+			const b = polygon[(index + 1) % polygon.length]!;
+			const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+			if (!(length > LAYOUT_GEOMETRY_EPSILON)) continue;
+			edges += 1;
+			const axis: LayoutVec2 = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+			const [firstLow, firstHigh] = project(first, axis);
+			const [secondLow, secondHigh] = project(second, axis);
+			if (
+				Math.min(firstHigh, secondHigh) - Math.max(firstLow, secondLow) <=
+				LAYOUT_GEOMETRY_EPSILON
+			) {
+				return false;
+			}
 		}
-		const t = -start / rate;
-		if (rate > 0) {
-			if (t > enter) enter = t;
-		} else if (t < leave) leave = t;
-		if (enter > leave) return false;
+		if (edges < 3) return false;
 	}
-	return enter <= leave;
+	return true;
+}
+
+function project(polygon: readonly LayoutVec2[], axis: LayoutVec2): [number, number] {
+	let low = Infinity;
+	let high = -Infinity;
+	for (const [x, z] of polygon) {
+		const value = x * axis[0] + z * axis[1];
+		if (value < low) low = value;
+		if (value > high) high = value;
+	}
+	return [low, high];
 }

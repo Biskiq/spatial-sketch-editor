@@ -155,8 +155,8 @@ rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With
 - every Junction joins Walls of one exact base (`junction_mixed_base`), and two distinct bases on a
   Level are at least 1 mm apart (`near_coincident_bases`);
 - a Wall's band is `[base, base + height + max top rise]`. Two Walls of different bases relate only
-  when their bands overlap by more than ε. Then one may stop flush on the other's face or end cap,
-  at any angle, but a centerline inside the other's thickness is `wall_crossing`
+  when their bands overlap by more than ε. Then their compiled solids (sample ± thickness/2 along
+  each sample normal, square ends) may touch but not overlap. Otherwise it is `wall_crossing`
   (`topology/cross-class-planarity.ts`, one plan index filtered by class and band);
 - faces are extracted and Rooms reconciled per class, so another class never bounds, splits or
   holes a class's faces. A Space or lineage component spanning two classes is refused
