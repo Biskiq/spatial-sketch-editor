@@ -68,7 +68,7 @@ describe('ML1 · hot acceptance layout gate', () => {
 		// The full gate's one-Level projection is the parsed document itself; the
 		// projection must not trigger a second structural parse.
 		expect(observed.counts.get('validation:layout-document')).toBe(1);
-		expect(LAYOUT_UNIT_FORMAT_VERSION).toBe(14);
+		expect(LAYOUT_UNIT_FORMAT_VERSION).toBe(15);
 	});
 
 	it('refuses a malformed second Layout candidate instead of throwing', async () => {

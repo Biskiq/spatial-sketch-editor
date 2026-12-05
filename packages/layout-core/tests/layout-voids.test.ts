@@ -1,7 +1,7 @@
 /**
  * T1 ML10 — Voids (E3 / E3b).
  *
- * Every witness here runs through the shipped seams: authored format-14 voids,
+ * Every witness here runs through the shipped seams: authored format-15 voids,
  * the void planners, the document gate, `compileLayoutDocumentFreshly`, the
  * document compile session and the Section/floor-support consumers. Nothing
  * constructs a `SurfaceVoid` by hand; the point of the suite is that an authored

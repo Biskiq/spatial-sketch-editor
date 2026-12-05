@@ -1,7 +1,7 @@
 /**
  * T1 ML10 — selecting and directly manipulating an authored opening.
  *
- * The opening is a real format-14 record in an admitted Layout. This suite
+ * The opening is a real format-15 record in an admitted Layout. This suite
  * proves the consumers that need identity: the Plan pick names the void only on
  * its contour (never inside the hole), the F.1 Layout scope resolves it, the
  * Card is reachable from that selection, its handles commit one history entry,
