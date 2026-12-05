@@ -335,6 +335,8 @@ describe('drawing refusals and deletion', () => {
 		// C3/D14 moves unfold entry to the Card foot and the Stage pill; the menu
 		// keeps deletion, the destructive action and its disclosure.
 		expect(actions.map((candidate) => candidate.id)).toEqual([
+			// R adds the Room strip entry; the Wall's own Card starts it on itself.
+			'layout-room-unroll',
 			'layout-wall-delete',
 			'layout-wall-face',
 			'layout-wall-split'

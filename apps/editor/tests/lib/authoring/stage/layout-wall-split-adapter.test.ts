@@ -323,6 +323,7 @@ describe('Split wall', () => {
 			ref: null
 		});
 		expect(actions.map((action) => action.id)).toEqual([
+			'layout-room-unroll',
 			'layout-wall-delete',
 			'layout-wall-face',
 			'layout-wall-split'

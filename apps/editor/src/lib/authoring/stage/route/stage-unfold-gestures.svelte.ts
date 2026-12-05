@@ -53,6 +53,8 @@ import {
 	type SheetOpeningMode,
 } from '$lib/layout/wall-unfold-opening-drag';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
+import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
+import { pressRoomUnroll } from './room-unroll-press';
 import {
 	buildLayoutIntent,
 	LAYOUT_OPENING_MEASURE_KIND,
@@ -231,14 +233,8 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 
 	/** Map a pointer sample onto the as-built centreline, for a pin drag. */
 	/**
-	 * The live unfolded press.
-	 *
-	 * The developed sheet is the addressed surface while unfolded, so a primary
-	 * press is cast through the accepted Camera evaluation into the same
-	 * development display strip the Stage draws. The nearest positive hit is
-	 * attributed to canonical Station/span/knot/face and selected through the
-	 * route's ordinary selection state. This reads geometry and writes only
-	 * selection/pick evidence: no document write, no edit, no undo entry.
+	 * The live unfolded press: the sheet is the addressed surface; a press reads
+	 * only canonical selection evidence, never the document.
 	 */
 	function pointerPress(event: PointerEvent): boolean {
 		const stage = input.facade();
@@ -258,6 +254,7 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 			(mark.mark.planner === LAYOUT_WALL_HEIGHT_KIND || mark.mark.planner === LAYOUT_WALL_TOP_KIND)
 		)
 			return false;
+		if (pressRoomUnroll(input, event, current)) return true;
 		if (state === null) {
 			// Before Unroll the pin is the only developed-sheet gesture: it seeds the
 			// anchor and never starts a peel.
@@ -724,9 +721,8 @@ export function createStageUnfoldGestures(input: StageUnfoldGesturesInput) {
 	}
 
 	return {
-		/** The developed sheet owns the Stage surface while it is unfolded. */
 		get active(): boolean {
-			return wallUnfold.state !== null;
+			return wallUnfold.state !== null || roomUnroll.state !== null;
 		},
 		get pinHovered(): boolean {
 			return pinHovered;

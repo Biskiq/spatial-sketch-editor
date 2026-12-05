@@ -38,6 +38,7 @@ import {
 	type FeatureEscapeRegistration,
 } from '../../workspace/escape-ladder';
 import type { EscapeContext, EscapeResult } from '../../workspace/protocol';
+import { liftRung, roomUnrollRung, sliceRung } from './stage-reading-rungs';
 
 export type StageKeyboardInput = {
 	readonly featureEscape: readonly FeatureEscapeRegistration[];
@@ -128,6 +129,8 @@ export type StageKeyboardInput = {
 	/** A Slice cut is on, and Escape exits it after every earlier rung. */
 	readonly sliceActive: () => boolean;
 	readonly putBackSlice: () => void;
+	readonly roomUnrollActive?: () => boolean;
+	readonly putBackRoomUnroll?: () => void;
 	/** The hold-to-show-whole-Walls override. Session-only; released on keyup/blur. */
 	readonly setCutawayHeld?: (held: boolean) => void;
 };
@@ -256,16 +259,9 @@ export function createStageKeyboard(input: StageKeyboardInput): StageKeyboard {
 			input.closeSelection();
 			return 'handled';
 		},
-		lift: ({ claimed }) => {
-			if (claimed || !input.liftActive()) return 'pass';
-			input.putBackLift();
-			return 'handled';
-		},
-		slice: ({ claimed }) => {
-			if (claimed || !input.sliceActive()) return 'pass';
-			input.putBackSlice();
-			return 'handled';
-		},
+		unroll: (context) => roomUnrollRung(input, context),
+		lift: (context) => liftRung(input, context),
+		slice: (context) => sliceRung(input, context),
 	};
 
 	const escapeSteps = compileEscapeLadder(builtInEscape, input.featureEscape);

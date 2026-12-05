@@ -434,7 +434,7 @@ Wave 3   SP1 opened Room stays a Space · SP2 Space from partial Walls          
          J   surface references and lineage, with T2's S5a                      joint plan
          X2  near-wall cutaway switch                                           implement
 
-Wave 4   R  Unroll the room
+Wave 4   R  Unroll the room                                                   landed
          SL2 Drawn cut · SP3 Space from a floor
          V2  Wall top profiles → V3 shed and gable → SL3 Section
 

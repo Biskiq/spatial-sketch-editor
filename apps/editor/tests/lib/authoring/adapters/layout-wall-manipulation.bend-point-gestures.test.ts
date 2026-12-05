@@ -463,6 +463,7 @@ describe('bend point gestures', () => {
 		// Straight Walls expose the scoped Split and delete: no hidden Bend-armed
 		// mode and no curve vocabulary leaks in; unfold entry lives in the Card foot.
 		expect(stageCardActions(mounted.facade, subject).map((action) => action.id)).toEqual([
+				'layout-room-unroll',
 				'layout-wall-delete',
 				'layout-wall-face',
 				'layout-wall-split'
