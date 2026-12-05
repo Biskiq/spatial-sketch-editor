@@ -102,9 +102,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Only the ancestry check needs history. A base that is not reachable
-          # here is deepened deliberately rather than failing open.
-          fetch-depth: 2
+          # Commit attribution reads a range, so the clone has to contain it: a
+          # shallow clone cannot prove the range complete and fails closed.
+          # A base that is still unreachable is deepened deliberately below.
+          fetch-depth: 0
           persist-credentials: false
       - name: Materialize the comparison base
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -247,9 +248,16 @@ jobs:
           BASE: ${{ steps.plan.outputs.base }}
         run: |
           git diff --check "$BASE" "$GITHUB_SHA"
+          node tools/agents/check-agent-text.mjs --base "${BASE:-}"
           if [ -n "$(git diff --name-only "$BASE" "$GITHUB_SHA" -- ':(icase,glob)**/*.md' ':(icase,glob)*.md')" ]; then
             node tools/harness/check-docs.mjs
           fi
+      - name: Commit attribution
+        if: steps.plan.outputs.profile == 'minimal'
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          if [ -n "$BASE" ]; then node tools/agents/check-commits.mjs "$BASE" "$GITHUB_SHA"; fi
       # A merge group and a readiness preflight are both certification
       # boundaries: each asks the base verifier to admit discovery before any
       # lane is collected, and a miss collects once. Fast reuse (B1) is applied
@@ -586,7 +594,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # The attribution check reads a commit range, so the clone has to
+          # contain it; a shallow clone fails closed instead of passing on a
+          # partial range.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -597,6 +608,18 @@ jobs:
       # verifier files, so they run before the base verifier is overlaid.
       - run: npx biome ci .
         if: github.event_name != 'push'
+      # Instruction text is the candidate's own prose, read against the
+      # candidate's own manifests, so it belongs here too. After the overlay the
+      # base `package.json` is restored (it is a verifier path), and a script
+      # this change adds would read as undeclared against it. The overlay keeps
+      # owning every producer that certifies the candidate's code.
+      - name: Agent instruction text and commit attribution
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+        run: |
+          node tools/agents/check-agent-text.mjs --base "${BASE:-}"
+          node --test tools/agents/*.test.mjs
+          if [ -n "$BASE" ]; then node tools/agents/check-commits.mjs "$BASE" "$GITHUB_SHA"; fi
       - name: Overlay the base verifier
         if: needs.prepare.outputs.verifier_changed == '1'
         env:

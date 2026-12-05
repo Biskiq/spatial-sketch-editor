@@ -1,0 +1,48 @@
+diff --git a/apps/editor/tests/arch/visitor.arch.test.ts b/apps/editor/tests/arch/visitor.arch.test.ts
+index 96118c6a1..4450bd798 100644
+--- a/apps/editor/tests/arch/visitor.arch.test.ts
++++ b/apps/editor/tests/arch/visitor.arch.test.ts
+@@ -5,3 +5,43 @@ import '../lib/visitor/visitor-cold-runtime.arch.case';
+ import '../lib/visitor/visitor-identity-isolation.arch.case';
+ import '../lib/visitor/visitor-public-route.arch.case';
+ import '../lib/visitor/visitor-runtime-state.arch.case';
++
++import path from 'node:path';
++import { expect, it } from 'vitest';
++import {
++	EDITOR_LIB,
++	listSourceFiles,
++	moduleBindingEdges,
++	parseModuleSpecifiers,
++	readSource,
++	relativeToRepo
++} from '../helpers/import-closure';
++
++it('forbids imports from authoring in every visitor module', () => {
++	const authoring = path.join(EDITOR_LIB, 'authoring');
++	const files = listSourceFiles(path.join(EDITOR_LIB, 'visitor'))
++		.filter((file) => /\.(?:[cm]?[jt]sx?|svelte|css)$/.test(file))
++		.sort();
++	expect(files.length).toBeGreaterThan(0);
++
++	const violations: string[] = [];
++	for (const file of files) {
++		const source = readSource(file);
++		const specifiers = new Set(parseModuleSpecifiers(source));
++		if (!file.endsWith('.css')) {
++			for (const edge of moduleBindingEdges(file, source)) {
++				if ('specifier' in edge) specifiers.add(edge.specifier);
++			}
++		}
++		for (const specifier of specifiers) {
++			const [target] = specifier.split('?');
++			const importPath = target.startsWith('$lib/')
++				? path.join(EDITOR_LIB, target.slice('$lib/'.length))
++				: path.resolve(path.dirname(file), target);
++			if (importPath === authoring || importPath.startsWith(`${authoring}${path.sep}`)) {
++				violations.push(`${relativeToRepo(file)} imports ${specifier}`);
++			}
++		}
++	}
++	expect(violations).toEqual([]);
++});
