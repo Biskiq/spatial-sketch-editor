@@ -35,7 +35,7 @@ import type { ParsedValue } from './schema';
 import { ROOT_KEYS, UNITS } from './schema';
 
 /**
- * Strict read of one format-14 Layout document.
+ * Strict read of one format-15 Layout document.
  *
  * The steps run in the document gate's order, so a refusal names its first
  * cause:

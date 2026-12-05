@@ -364,18 +364,12 @@ export function cowSetWallScalar(
 	let nextWalls = layoutVector(baseline, 'walls');
 	const updateAt = (idx: number): void => {
 		const w = nextWalls.get(idx)!;
+		// A scalar edit shifts the whole top rigidly: the rises are unchanged.
 		nextWalls = nextWalls.set(idx, {
-			id: w.id,
-			levelId: w.levelId,
-			startJunctionId: w.startJunctionId,
-			endJunctionId: w.endJunctionId,
+			...w,
 			thickness: patch.thickness ?? w.thickness,
 			height: patch.height ?? w.height,
-			...(w.baseOffset !== undefined ? { baseOffset: w.baseOffset } : {}),
-			// A scalar edit shifts the whole top rigidly: the rises are unchanged.
-			top: w.top,
 			centerline: cloneWallCenterline(w.centerline),
-			...(w.name !== undefined ? { name: w.name } : {}),
 		});
 	};
 	if (worldIndex) {
@@ -537,17 +531,7 @@ function buildCowWrapper(
 }
 
 function cloneWallRecord(wall: LayoutWall, centerline: LayoutWallCenterline): LayoutWall {
-	return {
-		id: wall.id,
-		levelId: wall.levelId,
-		startJunctionId: wall.startJunctionId,
-		endJunctionId: wall.endJunctionId,
-		thickness: wall.thickness,
-		height: wall.height,
-		top: wall.top,
-		centerline,
-		...(wall.name !== undefined ? { name: wall.name } : {}),
-	};
+	return { ...wall, centerline };
 }
 
 function cloneObjectRecord(object: LayoutObject): LayoutObject {

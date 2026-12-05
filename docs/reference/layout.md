@@ -57,8 +57,10 @@ without changing source or history, and canonical reads refuse an imported Layou
 or Stage admission with a subject-specific issue.
 
 **Vertical model.** `LayoutWall.height` is the Wall's **eave** and `LayoutWall.top` is its required
-authored shape: `top(s) = height + rise(s)`, measured upward from the Wall's Level datum, so
-`bottomY = level.elevation` and `topY(s) = level.elevation + wall.height + top.rise(s)`. `top` is one
+authored shape: `top(s) = height + rise(s)`, measured upward from the Wall's base, which is its
+Level datum plus the optional floor-local `baseOffset` (absent means 0). So
+`bottomY = level.elevation + (wall.baseOffset ?? 0)` and
+`topY(s) = bottomY + wall.height + top.rise(s)`. `top` is one
 of `level` (no payload), `slope` (`startRise`, `endRise`) or `gable` (`startRise`, `endRise`,
 `apexRise`, `apexOffset`). Rise is at least `0`, linear in centerline **station** between
 breakpoints, and the smallest end rise is exactly `0`, so `height` is always the lowest point of the

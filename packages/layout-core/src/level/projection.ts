@@ -10,7 +10,7 @@ import { junctionLevel, layoutJunctionOwnership, roomLevelOf } from '../wall/jun
  * Level projection and splice — the one seam between the stored document and a
  * single-Level working set (F.1 `LAYOUT_WORKING_LEVEL_INPUT`).
  *
- * A projection is a complete format-14 document with exactly one Level. It
+ * A projection is a complete format-15 document with exactly one Level. It
  * carries the stored reference ledger **read-only** (the same object, never a
  * copy the caller may mutate), and it never runs identity promotion: the
  * projection type is not assignable to `LayoutDocument`, so passing one to an

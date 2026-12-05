@@ -2,11 +2,12 @@
  * `layout-wall-heights.ts` — canonical per-Wall height semantics.
  *
  * `LayoutWall.height` is the **authoritative physical height** of that Wall,
- * measured upward from its Level datum:
+ * measured upward from its base, the Level datum plus the optional floor-local
+ * `baseOffset` (absent means 0):
  *
  * ```text
- * bottomY = level.elevation
- * topY = level.elevation + wall.height
+ * bottomY = level.elevation + (wall.baseOffset ?? 0)
+ * topY = bottomY + wall.height
  * ```
  *
  * Finiteness and positivity are consumed by every wall-first surface — the

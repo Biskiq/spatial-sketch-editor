@@ -9,7 +9,8 @@
  * 2. a balcony partition stands on a raised slab and its Room floor reads the
  *    slab top;
  * 3. a raised pair meeting by abutment keeps its bands from the base (E1b);
- * 4. offset 0 is byte-identical to an absent offset (G0).
+ * 4. offset 0 compiles like an absent offset; an authored explicit zero stays
+ *    explicit, and the G0 behavioural digest is unchanged.
  *
  * They also pin the scoped topology index and the Ink horizon height rule, the
  * two ML11a obligations this format makes reachable.
@@ -26,6 +27,11 @@ import { validateLayoutDocument } from '@portfolio/layout-core/level';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 import { planCreateCircularRoom, spacePlacementIssues } from '@portfolio/layout-core/room';
 import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
+import {
+	cowMoveJunctions,
+	cowMoveRigidWall,
+	cowSetWallCenterline,
+} from '@portfolio/layout-core/world';
 import {
 	createEmptyWallFirstLayoutDocument,
 	planDissolveJunction,
@@ -506,6 +512,32 @@ describe('ML11b G0 and locality', () => {
 		expect(compiledWall.bounds3.min[1]).toBe(3);
 		expect(compiledWall.bounds3.max[1]).toBe(5.8);
 		expect(compiled.walls.every((entry) => entry.baseOffset === 3)).toBe(true);
+	});
+
+	it('preserves a raised base through junction, rigid and centerline edits', () => {
+		const base = documentOf({
+			junctions: [junction('a', [0, 0]), junction('b', [4, 0])],
+			walls: [wall('w', 'a', 'b', { base: 3, height: 2.6 })]
+		});
+		const edits: Array<[string, LayoutDocumentWallFirst]> = [
+			['junction', cowMoveJunctions(base, new Map<string, LayoutVec2>([['a', [0, 0.5]]]), ['w'])],
+			['rigid', cowMoveRigidWall(base, 'w', [1, 0], ['a', 'b'], ['w'])],
+			[
+				'centerline',
+				cowSetWallCenterline(base, 'w', {
+					kind: 'cubic-chain',
+					knots: [],
+					spans: [{ handleOut: [1.333, 1], handleIn: [2.667, 1] }]
+				})
+			]
+		];
+		for (const [label, edited] of edits) {
+			const record = edited.walls.find((entry) => entry.id === 'w')!;
+			expect(record.baseOffset, label).toBe(3);
+			const compiled = compile(edited).walls.find((entry) => entry.wallId === 'w')!;
+			expect(compiled.baseOffset, label).toBe(3);
+			expect(compiled.bounds3.min[1], label).toBe(3);
+		}
 	});
 
 	it('compiles an absent offset and an explicit zero identically', () => {

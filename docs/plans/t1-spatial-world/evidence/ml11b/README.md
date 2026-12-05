@@ -1,8 +1,9 @@
 # ML11b — Walls on any surface
 
 **Format 15.** A Wall carries an optional `baseOffset`, floor-local metres above its Level datum.
-Absent and explicit zero are the same base 0, and compiled output omits zero, so G0 stays
-byte-identical in every field but the schema version. SP3's floor-backed Space follows as format 16; this slice does not depend on it.
+Absent and explicit zero compile to the same base-0 geometry, while an authored zero stays
+explicit in the document. The G0 behavioural digests stay byte-identical apart from the projected
+schema version. SP3's floor-backed Space follows as format 16; this slice does not depend on it.
 
 ## What landed
 
@@ -19,7 +20,8 @@ byte-identical in every field but the schema version. SP3's floor-backed Space f
   height on that base, otherwise cap at `min(3 m, headroom to the next Level)`. An explicit or
   inherited height is never capped. A pre-ML11b caller that supplies neither a base nor headroom
   keeps the historical compound-chain default exactly.
-- Lifecycle: split, dissolve, duplicate, round-room release and Circle birth preserve the class base.
+- Lifecycle: split, dissolve, duplicate, round-room release, Circle birth, junction and rigid
+  coordinate edits, centerline edits and scalar edits preserve the class base.
 - Retention: the Junction signature always includes the class base, while its compiled cache key
   includes it only when nonzero, so a base-only edit recomputes its records without moving G0 bytes.
   A document with any raised Wall also bypasses the datum-relative retained delta and recompiles
@@ -61,7 +63,7 @@ npx vitest run packages/layout-core/tests/ml11b-walls-any-surface.test.ts \
   packages/layout-core/tests/layout-voids.test.ts \
   packages/layout-core/tests/ml11a-g0-differential.test.ts \
   packages/layout-core/tests/layout-curve-correspondence.test.ts
-# Test Files 5 passed (5) · Tests 144 passed (144)
+# Test Files 5 passed (5) · Tests 145 passed (145)
 
 npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
 # Test Files 1 passed (1) · Tests 5 passed (5)
@@ -76,9 +78,12 @@ npm run check:docs            # exit 0
 The required PR preflight then caught two incremental-path regressions: the raised-Wall retained
 guard materialized every source Wall, and a precise height edit dropped the authored base. The
 guard now reads only the COW-dirtied Walls, and scalar edits preserve the base; the 100-Room
-persistence case is 4/4 and the ML11b suite is 22/22. The API oversized-Wall fixture now reads the
+persistence case is 4/4 and the ML11b suite is 23/23. The API oversized-Wall fixture now reads the
 current source format instead of pinning 14.
-The preflight's fast lane also exposed the remaining format-14 test pins: the format authority,
+The close-out audit then found the same class of loss in the coordinate COW paths: moving a
+Junction or Wall, or replacing a centerline, cloned the Wall field by field and dropped its base.
+`cloneWallRecord` now spreads the record, and the ML11b suite covers all three paths with a
+compiled `bounds3.min[1]` assertion. The preflight's fast lane also exposed the remaining format-14 test pins: the format authority,
 refusal and round-trip cases, the P23B canonical digests, and the World-index fixture were still
 asserting the previous format. They were updated at format 15; shape, topology and compiler
 expectations did not move. Single-worker execution avoided host-load `onTaskUpdate` timeouts from
