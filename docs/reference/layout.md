@@ -310,7 +310,9 @@ writes the Camera. A folded Wall is faced at the station nearest the view centre
 settled eye is on; Plan has no eye and faces the Wall's left/Room face. A curved Wall is faced as one
 plane at that station and framed by its whole extent as a face footprint — the extent moved so the
 eye's side sits on the target plane, keeping the near station inside the same padding. While the
-Unroll sheet is open the same action faces the displayed sheet. **Put back** returns the Camera to
+Unroll sheet is open the same action faces the displayed sheet; while a Room strip is open it faces
+the selected Wall's developed panel from the Room side (Plan keeps the canonical face, where the
+strip draws nothing). **Put back** returns the Camera to
 the exact standpoint Face started from — pose and reading. One Face exists at a time; it is a
 session reading, never serialized, never in history, never in Preview, a snapshot or a release.
 

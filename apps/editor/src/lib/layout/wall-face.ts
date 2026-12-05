@@ -7,14 +7,16 @@
  * distance or a lens: `camera-core`'s `face` intent derives the pose, and its
  * evaluator realises it, so no UI component writes the Camera.
  *
- * Two sources, one rule:
+ * Three sources, one rule:
  *
  * - a **folded Wall** is faced at the station nearest the view centre, on the
  *  side the creator is already looking at (the Plan reading has no eye, so it
  *  faces the Wall's left/Room face);
  * - an **unrolled sheet** is faced as the sheet is displayed right now — its
  *  displayed positions at the current peel amount and side angle, and the
- *  displayed face normal at the pin.
+ *  displayed face normal at the pin;
+ * - a **developed strip panel** is faced on the band the creator is reading,
+ *  from the Room side, never at its hidden canonical Wall.
  *
  * Bounds are the subject's whole extent as a **face footprint**: the axis-aligned
  * extent moved so the side facing the eye lies on the target plane. That keeps a

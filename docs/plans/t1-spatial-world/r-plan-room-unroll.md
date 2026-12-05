@@ -1,8 +1,9 @@
 # T1 R — Unroll the room (`layout.room-unroll`)
 
 **Status:** implemented on branch `t1-r-room-unroll` (on `main`); the desktop WebGPU browser pass
-is recorded below. One gate is open: `locality-budgets` still counts `StageCanvas.svelte` (697 → 711)
-— see the architecture note. It is the last remaining T1 completeness slice that can land alone;
+is recorded below. `locality-budgets` passes: `StageCanvas.svelte` 697 → 711 is the authorized
+raise, its reason is recorded in `tools/metrics/budgets.json`, and the other reductions stand. It is
+the last remaining T1 completeness slice that can land alone;
 `SP3` (`Space from a floor`) and `ML11b`/`ML12` continue in their own PRs. This file records the
 plan and the evidence; the programme folders retire the R *future-work* entries in the same change.
 
@@ -188,10 +189,11 @@ editing surface. The press only exists while the strip **draws**: in Plan the re
 standpoint, so entering and **Put back** leave the Camera exactly where the creator put it. While
 the strip is open, A6 **Face this wall** squares up to the selected Wall's **developed panel** — its
 displayed bounds, read from the Room side — through the same `face` intent and the same Put back as
-any Wall; otherwise it frames the canonical Wall or sheet. **Fit** takes no bounds from the
-reading, so Fit itself does not frame the strip; manual navigation reaches it too. No new intent,
-no second pose authority, no stored pose in Layout, and nothing to restore, because the reading
-changed nothing.
+any Wall; otherwise it frames the canonical Wall or sheet. The frame is the panel body's axis-aligned extent,
+the same conservative footprint convention a Wall uses, so a long curved band frames its whole chord
+box. **Fit** takes no bounds from the reading, so Fit itself does not frame the strip; manual
+navigation reaches it too. No new intent, no second pose authority, no stored pose in Layout, and
+nothing to restore, because the reading changed nothing.
 
 ### D7. Lifecycle
 
@@ -208,6 +210,9 @@ changes it.
 
 **Decided.**
 
+- **ML11a (base-class reader).** Every panel reads its vertical origin through the landed
+  base-class reader the Wall sheet uses; the strip stores no base class or offset of its own, so a
+  reader change moves both together.
 - **ML11b (raised Walls).** Every panel reads its own subject base through the same `wallBaseY`
   reader the Wall sheet uses. A raised Wall's panel simply starts higher; no field and no assumption
   about `baseOffset` is added, so the reader can change under it.
@@ -249,16 +254,26 @@ Deterministic, in the fast lane unless noted.
     `profileShape.topBoundary` in `u`, so an apex 0.3 m from the canonical start sits 0.7 m from
     the reversed start.
 
+**Face frame** (`room-unroll.test.ts`, `room-unroll-card.test.ts`): the developed panel's frame
+centres on its own band, read from the Room side, with `look` back toward the Room; a live session
+gives that frame only in 3D for a panel on the strip, and Face keeps the canonical Wall in Plan and
+with no strip. `layout-wall-face-adapter.test.ts` runs the shipped Card action through the real
+adapter with the strip open: Face settles on the second panel's bounds and look, not its canonical
+Wall, and Put back restores the entry standpoint.
+
 **Pick** (same file): a panel hit resolves the canonical Wall, its station and the Room-side face for
 forward and reverse panels; an Opening void hit resolves that Opening; a miss returns `null`. An
 Opening is named through its displayed band: a ray 5 cm inside the jamb selects it (a width-derived
 centre approximation misses that point on a 1.2 m Opening), and a ray above the displayed head is
 solid Wall with no Opening id.
 
-**Session** (`apps/editor/tests/lib/authoring/layout/room-unroll-store.test.ts`): enter holds the
-built strip and answers for its own Room only; a valid rebuild keeps the session and replaces only
-the strip; another Room cannot hijack it; `exit` drops the state before it notifies; a removed Room
-and a replaced document report `invalidated`; nothing is open reports `valid`. The store has no
+**Session and rebuild** (`apps/editor/tests/lib/authoring/layout/room-unroll-store.test.ts`): enter
+holds the built strip and answers for its own Room only; a valid rebuild keeps the session and
+replaces only the strip; another Room cannot hijack it; `exit` drops the state before it notifies,
+and `clear` drops it silently. The pure `roomUnrollRebuild` ends the session on a removed Room
+(before reading the layout), a throwing read and a real build refusal (an emptied boundary), and
+syncs a valid strip; the tested `applyRoomUnrollRebuild` applies either decision, so no host branch
+can drop the end. The store has no
 camera port, no pose and no intent — the arch case below keeps it that way. Press
 (`room-unroll-press.test.ts`): no strip passes through, and a live strip behind a Plan frame passes
 through too. Entering a Wall Unroll ends the Room strip by construction (`enter` calls the Wall's
@@ -338,8 +353,8 @@ Stop and report rather than work around:
 
 Editing on the strip; a partial peel or scrub for the Room strip; a Room-side/Outside flip control
 (the Room side is the reading); a printed or exported sheet; a scale ratio; reordering the strip by
-drag; Face the strip as a separate control (A6 Face already squares to a Wall or its sheet); SP3;
-ML11b; any format bump; any refactor not listed here.
+drag; a separate strip-Face control (A6 Face already squares to a Wall, its sheet or its developed
+panel); SP3; ML11b; any format bump; any refactor not listed here.
 
 ## Documents on landing
 

@@ -11,17 +11,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
 
-import { roomUnrollFaceFrameFor } from '$lib/authoring/adapters/layout/room-unroll-action';
 import {
 	applyRoomUnrollRebuild,
 	roomUnroll,
 	roomUnrollRebuild,
 } from '$lib/authoring/layout/room-unroll-store.svelte';
-import {
-	buildRoomUnrollStrip,
-	isRoomUnrollStrip,
-	type RoomUnrollWallPanel,
-} from '$lib/layout/room-unroll';
+import { buildRoomUnrollStrip, isRoomUnrollStrip } from '$lib/layout/room-unroll';
 
 import { layoutEnclosure } from '../../../kit';
 
@@ -171,35 +166,5 @@ describe('Room Unroll rebuild application', () => {
 
 		applyRoomUnrollRebuild({ kind: 'end', reason: 'not-a-strip' });
 		expect(roomUnroll.state).toBeNull();
-	});
-});
-
-describe('Room Unroll Face frame', () => {
-	it('frames the selected Wall on the live strip, never its canonical place', () => {
-		const { strip } = stripForRoom();
-		roomUnroll.clear();
-		expect(roomUnrollFaceFrameFor('whatever', '3d')).toBeNull();
-
-		roomUnroll.enter(strip);
-		const panel = strip.panels.find(
-			(candidate): candidate is RoomUnrollWallPanel => candidate.kind === 'wall',
-		)!;
-		const frame = roomUnrollFaceFrameFor(panel.wallId, '3d');
-		expect(frame).not.toBeNull();
-		// The eye reads the band from the Room side, at `+lateral`, and `look` runs
-		// eye -> face, so it is the negative lateral.
-		expect(frame!.look).toEqual([-strip.frame.lateral[0], 0, -strip.frame.lateral[1]]);
-		// The frame follows the developed panel along the band, not the hidden
-		// canonical Wall's own place.
-		const along = (point: readonly [number, number, number]) =>
-			point[0] * strip.frame.direction[0] + point[2] * strip.frame.direction[1];
-		expect((along(frame!.bounds.min) + along(frame!.bounds.max)) / 2).toBeCloseTo(
-			panel.stripStart + panel.lengthMeters / 2,
-			6,
-		);
-		expect(roomUnrollFaceFrameFor('another-wall', '3d')).toBeNull();
-		// Plan draws no strip, so Face keeps the canonical Wall's place there.
-		expect(roomUnrollFaceFrameFor(panel.wallId, 'plan')).toBeNull();
-		roomUnroll.clear();
 	});
 });
