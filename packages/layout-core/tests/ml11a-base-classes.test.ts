@@ -1,9 +1,9 @@
 /**
  * ML11a constructed below-codec cases: base-aware planar participation.
  *
- * Format 13 refuses `baseOffset`, so every case here is built in memory and handed to
- * the topology gate, face extraction and reconciliation directly. Each name states
- * the physical situation it stands for.
+ * The admitted format refuses `baseOffset` until ML11b, so every case here is built
+ * in memory and handed to the topology gate, face extraction and reconciliation
+ * directly. Each name states the physical situation it stands for.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -154,7 +154,7 @@ function reconcileIdentity(baseline: LayoutDocumentWallFirst, candidate: LayoutD
 afterEach(() => setWorkObserver(null));
 
 describe('ML11a codec boundary', () => {
-	it('format 13 refuses an authored base, so every admitted Wall reads base 0', () => {
+	it('the admitted format refuses an authored base, so every admitted Wall reads base 0', () => {
 		const closet = ring('closet', [0, 0, 4, 3]);
 		const document = documentOf({
 			junctions: closet.junctions,

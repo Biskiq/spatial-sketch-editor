@@ -1345,9 +1345,9 @@ before the edit):
   - A Space bounded by two classes is `space_mixed_base`. Reconciliation refuses a mixed Room or a
     lineage component spanning classes as `unsupported_component`.
   - Planners, the document gate and the session are untouched: they reach the new stages through
-    `validateWallFirstTopology` and `reconcileRooms`. Format 13 still refuses `baseOffset`, so
-    base-aware chain noding and open-Space placement have no reachable case until ML11b. ML11b
-    owns them with its first raised planner input.
+    `validateWallFirstTopology` and `reconcileRooms`. The admitted format still refuses
+    `baseOffset`, so base-aware chain noding and open-Space placement have no reachable case until
+    ML11b. ML11b owns them with its first raised planner input.
 
 **ML11b · Walls on any surface.**
 

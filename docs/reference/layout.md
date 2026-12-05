@@ -146,10 +146,11 @@ caller-owned root array or ledger is a candidate change, not rewritten previous 
 are checked while diffing, including a retained reference repeated twice, and retained
 Opening/Object dependencies are resolved by record ID rather than by an earlier array index.
 
-**Base classes (ML11a).** The topology gate, face extraction and Room reconciliation read each Wall's
-base through one reader, `wallBase` (`topology/base-class.ts`). Format 13 refuses `baseOffset`, so
-every admitted Wall reads base 0, every Level is one class and every rule below is the identity
-(G0, frozen in `ml11a-g0-differential.test.ts`). With several bases (ML11b):
+**Base classes (ML11a).** The topology gate, face extraction and Room reconciliation read each
+Wall's base through one reader, `wallBase` (`topology/base-class.ts`). The admitted format refuses
+`baseOffset` until ML11b, so every admitted Wall reads base 0, every Level is one class and every
+rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With several bases
+(ML11b):
 
 - every Junction joins Walls of one exact base (`junction_mixed_base`), and two distinct bases on a
   Level are at least 1 mm apart (`near_coincident_bases`);
