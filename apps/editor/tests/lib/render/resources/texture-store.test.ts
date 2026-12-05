@@ -407,6 +407,35 @@ describe('texture-cache extensions', () => {
 			expect(signals[0]!.aborted).toBe(true);
 		});
 
+		it('a cancelled read does not poison the next acquisition', async () => {
+			let attempt = 0;
+			const loader = vi.fn(
+				(_uri: string, _slot: string, options?: { signal?: AbortSignal }) => {
+					attempt += 1;
+					if (attempt === 1) {
+						return new Promise<ThreeTexture>((_resolve, reject) => {
+							options?.signal?.addEventListener('abort', () =>
+								reject(new DOMException('aborted', 'AbortError'))
+							);
+						});
+					}
+					return Promise.resolve(sizedTexture('after-cancel', 4, 4));
+				}
+			);
+			setDefaultTextureSourceLoader(loader);
+			const controller = new AbortController();
+			const cancelled = loadFinishTexture('/textures/cancel.png', 'color', null, controller.signal);
+			await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
+			controller.abort();
+			await expect(cancelled).rejects.toThrow();
+
+			// The cancelled entry must be dropped: the next acquisition starts a
+			// fresh read instead of reusing a permanently rejected promise.
+			const fresh = await loadFinishTexture('/textures/cancel.png', 'color');
+			expect(fresh.uuid).toBe('after-cancel');
+			expect(loader).toHaveBeenCalledTimes(2);
+		});
+
 		it('keeps a shared read alive for the remaining waiter', async () => {
 			let settle: ((texture: ThreeTexture) => void) | undefined;
 			const loader = vi.fn(

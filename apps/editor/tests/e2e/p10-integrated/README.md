@@ -89,7 +89,7 @@ current-head evidence.
 | Renderer inventory R1, R8 | Partial pass / open (Overcast/Dusk persistence and Sky keyboard time + Undo in Gallery A; full Sky matrix open) | P5 reflection control & prepared fixture passed on WebGPU/WebGL2 (`p5-webgpu-prepared.json`, `p5-webgl2-prepared.json`) | [P5](https://github.com/Biskiq/spatial-sketch-editor/pull/518), [P5b](https://github.com/Biskiq/spatial-sketch-editor/pull/523), #361 |
 | Repair-state R2, Download R3, R7 | **Pass for the cold byte-mismatch drawer**: real `422 image_mismatch`, named refusal, exact-byte restore, blocked Stage (`p10-repair-witnesses.json`, both backends). R3 download matrix and R7 full sweep remain open | P6 slice controls `p6-stage/run.mjs` (`p6-stage-results.json`) and `run-353a.mjs` (`p6-353a-results.json`, `orbitDelta: 0`) passed on WebGPU and WebGL2 | [P6](https://github.com/Biskiq/spatial-sketch-editor/pull/519), T1 |
 | R4, R5, R6 | Partial pass (`p10-integrated-fixtures.json`, **WebGPU only** this pass); Street Lamp 02 deferred | P7 (`p7-stage-results.json`) and P8 (`p8-stage-results.json`) slice controls passed on WebGPU and WebGL2 | P7/P8 |
-| R9 | **Pass** (`p10-qa3-and-journey.json`): all non-canvas DOM is hidden and the full Stage drawing canvas is captured on the painted Wall face, so the measured patch is Finish pixels, not tray chrome. Natural chroma `0.166`; Clay ΔE00 `28.43`, Flat colour ΔE00 `34.05` with pattern fully flattened (`naturalStdLuma 0.0342 → 0`, edge energy `0.009 → 0`), Riso ΔE00 `52.22`, Previous restores the accepted natural state (ΔE00 `0` after Save and reload), and Finish source/resource bytes are unchanged (`noSourceRewrite: true`) | — | T2/P5 |
+| R9 | **Pass** (`p10-qa3-and-journey.json`): all non-canvas DOM is hidden and the full Stage drawing canvas is captured on the painted Wall face, so the measured patch is Finish pixels, not tray chrome. Natural chroma `0.166`; Clay ΔE00 `28.43`, Flat colour ΔE00 `34.05` with pattern fully flattened (`naturalStdLuma 0.0342 → 0`, edge energy `0.009 → 0`), Riso ΔE00 `52.22`, Previous restores the accepted natural state at the same camera (ΔE00 `0`, captured before Save), and Finish source/resource bytes are unchanged (`noSourceRewrite: true`) | — | T2/P5 |
 | M1, M2 | Pass — **same record as QA3**, not a second witness: 3-image import and `nor_dx` registration are the `p10-qa3-and-journey.json` QA3/QA3-DirectX entries | P7 slice control `p7-stage/run.mjs` (`p7-stage-results.json`) verified optical Glow/Cutout on WebGPU and WebGL2 | P1/P2/[P7](https://github.com/Biskiq/spatial-sketch-editor/pull/526) |
 | M3 | **Pass** (`#537`, `finish-align.test.ts` + `p10-u6-witnesses.json`): the Align intent now declares typed `capturedInputs: []` and `allocatedIds: []`, so Floor Align commits. U6 Row 11 previews `0.04 → 0.05`, keeps the accepted alignment after keyup and Save (`offsetMeters: [-0.01, 0]`), states no refusal, and Escape closes the overlay | — | [P4](https://github.com/Biskiq/spatial-sketch-editor/pull/514), T1 |
 | M4, M5, M6 | Known accepted boundary / open (native Form face lineage, decals/graphs, delivery expansion) | — | T5, T1, Resources |
@@ -98,8 +98,9 @@ current-head evidence.
 | A4 | Known accepted boundary / open (one-stop Guide observed; interpretation & prepared parity open) | — | T1/T3/T4 |
 | C1–C12 | Partial pass / open (two-storey Gallery A Layout 13/Scene 16 + raised datum `raised-datum.json`; claim/cover, cuts, void open) | — | [T1 ML8](https://github.com/Biskiq/spatial-sketch-editor/pull/531), T2 |
 
-U6 row coverage (`p10-u6-witnesses.json`, WebGPU, `failures: []`): **Rows 1, 2, 3–8
-(Row 3's model-mapping case is not applicable), 10 and 11 pass** within their stated scope.
+U6 row coverage (`p10-u6-witnesses.json`, WebGPU, `failures: []`): **Rows 1, 2, 5, 7, 8,
+10 and 11 pass; Row 3 is not applicable, and Rows 4 and 6 pass only their stated
+note/relief checks.**
 Row 1: the Form Card names `Painted Plaster`, renders its tile,
 carries Favourite/Save/Edit/More, a keyboard walk reaches its own rows, Swap changes it to
 `Oak Veneer` with one changed affordance, and one Undo restores `Painted Plaster` and
@@ -108,12 +109,13 @@ the Card lists both sides, opens the bare Right side (`Right side No Finish here
 a material first.`), and a Library Swap offers 20 candidates and applies `Oak Veneer` to the
 painted side as one authored change. (The closed Box rooms correctly refuse one-run Align;
 the open Line Wall is the admitted Wall surface.) Row 10: the open Line Wall's Align opens with its grid and both handles, keyboard nudge
-moves the readout `0.25 → 0.27`, blur marks the project dirty, Save accepts the alignment,
-Escape closes the overlay, and one Undo marks a different accepted alignment. Rows 3–8:
-Compare off/on by keyboard doubles the split (`33.31`), grazing and three map rows render,
-Reset all returns `Same as the original material` with `Saved`, and the editor scrolls
-without horizontal overflow; Row 3's model-mapping refusal is not applicable because this
-specimen has no imported model. Row 11: Floor Align keeps focus through its preview
+moves the readout `0.25 → 0.26`, blur marks the project dirty, Save accepts the alignment,
+Escape closes the overlay, and one Undo returns the pre-Align accepted alignment (document
+values: before `null`, after `offsetMeters: [-0.01, 0]`, after Undo `null`). Rows 3–8: Compare off/on by keyboard doubles
+the split (`33.31`), grazing and three map rows render, Reset all returns `Same as the
+original material` with `Saved`, and the editor scrolls without horizontal overflow; Row 3's
+model-mapping refusal is not applicable because this specimen has no imported model, Row 4
+records its light-note string, and Row 6 records the Relief row. Row 11: Floor Align keeps focus through its preview
 (`0.04 → 0.05`), keyup commits, Save persists `offsetMeters: [-0.01, 0]`, no refusal is
 stated, and Escape closes. The product fixes are the typed Align intent (#537) and the
 align-session adoption of an accepted commit. Responsive captures cover 1440×900,
@@ -211,12 +213,16 @@ records as the #536 regression evidence.
 Closed on this head: QA1 repair (real 422 vs intercepted, rendered restoration),
 QA3 including DirectX detection, QA9 shelf-open Wall authoring and Undo, QA10 on both
 backends, QA11 rendered cold-reopen parity, QA12 independent
-camera/projection/settlement, R9 rendered Clay/Flat/Riso/Previous, U6 Rows 1, 2, 3–8,
-10 and 11, #537 Floor Align, the align-session adoption of an accepted commit, the
-bounded transient Finish-view retry, and the `finish-associations.ts` typed-resource fix
-(unit + live Repair/Replace/Use colour). Open: QA12's Daylight/Overcast/Dusk, Studio/Paper and E7 World-vs-Stage matrix
-(not yet captured), QA8 touch/stale targets, U6 Rows 12–15, and #374 Studio Outline. The identified unscoped
-Finish-preview 404 is described below; it is non-blocking and was not corrected
+camera/projection/settlement, R9 rendered Clay/Flat/Riso/Previous, U6 Rows 1, 2, 5, 7, 8,
+10 and 11 (Rows 4 and 6 only their note/relief checks; Row 3 not applicable), #537 Floor
+Align, the align-session adoption of an accepted commit, the bounded transient Finish-view
+retry, and the `finish-associations.ts` typed-resource fix (unit + live
+Repair/Replace/Use colour). Open: QA12's Daylight/Overcast/Dusk, Studio/Paper and E7
+World-vs-Stage matrix (not yet captured), QA8 touch/stale targets, U6 Rows 12–15, and #374
+Studio Outline. Two non-blocking console findings remain: the identified unscoped
+Finish-preview 404 described below, and seven `slice: cap group … did not balance`
+cutaway diagnostics from a closed wall chain (its edges render; no cap is filled). The
+latter belongs to the T2/P4 cutaway boundary, not the Finish path, and was not corrected
 because `texture-store.ts` is under the shrink-only locality budget.
 
 The P6 (`p6-stage-results.json`), P6 `#353-A` (`p6-353a-results.json`),
@@ -241,10 +247,10 @@ performance matrix remain unmeasured outside the gate.
    shrink-only locality budget; it is left for the owning renderer packet.
 ## Technical checks
 
-Architecture passed 458 tests on this head (`npm run test:arch`). `npm run check`
+Architecture passed 463 tests on this head (`npm run test:arch`). `npm run check`
 (Svelte check) exited with 0 errors and 9 warnings. Focused Vitest for
-`finish-align.test.ts` + `finish-card.test.ts` + `texture-store.test.ts` passed 55/55
-(after the locality-budget update, `texture-store.test.ts` passed 16/16 alone), and
+`finish-align.test.ts` + `finish-card.test.ts` + `texture-store.test.ts` passed 56/56
+(after the cancelled-read regression, `texture-store.test.ts` passed 17/17 alone), and
 `project-texture-scope.test.ts` retains its 40/40. `npm run build` completed, and
 `git diff --check` is clean.
 `run-fidelity.mjs` also fails on any unexplained failed request (cancelled

@@ -202,25 +202,18 @@ export function createSceneSurfaceMaterials(input: {
 						// this look would keep drawing the solid fallback forever even
 						// though its images are available. A typed load failure or budget
 						// refusal needs the creator/working set, not another attempt.
-						if (
-							state === 'pending' &&
-							!controller.signal.aborted &&
-							look.transientRetries < 2
-						) {
+						if (state === 'pending' && !controller.signal.aborted && look.transientRetries < 2) {
 							look.transientRetries += 1;
-							setTimeout(
-								() => {
-									if (
-										disposed ||
-										controller.signal.aborted ||
-										looks.get(look.key) !== look ||
-										look.controller !== null
-									)
-										return;
-									loadLook(look);
-								},
-								60 * look.transientRetries,
-							);
+							setTimeout(() => {
+								if (
+									disposed ||
+									controller.signal.aborted ||
+									looks.get(look.key) !== look ||
+									look.controller !== null
+								)
+									return;
+								loadLook(look);
+							}, 60 * look.transientRetries);
 						}
 						return;
 					}
@@ -229,7 +222,11 @@ export function createSceneSurfaceMaterials(input: {
 					look.loaded = true;
 					input.onMaterialChange();
 				})
-				.catch(() => undefined);
+				.catch(() => {
+					// An unexpected rejection must not strand this look behind a
+					// controller that never clears; the next acquire can try again.
+					if (look.controller === controller) look.controller = null;
+				});
 		} else {
 			if (look.finishKey !== undefined) {
 				// No sampled image remains: the Finish is healthy and an older

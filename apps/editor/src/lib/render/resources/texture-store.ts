@@ -1,5 +1,5 @@
 /**
- * Source-texture cache, per-material variant pool and reference counts.
+ * Per-scope source cache and material-variant pool beside the material store.
  * Variant release is deferred to idle so a reacquire never re-uploads.
  */
 import {

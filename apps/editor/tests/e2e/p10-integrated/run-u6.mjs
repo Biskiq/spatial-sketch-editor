@@ -776,6 +776,18 @@ try {
 					break;
 				}
 			}
+			const readWallAlignment = async () => {
+				const current = await readDocument(context, projectId);
+				return (
+					(current.units.scene.data.surfaceFinishes ?? []).find(
+						(assignment) =>
+							assignment.surface?.kind === 'wall-side' &&
+							assignment.surface.wallId === acceptedWall.wallId,
+					)?.alignment ?? null
+				);
+			};
+			await saveNow(page);
+			const alignmentBeforeAlign = await readWallAlignment();
 			const alignEntry = wallCard.locator('[data-finish-align]');
 			if (!(await alignEntry.isVisible().catch(() => false))) {
 				report.row10WallAlign = {
@@ -820,7 +832,8 @@ try {
 					(await offsetHandle.count()) > 0 && (await angleHandle.count()) > 0;
 				// Keyboard nudge: the square handle follows arrows, preview follows.
 				await offsetHandle.focus();
-				await page.keyboard.press('ArrowRight');
+				// One discrete nudge is one history step, so the Undo below proves
+				// that a single undo returns the pre-Align accepted alignment.
 				await page.keyboard.press('ArrowRight');
 				await page.waitForTimeout(500);
 				const readoutAfter = (await overlay.locator('[data-align-readout]').innerText()).trim();
@@ -858,17 +871,32 @@ try {
 				check('row10', closedByEscape, 'Row 10 Escape did not close Align');
 				// Save, then a single Undo restores the pre-Align accepted state.
 				const savedAfterAlign = await saveNow(page);
+				const alignmentAfterAlign = await readWallAlignment();
 				await page.getByRole('button', { name: /^Undo/ }).click();
 				await page.waitForTimeout(800);
 				const afterUndo = await saveStatus(page);
 				report.row10WallAlign.savedAfterAlign = savedAfterAlign;
 				report.row10WallAlign.afterUndo = afterUndo;
+				report.row10WallAlign.alignmentBeforeAlign = alignmentBeforeAlign;
+				report.row10WallAlign.alignmentAfterAlign = alignmentAfterAlign;
+				check(
+					'row10',
+					JSON.stringify(alignmentAfterAlign) !== JSON.stringify(alignmentBeforeAlign),
+					'Row 10 Save accepted the same Wall alignment as before',
+				);
 				check(
 					'row10',
 					afterUndo.unsaved,
 					'Row 10 single Undo did not restore a different accepted alignment',
 				);
 				await saveNow(page);
+				report.row10WallAlign.alignmentAfterUndo = await readWallAlignment();
+				check(
+					'row10',
+					JSON.stringify(report.row10WallAlign.alignmentAfterUndo) ===
+						JSON.stringify(alignmentBeforeAlign),
+					'Row 10 Undo did not restore the pre-Align Wall alignment',
+				);
 			}
 		} catch (error) {
 			report.row10WallAlign = { error: String(error).slice(0, 400) };

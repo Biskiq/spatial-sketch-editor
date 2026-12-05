@@ -16,7 +16,6 @@ import { baseRecipeOf, type FinishSource } from '@portfolio/project-model/scene-
 import {
 	MATERIAL_MAP_ROLES,
 	NEUTRAL_RECIPE,
-	type MapRole,
 	type Mapping,
 	type MetricAlignment,
 	type Recipe,
@@ -31,6 +30,7 @@ import {
 import { wallSideFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
 import type { FinishCardTarget } from './finish-card.svelte';
+import { finishCardTargetKey } from './finish-card-contract';
 import {
 	chartCorners,
 	chartToWorld,
@@ -334,11 +334,9 @@ export function createFinishAlign() {
 	 * snapshot; without this the overlay would keep rendering the pre-commit
 	 * alignment after its own keyup/pointerup commit.
 	 */
-	function acceptAlignment(
-		target: FinishCardTarget,
-		alignment: MetricAlignment | null,
-	): boolean {
-		if (active === null || active.target !== target) return false;
+	function acceptAlignment(target: FinishCardTarget, alignment: MetricAlignment | null): boolean {
+		if (active === null || finishCardTargetKey(active.target) !== finishCardTargetKey(target))
+			return false;
 		active = { ...active, alignment };
 		return true;
 	}

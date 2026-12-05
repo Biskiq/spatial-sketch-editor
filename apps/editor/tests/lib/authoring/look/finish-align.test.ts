@@ -183,6 +183,13 @@ describe('Align math and session (T2 P4)', () => {
 		const alignment: MetricAlignment = { scale: 1, angle: 0, offsetMeters: [0.01, 0] };
 		expect(align.acceptAlignment(target, alignment)).toBe(true);
 		expect(align.active?.alignment).toEqual(alignment);
+		// A structurally identical target still addresses the open session.
+		expect(
+			align.acceptAlignment(
+				{ kind: 'surface', surface: { kind: 'room-floor', roomId: 'r1' } },
+				alignment,
+			),
+		).toBe(true);
 		// A different target (or a closed session) never receives another's commit.
 		expect(
 			align.acceptAlignment(
