@@ -183,9 +183,16 @@ export function selectedRegion(
 	adapterContext: StageAdapterContext,
 ): { readonly region: LayoutRegion; readonly compiled: CompiledRegion } | null {
 	const primary = adapterContext.selectionState().primary;
-	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'region')
-		return null;
-	const region = document.regions.find((candidate) => candidate.id === primary.subject.id);
+	if (primary === null || primary.domain !== 'layout') return null;
+	// A floor-backed Space shows and moves its floor's handles (SP3 §11).
+	const regionId =
+		primary.subject.kind === 'region'
+			? primary.subject.id
+			: primary.subject.kind === 'room'
+				? document.rooms.find((room) => room.id === primary.subject.id)?.floorRegionId
+				: undefined;
+	if (regionId === undefined) return null;
+	const region = document.regions.find((candidate) => candidate.id === regionId);
 	if (region === undefined) return null;
 	const compiled = adapterContext.snapshot.domain.geometry.regions.find(
 		(candidate) => candidate.regionId === region.id,
@@ -200,7 +207,11 @@ export function selectedRoomLabel(ctx: StageAdapterContext): {
 	const primary = ctx.selectionState().primary;
 	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'room')
 		return null;
-	const fact = roomLabelFacts(ctx.snapshot.domain.geometry, stageLayout(ctx.snapshot).rooms).find(
+	const rooms = stageLayout(ctx.snapshot).rooms;
+	// A floor-backed Space moves with its floor's body, not a Room position mark.
+	if (rooms.find((room) => room.id === primary.subject.id)?.floorRegionId !== undefined)
+		return null;
+	const fact = roomLabelFacts(ctx.snapshot.domain.geometry, rooms).find(
 		(entry) => entry.id === primary.subject.id,
 	);
 	return fact === undefined ? null : { roomId: fact.id, world: fact.world };

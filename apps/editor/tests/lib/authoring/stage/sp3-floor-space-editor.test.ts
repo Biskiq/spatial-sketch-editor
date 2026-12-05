@@ -66,6 +66,12 @@ function slabDocument(): { document: LayoutDocumentWallFirst; slabId: string } {
 	return { document: slab.document, slabId: slab.regionId };
 }
 
+async function eventually(check: () => boolean): Promise<void> {
+	for (let attempt = 0; attempt < 50 && !check(); attempt += 1)
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(check()).toBe(true);
+}
+
 async function mount(document: LayoutDocumentWallFirst) {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
@@ -150,7 +156,7 @@ async function mount(document: LayoutDocumentWallFirst) {
 		stageCardActions(facade, { sourceKind, sourceId } as never).map((candidate) => candidate.id)
 	);
 	const selectedId = () => facade.selectionState().primary?.subject.id ?? null;
-	return { facade, host, services: services!, layout, action, actionIds, selectedId };
+	return { facade, host, services: services!, layout, select, action, actionIds, selectedId };
 }
 
 describe('SP3 · Make a space and the floor-backed Space Card', () => {
@@ -217,6 +223,31 @@ describe('SP3 · Make a space and the floor-backed Space Card', () => {
 		expect(removed.kind).toBe('accepted');
 		expect(mounted.layout().rooms.map((room) => room.id)).toEqual([copy.id]);
 		expect(mounted.layout().regions.some((region) => region.id === slabId)).toBe(true);
+	});
+
+	it("selecting the Space shows its floor's handles, not a Room position mark", async () => {
+		const { slabId, document } = slabDocument();
+		const named = planMakeFloorSpace(document, slabId, captureFor('sp3-editor-handles'));
+		if (named.kind !== 'success') throw new Error(JSON.stringify(named));
+		const mounted = await mount(named.document);
+		mounted.select('room-floor', named.createdRoomId!);
+		mounted.facade.camera.evaluate(RECT, 7);
+		const ids = mounted.facade.marks().map((mark) => mark.id);
+		for (const id of ['layout-region-corner:0', 'layout-region-height', 'layout-region-turn-mark'])
+			expect(ids).toContain(id);
+		expect(ids).not.toContain('layout-room-move-mark');
+
+		// A body press moves the floor; the Space follows it and stays selected.
+		const before = mounted.layout().regions[0]!.footprint.points[0]!;
+		const pointer = (phase: 'down' | 'move' | 'up', css: readonly [number, number]) =>
+			mounted.facade.pointerIntent({ phase, css, evaluationId: mounted.facade.evaluationId()! });
+		expect(pointer('down', [640, 360]).claimed).toBe(true);
+		pointer('move', [640, 360]);
+		pointer('move', [720, 360]);
+		pointer('up', [720, 360]);
+		await eventually(() => mounted.layout().regions[0]!.footprint.points[0]![0] !== before[0]);
+		expect(mounted.layout().rooms[0]!.floorRegionId).toBe(slabId);
+		expect(mounted.selectedId()).toBe(named.createdRoomId);
 	});
 
 	it('Terrace births the floor and its Space in one entry', async () => {
