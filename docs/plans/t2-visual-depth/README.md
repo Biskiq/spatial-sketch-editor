@@ -6,8 +6,12 @@
 
 ## Selective reading
 
+**Constructive Optics handoff:** start at the durable [specialist entry point](../../../broad-research/constructive-optics/README.md) for the selected creative destinations, new cross-domain synthesis, experimental reproduction, corrections and the questions for reconciling LF1–LF6. This extends the #540 reference below without adopting a solver or changing the existing programme. P10 and the existing T2 production foundation must close before LF implementation; T1 and T5 retain their approved scopes, Factory remains suspended, Chopin criteria are unchanged, and T4 is outside this work.
+
 | Need | Read |
 | --- | --- |
+| Selected creative direction, cross-domain surface information and engineering handoff | [Constructive Optics entry point](../../../broad-research/constructive-optics/README.md) |
+| New experimental progression, coarse-grid failures, estimator corrections and assembly factorization | [Constructive transport](../../../broad-research/constructive-optics/constructive-transport.md) · [reproducible experiments](../../../broad-research/constructive-optics-experiments/README.md) |
 | Current Biskiq evidence, cross-cutting integration constraints, provisional architecture and unresolved choices | This document, especially [§§2–5](#2-repository-grounding) |
 | H-ARCH, residual equations and bounds, form factors, PCG, charts, probes, BVHs, storage, alternatives and falsification | [Architecture-aware light transport](./light-transport.md) |
 | Concrete implementation mechanisms, exact source locations, limits and dispositions from two pinned r187 repositories | [Implementation harvest](./implementation-harvest.md) |

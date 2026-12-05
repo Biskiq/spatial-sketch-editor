@@ -2,6 +2,8 @@
 
 This is a selectively readable technical companion to the [Visual Depth programme synthesis](README.md), not a second planning authority, an implementation specification, or an approved roadmap. It preserves the mechanisms and counterarguments needed to evaluate architectural light transport; selecting a representation, product behaviour, dependencies and sequence remains open. In particular, **H-ARCH is a substantive research opportunity, not a demonstrated product architecture or a required successor to a probe grid**.
 
+**New constructive-optics evidence:** the [constructive transport companion](../../../broad-research/constructive-optics/constructive-transport.md) extends this reference with the recovered two-room and six-room experiments, coarse-space and stale-albedo counterexamples, corrected correlated-difference estimator conditions, and assembly-local/global factorization. [Cross-domain correspondence](../../../broad-research/constructive-optics/constructive-knowledge.md) distinguishes optical validity from geometry, material and artistic continuity; neither companion prescribes a shared implementation.
+
 ## Reading map and evidence
 
 - [Problem and comparisons](#1-the-problem-and-competing-families): what each class buys and loses.

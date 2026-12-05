@@ -1,0 +1,3 @@
+When semantics ASSUMES open (0.45) but physically OPAQUE (0.0): rho = 0.5623153311515754
+When semantics OVER-ESTIMATES albedo (0.95 vs 0.50): rho = 3.1317391304347844
+Wait: if damped by omega=0.5: 1.3208695652173907
