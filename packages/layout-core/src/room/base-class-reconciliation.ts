@@ -18,7 +18,6 @@
  * Classes run in ascending base order. Objects and Openings thread through them,
  * since a class remaps only references to its own retired or split Rooms.
  */
-import { canonicalBoundaryCycleKey } from '../geometry/face-extraction';
 import type { DerivedCandidateFace } from '../geometry/face-extraction';
 import { countWork } from '../kernel/work-observer';
 import { roomBaseClass, wallBase, wallsByBaseClass } from '../topology/base-class';
@@ -37,13 +36,13 @@ export type ReconcileRoomsOptions = Parameters<typeof reconcileRoomsInBaseClass>
 
 export function reconcileRooms(options: ReconcileRoomsOptions): ReconciliationResult {
 	const { baseline, candidateDocument, extraction } = options;
-	const classes = [
-		...wallsByBaseClass([...baseline.walls, ...candidateDocument.walls]).keys(),
-	];
+	const classes = [...wallsByBaseClass([...baseline.walls, ...candidateDocument.walls]).keys()];
 	if (classes.length <= 1) return reconcileRoomsInBaseClass(options);
 
 	const baselineWallById = new Map(baseline.walls.map((wall) => [wall.id, wall] as const));
-	const candidateWallById = new Map(candidateDocument.walls.map((wall) => [wall.id, wall] as const));
+	const candidateWallById = new Map(
+		candidateDocument.walls.map((wall) => [wall.id, wall] as const),
+	);
 	const roomClass = (room: LayoutWallFirstRoom) => {
 		const own = roomBaseClass(room, baselineWallById);
 		return own === undefined ? roomBaseClass(room, candidateWallById) : own;
@@ -83,6 +82,18 @@ export function reconcileRooms(options: ReconcileRoomsOptions): ReconciliationRe
 		}
 		const [base] = bases;
 		if (base !== undefined) componentClass.set(component, base);
+		else if (component.candidateFaceKeys.length > 0 || component.predecessorRoomIds.length > 0) {
+			// It names only faces and Rooms that do not exist: the single-class
+			// pass's own refusal, which no class would otherwise see.
+			const faceKey = component.candidateFaceKeys[0];
+			return failure({
+				code: 'unsupported_component',
+				message:
+					faceKey !== undefined
+						? `Component claims unknown candidate face '${faceKey}'`
+						: `Component references unknown predecessor room '${component.predecessorRoomIds[0]}'`,
+			});
+		}
 	}
 
 	const born: LayoutWallFirstRoom[] = [];
@@ -108,14 +119,19 @@ export function reconcileRooms(options: ReconcileRoomsOptions): ReconciliationRe
 			return wall !== undefined && wallBase(wall) === base;
 		});
 		const classRetired = classBaselineRooms.filter((room) => retireRoomIds.has(room.id));
-		if (
+		const carried =
 			classRemovedWalls.length === 0 &&
 			classRetired.length === 0 &&
-			classUntouched(base, baseline, candidateDocument, classBaselineRooms, classCandidateRooms) &&
-			lineageIsIdentity(classComponents, classFaces, classBaselineRooms, baselineRoomById)
-		) {
+			classUntouched(base, baseline, candidateDocument, classBaselineRooms, classCandidateRooms)
+				? identityLineage(classComponents, classFaces, classBaselineRooms)
+				: undefined;
+		if (carried) {
+			// Exactly what the single-class pass returns for this class: every
+			// Room preserved by its own face, in component order, nothing retired,
+			// carried or remapped. Only the work is skipped.
 			countWork('reconcile:base-class-carried');
-			rooms.push(...classBaselineRooms);
+			rooms.push(...carried.rooms);
+			lineage.push(...carried.lineage);
 			continue;
 		}
 		countWork('reconcile:base-class');
@@ -204,7 +220,11 @@ function classUntouched(
 		const junction = beforeJunctions.get(id);
 		return junction !== undefined && junction === afterJunctions.get(id);
 	};
-	if (!before.every((wall: LayoutWall) => sameJunction(wall.startJunctionId) && sameJunction(wall.endJunctionId))) {
+	if (
+		!before.every(
+			(wall: LayoutWall) => sameJunction(wall.startJunctionId) && sameJunction(wall.endJunctionId),
+		)
+	) {
 		return false;
 	}
 	if (baselineRooms.some((room) => room.virtualEdges.length > 0)) return false;
@@ -215,25 +235,59 @@ function classUntouched(
 	);
 }
 
-/** Every face of the class is claimed by exactly its own predecessor's cycle. */
-function lineageIsIdentity(
+/**
+ * The class's lineage when it is the identity, else `undefined`: the components
+ * claim every face and every Room exactly once, each 1→1 with the Room's own
+ * face, and each Room already equals what preservation rebuilds (its boundary is
+ * the face's, no open side, no Round seam to re-rotate). Anything else, including
+ * a duplicate or missing claim the single-class pass refuses, takes that pass.
+ */
+function identityLineage(
 	components: readonly ComponentLineage[],
 	faces: readonly DerivedCandidateFace[],
 	baselineRooms: readonly LayoutWallFirstRoom[],
-	baselineRoomById: ReadonlyMap<string, LayoutWallFirstRoom>,
-): boolean {
+): { rooms: LayoutWallFirstRoom[]; lineage: RoomLineageRecord[] } | undefined {
 	if (components.length !== faces.length || components.length !== baselineRooms.length) {
-		return false;
+		return undefined;
 	}
-	const faceKeys = new Set(faces.map((face) => face.key));
-	return components.every((component) => {
+	const faceByKey = new Map(faces.map((face) => [face.key, face] as const));
+	const roomById = new Map(baselineRooms.map((room) => [room.id, room] as const));
+	const claimedFaces = new Set<string>();
+	const claimedRooms = new Set<string>();
+	const rooms: LayoutWallFirstRoom[] = [];
+	const lineage: RoomLineageRecord[] = [];
+	for (const component of components) {
 		if (component.candidateFaceKeys.length !== 1 || component.predecessorRoomIds.length !== 1) {
-			return false;
+			return undefined;
 		}
-		const room = baselineRoomById.get(component.predecessorRoomIds[0]!);
 		const key = component.candidateFaceKeys[0]!;
-		return room !== undefined && faceKeys.has(key) && canonicalBoundaryCycleKey(room.boundary) === key;
-	});
+		const roomId = component.predecessorRoomIds[0]!;
+		const face = faceByKey.get(key);
+		const room = roomById.get(roomId);
+		if (!face || !room || claimedFaces.has(key) || claimedRooms.has(roomId)) return undefined;
+		if (room.round !== undefined || room.virtualEdges.length > 0) return undefined;
+		if (!sameBoundary(room.boundary, face.boundary)) return undefined;
+		claimedFaces.add(key);
+		claimedRooms.add(roomId);
+		rooms.push(room);
+		lineage.push({ faceKey: key, roomId, predecessorRoomIds: [roomId], kind: 'preserved' });
+	}
+	return claimedFaces.size === faces.length && claimedRooms.size === baselineRooms.length
+		? { rooms, lineage }
+		: undefined;
+}
+
+function sameBoundary(
+	first: LayoutWallFirstRoom['boundary'],
+	second: DerivedCandidateFace['boundary'],
+): boolean {
+	return (
+		first.length === second.length &&
+		first.every(
+			(ref, index) =>
+				ref.wallId === second[index]!.wallId && ref.direction === second[index]!.direction,
+		)
+	);
 }
 
 function stableSortBy<T>(items: readonly T[], rank: (item: T) => number): T[] {

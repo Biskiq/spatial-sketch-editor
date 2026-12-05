@@ -1344,10 +1344,32 @@ before the edit):
     still cross. Only different-base pairs with overlapping bands are refused.
   - A Space bounded by two classes is `space_mixed_base`. Reconciliation refuses a mixed Room or a
     lineage component spanning classes as `unsupported_component`.
+  - **Abutment is judged against the compiled solid:** the strip of quads between consecutive
+    samples offset by ±thickness/2 along each sample's own normal, as the face builder emits it. A
+    rectangle per segment differs at a curved Wall's sample joints: it leaves a wedge on the convex
+    side through which a radial Wall reaches the centerline, and it overhangs both chord faces.
+  - A carried (untouched) class returns exactly the single-class result: one `preserved` record per
+    Room, in component order. It is taken only when the components claim every face and every Room
+    of the class once, each Room's boundary is its face's, and no Room is Round or open. Any other
+    lineage, including a duplicate or missing claim, takes the single-class pass and its refusal.
   - Planners, the document gate and the session are untouched: they reach the new stages through
     `validateWallFirstTopology` and `reconcileRooms`. The admitted format still refuses
     `baseOffset`, so base-aware chain noding and open-Space placement have no reachable case until
     ML11b. ML11b owns them with its first raised planner input.
+- **ML11b obligations from ML11a.** These assumptions hold only while every base is fixed and 0:
+  - A scoped (patch) topology pass skips `validateBaseClasses`, because no ML11a patch changes a base
+    or Junction membership. Once `baseOffset` is editable, or a merge, split or rewire changes
+    which Walls meet at a Junction, the scoped pass must re-run the class rules for the touched
+    Junctions and Walls, or that edit must take the full pass.
+  - The scoped cross-class stage checks only pairs with an affected Wall. The subject's Wall set
+    must then include every Wall whose base, height or top changed, since those move its band, and
+    not only Walls whose plan geometry changed.
+  - The carry trusts record identity: a class whose Wall, Junction and Room records are the same
+    objects is untouched. Records stay immutable. A planner that rebuilds unchanged records only
+    loses locality.
+  - The quad-strip predicate assumes a fold-free offset (convex quads), which the compiler enforces
+    (`wall_offset_fold`). If raised Walls reach the topology gate before compile, the gate must
+    refuse a fold first, or the predicate must handle non-convex quads.
 
 **ML11b · Walls on any surface.**
 

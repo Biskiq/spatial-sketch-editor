@@ -47,8 +47,10 @@ export function wallBand(wall: Pick<LayoutWall, 'baseOffset' | 'height' | 'top'>
 
 /** True when two bands share more than {@link BASE_BAND_OVERLAP_EPSILON} of height. */
 export function bandsOverlap(first: WallBand, second: WallBand): boolean {
-	return Math.min(first.top, second.top) - Math.max(first.bottom, second.bottom) >
-		BASE_BAND_OVERLAP_EPSILON;
+	return (
+		Math.min(first.top, second.top) - Math.max(first.bottom, second.bottom) >
+		BASE_BAND_OVERLAP_EPSILON
+	);
 }
 
 /** True when every Wall reads one base: the G0 case, where each rule is the identity. */
@@ -126,7 +128,9 @@ export function validateBaseClasses(
 		};
 	}
 	const firstByJunction = new Map<string, LayoutWall>();
-	const indexByJunction = new Map(document.junctions.map((junction, index) => [junction.id, index]));
+	const indexByJunction = new Map(
+		document.junctions.map((junction, index) => [junction.id, index]),
+	);
 	for (const wall of document.walls) {
 		for (const junctionId of [wall.startJunctionId, wall.endJunctionId]) {
 			const first = firstByJunction.get(junctionId);

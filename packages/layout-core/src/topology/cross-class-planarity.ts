@@ -14,12 +14,17 @@
  * ```
  *
  * "Entering the thickness" is one predicate: some point of one Wall's centerline
- * lies strictly inside the other's solid, the union of its centerline segments
- * swept by ±thickness/2 with square ends. A crossing, a collinear overlap, a T onto
- * the centerline and an end stopping inside the thickness all satisfy it; an end
- * stopping flush on a face, at any angle, or two ends meeting end to end do not.
- * The solid is shrunk by `LAYOUT_GEOMETRY_EPSILON` so a flush end computed with
- * rounding noise is still flush.
+ * lies strictly inside the other's solid. The solid is the compiled one: the strip
+ * of quads between consecutive centerline samples offset by ±thickness/2 along
+ * each sample's own normal, exactly the face polylines the compiler emits, with
+ * square ends. (A rectangle per segment differs from it at a curved Wall's sample
+ * joints: it leaves a wedge open on the convex side, through which a radial Wall
+ * reaches the centerline, and overhangs both chord faces.) A crossing, a collinear
+ * overlap, a T onto the centerline and an end stopping inside the thickness all
+ * satisfy it; an end stopping flush on a face, at any angle, or two ends meeting
+ * end to end do not. Faces and the Wall's own end caps are shrunk by
+ * `LAYOUT_GEOMETRY_EPSILON`, so a flush end computed with rounding noise is still
+ * flush; the shared edges between quads are not, so no point falls between them.
  *
  * The candidates come from one plan index over every Wall of the Level, boxes padded
  * by half the thickness, filtered by class and band, so the work is the pairs that
@@ -43,6 +48,7 @@ type ClassWall = {
 	base: number;
 	band: WallBand;
 	points: readonly LayoutVec2[];
+	normals: readonly LayoutVec2[];
 	closed: boolean;
 	box: PlanBox;
 };
@@ -61,13 +67,15 @@ export function validateCrossClassPlanarity(
 	if (hasSingleBaseClass(document.walls)) return undefined;
 	const entries: ClassWall[] = [];
 	for (const wall of document.walls) {
-		const points = centerlinePoints(wall, junctionPointById, sampling);
-		if (!points) continue;
+		const centerline = centerlineSamples(wall, junctionPointById, sampling);
+		if (!centerline) continue;
+		const { points, normals } = centerline;
 		entries.push({
 			wall,
 			base: wallBase(wall),
 			band: wallBand(wall),
 			points,
+			normals,
 			closed: isClosedWall(wall),
 			box: paddedBox(points, wall.thickness / 2),
 		});
@@ -98,19 +106,29 @@ export function validateCrossClassPlanarity(
 	return undefined;
 }
 
-function centerlinePoints(
+/** Centerline samples and their normals, as the compiler offsets the faces. */
+function centerlineSamples(
 	wall: LayoutWall,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
 	sampling: WallSamplingDerivation | undefined,
-): readonly LayoutVec2[] | undefined {
+): { points: readonly LayoutVec2[]; normals: readonly LayoutVec2[] } | undefined {
 	const start = junctionPointById.get(wall.startJunctionId);
 	const end = junctionPointById.get(wall.endJunctionId);
 	if (!start || !end) return undefined;
-	if (wall.centerline.kind === 'line') return [start, end];
+	if (wall.centerline.kind === 'line') {
+		const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+		if (!(length > 0)) return undefined;
+		const normal: LayoutVec2 = [-(end[1] - start[1]) / length, (end[0] - start[0]) / length];
+		return { points: [start, end], normals: [normal, normal] };
+	}
 	const sampled = sampling
 		? sampling.samples(wall, start, end, 'forward')
 		: wallCenterlineSamples(wall, start, end, 'forward');
-	return sampled?.samples.map((sample) => sample.point);
+	if (!sampled) return undefined;
+	return {
+		points: sampled.samples.map((sample) => sample.point),
+		normals: sampled.samples.map((sample) => sample.normal),
+	};
 }
 
 function paddedBox(points: readonly LayoutVec2[], pad: number): PlanBox {
@@ -127,32 +145,29 @@ function paddedBox(points: readonly LayoutVec2[], pad: number): PlanBox {
 	return { minX: minX - pad, minZ: minZ - pad, maxX: maxX + pad, maxZ: maxZ + pad };
 }
 
-/** Does some point of `mover`'s centerline lie strictly inside `host`'s solid? */
+/** Does some point of `mover`'s centerline lie strictly inside `host`'s compiled solid? */
 function entersSolid(mover: ClassWall, host: ClassWall): boolean {
-	const half = host.wall.thickness / 2 - LAYOUT_GEOMETRY_EPSILON;
-	if (!(half > 0)) return false;
+	const half = host.wall.thickness / 2;
+	if (!(half > LAYOUT_GEOMETRY_EPSILON)) return false;
 	const last = host.points.length - 2;
+	const side = (index: number, sign: number): LayoutVec2 => {
+		const point = host.points[index]!;
+		const normal = host.normals[index]!;
+		return [point[0] + sign * half * normal[0], point[1] + sign * half * normal[1]];
+	};
 	for (let index = 0; index <= last; index += 1) {
-		const origin = host.points[index]!;
-		const next = host.points[index + 1]!;
-		const dx = next[0] - origin[0];
-		const dz = next[1] - origin[1];
-		const length = Math.hypot(dx, dz);
-		if (!(length > 0)) continue;
-		const ux = dx / length;
-		const uz = dz / length;
-		// Square ends: only the Wall's own two ends are trimmed; interior sample
-		// joints keep the full span so adjacent pieces of one solid stay joined.
-		const low = !host.closed && index === 0 ? LAYOUT_GEOMETRY_EPSILON : 0;
-		const high = !host.closed && index === last ? length - LAYOUT_GEOMETRY_EPSILON : length;
-		if (!(high > low)) continue;
-		const local = (point: LayoutVec2): LayoutVec2 => {
-			const px = point[0] - origin[0];
-			const pz = point[1] - origin[1];
-			return [px * ux + pz * uz, -px * uz + pz * ux];
-		};
+		// Quad A B C D: front face A→B, back face C→D, joints B→C and D→A. Only the
+		// faces and the Wall's own ends are shrunk; an interior joint stays closed
+		// so adjacent quads of one solid share it.
+		const quad = [side(index, 1), side(index + 1, 1), side(index + 1, -1), side(index, -1)];
+		const shrink = [
+			LAYOUT_GEOMETRY_EPSILON,
+			!host.closed && index === last ? LAYOUT_GEOMETRY_EPSILON : 0,
+			LAYOUT_GEOMETRY_EPSILON,
+			!host.closed && index === 0 ? LAYOUT_GEOMETRY_EPSILON : 0,
+		];
 		for (let step = 0; step + 1 < mover.points.length; step += 1) {
-			if (segmentMeetsBox(local(mover.points[step]!), local(mover.points[step + 1]!), low, high, half)) {
+			if (segmentMeetsConvex(mover.points[step]!, mover.points[step + 1]!, quad, shrink)) {
 				return true;
 			}
 		}
@@ -160,35 +175,50 @@ function entersSolid(mover: ClassWall, host: ClassWall): boolean {
 	return false;
 }
 
-/** Liang–Barsky: does segment p→q meet the closed box [low, high] × [−half, half]? */
-function segmentMeetsBox(
+/**
+ * Cyrus–Beck: does segment p→q meet the convex polygon whose edge `i` is moved
+ * inward by `shrink[i]`? A degenerate polygon meets nothing.
+ */
+function segmentMeetsConvex(
 	p: LayoutVec2,
 	q: LayoutVec2,
-	low: number,
-	high: number,
-	half: number,
+	polygon: readonly LayoutVec2[],
+	shrink: readonly number[],
 ): boolean {
+	let area = 0;
+	for (let index = 0; index < polygon.length; index += 1) {
+		const a = polygon[index]!;
+		const b = polygon[(index + 1) % polygon.length]!;
+		area += a[0] * b[1] - b[0] * a[1];
+	}
+	if (!(Math.abs(area) > 0)) return false;
+	const orientation = area > 0 ? 1 : -1;
 	let enter = 0;
 	let leave = 1;
 	const du = q[0] - p[0];
 	const dv = q[1] - p[1];
-	const clip = (denominator: number, numerator: number): boolean => {
-		if (denominator === 0) return numerator >= 0;
-		const t = numerator / denominator;
-		if (denominator < 0) {
-			if (t > leave) return false;
-			if (t > enter) enter = t;
-		} else {
-			if (t < enter) return false;
-			if (t < leave) leave = t;
+	for (let index = 0; index < polygon.length; index += 1) {
+		const a = polygon[index]!;
+		const b = polygon[(index + 1) % polygon.length]!;
+		const ex = b[0] - a[0];
+		const ez = b[1] - a[1];
+		const length = Math.hypot(ex, ez);
+		if (!(length > 0)) continue;
+		// Inward unit normal of edge a→b.
+		const nx = (-ez / length) * orientation;
+		const nz = (ex / length) * orientation;
+		// Constraint: n · (x − a) ≥ shrink, with x = p + t (q − p).
+		const start = nx * (p[0] - a[0]) + nz * (p[1] - a[1]) - shrink[index]!;
+		const rate = nx * du + nz * dv;
+		if (rate === 0) {
+			if (start < 0) return false;
+			continue;
 		}
-		return true;
-	};
-	return (
-		clip(-du, p[0] - low) &&
-		clip(du, high - p[0]) &&
-		clip(-dv, p[1] + half) &&
-		clip(dv, half - p[1]) &&
-		enter <= leave
-	);
+		const t = -start / rate;
+		if (rate > 0) {
+			if (t > enter) enter = t;
+		} else if (t < leave) leave = t;
+		if (enter > leave) return false;
+	}
+	return enter <= leave;
 }

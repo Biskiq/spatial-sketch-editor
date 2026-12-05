@@ -24,7 +24,13 @@ import { segmentPlanBox, sharedJunctionIds, wallEndpoints } from '../precision/d
 import type { WallFirstArchitectureCandidatePair } from '../precision/types';
 import { POINT_EPSILON } from '../vec2';
 import { detectWallCurveTopologyCrossings, topologyFailure } from './curve-crossings';
-import { bandsOverlap, hasSingleBaseClass, roomBaseClass, validateBaseClasses, wallBand } from './base-class';
+import {
+	bandsOverlap,
+	hasSingleBaseClass,
+	roomBaseClass,
+	validateBaseClasses,
+	wallBand,
+} from './base-class';
 import { validateCrossClassPlanarity } from './cross-class-planarity';
 
 /**
@@ -260,8 +266,8 @@ export function validateWallFirstTopologyPass(
 		document.junctions.map((junction) => [junction.id, junction.point] as const),
 	);
 
-	// Base classes (ML11a) are fixed by identity and bases, which a patch never
-	// changes, so a scoped pass inherits its clean initialization's verdict.
+	// ML11a: no patch changes a base or Junction membership, so a scoped pass keeps
+	// the clean pass's class verdict. ML11b obligations: multilevel-foundation §8.
 	if (!subject) {
 		const classIssue = validateBaseClasses(document);
 		if (classIssue) return classIssue;

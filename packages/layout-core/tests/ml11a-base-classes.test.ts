@@ -24,7 +24,9 @@ import {
 	type LayoutWall,
 	type LayoutWallFirstRoom,
 	type LayoutWallTop,
+	wallCenterlineSamples,
 } from '@portfolio/layout-core/wall';
+import { reconcileRoomsInBaseClass } from '../src/room/reconciliation';
 import { captureFor } from './__fixtures__/layout-id-capture';
 
 type WallSpec = {
@@ -295,6 +297,55 @@ describe('ML11a abutment', () => {
 	});
 });
 
+describe('ML11a abutment on a curved Wall, against its compiled faces', () => {
+	// A round tower: 129 samples, faces at sample ± 0.15 · normal (normal points in).
+	const tower = createClosedWallCircleDocument({
+		center: [0, 0],
+		rim: [3, 0],
+		junctionId: 'tower-j',
+		wallId: 'tower',
+		thickness: 0.3,
+		height: 4,
+	});
+	if (tower.kind !== 'success') throw new Error(tower.rejection.message);
+	const seam = tower.document.junctions[0]!.point;
+	const samples = wallCenterlineSamples(tower.wall, seam, seam, 'forward')!.samples;
+	const at = (index: number, offset: number): LayoutVec2 => {
+		const sample = samples[index]!;
+		return [sample.point[0] + offset * sample.normal[0], sample.point[1] + offset * sample.normal[1]];
+	};
+	const mid = (a: LayoutVec2, b: LayoutVec2): LayoutVec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+	const verdict = (from: LayoutVec2, to: LayoutVec2) =>
+		validateWallFirstTopology(
+			withLines(
+				{ junctions: tower.document.junctions, walls: tower.document.walls },
+				line('beam', from, to, { base: 2, height: 3 }),
+			),
+		);
+
+	it('refuses an end reaching through the outer face at a sample joint to near the centerline', () => {
+		expect(verdict(at(10, -2), at(10, -0.01))).toMatchObject({ code: 'wall_crossing' });
+	});
+
+	it('admits an end flush on the outer face at a sample joint, radially and obliquely', () => {
+		expect(verdict(at(10, -2), at(10, -0.15))).toBeUndefined();
+		expect(verdict(at(14, -2), at(10, -0.15))).toBeUndefined();
+	});
+
+	it('admits an end flush on the inner face at a sample joint and mid-chord', () => {
+		expect(verdict(at(10, 2), at(10, 0.15))).toBeUndefined();
+		expect(verdict(at(10, 2), mid(at(10, 0.15), at(11, 0.15)))).toBeUndefined();
+	});
+
+	it('admits an end flush on the outer face mid-chord, and refuses one just inside it', () => {
+		const face = mid(at(10, -0.15), at(11, -0.15));
+		const outward = mid(at(10, -2), at(11, -2));
+		expect(verdict(outward, face)).toBeUndefined();
+		const inside = mid(at(10, -0.149), at(11, -0.149));
+		expect(verdict(outward, inside)).toMatchObject({ code: 'wall_crossing' });
+	});
+});
+
 describe('ML11a class rules', () => {
 	it('refuses a Junction whose incident Walls stand on different bases', () => {
 		const document = documentOf({
@@ -427,6 +478,91 @@ describe('ML11a Room discovery and reconciliation per base class', () => {
 		expect(converse.result.document.rooms[1]).toBe(mezzanine.room);
 		expect(converse.counts.get('reconcile:base-class')).toBe(1);
 		expect(converse.counts.get('reconcile:base-class-carried')).toBe(1);
+	});
+
+	it('a carried class returns the full single-class contract: preserved lineage, same Rooms', () => {
+		const baseline = documentOf({
+			junctions: withMezzanine.junctions,
+			walls: withMezzanine.walls,
+			rooms: [outer.room, mezzanine.room],
+		});
+		const moved = baseline.junctions.map((entry) =>
+			entry.id === 'mezz-j1' ? { ...entry, point: [7, 3] as LayoutVec2 } : entry,
+		);
+		const candidate = { ...baseline, junctions: moved };
+		const result = reconcileIdentity(baseline, candidate);
+		if ('rejection' in result) throw new Error(result.rejection.message);
+		const hallKey = canonicalBoundaryCycleKey(outer.room.boundary);
+		expect(result.lineage).toContainEqual({
+			faceKey: hallKey,
+			roomId: outer.room.id,
+			predecessorRoomIds: [outer.room.id],
+			kind: 'preserved',
+		});
+		expect(result.lineage).toHaveLength(2);
+		// The single-class pass over the hall class alone, which the carry skips.
+		const hallOnly = documentOf({ junctions: outer.junctions, walls: outer.walls, rooms: [outer.room] });
+		const reference = reconcileRoomsInBaseClass({
+			baseline: hallOnly,
+			candidateDocument: hallOnly,
+			extraction: extractBoundaryCandidateFaces(hallOnly),
+			components: [{ candidateFaceKeys: [hallKey], predecessorRoomIds: [outer.room.id] }],
+			allocator: createAuthoringRoomAllocator(captureFor('ml11a-reference')),
+		});
+		if ('rejection' in reference) throw new Error(reference.rejection.message);
+		expect(result.lineage.filter((record) => record.roomId === outer.room.id)).toEqual(reference.lineage);
+		expect(result.document.rooms[0]).toEqual(reference.document.rooms[0]);
+		expect(reference.retiredRoomIds).toEqual([]);
+		expect(reference.carriedRoomIds).toEqual([]);
+	});
+
+	it('a duplicate claim in an untouched class keeps the single-class refusal, not a carry', () => {
+		const second = ring('loft', [7, 1, 9, 2], { base: 2.4, height: 1.1 });
+		const baseline = documentOf({
+			junctions: [...withMezzanine.junctions, ...second.junctions],
+			walls: [...withMezzanine.walls, ...second.walls],
+			rooms: [outer.room, mezzanine.room, second.room],
+		});
+		const candidate = {
+			...baseline,
+			junctions: baseline.junctions.map((entry) =>
+				entry.id === 'hall-j2' ? { ...entry, point: [11, 9] as LayoutVec2 } : entry,
+			),
+		};
+		const extraction = extractBoundaryCandidateFaces(candidate);
+		const mezzKey = canonicalBoundaryCycleKey(mezzanine.room.boundary);
+		const hallKey = extraction.faces.find((face) => face.boundary[0]!.wallId.startsWith('hall'))!.key;
+		const result = reconcileRooms({
+			baseline,
+			candidateDocument: candidate,
+			extraction,
+			components: [
+				{ candidateFaceKeys: [hallKey], predecessorRoomIds: [outer.room.id] },
+				// The same face and Room twice; the loft is never claimed.
+				{ candidateFaceKeys: [mezzKey], predecessorRoomIds: [mezzanine.room.id] },
+				{ candidateFaceKeys: [mezzKey], predecessorRoomIds: [mezzanine.room.id] },
+			],
+			allocator: createAuthoringRoomAllocator(captureFor('ml11a-duplicate')),
+		});
+		expect('rejection' in result && result.rejection.code).toBe('ambiguous_room_correspondence');
+	});
+
+	it('a component naming only unknown faces keeps the single-class refusal', () => {
+		const extraction = extractBoundaryCandidateFaces(withMezzanine);
+		const result = reconcileRooms({
+			baseline: hall,
+			candidateDocument: withMezzanine,
+			extraction,
+			components: [
+				...extraction.faces.map((face) => ({
+					candidateFaceKeys: [face.key],
+					predecessorRoomIds: face.boundary[0]!.wallId.startsWith('hall') ? [outer.room.id] : [],
+				})),
+				{ candidateFaceKeys: ['no-such-face'], predecessorRoomIds: [] },
+			],
+			allocator: createAuthoringRoomAllocator(captureFor('ml11a-unknown')),
+		});
+		expect('rejection' in result && result.rejection.code).toBe('unsupported_component');
 	});
 
 	it('refuses a lineage component that spans two classes', () => {
