@@ -2,6 +2,8 @@
 
 This is a selectively readable research companion to the [T2 Visual Depth synthesis](README.md), not a specification, implementation sequence, product decision, or independent planning authority. It preserves mechanisms and trade-offs needed to evaluate natural and artistic environments. A proposed method or control is not an admitted feature or dependency; current contracts and owner decisions still govern. In particular, it does not expand the Chopin integration checkpoint or decide the future of the Celestial Dial (#361).
 
+The later [constructive-optics synthesis](../../../broad-research/constructive-optics/constructive-knowledge.md#4-environments-stylization-and-optical-consistency) connects these environmental mechanisms to creative counterfactuals, inverse-lighting ambiguity, transport-coherent stylization and the corrected wet-surface model; it does not prescribe controls or an atmosphere implementation.
+
 ## Reading map and evidence
 
 - [Existing seams and state](#1-existing-seams-and-a-coherent-environment) · [Ephemeris and calendar](#2-ephemeris-calendar-and-geography) · [Light and lunar photometry](#3-celestial-light-and-photometry) · [Atmosphere and retained resources](#4-atmospheric-scattering-and-retained-resources) · [Weather](#5-weather-and-environmental-coherence) · [HDR and exposure](#6-hdr-exposure-and-presentation) · [Dial geometry and interaction](#7-the-celestial-dial-geometric-and-interaction-findings) · [References and qualification](#8-implementation-references-and-licences) · [Tests and open questions](#9-comparison-and-falsification).

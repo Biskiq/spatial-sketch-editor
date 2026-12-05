@@ -1,0 +1,5 @@
+Bright plaster, narrow doorway                | rho_J=0.784 (18.9 it) | 2L-Room=0.182 ( 2.7 it) | 2L-Wall=0.048 ( 1.5 it)
+Very bright museum gallery, narrow doorway    | rho_J=0.862 (31.1 it) | 2L-Room=0.196 ( 2.8 it) | 2L-Wall=0.053 ( 1.6 it)
+Moderate room, wide archway                   | rho_J=0.735 (15.0 it) | 2L-Room=0.230 ( 3.1 it) | 2L-Wall=0.065 ( 1.7 it)
+Counterexample: Glass wall (heavy coupling)   | rho_J=0.784 (18.9 it) | 2L-Room=0.236 ( 3.2 it) | 2L-Wall=0.047 ( 1.5 it)
+Dark study (mahogany/velvet)                  | rho_J=0.392 ( 4.9 it) | 2L-Room=0.096 ( 2.0 it) | 2L-Wall=0.024 ( 1.2 it)

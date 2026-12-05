@@ -6,6 +6,8 @@ This is a **research companion**, not a specification, implementation sequence, 
 
 **Evidence:** **[C]** product code/contract inspected; **[S]** Three r187 source inspected; **[M]** existing Biskiq measurement at the cited configuration; **[R]** independent research report claim or proposed parameter; **[A]** established mathematical/algorithmic formulation, with stated assumptions. All techniques require qualification against current source and target devices. External implementations and licences are references, not approved dependencies.
 
+The later [constructive-optics synthesis](../../../broad-research/constructive-optics/constructive-knowledge.md#3-material-craft-geometry-as-evidence-not-a-manufacturing-history) relates fabrication frames, material continuity and surface-anchored artistic treatments to this fidelity research without equating constructive identity with optical validity or prescribing a common atlas.
+
 ## Reading map
 
 | Question | Section |
