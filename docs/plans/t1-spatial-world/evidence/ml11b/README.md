@@ -33,8 +33,8 @@ byte-identical in every field but the schema version. SP3's floor-backed Space f
   in objects and embedded canonical JSON strings, and only for the known additive versions 14, 15 and
   16. An additive format bump therefore moves no digest; every other byte, including the
   absent-versus-zero Wall shape, is still compared exactly, while an unknown version is not projected
-  and fails. The suite has an explicit format-16 case, so SP3 reuses the same qualification instead of
-  re-freezing the oracle.
+  and fails. The suite has a format-16 digest-projection case, not a format-16 document/codec handoff, so SP3
+  reuses the same qualification instead of re-freezing the oracle.
 - Subject base: picking, Plan and the shared subject-base reader include `baseOffset`.
 
 ## Exit scenarios
@@ -68,7 +68,7 @@ npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.
 
 npm run check:layout-core     # tsc --noEmit, exit 0
 npm run check                 # svelte-check: 0 errors, 9 warnings
-npx biome ci .                # 1680 files checked, 0 errors, 15 warnings
+npx biome ci .                # 1681 files checked, 0 errors, 15 warnings
 npm run check:docs            # exit 0
 ```
 

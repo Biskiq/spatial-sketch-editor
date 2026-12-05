@@ -77,7 +77,7 @@ const G0_FROZEN_FORMAT_VERSION = 14;
  * The schema versions this oracle may project: the frozen 14 and the additive
  * bumps that follow it. Any other version stays in the digest and fails, so a
  * stale or malformed document cannot pass G0 by carrying an arbitrary number.
- * SP3 adds 16 to this set when it lands; no other edit is needed.
+ * 16 is already present, so SP3 lands without editing this set.
  */
 const G0_PROJECTABLE_FORMAT_VERSIONS = new Set([14, 15, 16]);
 
