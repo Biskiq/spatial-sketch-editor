@@ -19,11 +19,11 @@
 	const view = $derived.by(() => {
 		void signal;
 		const snapshot = services.stage.snapshot();
-		const ref = services.stage.selectionState().primary;
-		if (ref?.domain !== 'scene' || ref.subject.kind !== 'entity') return null;
-		const assembly = assemblyOf(snapshot, ref.subject.id);
+		const primary = services.stage.selectionState().primary;
+		if (primary === null || primary.domain !== 'scene' || primary.subject.kind !== 'entity') return null;
+		const assembly = assemblyOf(snapshot, primary.subject.id);
 		if (assembly === null) return null;
-		const part = ref.componentId === null ? null : assemblyPartOf(snapshot, assembly.root.id, ref.componentId);
+		const part = primary.componentId === null ? null : assemblyPartOf(snapshot, assembly.root.id, primary.componentId);
 		return { ...assembly, snapshot, part };
 	});
 	let message = $state('');
