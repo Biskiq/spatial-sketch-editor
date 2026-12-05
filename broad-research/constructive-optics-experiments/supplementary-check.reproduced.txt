@@ -1,0 +1,9 @@
+glass=0.00: max |F-F.T| = 1.7347234759768071e-18
+glass=0.00: max |row sum - 0.98| = 1.1102230246251565e-16
+glass=0.25: max |F-F.T| = 8.6736173798840355e-19
+glass=0.25: max |row sum - 0.98| = 2.2204460492503131e-16
+glass=0.45: max |F-F.T| = 1.7347234759768071e-18
+glass=0.45: max |row sum - 0.98| = 1.1102230246251565e-16
+constant-mode upper omega bound for |lambda| < 1: 0.411404561825
+omega=0.50: spectral radius = 1.320869565217; constant-mode eigenvalue = -1.320869565217
+omega=0.25: spectral radius = 0.415434782609; constant-mode eigenvalue = -0.415434782609

@@ -1,0 +1,10 @@
+=== Glass leak = 0.0 ===
+  Standard bounce iteration (Jacobi):          rho = 0.804 (iters to 1% = 21.1)
+  2-Level Room Galerkin (true coarse rays):    rho = 0.530 (iters to 1% = 7.3)
+  2-Level Sub-Room/Alcove Galerkin (true):     rho = 0.058 (iters to 1% = 1.6)
+  2-Level Room w/ WRONG opaque-wall coarse A:  rho = 0.530 (iters to 1% = 7.3)
+=== Glass leak = 0.25 ===
+  Standard bounce iteration (Jacobi):          rho = 0.804 (iters to 1% = 21.1)
+  2-Level Room Galerkin (true coarse rays):    rho = 0.483 (iters to 1% = 6.3)
+  2-Level Sub-Room/Alcove Galerkin (true):     rho = 0.053 (iters to 1% = 1.6)
+  2-Level Room w/ WRONG opaque-wall coarse A:  rho = 0.564 (iters to 1% = 8.0)
