@@ -341,7 +341,7 @@ type LayoutVoid = {
   cuts: string[];                         // Region ids cut through their full thickness, any Level
   span: { bottom: number; top: number };  // floor-local; generated membranes inside it are cut
 };
-// ML11b · Walls on any surface (format 16)
+// ML11b · Walls on any surface (format 15)
 type LayoutWall = { /* … */ levelId: string; baseOffset: number }; // floor-local base, default 0
 ```
 
@@ -1064,7 +1064,7 @@ before the edit):
 
 **Free to evolve after ML1, each by an additive bump or no format change:**
 
-- voids (14), the SP3 floor relation (15), Wall `baseOffset` (16);
+- voids (14), Wall `baseOffset` (15), the SP3 floor relation (16);
 - ML11a's band-gated topology, which is behaviour-identical while every base is 0;
 - borrowed refs, elevation-dependent junctions and contour arcs (§12);
 - the surface stage's internal representation.
@@ -1084,14 +1084,14 @@ before the edit):
 | **ML9** Two-storey acceptance | Signed-in two-storey exhibition, both backends | S–M | ML8 | Independent product |
 | **ML10** Voids | Format 14; Cut opening; targets and span; consumers | L | ML4 (UI: ML6a) | Frontier (geometry) |
 | **ML11a** Base-aware planar participation | Band-gated planarity, base classes for Room discovery, `junction_mixed_base`, abutment; no format change; G0 exact | M | ML2 | Frontier (topology) |
-| **ML11b** Walls on any surface | Format 16 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
+| **ML11b** Walls on any surface | Format 15 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
 **Landed:** ML0–ML10. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
 §6.14 pre-commit target/obstruction review, the opening's slab gaps in Section, and the imported-GLB
 stair witness in 3D (including the drawn Slice) and Visitor; its E3/E3b evidence is `packages/layout-core/tests/layout-voids.test.ts`. Curved void
-contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unshipped.
+contours remain deferred under the current format. ML11a has landed; ML11b, SP3 and ML12 remain unshipped.
 
 **Parallel lanes.**
 
@@ -1368,7 +1368,8 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
     Level's Wall index filtered by band.
 - **Exit.**
   - G0 is exact: with every base 0 there is one class and every band overlaps, so validator and
-    reconciliation outputs are byte-identical across the corpus.
+    reconciliation outputs are byte-identical across the corpus apart from the projected schema
+    version.
   - Constructed below-codec cases:
     - a railing crossing a closet wall with disjoint bands is admitted, and refused when the bands
       overlap;
@@ -1433,7 +1434,7 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
 **ML11b · Walls on any surface.**
 
 - **Scope.**
-  - Format 16 `baseOffset`.
+  - Format 15 `baseOffset`.
   - Spans and sections from the base.
   - Room floor from the class base.
   - Opening sill from the Wall base.

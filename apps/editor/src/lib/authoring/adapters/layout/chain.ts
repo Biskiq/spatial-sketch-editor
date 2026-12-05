@@ -355,7 +355,7 @@ export function planChainDraft(options: {
 	readonly levelId: string;
 	readonly thickness?: number;
 	readonly height?: number;
-	/** The working horizon: the Wall base above the Level datum (format 16). */
+	/** The working horizon: the Wall base above the Level datum (format 15). */
 	readonly baseOffset?: number;
 	/** Headroom below the next Level; used only when `height` is absent. */
 	readonly maxHeight?: number;

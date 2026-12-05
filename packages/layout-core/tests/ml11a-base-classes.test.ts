@@ -156,7 +156,7 @@ function reconcileIdentity(baseline: LayoutDocumentWallFirst, candidate: LayoutD
 afterEach(() => setWorkObserver(null));
 
 describe('ML11a codec boundary', () => {
-	it('format 16 carries an authored base, and format 15 is refused whole', () => {
+	it('format 15 carries an authored base, and format 14 is refused whole', () => {
 		const closet = ring('closet', [0, 0, 4, 3]);
 		const document = documentOf({
 			junctions: closet.junctions,
@@ -170,7 +170,7 @@ describe('ML11a codec boundary', () => {
 		// A raised Wall in a mixed-base Junction is a class violation, not a
 		// codec one; this document is still one class, so it admits.
 		const oldFormat = validateLayoutDocument(
-			JSON.parse(JSON.stringify({ ...document, formatVersion: 15 })),
+			JSON.parse(JSON.stringify({ ...document, formatVersion: 14 })),
 		);
 		expect(oldFormat.success).toBe(false);
 		if (!oldFormat.success) expect(oldFormat.issues[0]!.code).toBe('unsupported_format_version');

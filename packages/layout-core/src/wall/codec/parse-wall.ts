@@ -45,7 +45,7 @@ export function parseWall(
 
 	const id = readId(record.id, `${path}.id`, issues);
 	const levelId = readId(record.levelId, `${path}.levelId`, issues);
-	// Format 16: absent means zero. A present value must be a finite number
+	// Format 15: absent means zero. A present value must be a finite number
 	// inside the shared authored-dimension envelope.
 	const hasBaseOffset = record.baseOffset !== undefined;
 	let baseOffset = hasBaseOffset

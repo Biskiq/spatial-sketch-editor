@@ -2,7 +2,7 @@
  * Base classes (ML11a): which Walls of one Level projection share a planar graph.
  *
  * A Wall's **base** is its floor-local bottom, the Level datum plus `baseOffset`
- * (format 16, ML11b). A base-0 document has exactly one class per Level and every
+ * (format 15, ML11b). A base-0 document has exactly one class per Level and every
  * rule below is the identity on it (G0).
  *
  * ```text

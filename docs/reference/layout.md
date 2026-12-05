@@ -132,12 +132,12 @@ profiled Wall level at the fitted height; under a sloped Region it derives the t
 (§ Horizontal Regions). Flat Region relations
 and the flat roof fit read a Wall's top over each station interval the footprint covers, never the
 continuous hull of disjoint intervals. The landed model
-is format 16: format 15 is SP3's floor-backed Space and format 16 adds the Wall `baseOffset`. The
+is format 15: it adds the Wall `baseOffset`; SP3's floor-backed Space is the next additive bump (16). The
 document gate admits several Levels, and the product capability gate admits a multi-Level project.
 An Object's authored `position[1]` is floor-local to its Level
 (`worldY = level.elevation + position[1]`), so a datum edit carries it without rewriting the
-Object. There is no format-12, format-13, format-14 or format-15 reader; canonical reads accept
-format 16 only.
+Object. There is no format-12, format-13 or format-14 reader; canonical reads accept format 15
+only.
 
 A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
 Space's virtual edges, that Space names it. The two routes must agree; otherwise
@@ -152,7 +152,7 @@ are checked while diffing, including a retained reference repeated twice, and re
 Opening/Object dependencies are resolved by record ID rather than by an earlier array index.
 
 **Base classes (ML11a) on any surface (ML11b).** The topology gate, face extraction and Room
-reconciliation read each Wall's base through one reader, `wallBase` (`wall/base.ts`). The format-16
+reconciliation read each Wall's base through one reader, `wallBase` (`wall/base.ts`). The format-15
 `baseOffset` is optional; absent and explicit zero are the same base 0, where every Level is one
 class and every rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With
 several bases:
@@ -180,8 +180,8 @@ and its derived ceiling is that floor plus the boundary Walls' highest height, s
 mezzanine and the mezzanine above it remain separate surfaces on one Level. Ink takes the working
 horizon as the base: an explicit height wins, else the start Junction's unique height on that base,
 else `min(3 m, headroom to the next Level)`. The compiled `CompiledPhysicalWall.baseOffset`,
-`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps format
-G0 byte-identical.
+`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps G0 byte-identical in every field but
+the schema version (the shared oracle projects that one field).
 
 ## Spaces (persisted Room records)
 

@@ -91,15 +91,15 @@ export type LayoutObject = {
  * contour edge ids. A document without voids is byte-identical to format 13
  * apart from the version and the empty `voids` array; there is no format-13
  * reader.
- * Format 15 is SP3's floor-backed Space (`floorRegionId`), which this branch
- * does not carry. Format 16 adds the optional Wall `baseOffset`: floor-local
- * metres above the Wall's Level datum. Absent means zero, so a document without
- * offsets keeps the preceding format's bytes apart from the version and its
- * compiler output is byte-identical (G0). Only the current version admits the
- * key; earlier versions are refused whole as unsupported.
+ * Format 15 adds the optional Wall `baseOffset`: floor-local metres above the
+ * Wall's Level datum. Absent means zero, so a document without offsets keeps
+ * the preceding format's bytes apart from the version and its compiler output
+ * is byte-identical (G0). Only the current version admits the key; earlier
+ * versions are refused whole as unsupported. SP3's floor-backed Space is the
+ * next additive bump (16).
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 16 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 15 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -283,7 +283,7 @@ export type LayoutWall = {
 	 */
 	levelId: string;
 	/**
-	 * The Wall's base above its Level datum, floor-local metres (format 16).
+	 * The Wall's base above its Level datum, floor-local metres (format 15).
 	 * Absent means zero; read it through `wallBase`, never directly. A Junction
 	 * requires every incident Wall to share this value (`junction_mixed_base`).
 	 */

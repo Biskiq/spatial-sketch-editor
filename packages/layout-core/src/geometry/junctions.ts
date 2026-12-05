@@ -125,7 +125,7 @@ export function compileWallFirstJunctions(
 				firstLevel(document).id,
 				junctionId,
 				point,
-				baseOffset,
+				...(baseOffset !== 0 ? [baseOffset] : []),
 				// Every resolution-affecting endpoint fact: thickness, frame, extent,
 				// role and the compiled Opening facts (solid bands). A changed endpoint
 				// Opening height/sill therefore changes the key even when
@@ -198,7 +198,7 @@ export function junctionInputs(
 	// One owner for the class lift: legs and bands are class-local, so the base
 	// is part of both the retention signature and the compiled cache key.
 	const firstWall = legs[0] ? wallById.get(legs[0].wallId) : undefined;
-	const baseOffset = firstWall?.baseOffset ?? 0;
+	const baseOffset = firstWall ? wallBase(firstWall) : 0;
 	return {
 		authored: [
 			point,

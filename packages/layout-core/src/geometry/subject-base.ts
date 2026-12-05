@@ -29,7 +29,7 @@ export type SubjectBaseFloors = {
 /**
  * A compiled record whose vertical values are floor-local.
  *
- * `baseOffset` is a Wall's authored base above its Level datum. Format 16 adds
+ * `baseOffset` is a Wall's authored base above its Level datum. Format 15 adds
  * it; every subject that carries one lifts through this reader.
  */
 export type SubjectBase = {

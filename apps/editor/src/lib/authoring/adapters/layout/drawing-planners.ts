@@ -201,7 +201,7 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		return { message: 'Chain thickness must be null or a finite positive number.' };
 	if (height === undefined)
 		return { message: 'Chain height must be null or a finite positive number.' };
-	let baseOffset = 0;
+	let baseOffset: number | undefined;
 	if (payload.baseOffset !== undefined) {
 		if (
 			typeof payload.baseOffset !== 'number' ||
@@ -257,7 +257,7 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		hostSnaps: hostSnaps as readonly { pointIndex: number; wallId: string }[],
 		thickness,
 		height,
-		...(baseOffset !== 0 ? { baseOffset } : {}),
+		...(baseOffset === undefined ? {} : { baseOffset }),
 		...(maxHeight === undefined ? {} : { maxHeight }),
 		arc,
 	};
@@ -280,7 +280,7 @@ function wallChainCommitPlanner(): DomainPlanner<ProjectEnvelope> {
 		const captured = readCapturedOperation(request);
 		if ('kind' in captured) return captured;
 		const { capture, levelId } = captured;
-		const baseOffset = payload.baseOffset ?? 0;
+		const baseOffset = payload.baseOffset;
 		const maxHeight = payload.maxHeight;
 		const baseline = request.snapshot.domain.source.units.layout.data;
 		// The drawing policy refuses before the planner builds a candidate, so an
@@ -303,7 +303,7 @@ function wallChainCommitPlanner(): DomainPlanner<ProjectEnvelope> {
 			levelId,
 			endpointJunctionSnaps: payload.junctionSnaps,
 			endpointHostSnaps: payload.hostSnaps,
-			baseOffset,
+			...(baseOffset === undefined ? {} : { baseOffset }),
 			...(maxHeight === undefined ? {} : { maxHeight }),
 			...(payload.thickness === null ? {} : { thickness: payload.thickness }),
 			...(payload.height === null ? {} : { height: payload.height }),

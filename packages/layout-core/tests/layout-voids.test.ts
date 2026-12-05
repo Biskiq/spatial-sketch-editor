@@ -560,7 +560,7 @@ describe('ML10 authored void contract', () => {
 			contour: { kind: 'rectangle', rotation: 0.25 },
 		});
 		expect(serializeWallFirstLayoutDocument(parsed.document)).toBe(json);
-		expect(json).toContain('"formatVersion": 16');
+		expect(json).toContain('"formatVersion": 15');
 		expect(json).toContain('"voids"');
 	});
 

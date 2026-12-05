@@ -385,7 +385,7 @@ export function compileWallFirstWithPhysicalWalls(
 		const expansion = wallEndExpansion(joinsByWall.get(wall.wallId));
 		const bounds2 = expansion ? expandBounds2(base.bounds2, expansion) : base.bounds2;
 		const bounds3 = expansion
-			? expandBounds3(base.bounds3, expansion, floorElevation + (wall.baseOffset ?? 0), wall.height)
+			? expandBounds3(base.bounds3, expansion, floorElevation + wallBase(wall), wall.height)
 			: base.bounds3;
 		if (!sameAuthored(wall.bounds2, bounds2) || !sameAuthored(wall.bounds3, bounds3)) {
 			physicalWalls[wallIndex] = { ...wall, bounds2, bounds3 };

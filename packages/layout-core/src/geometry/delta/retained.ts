@@ -10,6 +10,7 @@ import { collectJoinsForWall, resolveCowDirtyIds } from './seed';
 import { compileSnapshot } from './snapshots';
 import type { CanonicalDeltaBuilders, EvaluatedWallBaseUnit, RetainedCompileWorld } from './units';
 import { compileSourceViews } from './world';
+import { wallBase } from '../../wall/base';
 
 /**
  * Attempt a persistent delta compile against `reuse.world`. Returns `null` when the
@@ -46,8 +47,8 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		return null;
 	const defaultWallThickness = layoutItem(document, 'walls', 0)?.thickness ?? 0.1;
 	const raised =
-		document.walls.some((wall) => (wall.baseOffset ?? 0) !== 0) ||
-		world.document.walls.some((wall) => (wall.baseOffset ?? 0) !== 0);
+		document.walls.some((wall) => wallBase(wall) !== 0) ||
+		world.document.walls.some((wall) => wallBase(wall) !== 0);
 	if (
 		!Object.is(firstLevel(document).id, world.floorId) ||
 		!Object.is(firstLevel(document).elevation, world.floorElevation) ||

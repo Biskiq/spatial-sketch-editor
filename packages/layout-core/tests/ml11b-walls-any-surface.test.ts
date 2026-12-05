@@ -1,8 +1,8 @@
 /**
  * ML11b — Walls on any surface.
  *
- * Format 16 is SP3's format-15 floor-backed Space plus this branch's Wall
- * `baseOffset`. These cases pin the four exits:
+ * Format 15 adds this branch's Wall `baseOffset` to format 14. SP3's
+ * floor-backed Space is the next additive bump (16). These cases pin the four exits:
  *
  * 1. a mezzanine railing and the closet under it validate and compile on one
  *    Level without joining;
@@ -140,7 +140,7 @@ function countsFor<T>(run: () => T): { result: T; counts: Map<string, number> } 
 	}
 }
 
-describe('ML11b format 16 codec', () => {
+describe('ML11b format 15 codec', () => {
 	it('reads an authored base, preserves an explicit zero and refuses older formats whole', () => {
 		const closet = ring('closet', [0, 0, 4, 3], { base: 1.25 });
 		const document = documentOf({
@@ -174,7 +174,7 @@ describe('ML11b format 16 codec', () => {
 		if (absent.success) expect('baseOffset' in absent.document.walls[0]!).toBe(false);
 
 		const oldFormat = validateLayoutDocument(
-			JSON.parse(JSON.stringify({ ...document, formatVersion: 15 })),
+			JSON.parse(JSON.stringify({ ...document, formatVersion: 14 })),
 		);
 		expect(oldFormat.success).toBe(false);
 		if (!oldFormat.success) expect(oldFormat.issues[0]!.code).toBe('unsupported_format_version');

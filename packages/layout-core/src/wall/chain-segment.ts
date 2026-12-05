@@ -38,7 +38,7 @@ export function planWallSegment(options: {
 	end: LayoutVec2;
 	thickness?: number;
 	height?: number;
-	/** The segment's base above its Level datum (format 16); omitted is zero. */
+	/** The segment's base above its Level datum (format 15); omitted is zero. */
 	baseOffset?: number;
 	/** Headroom below the next Level, used only when `height` is absent. */
 	maxHeight?: number;
