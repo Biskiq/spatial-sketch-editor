@@ -82,7 +82,7 @@ export function digest(value: unknown): string {
 }
 
 /** The identity reconciliation every geometry edit runs: each Room claims its own cycle. */
-function identityReconciliation(document: LayoutDocumentWallFirst): unknown {
+export function identityReconciliation(document: LayoutDocumentWallFirst): unknown {
 	const extraction = extractBoundaryCandidateFaces(document);
 	const claimed = new Set<string>();
 	const components: ComponentLineage[] = [];

@@ -1331,6 +1331,23 @@ before the edit):
     - an edit in one class leaves the other class's reconciliation untouched, shown by counters.
 - **Falsifier.** A co-base Room whose discovery needs another class's Walls. Borrowed boundaries
   (§12.1) would then become an ML11b prerequisite.
+- **Implementation notes (ML11a).** The falsifier was not met: a raised ring inside a Room, and a
+  raised partition across one, leave the co-base face unchanged. Rulings that refine the scope:
+  - The band top is `base + height + max top rise`, not the eave. A gable apex that rises into a
+    railing above the eave is a physical clash, and the eave band would admit it.
+  - The cross-class rule is one predicate: does some point of one centerline lie strictly inside
+    the other Wall's square-ended solid? It covers crossing, collinear overlap, a T onto the
+    centerline and an end inside the thickness, and admits flush ends at any angle and end-to-end
+    contact. Closed-Wall contact is band-gated the same way.
+  - The 1 mm rule carries a 1e-9 m rounding slack: `1.001 − 1` evaluates just under 1 mm.
+  - Same-base Walls in different Junction components keep the landed component-scoped rule and may
+    still cross. Only different-base pairs with overlapping bands are refused.
+  - A Space bounded by two classes is `space_mixed_base`. Reconciliation refuses a mixed Room or a
+    lineage component spanning classes as `unsupported_component`.
+  - Planners, the document gate and the session are untouched: they reach the new stages through
+    `validateWallFirstTopology` and `reconcileRooms`. Format 13 still refuses `baseOffset`, so
+    base-aware chain noding and open-Space placement have no reachable case until ML11b. ML11b
+    owns them with its first raised planner input.
 
 **ML11b · Walls on any surface.**
 

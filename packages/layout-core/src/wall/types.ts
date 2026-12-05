@@ -270,6 +270,12 @@ export type LayoutWall = {
 	 * share this value (`junction_spans_levels`).
 	 */
 	levelId: string;
+	/**
+	 * Reserved for format 15 (ML11b): the Wall's base above its Level datum.
+	 * Format 13 refuses the key (`unknown_key`), so every admitted Wall reads base
+	 * 0. Only below-codec constructions carry it, and only through `wallBase`.
+	 */
+	baseOffset?: number;
 	startJunctionId: string;
 	endJunctionId: string;
 	thickness: number;

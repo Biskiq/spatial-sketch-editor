@@ -1,0 +1,458 @@
+/**
+ * ML11a constructed below-codec cases: base-aware planar participation.
+ *
+ * Format 13 refuses `baseOffset`, so every case here is built in memory and handed to
+ * the topology gate, face extraction and reconciliation directly. Each name states
+ * the physical situation it stands for.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+	canonicalBoundaryCycleKey,
+	extractBoundaryCandidateFaces,
+	type LayoutVec2,
+} from '@portfolio/layout-core/geometry';
+import { setWorkObserver } from '@portfolio/layout-core/kernel';
+import { validateLayoutDocument } from '@portfolio/layout-core/level';
+import { reconcileRooms, type ComponentLineage } from '@portfolio/layout-core/room';
+import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
+import {
+	createAuthoringRoomAllocator,
+	createClosedWallCircleDocument,
+	createEmptyWallFirstLayoutDocument,
+	type LayoutDocumentWallFirst,
+	type LayoutJunction,
+	type LayoutWall,
+	type LayoutWallFirstRoom,
+	type LayoutWallTop,
+} from '@portfolio/layout-core/wall';
+import { captureFor } from './__fixtures__/layout-id-capture';
+
+type WallSpec = {
+	base?: number;
+	height?: number;
+	thickness?: number;
+	top?: LayoutWallTop;
+};
+
+function junction(id: string, point: LayoutVec2): LayoutJunction {
+	return { id, point };
+}
+
+function wall(id: string, start: string, end: string, spec: WallSpec = {}): LayoutWall {
+	return {
+		id,
+		levelId: 'floor',
+		...(spec.base !== undefined ? { baseOffset: spec.base } : {}),
+		startJunctionId: start,
+		endJunctionId: end,
+		thickness: spec.thickness ?? 0.2,
+		height: spec.height ?? 3,
+		top: spec.top ?? { kind: 'level' },
+		centerline: { kind: 'line' },
+	};
+}
+
+/** A closed rectangle ring of four Walls, its Junctions and the Room over it. */
+function ring(
+	prefix: string,
+	[x0, z0, x1, z1]: [number, number, number, number],
+	spec: WallSpec = {},
+): { junctions: LayoutJunction[]; walls: LayoutWall[]; room: LayoutWallFirstRoom } {
+	const corners: LayoutVec2[] = [
+		[x0, z0],
+		[x1, z0],
+		[x1, z1],
+		[x0, z1],
+	];
+	const junctions = corners.map((point, index) => junction(`${prefix}-j${index}`, point));
+	const walls = corners.map((_, index) =>
+		wall(`${prefix}-w${index}`, `${prefix}-j${index}`, `${prefix}-j${(index + 1) % 4}`, spec),
+	);
+	return {
+		junctions,
+		walls,
+		room: {
+			id: `${prefix}-room`,
+			name: `${prefix} Room`,
+			boundary: walls.map((entry) => ({ wallId: entry.id, direction: 'forward' as const })),
+			virtualEdges: [],
+			overhead: 'closed',
+		},
+	};
+}
+
+function documentOf(parts: {
+	junctions?: LayoutJunction[];
+	walls?: LayoutWall[];
+	rooms?: LayoutWallFirstRoom[];
+}): LayoutDocumentWallFirst {
+	return {
+		...createEmptyWallFirstLayoutDocument(),
+		junctions: parts.junctions ?? [],
+		walls: parts.walls ?? [],
+		rooms: parts.rooms ?? [],
+	};
+}
+
+/** A straight Wall between two fresh Junctions. */
+function line(id: string, from: LayoutVec2, to: LayoutVec2, spec: WallSpec = {}) {
+	return {
+		junctions: [junction(`${id}-a`, from), junction(`${id}-b`, to)],
+		wall: wall(id, `${id}-a`, `${id}-b`, spec),
+	};
+}
+
+function withLines(
+	base: { junctions: LayoutJunction[]; walls: LayoutWall[]; rooms?: LayoutWallFirstRoom[] },
+	...lines: ReturnType<typeof line>[]
+): LayoutDocumentWallFirst {
+	return documentOf({
+		junctions: [...base.junctions, ...lines.flatMap((entry) => entry.junctions)],
+		walls: [...base.walls, ...lines.map((entry) => entry.wall)],
+		rooms: base.rooms ?? [],
+	});
+}
+
+function counting<T>(run: () => T): { result: T; counts: Map<string, number> } {
+	const counts = new Map<string, number>();
+	const previous = setWorkObserver({
+		span() {},
+		count(name, amount) {
+			counts.set(name, (counts.get(name) ?? 0) + amount);
+		},
+	});
+	try {
+		return { result: run(), counts };
+	} finally {
+		setWorkObserver(previous);
+	}
+}
+
+/** Every planner's identity lineage: each Room claims its own cycle, new faces are born. */
+function reconcileIdentity(baseline: LayoutDocumentWallFirst, candidate: LayoutDocumentWallFirst) {
+	const extraction = extractBoundaryCandidateFaces(candidate);
+	const claimed = new Set<string>();
+	const components: ComponentLineage[] = [];
+	for (const room of baseline.rooms) {
+		const key = canonicalBoundaryCycleKey(room.boundary);
+		if (!extraction.faces.some((face) => face.key === key)) continue;
+		claimed.add(key);
+		components.push({ candidateFaceKeys: [key], predecessorRoomIds: [room.id] });
+	}
+	for (const face of extraction.faces) {
+		if (!claimed.has(face.key)) components.push({ candidateFaceKeys: [face.key], predecessorRoomIds: [] });
+	}
+	return reconcileRooms({
+		baseline,
+		candidateDocument: candidate,
+		extraction,
+		components,
+		allocator: createAuthoringRoomAllocator(captureFor('ml11a-identity')),
+	});
+}
+
+afterEach(() => setWorkObserver(null));
+
+describe('ML11a codec boundary', () => {
+	it('format 13 refuses an authored base, so every admitted Wall reads base 0', () => {
+		const closet = ring('closet', [0, 0, 4, 3]);
+		const document = documentOf({
+			junctions: closet.junctions,
+			walls: [{ ...closet.walls[0]!, baseOffset: 0.5 }, ...closet.walls.slice(1)],
+			rooms: [closet.room],
+		});
+		const result = validateLayoutDocument(JSON.parse(JSON.stringify(document)));
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.issues[0]!.code).toBe('unknown_key');
+	});
+});
+
+describe('ML11a band-gated planarity', () => {
+	const closet = ring('closet', [0, 0, 4, 3], { height: 2.4 });
+	const closetLevel = { junctions: closet.junctions, walls: closet.walls, rooms: [closet.room] };
+
+	it('admits a railing crossing a closet wall when the bands are disjoint', () => {
+		const railing = line('railing', [-1, 1.5], [5, 1.5], { base: 2.6, height: 1.1 });
+		expect(validateWallFirstTopology(withLines(closetLevel, railing))).toBeUndefined();
+	});
+
+	it('admits the railing when its band only touches the closet top', () => {
+		const railing = line('railing', [-1, 1.5], [5, 1.5], { base: 2.4, height: 1.1 });
+		expect(validateWallFirstTopology(withLines(closetLevel, railing))).toBeUndefined();
+	});
+
+	it('refuses the same railing when the bands overlap', () => {
+		const railing = line('railing', [-1, 1.5], [5, 1.5], { base: 2, height: 1.1 });
+		expect(validateWallFirstTopology(withLines(closetLevel, railing))).toMatchObject({
+			code: 'wall_crossing',
+		});
+	});
+
+	it('reads the band to the highest top: a gable apex reaches a railing above the eave', () => {
+		const gable: LayoutWallTop = {
+			kind: 'gable',
+			startRise: 0,
+			endRise: 0,
+			apexRise: 1,
+			apexOffset: 2,
+		};
+		const gabled = ring('gabled', [0, 0, 4, 3], { height: 2.4 });
+		const level = {
+			junctions: gabled.junctions,
+			walls: [{ ...gabled.walls[0]!, top: gable }, ...gabled.walls.slice(1)],
+			rooms: [gabled.room],
+		};
+		const railing = line('railing', [2, -1], [2, 1], { base: 2.6, height: 1.1 });
+		expect(validateWallFirstTopology(withLines(level, railing))).toMatchObject({
+			code: 'wall_crossing',
+		});
+		expect(validateWallFirstTopology(withLines(closetLevel, railing))).toBeUndefined();
+	});
+
+	it('admits a parapet stacked on a lower Wall, coincident in plan', () => {
+		const lower = line('lower', [0, 0], [4, 0], { height: 1.2 });
+		const parapet = line('parapet', [0, 0], [4, 0], { base: 1.2, height: 1 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, lower, parapet))).toBeUndefined();
+	});
+
+	it('refuses coincident Walls whose bands overlap', () => {
+		const lower = line('lower', [0, 0], [4, 0], { height: 1.2 });
+		const upper = line('upper', [0, 0], [4, 0], { base: 1, height: 1 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, lower, upper))).toMatchObject({
+			code: 'wall_crossing',
+		});
+	});
+
+	it('admits a raised Wall crossing a round Room below it, and refuses it at an overlapping band', () => {
+		const tall = line('tall', [0, -3], [0, 3], { height: 6 });
+		const over = line('over', [-2, 0], [2, 0], { base: 6.5, height: 1 });
+		const into = line('into', [-2, 0], [2, 0], { base: 5, height: 2 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, tall, over))).toBeUndefined();
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, tall, into))).toMatchObject({
+			code: 'wall_crossing',
+		});
+	});
+	it('band-gates closed-Wall contact: a beam over a round tower is admitted, one through it refused', () => {
+		const tower = createClosedWallCircleDocument({
+			center: [0, 0],
+			rim: [3, 0],
+			junctionId: 'tower-j',
+			wallId: 'tower',
+			thickness: 0.3,
+			height: 4,
+		});
+		if (tower.kind !== 'success') throw new Error(tower.rejection.message);
+		const level = { junctions: tower.document.junctions, walls: tower.document.walls };
+		const over = line('beam', [-5, 0.5], [5, 0.5], { base: 4.5, height: 0.5 });
+		const through = line('beam', [-5, 0.5], [5, 0.5], { base: 3, height: 2 });
+		expect(validateWallFirstTopology(withLines(level, over))).toBeUndefined();
+		expect(validateWallFirstTopology(withLines(level, through))).toBeDefined();
+	});
+});
+
+describe('ML11a abutment', () => {
+	// A 6 m tall Wall along x = 0, 0.2 m thick: its faces are x = ±0.1.
+	const tall = line('tall', [0, -5], [0, 5], { height: 6 });
+	const level = (partition: ReturnType<typeof line>) =>
+		withLines({ junctions: [], walls: [] }, tall, partition);
+
+	it('admits a different-base end stopping flush on the face', () => {
+		const partition = line('partition', [0.1, 2], [5, 2], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
+	});
+
+	it('admits an oblique flush end', () => {
+		const partition = line('partition', [0.1, 2], [5, 4], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
+	});
+
+	it('refuses an end that enters the thickness', () => {
+		const partition = line('partition', [0.05, 2], [5, 2], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toMatchObject({ code: 'wall_crossing' });
+	});
+
+	it('refuses an end on the centerline', () => {
+		const partition = line('partition', [0, 2], [5, 2], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toMatchObject({ code: 'wall_crossing' });
+	});
+
+	it('refuses a thin Wall whose end enters a thick one away from either centerline', () => {
+		const thick = line('thick', [0, -5], [0, 5], { height: 6, thickness: 1 });
+		const partition = line('partition', [0.4, 2], [5, 2], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, thick, partition))).toMatchObject({
+			code: 'wall_crossing',
+		});
+	});
+
+	it('admits two different-base ends meeting end to end', () => {
+		const partition = line('partition', [0, 5], [0, 8], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
+	});
+
+	it('admits a parallel Wall standing flush against the face', () => {
+		const partition = line('partition', [0.2, -2], [0.2, 2], { base: 3, height: 2.5 });
+		expect(validateWallFirstTopology(level(partition))).toBeUndefined();
+	});
+});
+
+describe('ML11a class rules', () => {
+	it('refuses a Junction whose incident Walls stand on different bases', () => {
+		const document = documentOf({
+			junctions: [junction('a', [0, 0]), junction('b', [4, 0]), junction('c', [4, 3])],
+			walls: [wall('low', 'a', 'b'), wall('high', 'b', 'c', { base: 1 })],
+		});
+		expect(validateWallFirstTopology(document)).toMatchObject({
+			code: 'junction_mixed_base',
+			targetId: 'b',
+		});
+	});
+
+	it('compares bases on the exact stored value: an explicit 0 joins an absent base', () => {
+		const document = documentOf({
+			junctions: [junction('a', [0, 0]), junction('b', [4, 0]), junction('c', [4, 3])],
+			walls: [wall('low', 'a', 'b'), wall('zero', 'b', 'c', { base: 0 })],
+		});
+		expect(validateWallFirstTopology(document)).toBeUndefined();
+	});
+
+	it('refuses distinct bases closer than 1 mm, so classes never chain by tolerance', () => {
+		const near = line('near', [0, 5], [4, 5], { base: 1.0005, height: 1 });
+		const at = line('at', [0, 0], [4, 0], { base: 1, height: 1 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, at, near))).toMatchObject({
+			code: 'near_coincident_bases',
+		});
+		const apart = line('apart', [0, 5], [4, 5], { base: 1.001, height: 1 });
+		expect(validateWallFirstTopology(withLines({ junctions: [], walls: [] }, at, apart))).toBeUndefined();
+	});
+
+	it('refuses a Space that closes against another class', () => {
+		const document = documentOf({
+			junctions: [
+				junction('a', [0, 0]),
+				junction('b', [4, 0]),
+				junction('c', [4, 3]),
+				junction('d', [0, 3]),
+			],
+			walls: [wall('low', 'a', 'b'), wall('high', 'c', 'd', { base: 1 })],
+			rooms: [
+				{
+					id: 'space',
+					name: 'Space',
+					boundary: [
+						{ wallId: 'low', direction: 'forward' },
+						{ wallId: 'high', direction: 'forward' },
+					],
+					virtualEdges: [
+						{ startJunctionId: 'b', endJunctionId: 'c' },
+						{ startJunctionId: 'd', endJunctionId: 'a' },
+					],
+					overhead: 'open-to-sky',
+				},
+			],
+		});
+		expect(validateWallFirstTopology(document)).toMatchObject({ code: 'space_mixed_base' });
+	});
+});
+
+describe('ML11a Room discovery and reconciliation per base class', () => {
+	const outer = ring('hall', [0, 0, 10, 8]);
+	const hall = documentOf({ junctions: outer.junctions, walls: outer.walls, rooms: [outer.room] });
+	// A mezzanine enclosure inside the hall, on a base above the floor.
+	const mezzanine = ring('mezz', [3, 3, 6, 5], { base: 2.4, height: 1.1 });
+	const withMezzanine = documentOf({
+		junctions: [...outer.junctions, ...mezzanine.junctions],
+		walls: [...outer.walls, ...mezzanine.walls],
+		rooms: [outer.room],
+	});
+
+	it('discovers a raised ring as its own face and leaves the outer face unchanged', () => {
+		expect(validateWallFirstTopology(withMezzanine)).toBeUndefined();
+		const alone = extractBoundaryCandidateFaces(hall);
+		const both = extractBoundaryCandidateFaces(withMezzanine);
+		const outerFace = alone.faces[0]!;
+		expect(both.faces).toHaveLength(2);
+		expect(both.faces.find((face) => face.key === outerFace.key)).toEqual(outerFace);
+		// Another class never holes a class's faces: no nesting is reported across classes.
+		expect(both.diagnostics.filter((entry) => entry.code === 'nested_boundary_loop')).toEqual([]);
+	});
+
+	it('the same ring on the hall base is nested in the one planar graph, as before ML11a', () => {
+		const flat = ring('mezz', [3, 3, 6, 5]);
+		const document = documentOf({
+			junctions: [...outer.junctions, ...flat.junctions],
+			walls: [...outer.walls, ...flat.walls],
+			rooms: [outer.room],
+		});
+		const extraction = extractBoundaryCandidateFaces(document);
+		expect(extraction.diagnostics.map((entry) => entry.code)).toContain('nested_boundary_loop');
+	});
+
+	it('births an independent raised Room and carries the outer class untouched', () => {
+		const { result, counts } = counting(() => reconcileIdentity(hall, withMezzanine));
+		if ('rejection' in result) throw new Error(result.rejection.message);
+		expect(result.document.rooms).toHaveLength(2);
+		expect(result.document.rooms[0]).toBe(outer.room);
+		const raised = result.document.rooms[1]!;
+		expect(raised.boundary.map((ref) => ref.wallId).sort()).toEqual(mezzanine.walls.map((entry) => entry.id).sort());
+		expect(counts.get('reconcile:base-class')).toBe(1);
+		expect(counts.get('reconcile:base-class-carried')).toBe(1);
+	});
+
+	it('an edit in one class leaves the other class reconciliation untouched, by counters', () => {
+		const baseline = documentOf({
+			junctions: withMezzanine.junctions,
+			walls: withMezzanine.walls,
+			rooms: [outer.room, mezzanine.room],
+		});
+		// Widen the mezzanine: move two of its Junctions.
+		const moved = baseline.junctions.map((entry) =>
+			entry.id === 'mezz-j1' || entry.id === 'mezz-j2'
+				? { ...entry, point: [7, entry.point[1]] as LayoutVec2 }
+				: entry,
+		);
+		const candidate = { ...baseline, junctions: moved };
+		const { result, counts } = counting(() => reconcileIdentity(baseline, candidate));
+		if ('rejection' in result) throw new Error(result.rejection.message);
+		expect(counts.get('reconcile:base-class')).toBe(1);
+		expect(counts.get('reconcile:base-class-carried')).toBe(1);
+		expect(result.document.rooms[0]).toBe(outer.room);
+		expect(result.document.rooms[1]!.id).toBe(mezzanine.room.id);
+
+		// And the converse: an edit in the hall class carries the mezzanine.
+		const hallMoved = baseline.junctions.map((entry) =>
+			entry.id === 'hall-j2' ? { ...entry, point: [11, 9] as LayoutVec2 } : entry,
+		);
+		const converse = counting(() => reconcileIdentity(baseline, { ...baseline, junctions: hallMoved }));
+		if ('rejection' in converse.result) throw new Error(converse.result.rejection.message);
+		expect(converse.result.document.rooms[1]).toBe(mezzanine.room);
+		expect(converse.counts.get('reconcile:base-class')).toBe(1);
+		expect(converse.counts.get('reconcile:base-class-carried')).toBe(1);
+	});
+
+	it('refuses a lineage component that spans two classes', () => {
+		const extraction = extractBoundaryCandidateFaces(withMezzanine);
+		const result = reconcileRooms({
+			baseline: hall,
+			candidateDocument: withMezzanine,
+			extraction,
+			components: [
+				{ candidateFaceKeys: extraction.faces.map((face) => face.key), predecessorRoomIds: [outer.room.id] },
+			],
+			allocator: createAuthoringRoomAllocator(captureFor('ml11a-span-test')),
+		});
+		expect('rejection' in result && result.rejection.code).toBe('unsupported_component');
+	});
+
+	it('a raised partition across the hall does not split the hall Room', () => {
+		const partition = line('partition', [0, 4], [10, 4], { base: 3, height: 1 });
+		const document = withLines(
+			{ junctions: outer.junctions, walls: outer.walls, rooms: [outer.room] },
+			partition,
+		);
+		expect(validateWallFirstTopology(document)).toBeUndefined();
+		const extraction = extractBoundaryCandidateFaces(document);
+		expect(extraction.faces.map((face) => face.key)).toEqual(
+			extractBoundaryCandidateFaces(hall).faces.map((face) => face.key),
+		);
+	});
+});
