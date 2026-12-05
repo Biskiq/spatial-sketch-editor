@@ -56,6 +56,7 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
 	'lib/authoring/stage/section/section-sheet-scene.ts': { count: 1, owner: 'Section vellum (SL3c)' },
 	'lib/authoring/stage/cutaway/StageCutawayLayer.svelte': { count: 2, owner: 'cutaway ink (stub caps, seam faces)' },
 	'lib/authoring/stage/shell/StageWallDevelopment.svelte': { count: 1, owner: 'development overlay' },
+	'lib/authoring/stage/shell/StageRoomUnroll.svelte': { count: 1, owner: 'Room strip vellum' },
 	'lib/authoring/stage/shell/StageCelestialDial.svelte': { count: 1, owner: 'Celestial Dial ink' },
 	'lib/authoring/stage/shell/StageWallPin.svelte': { count: 1, owner: 'pin gizmo' },
 };

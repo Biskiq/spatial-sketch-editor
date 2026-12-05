@@ -20,10 +20,10 @@
 	const HEADER_FIELD_IDS: ReadonlySet<string> = new Set(['name', 'kind']);
 
 	const FUNCTIONS: Readonly<Record<'wall' | 'room' | 'opening' | 'object', readonly string[]>> = {
-		// Face this wall is built: the Layout adapter contributes it as a real Card
-		// action, so the disabled placeholder would duplicate it.
-		wall: ['Unroll the room', 'Section through here', 'Paint…', 'Present this in Experience'],
-		room: ['Unroll the room', 'Section through here', 'Paint floor…', 'Present this in Experience'],
+		// Face this wall and Unroll the room are real Card actions now, so the
+		// disabled placeholders would duplicate them.
+		wall: ['Section through here', 'Paint…', 'Present this in Experience'],
+		room: ['Section through here', 'Paint floor…', 'Present this in Experience'],
 		opening: ['Face this opening', 'Section through here', 'Present this in Experience'],
 		object: ['Face this', 'Section through here', 'Paint…', 'Present this in Experience']
 	};
