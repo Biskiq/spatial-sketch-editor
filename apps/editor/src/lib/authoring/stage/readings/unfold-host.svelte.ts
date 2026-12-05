@@ -2,7 +2,11 @@ import { eyeOfInspectionPose, fovYDegreesOf } from '@portfolio/camera-core/viewp
 import { wallUnfoldShouldReturn, wallUnfoldViewCentreStation } from '$lib/layout/wall-unfold';
 import { buildRoomUnrollStrip } from '$lib/layout/room-unroll';
 import { wallUnfold } from '../../layout/wall-unfold-store.svelte';
-import { roomUnroll, roomUnrollRebuild } from '../../layout/room-unroll-store.svelte';
+import {
+	applyRoomUnrollRebuild,
+	roomUnroll,
+	roomUnrollRebuild,
+} from '../../layout/room-unroll-store.svelte';
 import { wallBaseY } from '../subject-base';
 import { stageLayout, stageUnitRevision } from '../unit-stage-source';
 import { contribution } from '../../workspace/region-ownership';
@@ -81,8 +85,8 @@ export function createUnfoldHost(input: {
 	 * Rebuild the live strip from the accepted revision, once per layout change.
 	 * A Room that disappears, or a boundary or starting Wall that no longer
 	 * composes, ends the reading: the last strip never stays pickable after an
-	 * accepted edit has invalidated it. A valid edit keeps the session and its
-	 * entry; only the strip is rebuilt.
+	 * accepted edit has invalidated it. A valid edit keeps the session; only the
+	 * strip is rebuilt.
 	 */
 	function attachRoomSync(): void {
 		let syncedRoom: string | null = null;
@@ -102,19 +106,14 @@ export function createUnfoldHost(input: {
 			const snapshot = input.snapshot();
 			if (snapshot === null) return;
 			const roomIds = new Set(snapshot.domain.geometry.rooms.map((room) => room.roomId));
-			const invalidation = roomUnroll.invalidation({ roomIds });
 			const revision = stageUnitRevision(snapshot, 'layout');
-			// A valid revision the strip already matches needs no rebuild; an
-			// invalidation is never skipped by revision gating.
-			if (
-				invalidation.kind === 'valid' &&
-				syncedRoom === state.roomId &&
-				syncedRevision === revision
-			)
+			// A valid revision the strip already matches needs no rebuild; a missing
+			// Room or a changed revision always goes through the decision.
+			if (roomIds.has(state.roomId) && syncedRoom === state.roomId && syncedRevision === revision)
 				return;
 			const rebuilt = roomUnrollRebuild({
 				state,
-				invalidation,
+				roomIds,
 				read: () => {
 					const document = stageLayout(snapshot);
 					return buildRoomUnrollStrip({
@@ -128,8 +127,7 @@ export function createUnfoldHost(input: {
 			});
 			syncedRoom = state.roomId;
 			syncedRevision = revision;
-			if (rebuilt.kind === 'sync') roomUnroll.sync(rebuilt.strip);
-			else if (rebuilt.kind === 'end') roomUnroll.exit();
+			applyRoomUnrollRebuild(rebuilt);
 		});
 	}
 

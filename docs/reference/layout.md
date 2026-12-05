@@ -297,8 +297,9 @@ words; a Wall that is not on the Space's boundary refuses rather than starting e
 picks the canonical Wall, or the Opening whose **displayed** band contains the ray's hit on the
 panel's sheet plane; a press in Plan belongs to the Plan, because the strip draws nothing there.
 **Camera:** the reading makes no intent — entering and Put back leave the standpoint exactly where
-it is. The strip contributes no bounds to **Fit**; framing stays explicit through **Face this wall**
-or manual navigation, never an automatic consequence of entering. When an accepted revision removes the Room, replaces the document or makes
+it is. The strip contributes no bounds to **Fit**; framing stays explicit through **Face this wall**,
+which squares up to the selected Wall's developed panel while the strip is open, or manual
+navigation, never an automatic consequence of entering. When an accepted revision removes the Room, replaces the document or makes
 the boundary (or its starting Wall) stop composing, the reading ends rather than leaving the last
 strip pickable; a valid edit rebuilds it and keeps the session.
 

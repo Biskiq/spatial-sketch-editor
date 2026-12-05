@@ -40,6 +40,7 @@ import {
 	roomUnrollGapLabel,
 	roomUnrollWorldPoint,
 } from '$lib/layout/room-unroll-pick';
+import { roomUnrollFaceFrame } from '$lib/layout/wall-face';
 import { wallUnfoldSamples } from '$lib/layout/wall-unfold';
 
 import { emptyLayout, layoutEnclosure } from '../../kit';
@@ -99,8 +100,6 @@ function withOpening(
 		readonly wallId: string;
 		readonly offset: number;
 		readonly width: number;
-		readonly height?: number;
-		readonly sillHeight?: number;
 		readonly profile?: 'rectangular' | 'rounded' | 'pointed';
 	},
 ): LayoutDocumentWallFirst {
@@ -111,8 +110,8 @@ function withOpening(
 			kind: 'window',
 			offset: input.offset,
 			width: input.width,
-			height: input.height ?? 1.2,
-			sillHeight: input.sillHeight ?? 1,
+			height: 1.2,
+			sillHeight: 1,
 			profile: input.profile ?? 'rectangular',
 		},
 		mintLayoutIdCapture(() => `opening-${input.wallId}`),
@@ -571,6 +570,23 @@ describe('Room Unroll reversed traversal', () => {
 		expect(mirrored.profileShape!.topBoundary.map(([station]) => Number(station.toFixed(6)))).toEqual([
 			0, 0.7, 1,
 		]);
+	});
+});
+
+describe('Room Unroll Face frame', () => {
+	it('supplies the displayed panel bounds and the Room-side look', () => {
+		const strip = stripOf(layoutEnclosure(RECTANGLE));
+		const panel = wallPanels(strip)[1]!;
+		const frame = roomUnrollFaceFrame({ strip, panel });
+		expect(frame).not.toBeNull();
+		expect(frame!.look).toEqual([-strip.frame.lateral[0], 0, -strip.frame.lateral[1]]);
+		const along = (point: readonly [number, number, number]) =>
+			point[0] * strip.frame.direction[0] + point[2] * strip.frame.direction[1];
+		expect((along(frame!.bounds.min) + along(frame!.bounds.max)) / 2).toBeCloseTo(
+			panel.stripStart + panel.lengthMeters / 2,
+			6,
+		);
+		expect(frame!.bounds.max[1]).toBeGreaterThanOrEqual(panel.baseY + panel.heightMeters);
 	});
 });
 

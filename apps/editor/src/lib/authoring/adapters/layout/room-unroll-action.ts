@@ -3,8 +3,7 @@
  *
  * A reading, not an edit: it builds the strip from the accepted revision and
  * opens the session, or puts the live one away. Nothing here writes the
- * document, history, Save or the Camera; the route's camera port owns the one
- * entry fit and the exact return.
+ * document, history, Save or the Camera; framing stays the explicit Face action.
  *
  * The start Wall is the one the creator already selected when they came from a
  * Wall, and the first boundary Wall otherwise. That is the approved ordering
@@ -14,7 +13,9 @@ import {
 	buildRoomUnrollStrip,
 	isRoomUnrollStrip,
 	type RoomUnrollBuild,
+	type RoomUnrollWallPanel,
 } from '$lib/layout/room-unroll';
+import { roomUnrollFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
 import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
 import { stageLayout, wallBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import type {
@@ -80,4 +81,25 @@ export function roomBoundingWall(input: {
 		}
 	}
 	return null;
+}
+
+/**
+ * The selected Wall's developed panel frame while its Room's strip is live, or
+ * `null` when no strip is open or this Wall is not on it. Face reads this instead
+ * of the hidden canonical Wall's place, so it squares up to the panel the
+ * creator is actually looking at.
+ */
+export function roomUnrollFaceFrameFor(
+	wallId: string,
+	reading: 'plan' | '3d',
+): WallFaceFrame | null {
+	// Plan draws no strip, so only the 3D reading faces its developed panel.
+	if (reading === 'plan') return null;
+	const state = roomUnroll.state;
+	if (state === null) return null;
+	const panel = state.strip.panels.find(
+		(candidate): candidate is RoomUnrollWallPanel =>
+			candidate.kind === 'wall' && candidate.wallId === wallId,
+	);
+	return panel === undefined ? null : roomUnrollFaceFrame({ strip: state.strip, panel });
 }
