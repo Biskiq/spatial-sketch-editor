@@ -257,10 +257,10 @@ export function rootContactOf(entity: SceneEntity, host: ArchitecturalMovementHo
 	}
 
 	const resource = entity.kind === 'model' ? (host.modelResource?.(entity) ?? null) : null;
-	const contact =
-		entity.kind === 'assembly'
-			? (local?.min[1] ?? null)
-			: sceneRootContactMinY(entity, resource?.contactMinY ?? null);
+	const contact = sceneRootContactMinY(
+		entity,
+		entity.kind === 'assembly' ? (local?.min[1] ?? null) : (resource?.contactMinY ?? null),
+	);
 	if (contact === null || !upright) return { kind: 'unknown', bounds };
 	const plane = entity.position[1] + contact * scale;
 	const resting = (

@@ -26,10 +26,12 @@ import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
 import { createSceneSession, publishSceneSurface, sceneEntityReference, sceneReadingKey, type SceneWritePort } from '$lib/authoring/adapters/scene/placement';
-import { stageLayout, stageScene } from '$lib/authoring/stage/unit-stage-source';
+import { stageEnvelope, stageLayout, stageScene } from '$lib/authoring/stage/unit-stage-source';
 import { createAdapter } from '$lib/authoring/adapters/scene.adapter';
 import { sceneObjectCommands } from '../__fixtures__/scene-object-commands';
 import { sceneObjectCardController } from '$lib/authoring/adapters/scene/object-card';
+import { assemblyOf, changeAssemblyPart, promoteObject } from '$lib/authoring/adapters/scene/assembly-commands';
+import { restingObjectsOnFloorRegion } from '$lib/authoring/adapters/layout/region-resting';
 import { SCENE_OBJECT_MARK } from '$lib/authoring/adapters/scene/object-marks';
 import { armTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
 import { captureUnitSave } from '@portfolio/project-model/units';
@@ -201,6 +203,47 @@ describe('card and history', () => {
 			// Per-axis rays belong to native forms.
 			expect(form.marks.has('scene-form-mark-width')).toBe(true);
 			expect(box.marks.has('scene-form-mark-width')).toBe(false);
+		} finally { facade.dispose(); }
+	});
+
+	it('counts the exact assembly contact and leaves source, locks and Undo unchanged for an identical part edit', async () => {
+		const root = { ...nativeForm('plan', 4), position: [4, 1.6, 3] as Vec3 };
+		const { facade, host } = await mounted(await supportedProject([root], undefined, {
+			footprint: [[2, 1], [5, 1], [5, 4], [2, 4]],
+			elevation: 0.6
+		}));
+		mountStageAdapter(facade, host, createAdapter);
+		const services = createStageAdapterServices(facade, host);
+		const platform = stageLayout(facade.snapshot()).regions[0]!.id;
+		const count = () => restingObjectsOnFloorRegion(facade.snapshot(), platform);
+		try {
+			expect(await promoteObject(services, root.id)).toMatchObject({ kind: 'installed' });
+			const elevated = facade.snapshot();
+			const part = assemblyOf(elevated, root.id)!.definition.components[0]!;
+			expect(count()).toBe(0);
+
+			const resting = { ...part, position: [0, -1, 0] as Vec3 };
+			expect(await changeAssemblyPart(services, elevated, root.id, part.id, 'revise', resting))
+				.toMatchObject({ kind: 'installed' });
+			expect(count()).toBe(1);
+			const accepted = facade.snapshot();
+			const source = stageEnvelope(accepted);
+			const history = host.history();
+
+			// A value-identical clone exercises the planner, independent of Card input guards.
+			const result = await changeAssemblyPart(
+				services, accepted, root.id, part.id, 'revise', structuredClone(resting),
+			);
+			expect(result).toMatchObject({ kind: 'no-op', revision: accepted.acceptedRevision });
+			expect(facade.snapshot()).toBe(accepted);
+			expect(stageEnvelope(facade.snapshot()).units.resources).toBe(source.units.resources);
+			expect(stageEnvelope(facade.snapshot()).dependencyLock).toBe(source.dependencyLock);
+			expect(host.history()).toEqual(history);
+
+			expect((await host.undo()).kind).toBe('installed');
+			expect(count()).toBe(0);
+			expect((await host.redo()).kind).toBe('installed');
+			expect(count()).toBe(1);
 		} finally { facade.dispose(); }
 	});
 

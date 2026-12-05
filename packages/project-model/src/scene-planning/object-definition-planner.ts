@@ -18,6 +18,7 @@ import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../units/source';
 import type { ProjectEnvelope, TypedResource } from '../units/types';
 import { readObjectComponent, readObjectDefinition } from '../units/validate/object-definition';
 import { planDuplicateOne } from './operations/lifecycle';
+import { sameSceneValues } from './record-scope';
 
 export const EDIT_OBJECT_DEFINITION = 'edit-object-definition';
 
@@ -281,6 +282,8 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 				const updated = readObjectComponent(reader, input, '$.payload.component');
 				if (updated?.id !== id || reader.issues.length)
 					return refuse('invalid-component', 'Check the part source and pose.', reader.issues);
+				if (action === 'revise' && captured.length === 0 && sameSceneValues(component, updated))
+					return refuse('no_op', 'The part source and pose are unchanged.');
 				if (action === 'revise')
 					components = components.map((entry) => (entry.id === id ? updated : entry));
 				else components.push(updated);

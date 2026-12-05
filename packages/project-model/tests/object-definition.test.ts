@@ -9,6 +9,8 @@ import {
 	EDIT_OBJECT_DEFINITION,
 	objectDefinitionOf,
 	objectDefinitionBounds,
+	planGroupDuplicate,
+	planGroupTransform,
 	type ObjectComponent,
 } from '@portfolio/project-model/scene-planning';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
@@ -55,20 +57,20 @@ const initial: SceneFormEntity = {
 	},
 };
 
-async function setup() {
+async function setup(layout = createEmptyWallFirstLayoutDocument(), form = initial) {
 	const source = await createProjectEnvelope({
 		id: 'table-project',
 		name: 'Assembly witness',
 		acceptedRevision: { projectId: 'table-project', revisionId: 'opening' },
 		dependencyLock: { formatVersion: 1, entries: [] },
-		layout: { unitId: 'layout', data: createEmptyWallFirstLayoutDocument() },
+		layout: { unitId: 'layout', data: layout },
 		scene: {
 			unitId: 'scene',
 			data: {
 				formatVersion: SCENE_UNIT_FORMAT_VERSION,
 				textures: [],
 				materials: [],
-				entities: [initial],
+				entities: [form],
 			},
 		},
 		camera: {
@@ -170,6 +172,102 @@ function part(id: string, name: string, x: number, z: number): ObjectComponent {
 }
 
 describe('local object definitions', () => {
+	it('refuses legacy group motion and copying for an assembly with captured contact', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		const source = host.current();
+		const { root, definition: table } = definition(source);
+		const neighbor = { ...initial, id: 'neighbor' };
+		const clusterId = 'mixed-group';
+		const context = {
+			layout: source.units.layout.data,
+			scene: {
+				...source.units.scene.data,
+				entities: [root, neighbor],
+				clusters: [{ id: clusterId, name: 'Mixed group', memberIds: [root.id, neighbor.id] }],
+			},
+			sourceContentId: source.units.scene.header.contentRevision,
+		};
+		const contacts = [
+			{ entityId: root.id, contactMinY: objectDefinitionBounds(table).min[1] },
+			{ entityId: neighbor.id, contactMinY: 0 },
+		];
+		const expected = { kind: 'rejected', code: 'unsupported-transform' };
+		expect(
+			planGroupTransform({ context, clusterId, contacts, motion: { kind: 'turn', yaw: 0.3 } }),
+		).toMatchObject(expected);
+		expect(
+			planGroupDuplicate({
+				context,
+				clusterId,
+				contacts,
+				newClusterId: 'copied-group',
+				copies: [root, neighbor].map(({ id }) => ({ sourceEntityId: id, entityId: `${id}-copy` })),
+				wallMounted: true,
+			}),
+		).toMatchObject(expected);
+	});
+
+	it.each([
+		{ pivotY: 3.5, offsetY: -3.5, supportY: 0 },
+		{ pivotY: 1, offsetY: 2, supportY: 3 },
+	])(
+		'duplicates on the $supportY m level using contact with pivot at $pivotY m',
+		async ({ pivotY, offsetY, supportY }) => {
+			const layout = createEmptyWallFirstLayoutDocument();
+			layout.levels.push({ id: 'gallery', name: 'Gallery', elevation: 3 });
+			for (const level of layout.levels) {
+				layout.regions.push({
+					id: `slab-${level.id}`,
+					levelId: level.id,
+					name: `${level.name} slab`,
+					role: 'floor',
+					footprint: {
+						kind: 'polygon',
+						points: [
+							[0.5, 0.5],
+							[5, 0.5],
+							[5, 4],
+							[0.5, 4],
+						],
+					},
+					elevation: 0,
+					thickness: 0.2,
+					form: { kind: 'flat' },
+					intendedGaps: [],
+				});
+			}
+			const host = await setup(layout, { ...initial, position: [1, pivotY, 2] });
+			expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({
+				kind: 'admitted',
+			});
+			const part = {
+				...definition(host.current()).definition.components[0]!,
+				position: [0, offsetY, 0] as [number, number, number],
+			};
+			expect(await host.apply({ action: 'revise', component: part }, [], part.id)).toMatchObject({
+				kind: 'admitted',
+			});
+			const original = definition(host.current());
+			expect(pivotY + objectDefinitionBounds(original.definition).min[1]).toBeCloseTo(supportY);
+			expect(
+				await host.apply({ action: 'duplicate-object' }, [
+					id('scene-entity', 'copy'),
+					id('object-definition', 'copy-definition'),
+					id('object-component', 'copy-top'),
+				]),
+			).toMatchObject({ kind: 'admitted' });
+			const source = host.current();
+			const copy = source.units.scene.data.entities.find((entity) => entity.id === 'copy');
+			expect(copy).toMatchObject({ kind: 'assembly', position: [1.5, pivotY, 2.5] });
+			if (copy?.kind !== 'assembly') throw new Error('Expected a detached assembly copy');
+			const detached = objectDefinitionOf(source, copy)?.objectDefinition;
+			expect(detached?.components).toEqual([{ ...part, id: 'copy-top' }]);
+			expect(copy.position[1] + objectDefinitionBounds(detached!).min[1]).toBeCloseTo(supportY);
+			expect(definition(source)).toEqual(original);
+		},
+	);
+
 	it('promotes in place and round-trips a table with independently revised parts and exact closure', async () => {
 		const host = await setup();
 		expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({ kind: 'admitted' });

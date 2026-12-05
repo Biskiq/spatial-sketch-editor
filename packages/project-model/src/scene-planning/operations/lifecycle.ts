@@ -15,6 +15,7 @@ import {
 	upright,
 	entityScale,
 	readObject,
+	restingElevation,
 } from './support';
 import {
 	type SceneOperationResult,
@@ -96,7 +97,12 @@ export function planDuplicateOne(input: {
 	];
 	const assembly = target.entity.kind === 'assembly';
 	const support = assembly
-		? resolvePlacementSupport(input.context, point, target.entity.position[1], input.choice)
+		? resolvePlacementSupport(
+				input.context,
+				point,
+				restingElevation(target.entity, contact.value),
+				input.choice,
+			)
 		: resolveDestinationSupport({
 				context: input.context,
 				entity: target.entity,
