@@ -116,7 +116,7 @@ Core only, on fixtures, no editor change.
 | **SP-plan** | Encoding of a boundary with Wall-side and virtual edges; the stated overhead intent; reconciliation changes; the non-overlap gate; Index, Card and Paint-scope consequences; visitor parity | S2 |
 | **SP1** | An opened Room stays the same Space. Virtual edges drawn, moved and replaced by Walls. **Overhead: Closed \| Open to sky**. **Remove space** | SP-plan |
 | **SP2** | **Room** tool: make a Space from partial Walls, with a proposed closure and a drawn open side | SP1 |
-| **SP3** | A Space that follows a floor region (Terrace tool) | SP1, V1 |
+| **SP3** | A Space that follows a floor region (Terrace tool); blueprint in [sp3-plan-floor-spaces.md](./sp3-plan-floor-spaces.md) | SP1, V1, ML4 |
 
 **Acceptance.**
 
