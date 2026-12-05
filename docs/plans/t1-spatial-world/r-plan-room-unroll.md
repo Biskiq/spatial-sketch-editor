@@ -303,15 +303,19 @@ answers `getContext('webgpu')`). Images live under [`evidence/`](./evidence).
    the strip and the Walls return: `r-room-unroll-put-back.png`, `r-room-unroll-restored.png`.
 5. **Console** — no errors from entry, press or Put back; the only entry is the browser refusing the
    `beforeunload` confirm on reload.
-6. **Review round witness** — an asymmetric sloped Wall on a reversed cycle draws its high end at the
-   strip's first edge (`r-room-unroll-reversed-slope.png`); a Plan press with the session live selects
-   the Plan's own subject and not the invisible strip; entry and **Put back** leave the Camera
-   standpoint bit-identical (`r-room-unroll-camera-stationary.png`). Recorded after the D5/D6/D7
-   corrections; the earlier full campaign was not repeated.
+6. **Review round witness** — a rectangular Room (20.48 m²) on the live WebGPU stage: before entry
+   (`r-room-unroll-entry-camera.png`) and after **Unroll the room** from the Room Card's `•••`
+   (`r-room-unroll-strip-camera.png`). Pixel comparison of a 250 × 250 floor-grid crop away from
+   the strip is byte-identical before and after entry (0 changed pixels), so the Camera did not fit,
+   capture or move; **Put back** then changed **0** pixels across the whole stage crop, so the round
+   trip leaves the standpoint exactly where it was. No console errors. The asymmetric-slope and
+   Plan-press seams are proved by the deterministic regressions above; the earlier full browser
+   campaign was not repeated.
 
 Not exercised in this pass (covered by the deterministic suites, not by a browser run): the L-shaped
 six-panel Room, a curved Wall, the erased-Wall gap label, an Opening press, a shared-Wall start, a
-live edit while unrolled, iPad width, and the raised-datum fixture. The reading is a session value,
+live edit while unrolled, an asymmetric-slope render, a Plan press with a live session, iPad width,
+and the raised-datum fixture. The reading is a session value,
 so a reload drops it by construction; the lifecycle clear is covered by `room-unroll-store.test.ts`
 and `layout-readings-lifecycle`'s case.
 

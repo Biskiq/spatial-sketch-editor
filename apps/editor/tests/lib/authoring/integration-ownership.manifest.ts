@@ -458,10 +458,10 @@ export const SINGLETON_MEMBERS = {
 		read: ['reading', 'isActive', 'section']
 	},
 	roomUnroll: {
-		lifecycle: ['clear', 'setCameraPort'],
+		lifecycle: ['clear'],
 		sync: ['sync'],
 		intent: ['enter', 'exit'],
-		read: ['state', 'isActive']
+		read: ['state', 'isActive', 'invalidation']
 	},
 	wallUnfold: {
 		lifecycle: ['setCameraExecutor'],

@@ -854,6 +854,6 @@ describe('Ink row, constrained Index and scrim (R217.S23)', () => {
 		expect(host.match(/roomUnroll\.exit\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
 
 		// A live strip behind a Plan frame draws nothing, so it must not take a press.
-		expect(press).toContain("current.reading === 'plan'");
+		expect(press).toContain("current.settledReading === 'plan'");
 	});
 });
