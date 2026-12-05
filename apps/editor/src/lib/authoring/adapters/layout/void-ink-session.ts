@@ -25,11 +25,13 @@ import {
 	type GestureAcquisition,
 } from '$lib/authoring/stage/stage-adapter-host';
 
+import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 import type { LayoutSessionPorts } from './session-ports';
 import { candidatePreviewOf } from './candidate-preview';
 import { pointerViewportRay, pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import { voidCreateIntent, voidIdFromCapture } from './void-planners';
+import { labelVoidColumn } from './layout-void-card-actions';
 
 /** The smallest opening the tool authors, in meters. */
 export const VOID_MIN_SIDE_METERS = 0.05;
@@ -101,24 +103,18 @@ type Press = {
 };
 
 export function createVoidInkSession(
-	ports: Pick<LayoutSessionPorts, 'services' | 'document' | 'levelId' | 'inkTaskOpen'> & {
+	ports: Pick<LayoutSessionPorts, 'services' | 'levelId' | 'inkTaskOpen'> & {
 		readonly publish: () => void;
 		readonly select: (sourceKind: 'void', sourceId: string) => void;
 	},
 ) {
-	const { services, document, levelId } = ports;
 	/**
-	 * The adapter's `document` can be the working Level projection; discovery
-	 * and acceptance read the full Layout document so a carrier picked on
-	 * another Level is a real Region with its authored name, and the created
-	 * opening is authored on that carrier's Level.
+	 * Discovery and identity read the full accepted Layout from the Stage
+	 * snapshot, never the binding's working-Level projection: a carrier or Room
+	 * on another Level is then a real record with its authored name, and the
+	 * created opening is authored on that carrier's Level.
 	 */
-	function fullDocument() {
-		// The binding context can be scoped to the working Level. Discovery still
-		// uses compiled geometry for Levels and elevations; this document supplies
-		// the authored names and forms available to the binding.
-		return document;
-	}
+	const { services, levelId } = ports;
 	let points: LayoutVec2[] = [];
 	let hoverPoint: LayoutVec2 | null = null;
 	let press: Press | null = null;
@@ -136,6 +132,12 @@ export function createVoidInkSession(
 		readonly ring: readonly LayoutVec2[];
 		readonly column: NonNullable<ReturnType<typeof discoverVoidColumn>>;
 		readonly chosen: Set<string>;
+		/**
+		 * The Layout content revision discovery read. The reviewed targets, span
+		 * and host elevation are facts of that revision only: Create submits
+		 * against it, and a proposal outliving it is dropped, never re-aimed.
+		 */
+		readonly contentRevision: string;
 	} | null = null;
 
 	function publish(): void {
@@ -205,17 +207,20 @@ export function createVoidInkSession(
 			(Math.min(...xs) + Math.max(...xs)) / 2,
 			(Math.min(...zs) + Math.max(...zs)) / 2,
 		];
-		const column = discoverVoidColumn(fullDocument(), services.stage.snapshot().domain.geometry, {
+		const discoveredFrom = services.stage.snapshot();
+		const document = stageLayout(discoveredFrom);
+		const discovered = discoverVoidColumn(document, discoveredFrom.domain.geometry, {
 			levelId,
 			contour: { kind: 'rectangle', center, width, depth, rotation: 0 },
 			...(hostRegionId === null ? {} : { hostRegionId }),
 			horizonMeters: sheetWorldHeight(),
 		});
+		const column = discovered === null ? null : labelVoidColumn(document, discovered);
 		if (column === null) {
 			const picked =
 				hostRegionId === null
 					? undefined
-					: fullDocument().regions.find((region) => region.id === hostRegionId);
+					: document.regions.find((region) => region.id === hostRegionId);
 			refusal =
 				picked !== undefined && picked.form.kind !== 'flat'
 					? 'Skylights through sloped roofs come later.'
@@ -238,6 +243,7 @@ export function createVoidInkSession(
 			ring,
 			column,
 			chosen: new Set(column.targets.map(({ regionId }) => regionId)),
+			contentRevision: stageUnitRevision(discoveredFrom, 'layout'),
 		};
 		points = [
 			[center[0] - width / 2, center[1] - depth / 2],
@@ -270,11 +276,18 @@ export function createVoidInkSession(
 			publish();
 			return;
 		}
+		const snapshot = services.stage.snapshot();
+		if (stageUnitRevision(snapshot, 'layout') !== proposal.contentRevision) {
+			pending = null;
+			points = [];
+			refusal = 'The layout changed while this opening was in review. Draw it again.';
+			publish();
+			return;
+		}
 		committing = true;
 		try {
-			const snapshot = services.stage.snapshot();
 			const voidCapture = capture ?? mintLayoutIdCapture();
-			const voidId = voidIdFromCapture(fullDocument(), voidCapture);
+			const voidId = voidIdFromCapture(stageLayout(snapshot), voidCapture);
 			const outcome = await services.authoring.accept(
 				voidCreateIntent({
 					voidId,
@@ -290,7 +303,7 @@ export function createVoidInkSession(
 					operationId: globalThis.crypto.randomUUID(),
 					projectId: snapshot.acceptedRevision.projectId,
 					revisionId: services.authoring.acceptedRevision().revisionId,
-					contentRevision: stageUnitRevision(snapshot, 'layout'),
+					contentRevision: proposal.contentRevision,
 				}),
 			);
 			if (outcome.kind === 'refused') {
@@ -321,7 +334,12 @@ export function createVoidInkSession(
 	function pointer(intent: StagePointerIntent, ctx: StageAdapterContext): boolean {
 		if (!ports.inkTaskOpen()) return false;
 		if (intent.phase === 'cancel') {
-			clear();
+			// A cancelled press ends the press. A proposal in review is not a
+			// press: it ends only through Create, Esc, Backtrack or the tool.
+			if (pending !== null) {
+				press = null;
+				endLease();
+			} else clear();
 			publish();
 			return true;
 		}
@@ -468,7 +486,6 @@ export function createVoidInkSession(
 		if (ring.length < 3) return [];
 		const { world } = previewCoordinates(y);
 		const first = ring[0]!;
-		const last = ring.at(-1)!;
 		const elevation = drawWorldY ?? y + sheetLocalHeight();
 		return [
 			candidatePreviewOf({
@@ -476,7 +493,10 @@ export function createVoidInkSession(
 				role: 'subject',
 				geometry: {
 					polygons: [ring.map((point) => world(point, elevation))],
-					segments: [[world(last, elevation), world(first, elevation)]],
+					segments: ring.map((point, index) => [
+						world(point, elevation),
+						world(ring[(index + 1) % ring.length]!, elevation),
+					]),
 				},
 				labels: [{ world: world(first, elevation), text: 'Cut opening' }],
 			}),

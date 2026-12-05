@@ -10,6 +10,7 @@
 import {
 	discoverVoidColumn,
 	regionVerticalBand,
+	voidContourMeetsRegion,
 	type VoidColumn,
 	type VoidColumnObstruction,
 	type VoidColumnTarget,
@@ -26,7 +27,11 @@ import type {
 	StageCardAction,
 	StageCardActionOutcome,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import {
+	indexLabels,
+	stageLayout,
+	stageUnitRevision,
+} from '$lib/authoring/stage/stage-adapter-host';
 
 import {
 	LAYOUT_VOID_CUTS_KIND,
@@ -41,9 +46,15 @@ import {
 
 export type VoidTargetReading = {
 	readonly target: VoidColumnTarget;
-	/** The opening lists it, but the current contour no longer meets it. */
+	/** The opening's explicit `cuts` name it. */
 	readonly listed: boolean;
+	/**
+	 * The contour meets its footprint. This is exactly when the stage removes
+	 * its material: listed targets are cut through their full thickness.
+	 */
 	readonly met: boolean;
+	/** The authored span still reaches its band (a datum edit can break this). */
+	readonly reaches: boolean;
 };
 
 export type VoidCardModel = {
@@ -59,6 +70,51 @@ export type VoidCardModel = {
 	readonly worldBottom: number;
 	readonly worldTop: number;
 };
+
+/**
+ * The creator-facing names in a discovered column: the Index display label of
+ * each Region (its authored name, else `Region n`) and of each authored Room
+ * (else `Room n`), so the proposal and the Card never show a raw id. A compiled
+ * Room membrane with no authored Room keeps the discovery's Level-room name.
+ */
+export function voidColumnLabels(document: LayoutDocumentWallFirst): {
+	readonly region: (regionId: string) => string;
+	readonly obstruction: (obstruction: VoidColumnObstruction) => string;
+} {
+	const regions = indexLabels(
+		document.regions.map((region) => ({
+			identity: region.id,
+			kind: 'Region',
+			name: region.name ?? null,
+		})),
+	);
+	const rooms = indexLabels(
+		document.rooms.map((room) => ({ identity: room.id, kind: 'Room', name: room.name ?? null })),
+	);
+	const region = (regionId: string) => regions.get(regionId)?.label ?? 'Region';
+	return {
+		region,
+		obstruction: (obstruction) => {
+			if (obstruction.kind === 'region') return region(obstruction.id);
+			const room = rooms.get(obstruction.id)?.label;
+			if (room === undefined) return obstruction.name;
+			return `${room} ${obstruction.kind === 'room-floor' ? 'floor' : 'ceiling'}`;
+		},
+	};
+}
+
+/** The column with every target and obstruction named for the creator. */
+export function labelVoidColumn(document: LayoutDocumentWallFirst, column: VoidColumn): VoidColumn {
+	const labels = voidColumnLabels(document);
+	return {
+		...column,
+		targets: column.targets.map((target) => ({ ...target, name: labels.region(target.regionId) })),
+		obstructions: column.obstructions.map((obstruction) => ({
+			...obstruction,
+			name: labels.obstruction(obstruction),
+		})),
+	};
+}
 
 export function voidCardModel(
 	document: LayoutDocumentWallFirst,
@@ -79,39 +135,44 @@ export function voidCardModel(
 	const discovery = {
 		levelId: voidRecord.levelId,
 		contour: voidRecord.contour,
+		ownSpan: { bottom: worldSpan[0], top: worldSpan[1] },
 	};
-	const column =
+	const found =
 		document.regions.length === 0
 			? null
 			: (discoverVoidColumn(document, geometry, {
 					...discovery,
 					...(authoredHost === undefined ? {} : { hostRegionId: authoredHost.id }),
 				}) ?? discoverVoidColumn(document, geometry, discovery));
+	const column = found === null ? null : labelVoidColumn(document, found);
 	const listed = new Set(voidRecord.cuts);
-	// "Met" means the authored span still reaches the target's band as well as
-	// its contour: a listed target the span no longer reaches cuts no material.
-	const reaches = (target: VoidColumnTarget) =>
+	// The span does not gate an explicit target's cut; it only qualifies which
+	// unlisted carriers are worth offering and warns when a listed one is out
+	// of reach, matching the Level datum warning.
+	const reaches = (target: Pick<VoidColumnTarget, 'top' | 'bottom'>) =>
 		worldSpan[0] < target.top && worldSpan[1] > target.bottom;
 	const targets: VoidTargetReading[] = [];
 	for (const target of column?.targets ?? []) {
 		const isListed = listed.has(target.regionId);
 		if (!isListed && !reaches(target)) continue;
-		targets.push({ target, listed: isListed, met: reaches(target) });
+		targets.push({ target, listed: isListed, met: true, reaches: reaches(target) });
 	}
 	const discovered = new Set(targets.map(({ target }) => target.regionId));
 	for (const regionId of voidRecord.cuts) {
 		if (discovered.has(regionId)) continue;
 		const region = document.regions.find((candidate) => candidate.id === regionId);
+		const compiled = geometry.regions.find((candidate) => candidate.regionId === regionId);
+		const band = { top: compiled?.topY ?? worldSpan[1], bottom: compiled?.bottomY ?? worldSpan[0] };
 		targets.push({
 			target: {
 				regionId,
 				levelId: region?.levelId ?? voidRecord.levelId,
-				name: region?.name ?? regionId,
-				top: worldSpan[1],
-				bottom: worldSpan[0],
+				name: voidColumnLabels(document).region(regionId),
+				...band,
 			},
 			listed: true,
-			met: false,
+			met: voidContourMeetsRegion(geometry, voidRecord.contour, regionId),
+			reaches: compiled !== undefined && reaches(band),
 		});
 	}
 	return {

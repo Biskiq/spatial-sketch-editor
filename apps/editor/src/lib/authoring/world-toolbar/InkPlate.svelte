@@ -209,7 +209,7 @@
 				{#if voidProposal.obstructions.length > 0}
 					<span class="gl">
 						Stops at {voidProposal.obstructions[0]!.name}{#if voidProposal.obstructions.length > 1} · {voidProposal.obstructions.length - 1} lower
-							membrane{voidProposal.obstructions.length > 2 ? 's' : ''} stay whole{/if}
+							membrane{voidProposal.obstructions.length > 2 ? 's stay' : ' stays'} whole{/if}
 					</span>
 				{/if}
 			</div>

@@ -163,7 +163,6 @@ export function createInkSession(
 	/** ML10 — `Cut opening`, Box over flat carriers. */
 	const voidInk = createVoidInkSession({
 		services,
-		document,
 		levelId,
 		inkTaskOpen: ports.inkTaskOpen,
 		publish: () => publish(),
@@ -611,7 +610,7 @@ export function createInkSession(
 			},
 		};
 		publishInkSurface({ snapshot: snapshotForPalette, controller });
-		}
+	}
 	/** Append one deliberate point, closing the ring when it returns to the start. */
 	function appendInkPoint(next: ChainDraftPoint): void {
 		if (draft.points.length === 0) {

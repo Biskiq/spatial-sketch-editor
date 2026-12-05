@@ -109,7 +109,7 @@
 
 	function applySize() {
 		const current = model;
-		if (current === null) return;
+		if (current === null || (widthDraft === null && depthDraft === null)) return;
 		const width = numberOrNull(widthDraft) ?? current.width;
 		const depth = numberOrNull(depthDraft) ?? current.depth;
 		void run(() => edits.size(current.voidRecord.id, width, depth));
@@ -117,14 +117,14 @@
 
 	function applyRotation() {
 		const current = model;
-		if (current === null) return;
+		if (current === null || rotationDraft === null) return;
 		const degrees = numberOrNull(rotationDraft) ?? current.rotationDegrees;
 		void run(() => edits.rotation(current.voidRecord.id, degrees));
 	}
 
 	function applySpan() {
 		const current = model;
-		if (current === null) return;
+		if (current === null || (bottomDraft === null && topDraft === null)) return;
 		const bottom = numberOrNull(bottomDraft) ?? current.voidRecord.span.bottom;
 		const top = numberOrNull(topDraft) ?? current.voidRecord.span.top;
 		void run(() => edits.span(current.voidRecord.id, bottom, top));
@@ -144,6 +144,11 @@
 
 	function metres(value: number): string {
 		return value.toFixed(2);
+	}
+
+	/** An accepted field value without float noise: at most millimetres. */
+	function field(value: number): string {
+		return String(Number(value.toFixed(3)));
 	}
 </script>
 
@@ -165,7 +170,7 @@
 				<input
 					class="value"
 					inputmode="decimal"
-					value={widthDraft ?? String(model.width)}
+					value={widthDraft ?? field(model.width)}
 					oninput={(event) => (widthDraft = event.currentTarget.value)}
 					onblur={applySize}
 				/>
@@ -175,7 +180,7 @@
 				<input
 					class="value"
 					inputmode="decimal"
-					value={depthDraft ?? String(model.depth)}
+					value={depthDraft ?? field(model.depth)}
 					oninput={(event) => (depthDraft = event.currentTarget.value)}
 					onblur={applySize}
 				/>
@@ -195,7 +200,7 @@
 				<input
 					class="value"
 					inputmode="decimal"
-					value={bottomDraft ?? String(model.voidRecord.span.bottom)}
+					value={bottomDraft ?? field(model.voidRecord.span.bottom)}
 					oninput={(event) => (bottomDraft = event.currentTarget.value)}
 					onblur={applySpan}
 				/>
@@ -205,7 +210,7 @@
 				<input
 					class="value"
 					inputmode="decimal"
-					value={topDraft ?? String(model.voidRecord.span.top)}
+					value={topDraft ?? field(model.voidRecord.span.top)}
 					oninput={(event) => (topDraft = event.currentTarget.value)}
 					onblur={applySpan}
 				/>
@@ -225,6 +230,8 @@
 					<span>{reading.target.name}</span>
 					{#if reading.listed && !reading.met}
 						<span class="stale">No longer cuts {reading.target.name}</span>
+					{:else if reading.listed && !reading.reaches}
+						<span class="stale">Opening no longer reaches {reading.target.name}</span>
 					{:else if !reading.listed}
 						<span class="offer">Also cut {reading.target.name}</span>
 					{/if}
@@ -236,7 +243,7 @@
 			{#if model.obstructions.length > 0}
 				<p class="stops-at">
 					Stops at {model.obstructions[0]!.name}{#if model.obstructions.length > 1} · {model.obstructions.length - 1} lower
-						membrane{model.obstructions.length > 2 ? 's' : ''} stay whole{/if}
+						membrane{model.obstructions.length > 2 ? 's stay' : ' stays'} whole{/if}
 				</p>
 			{/if}
 		</div>

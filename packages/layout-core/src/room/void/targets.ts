@@ -23,6 +23,13 @@ type ColumnInput = {
 	 * not have a horizon (the authored Card, for example).
 	 */
 	readonly horizonMeters?: number;
+	/**
+	 * World span of the existing opening being re-read (its Card). Its own cut
+	 * has already removed the Room membrane under its contour from the compiled
+	 * surfaces; a membrane that span passes through still ends the column, so
+	 * the Card reports the same stop the pre-commit proposal did.
+	 */
+	readonly ownSpan?: { readonly bottom: number; readonly top: number };
 };
 
 type Candidate = {
@@ -48,11 +55,12 @@ type Candidate = {
  * stops at the nearest such obstruction — an authored storey floor, a generated
  * Room floor or a generated Room lid — and reports it rather than cutting it.
  *
- * The span reaches 0.01 m above the highest target top and 0.01 m below the
- * nearest obstruction's top surface, so the cut clears the material it names
- * and reaches the first membrane that ends the column. Membranes below that
- * one stay material: a stairwell through an upper slab stops at the ceiling
- * beneath it rather than also opening the ground floor.
+ * The span reaches 0.01 m above the highest target top. Below, it reaches
+ * 0.01 m below the nearest obstruction when that is a generated Room lid (the
+ * stairwell opens the ceiling beneath it) and stops 0.01 m above it when it is
+ * a floor, generated or authored, which stays whole. Membranes below the
+ * nearest one stay material: a stairwell through an upper slab never also
+ * opens the ground floor.
  *
  * Explicit targets only: this function proposes; `planCreateVoid` records.
  */
@@ -100,7 +108,13 @@ export function discoverVoidColumn(
 			storeyFloor(candidate, geometry) &&
 			candidate.bottom < host.bottom - EPSILON,
 	);
-	const generatedObstructions = roomObstructions(document, geometry, ring, host.bottom);
+	const generatedObstructions = roomObstructions(
+		document,
+		geometry,
+		ring,
+		host.bottom,
+		input.ownSpan,
+	);
 	const obstructions = dedupeObstructions([
 		...generatedObstructions,
 		...(authoredObstruction === undefined ? [] : [toAuthoredObstruction(authoredObstruction)]),
@@ -116,7 +130,10 @@ export function discoverVoidColumn(
 			(nearestTop === null || candidate.top > nearestTop + EPSILON),
 	);
 	if (targets.length === 0) return null;
-	const hostElevation = floorDatumOf(geometry, host.levelId) ?? level.elevation;
+	const hostElevation =
+		floorDatumOf(geometry, host.levelId) ??
+		document.levels.find(({ id }) => id === host.levelId)?.elevation ??
+		level.elevation;
 	const hostSpan = spanOfTargets(targets, obstructions, hostElevation);
 	if (hostSpan === null) return null;
 	return {
@@ -128,6 +145,21 @@ export function discoverVoidColumn(
 		obstructions,
 		span: hostSpan,
 	};
+}
+
+/**
+ * Does an authored rectangle still meet a compiled Region's footprint? This is
+ * the stage's own condition for a listed target losing material: `cuts` are
+ * explicit and full-thickness, so a target the span no longer reaches is still
+ * cut, while one the contour has left loses nothing.
+ */
+export function voidContourMeetsRegion(
+	geometry: CompiledLayoutGeometry,
+	contour: LayoutVoidContour,
+	regionId: string,
+): boolean {
+	const region = geometry.regions.find((candidate) => candidate.regionId === regionId);
+	return region !== undefined && voidMeetsFootprint(layoutVoidRing(contour), region.footprint);
 }
 
 /**
@@ -155,8 +187,15 @@ function spanOfTargets(
 	const stop =
 		obstructions.length === 0 ? lowestBottom : Math.max(...obstructions.map(({ top }) => top));
 	if (!(highestTop > stop + EPSILON)) return null;
+	// A Room lid ends the column by opening: a stairwell cuts the ceiling below
+	// it. A floor (generated or an authored storey slab) ends it by standing:
+	// the span stops just above it, so the stair below keeps its floor.
+	const nearestIsFloor = obstructions.some(
+		({ kind, top }) => kind !== 'room-lid' && Math.abs(top - stop) <= EPSILON,
+	);
+	const margin = nearestIsFloor ? -VOID_SPAN_MARGIN_METERS : VOID_SPAN_MARGIN_METERS;
 	return {
-		bottom: stop - levelElevation - VOID_SPAN_MARGIN_METERS,
+		bottom: stop - levelElevation - margin,
 		top: highestTop - levelElevation + VOID_SPAN_MARGIN_METERS,
 	};
 }
@@ -205,32 +244,44 @@ function roomObstructions(
 	geometry: CompiledLayoutGeometry,
 	ring: readonly LayoutVec2[],
 	hostBottom: number,
+	ownSpan: ColumnInput['ownSpan'],
 ): VoidColumnObstruction[] {
 	const obstructions: VoidColumnObstruction[] = [];
-	for (const surface of geometry.surfaces ?? []) {
-		const ref = surface.ref;
-		if (ref.kind !== 'room-floor' && ref.kind !== 'room-lid') continue;
-		if (!surface.pieces.some(({ ring: piece }) => voidMeetsFootprint(ring, piece))) continue;
-		const room = geometry.rooms.find(({ roomId }) => roomId === ref.roomId);
-		if (room === undefined) continue;
-		const top = ref.kind === 'room-floor' ? room.floorElevation : room.ceilingElevation;
-		if (!(top < hostBottom - EPSILON)) continue;
-		const authored = document.rooms.find(({ id }) => id === ref.roomId);
-		const levelName =
-			document.levels.find(({ id }) => id === room.floorId)?.name ??
-			`${room.floorId.charAt(0).toUpperCase()}${room.floorId.slice(1)}`;
-		// A compiled Room id is a wall-chain digest, not creator-facing text.
-		// Never leak it into the pre-commit obstruction disclosure.
-		const fallback = levelName === undefined ? 'Room' : `${levelName} room`;
-		const name = authored?.name?.trim() || fallback;
-		obstructions.push({
-			kind: ref.kind,
-			id: ref.roomId,
-			levelId: room.floorId,
-			name: `${name} ${ref.kind === 'room-floor' ? 'floor' : 'ceiling'}`,
-			top,
-			bottom: top,
-		});
+	const surfaces = geometry.surfaces ?? [];
+	for (const room of geometry.rooms) {
+		for (const kind of ['room-floor', 'room-lid'] as const) {
+			const top = kind === 'room-floor' ? room.floorElevation : room.ceilingElevation;
+			if (!(top < hostBottom - EPSILON)) continue;
+			const surface = surfaces.find(({ ref }) => ref.kind === kind && ref.roomId === room.roomId);
+			const remains =
+				surface?.pieces.some(({ ring: piece }) => voidMeetsFootprint(ring, piece)) ?? false;
+			// Re-reading an existing opening: its own cut removed the membrane
+			// pieces under its contour, yet that membrane is still what it reaches.
+			const planeExists =
+				surface !== undefined || kind === 'room-floor' || room.overhead === 'closed';
+			const ownCut =
+				ownSpan !== undefined &&
+				planeExists &&
+				ownSpan.bottom < top &&
+				top < ownSpan.top &&
+				voidMeetsFootprint(ring, kind === 'room-floor' ? room.floorPolygon : room.ceilingPolygon);
+			if (!remains && !ownCut) continue;
+			const authored = document.rooms.find(({ id }) => id === room.roomId);
+			const levelName =
+				document.levels.find(({ id }) => id === room.floorId)?.name ??
+				`${room.floorId.charAt(0).toUpperCase()}${room.floorId.slice(1)}`;
+			// A compiled Room id is a wall-chain digest, not creator-facing text.
+			// Never leak it into the pre-commit obstruction disclosure.
+			const name = authored?.name?.trim() || `${levelName} room`;
+			obstructions.push({
+				kind,
+				id: room.roomId,
+				levelId: room.floorId,
+				name: `${name} ${kind === 'room-floor' ? 'floor' : 'ceiling'}`,
+				top,
+				bottom: top,
+			});
+		}
 	}
 	return obstructions;
 }

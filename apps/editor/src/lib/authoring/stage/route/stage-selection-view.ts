@@ -369,15 +369,11 @@ export function createStageSelectionView() {
 			const selectionSet = input.selectionSet ?? [];
 			const isSelectionSet = input.selection === null && selectionSet.length >= 2;
 			const cardIdentity = ((): StageCardIdentity | null => {
-				if (isSelectionSet)
-					return {
-						sourceId: 'selection-set',
-						label: `${selectionSet.length} selected`,
-						kind: 'Selection',
-						status: 'Scene',
-					};
+				if (isSelectionSet) return selectionSetIdentity(selectionSet.length);
 				const selected = input.selection;
 				if (selected === null) return null;
+				const opening = openingCardIdentity(layoutPayload, selected.reference);
+				if (opening !== null) return opening;
 				const entry = entryMap.get(selectedLocatorId ?? '');
 				const label = labels.get(selectedLocatorId ?? '');
 				const domainWord = selected.reference.domain === 'layout' ? 'Layout' : 'Scene';
@@ -508,6 +504,43 @@ export function stageWorldCardView(input: StageWorldCardInput): StageWorldCardVi
 }
 
 /** ML8: a Level is no published subject; its Card names it from the Index. */
+function selectionSetIdentity(count: number): StageCardIdentity {
+	return {
+		sourceId: 'selection-set',
+		label: `${count} selected`,
+		kind: 'Selection',
+		status: 'Scene',
+	};
+}
+
+/**
+ * ML10 — an opening is not a Plan membership row, so the Index has no entry for
+ * it; its Card still reads `Opening` with its authored name or `Opening n`,
+ * never the domain word.
+ */
+function openingCardIdentity(
+	layout: ReturnType<typeof stageLayout> | null,
+	reference: StageSelectionEntry['reference'],
+): StageCardIdentity | null {
+	if (layout === null || reference.domain !== 'layout') return null;
+	if ((reference.subject.kind as string) !== 'void') return null;
+	const voidRecord = layout.voids.find(({ id }) => id === reference.subject.id);
+	if (voidRecord === undefined) return null;
+	const labels = indexLabels(
+		layout.voids.map((candidate) => ({
+			identity: candidate.id,
+			kind: 'Opening',
+			name: candidate.name ?? null,
+		})),
+	);
+	return {
+		sourceId: voidRecord.id,
+		label: labels.get(voidRecord.id)?.label ?? 'Opening',
+		kind: 'Opening',
+		status: 'Layout',
+	};
+}
+
 function levelIdentity(
 	worldIndex: WorldIndexModel,
 	reference: StageSelectionEntry['reference'],

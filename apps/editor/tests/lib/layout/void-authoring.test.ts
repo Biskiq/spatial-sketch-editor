@@ -26,9 +26,16 @@ import { createVoidInkSession, pickVoidCarrier } from '$lib/authoring/adapters/l
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 
+const layoutRevision = vi.hoisted(() => ({ current: 'test-content-revision' }));
 vi.mock('$lib/authoring/stage/unit-stage-source', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/authoring/stage/unit-stage-source')>();
-	return { ...actual, stageUnitRevision: () => 'test-content-revision' };
+	return {
+		...actual,
+		stageUnitRevision: () => layoutRevision.current,
+		// The harness Stage carries its full accepted Layout on the snapshot.
+		stageLayout: (snapshot: { layout?: unknown }) =>
+			snapshot.layout ?? actual.stageLayout(snapshot as never),
+	};
 });
 import { levelDatumOpeningWarnings } from '$lib/authoring/adapters/layout/level-card';
 
@@ -164,7 +171,7 @@ describe('ML10 Opening Card readings', () => {
 		expect(met.targets[0]).toMatchObject({
 			listed: true,
 			met: true,
-			target: { regionId: 'slab', name: 'slab' },
+			target: { regionId: 'slab', name: 'Region 1' },
 		});
 		expect(met.width).toBe(3);
 		expect(met.depth).toBe(2);
@@ -190,10 +197,27 @@ describe('ML10 Opening Card readings', () => {
 			...source,
 			voids: [{ ...source.voids[0]!, span: { bottom: -0.3, top: -0.26 } }],
 		};
+		// The span does not gate an explicit target: the stage still removes the
+		// slab's material, so the Card must not claim it is no longer cut.
 		expect(voidCardModel(shortSpan, geometryOf(shortSpan), shortSpan.voids[0]!).targets[0]).toMatchObject({
 			listed: true,
-			met: false,
+			met: true,
+			reaches: false,
 		});
+		const cutArea = (doc: LayoutDocumentWallFirst) =>
+			geometryOf(doc)
+				.regions.find(({ regionId }) => regionId === 'slab')!
+				.material!.pieces.reduce((total, ring) => {
+					let area = 0;
+					for (let i = 0; i < ring.length; i += 1) {
+						const [x0, z0] = ring[i]!;
+						const [x1, z1] = ring[(i + 1) % ring.length]!;
+						area += x0 * z1 - x1 * z0;
+					}
+					return total + Math.abs(area) / 2;
+				}, 0);
+		expect(cutArea(source)).toBeCloseTo(96 - 6, 9);
+		expect(cutArea(shortSpan)).toBeCloseTo(cutArea(source), 9);
 
 		const withFloor = document({
 			regions: [
@@ -211,7 +235,8 @@ describe('ML10 Opening Card readings', () => {
 			],
 		});
 		expect(voidCardModel(withFloor, geometryOf(withFloor), withFloor.voids[0]!).obstructions.map(({ name }) => name)).toEqual([
-			'ground-floor',
+			// An unnamed Region reads as its Index label, never its raw id.
+			'Region 1',
 		]);
 
 		// A picked lower carrier is still the Card's host: the column is not
@@ -267,7 +292,10 @@ describe('ML10 Opening Card readings', () => {
 			'slab',
 			'ground-ceiling',
 		]);
-		expect(model.targets.find(({ target }) => target.regionId === 'slab')!.met).toBe(false);
+		expect(model.targets.find(({ target }) => target.regionId === 'slab')).toMatchObject({
+			met: true,
+			reaches: false,
+		});
 		expect(
 			model.targets.find(({ target }) => target.regionId === 'ground-ceiling')!.met,
 		).toBe(true);
@@ -355,79 +383,85 @@ describe('ML10 Ink carrier plane', () => {
 	});
 });
 
+function proposalHarness() {
+	const base = document({ voids: [] });
+	const source: LayoutDocumentWallFirst = {
+		...base,
+		regions: [
+			...base.regions,
+			{
+				id: 'ground-ceiling',
+				levelId: 'ground',
+				role: 'overhead',
+				footprint: { kind: 'polygon', points: box(4, 3, 8, 5) },
+				elevation: 3.5,
+				thickness: 0.25,
+				form: { kind: 'flat' },
+				intendedGaps: [],
+			},
+		],
+	};
+	const geometry = geometryOf(source);
+	const accepted: {
+		readonly intent: {
+			readonly payload?: unknown;
+			readonly [key: string]: unknown;
+		};
+	}[] = [];
+	const selected: string[] = [];
+	const services = {
+		stage: {
+			notifySurfaceChange: () => {},
+			heightSheet: () => undefined,
+			snapshot: () => ({
+				layout: source,
+				domain: { datumMeters: 4, geometry, unitRevisions: { layout: 1 } },
+				acceptedRevision: { projectId: 'project' },
+			}),
+			acquireGesture: () => ({
+				kind: 'granted',
+				owner: 'layout-void-draw',
+				lease: { active: true, release: () => {} },
+			}),
+		},
+		authoring: {
+			accept: async (intent: unknown) => {
+				accepted.push({ intent: intent as never });
+				return { kind: 'accepted' };
+			},
+			acceptedRevision: () => ({ revisionId: 'revision' }),
+		},
+	} as unknown as StageAdapterServices;
+	let cursor: [number, number] = [2, 3];
+	const context = {
+		evaluation: { rect: { left: 0, top: 0 } },
+		ray: () => ({}),
+		pickScene: () => ({
+			layoutKind: 'region',
+			layoutId: 'slab',
+			worldPoint: [2, 4, 3],
+		}),
+		intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
+			kind: 'intersected',
+			worldPoint: [cursor[0], plane.originMeters[1], cursor[1]],
+		}),
+	} as unknown as StageAdapterContext;
+	const session = createVoidInkSession({
+		services,
+		levelId: 'upper',
+		inkTaskOpen: () => true,
+		publish: () => {},
+		select: (kind, id) => selected.push(`${kind}:${id}`),
+	});
+return { session, accepted, selected, context, moveCursor: (next: [number, number]) => (cursor = next) };
+}
+
 describe('ML10 Ink pre-commit proposal', () => {
 	it('reviews discovered targets, excludes one, refuses an empty cuts list and then accepts', async () => {
-		const base = document({ voids: [] });
-		const source: LayoutDocumentWallFirst = {
-			...base,
-			regions: [
-				...base.regions,
-				{
-					id: 'ground-ceiling',
-					levelId: 'ground',
-					role: 'overhead',
-					footprint: { kind: 'polygon', points: box(4, 3, 8, 5) },
-					elevation: 3.5,
-					thickness: 0.25,
-					form: { kind: 'flat' },
-					intendedGaps: [],
-				},
-			],
-		};
-		const geometry = geometryOf(source);
-		const accepted: {
-			readonly intent: {
-				readonly payload?: unknown;
-				readonly [key: string]: unknown;
-			};
-		}[] = [];
-		const selected: string[] = [];
-		const services = {
-			stage: {
-				notifySurfaceChange: () => {},
-				heightSheet: () => undefined,
-				snapshot: () => ({
-					domain: { datumMeters: 4, geometry, unitRevisions: { layout: 1 } },
-					acceptedRevision: { projectId: 'project' },
-				}),
-				acquireGesture: () => ({
-					kind: 'granted',
-					owner: 'layout-void-draw',
-					lease: { active: true, release: () => {} },
-				}),
-			},
-			authoring: {
-				accept: async (intent: unknown) => {
-					accepted.push({ intent: intent as never });
-					return { kind: 'accepted' };
-				},
-				acceptedRevision: () => ({ revisionId: 'revision' }),
-			},
-		} as unknown as StageAdapterServices;
-		let cursor: [number, number] = [2, 3];
-		const context = {
-			evaluation: { rect: { left: 0, top: 0 } },
-			ray: () => ({}),
-			pickScene: () => ({
-				layoutKind: 'region',
-				layoutId: 'slab',
-				worldPoint: [2, 4, 3],
-			}),
-			intersect: (_ray: unknown, plane: { originMeters: readonly [number, number, number] }) => ({
-				kind: 'intersected',
-				worldPoint: [cursor[0], plane.originMeters[1], cursor[1]],
-			}),
-		} as unknown as StageAdapterContext;
-		const session = createVoidInkSession({
-			services,
-			document: source,
-			levelId: 'upper',
-			inkTaskOpen: () => true,
-			publish: () => {},
-			select: (kind, id) => selected.push(`${kind}:${id}`),
-		});
+		layoutRevision.current = 'test-content-revision';
+		const { session, accepted, selected, context, moveCursor } = proposalHarness();
 		session.pointer({ phase: 'down', css: [10, 10], evaluationId: 'e1' }, context);
-		cursor = [5, 5];
+		moveCursor([5, 5]);
 		session.pointer({ phase: 'move', css: [60, 60], evaluationId: 'e1' }, context);
 		// A surface publish refreshes the evaluation id mid-press; the captured
 		// gesture lease, not that id, still owns the drag.
@@ -436,8 +470,8 @@ describe('ML10 Ink pre-commit proposal', () => {
 		const proposal = session.snapshot().proposal;
 		expect(proposal).not.toBeNull();
 		expect(proposal!.targets).toEqual([
-			{ regionId: 'slab', name: 'slab', chosen: true },
-			{ regionId: 'ground-ceiling', name: 'ground-ceiling', chosen: true },
+			{ regionId: 'slab', name: 'Region 2', chosen: true },
+			{ regionId: 'ground-ceiling', name: 'Region 1', chosen: true },
 		]);
 		expect(accepted).toHaveLength(0);
 
@@ -466,6 +500,25 @@ describe('ML10 Ink pre-commit proposal', () => {
 		expect(payload.bottom).toBeCloseTo(-0.51, 9);
 		expect(session.snapshot().proposal).toBeNull();
 		expect(selected).toHaveLength(1);
+	});
+	it('drops a proposal reviewed against an older Layout revision instead of creating it', async () => {
+		layoutRevision.current = 'test-content-revision';
+		const { session, accepted, context, moveCursor } = proposalHarness();
+		session.pointer({ phase: 'down', css: [10, 10], evaluationId: 'e1' }, context);
+		moveCursor([5, 5]);
+		session.pointer({ phase: 'move', css: [60, 60], evaluationId: 'e1' }, context);
+		session.pointer({ phase: 'up', css: [60, 60], evaluationId: 'e1' }, context);
+		expect(session.snapshot().proposal).not.toBeNull();
+		// A stray pointer cancel ends no press and must not discard the review.
+		session.pointer({ phase: 'cancel', css: [60, 60], evaluationId: 'e1' }, context);
+		expect(session.snapshot().proposal).not.toBeNull();
+
+		layoutRevision.current = 'another-content-revision';
+		await session.accept();
+		expect(accepted).toHaveLength(0);
+		expect(session.snapshot().proposal).toBeNull();
+		expect(session.snapshot().refusal).toContain('layout changed');
+		layoutRevision.current = 'test-content-revision';
 	});
 });
 

@@ -60,14 +60,7 @@ function artworkShelf(view: StageSelectionView) {
  * Builds the toolbar, panel and Card projections. Each getter reads the owner
  * that supplies the value, so the host never carries the region shape itself.
  */
-const INK_PLATE_TOOLS = [
-	'walls',
-	'opening',
-	'cut',
-	'room',
-	'terrace',
-	'roofline',
-] as const;
+const INK_PLATE_TOOLS = ['walls', 'opening', 'cut', 'room', 'terrace', 'roofline'] as const;
 
 export function createStageRegionModels(input: StageRegionInput) {
 	const studio = input.studioFeature.controller;
@@ -207,9 +200,7 @@ export function createStageRegionModels(input: StageRegionInput) {
 					onLookPick: input.sky.ports.pickLibraryEntry,
 					trayOwnsPlate: input.appearance.regions.ownsPaintPlate,
 					paintChip: input.appearance.regions.paintChip,
-					plateKind: INK_PLATE_TOOLS.some(
-						(tool) => tool === input.shell.activeWorldTool,
-					)
+					plateKind: INK_PLATE_TOOLS.some((tool) => tool === input.shell.activeWorldTool)
 						? 'ink'
 						: input.shell.activeWorldTool === 'objects'
 							? 'objects'

@@ -52,7 +52,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/ink-session.ts",
-			"lines": 1093,
+			"lines": 1092,
 			"reason": "One Ink pointer/chain state machine: press, drag, Circle, Box and Roof-form drafts share the live lease, capture and proposal, so the remaining orchestration stays cohesive."
 		},
 		{
@@ -1135,7 +1135,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-selection-view.ts",
 			"name": "createStageSelectionView",
 			"line": 169,
-			"lines": 293,
+			"lines": 289,
 			"reason": "The Stage selection view over one canonical selection and one facade read."
 		},
 		{
@@ -1191,7 +1191,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 254,
+			"lines": 252,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

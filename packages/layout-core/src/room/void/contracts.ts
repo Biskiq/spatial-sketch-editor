@@ -85,7 +85,7 @@ export type VoidColumn = {
 	readonly targets: readonly VoidColumnTarget[];
 	/** The surfaces that end the column; they are not cut. */
 	readonly obstructions: readonly VoidColumnObstruction[];
-	/** Floor-local span from just above the highest target to just below the lowest obstruction. */
+	/** Floor-local span: just above the highest target, down through the nearest lid or onto the nearest floor. */
 	readonly span: { readonly bottom: number; readonly top: number };
 };
 

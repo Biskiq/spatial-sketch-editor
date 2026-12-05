@@ -755,8 +755,9 @@ describe('ML10 authored void contract', () => {
 		expect(column!.targets.map(({ regionId }) => regionId)).toEqual(['slab']);
 		expect(column!.obstructions).toHaveLength(1);
 		expect(column!.obstructions[0]).toMatchObject({ kind: 'region', id: 'ground-floor', top: 0 });
-		// Floor-local to the Upper Level (elevation 4): world -0.01.
-		expect(column!.span.bottom).toBeCloseTo(-4.01, 9);
+		// Floor-local to the Upper Level (elevation 4): world +0.01, onto the
+		// floor rather than into it.
+		expect(column!.span.bottom).toBeCloseTo(-3.99, 9);
 	});
 
 	it('qualifies a no-host fallback by the working horizon across stacked Levels', () => {
@@ -879,6 +880,25 @@ describe('ML10 authored void contract', () => {
 		expect(
 			spare.material!.pieces.reduce((total, ring) => total + signedArea(ring), 0),
 		).toBeCloseTo(4, 9);
+
+		// Re-reading the created opening (its Card) reports the same stop. Its own
+		// cut removed the lid under the contour, so without its span the column
+		// would fall through to the Room floor.
+		const reread = {
+			levelId: 'upper',
+			contour: plan.document.voids[0]!.contour,
+			hostRegionId: 'slab',
+		};
+		const ownSpan = {
+			bottom: 4 + column.span.bottom,
+			top: 4 + column.span.top,
+		};
+		expect(discoverVoidColumn(plan.document, compiled, reread)!.obstructions[0]!.kind).toBe(
+			'room-floor',
+		);
+		const card = discoverVoidColumn(plan.document, compiled, { ...reread, ownSpan })!;
+		expect(card.obstructions).toEqual(column.obstructions);
+		expect(card.span).toEqual(column.span);
 	});
 
 	it('stops discovery at the nearest generated membrane and recomputes a chosen span', () => {
@@ -905,6 +925,43 @@ describe('ML10 authored void contract', () => {
 		expect(withoutSlab!.top).toBeCloseTo(-0.24, 9);
 		expect(withoutSlab!.bottom).toBeCloseTo(-1.01, 9);
 		expect(voidColumnSpanForTargets(column, [], 4)).toBeNull();
+	});
+
+	it('reaches a generated floor obstruction without cutting it', () => {
+		const ground = storey('ground', 0, 3, 8);
+		// No generated lid between the slab and the floor beneath it.
+		ground.rooms = ground.rooms.map((room) => ({ ...room, overhead: 'open-to-sky' }));
+		const upper = storey('upper', 4, 3, 8);
+		const document = {
+			...stackStoreys(ground, upper),
+			regions: [slab('slab', 'upper', 'floor', 0, box(0, 0, 12, 8))],
+		};
+		const before = geometryOf(document);
+		const column = discoverVoidColumn(document, before, {
+			levelId: 'upper',
+			contour: { kind: 'rectangle', center: [6, 4], width: 3, depth: 2, rotation: 0 },
+			hostRegionId: 'slab',
+		});
+		if (column === null) throw new Error('no void column discovered');
+		expect(column.obstructions[0]).toMatchObject({ kind: 'room-floor', top: 0 });
+		// Floor-local to Upper (elevation 4): 0.01 above the ground floor.
+		expect(column.span.bottom).toBeCloseTo(-3.99, 9);
+		const plan = planCreateVoid({
+			baseline: document,
+			capture: captureFor('ml10-floor-obstruction'),
+			intent: {
+				levelId: 'upper',
+				contour: { center: [6, 4], width: 3, depth: 2, rotation: 0 },
+				cuts: column.targets.map(({ regionId }) => regionId),
+				span: column.span,
+			},
+		});
+		if (plan.kind !== 'success') throw new Error(JSON.stringify(plan.rejection));
+		const floorOf = (geometry: CompiledLayoutGeometry) =>
+			geometry.surfaces!.filter(
+				({ ref }) => ref.kind === 'room-floor' && ref.roomId === column.obstructions[0]!.id,
+			);
+		expect(areaOf(floorOf(geometryOf(plan.document)))).toBeCloseTo(areaOf(floorOf(before)), 9);
 	});
 
 	it('refuses a picked sloped host instead of cutting a different flat carrier', () => {

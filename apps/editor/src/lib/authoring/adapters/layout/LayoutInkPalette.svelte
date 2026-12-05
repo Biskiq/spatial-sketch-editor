@@ -219,7 +219,7 @@
 			{#if snapshot.proposal.obstructions.length > 0}
 				<p class="stops-at">
 					Stops at {snapshot.proposal.obstructions[0]!.name}{#if snapshot.proposal.obstructions.length > 1} · {snapshot.proposal.obstructions.length - 1} lower
-						membrane{snapshot.proposal.obstructions.length > 2 ? 's' : ''} stay whole{/if}
+						membrane{snapshot.proposal.obstructions.length > 2 ? 's stay' : ' stays'} whole{/if}
 				</p>
 			{/if}
 			<div class="void-actions">
