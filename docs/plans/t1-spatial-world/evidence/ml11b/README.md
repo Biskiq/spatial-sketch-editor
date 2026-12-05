@@ -30,9 +30,11 @@ byte-identical in every field but the schema version. SP3's floor-backed Space f
   now start at any horizon. A pre-ML11b payload that names neither a base nor headroom still takes
   the historical 3 m default; an explicit `baseOffset: 0` opts into horizon inheritance.
 - G0: the shared `ml11a-g0-corpus` digest projects only `formatVersion` back to the frozen format 14
-  in objects and embedded canonical JSON strings. An additive format bump therefore moves no digest;
-  every other byte, including the absent-versus-zero Wall shape, is still compared exactly. SP3
-  reuses the same qualification for format 16 instead of re-freezing the oracle.
+  in objects and embedded canonical JSON strings, and only for the known additive versions 14, 15 and
+  16. An additive format bump therefore moves no digest; every other byte, including the
+  absent-versus-zero Wall shape, is still compared exactly, while an unknown version is not projected
+  and fails. The suite has an explicit format-16 case, so SP3 reuses the same qualification instead of
+  re-freezing the oracle.
 - Subject base: picking, Plan and the shared subject-base reader include `baseOffset`.
 
 ## Exit scenarios
@@ -59,7 +61,7 @@ npx vitest run packages/layout-core/tests/ml11b-walls-any-surface.test.ts \
   packages/layout-core/tests/layout-voids.test.ts \
   packages/layout-core/tests/ml11a-g0-differential.test.ts \
   packages/layout-core/tests/layout-curve-correspondence.test.ts
-# Test Files 5 passed (5) · Tests 142 passed (142)
+# Test Files 5 passed (5) · Tests 143 passed (143)
 
 npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
 # Test Files 1 passed (1) · Tests 5 passed (5)
@@ -71,8 +73,8 @@ npm run check:docs            # exit 0
 ```
 
 `npm run test:arch -- --maxWorkers=1 --testTimeout=180000` passed all 463 tests in 17 files, exit 0.
-Single-worker execution avoided host-load `onTaskUpdate` timeouts from unrelated worktrees; the
-default parallel command had already passed every assertion except the shrink-only budget. The
+Single-worker execution avoided host-load `onTaskUpdate` timeouts from unrelated worktrees; an
+earlier parallel run passed every assertion except the then-stale shrink-only budget. The
 locality budgets in `tools/metrics/budgets.json` were lowered to the measured values for the split
 files and functions, and the compiler entry was removed because it is now below 600 lines.
 

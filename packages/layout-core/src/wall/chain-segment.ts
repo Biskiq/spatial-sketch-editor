@@ -15,7 +15,7 @@ import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } fr
  * **Wall-birth height lives here, not in the editor.** A headless
  * caller and the human Plan interaction must execute the same semantic
  * operation, so the first-segment rule is resolved from canonical document
- * topology by `resolveWallBirthHeight`:
+ * topology by `resolveWallBirthHeightAtHorizon`:
  *
  * ```text
  * explicit height → that height
@@ -25,7 +25,7 @@ import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } fr
  * ```
  *
  * Birth height is a vertical-coherence rule, not a topology rule, so it keeps a
- * coordinate fallback: the Junction `resolveWallBirthHeight` reads is the DECLARED
+ * coordinate fallback: the Junction `resolveWallBirthHeightAtHorizon` reads is the DECLARED
  * start anchor when the caller names one, else the Junction coinciding with the
  * start. Topology does NOT follow that fallback — adoption happens only through
  * the declared anchors on this signature. Continuation *inside one active draw run* stays an

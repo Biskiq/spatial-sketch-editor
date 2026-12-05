@@ -73,6 +73,19 @@ export function ml11aG0Corpus(): G0CorpusEntry[] {
  * SP3 reuses this rule for its own additive bump instead of re-freezing.
  */
 const G0_FROZEN_FORMAT_VERSION = 14;
+/**
+ * The schema versions this oracle may project: the frozen 14 and the additive
+ * bumps that follow it. Any other version stays in the digest and fails, so a
+ * stale or malformed document cannot pass G0 by carrying an arbitrary number.
+ * SP3 adds 16 to this set when it lands; no other edit is needed.
+ */
+const G0_PROJECTABLE_FORMAT_VERSIONS = new Set([14, 15, 16]);
+
+function projectedFormatVersion(value: unknown): unknown {
+	return typeof value === 'number' && G0_PROJECTABLE_FORMAT_VERSIONS.has(value)
+		? G0_FROZEN_FORMAT_VERSION
+		: value;
+}
 
 function canonical(value: unknown): string {
 	return JSON.stringify(value, (_key, inner: unknown) => {
@@ -83,7 +96,7 @@ function canonical(value: unknown): string {
 					.sort()
 					.map((key) => [
 						key,
-						key === 'formatVersion' ? G0_FROZEN_FORMAT_VERSION : record[key],
+						key === 'formatVersion' ? projectedFormatVersion(record[key]) : record[key],
 					]),
 			);
 		}
@@ -91,8 +104,11 @@ function canonical(value: unknown): string {
 		// the same projection has to happen inside it, not only on object keys.
 		if (typeof inner === 'string' && /"formatVersion"\s*:/.test(inner)) {
 			return inner.replace(
-				/"formatVersion"(\s*):(\s*)\d+/g,
-				`"formatVersion"$1:$2${G0_FROZEN_FORMAT_VERSION}`,
+				/"formatVersion"(\s*):(\s*)(\d+)/g,
+				(match, before: string, after: string, version: string) =>
+					G0_PROJECTABLE_FORMAT_VERSIONS.has(Number(version))
+						? `"formatVersion"${before}:${after}${G0_FROZEN_FORMAT_VERSION}`
+						: match,
 			);
 		}
 		return inner;

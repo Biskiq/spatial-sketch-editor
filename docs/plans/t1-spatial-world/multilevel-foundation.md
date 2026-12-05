@@ -1088,7 +1088,7 @@ before the edit):
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
-**Landed:** ML0–ML10. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
+**Landed:** ML0–ML11a. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
 §6.14 pre-commit target/obstruction review, the opening's slab gaps in Section, and the imported-GLB
 stair witness in 3D (including the drawn Slice) and Visitor; its E3/E3b evidence is `packages/layout-core/tests/layout-voids.test.ts`. Curved void
 contours remain deferred under the current format. ML11a has landed; ML11b, SP3 and ML12 remain unshipped.

@@ -20,9 +20,14 @@ import {
  * The digests cover the whole result of each run, planner and reconciliation
  * results included, so they carry the candidate document those results embed. An
  * additive upstream Layout bump therefore moves them with no behaviour change:
- * ML10 added `voids: []`, the empty `identity.voids` bucket and format 14. Such a
- * bump is requalified by re-freezing from the new baseline, never by hand-editing
- * the numbers:
+ * ML10 added `voids: []`, the empty `identity.voids` bucket and format 14; ML11b
+ * added format 15 and SP3 adds format 16. The corpus digest projects **only** the
+ * schema version for those known additive versions, in objects and embedded
+ * canonical JSON strings, so every other byte is still exact and no re-freeze is
+ * needed. An unknown version is not projected and fails.
+ *
+ * Re-freeze only when the baseline behaviour itself changes, not for an additive
+ * version bump:
  *
  *   node tools/fixtures/freeze-ml11a-g0.mjs --base <main commit>
  *   node tools/fixtures/freeze-ml11a-g0.mjs --base <main commit> \
@@ -43,7 +48,7 @@ type FrozenG0 = {
 };
 const FROZEN = new URL('./fixtures/ml11a-g0-before.json', import.meta.url);
 
-describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate', () => {
+describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate apart from the projected schema version', () => {
 	const corpus = ml11aG0Corpus();
 	const actual: Record<string, G0Digest> = {};
 	for (const entry of corpus) actual[entry.id] = g0DigestOf(entry);
@@ -64,13 +69,25 @@ describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate', () =>
 		expect(Object.keys(actual).sort()).toEqual(Object.keys(oracle).sort());
 	});
 
+	it('projects only the known additive schema versions', () => {
+		expect(digest({ formatVersion: 15 })).toBe(digest({ formatVersion: 14 }));
+		expect(digest({ formatVersion: 16 })).toBe(digest({ formatVersion: 14 }));
+		expect(digest({ formatVersion: 13 })).not.toBe(digest({ formatVersion: 14 }));
+		expect(digest({ documentJson: '{"formatVersion": 16}' })).toBe(
+			digest({ documentJson: '{"formatVersion": 14}' }),
+		);
+		expect(digest({ documentJson: '{"formatVersion": 13}' })).not.toBe(
+			digest({ documentJson: '{"formatVersion": 14}' }),
+		);
+	});
+
 	it('runs the corpus the oracle was frozen over', () => {
 		const moved = corpus
 			.filter((entry) => inputDigestOf(entry) !== set?.inputs?.[entry.id])
 			.map((entry) => entry.id);
 		expect(
 			moved,
-			`the corpus inputs moved upstream, which is not an ML11a behaviour change; re-freeze from ${frozen.source}`,
+			`the corpus inputs moved upstream, which is not a version-only change; restore the fixture or re-freeze from ${frozen.source} deliberately`,
 		).toEqual([]);
 	});
 

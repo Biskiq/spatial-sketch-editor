@@ -1,4 +1,5 @@
-import { MAX_LAYOUT_DIMENSION_METERS, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
+import { readHorizonPayload } from './horizon-payload';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -52,26 +53,14 @@ export function readCircleRoomPayload(
 		return { message: 'Circle thickness must be null or a finite positive number.' };
 	if (height === undefined)
 		return { message: 'Circle height must be null or a finite positive number.' };
-	const baseOffset = payload.baseOffset;
-	if (
-		baseOffset !== undefined &&
-		(typeof baseOffset !== 'number' ||
-			!Number.isFinite(baseOffset) ||
-			Math.abs(baseOffset) > MAX_LAYOUT_DIMENSION_METERS)
-	)
-		return { message: 'Circle baseOffset must be a finite value inside the layout envelope.' };
-	const maxHeight = payload.maxHeight;
-	if (
-		maxHeight !== undefined &&
-		(typeof maxHeight !== 'number' || !Number.isFinite(maxHeight) || maxHeight < 0)
-	)
-		return { message: 'Circle maxHeight must be absent or a finite non-negative number.' };
+	const horizon = readHorizonPayload(payload, 'Circle');
+	if ('message' in horizon) return horizon;
 	return {
 		center,
 		rim,
 		thickness,
 		height,
-		...(baseOffset === undefined ? {} : { baseOffset }),
-		...(maxHeight === undefined ? {} : { maxHeight }),
+		...(horizon.baseOffset === undefined ? {} : { baseOffset: horizon.baseOffset }),
+		...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 	};
 }

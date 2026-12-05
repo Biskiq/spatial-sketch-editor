@@ -1,5 +1,6 @@
 import { readCircleRoomPayload, type CircleRoomCreatePayload } from './circle-payload';
 import { drawingRefusalWords } from './refusals';
+import { readHorizonPayload } from './horizon-payload';
 /**
  * The two bounded F.4 operations drawing adds.
  *
@@ -28,11 +29,7 @@ import {
 	type WallChainArc,
 	type WallFirstOpPlan,
 } from '@portfolio/layout-core/wall';
-import {
-	faceArea,
-	MAX_LAYOUT_DIMENSION_METERS,
-	type LayoutVec2,
-} from '@portfolio/layout-core/geometry';
+import { faceArea, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	layoutIdCaptureInput,
 	layoutWorkingLevelInput,
@@ -201,28 +198,8 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		return { message: 'Chain thickness must be null or a finite positive number.' };
 	if (height === undefined)
 		return { message: 'Chain height must be null or a finite positive number.' };
-	let baseOffset: number | undefined;
-	if (payload.baseOffset !== undefined) {
-		if (
-			typeof payload.baseOffset !== 'number' ||
-			!Number.isFinite(payload.baseOffset) ||
-			Math.abs(payload.baseOffset) > MAX_LAYOUT_DIMENSION_METERS
-		) {
-			return { message: 'Chain baseOffset must be a finite number within ±1000 m.' };
-		}
-		baseOffset = payload.baseOffset;
-	}
-	let maxHeight: number | undefined;
-	if (payload.maxHeight !== undefined) {
-		if (
-			typeof payload.maxHeight !== 'number' ||
-			!Number.isFinite(payload.maxHeight) ||
-			payload.maxHeight < 0
-		) {
-			return { message: 'Chain maxHeight must be a finite non-negative number.' };
-		}
-		maxHeight = payload.maxHeight;
-	}
+	const horizon = readHorizonPayload(payload, 'Chain');
+	if ('message' in horizon) return horizon;
 	const readArc = (value: unknown): WallChainArc | null | { readonly message: string } => {
 		if (value === null) return null;
 		if (!isRecord(value)) return { message: 'A chain arc must be an object or null.' };
@@ -257,8 +234,8 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		hostSnaps: hostSnaps as readonly { pointIndex: number; wallId: string }[],
 		thickness,
 		height,
-		...(baseOffset === undefined ? {} : { baseOffset }),
-		...(maxHeight === undefined ? {} : { maxHeight }),
+		...(horizon.baseOffset === undefined ? {} : { baseOffset: horizon.baseOffset }),
+		...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 		arc,
 	};
 }

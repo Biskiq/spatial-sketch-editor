@@ -143,8 +143,9 @@ export function uniqueIncidentWallHeightAtBase(
 /**
  * Canonical Wall-birth height for the **first segment** of an authoring gesture.
  *
- * This is the durable, document-only rule, so a headless caller and the editor
- * execute the same semantics:
+ * This is the base-0 shorthand retained for pre-ML11b callers and tests. The
+ * production chain and segment paths use `resolveWallBirthHeightAtHorizon`, which
+ * adds the class base and headroom. The document-only semantics here are:
  *
  * ```text
  * explicitHeight → explicitHeight
