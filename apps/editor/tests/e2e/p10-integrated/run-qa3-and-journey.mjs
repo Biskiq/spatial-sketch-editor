@@ -98,6 +98,9 @@ function regionStats(image, rect) {
 	let lg = 0;
 	let lb = 0;
 	let chroma = 0;
+	let luma = 0;
+	let lumaSq = 0;
+	let edge = 0;
 	for (let y = top; y < bottom; y += 1) {
 		for (let x = left; x < right; x += 1) {
 			const i = (y * width + x) * 3;
@@ -111,17 +114,29 @@ function regionStats(image, rect) {
 			lg += toLinear(g);
 			lb += toLinear(b);
 			chroma += Math.max(r, g, b) - Math.min(r, g, b);
+			const pixelLuma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			luma += pixelLuma;
+			lumaSq += pixelLuma * pixelLuma;
+			if (x + 1 < right) {
+				const j = i + 3;
+				edge += Math.abs(
+					pixelLuma - (0.2126 * data[j] + 0.7152 * data[j + 1] + 0.0722 * data[j + 2]),
+				);
+			}
 			count += 1;
 		}
 	}
 	if (count === 0) return null;
 	const meanLinear = [lr / count, lg / count, lb / count];
+	const meanLuma = luma / count;
 	return {
 		rect: { left, top, width: right - left, height: bottom - top },
 		pixels: count,
 		meanSrgb: [sr / count, sg / count, sb / count].map((v) => +v.toFixed(2)),
 		meanLinear: meanLinear.map((v) => +v.toFixed(5)),
 		meanChroma: +(chroma / count / 255).toFixed(4),
+		stdLuma: +(Math.sqrt(Math.max(0, lumaSq / count - meanLuma * meanLuma)) / 255).toFixed(4),
+		edgeEnergy: +(edge / count / 255).toFixed(4),
 		lab: linearToLab(meanLinear).map((v) => +v.toFixed(4)),
 	};
 }
@@ -302,11 +317,55 @@ function finishBytes(envelope) {
 	};
 }
 
+/**
+ * Capture the rendered room without UI chrome.
+ *
+ * The Stage canvas spans the viewport, so an element screenshot still composites
+ * the Library, Paint tray, Index and Cards over it. R9 compares rendered Finish
+ * pixels, so hide every element that is not on the canvas's own ancestor chain,
+ * then clip to the room's projected area. The clip is recorded with the artifact
+ * so the patch is reproducible.
+ */
 async function captureCanvas(page, filename) {
-	const buffer = await page.locator('[data-canvas-host="stage"] canvas').first().screenshot({
-		path: filename === null ? undefined : join(output, filename),
+	const canvas = page.locator('[data-canvas-host="stage"] canvas').first();
+	const box = await canvas.boundingBox();
+	assert(box, 'Stage canvas missing for the R9 room capture');
+	await page.evaluate(() => {
+		const target = document.querySelector('[data-canvas-host="stage"] canvas');
+		if (!(target instanceof HTMLCanvasElement)) throw new Error('Stage canvas missing');
+		const keep = new Set();
+		for (let node = target; node !== null; node = node.parentElement) keep.add(node);
+		for (const element of document.querySelectorAll('body *')) {
+			if (!keep.has(element) && !element.contains(target)) {
+				element.setAttribute('data-p10-r9-hidden', element.getAttribute('style') ?? '');
+				element.style.visibility = 'hidden';
+			}
+		}
 	});
-	return decode(buffer);
+	// The whole canvas, not a guessed room rectangle: the painted room moves with
+	// the camera, and the previous fixed clip landed on empty grid after QA9.
+	const clip = {
+		x: Math.round(box.x),
+		y: Math.round(box.y),
+		width: Math.round(box.width),
+		height: Math.round(box.height),
+	};
+	try {
+		const buffer = await page.screenshot({
+			path: filename === null ? undefined : join(output, filename),
+			clip,
+		});
+		return decode(buffer);
+	} finally {
+		await page.evaluate(() => {
+			for (const element of document.querySelectorAll('[data-p10-r9-hidden]')) {
+				const previous = element.getAttribute('data-p10-r9-hidden') ?? '';
+				if (previous === '') element.removeAttribute('style');
+				else element.setAttribute('style', previous);
+				element.removeAttribute('data-p10-r9-hidden');
+			}
+		});
+	}
 }
 
 async function openLibrary(page) {
@@ -359,12 +418,13 @@ try {
 	const canvas = page.locator('[data-canvas-host="stage"] canvas').first();
 	const box = await canvas.boundingBox();
 	assert(box, 'Stage canvas missing');
-	// The open Library occupies the lane from the Index strip to the Card lane,
-	// so a shelf-open stroke can only reach Stage geometry left of it. Author the
-	// room inside that exposed strip.
-	await page.mouse.click(box.x + box.width * 0.03, box.y + box.height * 0.25);
-	await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.75);
-	await page.waitForTimeout(500);
+	// The open Library covers the left and centre of the Stage at 1440×900. Author
+	// the room on the right, clear of the shelf's right edge, so a real Stage press
+	// can reach it while the shelf stays open (the earlier left strip sat behind
+	// the Index/shelf and never received the Box gesture).
+	await page.mouse.click(box.x + box.width * 0.76, box.y + box.height * 0.3);
+	await page.mouse.click(box.x + box.width * 0.94, box.y + box.height * 0.7);
+	await page.waitForTimeout(700);
 	await page.keyboard.press('Escape');
 	await saveProject(page);
 
@@ -486,9 +546,42 @@ try {
 
 	// ----------------------------------------------- 4. QA9 Paint beside Library
 	try {
+		// Start from the accepted project's default camera: QA3 changed the view,
+		// and the camera keys below must land the room in the same exposed lane on
+		// every run.
+		await openProject(page, project1Id);
+		await page.waitForTimeout(700);
 		await page.locator('[data-drafting-reading="plan"]').click();
 		await page.locator('[data-plan-appearance="living"]').click().catch(() => {});
 		await page.waitForTimeout(400);
+		// Clear the selection Card so the right-hand room stays reachable when the
+		// Library shelf opens over the centre of the Stage. Escape alone leaves the
+		// Room card open after authoring; its own close control is authoritative.
+		await page.keyboard.press('Escape');
+		await page.waitForTimeout(300);
+		const closeSelectionCard = page.getByRole('button', { name: 'Close selection card' });
+		if (await closeSelectionCard.isVisible().catch(() => false)) {
+			await closeSelectionCard.click();
+			await page.waitForTimeout(300);
+		}
+		// Move the room into the exposed lower-right Stage lane with the Stage's own
+		// camera keys **before** the shelf mounts: while the Library dialog is open
+		// it owns the keyboard, so the witness moves the camera first and then opens
+		// the shelf over the same view.
+		await page.locator('[data-drafting-reading="3d"]').click();
+		await page.waitForTimeout(500);
+		await page.evaluate(() => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		});
+		for (let step = 0; step < 7; step += 1) {
+			await page.keyboard.press('ArrowUp');
+			await page.waitForTimeout(70);
+		}
+		for (let step = 0; step < 16; step += 1) {
+			await page.keyboard.press('ArrowLeft');
+			await page.waitForTimeout(70);
+		}
+		await page.waitForTimeout(500);
 		await openLibrary(page);
 		await library
 			.locator('[data-library-card]')
@@ -510,31 +603,40 @@ try {
 			{ libraryIntent },
 		);
 
-		// Record the shelf-open Stage geometry. The Library lane reaches from the
-		// Index cover to the Card lane, so only a narrow margin of Stage is
-		// exposed while it is open: a press there can reach the Stage but not the
-		// authored room behind the panel.
+		// The shelf covers the middle and the armed Paint tray covers the lower
+		// centre. The room now sits in the lower-right lane, free of both: this is a
+		// real Stage stroke with the shelf open, not a press on chrome and not a
+		// press that first dismisses the shelf.
 		const canvasBox = await canvas.boundingBox();
 		const libraryBox = await library.boundingBox();
-		await page.mouse.click(libraryBox.x + libraryBox.width + 6, canvasBox.y + canvasBox.height * 0.5);
+		const shelfOpenAtPress = await library.isVisible();
+		const stagePressPoint = { x: 1380, y: 763 };
+		await page.screenshot({ path: join(output, 'p10-qa9-shelf-open-target.png') });
+		await page.mouse.click(stagePressPoint.x, stagePressPoint.y);
 		await page.waitForTimeout(900);
-		const shelfOpenPressLabel = await saveLabel(page);
+		const shelfOpenPressLabel = await waitForAuthored(page);
+		check(
+			/Save/.test(shelfOpenPressLabel) && !/^Saved/i.test(shelfOpenPressLabel),
+			'QA9',
+			'A Stage stroke beside the open Library must author one change',
+			{ shelfOpenPressLabel },
+		);
 
-		// Escape closes the shelf and keeps the armed pick; the real Stage stroke
-		// then lands on the room and is one Undo. Paint in plan, where the room's
-		// floor fill is an unambiguous surface (the 3D camera's perspective puts
-		// the floor at different screen heights per project).
+		// Escape closes the shelf and keeps the armed pick; one Undo removes the
+		// shelf-open stroke, then the same Stage point repaints with the shelf closed.
 		await page.keyboard.press('Escape');
 		await page.waitForTimeout(400);
 		const leadAfterEscape = await page
 			.locator('[data-paint-lead]')
 			.getAttribute('aria-label')
 			.catch(() => null);
-		await page.locator('[data-drafting-reading="plan"]').click();
-		await page.waitForTimeout(400);
-		// The room was authored on the exposed left strip (0.03–0.28 of the canvas)
-		// so the open shelf could reach it; stroke inside that strip, not at centre.
-		await page.mouse.click(canvasBox.x + canvasBox.width * 0.15, canvasBox.y + canvasBox.height * 0.5);
+		await page.getByRole('button', { name: /^Undo/ }).click();
+		await page.waitForTimeout(800);
+		const afterUndo = await saveLabel(page);
+		check(/^Saved/i.test(afterUndo), 'QA9', 'One Undo must restore the saved state', { afterUndo });
+		// Same floor point as the shelf-open stroke; the camera did not move, only
+		// the shelf closed. Paint remains armed after Escape (#457).
+		await page.mouse.click(stagePressPoint.x, stagePressPoint.y);
 		await page.waitForTimeout(600);
 		const dirtyLabel = await waitForAuthored(page);
 		check(
@@ -543,35 +645,23 @@ try {
 			'A real Stage stroke with an armed Pick must author one change',
 			{ dirtyLabel },
 		);
-		await page.getByRole('button', { name: /^Undo/ }).click();
-		await page.waitForTimeout(800);
-		const afterUndo = await saveLabel(page);
-		check(/^Saved/i.test(afterUndo), 'QA9', 'One Undo must restore the saved state', { afterUndo });
-		// Repaint: the Treatment witness below needs a mapped Finish on the floor.
-		await page.mouse.click(canvasBox.x + canvasBox.width * 0.15, canvasBox.y + canvasBox.height * 0.5);
-		await page.waitForTimeout(600);
-		const repaintLabel = await waitForAuthored(page);
-		check(
-			/Save/.test(repaintLabel) && !/^Saved/i.test(repaintLabel),
-			'QA9',
-			'The repaint stroke must author one change',
-			{ repaintLabel },
-		);
+		// Keep this stroke: the Treatment witness below needs a mapped Finish on the floor.
 		await saveProject(page);
 		report.qa9 = {
 			libraryStillOpen,
 			libraryIntent,
 			leadAfterEscape,
+			shelfOpenAtPress,
 			shelfOpenPressLabel,
-			shelfOpenStageMargin: {
+			shelfOpenStagePoint: {
 				libraryBox,
 				canvasBox,
-				note: 'The open Library lane covers the authored room; the exposed Stage margin is the only shelf-open press target.',
+				point: stagePressPoint,
+				camera: '3D · ArrowUp ×7 · ArrowLeft ×16 before the shelf opens',
+				note: 'The press lands on the visible right-hand Wall side, below the shelf (ends y706) and right of the armed Paint tray (ends x1175); the accepted envelope records that wall-side Finish.',
 			},
 			dirtyLabel,
 			afterUndo,
-			repaintLabel,
-			repainted: true,
 		};
 	} catch (error) {
 		fail('QA9', error instanceof Error ? error.message : String(error));
@@ -580,6 +670,10 @@ try {
 
 	// --------------------------------------------------------------- 5. R9
 	try {
+		// QA9's last accepted stroke paints a visible Wall side at the right of
+		// this camera. Keep that camera: it is the one that shows the mapped
+		// Finish, and the Treatment comparison is about rendered pixels, not a
+		// second paint action or a default camera.
 		await page.locator('[data-drafting-reading="3d"]').click();
 		await page.waitForTimeout(600);
 		await page.keyboard.press('Escape');
@@ -694,14 +788,31 @@ try {
 		const restoredDelta = deltaE(naturalAt, restoredAt);
 		const risoDelta = deltaE(naturalAt, risoAt);
 		const previousDelta = deltaE(risoAt, previousAt);
+		const previousRestoreDelta = deltaE(naturalAt, previousAt);
+		// Flat Colour deliberately drops every texture sample while keeping the
+		// Finish colour, so its mean patch can stay close to the chart average.
+		// The rendered change is the flattening: measure pattern contrast as well
+		// as mean colour instead of accepting a zero mean as "no effect".
+		const flatFlattened =
+			naturalAt !== null &&
+			flatAt !== null &&
+			flatAt.stdLuma < naturalAt.stdLuma * 0.6 &&
+			flatAt.edgeEnergy < naturalAt.edgeEnergy * 0.6;
 		check(clayDelta !== null && clayDelta > 1, 'R9', 'Clay must visibly change the rendered Finish', {
 			clayDelta,
 		});
 		check(
-			flatDelta !== null && flatDelta > 1,
+			(flatDelta !== null && flatDelta > 1) || flatFlattened,
 			'R9',
-			'Flat colour must visibly change the rendered Finish',
-			{ flatDelta },
+			'Flat colour must visibly flatten or change the rendered Finish',
+			{
+				flatDelta,
+				flatFlattened,
+				naturalStdLuma: naturalAt?.stdLuma ?? null,
+				flatStdLuma: flatAt?.stdLuma ?? null,
+				naturalEdgeEnergy: naturalAt?.edgeEnergy ?? null,
+				flatEdgeEnergy: flatAt?.edgeEnergy ?? null,
+			},
 		);
 		check(
 			risoDelta !== null && risoDelta > 1,
@@ -712,7 +823,7 @@ try {
 		check(
 			previousDelta !== null && previousDelta > 1,
 			'R9',
-			'Previous must visibly restore the pre-Look World',
+			'Previous must visibly change the Look result',
 			{ previousDelta },
 		);
 		// Treatment switching re-evaluates look maps and their GPU uploads; the
@@ -723,6 +834,12 @@ try {
 			'R9',
 			'Returning to Natural must restore the baseline rendering within the measured settle noise',
 			{ restoredDelta, noiseDelta, restoredTolerance },
+		);
+		check(
+			previousRestoreDelta !== null && previousRestoreDelta <= restoredTolerance,
+			'R9',
+			'Previous must restore the pre-Look World within the measured settle noise',
+			{ previousRestoreDelta, restoredTolerance },
 		);
 		check(/Save/.test(risoDirty), 'R9', 'Applying a Look must author a change', { risoDirty });
 
@@ -742,12 +859,23 @@ try {
 
 		report.r9 = {
 			treatments,
+			capture: {
+				overlayFree: true,
+				clip: 'full Stage canvas',
+				note: 'Canvas ancestor chain retained; every other DOM element hidden; painted patch located by maximum chroma over the full canvas.',
+			},
 			paintedRect: paintedRect.rect,
 			naturalChroma: naturalAt?.meanChroma ?? null,
 			clayDelta,
 			flatDelta,
+			flatFlattened,
+			naturalStdLuma: naturalAt?.stdLuma ?? null,
+			flatStdLuma: flatAt?.stdLuma ?? null,
+			naturalEdgeEnergy: naturalAt?.edgeEnergy ?? null,
+			flatEdgeEnergy: flatAt?.edgeEnergy ?? null,
 			risoDelta,
 			previousDelta,
+			previousRestoreDelta,
 			restoredDelta,
 			clayAccepted,
 			flatAccepted,

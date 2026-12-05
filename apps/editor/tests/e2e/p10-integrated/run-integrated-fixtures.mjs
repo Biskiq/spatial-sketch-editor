@@ -125,10 +125,48 @@ const fixtureGlowLinks = (document) => {
 		}));
 };
 const groupList = async (context) => {
-	const response = await context.request.get('http://localhost:43035/library/items?kind=group');
+	const response = await context.request.get(`${origin}/api/library/items?kind=group`);
 	assert.equal(response.status(), 200, 'My Objects group list must answer');
 	return (await response.json()).items;
 };
+
+/**
+ * The backend name the host reports is the product's own detection. Pair it
+ * with the API/device the same page can actually initialise so a WebGL2 run
+ * cannot pass by silently drawing through a different path.
+ */
+async function rendererIdentity(page) {
+	return page.evaluate(async () => {
+		const canvas = document.createElement('canvas');
+		const gl = canvas.getContext('webgl2');
+		const debug = gl?.getExtension('WEBGL_debug_renderer_info') ?? null;
+		let adapter = null;
+		try {
+			const gpuAdapter = await navigator.gpu?.requestAdapter();
+			adapter = gpuAdapter
+				? {
+						vendor: gpuAdapter.info?.vendor ?? null,
+						architecture: gpuAdapter.info?.architecture ?? null,
+						device: gpuAdapter.info?.device ?? null,
+						description: gpuAdapter.info?.description ?? null,
+					}
+				: null;
+		} catch {
+			adapter = null;
+		}
+		return {
+			navigatorGpu: typeof navigator.gpu !== 'undefined',
+			webgl2: gl
+				? {
+						version: gl.getParameter(gl.VERSION),
+						vendor: debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : null,
+						renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+					}
+				: null,
+			adapter,
+		};
+	});
+}
 
 async function signedInPage(browser, backend, size = { width: 1440, height: 900 }) {
 	const context = await browser.newContext({ viewport: size });
@@ -322,6 +360,7 @@ for (const backend of backends) {
 			await page.locator('[data-canvas-host="stage"]').getAttribute('data-backend'),
 			backend,
 		);
+		result.renderer = await rendererIdentity(page);
 		const box = await drawRoom(page);
 		await save(page);
 		result.projectAId = projectAId;
@@ -444,6 +483,10 @@ for (const backend of backends) {
 
 		const baselinePreview = await openPreview(page);
 		assert.equal(baselinePreview.backend, backend, 'detached Preview must report the backend');
+		result.inSessionPreview = {
+			backend: baselinePreview.backend,
+			stageMarks: baselinePreview.stageMarks,
+		};
 		await exitPreview(page);
 		const baselineStage = await stageShot(page);
 
@@ -517,6 +560,9 @@ for (const backend of backends) {
 		}
 
 		const afterInsertStage = await stageShot(page);
+		const stageBackendAfterInsert = await page
+			.locator('[data-canvas-host="stage"]')
+			.getAttribute('data-backend');
 		const afterInsertPreview = await openPreview(page);
 		assert.equal(afterInsertPreview.backend, backend);
 		assert.equal(afterInsertPreview.stageMarks, 0, 'detached Preview carries no Stage marks');
@@ -525,6 +571,9 @@ for (const backend of backends) {
 		const previewBeforeScene = await sceneArea(baselinePreview.screenshot);
 		const previewAfterScene = await sceneArea(afterInsertPreview.screenshot);
 		result.render = {
+			stageBackend: stageBackendAfterInsert,
+			previewBackend: baselinePreview.backend,
+			previewAfterInsertBackend: afterInsertPreview.backend,
 			stageBaseline: await pixelStats(baselineStage),
 			stageAfterInsert: await pixelStats(afterInsertStage),
 			previewBaseline: await pixelStats(baselinePreview.screenshot),

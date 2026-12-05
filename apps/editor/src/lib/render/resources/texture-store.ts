@@ -1,15 +1,6 @@
 /**
- * The texture-resource store.
- *
- * It holds the source-texture cache and the per-effective-material variant pool,
- * counts references, and reports the two `texture:variant-*` counters. It is a
- * render resource that lives beside the material store that leases from it; it
- * is a module-level pool keyed by load scope, not one of the per-Canvas stores
- * in `render-resources.ts`.
- *
- * Variant release is **deferred**, as the rendering contract asks: a
- * variant whose count reaches zero is disposed at the next idle point, so a
- * release-then-reacquire inside one update never deletes a GPU texture.
+ * Source-texture cache, per-material variant pool and reference counts.
+ * Variant release is deferred to idle so a reacquire never re-uploads.
  */
 import {
 	LinearFilter,
@@ -550,10 +541,12 @@ function loadSource(
 	entry.promise = promise;
 	sourceCache.set(key, entry);
 	entry.cacheOwned = true;
-	// A failed read releases its compressed-byte reservation; the entry stays
-	// cached as a failure so a retry still has to invalidate it explicitly.
+	// A failed read releases its reservation; an untyped rejection was cancelled,
+	// so drop it instead of caching a promise that poisons later reads.
 	void promise.catch(() => {
-		if (entry.texture === undefined) setEntryCompressedBytes(entry, 0);
+		if (entry.texture !== undefined) return;
+		setEntryCompressedBytes(entry, 0);
+		if (entry.error === undefined) removeSourceEntry(key, entry);
 	});
 	return waitForSource(key, entry, promise, signal);
 }

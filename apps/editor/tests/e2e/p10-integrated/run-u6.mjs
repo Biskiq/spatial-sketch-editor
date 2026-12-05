@@ -44,6 +44,7 @@ const report = {
 	authored: null,
 	row1ObjectCard: null,
 	row2WallCard: null,
+	wallLine: null,
 	rows3to8MaterialEditor: null,
 	row10WallAlign: null,
 	row11FloorAlign: null,
@@ -81,6 +82,14 @@ async function openProject(page, projectId) {
 		state: 'attached',
 		timeout: 180_000,
 	});
+}
+
+async function readDocument(context, projectId) {
+	const response = await context.request.get(
+		`${origin}/api/projects/${encodeURIComponent(projectId)}`,
+	);
+	assert(response.ok(), `GET ${projectId} failed: ${response.status()}`);
+	return (await response.json()).document;
 }
 
 const saveHost = (page) => page.locator('[data-head-save]').first();
@@ -153,6 +162,38 @@ async function selectRow(page, selector, options = {}) {
 		rowId,
 		card,
 		nav,
+	};
+}
+
+/**
+ * Select the Wall that actually carries a Finish after Paint.
+ *
+ * The Stage press may land on any of the Room's four walls; selecting the first
+ * wall row would then inspect a bare side and record a miss. Walk the listed
+ * Wall rows until one has a finished side, and keep its Card for Rows 2/10/3–8.
+ */
+/** Open one exact Wall source (an open Line chain included) from the Index. */
+async function openWallBySource(page, wallId) {
+	await ensureIndex(page);
+	await resetScope(page);
+	const row = page.locator(`[data-source-id="layout:wall:${wallId}"]`).first();
+	await row.waitFor({ state: 'visible', timeout: 20_000 });
+	await row.locator('.item-row').click();
+	const card = page.locator('aside[data-source-id]').last();
+	await card.waitFor({ state: 'visible', timeout: 20_000 });
+	await card.locator('[data-finish-card]').waitFor({ state: 'visible', timeout: 20_000 });
+	const parts = card.locator('[data-finish-part]');
+	const partCount = await parts.count();
+	const labels = [];
+	for (let part = 0; part < partCount; part += 1) {
+		labels.push((await parts.nth(part).innerText()).replace(/\s+/g, ' ').trim());
+	}
+	return {
+		card,
+		labels,
+		partCount,
+		finishedIndex: labels.findIndex((label) => !/No Finish/i.test(label)),
+		sourceId: await card.getAttribute('data-source-id'),
 	};
 }
 
@@ -255,6 +296,26 @@ try {
 	await page.mouse.click(box.x + box.width * 0.76, box.y + box.height * 0.63);
 	await page.waitForTimeout(600);
 	await page.keyboard.press('Escape');
+
+	// A standalone straight Wall above the rooms: a Box room is a closed chain
+	// and correctly refuses a one-run Align, while an open Line chain is the
+	// surface Wall Align is defined on.
+	await page.getByRole('button', { name: /^Build/ }).click();
+	await page.getByRole('button', { name: 'Line', exact: true }).click();
+	await page.mouse.click(box.x + box.width * 0.18, box.y + box.height * 0.15);
+	await page.waitForTimeout(300);
+	await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.15);
+	await page.waitForTimeout(500);
+	const inkFinish = page.getByRole('button', { name: 'Finish', exact: true });
+	if (await inkFinish.isVisible().catch(() => false) && await inkFinish.isEnabled().catch(() => false)) {
+		await inkFinish.click();
+	}
+	await page.waitForTimeout(900);
+	await saveNow(page);
+	const lineDoc = await readDocument(context, projectId);
+	const lineWall = lineDoc.units.layout.data.walls.at(-1);
+	report.wallLine = { wallId: lineWall?.id ?? null, kind: lineWall?.centerline?.kind ?? null };
+	assert(report.wallLine.wallId, 'The standalone Line Wall was not authored');
 
 	// A plinth is the Object Finish Card subject (Row 1).
 	await page.locator('[data-head-find] input').click();
@@ -502,6 +563,45 @@ try {
 		const wallCanvas = page.locator('[data-canvas-host="stage"] canvas').first();
 		const wallBox = await wallCanvas.boundingBox();
 		assert(wallBox, 'U6 Stage canvas missing before the Wall paint');
+		// Paint the standalone Line Wall first, on its visible upper-left face.
+		const linePaintAttempts = [];
+		let lineAccepted = null;
+		for (const [fx, fy] of [
+			[0.33, 0.3],
+			[0.42, 0.39],
+			[0.34, 0.31],
+			[0.32, 0.31],
+			[0.31, 0.29],
+			[0.35, 0.3],
+		]) {
+			await page.mouse.click(wallBox.x + wallBox.width * fx, wallBox.y + wallBox.height * fy);
+			await page.waitForTimeout(700);
+			const painted = await saveStatus(page);
+			linePaintAttempts.push({ fx, fy, unsaved: painted.unsaved });
+			if (!painted.unsaved) continue;
+			const paintedDoc = await readDocument(context, projectId);
+			lineAccepted = (paintedDoc.units.scene.data.surfaceFinishes ?? []).find(
+				(assignment) =>
+					assignment.surface?.kind === 'wall-side' &&
+					assignment.surface.wallId === report.wallLine.wallId,
+			);
+			if (lineAccepted !== undefined) {
+				await saveNow(page);
+				break;
+			}
+			await page.getByRole('button', { name: /^Undo/ }).click();
+			await page.waitForTimeout(600);
+		}
+		report.wallLine.paint = { attempts: linePaintAttempts, accepted: lineAccepted?.surface ?? null };
+		if (lineAccepted === undefined) {
+			lineAccepted = null;
+			// The Line stays unpainted; Row 10 records the boundary instead of
+			// claiming a Wall Align it never reached.
+			assert(
+				(await saveStatus(page)).unsaved === false,
+				'The line-paint sweep left an unaccepted change behind',
+			);
+		}
 		// Sweep the visible interior faces of Room 1 until one press actually
 		// authors a Finish; a press that hits the rim or the material tray is a
 		// miss, not a product result.
@@ -527,31 +627,66 @@ try {
 			'Painting the Wall side authored no change — Paint found no surface at the sampled point',
 		);
 		await saveNow(page);
-		const scopedNav = await scopeToRoom(page, 'Room 1');
-		const wallRow = await selectRow(page, '[data-source-id^="layout:wall:"]', { nav: scopedNav });
+		// Record which surface the press actually painted, then reload the accepted
+		// state: a Card opened before Save can still show its pre-paint reading.
+		const afterWallPaint = await readDocument(context, projectId);
+		const wallSurfaces = (afterWallPaint.units.scene.data.surfaceFinishes ?? []).filter(
+			(assignment) => assignment.surface?.kind === 'wall-side',
+		);
+		report.wallPaint.acceptedSurfaces = wallSurfaces.map((assignment) => assignment.surface);
+		assert(
+			wallSurfaces.length > 0,
+			'Paint authored a change but no accepted wall-side Finish — the press hit a different surface',
+		);
+		if (wallSurfaces[0]?.surface?.wallId === report.wallLine.wallId) {
+			report.wallLine.paint.accepted = wallSurfaces[0].surface;
+		}
+		await openProject(page, projectId);
+		const paintedWall = report.wallPaint.acceptedSurfaces[0];
+		const wallRow = await openWallBySource(page, paintedWall.wallId);
+		assert(wallRow.finishedIndex >= 0, 'The accepted Wall side carried no Finish after its Save');
 		const card = wallRow.card;
 		wallCard = card;
-		await card.locator('[data-finish-card]').waitFor({ state: 'visible', timeout: 20_000 });
 		const parts = card.locator('[data-finish-part]');
-		const partCount = await parts.count();
-		const labels = [];
-		for (let index = 0; index < partCount; index += 1) {
-			labels.push((await parts.nth(index).innerText()).replace(/\s+/g, ' ').trim());
-		}
+		const { partCount, labels, finishedIndex: finishedSide } = wallRow;
 		// Apply a curated Finish to this captured side through Swap (the approved
 		// intent route; an imported project Finish is not a swap candidate). Open
 		// the side that actually carries a Finish: only a painted side has rows.
-		const finishedSide = labels.findIndex((label) => !/No Finish yet/i.test(label));
-		assert(finishedSide >= 0, 'No Wall side carries a Finish after Paint');
 		await parts.nth(finishedSide).click();
 		await card.locator('[data-finish-swap]').first().waitFor({ state: 'visible', timeout: 20_000 });
 		await card.locator('[data-finish-swap]').first().click();
+		// A mounted route routes Swap through the Library; the inline picker is the
+		// harness fallback. Accept either supported presentation.
 		const picker = page.locator('[data-finish-swap-picker]');
-		await picker.waitFor({ state: 'visible', timeout: 20_000 });
-		const swapEntries = picker.locator('[data-finish-swap-entry]');
-		const swapCount = await swapEntries.count();
-		await swapEntries.first().click();
-		await picker.waitFor({ state: 'detached', timeout: 20_000 });
+		const swapLibrary = page.getByRole('dialog', { name: 'Library' });
+		const swapMode = await Promise.race([
+			picker
+				.waitFor({ state: 'visible', timeout: 20_000 })
+				.then(() => 'picker')
+				.catch(() => null),
+			swapLibrary
+				.waitFor({ state: 'visible', timeout: 20_000 })
+				.then(() => 'library')
+				.catch(() => null),
+		]);
+		let swapCount = 0;
+		if (swapMode === 'picker') {
+			const swapEntries = picker.locator('[data-finish-swap-entry]');
+			swapCount = await swapEntries.count();
+			await swapEntries.first().click();
+			await picker.waitFor({ state: 'detached', timeout: 20_000 });
+		} else if (swapMode === 'library') {
+			await swapLibrary.locator('[data-library-kind="materials"]').click();
+			const choices = swapLibrary.locator(
+				'[data-library-card] [data-library-choose]:not([aria-disabled="true"]):not([disabled])',
+			);
+			await choices.first().waitFor({ state: 'visible', timeout: 30_000 });
+			swapCount = await choices.count();
+			await choices.first().click();
+			await swapLibrary.waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
+		} else {
+			throw new Error('Swap opened neither the inline picker nor the Library');
+		}
 		await page.waitForTimeout(900);
 		const curatedName = (await card.locator('[data-finish-name]').first().innerText()).trim();
 		const backVisible = (await card.locator('[data-finish-back]').count()) > 0;
@@ -580,11 +715,30 @@ try {
 			await card.locator('[data-finish-back]').first().click();
 			await parts.first().waitFor({ state: 'visible', timeout: 20_000 });
 			await parts.nth(1).click();
-			const secondName = (await card.locator('[data-finish-name]').first().innerText()).trim();
-			report.row2WallCard.secondSide = { label: labels[1], finishName: secondName };
+			// The second side is bare until it is first painted, so it legitimately
+			// has no Finish name; record its actual state rather than requiring rows
+			// a bare side does not have.
+			const secondName = await card
+				.locator('[data-finish-name]')
+				.first()
+				.innerText({ timeout: 5_000 })
+				.then((text) => text.trim())
+				.catch(() => null);
+			const secondNoFinish = await card
+				.getByText(/No Finish yet/i)
+				.first()
+				.isVisible()
+				.catch(() => false);
+			const secondCardText = (await card.innerText()).replace(/\s+/g, ' ').trim().slice(0, 240);
+			report.row2WallCard.secondSide = {
+				label: labels[1],
+				finishName: secondName,
+				noFinish: secondNoFinish,
+				cardText: secondCardText,
+			};
 			check('row2', labels[1] !== labels[0], 'Row 2 two sides share one label');
-			await card.locator('[data-finish-back]').first().click();
-			await parts.first().click();
+			await card.locator('[data-finish-back]').first().click({ timeout: 5_000 }).catch(() => {});
+			await parts.first().click({ timeout: 5_000 }).catch(() => {});
 		}
 	} catch (error) {
 		report.row2WallCard = { ...(report.row2WallCard ?? {}), error: String(error).slice(0, 400) };
@@ -594,8 +748,26 @@ try {
 	// Row 10: Wall Align — ruler/grid, handles, preview-following, commit/undo, Escape.
 	if (wallCard !== null) {
 		try {
-			// A painted Wall side offers Align from its finish rows; open that side.
-			await wallCard.locator('[data-finish-back]').first().click().catch(() => {});
+			// Re-select from the accepted document: Row 2's two-side reach ends on
+			// the bare side (or with the Card closed), and Align needs the painted
+			// side's own open Card.
+			await page.keyboard.press('Escape');
+			await page.waitForTimeout(400);
+			// Open the exact accepted wall from the Index rather than guessing which
+			// listed wall still carries the Paint after Row 2's Library swap. Prefer
+			// the open Line Wall; a Box room wall can only record the closed-run
+			// refusal.
+			await ensureIndex(page);
+			await resetScope(page);
+			const acceptedWall =
+				report.wallLine?.paint?.accepted ?? report.wallPaint.acceptedSurfaces[0];
+			const wallRow = page
+				.locator(`[data-source-id="layout:wall:${acceptedWall.wallId}"]`)
+				.first();
+			await wallRow.waitFor({ state: 'visible', timeout: 20_000 });
+			await wallRow.locator('.item-row').click();
+			wallCard = page.locator('aside[data-source-id]').last();
+			await wallCard.locator('[data-finish-card]').waitFor({ state: 'visible', timeout: 20_000 });
 			const wallParts = wallCard.locator('[data-finish-part]');
 			for (let index = 0; index < (await wallParts.count()); index += 1) {
 				const text = (await wallParts.nth(index).innerText()).replace(/\s+/g, ' ').trim();
@@ -614,9 +786,33 @@ try {
 			} else {
 				await alignEntry.click();
 				const overlay = page.locator('[data-finish-align="wall"]');
-				await overlay.waitFor({ state: 'visible', timeout: 30_000 });
+				const overlayOpened = await overlay
+					.waitFor({ state: 'visible', timeout: 30_000 })
+					.then(() => true)
+					.catch(() => false);
+				if (!overlayOpened) {
+					const refusal = (
+						await page.locator('[data-finish-align-refusal], [data-editor-card], aside').allInnerTexts()
+					)
+						.join('\n')
+						.split('\n')
+						.map((line) => line.trim())
+						.filter((line) => line.length > 0)
+						.slice(-4);
+					await page.screenshot({ path: join(output, 'p10-u6-row10-wall-align-note-1440.png') });
+					report.row10WallAlign = {
+						tested: false,
+						reason: 'Align entry clicked, but [data-finish-align="wall"] never became visible',
+						cardText: refusal,
+					};
+					throw new Error(
+						`Row 10 Wall Align overlay never opened; card said: ${refusal.join(' | ')}`,
+					);
+				}
 				const unavailable = await overlay.locator('[data-align-unavailable]').count();
-				const readoutBefore = (await overlay.locator('[data-align-readout]').innerText()).trim();
+				const alignReadout = overlay.locator('[data-align-readout]').first();
+			await alignReadout.waitFor({ state: 'attached', timeout: 30_000 });
+			const readoutBefore = ((await alignReadout.textContent()) ?? '').trim();
 				const gridCount = await overlay.locator('[data-align-grid]').count();
 				const offsetHandle = overlay.locator('[data-align-handle-offset]');
 				const angleHandle = overlay.locator('[data-align-handle-angle]');
@@ -696,18 +892,40 @@ try {
 		const alignVisible = await alignEntry.isVisible().catch(() => false);
 		const entry = { parts: floorInfo.text, floorName, alignVisible };
 		if (alignVisible) {
+			await saveNow(page);
 			await alignEntry.click();
 			const overlay = page.locator('[data-finish-align="floor"]');
 			await overlay.waitFor({ state: 'visible', timeout: 30_000 });
-			const readoutBefore = (await overlay.locator('[data-align-readout]').innerText()).trim();
+			const alignReadout = overlay.locator('[data-align-readout]').first();
+			await alignReadout.waitFor({ state: 'attached', timeout: 30_000 });
+			const readoutBefore = ((await alignReadout.textContent()) ?? '').trim();
 			const offsetHandle = overlay.locator('[data-align-handle-offset]');
 			const handlesPresent =
 				(await offsetHandle.count()) > 0 &&
 				(await overlay.locator('[data-align-handle-angle]').count()) > 0;
+			const offsetBefore = await offsetHandle.getAttribute('aria-valuenow');
 			await offsetHandle.focus();
-			await page.keyboard.press('ArrowRight');
+			const focused = await page.evaluate(
+				() => document.activeElement?.hasAttribute('data-align-handle-offset') ?? false,
+			);
+			await page.keyboard.down('ArrowRight');
+			await page.waitForTimeout(250);
+			const readoutDuring = ((await alignReadout.textContent()) ?? '').trim();
+			const offsetDuring = await offsetHandle.getAttribute('aria-valuenow');
+			const focusedDuring = await page.evaluate(
+				() => document.activeElement?.hasAttribute('data-align-handle-offset') ?? false,
+			);
+			await page.keyboard.up('ArrowRight');
 			await page.waitForTimeout(900);
-			const readoutAfter = (await overlay.locator('[data-align-readout]').innerText()).trim();
+			const readoutAfter = ((await alignReadout.textContent()) ?? '').trim();
+			const offsetAfter = await offsetHandle.getAttribute('aria-valuenow');
+			const dirtyAfterNudge = await saveStatus(page);
+			await saveNow(page);
+			const acceptedDoc = await readDocument(context, projectId);
+			const acceptedFloor = (
+				acceptedDoc.units.scene.data.surfaceFinishes ?? []
+			).find((assignment) => assignment.surface?.kind === 'room-floor');
+			const acceptedAlignment = acceptedFloor?.alignment ?? null;
 			const refusalText = (
 				await page.locator('[data-finish-align-refusal], [data-editor-card], aside').allInnerTexts()
 			)
@@ -716,15 +934,23 @@ try {
 				?.trim() ?? null;
 			const refusal = refusalText;
 			const surfaceRefusal = null;
-			const dirty = await saveStatus(page);
+			const dirty = dirtyAfterNudge;
 			await page.screenshot({ path: join(output, 'p10-u6-row11-floor-align-1440.png') });
 			entry.presentation = await overlay.getAttribute('data-finish-align');
 			entry.readoutBefore = readoutBefore;
+			entry.readoutDuring = readoutDuring;
 			entry.readoutAfter = readoutAfter;
+			entry.offsetBefore = offsetBefore;
+			entry.offsetDuring = offsetDuring;
+			entry.offsetAfter = offsetAfter;
+			entry.acceptedAlignmentAfter = acceptedAlignment;
+			entry.keyboardFocused = focused;
+			entry.keyboardStillFocusedDuringPreview = focusedDuring;
 			entry.handlesPresent = handlesPresent;
 			entry.refusal = refusal;
 			entry.surfaceRefusal = surfaceRefusal;
 			entry.dirtyBeforeEscape = dirty;
+			entry.dirtyAfterNudge = dirtyAfterNudge;
 			await page.keyboard.press('Escape');
 			await page.waitForTimeout(500);
 			entry.closedByEscape = (await page.locator('[data-finish-align="floor"]').count()) === 0;
@@ -768,22 +994,17 @@ try {
 
 	// ---------------------------------------------------------------- Rows 3–8
 	try {
-		const scopedNav = await scopeToRoom(page, 'Room 1');
-		const wallRow = await selectRow(page, '[data-source-id^="layout:wall:"]', { nav: scopedNav });
+		// Reset all is compared with a clean Save: any earlier Wall paint/swap must
+		// be accepted before the editor's change count can mean "clean".
+		await saveNow(page);
+		const wallRow = await openWallBySource(page, report.wallPaint.acceptedSurfaces[0].wallId);
 		const card = wallRow.card;
 		await card.locator('[data-finish-part]').first().waitFor({ state: 'visible', timeout: 20_000 });
-		// Only a painted side has the exact-value editor; the bare side shows a note.
+		// Only a painted side has the exact-value editor; select the side that
+		// actually carries the Finish (the Stage press may pick any Wall).
 		const rowParts = card.locator('[data-finish-part]');
-		let openedSide = null;
-		for (let index = 0; index < (await rowParts.count()); index += 1) {
-			const text = (await rowParts.nth(index).innerText()).replace(/\s+/g, ' ').trim();
-			if (!/No Finish yet/i.test(text)) {
-				await rowParts.nth(index).click();
-				openedSide = text;
-				break;
-			}
-		}
-		assert(openedSide !== null, 'Rows 3–8 found no painted Wall side');
+		await rowParts.nth(wallRow.finishedIndex).click();
+		const openedSide = wallRow.labels[wallRow.finishedIndex];
 		const editMaterial = card.locator('[data-finish-edit-material]').first();
 		await editMaterial.waitFor({ state: 'visible', timeout: 20_000 });
 		await editMaterial.click();
@@ -822,7 +1043,11 @@ try {
 		// Row 7: a real edit shows Changed; Reset all clears it.
 		await editorEl.locator('[data-material-editor-map-switch="normal"]').click();
 		await page.waitForTimeout(900);
-		const statusAfterEdit = (await editorEl.locator('[data-material-editor-status]').innerText()).trim();
+		// The Finish Card opens the editor in `finish` mode: changes commit to
+		// the selected surface immediately and the footer owns the change count.
+		// `data-material-editor-status` belongs to the Library Draft mode only.
+		const editorFoot = editorEl.locator('[data-material-editor-foot]');
+		const statusAfterEdit = (await editorFoot.innerText()).trim();
 
 		// Row 5: Compare pairs the original and the edited sample under one view.
 		const compareBtn = editorEl.locator('[data-material-editor-compare]');
@@ -848,10 +1073,10 @@ try {
 		await compareBtn.focus();
 		await page.keyboard.press('Space');
 		await page.waitForTimeout(400);
-		const compareOffByKeyboard = (await compareBtn.getAttribute('aria-pressed')) === 'false';
+		const compareOffByKeyboard = (await compareBtn.getAttribute('aria-checked')) === 'false';
 		await page.keyboard.press('Space');
 		await page.waitForTimeout(400);
-		const compareOnByKeyboard = (await compareBtn.getAttribute('aria-pressed')) === 'true';
+		const compareOnByKeyboard = (await compareBtn.getAttribute('aria-checked')) === 'true';
 		await page.screenshot({ path: join(output, 'p10-u6-editor-compare-1440.png') });
 		await compareBtn.click();
 		await page.waitForTimeout(400);
@@ -891,7 +1116,7 @@ try {
 		// Row 7: Reset all clears the change; Done leaves a clean Save; Undo restores it.
 		await editorEl.locator('[data-material-editor-reset-all]').first().click();
 		await page.waitForTimeout(900);
-		const statusAfterReset = (await editorEl.locator('[data-material-editor-status]').innerText()).trim();
+		const statusAfterReset = (await editorFoot.innerText()).trim();
 		await editorEl.locator('[data-material-editor-done]').click();
 		await editorEl.waitFor({ state: 'detached', timeout: 20_000 });
 		const cleanAfterReset = await saveStatus(page);
@@ -925,7 +1150,7 @@ try {
 		check('row4', /Approximates this project/i.test(worldNote), 'Row 4 This World note missing');
 		check('row6', normalRowVisible, 'Row 6 normal (Relief) row missing');
 		check('row6', /Relief|Normal/i.test(normalRowText), 'Row 6 map row does not name relief');
-		check('row7', /1 changed/i.test(statusAfterEdit), `Row 7 expected one changed role: ${statusAfterEdit}`);
+		check('row7', /1 change/i.test(statusAfterEdit), `Row 7 expected one changed role: ${statusAfterEdit}`);
 		check('row5', compareLabels > 0, 'Row 5 Compare labels missing');
 		check('row5', splitDelta !== null && splitDelta > 0.5, `Row 5 halves look identical: ${splitDelta}`);
 		check('row5', probeTextBefore !== probeTextAfter, 'Row 5 pointer probe did not read the sample');
@@ -933,7 +1158,7 @@ try {
 		check('row8', scrollMetrics !== null && scrollMetrics.previewVisible, 'Row 8 preview left the view');
 		check('row8', scrollMetrics !== null && scrollMetrics.lastMapRowVisible, 'Row 8 last field unreachable');
 		check('row8', scrollMetrics !== null && scrollMetrics.overflowX === false, 'Row 8 horizontal overflow');
-		check('row7', !/1 changed/i.test(statusAfterReset), `Row 7 Reset all left changes: ${statusAfterReset}`);
+		check('row7', /Same as the original/i.test(statusAfterReset), `Row 7 Reset all left changes: ${statusAfterReset}`);
 		check('row7', cleanAfterReset.unsaved === false, 'Row 7 Reset all did not return to the saved state');
 		check('row7', afterUndo.unsaved, 'Row 7 Undo did not restore the sparse override');
 		await saveNow(page);

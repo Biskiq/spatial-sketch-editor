@@ -329,6 +329,20 @@ export function createFinishAlign() {
 		return true;
 	}
 
+	/**
+	 * Adopt one accepted Align commit into the open session. The entry object is a
+	 * snapshot; without this the overlay would keep rendering the pre-commit
+	 * alignment after its own keyup/pointerup commit.
+	 */
+	function acceptAlignment(
+		target: FinishCardTarget,
+		alignment: MetricAlignment | null,
+	): boolean {
+		if (active === null || active.target !== target) return false;
+		active = { ...active, alignment };
+		return true;
+	}
+
 	function clear(): void {
 		active = null;
 		framing = null;
@@ -339,6 +353,7 @@ export function createFinishAlign() {
 		get active() {
 			return active;
 		},
+		acceptAlignment,
 		get refusal() {
 			return refusal;
 		},

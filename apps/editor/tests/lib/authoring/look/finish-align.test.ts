@@ -170,6 +170,29 @@ describe('Align math and session (T2 P4)', () => {
 		wallFace.setCameraPort(null);
 	});
 
+	it('adopts an accepted commit into the open session so the overlay reads it back', () => {
+		withCamera();
+		const align = createFinishAlign();
+		const target = { kind: 'surface' as const, surface: { kind: 'room-floor' as const, roomId: 'r1' } };
+		const res = align.enter({
+			...common,
+			target,
+			geometry: floorGeometry()
+		});
+		expect(res.ok).toBe(true);
+		const alignment: MetricAlignment = { scale: 1, angle: 0, offsetMeters: [0.01, 0] };
+		expect(align.acceptAlignment(target, alignment)).toBe(true);
+		expect(align.active?.alignment).toEqual(alignment);
+		// A different target (or a closed session) never receives another's commit.
+		expect(
+			align.acceptAlignment(
+				{ kind: 'surface', surface: { kind: 'room-floor', roomId: 'r2' } },
+				alignment,
+			),
+		).toBe(false);
+		wallFace.setCameraPort(null);
+	});
+
 	it('faces the floor through the geometry-owned chart and restores the standpoint on Put back', () => {
 		const { entryState, frameFloor, putBack } = withCamera();
 		putBack.mockReturnValueOnce(false).mockReturnValue(true);

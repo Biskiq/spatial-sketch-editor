@@ -1,8 +1,8 @@
 {
-  "capturedAt": "2026-12-04T22:39:14.232Z",
+  "capturedAt": "2026-12-05T01:15:12.887Z",
   "editor": "http://localhost:5175",
-  "project1Id": "project:07ead6f5-1e12-4325-96f9-733e6ceb7d76",
-  "project2Id": "project:fe3eca89-9dbc-4757-a91f-15882739cac5",
+  "project1Id": "project:f98353ad-2b5c-4bc7-baf4-de65375ba726",
+  "project2Id": "project:7f9404ca-a6c1-4070-95c3-39f3f93f7303",
   "qa3": {
     "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
     "dispDisclosed": true,
@@ -25,8 +25,9 @@
     "libraryStillOpen": true,
     "libraryIntent": "paint",
     "leadAfterEscape": null,
-    "shelfOpenPressLabel": "Saved",
-    "shelfOpenStageMargin": {
+    "shelfOpenAtPress": true,
+    "shelfOpenPressLabel": "Save changes",
+    "shelfOpenStagePoint": {
       "libraryBox": {
         "x": 270,
         "y": 98,
@@ -39,15 +40,18 @@
         "width": 1440,
         "height": 856
       },
-      "note": "The open Library lane covers the authored room; the exposed Stage margin is the only shelf-open press target."
+      "point": {
+        "x": 1380,
+        "y": 763
+      },
+      "camera": "3D · ArrowUp ×7 · ArrowLeft ×16 before the shelf opens",
+      "note": "The press lands on the visible right-hand Wall side, below the shelf (ends y706) and right of the armed Paint tray (ends x1175); the accepted envelope records that wall-side Finish."
     },
-    "dirtyLabel": "Saved",
-    "afterUndo": "Save changes",
-    "repaintLabel": "Save changes",
-    "repainted": true
+    "dirtyLabel": "Save changes",
+    "afterUndo": "Saved"
   },
   "qa11": {
-    "project2Id": "project:fe3eca89-9dbc-4757-a91f-15882739cac5",
+    "project2Id": "project:7f9404ca-a6c1-4070-95c3-39f3f93f7303",
     "baseline": {
       "webgpu": {
         "rect": {
@@ -68,6 +72,8 @@
           0.08176
         ],
         "meanChroma": 0.2075,
+        "stdLuma": 0.0637,
+        "edgeEnergy": 0.0117,
         "lab": [
           31.6297,
           23.9584,
@@ -93,6 +99,8 @@
           0.08176
         ],
         "meanChroma": 0.2075,
+        "stdLuma": 0.0637,
+        "edgeEnergy": 0.0117,
         "lab": [
           31.6297,
           23.9584,
@@ -153,17 +161,28 @@
       "Riso",
       "Previous"
     ],
+    "capture": {
+      "overlayFree": true,
+      "clip": "full Stage canvas",
+      "note": "Canvas ancestor chain retained; every other DOM element hidden; painted patch located by maximum chroma over the full canvas."
+    },
     "paintedRect": {
-      "left": 576,
+      "left": 1312,
       "top": 736,
       "width": 96,
       "height": 96
     },
-    "naturalChroma": 0.0694,
-    "clayDelta": 0,
-    "flatDelta": 0,
-    "risoDelta": 38.17,
-    "previousDelta": 38.17,
+    "naturalChroma": 0.166,
+    "clayDelta": 28.4253,
+    "flatDelta": 34.0512,
+    "flatFlattened": true,
+    "naturalStdLuma": 0.0342,
+    "flatStdLuma": 0,
+    "naturalEdgeEnergy": 0.009,
+    "flatEdgeEnergy": 0,
+    "risoDelta": 52.2194,
+    "previousDelta": 52.2194,
+    "previousRestoreDelta": 0,
     "restoredDelta": 0,
     "clayAccepted": "clay",
     "flatAccepted": "flat-colour",
@@ -179,38 +198,9 @@
     "clicked": true,
     "note": "Initial camera did not centre Artwork at swept coordinates"
   },
-  "failures": [
-    {
-      "section": "QA9",
-      "message": "A real Stage stroke with an armed Pick must author one change",
-      "detail": {
-        "dirtyLabel": "Saved"
-      }
-    },
-    {
-      "section": "QA9",
-      "message": "One Undo must restore the saved state",
-      "detail": {
-        "afterUndo": "Save changes"
-      }
-    },
-    {
-      "section": "R9",
-      "message": "Clay must visibly change the rendered Finish",
-      "detail": {
-        "clayDelta": 0
-      }
-    },
-    {
-      "section": "R9",
-      "message": "Flat colour must visibly change the rendered Finish",
-      "detail": {
-        "flatDelta": 0
-      }
-    }
-  ],
+  "failures": [],
   "privateItem": {
-    "itemId": "0446090a-293e-4c8e-9e58-62f34c729271",
-    "count": 8
+    "itemId": "1432d2b8-0787-476f-b70c-05e2720d6bcc",
+    "count": 9
   }
 }

@@ -181,8 +181,12 @@ export function createAlignSession(input: {
 			onAlignmentPreview: (alignment) =>
 				input.finishes().card.previewAlignment(active.target, alignment),
 			onCancelPreview: () => input.finishes().card.cancel(),
-			onAlignmentCommit: (alignment) =>
-				input.finishes().card.alignSurface(active.target, alignment),
+			onAlignmentCommit: async (alignment) => {
+				const target = active.target;
+				const accepted = await input.finishes().card.alignSurface(target, alignment);
+				if (accepted) input.finishes().align.acceptAlignment(target, alignment);
+				return accepted;
+			},
 			onPutBack: () => input.finishes().align.putBack(true),
 		};
 	});

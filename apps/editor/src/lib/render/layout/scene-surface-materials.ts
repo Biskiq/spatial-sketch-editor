@@ -34,9 +34,17 @@ import type { Material } from 'three';
 import type { SceneSurfaceLook, SceneSurfaceLookResolver, SceneSurfaceRef } from './surface-look';
 
 type SurfaceLook = SceneSurfaceLook & {
+	readonly key: string;
 	loaded: boolean;
 	views: FinishViewLease | null;
 	controller: AbortController | null;
+	/**
+	 * Transient acquisition failures already retried. A Canvas replacement can
+	 * refuse the first token before the new generation is visible; one bounded
+	 * re-acquire turns that into a rendered Finish instead of a permanent solid
+	 * fallback. Typed image failures and a tight budget are never retried here.
+	 */
+	transientRetries: number;
 	/** Every store lease taken from this look, so an emission write reaches them. */
 	readonly leases: Set<ReturnType<MaterialStore['acquire']>>;
 	readonly targets: Set<string>;
@@ -145,9 +153,11 @@ export function createSceneSurfaceMaterials(input: {
 		const sampled = resolved.material.kind === 'standard' && resolved.material.finish !== undefined;
 		const look: SurfaceLook = {
 			...resolved,
+			key,
 			loaded: sampled ? false : resolved.textures === null,
 			views: null,
 			controller: null,
+			transientRetries: 0,
 			leases: new Set(),
 			targets: new Set([targetKey]),
 			lastOutcome: null,
@@ -183,17 +193,38 @@ export function createSceneSurfaceMaterials(input: {
 					const named = new Set(sources.map((source) => source.view));
 					const complete =
 						lease.issues.length === 0 && Object.keys(lease.views).length === named.size;
-					emitOutcome(
-						look,
-						classifyFinishViewIssues(lease.issues, complete),
-						lease.issues,
-						sampledPins,
-						requestGeneration,
-					);
+					const state = classifyFinishViewIssues(lease.issues, complete);
+					emitOutcome(look, state, lease.issues, sampledPins, requestGeneration);
 					if (!complete) {
 						lease.release();
+						// A replaced Canvas refuses the token it issued under the old
+						// generation. Re-ask once the new generation is current: otherwise
+						// this look would keep drawing the solid fallback forever even
+						// though its images are available. A typed load failure or budget
+						// refusal needs the creator/working set, not another attempt.
+						if (
+							state === 'pending' &&
+							!controller.signal.aborted &&
+							look.transientRetries < 2
+						) {
+							look.transientRetries += 1;
+							setTimeout(
+								() => {
+									if (
+										disposed ||
+										controller.signal.aborted ||
+										looks.get(look.key) !== look ||
+										look.controller !== null
+									)
+										return;
+									loadLook(look);
+								},
+								60 * look.transientRetries,
+							);
+						}
 						return;
 					}
+					look.transientRetries = 0;
 					look.views = lease;
 					look.loaded = true;
 					input.onMaterialChange();
