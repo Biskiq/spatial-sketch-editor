@@ -139,8 +139,8 @@ function codecCodes(result: ReturnType<typeof validateWallFirstLayoutDocument>):
 	return result.success ? [] : result.issues.map((issue) => issue.code);
 }
 
-describe('ML1 · format 14 document gate', () => {
-	it('refuses format 12, 13 and 15 outright', () => {
+describe('ML1 · format 15 document gate', () => {
+	it('refuses format 12, 13 and 14 outright', () => {
 		const document = oneLevelDocument();
 		const v12 = parseWallFirstLayoutDocumentJson(
 			JSON.stringify({
@@ -156,7 +156,7 @@ describe('ML1 · format 14 document gate', () => {
 		}
 		// Format 13 is a former format, not a readable one: it has no voids array
 		// and is refused rather than silently upgraded.
-		for (const version of [13, 15] as const) {
+		for (const version of [13, 14] as const) {
 			const refused = parseWallFirstLayoutDocumentJson(
 				JSON.stringify({ ...document, formatVersion: version }),
 			);

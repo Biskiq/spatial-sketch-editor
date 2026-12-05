@@ -1,6 +1,7 @@
 /**
  * ML11a G0 corpus: the documents and edits whose validator, face-extraction and
- * reconciliation outputs must stay byte-identical while every Wall base is 0.
+ * reconciliation outputs must stay byte-identical while every Wall base is 0, apart from the one
+ * schema-version field the digest projects to the frozen format below.
  *
  * The digests in `../fixtures/ml11a-g0-before.json` were frozen from `main` before
  * ML11a landed, one set per math runtime because arc sampling and angles carry the
@@ -64,6 +65,28 @@ export function ml11aG0Corpus(): G0CorpusEntry[] {
 	];
 }
 
+/**
+ * The schema version the G0 digests were frozen at. G0 compares behaviour, and
+ * whole planner/reconciliation results embed their candidate document, so the
+ * version field is projected back to the frozen schema before hashing. An
+ * additive format bump then moves no digest; every other byte is still exact.
+ * SP3 reuses this rule for its own additive bump instead of re-freezing.
+ */
+const G0_FROZEN_FORMAT_VERSION = 14;
+/**
+ * The schema versions this oracle may project: the frozen 14 and the additive
+ * bumps that follow it. Any other version stays in the digest and fails, so a
+ * stale or malformed document cannot pass G0 by carrying an arbitrary number.
+ * 16 is already present, so SP3 lands without editing this set.
+ */
+const G0_PROJECTABLE_FORMAT_VERSIONS = new Set([14, 15, 16]);
+
+function projectedFormatVersion(value: unknown): unknown {
+	return typeof value === 'number' && G0_PROJECTABLE_FORMAT_VERSIONS.has(value)
+		? G0_FROZEN_FORMAT_VERSION
+		: value;
+}
+
 function canonical(value: unknown): string {
 	return JSON.stringify(value, (_key, inner: unknown) => {
 		if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
@@ -71,7 +94,21 @@ function canonical(value: unknown): string {
 			return Object.fromEntries(
 				Object.keys(record)
 					.sort()
-					.map((key) => [key, record[key]]),
+					.map((key) => [
+						key,
+						key === 'formatVersion' ? projectedFormatVersion(record[key]) : record[key],
+					]),
+			);
+		}
+		// A planner's `acceptance.documentJson` is a canonical JSON *string*, so
+		// the same projection has to happen inside it, not only on object keys.
+		if (typeof inner === 'string' && /"formatVersion"\s*:/.test(inner)) {
+			return inner.replace(
+				/"formatVersion"(\s*):(\s*)(\d+)/g,
+				(match, before: string, after: string, version: string) =>
+					G0_PROJECTABLE_FORMAT_VERSIONS.has(Number(version))
+						? `"formatVersion"${before}:${after}${G0_FROZEN_FORMAT_VERSION}`
+						: match,
 			);
 		}
 		return inner;
@@ -153,9 +190,10 @@ function plannerRuns(entry: G0CorpusEntry): Record<string, unknown> {
 }
 
 /**
- * The corpus input itself. A frozen entry stores this beside its digests so an
- * upstream change to a corpus fixture is reported as an input change, never
- * confused with a change in the behaviour under test.
+ * The corpus input itself, apart from the projected schema version. A frozen entry
+ * stores this beside its digests so an upstream change to a corpus fixture is
+ * reported as an input change, never confused with a change in the behaviour under
+ * test.
  */
 export function inputDigestOf(entry: G0CorpusEntry): string {
 	return digest(entry.document);

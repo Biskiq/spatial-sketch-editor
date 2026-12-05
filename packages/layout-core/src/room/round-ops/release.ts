@@ -73,7 +73,6 @@ export type ReleaseRoundRoomPlan =
 			readonly kind: 'rejected';
 			readonly rejection: ReleaseRoundRoomRejection;
 	  };
-
 function rejectRelease(
 	code: ReleaseRoundRoomRejectionCode,
 	message: string,
@@ -81,7 +80,6 @@ function rejectRelease(
 ): ReleaseRoundRoomPlan {
 	return { kind: 'rejected', rejection: { code, message, ...extra } };
 }
-
 function coordUlp(x: number): number {
 	return Math.max(1, Math.abs(x)) * Number.EPSILON;
 }
@@ -353,6 +351,7 @@ export function planReleaseRoundRoom(options: {
 			const wallB: LayoutWall = {
 				id: secondWallId,
 				levelId: closedWall.levelId,
+				...(closedWall.baseOffset !== undefined ? { baseOffset: closedWall.baseOffset } : {}),
 				startJunctionId: cutJunctionId,
 				endJunctionId: seamJunctionId,
 				thickness: closedWall.thickness,
@@ -523,6 +522,7 @@ export function planReleaseRoundRoom(options: {
 			const wall2: LayoutWall = {
 				id: secondWallId,
 				levelId: closedWall.levelId,
+				...(closedWall.baseOffset !== undefined ? { baseOffset: closedWall.baseOffset } : {}),
 				startJunctionId: junction1Id,
 				endJunctionId: junction2Id,
 				thickness: closedWall.thickness,

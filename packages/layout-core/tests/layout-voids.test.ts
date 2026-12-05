@@ -1,7 +1,7 @@
 /**
  * T1 ML10 — Voids (E3 / E3b).
  *
- * Every witness here runs through the shipped seams: authored format-14 voids,
+ * Every witness here runs through the shipped seams: authored format-15 voids,
  * the void planners, the document gate, `compileLayoutDocumentFreshly`, the
  * document compile session and the Section/floor-support consumers. Nothing
  * constructs a `SurfaceVoid` by hand; the point of the suite is that an authored
@@ -540,7 +540,7 @@ describe('ML10 authored void contract', () => {
 		expect(levelContents(document, 'ground')).toMatchObject({ voids: 0 });
 	});
 
-	it('round-trips format 14 canonically and preserves stable identity and provenance', () => {
+	it('round-trips the current format canonically and preserves stable identity and provenance', () => {
 		const created = authored(withSlab(), {
 			center: HOLE,
 			width: 3,
@@ -560,7 +560,7 @@ describe('ML10 authored void contract', () => {
 			contour: { kind: 'rectangle', rotation: 0.25 },
 		});
 		expect(serializeWallFirstLayoutDocument(parsed.document)).toBe(json);
-		expect(json).toContain('"formatVersion": 14');
+		expect(json).toContain('"formatVersion": 15');
 		expect(json).toContain('"voids"');
 	});
 

@@ -1,8 +1,8 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 122,
-		"filesOver1000": 13,
+		"filesOver600": 121,
+		"filesOver1000": 12,
 		"filesOver1500": 0,
 		"functionsOver200": 94,
 		"exportStars": 0,
@@ -47,7 +47,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/drawing-planners.ts",
-			"lines": 1056,
+			"lines": 952,
 			"reason": "The drawing planners: both bounded operations share the F.4 request vocabulary and one canonical planner registry."
 		},
 		{
@@ -522,18 +522,13 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/types.ts",
-			"lines": 673,
+			"lines": 668,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/void-planners.ts",
 			"lines": 631,
 			"reason": "One operation set for authored openings: create, move, size, turn, span, cuts, rename and remove share captured identity and the one document gate."
-		},
-		{
-			"path": "packages/layout-core/src/geometry/compiler.ts",
-			"lines": 608,
-			"reason": "One compiled-document route: Level merge, retained session and physical publication share one geometry contract; ML10 void inputs join it at the stage seam."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
@@ -582,7 +577,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/physical-walls.ts",
-			"lines": 617,
+			"lines": 606,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -787,7 +782,7 @@
 			"file": "packages/layout-core/src/geometry/physical-walls.ts",
 			"name": "compileWallFirstWithPhysicalWalls",
 			"line": 68,
-			"lines": 500,
+			"lines": 497,
 			"reason": "One compile pass: Wall, Junction and Opening phases share the accumulating compiler source."
 		},
 		{
@@ -815,7 +810,7 @@
 			"file": "packages/layout-core/src/wall/chain-plan.ts",
 			"name": "planWallChainInternal",
 			"line": 57,
-			"lines": 464,
+			"lines": 462,
 			"reason": "One chain plan: chord, arc and noding phases share the candidate document and rejection state."
 		},
 		{
@@ -1018,7 +1013,7 @@
 			"file": "packages/layout-core/src/topology/wall-first.ts",
 			"name": "validateWallFirstTopologyPass",
 			"line": 233,
-			"lines": 262,
+			"lines": 261,
 			"reason": "One whole-document topology pass: its phases share the junction and wall indexes and the first-failure order; splitting would forward them."
 		},
 		{
@@ -1263,7 +1258,7 @@
 			"file": "packages/layout-core/src/geometry/rooms.ts",
 			"name": "compileRoom",
 			"line": 323,
-			"lines": 203,
+			"lines": 202,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

@@ -18,6 +18,7 @@ export type InkCirclePlanInput = {
 	readonly memory: { readonly thickness: number | null; readonly height: number | null };
 	readonly presenter: InkCirclePresenter;
 	readonly levelId: string;
+	readonly horizon: () => { readonly baseOffset: number; readonly maxHeight?: number };
 };
 
 /**
@@ -34,6 +35,8 @@ export function circleDraftPreview(
 			input.capture(),
 			input.memory.thickness,
 			input.memory.height,
+			input.horizon().baseOffset,
+			input.horizon().maxHeight,
 			circle.center.point[0],
 			circle.center.point[1],
 			circle.rim.point[0],
@@ -59,6 +62,8 @@ export function planCircleDraft(
 		roomNamePrefix: 'Room',
 		...(input.memory.thickness === null ? {} : { thickness: input.memory.thickness }),
 		...(input.memory.height === null ? {} : { height: input.memory.height }),
+		...(input.horizon().maxHeight === undefined ? {} : { maxHeight: input.horizon().maxHeight }),
+		...(input.horizon().baseOffset === 0 ? {} : { baseOffset: input.horizon().baseOffset }),
 	});
 	if (plan.kind === 'rejected') {
 		return { kind: 'refused', code: plan.rejection.code, message: plan.rejection.message };

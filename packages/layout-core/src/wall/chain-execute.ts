@@ -48,7 +48,6 @@ import type { WallChainPlan, WallChainPlanOptions, WallChainRejection } from './
 import { cloneWallFirstDocument } from './chain-plan';
 import { createCapturedWallChainAllocator } from './chain-types';
 import { absorbPartialVirtualEdgeWalls } from './chain-virtual-edges';
-
 export type ClosedToRingSpec = {
 	readonly closedWall: LayoutWall;
 	readonly roundRoomId: string;
@@ -89,7 +88,6 @@ export function executeWallChainCandidate(
 		point: [entry.point[0], entry.point[1]] as LayoutVec2,
 	}));
 	const declaredHostByPointIndex = new Map(declaredHostByPointIndexInput);
-
 	// --- candidate construction ---------------------------------------------
 	const candidate: LayoutDocumentWallFirst = cloneWallFirstDocument(options.baseline);
 	const createdJunctionIds: string[] = [];
@@ -147,6 +145,7 @@ export function executeWallChainCandidate(
 			fragmentWalls.push({
 				id: fragId,
 				levelId: closedWall.levelId,
+				...(closedWall.baseOffset !== undefined ? { baseOffset: closedWall.baseOffset } : {}),
 				startJunctionId: startJ,
 				endJunctionId: endJ,
 				thickness: closedWall.thickness,
@@ -263,6 +262,7 @@ export function executeWallChainCandidate(
 		const wall: LayoutWall = {
 			id,
 			levelId: candidate.levels[0]!.id,
+			...(options.baseOffset ? { baseOffset: options.baseOffset } : {}),
 			startJunctionId: startId,
 			endJunctionId: endId,
 			thickness,

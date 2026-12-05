@@ -49,7 +49,7 @@ const room = (id: string, wallIds: readonly string[]) => ({
 
 const documentRecord: Record<string, unknown> = {
 	units: 'meters',
-	formatVersion: 14,
+	formatVersion: 15,
 	levels: [
 		{ id: 'ground', name: 'Ground', elevation: 0 },
 		{ id: 'gallery', name: 'Gallery', elevation: 3.2 },

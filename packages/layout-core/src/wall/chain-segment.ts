@@ -1,7 +1,7 @@
 import type { LayoutDocumentWallFirst } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import type { LayoutIdCapture } from '../plan/id-capture';
-import { resolveWallBirthHeight } from './heights';
+import { resolveWallBirthHeightAtHorizon } from './heights';
 import { coincidesAsJunction } from './junction-identity';
 import { planWallChain } from './chain-plan';
 import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } from './chain-types';
@@ -15,7 +15,7 @@ import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } fr
  * **Wall-birth height lives here, not in the editor.** A headless
  * caller and the human Plan interaction must execute the same semantic
  * operation, so the first-segment rule is resolved from canonical document
- * topology by `resolveWallBirthHeight`:
+ * topology by `resolveWallBirthHeightAtHorizon`:
  *
  * ```text
  * explicit height → that height
@@ -25,7 +25,7 @@ import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } fr
  * ```
  *
  * Birth height is a vertical-coherence rule, not a topology rule, so it keeps a
- * coordinate fallback: the Junction `resolveWallBirthHeight` reads is the DECLARED
+ * coordinate fallback: the Junction `resolveWallBirthHeightAtHorizon` reads is the DECLARED
  * start anchor when the caller names one, else the Junction coinciding with the
  * start. Topology does NOT follow that fallback — adoption happens only through
  * the declared anchors on this signature. Continuation *inside one active draw run* stays an
@@ -38,6 +38,10 @@ export function planWallSegment(options: {
 	end: LayoutVec2;
 	thickness?: number;
 	height?: number;
+	/** The segment's base above its Level datum (format 15); omitted is zero. */
+	baseOffset?: number;
+	/** Headroom below the next Level, used only when `height` is absent. */
+	maxHeight?: number;
 	/** The operation's captured identity; see `planWallChain`. */
 	capture: LayoutIdCapture;
 	/** Explicit working level; see `planWallChain`. */
@@ -86,15 +90,20 @@ export function planWallSegment(options: {
 		...(options.endpointHostWallId ? [{ pointIndex: 1, wallId: options.endpointHostWallId }] : []),
 		...(options.endpointHostSnaps ?? []),
 	];
+	const baseOffset = options.baseOffset ?? 0;
 	return planWallChain({
 		baseline: options.baseline,
 		points: [options.start, options.end],
 		close: false,
-		height: resolveWallBirthHeight(
+		baseOffset,
+		height: resolveWallBirthHeightAtHorizon(
 			options.baseline,
 			declaredStartJunctionId ?? coordinateStartJunction?.id ?? null,
+			baseOffset,
 			options.height,
+			options.maxHeight,
 		),
+		...(options.maxHeight !== undefined ? { maxHeight: options.maxHeight } : {}),
 		...(options.thickness !== undefined ? { thickness: options.thickness } : {}),
 		...(declaredHostSnaps.length > 0 ? { endpointHostSnaps: declaredHostSnaps } : {}),
 		...(options.endpointJunctionSnaps && options.endpointJunctionSnaps.length > 0

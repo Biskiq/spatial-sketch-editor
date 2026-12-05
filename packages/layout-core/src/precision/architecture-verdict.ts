@@ -17,6 +17,7 @@ import type {
 	WallFirstArchitectureVerdictScopeStats,
 } from './types';
 import { validateWallFirstTopology, validateWallFirstTopologyPass } from '../topology/wall-first';
+import { createWallClassIndex, type WallClassIndex } from '../topology/cross-class-planarity';
 import {
 	architectureCandidatePatch,
 	spliceWallFirstArchitectureCandidate,
@@ -122,6 +123,7 @@ function validateWallFirstArchitectureAffectedCandidate(
 	extent: WallFirstArchitectureAffectedExtent,
 	sampling: WallSamplingDerivation | undefined,
 	disableExtentPruneForTest: boolean | undefined,
+	classIndex: WallClassIndex | undefined,
 ): LayoutGeometryIssue | undefined {
 	return p2311Measure('preflight-topology', () =>
 		validateWallFirstTopologyPass(
@@ -131,6 +133,7 @@ function validateWallFirstArchitectureAffectedCandidate(
 				sampling,
 				disableExtentPruneForTest,
 				closedContactWallIds: new Set(extent.wallIds),
+				...(classIndex ? { wallClassIndex: classIndex } : {}),
 			},
 			{
 				wallIds: extent.wallIds,
@@ -148,6 +151,11 @@ export function createWallFirstArchitectureVerdictScope(
 ): WallFirstArchitectureVerdictScope {
 	let baseline = document;
 	let initializedTarget: string | null = null;
+	// ML11b — one Level Wall class index per frozen baseline. The first scoped
+	// pass builds it; later pointermoves sample only their affected Walls and
+	// query this index. A new baseline drops it.
+	let classIndexBaseline: LayoutDocumentWallFirst | null = null;
+	let classIndex: WallClassIndex | undefined;
 	const stats: WallFirstArchitectureVerdictScopeStats = {
 		initializations: 0,
 		scoped: 0,
@@ -160,6 +168,8 @@ export function createWallFirstArchitectureVerdictScope(
 				// A different document is a different baseline: never reuse a verdict keyed on the old one.
 				baseline = document;
 				initializedTarget = null;
+				classIndexBaseline = null;
+				classIndex = undefined;
 			}
 			const roundHit = guardRoundRoomIntent(baseline, intent);
 			if (roundHit) return { code: roundHit.code, message: roundHit.message };
@@ -187,16 +197,27 @@ export function createWallFirstArchitectureVerdictScope(
 			stats.candidates.walls += prepared.extent.wallIds.length;
 			stats.candidates.wallPairs += prepared.extent.wallPairs.length;
 			stats.candidates.junctionPairs += prepared.extent.junctionPairs.length;
+			if (classIndexBaseline !== baseline) {
+				classIndex = createWallClassIndex(
+					baseline,
+					new Map(baseline.junctions.map((junction) => [junction.id, junction.point] as const)),
+					sampling,
+				);
+				classIndexBaseline = baseline;
+			}
 			const failure = validateWallFirstArchitectureAffectedCandidate(
 				candidate,
 				prepared.extent,
 				sampling,
 				options.disableExtentPruneForTest,
+				classIndex,
 			);
 			return failure ? { code: failure.code, message: failure.message } : undefined;
 		},
 		reset() {
 			initializedTarget = null;
+			classIndexBaseline = null;
+			classIndex = undefined;
 		},
 		stats,
 	};

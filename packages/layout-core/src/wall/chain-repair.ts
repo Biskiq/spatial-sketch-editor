@@ -9,6 +9,7 @@ import {
 	topologyComponentKeyByWallId,
 } from '../room/topology-components';
 import { wallCenterlineSamples } from './centerline';
+import { wallBase } from './base';
 import { resolveWallCurveSplit } from './curve-algebra';
 import { JUNCTION_COINCIDENCE_EPSILON, coincidesAsJunction } from './junction-identity';
 import type { WallChainRejection } from './chain-types';
@@ -82,6 +83,10 @@ export function nextNodingFix(
 			// what keeps an independent overlap from becoming a join.
 			const chainWallId = chainSet.has(a.id) ? a.id : b.id;
 			const hostWallId = chainSet.has(a.id) ? b.id : a.id;
+			// Different bases never share topology, even when a declared host or a
+			// projected snap seems to coincide in plan. The base is the pair
+			// (Level, floor-local offset), so equal offsets on two storeys stay apart.
+			if (a.levelId !== b.levelId || wallBase(a) !== wallBase(b)) continue;
 			if (
 				!declaredHostWallIds.has(hostWallId) &&
 				componentKeyByWallId.get(chainWallId) !== componentKeyByWallId.get(hostWallId)

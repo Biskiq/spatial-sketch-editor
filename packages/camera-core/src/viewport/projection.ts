@@ -310,7 +310,12 @@ export function intersectWorkingPlane(
 		};
 	}
 	const distance = dotVec3(axes.normal, subtractVec3(plane.originMeters, ray.origin)) / denominator;
-	if (distance < 0) {
+	// An orthographic pointer ray is a line through the frame, not a sightline from
+	// an eye: its near-plane origin is a depth-range artifact, so a working plane
+	// above it (a raised Wall horizon) is still on the line. Plan keeps authoring
+	// against that plane even when the scene's depth range is tighter than the
+	// horizon. A perspective ray still refuses a plane behind its eye.
+	if (distance < 0 && evaluation.orthographicWeight < 1) {
 		return {
 			kind: 'failed',
 			code: 'behind',

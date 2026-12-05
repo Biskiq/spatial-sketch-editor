@@ -30,7 +30,7 @@ import type { WallTopKnob } from './wall-top-edits';
 export type WallTopKnobSpot = {
 	readonly knob: WallTopKnob | 'height';
 	readonly station: number;
-	/** Local top above the Floor datum, the value the knob edits. */
+	/** Local top above the Wall base, the value the knob edits. */
 	readonly topLocal: number;
 	readonly anchor: readonly [number, number, number];
 	readonly stem: readonly [number, number, number];

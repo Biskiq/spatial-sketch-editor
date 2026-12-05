@@ -57,8 +57,10 @@ without changing source or history, and canonical reads refuse an imported Layou
 or Stage admission with a subject-specific issue.
 
 **Vertical model.** `LayoutWall.height` is the Wall's **eave** and `LayoutWall.top` is its required
-authored shape: `top(s) = height + rise(s)`, measured upward from the Wall's Level datum, so
-`bottomY = level.elevation` and `topY(s) = level.elevation + wall.height + top.rise(s)`. `top` is one
+authored shape: `top(s) = height + rise(s)`, measured upward from the Wall's base, which is its
+Level datum plus the optional floor-local `baseOffset` (absent means 0). So
+`bottomY = level.elevation + (wall.baseOffset ?? 0)` and
+`topY(s) = bottomY + wall.height + top.rise(s)`. `top` is one
 of `level` (no payload), `slope` (`startRise`, `endRise`) or `gable` (`startRise`, `endRise`,
 `apexRise`, `apexOffset`). Rise is at least `0`, linear in centerline **station** between
 breakpoints, and the smallest end rise is exactly `0`, so `height` is always the lowest point of the
@@ -85,17 +87,20 @@ and shifts the whole top rigidly.
 **Compiled vertical convention.** The compiled records keep the authored convention rather than
 baking a datum into every scalar. `CompiledPhysicalWall.height`, `sections[].bottomY/topY`,
 `solidSpans[].bottomY/topY`, `CompiledOpening.sillHeight/height/offset` and a Junction leg's
-`bottomY/topY` and join `bands` are **floor-local**: measured from the subject's own Level datum.
-`bounds3`, a Room's `floorElevation`/`ceilingElevation`, a Region's `datumY`/`bottomY`/`topY` and
-every query record's `elevation` are **world**. A floor-local value becomes world only through the
+`bottomY/topY` and join `bands` are **floor-local**: measured from the subject's own base (a Wall's
+`baseOffset`, or the Level datum at zero). `bounds3`, `CompiledPhysicalWall.bounds3`, a Room's
+`floorElevation`/`ceilingElevation`, a Region's `datumY`/`bottomY`/`topY` and every query record's
+`elevation` are **world**. A Junction's legs and bands are relative to its class base, named by the
+Junction's own `baseOffset`; a Wall's sections and solid spans are relative to that Wall's base. A
+floor-local value becomes world only through the
 subject's own base, `subjectBaseY(compiled, subject)` in `geometry/subject-base.ts`, which reads the
-subject's compiled `floorId` (the Level datum) and, from ML11b, a Wall's authored `baseOffset`.
+subject's compiled `floorId` (the Level datum) and a Wall's authored `baseOffset`.
 `floorDatumOf` is the one-Floor read; there is no document-wide `floors[0]` substitute, and a
 subject with no compiled Floor has no datum rather than datum 0. Missing and non-finite are the
 same fact to both readers — neither is a height — so `subjectBaseY` reports `null` and the indexed
 reader reports the origin for exactly the same subjects; they cannot disagree about which subjects
 have a base. A consumer that lifts many subjects builds `subjectBaseReader(compiled)` once: it
-indexes the Floor table and takes the record, so a Wall's future `baseOffset` reaches Section,
+indexes the Floor table and takes the record, so a Wall's `baseOffset` reaches Section,
 Plan, route, occlusion, cutaway, pick, visitor, Region relations and fits without a second lift.
 The indexed reader is the one **total** policy: a compiled record always names the Floor it was
 compiled against, so its origin is reached only by geometry the compiler did not emit or by a
@@ -129,11 +134,12 @@ profiled Wall level at the fitted height; under a sloped Region it derives the t
 (§ Horizontal Regions). Flat Region relations
 and the flat roof fit read a Wall's top over each station interval the footprint covers, never the
 continuous hull of disjoint intervals. The landed model
-is format 14. The document gate admits several Levels, and the product capability gate admits a
-multi-Level project. An Object's authored `position[1]`
-is floor-local to its Level (`worldY = level.elevation + position[1]`), so a datum edit carries it
-without rewriting the Object. There is no format-12 or format-13 reader; canonical reads accept
-format 14 only.
+is format 15: it adds the Wall `baseOffset`; SP3's floor-backed Space is the next additive bump (16). The
+document gate admits several Levels, and the product capability gate admits a multi-Level project.
+An Object's authored `position[1]` is floor-local to its Level
+(`worldY = level.elevation + position[1]`), so a datum edit carries it without rewriting the
+Object. There is no format-12, format-13 or format-14 reader; canonical reads accept format 15
+only.
 
 A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
 Space's virtual edges, that Space names it. The two routes must agree; otherwise
@@ -147,11 +153,11 @@ caller-owned root array or ledger is a candidate change, not rewritten previous 
 are checked while diffing, including a retained reference repeated twice, and retained
 Opening/Object dependencies are resolved by record ID rather than by an earlier array index.
 
-**Base classes (ML11a).** The topology gate, face extraction and Room reconciliation read each
-Wall's base through one reader, `wallBase` (`topology/base-class.ts`). The admitted format refuses
-`baseOffset` until ML11b, so every admitted Wall reads base 0, every Level is one class and every
-rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With several bases
-(ML11b):
+**Base classes (ML11a) on any surface (ML11b).** The topology gate, face extraction and Room
+reconciliation read each Wall's base through one reader, `wallBase` (`wall/base.ts`). The format-15
+`baseOffset` is optional; absent and explicit zero are the same base 0, where every Level is one
+class and every rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With
+several bases:
 
 - every Junction joins Walls of one exact base (`junction_mixed_base`), and two distinct bases on a
   Level are at least 1 mm apart (`near_coincident_bases`);
@@ -163,7 +169,26 @@ rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With
   holes a class's faces. A Space or lineage component spanning two classes is refused
   (`space_mixed_base`, `unsupported_component`): that is borrowed-boundary work;
 - a class the edit left untouched, with identity lineage, is carried verbatim. The
-  `reconcile:base-class` and `reconcile:base-class-carried` counters report it.
+  `reconcile:base-class` and `reconcile:base-class-carried` counters report it;
+- a scoped edit builds one `WallClassIndex` per baseline and samples only the affected Walls. The
+  `topology:wall-class-index-build`, `topology:wall-class-entry`, `topology:wall-class-index-query`
+  and `topology:wall-class-index-reused` counters prove the pass is local.
+
+**Walls on any surface (ML11b).** A Wall's `baseOffset` is floor-local metres above its Level
+datum, within ±1000 m. It lifts that Wall's physical band, its Junction legs and every hosted
+Opening together; a Junction refuses mixed bases (`junction_mixed_base`) and a Room whose boundary
+spans classes refuses (`space_mixed_base`). The Room floor is its class base above the Level datum,
+and its derived ceiling is that floor plus the boundary Walls' highest height, so a closet under a
+mezzanine and the mezzanine above it remain separate surfaces on one Level. Ink takes the working
+horizon as the base: an explicit height wins, else the start Junction's unique height on that base,
+else `min(3 m, headroom to the next Level)`. The compiled `CompiledPhysicalWall.baseOffset`,
+`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps the
+compiled G0 behavioural output byte-identical in every field but the schema version (the shared
+oracle projects that one field). An authored explicit `baseOffset: 0` stays explicit in the document.
+Ink projects every Junction and Wall on its own base and offers only working-base subjects as
+Junction or host connection targets. A declared host or Junction anchor on another base is refused
+(`junction_mixed_base`), and chain noding ignores a different-base pair, so a plan overlap remains
+the independent cross-class relationship the band rules above decide.
 
 ## Spaces (persisted Room records)
 
@@ -502,7 +527,7 @@ piece.
 
 A **Void** is authored absent material through one or more flat carrier Regions: a stairwell, an
 atrium or a ceiling opening. It is not a visual hole and not a second geometry authority. The
-record is persisted in format 14 as a required `voids` array (empty on a document without
+record was introduced in format 14 and is persisted as a required `voids` array (empty on a document without
 openings) and is compiled into world geometry by the physical surface stage:
 
 ```text

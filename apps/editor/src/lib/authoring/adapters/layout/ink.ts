@@ -50,6 +50,8 @@ export type ProjectedJunction = {
 	readonly id: string;
 	readonly css: readonly [number, number];
 	readonly point: LayoutVec2;
+	/** World elevation of the subject's own base (ML11b). */
+	readonly base?: number;
 };
 
 /** One projected Wall centerline, as the overlay and the hit test see it. */
@@ -59,6 +61,8 @@ export type ProjectedWall = {
 	readonly endCss: readonly [number, number];
 	readonly start: LayoutVec2;
 	readonly end: LayoutVec2;
+	/** World elevation of the Wall's own base (ML11b). */
+	readonly base?: number;
 	/**
 	 * The compiled sampled centerline in world metres. Present for a curved or
 	 * closed Wall; absent for a straight one, whose chord is exact. These are the

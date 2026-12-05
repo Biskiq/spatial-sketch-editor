@@ -1064,7 +1064,7 @@ before the edit):
 
 **Free to evolve after ML1, each by an additive bump or no format change:**
 
-- voids (14), Wall `baseOffset` (15), the SP3 relation;
+- voids (14), Wall `baseOffset` (15), the SP3 floor relation (16);
 - ML11a's band-gated topology, which is behaviour-identical while every base is 0;
 - borrowed refs, elevation-dependent junctions and contour arcs (§12);
 - the surface stage's internal representation.
@@ -1088,10 +1088,10 @@ before the edit):
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
-**Landed:** ML0–ML10. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
+**Landed:** ML0–ML11a. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
 §6.14 pre-commit target/obstruction review, the opening's slab gaps in Section, and the imported-GLB
 stair witness in 3D (including the drawn Slice) and Visitor; its E3/E3b evidence is `packages/layout-core/tests/layout-voids.test.ts`. Curved void
-contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unshipped.
+contours remain deferred under the current format. ML11a has landed; ML11b, SP3 and ML12 remain unshipped.
 
 **Parallel lanes.**
 
@@ -1368,7 +1368,8 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
     Level's Wall index filtered by band.
 - **Exit.**
   - G0 is exact: with every base 0 there is one class and every band overlaps, so validator and
-    reconciliation outputs are byte-identical across the corpus.
+    reconciliation outputs are byte-identical across the corpus apart from the projected schema
+    version.
   - Constructed below-codec cases:
     - a railing crossing a closet wall with disjoint bands is admitted, and refused when the bands
       overlap;
@@ -1445,6 +1446,7 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
   - A balcony partition stands on a slab.
   - E1b's band solver case is landed for a different-base pair meeting by abutment.
   - G0 at offset 0.
+- **Evidence.** [ML11b evidence](./evidence/ml11b/README.md).
 
 **SP3** is reconciled in §9 and planned in its own document.
 
@@ -1456,6 +1458,11 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
 - **Exit.** Every §11 category 1–2 row works natively. Category 3 rows are recorded as their follow-up
   plans. An imported stair is witnessed through the drawn Slice in 3D, not on the Section sheet,
   which is Layout-only until a Scene section unit exists (SL3 §B.9).
+- **Carried obligation.** When the Height Sheet's cut plane exactly equals a raised Wall's base,
+  the cutaway currently leaves that Wall's cap group open (edges without a filled cap). ML12
+  integration acceptance must resolve this or record an explicit product acceptance; ML11b records
+  the observed diagnostic without claiming it fixed. Geometry, topology, Save and reload are
+  unaffected.
 
 ## 9. SP3 and R [P]
 

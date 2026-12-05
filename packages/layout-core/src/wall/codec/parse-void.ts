@@ -14,7 +14,7 @@ import {
 	readRecord,
 	readVec2,
 } from './readers';
-import { parseOptionalName } from './parse-structure';
+import { parseOptionalName } from './readers';
 
 /**
  * One authored void (format 14).

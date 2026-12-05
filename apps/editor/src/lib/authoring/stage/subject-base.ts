@@ -4,7 +4,7 @@
  * `StageDomainRead.datumMeters` is a **view** fact: the working datum the Plan
  * cut, the Sheet and the creation plane stand on. A mark, handle, readout or
  * gesture on an *existing* subject reads that subject's own **geometry** fact
- * instead — its Level datum (plus a Wall's `baseOffset` once ML11b lands) —
+ * instead — its Level datum plus a Wall's `baseOffset` —
  * through layout-core's one `subjectBaseReader` (C1, §2.4.2). Reading the
  * working datum for a subject on another Level makes the thing being dragged,
  * measured or drawn jump by the storey height (#460 §8.2).

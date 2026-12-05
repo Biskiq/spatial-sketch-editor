@@ -19,16 +19,17 @@ import {
 	tangentAnchorsAllowContinuation,
 } from '../wall/junction-resolution';
 import { compiledWallEndTop } from '../wall/wall-top';
+import { wallBase } from '../wall/base';
 import { cacheKeyOf } from './keys';
 import type { LayoutCompileReuse } from './reuse';
 import { sameAuthored } from './reuse';
-import { floorElevationOf } from './physical-walls';
+import { floorElevationOf } from './level-elevation';
 
 /**
  *  Task 1/2 — build the compiled Junction records from canonical
- * incidence and resolve each Junction locally. `bottomY`/`topY` on a leg are
- * wall-local (0 = Wall base), matching compiled section coordinates; bounds3
- * adds `floorElevation`.
+ * incidence and resolve each Junction locally. `bottomY`/`topY` on a leg and
+ * every resolved band are measured from the Junction's class base (0 = datum);
+ * the record carries that `baseOffset` and `bounds3` is world.
  */
 export function compileWallFirstJunctions(
 	document: LayoutDocumentWallFirst,
@@ -78,13 +79,11 @@ export function compileWallFirstJunctions(
 				(a.wallId < b.wallId ? -1 : a.wallId > b.wallId ? 1 : 0) ||
 				(a.end < b.end ? -1 : a.end > b.end ? 1 : 0),
 		);
-		const { authored: junctionAuthored, roundedContinuation } = junctionInputs(
-			document,
-			point,
-			legs,
-			wallById,
-			pointById,
-		);
+		const {
+			authored: junctionAuthored,
+			roundedContinuation,
+			baseOffset,
+		} = junctionInputs(document, point, legs, wallById, pointById);
 		if (reuse) reuse.counters.signatureVisits += 1;
 		const retainedJunction = reuse?.junctions.get(junctionId);
 		if (reuse && retainedJunction && sameAuthored(retainedJunction.authored, junctionAuthored)) {
@@ -126,6 +125,7 @@ export function compileWallFirstJunctions(
 				firstLevel(document).id,
 				junctionId,
 				point,
+				...(baseOffset !== 0 ? [baseOffset] : []),
 				// Every resolution-affecting endpoint fact: thickness, frame, extent,
 				// role and the compiled Opening facts (solid bands). A changed endpoint
 				// Opening height/sill therefore changes the key even when
@@ -153,18 +153,19 @@ export function compileWallFirstJunctions(
 			]),
 			junctionId,
 			floorId: firstLevel(document).id,
+			...(baseOffset !== 0 ? { baseOffset } : {}),
 			point,
 			legs,
 			resolution: resolved.resolution,
 			bounds3: {
 				min: [
 					resolved.resolution.bounds2.min[0],
-					floorElevation + minBand,
+					floorElevation + baseOffset + minBand,
 					resolved.resolution.bounds2.min[1],
 				],
 				max: [
 					resolved.resolution.bounds2.max[0],
-					floorElevation + maxBand,
+					floorElevation + baseOffset + maxBand,
 					resolved.resolution.bounds2.max[1],
 				],
 			},
@@ -194,15 +195,21 @@ export function junctionInputs(
 	const tangentAnchors = junctionTangentAnchors(legs, wallById, pointById);
 	const roundedContinuation =
 		tangentAnchors !== undefined && tangentAnchorsAllowContinuation(point, tangentAnchors);
+	// One owner for the class lift: legs and bands are class-local, so the base
+	// is part of both the retention signature and the compiled cache key.
+	const firstWall = legs[0] ? wallById.get(legs[0].wallId) : undefined;
+	const baseOffset = firstWall ? wallBase(firstWall) : 0;
 	return {
 		authored: [
 			point,
 			legs,
 			firstLevel(document).id,
 			floorElevationOf(document),
+			baseOffset,
 			roundedContinuation,
 		],
 		roundedContinuation,
+		baseOffset,
 	};
 }
 

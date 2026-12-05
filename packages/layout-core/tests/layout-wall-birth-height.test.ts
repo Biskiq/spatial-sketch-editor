@@ -127,7 +127,7 @@ function authoredHeight(document: LayoutDocumentWallFirst, authoredWallIds: stri
 	return wall.height;
 }
 
-describe('P23.6I Wall birth height — resolveWallBirthHeight() is the one durable rule', () => {
+describe('P23.6I Wall birth height — resolveWallBirthHeight() is the base-0 pre-ML11b shorthand', () => {
 	it('returns the explicit height verbatim, ignoring topology', () => {
 		const document = documentWith({ a: [0, 0], b: [4, 0] }, [
 			{ id: 'w1', start: 'a', end: 'b', height: 4 }

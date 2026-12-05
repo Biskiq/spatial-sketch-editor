@@ -5,7 +5,7 @@ import type {
 	OrientedWallRef,
 } from '../types';
 import type { LayoutDocumentIssue } from '../../plan/issue';
-import { parseOptionalName } from './parse-structure';
+import { parseOptionalName } from './readers';
 import {
 	addIssue,
 	assertAllowedKeys,

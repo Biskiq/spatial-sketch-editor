@@ -1,6 +1,6 @@
 {
   "units": "meters",
-  "formatVersion": 14,
+  "formatVersion": 15,
   "levels": [
     {
       "id": "floor",

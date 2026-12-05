@@ -25,6 +25,7 @@ import type { LayoutDocumentWallFirst } from '../wall/types';
 import { createWallSamplingDerivation } from '../wall/centerline';
 import type { PrecisionOperation, PrecisionPlan, PrecisionRejection } from './types';
 import { validateWallFirstTopology } from '../topology/wall-first';
+import { hasSingleBaseClassDocument } from '../topology/base-class';
 import { WALL_TOP_APEX_OUTSIDE_CODE } from '../wall/wall-top';
 import { isReconciliationFailure, reject } from './rejections';
 
@@ -59,8 +60,12 @@ export function finalizeCandidate(
 	createdWallIds?: readonly string[],
 ): PrecisionPlan {
 	const cowDelta = getCowDocumentDelta(candidate);
+	// ML11b — a scalar height/thickness delta moves a band or a solid. Under
+	// several base classes that can newly violate the cross-class rule, so those
+	// edits take the full topology gate instead of the certified fast path.
 	if (
 		cowDelta &&
+		hasSingleBaseClassDocument(candidate) &&
 		!createdWallIds?.length &&
 		(operation === 'wall-thickness' ||
 			operation === 'wall-height' ||
@@ -197,7 +202,15 @@ export function finalizeWallGeometryCandidate(options: {
 
 	if (!options.createdWallIds?.length) {
 		const cowDelta = getCowDocumentDelta(candidate);
-		if (cowDelta && cowDelta.baseline === baseline) {
+		// A moved Wall's swept bounds are a topology certificate only when every
+		// Wall shares one base. With several classes the edit can enter another
+		// class's band or solid, which only the cross-class stage decides.
+		if (
+			cowDelta &&
+			cowDelta.baseline === baseline &&
+			hasSingleBaseClassDocument(baseline) &&
+			hasSingleBaseClassDocument(candidate)
+		) {
 			const fastSampling = createWallSamplingDerivation();
 			// The world index refuses self-connected Walls. Those baselines always
 			// reach the canonical closed-contact gate below.

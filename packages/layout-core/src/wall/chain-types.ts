@@ -13,7 +13,7 @@ import type { WallChainArc } from './chain-arcs';
  * Chain wall/junction defaults (same as the seed helpers).
  *
  * The Wall-birth height is not in this table: a new Wall's height comes
- * from `resolveWallBirthHeight` (the named `WALL_AUTHORING_DEFAULT_HEIGHT` or a
+ * from `resolveWallBirthHeightAtHorizon` (the named `WALL_AUTHORING_DEFAULT_HEIGHT` or a
  * deterministic incident-Wall inheritance), so no runtime Wall-birth path may
  * carry a literal height. Thickness stays a fixed sketch default (it is not a
  * vertical quantity).
@@ -84,6 +84,8 @@ export type WallChainRejectionCode =
 	| 'room_reconciliation_rejected'
 	| 'captured_id_in_use'
 	| 'invalid_candidate_document'
+	/** ML11b — a declared Junction or host Wall stands on another base. */
+	| 'junction_mixed_base'
 	| 'candidate_does_not_compile';
 
 export type WallChainRejection = {
@@ -222,6 +224,20 @@ export type WallChainPlanOptions = {
 	close: boolean;
 	thickness?: number;
 	height?: number;
+	/**
+	 * The chain's base above its Level datum, floor-local metres (format 15).
+	 * Omitted means zero (G0). Every leg shares it, so a chain never creates a
+	 * mixed-base Junction; connecting to a Wall on another base is refused by
+	 * `junction_mixed_base`.
+	 */
+	baseOffset?: number;
+	/**
+	 * Headroom to the next Level datum above the working Level, floor-local above
+	 * `baseOffset`. Used only when `height` is absent: the default becomes
+	 * `min(WALL_AUTHORING_DEFAULT_HEIGHT, maxHeight)`. Omitted keeps the default
+	 * uncapped.
+	 */
+	maxHeight?: number;
 	/**
 	 * A3 — the one drawn Arc leg. Omitted for an ordinary straight chain. The
 	 * leg still uses the same points, noding, reconciliation and gates; only its

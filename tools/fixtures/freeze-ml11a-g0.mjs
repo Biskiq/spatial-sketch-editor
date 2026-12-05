@@ -1,13 +1,12 @@
 /**
  * Freeze the ML11a G0 oracle from an upstream baseline commit.
  *
- * The oracle hashes whole planner and reconciliation results, and those results
- * embed the candidate document. An additive upstream Layout bump therefore moves
- * every digest that echoes a document even though no behaviour changed, so the
- * baseline has to move with `main`. This tool makes that requalification
- * mechanical and honest: it reads the baseline commit in a throwaway worktree,
- * bundles the corpus against that worktree's own sources, and refuses to run
- * against the branch under test.
+ * The oracle hashes whole planner and reconciliation results, but the corpus
+ * digest projects only the schema version for the known additive versions
+ * (14, 15, 16), so an additive Layout bump changes no digest and does not need a
+ * re-freeze. Re-freeze only when the baseline behaviour itself moves. This tool
+ * reads the baseline commit in a throwaway worktree, bundles the corpus against
+ * that worktree's own sources, and refuses to run against the branch under test.
  *
  *   node tools/fixtures/freeze-ml11a-g0.mjs --base <main commit>
  *

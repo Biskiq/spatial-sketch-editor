@@ -34,6 +34,11 @@ import {
 } from '../wall/offset-clearance';
 import { compilePhysicalWallTop } from './physical-wall-top';
 import { wallPolylinesAroundOpenings } from './openings';
+import { wallBase } from '../wall/base';
+import { createBounds3Accumulator } from './bounds3';
+import { includeBounds2 } from './bounds2';
+import { floorElevationOf } from './level-elevation';
+import { physicalWallRetentionKey } from './wall-retention';
 import type { QueryGeometryBuilder } from './queries';
 import { compileLayoutGeometrySource } from './compiler';
 import { compileWallFirstJunctions, junctionJoinsByWall, junctionLeg } from './junctions';
@@ -123,16 +128,7 @@ export function compileWallFirstWithPhysicalWalls(
 	// Render-safe acceptance issues, appended to the shared compile result so
 	// every caller's existing blocking-issue check rejects.
 	const wallIssues: LayoutGeometryIssue[] = [];
-	let documentMin: Vec3 | null = geometry.bounds ? ([...geometry.bounds.min] as Vec3) : null;
-	let documentMax: Vec3 | null = geometry.bounds ? ([...geometry.bounds.max] as Vec3) : null;
-	const includePhysicalBounds = (min: Vec3, max: Vec3): void => {
-		if (!documentMin || !documentMax) {
-			documentMin = [...min] as Vec3;
-			documentMax = [...max] as Vec3;
-			return;
-		}
-		includeBounds3(documentMin, documentMax, min, max);
-	};
+	const documentBounds = createBounds3Accumulator(geometry.bounds);
 
 	p2311Measure('incremental:wall-pass', () => {
 		for (const wall of document.walls) {
@@ -143,22 +139,25 @@ export function compileWallFirstWithPhysicalWalls(
 			// the Wall, endpoints, datum, Openings, role and shared sampling.
 			const hostedOpenings = openingsByHostWallId.get(wall.id) ?? [];
 			const derivedRole = derivedWallRoles.get(wall.id) ?? 'free-standing';
-			// The comparison array is built only for a session compile: a cold
-			// `compileWallFirstLayoutGeometry` (admission, scripts, tests without a
-			// session) must pay nothing for retention it is not using.
-			let retentionKey: readonly unknown[] | undefined;
+			// ML11b — floor-local facts stay local; only bounds3 and the top are world.
+			const baseOffset = wallBase(wall);
+			const wallBaseElevation = floorElevation + baseOffset;
+			// Cold compiles pay nothing for retention they are not using.
 			const retained = reuse?.walls.get(wall.id);
+			const retentionKey =
+				reuse === undefined
+					? undefined
+					: physicalWallRetentionKey(
+							wall,
+							start,
+							end,
+							floor.id,
+							floorElevation,
+							hostedOpenings,
+							derivedRole,
+							sampling !== undefined,
+						);
 			if (reuse) {
-				retentionKey = [
-					wall,
-					start,
-					end,
-					floor.id,
-					floorElevation,
-					hostedOpenings,
-					derivedRole,
-					sampling !== undefined,
-				];
 				reuse.counters.signatureVisits += 1;
 				reuse.counters.entities += 1;
 			}
@@ -221,7 +220,7 @@ export function compileWallFirstWithPhysicalWalls(
 			// the Wall's thickness/height. It costs one key per Wall, not one per
 			// Opening, because the result is embedded by reference below.
 			// Format 11 — the top is derived once; a level Wall keeps the old path.
-			const top = compilePhysicalWallTop(wall, sampled, segment, wallOpenings, floorElevation);
+			const top = compilePhysicalWallTop(wall, sampled, segment, wallOpenings, wallBaseElevation);
 			const wallGeometryDependency = cacheKeyDependency(
 				cacheKeyOf([
 					'physical-wall-geometry',
@@ -231,6 +230,7 @@ export function compileWallFirstWithPhysicalWalls(
 					wall.thickness,
 					wall.height,
 					floor.elevation,
+					...(baseOffset !== 0 ? [baseOffset] : []),
 					...top.keyPart,
 				]),
 			);
@@ -244,7 +244,7 @@ export function compileWallFirstWithPhysicalWalls(
 			const wallBounds3Value = wallBounds3(
 				sampled.samples,
 				wall.thickness,
-				floorElevation,
+				wallBaseElevation,
 				wallTop,
 			);
 			const compiled: CompiledPhysicalWall = {
@@ -257,12 +257,14 @@ export function compileWallFirstWithPhysicalWalls(
 					wallOpenings,
 					wall.thickness,
 					floor.elevation,
+					...(baseOffset !== 0 ? [baseOffset] : []),
 					wall.height,
 					...top.keyPart,
 				]),
 				wallId: wall.id,
 				role: derivedRole,
 				floorId: floor.id,
+				...(baseOffset !== 0 ? { baseOffset } : {}),
 				thickness: wall.thickness,
 				height: wall.height,
 				...(top.profile ? { topProfile: top.profile } : {}),
@@ -383,7 +385,7 @@ export function compileWallFirstWithPhysicalWalls(
 		const expansion = wallEndExpansion(joinsByWall.get(wall.wallId));
 		const bounds2 = expansion ? expandBounds2(base.bounds2, expansion) : base.bounds2;
 		const bounds3 = expansion
-			? expandBounds3(base.bounds3, expansion, floorElevation, wall.height)
+			? expandBounds3(base.bounds3, expansion, floorElevation + wallBase(wall), wall.height)
 			: base.bounds3;
 		if (!sameAuthored(wall.bounds2, bounds2) || !sameAuthored(wall.bounds3, bounds3)) {
 			physicalWalls[wallIndex] = { ...wall, bounds2, bounds3 };
@@ -417,10 +419,10 @@ export function compileWallFirstWithPhysicalWalls(
 				}
 			}
 		}
-		includePhysicalBounds(bounds3.min, bounds3.max);
+		documentBounds.include(bounds3.min, bounds3.max);
 	}
 	for (const junction of junctions) {
-		includePhysicalBounds(junction.bounds3.min, junction.bounds3.max);
+		documentBounds.include(junction.bounds3.min, junction.bounds3.max);
 	}
 	// Retain every Wall this compile resolved: evaluated Walls store their fresh
 	// unit; a reused Wall stores only when its final extent moved (its records
@@ -447,8 +449,8 @@ export function compileWallFirstWithPhysicalWalls(
 	const regionUnit = compileRegions(document, reuse);
 	queryBuilder.polygons.push(...regionUnit.polygons);
 	queryBuilder.aabbs.push(...regionUnit.aabbs);
-	if (regionUnit.bounds3) includePhysicalBounds(regionUnit.bounds3.min, regionUnit.bounds3.max);
-	const bounds = documentMin && documentMax ? finiteBounds3(documentMin, documentMax) : null;
+	if (regionUnit.bounds3) documentBounds.include(regionUnit.bounds3.min, regionUnit.bounds3.max);
+	const bounds = documentBounds.build();
 	// Strip room-path wall detail for wall-first documents: rooms keep
 	// identity, floor/ceiling semantics, floor polygons and bounds, but their
 	// `walls`/`openings` are views the canonical collection now owns. Every
@@ -601,17 +603,4 @@ export function wallEndExpansion(
 	}
 	if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return undefined;
 	return { min: [minX, minZ], max: [maxX, maxZ] };
-}
-
-/** Expand a compiled `LayoutBounds2` in place. */
-function _includeBounds2(bounds: LayoutBounds2, min: LayoutVec2, max: LayoutVec2): void {
-	bounds.min[0] = Math.min(bounds.min[0], min[0]);
-	bounds.min[1] = Math.min(bounds.min[1], min[1]);
-	bounds.max[0] = Math.max(bounds.max[0], max[0]);
-	bounds.max[1] = Math.max(bounds.max[1], max[1]);
-}
-
-/** The Floor datum of a wall-first document (one Floor by format contract). */
-export function floorElevationOf(document: LayoutDocumentWallFirst): number {
-	return document.levels[0]!.elevation;
 }
