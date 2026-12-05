@@ -3,7 +3,7 @@
 **Landed:** `A0–A8`, `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c` and `V3a–V3c` are implementation
 history; `ML0–ML10` of the [multilevel foundation](./multilevel-foundation.md) are landed as well,
 with ML10 adding format-14 Voids, §6.14's pre-commit target and obstruction review, and the live
-imported-GLB stair witness in 3D, Plan, Section and Visitor. Curved void contours remain deferred
+imported-GLB stair witness in 3D and Visitor, with the slab gaps in Section. Curved void contours remain deferred
 under format 14. This folder contains only the remaining slices. Each plan file deletes when its slices merge.
 
 **Status:** revision 3, 2026-11-10, final for implementation planning. Owner decisions are approved
@@ -460,7 +460,7 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
 | Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
 | SP3 | **Sequenced, not planned.** It keeps its full design on every Level. Its surfaces come from the multilevel surface stage, so it starts after `ML4` ([§9](./multilevel-foundation.md#9-sp3-and-r-p)) | After `ML4` |
-| Levels (`ML0–ML12`) | **Landed through `ML10`.** Levels, slabs, the surface stage, authoring and format-14 Voids shipped, with §6.14 pre-commit target/obstruction review and the imported-GLB stair witness verified live in 3D, Plan, Section and Visitor; ML11a, ML11b, SP3 and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML11a and ML11b |
+| Levels (`ML0–ML12`) | **Landed through `ML10`.** Levels, slabs, the surface stage, authoring and format-14 Voids shipped, with §6.14 pre-commit target/obstruction review and the imported-GLB stair witness verified live in 3D and Visitor, with the slab gaps in Section; ML11a, ML11b, SP3 and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML11a and ML11b |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
 planning for Spaces, Reveal, Slice and verticality. It is deliberately **not** a technical plan for
