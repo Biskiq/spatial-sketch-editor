@@ -125,7 +125,7 @@ describe('E0 work counters through their production callers', () => {
 		for (const entity of fixture.renderableEntities) {
 			resolveSceneMaterial(fixture.project.units.scene.data, {
 				materialInstanceId:
-					entity.kind === 'light' || entity.kind === 'artwork' ? null : (entity.materialInstanceId ?? null),
+					'materialInstanceId' in entity ? (entity.materialInstanceId ?? null) : null,
 				fallbackCatalogueId: 'plaster-warm'
 			});
 		}

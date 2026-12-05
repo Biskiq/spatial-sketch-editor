@@ -46,6 +46,7 @@ export type PickOptions = {
 
 export type SceneRenderedHit = {
 	readonly entityId: string | null;
+	readonly componentId?: string;
 	readonly kind: 'entity' | 'floor' | 'layout';
 	/** The owned Layout subject under this mesh hit, when it has one. */
 	readonly layoutId?: string;
@@ -108,13 +109,17 @@ function visibleHit(
 	);
 }
 
+function sceneComponentHit(entityId: string | null, mesh: Mesh) {
+	const id: unknown = mesh.userData.sceneComponentId;
+	return entityId !== null && typeof id === 'string' ? { componentId: id } : {};
+}
+
 export function createScenePickSource() {
 	const roots = new Map<string, Object3D>();
 	const hitFilters = new WeakMap<Object3D, (hit: Intersection) => boolean>();
 	let layoutRoot: Object3D | null = null;
 	/** The Layout shell's owned id → object index; never a subtree search. */
 	let layoutIdentity: LayoutIdentityIndex | null = null;
-	/** Renderer-only observers; they never participate in picking. */
 	const listeners = new Set<() => void>();
 	function notify(): void {
 		for (const listener of [...listeners]) {
@@ -229,6 +234,7 @@ export function createScenePickSource() {
 			...(normal === null ? {} : { wallNormal: normal.toArray() }),
 			...(faceNormal === undefined ? {} : { normal: faceNormal }),
 			entityId,
+			...sceneComponentHit(entityId, object),
 			kind: entityId !== null ? 'entity' : identity?.kind === 'floor' ? 'floor' : 'layout',
 			distanceMeters: hit.distance,
 			worldPoint: hit.point.toArray(),

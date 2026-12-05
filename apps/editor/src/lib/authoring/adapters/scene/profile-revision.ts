@@ -16,7 +16,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { WorkingPlane } from '@portfolio/camera-core/viewport';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
-import { readAppPreferences } from '$lib/platform/app-preferences';
 import { PROFILE_LIMITS } from '@portfolio/geometry-core';
 import type { SceneFormEntity, Vec3 } from '@portfolio/project-model/scene';
 import {
@@ -28,16 +27,11 @@ import type {
 	StageAdapterServices,
 	StageCandidatePreview,
 	StageGhostMesh,
-	StageInstrumentContent,
 	StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import {
-	readingIntentClockSeconds,
-	stageEnvelope,
-	stageScene,
-} from '$lib/authoring/stage/stage-adapter-host';
-import SceneProfileRevisionInstrument from './SceneProfileRevisionInstrument.svelte';
+import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import { sceneEntityReference } from './placement';
+import { assemblyPartOf, changeAssemblyPart } from './assembly-commands';
 
 /** Source-coordinate precision for a dragged anchor: the codec's 1 mm control. */
 const PROFILE_QUANTUM_METERS = 0.001;
@@ -75,7 +69,7 @@ export type ProfileRevisionApplyOutcome =
 
 export type ProfileRevisionSession = {
 	/** Capture one accepted form's generator. `false` leaves the task empty. */
-	open(entityId: string | null): boolean;
+	open(entityId: string | null, componentId?: string | null): boolean;
 	state(): ProfileRevisionState | null;
 	setAnchor(
 		index: number,
@@ -230,142 +224,101 @@ export function profileRevisionSession(): ProfileRevisionSession | null {
 	return current;
 }
 
-/** The world-space bounds of one evaluated form, or `null` if it cannot evaluate. */
-function worldBoundsOf(entity: SceneFormEntity): { readonly min: Vec3; readonly max: Vec3 } | null {
-	const mesh = evaluateFormMesh(entity.form);
-	if (mesh === null) return null;
-	const rotation = entityRotation(entity);
-	const min: Vec3 = [Infinity, Infinity, Infinity];
-	const max: Vec3 = [-Infinity, -Infinity, -Infinity];
-	for (const x of [mesh.bounds.min[0], mesh.bounds.max[0]]) {
-		for (const y of [mesh.bounds.min[1], mesh.bounds.max[1]]) {
-			for (const z of [mesh.bounds.min[2], mesh.bounds.max[2]]) {
-				const point = new Vector3(x, y, z)
-					.applyEuler(rotation)
-					.add(new Vector3(entity.position[0], entity.position[1], entity.position[2]));
-				for (let axis = 0; axis < 3; axis += 1) {
-					min[axis] = Math.min(min[axis]!, point.getComponent(axis));
-					max[axis] = Math.max(max[axis]!, point.getComponent(axis));
-				}
-			}
-		}
+function rootProfileCandidate(
+	context: SceneOperationContext,
+	entity: SceneFormEntity,
+	anchors: readonly ProfileRevisionAnchor[],
+	extent: number,
+) {
+	const result = planSetFormProfile({
+		context,
+		entityId: entity.id,
+		outline: anchors,
+		extent,
+	});
+	if (result.kind === 'candidate') {
+		const next = result.scene.entities.find((entry) => entry.id === entity.id);
+		return { candidate: next?.kind === 'form' ? next : null, refusal: null };
+	} else {
+		return { candidate: null, refusal: result.code === 'no_op' ? null : result.message };
 	}
-	return { min, max };
 }
 
-/**
- * The profile task's surface half: camera entry, task ownership and dispatch.
- *
- * The adapter stays composition and dispatch; this binding owns the one piece
- * of session state that is not the planner draft — whether the outline task is
- * the open surface — so no other task and no placement hook can claim its press.
- */
-export type ProfileRevisionBinding = {
-	readonly session: ProfileRevisionSession;
-	/** Whether the outline task currently owns the Stage surface. */
-	active(): boolean;
-	/** Capture the form, request the plane's reading and return the Card. */
-	open(entityId: string | null, context: StageAdapterContext): StageInstrumentContent | null;
-	pointer(intent: StagePointerIntent, context: StageAdapterContext): boolean;
-	candidatePreview(): readonly StageCandidatePreview[];
-	ghost(): StageGhostMesh | null;
-	/** Esc, replacement or an installed write: the draft is gone. */
-	taskClosed(): void;
-	dispose(): void;
-};
-
-export function createProfileRevisionBinding(
-	services: StageAdapterServices,
-): ProfileRevisionBinding {
-	const session = createProfileRevisionSession(services);
-	let active = false;
-
-	/**
-	 * Put the Camera on the generator's plane. A plan profile is the one
-	 * orthographic reading; an elevation profile uses Camera's `face` intent
-	 * (there is no elevation reading) to look along the plane's own normal.
-	 */
-	function showProfilePlane(entityId: string, context: StageAdapterContext): void {
-		const entity = stageScene(context.snapshot).entities.find((entry) => entry.id === entityId);
-		if (entity?.kind !== 'form') return;
-		const preference = readAppPreferences().reducedMotion;
-		const reduced =
-			preference ??
-			(typeof globalThis.matchMedia === 'function'
-				? globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
-				: false);
-		const clockSeconds = readingIntentClockSeconds(reduced, performance.now() / 1000);
-		if (entity.form.generator.plane === 'plan') {
-			context.requestIntent({ kind: 'set-reading', reading: 'plan' }, clockSeconds);
-			return;
-		}
-		const bounds = worldBoundsOf(entity);
-		if (bounds === null) return;
-		const forward = new Vector3(0, 0, -1).applyEuler(entityRotation(entity)).normalize();
-		context.requestIntent(
-			{
-				kind: 'face',
-				bounds,
-				look: [forward.x, forward.y, forward.z] as Vec3,
-				rect: context.evaluation.rect,
-			},
-			clockSeconds,
-		);
-	}
-
-	return {
-		session,
-		active: () => active,
-		open(entityId, context) {
-			if (active) {
-				// The host reads this contribution again on every surface change, and the
-				// session notifies one from inside the read. Re-capturing here would
-				// release the proposal, discard typed anchors and — after an install,
-				// when the session has already closed — register a second proposal and
-				// notify again from inside the same read. The task owns this Card until
-				// it closes, so keep answering with it; the session itself may be empty.
-				return {
-					summary: 'Edit outline',
-					view: { component: SceneProfileRevisionInstrument, services },
-				};
-			}
-			active = true;
-			if (!session.open(entityId)) {
-				active = false;
-				return null;
-			}
-			if (entityId !== null) showProfilePlane(entityId, context);
-			return {
-				summary: 'Edit outline',
-				view: { component: SceneProfileRevisionInstrument, services },
-			};
-		},
-		pointer(intent, context) {
-			return active && session.pointer(intent, context);
-		},
-		candidatePreview() {
-			if (!active) return [];
-			const outline = session.candidatePreview();
-			return outline === null ? [] : [outline];
-		},
-		ghost() {
-			return active ? session.ghost() : null;
-		},
-		taskClosed() {
-			active = false;
-			session.discard();
-		},
-		dispose() {
-			active = false;
-			session.dispose();
+function partProfileCandidate(
+	entity: SceneFormEntity,
+	anchors: readonly ProfileRevisionAnchor[],
+	extent: number,
+): SceneFormEntity | null {
+	const form = {
+		...entity.form,
+		generator: {
+			...entity.form.generator,
+			outline: anchors.map((anchor) => ({ ...anchor })),
+			extent,
 		},
 	};
+	return evaluateFormMesh(form) === null ? null : { ...entity, form };
+}
+
+function profileState(
+	base: SceneFormEntity | null,
+	anchors: readonly ProfileRevisionAnchor[],
+	extent: number,
+	dirty: boolean,
+	refusal: string | null,
+): ProfileRevisionState | null {
+	if (base === null) return null;
+	const axis = extentAxis(base);
+	return {
+		entityId: base.id,
+		name: base.name,
+		plane: base.form.generator.plane,
+		extentLabel: axis === 1 ? 'Height' : 'Depth',
+		anchors,
+		extent,
+		physicalExtent: extent * base.form.scale[axis],
+		dirty,
+		refusal,
+	};
+}
+
+function profileGhost(candidate: SceneFormEntity | null): StageGhostMesh | null {
+	return candidate === null
+		? null
+		: {
+				id: 'scene-profile-revision-body',
+				center: candidate.position,
+				yaw: candidate.rotation[1],
+				rotation: candidate.rotation,
+				shape: { kind: 'form', form: candidate.form },
+			};
+}
+
+async function installPartProfile(
+	services: StageAdapterServices,
+	address: { rootId: string; componentId: string },
+	candidate: SceneFormEntity | null,
+	refusal: string | null,
+): Promise<ProfileRevisionApplyOutcome> {
+	if (candidate === null) return { kind: 'refused', message: refusal ?? 'The outline is invalid.' };
+	const snapshot = services.stage.snapshot();
+	const { rootId, componentId } = address;
+	const part = assemblyPartOf(snapshot, rootId, componentId)?.part;
+	if (part === undefined) return { kind: 'refused', message: 'The part is unavailable.' };
+	const outcome = await changeAssemblyPart(services, snapshot, rootId, componentId, 'revise', {
+		...part,
+		leaf: { ...part.leaf, form: candidate.form },
+	});
+	return outcome.kind === 'refused'
+		? outcome
+		: { kind: outcome.kind === 'installed' ? 'installed' : 'no-op' };
 }
 
 export function createProfileRevisionSession(
 	services: StageAdapterServices,
 ): ProfileRevisionSession {
 	let base: SceneFormEntity | null = null;
+	let addressedPart: { rootId: string; componentId: string } | null = null;
 	let captured: CapturedSource | null = null;
 	let anchors: ProfileRevisionAnchor[] = [];
 	let extent = 0;
@@ -392,6 +345,12 @@ export function createProfileRevisionSession(
 
 	function liveEntity(): SceneFormEntity | null {
 		if (base === null) return null;
+		if (addressedPart !== null) {
+			return (
+				assemblyPartOf(services.stage.snapshot(), addressedPart.rootId, addressedPart.componentId)
+					?.form ?? null
+			);
+		}
 		const entity = stageScene(services.stage.snapshot()).entities.find(
 			(entry) => entry.id === base!.id,
 		);
@@ -441,20 +400,15 @@ export function createProfileRevisionSession(
 			services.stage.notifySurfaceChange();
 			return;
 		}
-		const result = planSetFormProfile({
-			context: operationContext,
-			entityId: entity.id,
-			outline: anchors,
-			extent,
-		});
-		if (result.kind === 'candidate') {
-			const next = result.scene.entities.find((entry) => entry.id === entity.id);
-			candidate = next?.kind === 'form' ? next : null;
-			refusal = null;
-		} else {
-			candidate = null;
-			refusal = result.code === 'no_op' ? null : result.message;
+		if (addressedPart !== null) {
+			candidate = partProfileCandidate(entity, anchors, extent);
+			refusal =
+				candidate === null ? 'Check the outline and extent. The revised part must evaluate.' : null;
+			notify();
+			services.stage.notifySurfaceChange();
+			return;
 		}
+		({ candidate, refusal } = rootProfileCandidate(operationContext, entity, anchors, extent));
 		notify();
 		services.stage.notifySurfaceChange();
 	}
@@ -469,6 +423,7 @@ export function createProfileRevisionSession(
 		if (proposal !== null && proposal.active) proposal.release();
 		proposal = null;
 		base = null;
+		addressedPart = null;
 		captured = null;
 		anchors = [];
 		extent = 0;
@@ -479,14 +434,17 @@ export function createProfileRevisionSession(
 	}
 
 	return {
-		open(entityId) {
+		open(entityId, componentId = null) {
 			if (entityId === null) return false;
-			const entity = stageScene(services.stage.snapshot()).entities.find(
-				(entry) => entry.id === entityId,
-			);
+			const snapshot = services.stage.snapshot();
+			const entity =
+				componentId === null
+					? stageScene(snapshot).entities.find((entry) => entry.id === entityId)
+					: assemblyPartOf(snapshot, entityId, componentId)?.form;
 			if (entity?.kind !== 'form') return false;
 			if (base !== null) close();
 			base = entity;
+			addressedPart = componentId === null ? null : { rootId: entityId, componentId };
 			const opening = services.stage.snapshot();
 			captured = {
 				revision: {
@@ -513,21 +471,7 @@ export function createProfileRevisionSession(
 			return true;
 		},
 
-		state() {
-			if (base === null) return null;
-			const axis = extentAxis(base);
-			return {
-				entityId: base.id,
-				name: base.name,
-				plane: base.form.generator.plane,
-				extentLabel: axis === 1 ? 'Height' : 'Depth',
-				anchors,
-				extent,
-				physicalExtent: extent * base.form.scale[axis],
-				dirty: dirty(),
-				refusal,
-			};
-		},
+		state: () => profileState(base, anchors, extent, dirty(), refusal),
 
 		setAnchor(index, patch) {
 			if (base === null || anchors[index] === undefined) return;
@@ -669,15 +613,7 @@ export function createProfileRevisionSession(
 			};
 		},
 
-		ghost() {
-			if (candidate === null) return null;
-			return {
-				id: 'scene-profile-revision-body',
-				center: [...candidate.position] as Vec3,
-				yaw: candidate.rotation[1],
-				shape: { kind: 'form', form: candidate.form },
-			};
-		},
+		ghost: () => profileGhost(candidate),
 
 		async apply() {
 			if (base === null) return { kind: 'closed' };
@@ -688,6 +624,16 @@ export function createProfileRevisionSession(
 				notify();
 				services.stage.notifySurfaceChange();
 				return { kind: 'refused', message: stale };
+			}
+			if (addressedPart !== null) {
+				replan();
+				const outcome = await installPartProfile(services, addressedPart, candidate, refusal);
+				if (outcome.kind === 'installed') close();
+				if (outcome.kind === 'refused') {
+					refusal = outcome.message;
+					notify();
+				}
+				return outcome;
 			}
 			const operationContext = context();
 			if (operationContext === null) {

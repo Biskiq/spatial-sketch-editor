@@ -102,6 +102,7 @@ export function layoutKindWord(
 
 /** The kind word for a Scene entity. */
 export function sceneKindWord(entityKind: string): string {
+	if (entityKind === 'assembly') return 'Assembly';
 	if (entityKind === 'model') return 'Model';
 	if (entityKind === 'primitive') return 'Primitive';
 	if (entityKind === 'form') return 'Form';

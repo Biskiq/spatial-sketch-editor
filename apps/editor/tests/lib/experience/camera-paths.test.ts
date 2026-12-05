@@ -21,7 +21,7 @@ import { computeEnvelopeSourceContentId, lowerExperienceProgram, prepareUnitRunt
 import { createUnitAcceptanceProfile } from '@portfolio/project-model/units/planning';
 import { createAcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
 import { skyFromPreset } from '@portfolio/project-model/units';
-import { SCENE_ENVIRONMENT_SET_KIND } from '@portfolio/project-model/units/planning';
+import { createSceneEnvironmentSetPlanner, SCENE_ENVIRONMENT_SET_KIND } from '@portfolio/project-model/units/planning';
 import { cameraConnectionCreateIntent, cameraConnectionUpdateIntent } from '$lib/authoring/experience/commands-presentation';
 import { captureBindIntent, stopUpdateIntent } from '$lib/authoring/experience/commands-structure';
 import { capturedViewPose } from '$lib/authoring/experience/commands-references';
@@ -41,6 +41,7 @@ async function pathsFixture(name: 'x-paths' | 'x-salon' = 'x-paths') {
 	const fixture = await buildXFixture(name);
 	const project = fixture.project;
 	const profile = createUnitAcceptanceProfile({ compound: true, sessionEpoch: 's29' });
+	expect(profile.registry.register(createSceneEnvironmentSetPlanner())).toMatchObject({ kind: 'registered' });
 	const coordinator = createAcceptanceCoordinator<ProjectEnvelope>({
 		adapter: profile.adapter,
 		sessionEpoch: 's29',

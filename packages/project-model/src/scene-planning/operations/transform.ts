@@ -114,6 +114,7 @@ export function planPlaceOnFloor(input: {
 	readonly frame: LocalInputFrame;
 	readonly contactMinY: number;
 	readonly yaw?: number | undefined;
+	readonly reground?: boolean;
 	readonly choice?: SceneSupportChoice | undefined;
 }): SceneOperationResult {
 	const target = readObject(input.context.scene, input.entityId);
@@ -137,7 +138,7 @@ export function planPlaceOnFloor(input: {
 		input.choice,
 	);
 	if (support.kind !== 'resolved') return support;
-	const lift = rest.kind === 'resolved' ? rest.lift : 0;
+	const lift = !input.reground && rest.kind === 'resolved' ? rest.lift : 0;
 	const scale = entityScale(target.entity);
 	const y = support.support.elevation + lift - scale * contact.value;
 	const rotation: Vec3 =
@@ -178,7 +179,7 @@ export function planResizeOnFloor(input: {
 }): SceneOperationResult {
 	const target = readObject(input.context.scene, input.entityId);
 	if (target.kind !== 'object') return target;
-	if (target.entity.kind === 'artwork')
+	if (target.entity.kind === 'artwork' || target.entity.kind === 'assembly')
 		return unsupportedTransform(input.entityId, 'resize-on-floor');
 	if (target.entity.kind === 'form') {
 		return refusal(

@@ -1,5 +1,5 @@
 /**
- * Rigid group pose math.
+ * Rigid Scene pose math.
  *
  * A group is rigid: a Move translates every member, a Turn rotates every member
  * about one pivot, and nothing is re-grounded. This module is pure and
@@ -21,7 +21,7 @@
  * Tests compare matrices and forward vectors, never Euler components: two
  * Euler triples may describe the same rotation, and only the rotation is truth.
  */
-import type { Vec3 } from '../scene';
+import type { Vec3 } from './scene';
 
 export type RotationMatrix = readonly [
 	readonly [number, number, number],

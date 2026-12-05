@@ -24,6 +24,7 @@
  *  needs repair, which is a different answer.
  */
 
+import { objectDefinitionOf } from '../object-definition';
 import { dependencyLockKey } from '../units/identity';
 import { validateDependencyLock } from '../units/validate';
 import { computeEnvelopeSourceContentId } from '../units/canonical';
@@ -228,6 +229,26 @@ function resolver(
 					message: 'the resolver and read context must name the same accepted project',
 					repairs: REACQUIRE,
 				};
+			}
+			if (
+				domain === 'scene' &&
+				reference.subject.kind === 'entity' &&
+				reference.componentId !== null &&
+				reference.capabilityId === null &&
+				reference.location.kind === 'project-root' &&
+				reference.instancePath.length === 0
+			) {
+				const root = envelope.units.scene.data.entities.find(
+					(entity) => entity.id === reference.subject.id,
+				);
+				if (
+					root?.kind === 'assembly' &&
+					objectDefinitionOf(envelope, root)?.objectDefinition?.components.some(
+						(component) => component.id === reference.componentId,
+					)
+				) {
+					return scoped(subjects, { ...reference, componentId: null }, request.contentRevision);
+				}
 			}
 			return scoped(subjects, reference, request.contentRevision);
 		},

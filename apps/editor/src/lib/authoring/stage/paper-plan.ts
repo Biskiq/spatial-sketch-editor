@@ -198,12 +198,12 @@ export type PaperFillDraw = {
 export type PaperFootprintDraw = {
 	readonly key: string;
 	readonly entityId: string;
+	readonly componentId?: string;
 	readonly kind: 'model' | 'primitive' | 'form';
 	readonly layer: typeof PAPER_LAYER.sceneFootprint;
 	readonly treatment: 'footprint';
 	readonly elevationMeters: number;
 	readonly segments: readonly PaperSegment[];
-	/** The source ring(s) the outline was derived from; tests compare these. */
 	readonly polygons: readonly (readonly LayoutVec2[])[];
 };
 
@@ -896,8 +896,12 @@ export function buildPaperPlan(
 					? unionOutline(footprint.polygons)
 					: ringSegments(footprint.points);
 			return {
-				key: `paper:footprint:${footprint.entityId}`,
+				key:
+					footprint.componentId === undefined
+						? `paper:footprint:${footprint.entityId}`
+						: `paper:part:${JSON.stringify([footprint.entityId, footprint.componentId])}`,
 				entityId: footprint.entityId,
+				...(footprint.componentId === undefined ? {} : { componentId: footprint.componentId }),
 				kind: footprint.kind,
 				layer: PAPER_LAYER.sceneFootprint,
 				treatment: 'footprint',
@@ -906,10 +910,6 @@ export function buildPaperPlan(
 				polygons,
 			};
 		});
-	// ML10 — an opening is drawn with the Paper opening convention: its contour
-	// plus diagonals, quiet weight, never a fill. The hole is absent material, so
-	// nothing is drawn inside it. An opening entirely outside the visible depth
-	// window, including one wholly above the cut, is not drawn at all.
 	for (const voidRecord of options.voids ?? []) {
 		const ring = voidRecord.ring;
 		if (ring.length < 3) continue;

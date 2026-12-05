@@ -43,7 +43,7 @@ import {
 	readGroupTemplate,
 	type GroupTemplateMember,
 } from './group-template';
-import { rigidOriginPosition, rigidTurnRotation, rigidYawAdd } from './rigid';
+import { rigidOriginPosition, rigidTurnRotation, rigidYawAdd } from '../scene-rigid';
 import {
 	resolveSceneOverheadSupportOnGeometry,
 	resolveSceneSupportOnGeometry,

@@ -38,6 +38,7 @@ export type RuntimeNavigation = {
 
 /** The resolved Scene: object composition and world presentation, Camera-free. */
 export type RuntimeScene = {
+	readonly objectDefinitions?: ReadonlyMap<string, import('../object-definition').ObjectDefinition>;
 	/** Registered texture assets; rendering support lands in Phase 5.3. */
 	textures: SceneTextureAsset[];
 	/** Material instances; rendering support lands in Phase 5.3. */
@@ -111,6 +112,14 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 		rotation: cloneVec3(entity.rotation),
 		...(entity.scale === undefined ? {} : { scale: entity.scale }),
 	};
+
+	if (entity.kind === 'assembly') {
+		return {
+			...entity,
+			position: cloneVec3(entity.position),
+			rotation: cloneVec3(entity.rotation),
+		};
+	}
 
 	if (entity.kind === 'artwork') {
 		return {

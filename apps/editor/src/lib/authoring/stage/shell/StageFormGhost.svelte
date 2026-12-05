@@ -16,11 +16,13 @@
 		form,
 		position,
 		yaw,
+		rotation,
 		metersPerCssPixel = 0.01
 	}: {
 		form: SceneFormSource;
 		position: readonly [number, number, number];
 		yaw: number;
+		rotation?: readonly [number, number, number];
 		treatment?: 'subject' | 'proxy' | 'refused'; metersPerCssPixel?: number;
 	} = $props();
 
@@ -54,7 +56,7 @@
 </script>
 
 {#if geometry}
-	<T.Group position={at} rotation={[0, yaw, 0]}>
+	<T.Group position={at} rotation={rotation ? [...rotation] : [0, yaw, 0]}>
 	{#if edges}
 		<T.LineSegments geometry={edges} renderOrder={3} raycast={ignoreRaycast} oncreate={line => { line.computeLineDistances(); }}>
 			<T.LineDashedMaterial fog={false} color={0x2a62d6} dashSize={metersPerCssPixel * 1.5} gapSize={metersPerCssPixel * 3} depthTest={true} depthWrite={false} toneMapped={false} />

@@ -7,10 +7,7 @@ import {
 	type DomainPlanner,
 } from '../../f4/types';
 import { createUnitPlannerRegistry } from '../../f4/unit-acceptance';
-import {
-	createSceneEnvironmentSetPlanner,
-	createSceneSkyUpdatePlanner,
-} from '../../scene-planning/environment';
+import { createSceneSkyUpdatePlanner } from '../../scene-planning/environment';
 import {
 	createSceneLookApplyPlanner,
 	createSceneTreatmentSetPlanner,
@@ -48,7 +45,6 @@ export function createUnitCandidatePlanners(
 	options: CaptureBindOptions = {},
 ): DomainPlanner<ProjectEnvelope>[] {
 	return [
-		createSceneEnvironmentSetPlanner(),
 		createSceneSkyUpdatePlanner(),
 		createSceneLookApplyPlanner(),
 		createSceneTreatmentSetPlanner(),
@@ -105,7 +101,9 @@ export function createUnitAcceptanceProfile(
 	const compound = options.compound === true;
 	const resourceStaging = options.resourceStaging === true;
 	const planners = createUnitCandidatePlanners({ resourceStaging });
-	const registry = createUnitPlannerRegistry<ProjectEnvelope>({ resourceStaging });
+	const registry = createUnitPlannerRegistry<ProjectEnvelope>({
+		resourceStaging,
+	});
 	for (const planner of planners) registry.register(planner);
 	const preparation = createUnitAcceptancePreparation({
 		registry,
@@ -139,10 +137,19 @@ export {
 	createCameraConnectionCreatePlanner,
 	createCameraConnectionUpdatePlanner,
 } from './camera-connection';
-export { CAMERA_VIEW_UPDATE_KIND, createCameraViewUpdatePlanner } from './camera-view';
-export { EXPERIENCE_CAPTURE_BIND_KIND, createCaptureBindPlanner } from './experience/capture-bind';
+export {
+	CAMERA_VIEW_UPDATE_KIND,
+	createCameraViewUpdatePlanner,
+} from './camera-view';
+export {
+	EXPERIENCE_CAPTURE_BIND_KIND,
+	createCaptureBindPlanner,
+} from './experience/capture-bind';
 export type { CaptureBindOptions } from './experience/capture-bind';
-export { EXPERIENCE_CREATE_KIND, createExperienceCreatePlanner } from './experience/create';
+export {
+	EXPERIENCE_CREATE_KIND,
+	createExperienceCreatePlanner,
+} from './experience/create';
 export {
 	EXPERIENCE_GUIDE_CREATE_KIND,
 	EXPERIENCE_GUIDE_ORDER_KIND,
@@ -169,7 +176,10 @@ export {
 	createExperienceStopRemovePlanner,
 	createExperienceStopUpdatePlanner,
 } from './experience/stop';
-export { EXPERIENCE_UPDATE_KIND, createExperienceUpdatePlanner } from './experience/update';
+export {
+	EXPERIENCE_UPDATE_KIND,
+	createExperienceUpdatePlanner,
+} from './experience/update';
 export {
 	SCENE_ENVIRONMENT_CHOICES,
 	SCENE_ENVIRONMENT_SET_KIND,

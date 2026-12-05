@@ -1,3 +1,7 @@
+import {
+	objectDefinitionBounds,
+	objectDefinitionOf,
+} from '@portfolio/project-model/scene-planning';
 /**
  * The host facts qualified carry reads (§6.10), from the accepted envelope.
  *
@@ -130,6 +134,10 @@ export function architecturalMovementHost(
 	geometry: Pick<CompiledLayoutGeometry, 'walls' | 'floors'>,
 ): ArchitecturalMovementHost {
 	return {
+		assemblyBounds(entity) {
+			const definition = objectDefinitionOf(envelope, entity)?.objectDefinition;
+			return definition === undefined ? null : objectDefinitionBounds(definition);
+		},
 		modelResource(entity) {
 			if (entity.kind !== 'model') return null;
 			const contactMinY = sceneModelContactMinY(envelope, entity);

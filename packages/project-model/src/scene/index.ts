@@ -105,3 +105,5 @@ export {
 	isAdmittedFixtureGlowReceiver,
 	type FixtureGlowReceiver,
 } from '../fixture-glow-receivers';
+
+export { componentForm } from '../object-definition';

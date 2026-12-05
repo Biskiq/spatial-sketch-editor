@@ -452,9 +452,9 @@ export {
 	rotationForwardVector,
 	turnPointAboutPivot,
 	yawMatrix,
-} from './rigid';
+} from '../scene-rigid';
 
-export type { RotationMatrix } from './rigid';
+export type { RotationMatrix } from '../scene-rigid';
 
 export {
 	resolveSceneOverheadSupport,
@@ -501,3 +501,7 @@ export type {
 	PlacementSurface,
 	RenderNormalizationIdentity,
 } from './types';
+
+export { createObjectDefinitionPlanner, EDIT_OBJECT_DEFINITION } from './object-definition-planner';
+export { componentForm, objectDefinitionBounds, objectDefinitionOf } from '../object-definition';
+export type { ObjectComponent, ObjectDefinition, SceneAssemblyEntity } from '../object-definition';

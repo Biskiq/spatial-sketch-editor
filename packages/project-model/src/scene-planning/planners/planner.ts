@@ -1,3 +1,4 @@
+import { objectDefinitionBounds, objectDefinitionOf } from '../../object-definition';
 import type { DomainPlanner, PlannerOutcome, PlannerRequest } from '../../f4/types';
 import type { ShapeIssue } from '../../strict-shape';
 import { ShapeReader } from '../../strict-shape';
@@ -366,9 +367,30 @@ function planExistingObject(
 		scene: request.snapshot.domain.source.units.scene.data,
 		sourceContentId: request.snapshot.sourceContentId,
 	};
+	const entity = context.scene.entities.find((entry) => entry.id === subject.entityId);
+	let planned = payload;
+	if (entity?.kind === 'assembly') {
+		if (kind === 'duplicate-one' || kind === 'resize-on-floor' || kind === 'set-lift') {
+			return rejected(
+				'unsupported-transform',
+				'An assembly uses rigid Move and Turn. Duplicate it as an independent object.',
+				[],
+			);
+		}
+		if (payload.kind === 'move-horizontal' || payload.kind === 'place-on-floor') {
+			const definition = objectDefinitionOf(
+				request.snapshot.domain.source,
+				entity,
+			)?.objectDefinition;
+			if (definition === undefined)
+				return rejected('missing-definition', 'The exact object definition is unavailable.', []);
+			planned = { ...payload, contactMinY: objectDefinitionBounds(definition).min[1] };
+		}
+	}
+
 	let result: SceneOperationResult;
 	try {
-		result = planOperation(kind, payload, subject.entityId, allocation, context);
+		result = planOperation(kind, planned, subject.entityId, allocation, context);
 	} catch (error) {
 		return rejected(
 			'invalid-value',
@@ -440,6 +462,9 @@ function planOperation(
 				worldXZ: payload.worldXZ,
 				frame: payload.frame,
 				contactMinY: payload.contactMinY,
+				reground: context.scene.entities.some(
+					(entity) => entity.id === entityId && entity.kind === 'assembly',
+				),
 				...(payload.yaw === undefined ? {} : { yaw: payload.yaw }),
 				...(payload.choice === undefined ? {} : { choice: payload.choice }),
 			});

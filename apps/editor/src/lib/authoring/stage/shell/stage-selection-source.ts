@@ -99,7 +99,11 @@ export function selectionObjectsOf(
 		return owned === null ? [] : [owned];
 	}
 	const entity = scenePick.entityObject(id);
-	return entity === null ? [] : [entity];
+	if (entity === null) return [];
+	const part = entry.reference.componentId;
+	return part === null
+		? [entity]
+		: drawnMeshesOf([entity]).filter((mesh) => mesh.userData.sceneComponentId === part);
 }
 
 /**

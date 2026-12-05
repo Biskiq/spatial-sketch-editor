@@ -21,7 +21,12 @@ export function createStudioFind(input: {
 		const selectedId = input.selectedEntityId();
 		const selectedForm =
 			selectedId !== null &&
-			input.entities().some((entity) => entity.id === selectedId && entity.kind === 'form');
+			input
+				.entities()
+				.some(
+					(entity) =>
+						entity.id === selectedId && (entity.kind === 'form' || entity.kind === 'assembly'),
+				);
 		return {
 			active: studio?.active === true,
 			origin: studio?.origin ?? 'world',

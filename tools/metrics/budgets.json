@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
+		"filesOver600": 122,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 95,
+		"functionsOver200": 94,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -287,7 +287,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
-			"lines": 764,
+			"lines": 710,
 			"reason": "One pending outline revision: generator candidate, preview and acceptance share one selected object."
 		},
 		{
@@ -372,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 819,
+			"lines": 800,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -619,11 +619,6 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
-		},
-		{
-			"path": "apps/editor/src/lib/render/scene-entity-representation.ts",
-			"lines": 601,
-			"reason": "One retained entity representation over its mounted scene items; P7 updates a retained Glow emission in place and releases only touched items."
 		}
 	],
 	"functions": [
@@ -806,7 +801,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 274,
-			"lines": 546,
+			"lines": 522,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -904,7 +899,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
 			"name": "createProfileRevisionSession",
 			"line": 365,
-			"lines": 400,
+			"lines": 394,
 			"reason": "One pending outline revision over the selected object and generator candidate."
 		},
 		{
@@ -981,7 +976,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 365,
+			"lines": 364,
 			"reason": "One retained entity representation over its mounted scene items; the retained same-key branch writes the emission uniform without reacquiring the material."
 		},
 		{
@@ -1135,7 +1130,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-selection-view.ts",
 			"name": "createStageSelectionView",
 			"line": 169,
-			"lines": 289,
+			"lines": 263,
 			"reason": "The Stage selection view over one canonical selection and one facade read."
 		},
 		{
@@ -1191,7 +1186,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 252,
+			"lines": 251,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1240,7 +1235,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene.adapter.ts",
 			"name": "createAdapter",
 			"line": 105,
-			"lines": 218,
+			"lines": 208,
 			"reason": "The Scene adapter's one registration, composition and dispatch surface; D8p routes the armed group-copy binding beside Place, Mark, Group and Profile."
 		},
 		{
@@ -1275,13 +1270,6 @@
 			"file": "packages/project-model/src/units/planning/experience/guide.ts",
 			"name": "createExperienceGuideCreatePlanner",
 			"line": 57,
-			"lines": 201,
-			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"file": "packages/project-model/src/units/validate/resources.ts",
-			"name": "validateResourcePayload",
-			"line": 55,
 			"lines": 201,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},

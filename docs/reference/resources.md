@@ -31,6 +31,16 @@ the Resources unit and every project envelope.
 - **Retention.** Staging, superseded revisions and provider-side copies follow the host's retention
   and authorisation policy; the lock never names a temporary or signed URL as durable source.
 
+## Local object definitions
+
+Resources 5 admits `object-definition` records used by a Scene 17 assembly. Their exact
+`resource:object-definition` lock has capability `scene.object-definition@1` and refers
+to in-project source. The definition carries no external byte pin or unresolved payload.
+An edit installs a fresh revision with its Scene reference and lock together. The accepted
+envelope keeps the revision in use. Undo and saved versions retain their earlier closure.
+Editing a definition used by multiple roots is refused. Ordinary duplication makes an
+independent definition with fresh part IDs.
+
 ## Images
 
 A project texture's Scene `id` is its logical asset id: a `/project-assets/{assetId}` texture must

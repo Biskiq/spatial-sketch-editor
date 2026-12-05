@@ -1,3 +1,4 @@
+import { readObjectDefinition } from './object-definition';
 import { readMaterialDefinition } from '../../materials/definition';
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import {
@@ -9,6 +10,7 @@ import {
 	type MaterialResourceDetail,
 	type ModelResourceDetail,
 	type ResourceUnitPayload,
+	type ResourcePin,
 	type TypedResource,
 	type UnresolvedBinding,
 } from '../types';
@@ -22,6 +24,7 @@ export const RESOURCE_KEYS = [
 	'unresolved',
 	'model',
 	'material',
+	'objectDefinition',
 ] as const;
 export const RESOURCE_PAYLOAD_KEYS = ['formatVersion', 'resources'] as const;
 export const MODEL_KEYS = ['source', 'recipe', 'reportDigest', 'placement'] as const;
@@ -52,6 +55,61 @@ export const SHA256_PATTERN = /^sha256-[0-9a-f]{64}$/;
  * always an approved, immutable revision, so an unresolved model is a
 defect rather than a repairable binding.
  */
+function readResourceBinding(
+	reader: ShapeReader,
+	input: unknown,
+	path: string,
+): UnresolvedBinding | null | undefined {
+	if (input === null) return null;
+	const binding = validateUnresolvedBinding(input);
+	if (binding.success) return binding.value;
+	for (const issue of binding.issues) {
+		reader.problem(`${path}.unresolved${issue.path.slice(1)}`, issue.code, issue.message);
+	}
+}
+
+function checkDefinitionDetailPresence(
+	reader: ShapeReader,
+	value: Record<string, unknown>,
+	path: string,
+): boolean {
+	for (const key of ['model', 'material'] as const) {
+		if (value[key] !== null) continue;
+		reader.problem(
+			`${path}.${key}`,
+			'invalid-type',
+			`${path}.${key} must be a definition object when present, not null`,
+		);
+		return false;
+	}
+	return true;
+}
+
+function objectDefinitionResourceIsLocal(
+	reader: ShapeReader,
+	path: string,
+	kind: string,
+	value: Record<string, unknown>,
+	definition: TypedResource['objectDefinition'] | null,
+	revision: string | null,
+	pin: ResourcePin | null,
+	unresolved: UnresolvedBinding | null,
+): boolean {
+	if (kind === 'object-definition') {
+		if (definition === null) return false;
+		if (revision !== null && pin === null && unresolved === null) return true;
+		reader.problem(
+			path,
+			'invalid-object-definition',
+			'A local definition needs an exact revision and no external pin',
+		);
+		return false;
+	}
+	if (!('objectDefinition' in value)) return true;
+	reader.problem(path, 'invalid-object-definition', 'Only object definitions can carry components');
+	return false;
+}
+
 export function validateResourcePayload(input: unknown): ShapeValidation<ResourceUnitPayload> {
 	const reader = new ShapeReader();
 	const record = reader.object(input, '$', RESOURCE_PAYLOAD_KEYS);
@@ -81,32 +139,9 @@ export function validateResourcePayload(input: unknown): ShapeValidation<Resourc
 				? null
 				: reader.opaqueId(value.contentRevision, `${path}.contentRevision`);
 		const pin = value.pin === null ? null : readPin(reader, value.pin, `${path}.pin`);
-		let unresolved: UnresolvedBinding | null = null;
-		if (value.unresolved !== null) {
-			const binding = validateUnresolvedBinding(value.unresolved);
-			if (!binding.success) {
-				for (const issue of binding.issues)
-					reader.problem(`${path}.unresolved${issue.path.slice(1)}`, issue.code, issue.message);
-				return failed(reader);
-			}
-			unresolved = binding.value;
-		}
-		if (value.model === null) {
-			reader.problem(
-				`${path}.model`,
-				'invalid-type',
-				`${path}.model must be a model detail object when present, not null`,
-			);
-			return failed(reader);
-		}
-		if (value.material === null) {
-			reader.problem(
-				`${path}.material`,
-				'invalid-type',
-				`${path}.material must be a material definition object when present, not null`,
-			);
-			return failed(reader);
-		}
+		const unresolved = readResourceBinding(reader, value.unresolved, path);
+		if (unresolved === undefined) return failed(reader);
+		if (!checkDefinitionDetailPresence(reader, value, path)) return failed(reader);
 		const model =
 			value.model === undefined ? undefined : readModelDetail(reader, value.model, `${path}.model`);
 		const material =
@@ -114,8 +149,28 @@ export function validateResourcePayload(input: unknown): ShapeValidation<Resourc
 				? undefined
 				: readMaterialResourceDetail(reader, value.material, `${path}.material`);
 		if (kind === null || id === null || (value.pin !== null && pin === null)) return failed(reader);
-		if (value.model !== undefined && model === undefined) return failed(reader);
-		if (value.material !== undefined && material === undefined) return failed(reader);
+		const objectDefinition =
+			kind === 'object-definition'
+				? readObjectDefinition(reader, value.objectDefinition, `${path}.objectDefinition`)
+				: null;
+		if (
+			!objectDefinitionResourceIsLocal(
+				reader,
+				path,
+				kind,
+				value,
+				objectDefinition,
+				contentRevision,
+				pin,
+				unresolved,
+			)
+		)
+			return failed(reader);
+		if (
+			(value.model !== undefined && model === undefined) ||
+			(value.material !== undefined && material === undefined)
+		)
+			return failed(reader);
 		if (contentRevision === null && pin === null && unresolved === null) {
 			reader.problem(
 				path,
@@ -244,6 +299,7 @@ export function validateResourcePayload(input: unknown): ShapeValidation<Resourc
 			unresolved,
 			...(model === undefined ? {} : { model }),
 			...(material === undefined ? {} : { material }),
+			...(objectDefinition === null ? {} : { objectDefinition }),
 		});
 	}
 	if (reader.issues.length > 0) return failed(reader);

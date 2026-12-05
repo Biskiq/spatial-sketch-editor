@@ -400,7 +400,7 @@ function supportCandidates(
 }
 
 describe('scene operation planners — registration', () => {
-	it('registers exactly the twenty-four Scene operations as single-domain planners', () => {
+	it('registers the twenty-four Scene operations with their write permissions', () => {
 		const planners = createScenePlanners({ definitions: [nativeBoxDefinition()] });
 		expect(
 			planners.flatMap((planner) =>
@@ -436,14 +436,11 @@ describe('scene operation planners — registration', () => {
 			'place-group-copy'
 		]);
 		for (const planner of planners) {
-			// `place-object` is the single Scene planner that declares typed-resource
-			// staging: a creator model's first placement installs its resource, exact
-			// lock and entity as one accepted result. `delete-one` and group Erase are
-			// the only Scene → Experience writes (A-3); every other operation keeps
-			// Scene-only admission.
+			// Delete and group Erase can unlink Experience subjects and retire
+			// the exact locks for local definitions whose last root was removed.
 			expect(planner.admission).toEqual(
 				planner.kind === 'delete-one' || planner.kind === 'scene-group-erase'
-					? { domain: 'scene', compound: true, writes: ['experience'], units: false, resources: false }
+					? { domain: 'scene', compound: true, writes: ['experience'], units: false, resources: true }
 					: {
 							domain: 'scene',
 							compound: false,

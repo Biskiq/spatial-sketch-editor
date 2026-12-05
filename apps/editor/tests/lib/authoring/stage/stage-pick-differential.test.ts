@@ -193,6 +193,7 @@ describe('S03 recorded pre-change selection differential', () => {
 			// that already hit a Room floor. Every winner, point and other pick field
 			// is unchanged (266 generationId values; 100 added room-floor surfaceRef
 			// values; 0 other diffs across 2,400 samples).
+			// Scene 17 updates 16 Scene content revisions. All pick winners and points survive.
 			expect(actual).toEqual(expected);
 		}
 	});

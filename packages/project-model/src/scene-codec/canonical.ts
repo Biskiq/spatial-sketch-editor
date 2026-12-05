@@ -47,7 +47,7 @@ function cloneFramingEnvelope(value: CameraFramingEnvelope): CameraFramingEnvelo
 }
 
 export function cloneEntity(entity: SceneEntity): SceneEntity {
-	if (entity.kind === 'artwork') return cloneSceneEntity(entity);
+	if (entity.kind === 'artwork' || entity.kind === 'assembly') return cloneSceneEntity(entity);
 	if (entity.kind === 'model') {
 		return {
 			kind: 'model',

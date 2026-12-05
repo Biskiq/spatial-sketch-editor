@@ -98,7 +98,15 @@ export function createStudioStagePorts(input: {
 							entityId: scope.entityId,
 							admitsOperation: isStudioOperation,
 							admitsCardAction: (adapterId, subjectId, actionId) =>
-								studioAdmitsCardAction(scope.entityId, adapterId, subjectId, actionId),
+								studioAdmitsCardAction(
+									scope.entityId,
+									adapterId,
+									subjectId,
+									actionId,
+									input
+										.entities()
+										.some((entity) => entity.id === subjectId && entity.kind === 'assembly'),
+								),
 						},
 			);
 			input.clearHover();
