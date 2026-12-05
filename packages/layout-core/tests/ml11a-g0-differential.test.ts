@@ -8,19 +8,38 @@ import {
 	digest,
 	g0DigestOf,
 	identityReconciliation,
+	inputDigestOf,
 	ml11aG0Corpus,
 	type G0Digest,
 } from './__fixtures__/ml11a-g0-corpus';
 
 /**
- * The pre-ML11a digests, one set per math runtime (see `math-runtime.ts`). Every
- * set is produced by the frozen tree `c7701179a`, never by ML11a code: check it
- * out, run its copy of this test with `ML11A_G0_WRITE=1`, and file the written
- * digests under the key `math-runtime.ts` prints for that runtime.
+ * The ML11a G0 oracle: single-level documents at base 0, frozen from the `main`
+ * commit ML11a was based on and never from ML11a itself.
+ *
+ * The digests cover the whole result of each run, planner and reconciliation
+ * results included, so they carry the candidate document those results embed. An
+ * additive upstream Layout bump therefore moves them with no behaviour change:
+ * ML10 added `voids: []`, the empty `identity.voids` bucket and format 14. Such a
+ * bump is requalified by re-freezing from the new baseline, never by hand-editing
+ * the numbers:
+ *
+ *   node tools/fixtures/freeze-ml11a-g0.mjs --base <main commit>
+ *   node tools/fixtures/freeze-ml11a-g0.mjs --base <main commit> \
+ *     --image node:22.23.5 --platform linux/amd64
+ *
+ * The tool reads that commit in a throwaway worktree, refuses a baseline that is
+ * the branch under test, and records the corpus inputs beside the digests so a
+ * fixture that moved upstream is reported as an input change, not as a behaviour
+ * change. One set is stored per math runtime because arc sampling and angles
+ * carry the runtime's last-bit `Math` results.
  */
 type FrozenG0 = {
 	source: string;
-	runtimes: Record<string, { runtime: string; digests: Record<string, G0Digest> }>;
+	runtimes: Record<
+		string,
+		{ runtime: string; digests: Record<string, G0Digest>; inputs: Record<string, string> }
+	>;
 };
 const FROZEN = new URL('./fixtures/ml11a-g0-before.json', import.meta.url);
 
@@ -31,17 +50,28 @@ describe('ML11a G0: every base 0 is byte-identical to the pre-ML11a gate', () =>
 
 	const frozen = JSON.parse(readFileSync(FROZEN, 'utf8')) as FrozenG0;
 	const runtime = mathRuntimeFingerprint();
-	const oracle = frozen.runtimes[runtime.key]?.digests ?? {};
+	const set = frozen.runtimes[runtime.key];
+	const oracle = set?.digests ?? {};
 
 	it('has the pre-ML11a digests for this math runtime', () => {
 		expect(
-			frozen.runtimes[runtime.key],
-			`no pre-ML11a digests for math runtime ${runtime.key} (${runtime.description}); generate them from ${frozen.source}`,
+			set,
+			`no pre-ML11a digests for math runtime ${runtime.key} (${runtime.description}); freeze them from ${frozen.source} with tools/fixtures/freeze-ml11a-g0.mjs`,
 		).toBeDefined();
 	});
 
 	it('covers the whole frozen corpus', () => {
 		expect(Object.keys(actual).sort()).toEqual(Object.keys(oracle).sort());
+	});
+
+	it('runs the corpus the oracle was frozen over', () => {
+		const moved = corpus
+			.filter((entry) => inputDigestOf(entry) !== set?.inputs?.[entry.id])
+			.map((entry) => entry.id);
+		expect(
+			moved,
+			`the corpus inputs moved upstream, which is not an ML11a behaviour change; re-freeze from ${frozen.source}`,
+		).toEqual([]);
 	});
 
 	for (const entry of corpus) {

@@ -152,6 +152,15 @@ function plannerRuns(entry: G0CorpusEntry): Record<string, unknown> {
 	return runs;
 }
 
+/**
+ * The corpus input itself. A frozen entry stores this beside its digests so an
+ * upstream change to a corpus fixture is reported as an input change, never
+ * confused with a change in the behaviour under test.
+ */
+export function inputDigestOf(entry: G0CorpusEntry): string {
+	return digest(entry.document);
+}
+
 export type G0Digest = {
 	topology: string;
 	extraction: string;
