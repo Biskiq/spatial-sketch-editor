@@ -191,7 +191,7 @@ export type StageGhostMesh = {
 	readonly id: string;
 	readonly center: Vec3;
 	readonly yaw: number;
-	/** A model proxy is deliberately quieter; a refused candidate uses refusal ink. */
+	readonly rotation?: Vec3;
 	readonly treatment?: 'subject' | 'proxy' | 'refused';
 	readonly shape:
 		| { readonly kind: 'box'; readonly size: Vec3 }

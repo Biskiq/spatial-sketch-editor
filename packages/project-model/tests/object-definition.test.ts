@@ -1,0 +1,180 @@
+import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
+import { describe, expect, it } from 'vitest';
+import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model/f4';
+import { createUnitPlannerRegistry } from '@portfolio/project-model/f4/unit-acceptance';
+import { resolveReference } from '@portfolio/project-model/references';
+import {
+	createObjectDefinitionPlanner, createScenePlanners, EDIT_OBJECT_DEFINITION,
+	objectDefinitionOf, objectDefinitionBounds, type ObjectComponent,
+} from '@portfolio/project-model/scene-planning';
+import type { SceneFormEntity } from '@portfolio/project-model/scene';
+import {
+	CAMERA_UNIT_FORMAT_VERSION, EXPERIENCE_UNIT_FORMAT_VERSION, RESOURCE_UNIT_FORMAT_VERSION, SCENE_UNIT_FORMAT_VERSION,
+	createProjectEnvelope, createUnitAcceptanceAdapter, createUnitAcceptancePreparation, prepareUnitRuntime,
+	serializeProjectEnvelope, validateProjectEnvelope, type ProjectEnvelope,
+} from '@portfolio/project-model/units';
+import { createUnitReadContext } from '../src/references/unit-resolution';
+import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../src/units/source';
+import { reference } from '../src/units/planning/shared';
+
+const initial: SceneFormEntity = {
+	kind: 'form',
+	id: 'table',
+	name: 'Table',
+	position: [1, 0, 2],
+	rotation: [0, 0.3, 0],
+	materialId: 'wood-walnut',
+	castShadow: true,
+	receiveShadow: true,
+	form: {
+		generator: {
+			kind: 'extrude', plane: 'plan', extent: 0.05,
+			outline: [
+				{ key: 1, u: -0.6, v: -0.4, smooth: false },
+				{ key: 2, u: 0.6, v: -0.4, smooth: false },
+				{ key: 3, u: 0.6, v: 0.4, smooth: false },
+				{ key: 4, u: -0.6, v: 0.4, smooth: false },
+			],
+		},
+		scale: [1, 1, 1], nextKey: 5,
+	},
+};
+
+async function setup() {
+	const source = await createProjectEnvelope({
+		id: 'table-project', name: 'Assembly witness',
+		acceptedRevision: { projectId: 'table-project', revisionId: 'opening' },
+		dependencyLock: { formatVersion: 1, entries: [] },
+		layout: { unitId: 'layout', data: createEmptyWallFirstLayoutDocument() },
+		scene: { unitId: 'scene', data: { formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials: [], entities: [initial] } },
+		camera: { unitId: 'camera', data: { formatVersion: CAMERA_UNIT_FORMAT_VERSION, views: [], connections: [] } },
+		experience: { unitId: 'experience', data: { formatVersion: EXPERIENCE_UNIT_FORMAT_VERSION, experiences: [] } },
+		resources: { unitId: 'resources', data: { formatVersion: RESOURCE_UNIT_FORMAT_VERSION, resources: [] } },
+	});
+	const acceptance = createUnitAcceptanceAdapter({ compound: true, resourceStaging: true });
+	const registry = createUnitPlannerRegistry<ProjectEnvelope>({ resourceStaging: true });
+	for (const planner of [...createScenePlanners(), createObjectDefinitionPlanner()]) {
+		expect(registry.register(planner)).toMatchObject({ kind: 'registered' });
+	}
+	const preparation = createUnitAcceptancePreparation({ registry });
+	let sequence = 0;
+	let current = source;
+	let sourceContentId = 'opening-content';
+	async function apply(
+		payload: AuthoringIntent['payload'],
+		ids: AuthoringIntent['allocatedIds'] = [],
+		componentId: string | null = null,
+		kind = EDIT_OBJECT_DEFINITION,
+	) {
+		sequence += 1;
+		const acceptedRevision = { projectId: source.id, revisionId: `rev-${sequence}` };
+		const snapshot: AcceptedSnapshot<ProjectEnvelope> = {
+			acceptedRevision, sourceContentId,
+			sourceKind: UNIT_SOURCE_KIND, sourceVersion: UNIT_SOURCE_VERSION,
+			domain: { identity: { acceptedRevision, sourceContentId }, source: current },
+		};
+		const target = reference('scene', 'entity', initial.id, [], current.units.scene.header.contentRevision);
+		const prepared = preparation.prepare(snapshot, {
+			version: 1, kind, operationId: `operation-${sequence}`, expectedRevision: acceptedRevision,
+			targets: [{ ...target, componentId }], payload, capturedInputs: [],
+			allocatedIds: kind === EDIT_OBJECT_DEFINITION ? [{ kind: 'object-definition-revision', id: `definition-rev-${sequence}` }, ...ids] : ids,
+		});
+		if (prepared.kind !== 'prepared') {
+			if (payload && typeof payload === 'object' && 'action' in payload && payload.action === 'duplicate-object') {
+				throw new Error(JSON.stringify(prepared));
+			}
+			return prepared;
+		}
+		const admitted = await acceptance.admit(prepared.candidate.source, []);
+		expect(admitted, JSON.stringify(admitted)).toMatchObject({ kind: 'admitted' });
+		if (admitted.kind !== 'admitted') throw new Error('Candidate admission failed');
+		current = admitted.source;
+		sourceContentId = admitted.sourceContentId;
+		return admitted;
+	}
+	return { source, apply, current: () => current };
+}
+
+function definition(source: ProjectEnvelope) {
+	const root = source.units.scene.data.entities.find((entity) => entity.id === initial.id);
+	if (root?.kind !== 'assembly') throw new Error('Expected assembly root');
+	const definition = objectDefinitionOf(source, root)?.objectDefinition;
+	if (definition === undefined) throw new Error('Expected exact object definition');
+	return { root, definition };
+}
+
+function id(kind: string, id: string) { return { kind, id }; }
+
+const promotion = [id('object-definition', 'table-definition'), id('object-component', 'top')];
+
+function part(id: string, name: string, x: number, z: number): ObjectComponent {
+	return {
+		id, name, position: [x, -0.72, z], rotation: [0, 0, 0],
+		leaf: { kind: 'form', form: { ...initial.form, scale: [0.05, 14.4, 0.075] },
+			materialId: initial.materialId, castShadow: true, receiveShadow: true },
+	};
+}
+
+describe('local object definitions', () => {
+	it('promotes in place and round-trips a table with independently revised parts and exact closure', async () => {
+		const host = await setup();
+		expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({ kind: 'admitted' });
+		const first = definition(host.current());
+		expect(first.root).toMatchObject({ id: initial.id, position: initial.position, rotation: initial.rotation });
+		expect(first.definition.components[0]).toMatchObject({ id: 'top', position: [0, 0, 0], rotation: [0, 0, 0], leaf: { form: initial.form } });
+		expect(await host.apply({ action: 'remove' }, [], 'top')).toMatchObject({ kind: 'refused', message: expect.stringContaining('Delete object') });
+		const components = [
+			part('apron', 'Apron', 0, 0), part('front-left', 'Front left', -.5, .3),
+			part('front-right', 'Front right', .5, .3), part('back-left', 'Back left', -.5, -.3), part('back-right', 'Back right', .5, -.3),
+		];
+		for (const component of components) {
+			expect(await host.apply({ action: 'add', component }, [id('object-component', component.id)])).toMatchObject({ kind: 'admitted' });
+		}
+		const table = host.current();
+		const leg = { ...components[1]!, rotation: [0.15, 0.3, -0.1] };
+		expect(await host.apply({ action: 'revise', component: leg }, [], leg.id)).toMatchObject({ kind: 'admitted' });
+		const top = first.definition.components[0]!;
+		const editedTop = { ...top, leaf: { ...top.leaf, form: { ...top.leaf.form, generator: { ...top.leaf.form.generator, extent: 0.08 } } } };
+		await host.apply({ action: 'revise', component: editedTop }, [], top.id);
+		await host.apply({ entityId: initial.id, yaw: 0.9, frame: { origin: [0, 0, 0], yaw: 0 }, frameReference: { version: 1, kind: 'project-world' } }, [], null, 'set-yaw');
+		const edited = host.current();
+		expect(definition(edited).root.rotation[1]).toBeCloseTo(0.9);
+		expect(definition(edited).definition.components).toEqual([editedTop, components[0], leg, ...components.slice(2)]);
+		expect(objectDefinitionBounds(definition(edited).definition).min[1]).toBeLessThan(-0.72);
+		for (const domain of ['layout', 'camera', 'experience'] as const) expect(edited.units[domain]).toEqual(host.source.units[domain]);
+		expect(edited.name).toBe(host.source.name);
+		expect(edited.units.resources.data.resources).toHaveLength(1);
+		expect(edited.dependencyLock.entries).toHaveLength(1);
+		expect(definition(table).definition.components).toEqual([top, ...components]);
+		const reopened = JSON.parse(serializeProjectEnvelope(edited));
+		expect(prepareUnitRuntime(reopened)).toMatchObject({ kind: 'ready', runtimeScene: { objectDefinitions: new Map([[initial.id, definition(edited).definition]]) } });
+		reopened.dependencyLock.entries = [];
+		expect(validateProjectEnvelope(reopened)).toMatchObject({ success: false, issues: [{ code: 'invalid-definition-lock' }] });
+	});
+
+	it('retires parts by identity, detaches duplicates and prunes only unused locks', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		const old = part('original-leg', 'Leg', 0, 0);
+		await host.apply({ action: 'add', component: old }, [id('object-component', old.id)]);
+		expect(await host.apply({ action: 'remove' }, [], old.id)).toMatchObject({ kind: 'admitted' });
+		const replacement = { ...old, id: 'replacement-leg' };
+		await host.apply({ action: 'add', component: replacement }, [id('object-component', replacement.id)]);
+		const current = host.current();
+		const ctx = createUnitReadContext({
+			envelope: current, acceptedRevision: current.acceptedRevision,
+			sourceContentId: 'table-edit', sessionEpoch: 'test',
+		});
+		const target = reference('scene', 'entity', initial.id, [], current.units.scene.header.contentRevision);
+		expect(resolveReference({ ...target, componentId: old.id }, ctx)).toMatchObject({ kind: 'failed', code: 'missing' });
+		expect(resolveReference({ ...target, componentId: replacement.id }, ctx)).toMatchObject({ kind: 'resolved' });
+		expect(await host.apply({ action: 'duplicate-object' }, [
+			id('scene-entity', 'copy'), id('object-definition', 'copy-definition'),
+			id('object-component', 'copy-top'), id('object-component', 'copy-leg'),
+		])).toMatchObject({ kind: 'admitted' });
+		expect(host.current().units.resources.data.resources).toHaveLength(2);
+		expect(await host.apply({ entityId: initial.id }, [], null, 'delete-one')).toMatchObject({ kind: 'admitted' });
+		expect(host.current().units.resources.data.resources.map((entry) => entry.id)).toEqual(['copy-definition']);
+		expect(host.current().dependencyLock.entries.map((entry) => entry.subjectId)).toEqual(['copy-definition']);
+	});
+});

@@ -183,6 +183,7 @@ export type SceneTextureSpec = {
 };
 
 export type SceneRenderItem = {
+	readonly component?: { readonly rootId: string; readonly id: string };
 	/** The authored entity id: the retained representation's patch key. */
 	readonly id: string;
 	/** Content identity: an unchanged key means nothing to do. */

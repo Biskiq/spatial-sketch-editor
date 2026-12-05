@@ -423,6 +423,7 @@ export type SceneArtworkEntity = Omit<SceneEntityBase, 'scale'> & {
 };
 
 export type SceneEntity =
+	| import('../object-definition').SceneAssemblyEntity
 	| SceneArtworkEntity
 	| SceneModelEntity
 	| ScenePrimitiveEntity

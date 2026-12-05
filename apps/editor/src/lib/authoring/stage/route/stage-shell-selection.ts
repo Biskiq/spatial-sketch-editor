@@ -35,6 +35,10 @@ export type SelectionTap = {
 	readonly additive?: boolean;
 };
 
+function isDirectComponentHit(reference: SemanticReference, additive: boolean | undefined) {
+	return reference.componentId !== null && !additive;
+}
+
 export function createStageShellSelection(input: SelectionInput) {
 	const shell = input.shell;
 
@@ -142,10 +146,10 @@ export function createStageShellSelection(input: SelectionInput) {
 		if (hit.reference.domain !== 'scene' || hit.reference.subject.kind !== 'entity')
 			return hit.reference;
 		const stage = input.facade();
-		if (stage === null) return hit.reference;
-		const scene = stageScene(stage.snapshot());
+		if (stage === null || isDirectComponentHit(hit.reference, tap.additive || input.selectMore()))
+			return hit.reference;
 		return sceneSelectionTargetForHit({
-			scene,
+			scene: stageScene(stage.snapshot()),
 			entityId: hit.reference.subject.id,
 			contentRevision:
 				hit.reference.revision.kind === 'exact' ? hit.reference.revision.contentRevision : '',

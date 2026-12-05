@@ -10,6 +10,7 @@ import {
 import { unsupportedTransform, invalid, refusal } from './refusals';
 import {
 	resolveDestinationSupport,
+	resolvePlacementSupport,
 	readContactMinY,
 	upright,
 	entityScale,
@@ -93,13 +94,16 @@ export function planDuplicateOne(input: {
 		target.entity.position[0] + DUPLICATE_OFFSET_METERS,
 		target.entity.position[2] + DUPLICATE_OFFSET_METERS,
 	];
-	const support = resolveDestinationSupport({
-		context: input.context,
-		entity: target.entity,
-		contactMinY: contact.value,
-		point,
-		...(input.choice === undefined ? {} : { choice: input.choice }),
-	});
+	const assembly = target.entity.kind === 'assembly';
+	const support = assembly
+		? resolvePlacementSupport(input.context, point, target.entity.position[1], input.choice)
+		: resolveDestinationSupport({
+				context: input.context,
+				entity: target.entity,
+				contactMinY: contact.value,
+				point,
+				...(input.choice === undefined ? {} : { choice: input.choice }),
+			});
 	if (support.kind !== 'resolved') return support;
 
 	// The copy is independent and ungrouped, so it owns no emitter: the source's
@@ -108,7 +112,7 @@ export function planDuplicateOne(input: {
 		...cloneEntityWithId(target.entity, input.newEntityId),
 		position: [
 			target.entity.position[0] + DUPLICATE_OFFSET_METERS,
-			target.entity.position[1],
+			assembly ? support.support.elevation - contact.value : target.entity.position[1],
 			target.entity.position[2] + DUPLICATE_OFFSET_METERS,
 		],
 	});

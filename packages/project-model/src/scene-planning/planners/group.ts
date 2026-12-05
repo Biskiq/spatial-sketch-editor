@@ -1,3 +1,4 @@
+import { pruneObjectDefinitions } from '../object-definition-planner';
 import type { PlannerOutcome, PlannerRequest } from '../../f4/types';
 import { ShapeReader } from '../../strict-shape';
 import { replaceUnitData } from '../../units/envelope';
@@ -197,7 +198,11 @@ function groupOutcome(
 	request: PlannerRequest<ProjectEnvelope>,
 	result: SceneGroupOperationCandidate,
 ): PlannerOutcome<ProjectEnvelope> {
-	const sceneSource = replaceUnitData(request.snapshot.domain.source, 'scene', result.scene);
+	const updatedScene = replaceUnitData(request.snapshot.domain.source, 'scene', result.scene);
+	const sceneSource =
+		result.operationKind === 'scene-group-erase'
+			? pruneObjectDefinitions(updatedScene)
+			: updatedScene;
 	const unlinkedExperience = eraseUnlinksExperience(request, result);
 	const source =
 		unlinkedExperience === null
@@ -214,6 +219,15 @@ function groupOutcome(
 			sourceVersion: request.snapshot.sourceVersion,
 			source,
 			changes: [
+				...(sceneSource === updatedScene
+					? []
+					: [
+							{
+								kind: 'resource.object-definition.pruned',
+								subjectIds: result.removedEntityIds ?? [],
+								fields: ['resources', 'lock'],
+							},
+						]),
 				{
 					kind: result.operationKind,
 					subjectIds: [result.clusterId, ...entityIds],

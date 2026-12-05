@@ -501,3 +501,7 @@ export type {
 	PlacementSurface,
 	RenderNormalizationIdentity,
 } from './types';
+
+export { createObjectDefinitionPlanner, EDIT_OBJECT_DEFINITION } from './object-definition-planner';
+export { componentForm, objectDefinitionBounds, objectDefinitionOf } from '../object-definition';
+export type { ObjectComponent, ObjectDefinition, SceneAssemblyEntity } from '../object-definition';

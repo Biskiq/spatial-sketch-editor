@@ -21,7 +21,8 @@
 		onSelect,
 		onReveal,
 		onRename = () => {},
-		experience = null
+		experience = null,
+		parts = null
 	}: {
 		open: boolean;
 		model: WorldIndexModel;
@@ -42,6 +43,12 @@
 		 * Presentations with their Views. Same Index shell and rows.
 		 */
 		experience?: ExperienceIndexGroups | null;
+		parts?: {
+			root: string;
+			rows: readonly { id: string; name: string }[];
+			selected: string | null;
+			onSelect: (id: string | null) => void;
+		} | null;
 	} = $props();
 
 	let locationsOpen = $state(false);
@@ -96,8 +103,8 @@
 					<input
 						id="plate-index-search"
 						type="search"
-						aria-label="Filter places and things"
-						placeholder="Filter places and things"
+						aria-label={parts ? "Find a part" : "Filter places and things"}
+						placeholder={parts ? "Find a part" : "Filter places and things"}
 						value={query}
 						oninput={(e) => onQuery(e.currentTarget.value)}
 					/>
@@ -114,8 +121,21 @@
 		<EditorIndexPresentations {experience} {onRename} />
 	{/if}
 	<EditorIndexGuides {open} {experience} bind:guideMenuId />
+	{#if open && parts && experience === null}
+		<section class="part-list" aria-label="Parts">
+			<button type="button" aria-current={parts.selected === null} onclick={() => parts?.onSelect(null)}>{parts.root}</button>
+			<h2>Parts</h2>
+			<ul>
+				{#each parts.rows.filter((row) => row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as row (row.id)}
+					<li><button type="button" aria-current={parts.selected === row.id} onclick={() => parts?.onSelect(row.id)}>{row.name}</button></li>
+				{:else}
+					<li>No matching parts</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 	<EditorIndexWorld
-		visible={open && experience === null}
+		visible={open && experience === null && parts === null}
 		{model}
 		{scope}
 		{onScope}
@@ -129,6 +149,12 @@
 </nav>
 
 <style>
+	.part-list { padding: 0.5rem; overflow-wrap: anywhere; }
+	.part-list h2 { font-size: inherit; }
+	.part-list ul { padding: 0; margin: 0; list-style: none; }
+	.part-list button { display: block; width: 100%; min-height: 2rem; text-align: start; }
+	.part-list button[aria-current='true'] { font-weight: 700; }
+	@media (pointer: coarse) { .part-list button { min-height: 44px; } }
 	.plate-index {
 		display: flex;
 		flex-direction: column;

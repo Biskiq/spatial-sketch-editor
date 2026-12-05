@@ -1,0 +1,154 @@
+import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import {
+	EDIT_OBJECT_DEFINITION,
+	objectDefinitionBounds,
+	objectDefinitionOf,
+	componentForm,
+	type ObjectComponent,
+} from '@portfolio/project-model/scene-planning';
+import type {
+	StageAdapterServices,
+	StageReadSnapshot,
+} from '$lib/authoring/stage/stage-adapter-host';
+import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
+import { sceneEntityReference } from './placement';
+import { standardOutline } from './shape/outline';
+
+export function assemblyOf(snapshot: StageReadSnapshot, rootId: string) {
+	const root = stageScene(snapshot).entities.find((entity) => entity.id === rootId);
+	if (root?.kind !== 'assembly') return null;
+	const definition = objectDefinitionOf(stageEnvelope(snapshot), root)?.objectDefinition;
+	return definition === undefined ? null : { root, definition };
+}
+
+export function assemblyPartOf(snapshot: StageReadSnapshot, rootId: string, componentId: string) {
+	const assembly = assemblyOf(snapshot, rootId);
+	if (assembly === null) return null;
+	const part = assembly.definition.components.find((entry) => entry.id === componentId);
+	return part === undefined ? null : { part, form: componentForm(assembly.root, part) };
+}
+
+export function objectPartReference(
+	snapshot: StageReadSnapshot,
+	rootId: string,
+	componentId: string | null,
+) {
+	return { ...sceneEntityReference(rootId, snapshot.domain.unitRevisions.scene), componentId };
+}
+
+export function selectObjectPart(
+	services: StageAdapterServices,
+	rootId: string,
+	componentId: string | null,
+) {
+	const reference = objectPartReference(services.stage.snapshot(), rootId, componentId);
+	services.stage.setSelection({ ordered: [{ reference }], primary: reference });
+}
+
+function allocate(kind: string) {
+	return { kind, id: crypto.randomUUID() };
+}
+
+type Action = 'promote' | 'add' | 'revise' | 'duplicate-part' | 'remove' | 'duplicate-object';
+
+export function assemblyIntent(
+	snapshot: StageReadSnapshot,
+	rootId: string,
+	componentId: string | null,
+	action: Action,
+	allocations: AuthoringIntent['allocatedIds'] = [],
+	component?: ObjectComponent,
+): AuthoringIntent {
+	return {
+		version: 1,
+		kind: EDIT_OBJECT_DEFINITION,
+		operationId: crypto.randomUUID(),
+		expectedRevision: snapshot.acceptedRevision,
+		targets: [objectPartReference(snapshot, rootId, componentId)],
+		payload: component === undefined ? { action } : { action, component },
+		capturedInputs: [],
+		allocatedIds: [allocate('object-definition-revision'), ...allocations],
+	};
+}
+
+export async function promoteObject(services: StageAdapterServices, rootId: string) {
+	const intent = assemblyIntent(services.stage.snapshot(), rootId, null, 'promote', [
+		allocate('object-definition'),
+		allocate('object-component'),
+	]);
+	return services.authoring.accept(intent);
+}
+
+export async function duplicateAssembly(services: StageAdapterServices, rootId: string) {
+	const snapshot = services.stage.snapshot();
+	const assembly = assemblyOf(snapshot, rootId);
+	if (assembly === null) return { kind: 'refused' as const, message: 'The object is unavailable.' };
+	const id = allocate('scene-entity');
+	const intent = assemblyIntent(snapshot, rootId, null, 'duplicate-object', [
+		id,
+		allocate('object-definition'),
+		...assembly.definition.components.map(() => allocate('object-component')),
+	]);
+	const outcome = await services.authoring.accept(intent);
+	if (outcome.kind === 'installed' && !services.stage.postureScoped())
+		selectObjectPart(services, id.id, null);
+	return outcome;
+}
+
+export async function addAssemblyPart(
+	services: StageAdapterServices,
+	rootId: string,
+	shape: 'box' | 'round',
+) {
+	const snapshot = services.stage.snapshot();
+	const assembly = assemblyOf(snapshot, rootId);
+	if (assembly === null) return { kind: 'refused' as const, message: 'The object is unavailable.' };
+	const outline = standardOutline(shape, { u: 0, v: 0 });
+	if (outline.kind !== 'outline')
+		return { kind: 'refused' as const, message: 'The part outline is unavailable.' };
+	const id = allocate('object-component');
+	const component: ObjectComponent = {
+		id: id.id,
+		name: shape === 'box' ? 'Box' : 'Round',
+		position: [0, objectDefinitionBounds(assembly.definition).max[1], 0],
+		rotation: [0, 0, 0],
+		leaf: {
+			kind: 'form',
+			form: {
+				generator: {
+					kind: 'extrude',
+					plane: 'plan',
+					outline: outline.outline.map((point, index) => ({ ...point, key: index + 1 })),
+					extent: 0.2,
+				},
+				scale: [1, 1, 1],
+				nextKey: outline.outline.length + 1,
+			},
+			materialId: assembly.definition.components[0]!.leaf.materialId,
+			castShadow: true,
+			receiveShadow: true,
+		},
+	};
+	const outcome = await services.authoring.accept(
+		assemblyIntent(snapshot, rootId, null, 'add', [id], component),
+	);
+	if (outcome.kind === 'installed') selectObjectPart(services, rootId, id.id);
+	return outcome;
+}
+
+export async function changeAssemblyPart(
+	services: StageAdapterServices,
+	snapshot: StageReadSnapshot,
+	rootId: string,
+	partId: string,
+	action: 'revise' | 'duplicate-part' | 'remove',
+	part?: ObjectComponent,
+) {
+	const copy = action === 'duplicate-part' ? allocate('object-component') : null;
+	const outcome = await services.authoring.accept(
+		assemblyIntent(snapshot, rootId, partId, action, copy === null ? [] : [copy], part),
+	);
+	if (outcome.kind === 'installed' && action !== 'revise')
+		selectObjectPart(services, rootId, copy?.id ?? null);
+	return outcome;
+}

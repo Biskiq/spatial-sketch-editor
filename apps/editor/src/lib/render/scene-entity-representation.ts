@@ -6,6 +6,12 @@ import type { EntityReflection } from './reflection-bindings';
  * lifetimes to their family handlers. The Canvas owns every buffer and material.
  * The pick index receives each retained root directly.
  */
+import {
+	unchangedStats,
+	type SceneEntityRepresentationStats,
+} from './scene-entity-representation-stats';
+export type { SceneEntityRepresentationStats } from './scene-entity-representation-stats';
+import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
 import { Group, Mesh, type Object3D } from 'three';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { MaterialLease, MaterialStore, MaterialTextureMaps } from './resources/material-store';
@@ -20,12 +26,10 @@ import {
 	createSceneArtworkRepresentation,
 	type SceneRootRegistration,
 	type ArtworkImageSource,
-	type SceneArtworkStats,
 } from './scene-artwork-representation';
 import {
 	createSceneModelRepresentation,
 	type SceneModelState,
-	type SceneModelStats,
 	type SceneModelSupport,
 } from './scene-model-representation';
 import type { CasterChannel } from './resources/caster-channel';
@@ -52,26 +56,6 @@ import {
 	classifyFinishViewIssues,
 	type FinishOutcomeSink,
 } from './resources/finish-outcome-sink';
-
-/** What one update did, as counts — tests read these, never a stopwatch. */
-export type SceneEntityRepresentationStats = {
-	/** Drawable items after the update. */
-	readonly items: number;
-	/** Items rebuilt by this update (new or changed). */
-	readonly built: number;
-	/** Items kept from the previous update. */
-	readonly retained: number;
-	/** Items removed and released because the Scene no longer has them. */
-	readonly released: number;
-	/** Of the built items, how many are Forms: the arrival notification's count. */
-	readonly forms: number;
-	/** Of the built items, how many acquired a texture variant in this update. */
-	readonly textured: number;
-	/** The artwork handler's own counts for this update. */
-	readonly artworks: SceneArtworkStats;
-	/** The model handler's own counts for this update. */
-	readonly models: SceneModelStats;
-};
 
 export type SceneEntityRepresentationOptions = {
 	readonly reflectionLayout?: () => CompiledLayoutGeometry;
@@ -258,6 +242,7 @@ export function createSceneEntityRepresentation(
 	});
 	object3d.add(artworks.object3d, models.object3d);
 	const retained = new Map<string, RetainedItem>();
+	const assemblyRoots = createAssemblyDrawRoots(object3d, options.onRoot);
 	const pending = new Set<Promise<void>>();
 	let disposed = false;
 	let previous: SceneRenderDescription | null = null;
@@ -269,7 +254,6 @@ export function createSceneEntityRepresentation(
 		entry.unregister?.();
 		entry.unregister = null;
 		entry.group.removeFromParent();
-		// The sampling material must release before its views and variants.
 		entry.material.release();
 		entry.views?.release();
 		entry.views = null;
@@ -304,9 +288,7 @@ export function createSceneEntityRepresentation(
 		}
 		if (textures === null) return;
 		if (finish !== undefined) {
-			// The sampled path: acquire every view the plan names, then bind the
-			// node material in one switch. A budget refusal or a failed page keeps
-			// the plain resolved surface and reports the scoped diagnostic.
+			// Retain the plain surface until all sampled views are ready.
 			const sources = textures.views ?? [];
 			const sampledPins = [
 				...new Set(sources.flatMap((source) => (source.pin === undefined ? [] : [source.pin]))),
@@ -386,8 +368,7 @@ export function createSceneEntityRepresentation(
 		const generation = entry.generation;
 		const job: Promise<void> = loadEffectiveTextures(textures, scope)
 			.then((result) => {
-				// A released or rebuilt item, or a disposed representation, must not be
-				// patched by a late arrival.
+				// Ignore stale arrivals.
 				if (disposed || entry.generation !== generation) return;
 				if (result.status !== 'ready' && result.status !== 'partial') return;
 				const maps = acquireEffectiveVariant(textures, rx, ry, rotation, scope, offset);
@@ -405,7 +386,14 @@ export function createSceneEntityRepresentation(
 					return;
 				}
 				setMaterial(options.store, entry, [descriptor, maps as MaterialTextureMaps]);
-				entry.variant = { seed: textures.variantSeed, rx, ry, rotation, offset, scope };
+				entry.variant = {
+					seed: textures.variantSeed,
+					rx,
+					ry,
+					rotation,
+					offset,
+					scope,
+				};
 				entry.texturesReady = true;
 				options.onItemDrawn?.(item.id);
 			})
@@ -436,7 +424,10 @@ export function createSceneEntityRepresentation(
 		mesh.castShadow = item.castShadow;
 		mesh.receiveShadow = item.receiveShadow;
 		group.add(mesh);
-		object3d.add(group);
+		const unregister =
+			item.component === undefined
+				? (object3d.add(group), options.onRoot?.(item.id, group) ?? null)
+				: assemblyRoots.attach(item.component, group, mesh);
 
 		const entry: RetainedItem = {
 			materialInputs,
@@ -453,7 +444,7 @@ export function createSceneEntityRepresentation(
 			views: null,
 			controller: null,
 			generation: 0,
-			unregister: options.onRoot?.(item.id, group) ?? null,
+			unregister,
 		};
 		loadTextures(entry, item);
 		return entry;
@@ -465,7 +456,6 @@ export function createSceneEntityRepresentation(
 
 		update(description) {
 			if (disposed) throw new Error('the scene entity representation has been disposed');
-			// Artwork and model scopes can change independently of Scene identity.
 			const artworkStats = artworks.update(description.artworks, options.artworkScope?.() ?? null);
 			const layout = options.reflectionLayout?.();
 			const modelStats = models.update(description.models, {
@@ -475,18 +465,8 @@ export function createSceneEntityRepresentation(
 				urls: options.modelUrls?.() ?? null,
 				scope: options.scope?.() ?? null,
 			});
-			if (previous === description && previousLayout === layout) {
-				return {
-					items: retained.size,
-					built: 0,
-					retained: retained.size,
-					released: 0,
-					forms: 0,
-					textured: 0,
-					artworks: artworkStats,
-					models: modelStats,
-				};
-			}
+			if (previous === description && previousLayout === layout)
+				return unchangedStats(retained.size, artworkStats, modelStats);
 			previous = description;
 			previousLayout = layout;
 			let built = 0;
@@ -496,13 +476,13 @@ export function createSceneEntityRepresentation(
 			const present = new Set<string>();
 
 			for (const item of description.items) {
-				present.add(item.id);
-				const existing = retained.get(item.id);
+				const retainedId =
+					item.component === undefined ? `entity:${item.id}` : `component:${item.id}`;
+				present.add(retainedId);
+				const existing = retained.get(retainedId);
 				const reflection = reflectionFor(item, options.reflectionAt, layout);
 				if (existing !== undefined && existing.key === item.key) {
-					// The key omits the emission value: a Glow edit keeps the same
-					// material identity. Update the uniform on the instance the lease
-					// already draws, and never acquire a second lease or rebuild.
+					// Glow changes update the uniform on the existing material lease.
 					const nextBase = baseDescriptor(item.material);
 					const emissionChangedNow = emissionChanged(existing.item.material, item.material);
 					if (emissionChangedNow) {
@@ -530,10 +510,10 @@ export function createSceneEntityRepresentation(
 				}
 				if (existing !== undefined) {
 					releaseItem(existing);
-					retained.delete(item.id);
+					retained.delete(retainedId);
 				}
 				const entry = build(item, reflection);
-				retained.set(item.id, entry);
+				retained.set(retainedId, entry);
 				built += 1;
 				if (item.geometry.kind === 'form') forms += 1;
 				if (entry.textures) textured += 1;
@@ -571,7 +551,12 @@ export function createSceneEntityRepresentation(
 		},
 
 		objectOf(id) {
-			return retained.get(id)?.group ?? artworks.objectOf(id) ?? models.objectOf(id);
+			return (
+				assemblyRoots.objectOf(id) ??
+				retained.get(`entity:${id}`)?.group ??
+				artworks.objectOf(id) ??
+				models.objectOf(id)
+			);
 		},
 
 		modelStateOf(id) {
@@ -579,8 +564,6 @@ export function createSceneEntityRepresentation(
 		},
 
 		async idle() {
-			// A handler can enqueue another job (a variant that resolves into a
-			// material acquire), so the loop drains until nothing is pending.
 			while (pending.size > 0) await Promise.all([...pending]);
 			await artworks.idle();
 			await models.idle();

@@ -15,10 +15,11 @@ export type StudioEntityRead = {
 	readonly kind: string;
 };
 
-/** A root Studio can edit. The first capability is native forms only. */
+/** A root Studio can edit. */
 export type StudioRoot = {
 	readonly id: string;
 	readonly name: string;
+	readonly assembly?: true;
 };
 
 /** Where the creator came from, which decides what "return" means. */
@@ -96,17 +97,30 @@ export function studioAdmitsCardAction(
 	adapterId: string,
 	subjectId: string,
 	actionId?: string,
+	assembly = false,
 ): boolean {
 	if (rootId === null || adapterId !== 'scene') return false;
 	if (subjectId !== rootId) return true;
-	return actionId === 'scene-object-edit-outline';
+	return (
+		actionId === 'scene-object-edit-outline' ||
+		actionId === 'scene-object-promote' ||
+		actionId === 'scene-part-duplicate' ||
+		actionId === 'scene-part-remove' ||
+		(actionId !== undefined &&
+			assembly &&
+			['scene-object-duplicate', 'scene-object-delete'].includes(actionId))
+	);
 }
 
 /** Eligible roots, in source order. Imported models and primitives are not forms. */
 export function studioRoots(entities: readonly StudioEntityRead[]): readonly StudioRoot[] {
 	return entities
-		.filter((entity) => entity.kind === 'form')
-		.map((entity) => ({ id: entity.id, name: entity.name }));
+		.filter((entity) => entity.kind === 'form' || entity.kind === 'assembly')
+		.map((entity) => ({
+			id: entity.id,
+			name: entity.name,
+			...(entity.kind === 'assembly' ? { assembly: true as const } : {}),
+		}));
 }
 
 export type StudioOpening =
@@ -220,7 +234,10 @@ export function reviewReturnView(
 				record.target[axis]! < bounds.min[axis]! - margin ||
 				record.target[axis]! > bounds.max[axis]! + margin
 			) {
-				return { valid: false, reason: 'The saved view no longer looks at the work.' };
+				return {
+					valid: false,
+					reason: 'The saved view no longer looks at the work.',
+				};
 			}
 		}
 	}

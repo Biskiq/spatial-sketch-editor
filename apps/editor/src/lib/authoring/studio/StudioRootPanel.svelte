@@ -74,7 +74,7 @@
 				{#if phase.lost}
 					The object was removed from the project.
 				{:else if phase.reason === 'unsupported'}
-					Only native forms can be edited in Object Studio.
+					Object Studio can edit native forms and local assemblies.
 				{:else}
 					The object was not found in this project.
 				{/if}

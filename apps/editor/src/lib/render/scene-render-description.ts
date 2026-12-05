@@ -22,6 +22,7 @@
  * cache) so the geometry store can build its one buffer without an evaluator of
  * its own; when the lazy form kernel has not arrived yet, form items are omitted.
  */
+import { sceneDrawSubjects } from './scene-draw-subjects';
 import {
 	isSceneFormEntity,
 	isSceneModelEntity,
@@ -499,7 +500,7 @@ export function describeSceneRender(
 		const models: SceneModelItem[] = [];
 		const rigs = fixtureRigAssociations(scene);
 
-		for (const entity of scene.entities) {
+		for (const { entity, component } of sceneDrawSubjects(scene)) {
 			if (isSceneModelEntity(entity)) {
 				models.push(sceneModelItem(entity, scene, rigs.casters.has(entity.id), carrierChannelsOf));
 				continue;
@@ -556,9 +557,6 @@ export function describeSceneRender(
 				continue;
 			}
 			if (!isSceneFormEntity(entity)) continue;
-			// Until the lazy kernel arrives a form has no drawable geometry. The
-			// description omits it, and a new description is built when the kernel
-			// arrives.
 			const form = forms?.evaluate(entity.form) ?? null;
 			if (form === null) continue;
 			const look = sceneFinishFor(
@@ -581,10 +579,12 @@ export function describeSceneRender(
 			};
 			const scale: SceneVec3 = [1, 1, 1];
 			const transform = entityTransform(entity, 1);
+			const id = component === null ? entity.id : JSON.stringify([component.rootId, component.id]);
 			items.push({
-				id: entity.id,
+				id,
+				...(component === null ? {} : { component }),
 				key: itemKey(
-					entity.id,
+					id,
 					geometry,
 					scale,
 					look.material,

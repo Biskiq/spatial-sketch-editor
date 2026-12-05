@@ -24,7 +24,7 @@ export const SCENE_DELETE_ADMISSION: PlannerAdmission = Object.freeze({
 	compound: true,
 	writes: ['experience'] as const,
 	units: false,
-	resources: false,
+	resources: true,
 });
 
 export const SCENE_PLACEMENT_ADMISSION: PlannerAdmission = Object.freeze({

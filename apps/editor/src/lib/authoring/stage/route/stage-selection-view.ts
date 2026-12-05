@@ -19,7 +19,11 @@ import type {
 } from '@portfolio/layout-core/world';
 import { planFragmentOf, planMembershipOf } from '@portfolio/layout-core/world';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
-import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
+import type {
+	CameraFreeSceneDocument,
+	SceneArtworkEntity,
+	SceneEntity,
+} from '@portfolio/project-model/scene';
 import type { StageReadSnapshot } from '../accepted-read';
 import type {
 	StageCardActionRecord,
@@ -142,6 +146,9 @@ export type StageWorldCardInput = {
 };
 
 function locatorOf(entry: StageSelectionEntry): string {
+	if (entry.reference.domain === 'scene' && entry.reference.componentId !== null) {
+		return `scene:part:${JSON.stringify([entry.reference.subject.id, entry.reference.componentId])}`;
+	}
 	return `${entry.reference.domain}:${
 		entry.reference.subject.kind === 'room' ? 'room-floor' : entry.reference.subject.kind
 	}:${entry.reference.subject.id}`;
@@ -189,6 +196,44 @@ function sceneIndexRelation(
  * A missing payload (a boot state or a refused decode) yields empty Index
  * rows, never a throw: the route still renders its boot surface.
  */
+function sceneIndexEntry(
+	subject: StageSubject,
+	scenePayload: CameraFreeSceneDocument | null,
+	sceneEntityOf: (id: string) => SceneEntity | null,
+) {
+	const cluster =
+		subject.reference.domain === 'scene' && subject.reference.subject.kind === 'cluster'
+			? scenePayload === null
+				? null
+				: sceneClusterById(scenePayload, subject.reference.subject.id)
+			: null;
+	const entity =
+		subject.reference.domain === 'scene' && subject.reference.subject.kind === 'entity'
+			? sceneEntityOf(subject.reference.subject.id)
+			: null;
+	return {
+		group:
+			cluster !== null ? 'scene' : entity?.kind === 'light' ? 'light' : subject.reference.domain,
+		sourceId: subject.id,
+		kindWord:
+			subject.reference.componentId !== null
+				? 'Part'
+				: cluster !== null
+					? 'Group'
+					: entity === null
+						? 'Subject'
+						: sceneKindWord(entity.kind),
+		name:
+			subject.reference.componentId !== null
+				? subject.label
+				: (cluster?.name ?? entity?.name ?? null),
+		eligible: true,
+		revealed: false,
+		membership: 'included' as const,
+		...sceneIndexRelation(cluster, entity, scenePayload),
+	};
+}
+
 export function createStageSelectionView() {
 	const worldIndexModel = createWorldIndexModel();
 	let indexKey: {
@@ -274,34 +319,8 @@ export function createStageSelectionView() {
 				});
 			}
 		}
-		for (const subject of input.subjects) {
-			const cluster =
-				subject.reference.domain === 'scene' && subject.reference.subject.kind === 'cluster'
-					? scenePayload === null
-						? null
-						: sceneClusterById(scenePayload, subject.reference.subject.id)
-					: null;
-			const entity =
-				subject.reference.domain === 'scene' && subject.reference.subject.kind === 'entity'
-					? sceneEntityOf(subject.reference.subject.id)
-					: null;
-			entries.push({
-				group:
-					cluster !== null
-						? 'scene'
-						: entity?.kind === 'light'
-							? 'light'
-							: subject.reference.domain,
-				sourceId: subject.id,
-				kindWord:
-					cluster !== null ? 'Group' : entity === null ? 'Subject' : sceneKindWord(entity.kind),
-				name: cluster?.name ?? entity?.name ?? null,
-				eligible: true,
-				revealed: false,
-				membership: 'included',
-				...sceneIndexRelation(cluster, entity, scenePayload),
-			});
-		}
+		for (const subject of input.subjects)
+			entries.push(sceneIndexEntry(subject, scenePayload, sceneEntityOf));
 
 		const labels = indexLabels(
 			entries.map(
