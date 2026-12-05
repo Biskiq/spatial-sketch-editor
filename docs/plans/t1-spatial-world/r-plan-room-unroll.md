@@ -1,7 +1,8 @@
 # T1 R — Unroll the room (`layout.room-unroll`)
 
-**Status:** implemented on branch `t1-r-room-unroll` (one commit on `main`); no PR is open yet and
-the browser pass is outstanding. It is the last remaining T1 completeness slice that can land alone;
+**Status:** implemented on branch `t1-r-room-unroll` (on `main`); the desktop WebGPU browser pass
+is recorded below. One gate is open: `locality-budgets` still counts `StageCanvas.svelte` (697 → 711)
+— see the architecture note. It is the last remaining T1 completeness slice that can land alone;
 `SP3` (`Space from a floor`) and `ML11b`/`ML12` continue in their own PRs. This file records the
 plan and the evidence; the programme folders retire the R *future-work* entries in the same change.
 
@@ -237,31 +238,37 @@ Stage Card suites record its id in the Wall Card's action list.
 
 **Architecture:** the reading is unreachable from `/p/[publicationId]` and visitor Preview
 (the existing `test:arch` envelope). The two new modules are under the 600-line ratchet and need no
-budget entry. Six pre-existing files that R touches remain above their recorded sizes, so
-`locality-budgets` fails at this head: closing it needs splits of those files, which is outside R's
-scope, so this is recorded as the open blocker (stop condition 5) rather than forced.
+budget entry. The ratchet drove three cohesive extractions rather than a raise: the readings' Escape
+rungs now share `stage-reading-rungs.ts`, the strip's press lives in `room-unroll-press.ts` beside
+the gestures, and `rayTriangle` lost a duplicated doc line. `createStageKeyboard` (354 → 347) and
+`createStageUnfoldGestures` with its file (613/794 → 607/790) had their budgets lowered accordingly.
+The one file that cannot reach its recorded size is `StageCanvas.svelte` (697 → 711): the composition
+root must mount the strip and add the strip's Walls to the hidden set, and no cohesive move takes
+those lines elsewhere without changing `VisitorLayoutShell`'s contract or the Plan reading, which is
+out of R's scope. This is recorded as the open blocker (stop condition 5) rather than forced.
 
 ## Browser evidence (WebGPU, primary backend)
 
-On the live Stage, desktop and iPad width, recorded in the PR:
+Recorded on the live Stage over the isolated local stack (guest project, desktop width; presses were
+synthetic pointer events on the Stage element, the same path ordinary picking uses; the canvas
+answers `getContext('webgpu')`). Images live under [`evidence/`](./evidence).
 
-1. A rectangular Room: `•••` → **Unroll the room** → one strip, Room side showing, four panels, the
-   grid and ruler legible, the entry fit framing the whole strip.
-2. An L-shaped Room: one strip, six panels, no seam artefacts.
-3. A Room with a curved Wall: the curve develops flat, the Opening keeps its jambs.
-4. An open Space: one labelled gap at the erased Wall's place, its length matching the Card's Bounds.
-5. A shared Wall: selecting the Room from that Wall starts the strip on it and shows the Room-side
-   face.
-6. Press a panel → the Wall selects; press an Opening → the Opening selects. The Card and the Index
-   agree.
-7. Put back → the exact entry view; an orbit before Put back keeps the new view. Escape closes the
-   selection first (the same rung order as the Wall sheet) and the next Escape folds the strip.
-8. An accepted edit (Wall height, Opening sill) while unrolled updates the strip once.
-9. A 2D/3D switch and a reload: the reading survives the switch and drops on reload. It also drops
-   when the shell leaves the Stage (project replacement or project leave), through the readings'
-   lifecycle; it is never admitted to Preview or a release.
-10. Console clean; a raised-datum fixture unrolls with each panel on its own base (compatibility
-    evidence for ML11b, without depending on its unmerged code).
+1. **Entry** — a rectangular Room (four Walls, 23.9 m²); Wall `•••` → **Unroll the room** draws one
+   band with four panels, dashed joins and a label, starting at the selected Wall: `r-room-unroll-strip.png`.
+2. **3D reading** — the same strip with the boundary Walls gone from the shell and the selected
+   panel amber: `r-room-unroll-3d.png`.
+3. **A panel press selects its Wall** — pressing the second panel moved the Card from Wall 1 to
+   Wall 2: `r-room-unroll-panel-press.png`.
+4. **Put back** — Escape closes the selection first (Card closes, strip stays); the next Escape folds
+   the strip and the Walls return: `r-room-unroll-put-back.png`, `r-room-unroll-restored.png`.
+5. **Console** — no errors from entry, press or Put back; the only entry is the browser refusing the
+   `beforeunload` confirm on reload.
+
+Not exercised in this pass (covered by the deterministic suites, not by a browser run): the L-shaped
+six-panel Room, a curved Wall, the erased-Wall gap label, an Opening press, a shared-Wall start, a
+live edit while unrolled, iPad width, and the raised-datum fixture. The reading is a session value,
+so a reload drops it by construction; the lifecycle clear is covered by `room-unroll-store.test.ts`
+and `layout-readings-lifecycle`'s case.
 
 ## Stop conditions
 
