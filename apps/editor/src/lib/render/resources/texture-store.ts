@@ -1,6 +1,15 @@
 /**
- * Per-scope source cache and material-variant pool beside the material store.
- * Variant release is deferred to idle so a reacquire never re-uploads.
+ * The texture-resource store.
+ *
+ * It holds the source-texture cache and the per-effective-material variant pool,
+ * counts references, and reports the two `texture:variant-*` counters. It is a
+ * render resource that lives beside the material store that leases from it; it
+ * is a module-level pool keyed by load scope, not one of the per-Canvas stores
+ * in `render-resources.ts`.
+ *
+ * Variant release is **deferred**, as the rendering contract asks: a
+ * variant whose count reaches zero is disposed at the next idle point, so a
+ * release-then-reacquire inside one update never deletes a GPU texture.
  */
 import {
 	LinearFilter,
@@ -507,7 +516,6 @@ function loadSource(
 		return Promise.reject(new Error('Texture load is not available.'));
 	}
 	if (signal?.aborted) return Promise.reject(abortReason(signal));
-
 	// The entry is the identity a late completion must still own. A Retry, a pin
 	// change or a disposed scope replaces the entry; an older promise must not
 	// write its result into the newer one.
@@ -537,7 +545,6 @@ function loadSource(
 		: defaultSourceLoader
 			? loadViaDefaultSourceLoader(key, url, slot, materialId, entry, policy, storage, sourceSignal)
 			: loadViaTextureLoader(key, url, slot, materialId, entry, policy, storage, sourceSignal);
-
 	entry.promise = promise;
 	sourceCache.set(key, entry);
 	entry.cacheOwned = true;

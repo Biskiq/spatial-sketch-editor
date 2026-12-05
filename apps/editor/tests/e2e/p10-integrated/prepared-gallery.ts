@@ -9,10 +9,23 @@ import PreparedGallery from './PreparedGallery.svelte';
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get('projectId') ?? 'project:f59cec66-deba-4d06-a970-de0ebaa440fa';
+const skyParam = params.get('sky');
+const VALID_PRESETS = new Set(['daylight', 'overcast', 'dusk', 'studio']);
 
 const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
 if (!res.ok) throw new Error(`Failed to fetch ${projectId}: ${res.status}`);
 const { document: envelope } = (await res.json()) as { document: ProjectEnvelope };
+
+if (skyParam !== null && VALID_PRESETS.has(skyParam)) {
+	const overrideSky = skyFromPreset(skyParam as 'daylight' | 'overcast' | 'dusk' | 'studio', 0);
+	envelope.units.scene.data = {
+		...envelope.units.scene.data,
+		environment: {
+			...envelope.units.scene.data.environment,
+			sky: overrideSky,
+		},
+	};
+}
 
 const runtime = prepareUnitRuntime(envelope);
 if (runtime.kind !== 'ready') {

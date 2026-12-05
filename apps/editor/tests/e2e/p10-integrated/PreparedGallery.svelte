@@ -12,6 +12,7 @@
 	import CanvasHost from '$lib/render/CanvasHost.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
+	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
 	import { createArtworkScope } from '$lib/render/artwork/artwork-scope';
 	import {
 		createProjectTextureScope,
@@ -100,6 +101,7 @@
 	});
 
 	const resolvedSky = sky ?? skyFromPreset('overcast', 0);
+	const PAPER_GROUND = { kind: 'lambert', color: '#e2e5de' } as const;
 
 	function setCamera(value: PerspectiveCamera) {
 		value.position.set(...camera.position);
@@ -118,11 +120,22 @@
 				far={VISITOR_CAMERA_PROJECTION.far}
 				oncreate={setCamera}
 			/>
-			<WorldEnvironment
-				sky={resolvedSky}
-				bounds={runtime.geometry.bounds ?? null}
-				groundY={physicalGroundDatum(runtime.geometry)}
-			/>
+			{#if resolvedSky === null || resolvedSky.preset === 'studio'}
+				<T.Color attach="background" args={['#e9ebe6']} />
+				<T.AmbientLight intensity={0.45} />
+				<T.DirectionalLight position={[6, 12, 8]} intensity={1.1} />
+				<T.DirectionalLight position={[-8, 6, -6]} intensity={0.35} />
+				<T.Mesh rotation.x={-Math.PI / 2} position={[0, physicalGroundDatum(runtime.geometry) - 0.02, 0]} receiveShadow>
+					<T.CircleGeometry args={[90, 48]} />
+					<StoreMaterial descriptor={PAPER_GROUND} />
+				</T.Mesh>
+			{:else}
+				<WorldEnvironment
+					sky={resolvedSky}
+					bounds={runtime.geometry.bounds ?? null}
+					groundY={physicalGroundDatum(runtime.geometry)}
+				/>
+			{/if}
 			<VisitorLayoutShell
 				geometry={runtime.geometry}
 				scene={runtime.runtimeScene}
@@ -134,6 +147,7 @@
 				modelUrls={new Map()}
 				{textureScope}
 				{artworkScope}
+				includeLights={resolvedSky !== null && resolvedSky.preset !== 'studio'}
 			/>
 			<Probe route={0} />
 		</WorldReflectionScope>

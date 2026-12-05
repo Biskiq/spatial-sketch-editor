@@ -948,6 +948,13 @@ try {
 			const readoutAfter = ((await alignReadout.textContent()) ?? '').trim();
 			const offsetAfter = await offsetHandle.getAttribute('aria-valuenow');
 			const dirtyAfterNudge = await saveStatus(page);
+			const resetEnabledAfterCommit = !(await overlay.locator('[data-align-reset]').isDisabled());
+			await page.getByRole('button', { name: /^Undo/ }).click();
+			await page.waitForTimeout(600);
+			const readoutAfterUndoInSession = ((await alignReadout.textContent()) ?? '').trim();
+			const resetDisabledAfterUndoInSession = await overlay.locator('[data-align-reset]').isDisabled();
+			await page.getByRole('button', { name: /^Redo/ }).click();
+			await page.waitForTimeout(600);
 			await saveNow(page);
 			const acceptedDoc = await readDocument(context, projectId);
 			const acceptedFloor = (
@@ -1002,10 +1009,21 @@ try {
 					note: '#537: Floor Align opens with handles, but the offset nudge authors nothing and states no refusal. Recorded, not passed.',
 				};
 			} else {
-				report.row11FloorAlign = entry;
+				report.row11FloorAlign = {
+					...entry,
+					resetEnabledAfterCommit,
+					readoutAfterUndoInSession,
+					resetDisabledAfterUndoInSession,
+				};
 				check('row11', handlesPresent, 'Row 11 Floor Align handles missing');
 				check('row11', readoutBefore !== readoutAfter, 'Row 11 Floor Align did not follow the nudge');
 				check('row11', dirty.unsaved, 'Row 11 Floor Align accepted no authored change');
+				check('row11', resetEnabledAfterCommit, 'Row 11 Reset must be enabled after Align commit');
+				check(
+					'row11',
+					readoutAfterUndoInSession === readoutBefore && resetDisabledAfterUndoInSession,
+					'Row 11 Undo while Align stays open must revert readout and disable Reset',
+				);
 			}
 		} else {
 			report.row11FloorAlign = {

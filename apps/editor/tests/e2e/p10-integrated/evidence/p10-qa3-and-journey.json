@@ -1,8 +1,8 @@
 {
-  "capturedAt": "2026-12-05T01:15:12.887Z",
+  "capturedAt": "2026-12-05T04:38:06.678Z",
   "editor": "http://localhost:5175",
-  "project1Id": "project:f98353ad-2b5c-4bc7-baf4-de65375ba726",
-  "project2Id": "project:7f9404ca-a6c1-4070-95c3-39f3f93f7303",
+  "project1Id": "project:beae125a-b087-434c-b9b6-28610704fdb5",
+  "project2Id": "project:30d8087e-943c-4417-8ba3-6db5b4a93dd3",
   "qa3": {
     "disclosure": "Show files (4)\nFile\tReads as\t\nP10_colour.png\tColour\nsRGB base colour\n\tready\nP10_disp.png\tNot used\nHeight, bump and beauty maps need a different evaluator than pbr-metallic-roughness/v1.\n\trefused\nP10_nor_gl.png\tNormal\nOpenGL (+Y) — from the name\n\tready\nP10_roughness.png\tRoughness\nreads R\n\tready",
     "dispDisclosed": true,
@@ -41,8 +41,8 @@
         "height": 856
       },
       "point": {
-        "x": 1380,
-        "y": 763
+        "x": 1350,
+        "y": 750
       },
       "camera": "3D · ArrowUp ×7 · ArrowLeft ×16 before the shelf opens",
       "note": "The press lands on the visible right-hand Wall side, below the shelf (ends y706) and right of the armed Paint tray (ends x1175); the accepted envelope records that wall-side Finish."
@@ -51,7 +51,7 @@
     "afterUndo": "Saved"
   },
   "qa11": {
-    "project2Id": "project:7f9404ca-a6c1-4070-95c3-39f3f93f7303",
+    "project2Id": "project:30d8087e-943c-4417-8ba3-6db5b4a93dd3",
     "baseline": {
       "webgpu": {
         "rect": {
@@ -167,21 +167,21 @@
       "note": "Canvas ancestor chain retained; every other DOM element hidden; painted patch located by maximum chroma over the full canvas."
     },
     "paintedRect": {
-      "left": 1312,
-      "top": 736,
+      "left": 1280,
+      "top": 704,
       "width": 96,
       "height": 96
     },
-    "naturalChroma": 0.166,
-    "clayDelta": 28.4253,
-    "flatDelta": 34.0512,
+    "naturalChroma": 0.1661,
+    "clayDelta": 27.2327,
+    "flatDelta": 33.0352,
     "flatFlattened": true,
-    "naturalStdLuma": 0.0342,
-    "flatStdLuma": 0,
-    "naturalEdgeEnergy": 0.009,
-    "flatEdgeEnergy": 0,
-    "risoDelta": 52.2194,
-    "previousDelta": 52.2194,
+    "naturalStdLuma": 0.0623,
+    "flatStdLuma": 0.0277,
+    "naturalEdgeEnergy": 0.0099,
+    "flatEdgeEnergy": 0.0005,
+    "risoDelta": 51.0032,
+    "previousDelta": 51.0032,
     "previousRestoreDelta": 0,
     "restoredDelta": 0,
     "clayAccepted": "clay",
@@ -200,7 +200,7 @@
   },
   "failures": [],
   "privateItem": {
-    "itemId": "1432d2b8-0787-476f-b70c-05e2720d6bcc",
-    "count": 9
+    "itemId": "432c8b00-55fb-4437-9d9e-da6ee17f5286",
+    "count": 11
   }
 }

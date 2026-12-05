@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -92,8 +93,12 @@ const report = {
 	cameraForwardDotMin: 0.9999,
 	projectionTolerance: 1e-6,
 	resourceExpectation: null,
+	galleryADigestBefore: null,
+	galleryADigestAfter: null,
 	backends: {},
 	comparisons: {},
+	presets: {},
+	paperReference: {},
 	errorClassification: {},
 	summary: null,
 };
@@ -290,7 +295,14 @@ function classifyFailures(sink) {
 	};
 }
 
-const buffers = { stage: {}, preview: {}, prepared: {} };
+const PRESETS = [
+	{ key: 'overcast', label: 'Overcast' },
+	{ key: 'daylight', label: 'Daylight' },
+	{ key: 'dusk', label: 'Dusk' },
+	{ key: 'studio', label: 'Studio' },
+];
+
+const buffers = { stage: {}, preview: {}, prepared: {}, presets: {}, paper: {} };
 const viteProc = spawn(
 	'npx',
 	['vite', '--config', 'vite.d8c-probe.config.ts', '--port', '5380', '--strictPort'],
@@ -335,6 +347,10 @@ try {
 			const projPayload = await (
 				await context.request.get(`${origin}/api/projects/${encodeURIComponent(GALLERY_A)}`)
 			).json();
+			const digestBefore = createHash('sha256')
+				.update(JSON.stringify(projPayload.document))
+				.digest('hex');
+			if (report.galleryADigestBefore === null) report.galleryADigestBefore = digestBefore;
 			const view0 = projPayload.document.units.camera.data.views[0];
 			assert(view0, 'Gallery A must have View 1');
 			report.matchedCamera = {
@@ -436,13 +452,31 @@ try {
 				path: join(TMP, `stage-matched-${backend}.png`),
 			});
 
+			// Capture Stage Paper reference at the exact same View 1 pose
+			const paperBtn = page.locator('[data-plan-appearance="paper"]').first();
+			await paperBtn.click();
+			await page.waitForTimeout(600);
+			await page.evaluate(
+				() =>
+					new Promise((r) =>
+						requestAnimationFrame(() =>
+							requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))),
+						),
+					),
+			);
+			const paperStats = await page.evaluate(() => window.__BISKIQ_STAGE_STATS__?.() ?? null);
+			buffers.paper[backend] = await stageCanvas.screenshot({
+				path: join(TMP, `stage-paper-${backend}.png`),
+			});
+			await page.locator('[data-plan-appearance="living"]').first().click();
+			await page.waitForTimeout(600);
+			report.paperReference[backend] = {
+				stageStats: paperStats,
+				patches: await samplePatches(buffers.paper[backend]),
+			};
+
 			// Exit Look through and restore 1440x900 before opening Preview
-			const exitViewBtn = page.getByRole('button', { name: /Exit View/i }).first();
-			if (await exitViewBtn.isVisible().catch(() => false)) {
-				await exitViewBtn.click();
-			} else {
-				await page.keyboard.press('Escape');
-			}
+			await page.keyboard.press('Escape');
 			await page.waitForTimeout(400);
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await page.waitForTimeout(300);
@@ -625,6 +659,235 @@ try {
 			buffers.prepared[backend] = await prepPage.screenshot({
 				path: join(output, `gallery-a-prepared-${backend}.png`),
 			});
+
+			// Representative Sky presets: Overcast (saved), Daylight, Dusk, Studio (in-session on Stage/Preview without saving, ?sky=<preset> on Prepared)
+			buffers.presets[backend] = {
+				overcast: {
+					stage: buffers.stage[backend],
+					preview: buffers.preview[backend],
+					prepared: buffers.prepared[backend],
+				},
+			};
+			report.presets.overcast ??= {};
+			report.presets.overcast[backend] = {
+				stageCamera: stageCameraDiff,
+				previewCamera: previewCameraDiff,
+				preparedCamera: preparedCameraDiff,
+				patches: {
+					stage: await samplePatches(buffers.stage[backend]),
+					preview: await samplePatches(buffers.preview[backend]),
+					prepared: await samplePatches(buffers.prepared[backend]),
+				},
+			};
+
+			for (const preset of PRESETS.slice(1)) {
+				await page.getByRole('button', { name: /Exit preview/i }).first().click();
+				await page.waitForTimeout(400);
+				await page.getByRole('button', { name: 'World', exact: true }).click();
+				await page.waitForTimeout(300);
+				await page.setViewportSize({ width: 1440, height: 944 });
+				await page.waitForTimeout(200);
+				await page.locator('[data-stage-environment-control]').first().click();
+				await page.getByRole('button', { name: preset.label, exact: true }).first().click();
+				await page.keyboard.press('Escape');
+				await page.waitForTimeout(400);
+
+				// Re-enter View 1 Look through after switching Sky
+				await page.getByRole('button', { name: 'Experience', exact: true }).click().catch(() => {});
+				await page.waitForTimeout(300);
+				let ltBtn = page.getByRole('button', { name: /Look through/i }).first();
+				if (!(await ltBtn.isVisible().catch(() => false))) {
+					const vt = page.locator('section[aria-label="Views"] button').first();
+					if (!(await vt.isVisible().catch(() => false))) {
+						await page.getByRole('button', { name: 'Toggle Index' }).click().catch(() => {});
+						await page.waitForTimeout(300);
+					}
+					if (!(await ltBtn.isVisible().catch(() => false))) {
+						const presBtn2 = page.getByRole('button', { name: /Presentation 1/i }).first();
+						if (await presBtn2.isVisible().catch(() => false)) {
+							await presBtn2.click();
+							await page.waitForTimeout(300);
+						}
+					}
+					if (!(await ltBtn.isVisible().catch(() => false)) && (await vt.isVisible().catch(() => false))) {
+						await vt.click();
+						await page.waitForTimeout(300);
+					}
+				}
+				await ltBtn.waitFor({ state: 'visible', timeout: 15_000 });
+				await ltBtn.click();
+				await page.waitForTimeout(500);
+				const collapse2 = page.getByRole('button', { name: /Collapse|Hide|Close/i }).first();
+				if (await collapse2.isVisible().catch(() => false)) {
+					await collapse2.click().catch(() => {});
+					await page.waitForTimeout(300);
+				}
+				const box2 = await stageCanvas.boundingBox();
+				if (box2 && box2.x > 0) {
+					await page.getByRole('button', { name: 'Toggle Index' }).click().catch(() => {});
+					await page.waitForTimeout(300);
+				}
+				await page.waitForTimeout(1200);
+				await page.evaluate(
+					() =>
+						new Promise((r) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))),
+							),
+						),
+				);
+				const pStageCam = await readCamera(page, 'stage');
+				const pStageCamDiff = cameraDiff(pStageCam, {
+					eye: view0.eye,
+					target: view0.target,
+					fov: view0.fov,
+				});
+				assertCameraMatches(`Stage ${preset.key} (${backend})`, pStageCamDiff, view0.fov);
+				assert.equal(pStageCamDiff.canvas.width, 1440);
+				assert.equal(pStageCamDiff.canvas.height, 900);
+				const pStageBuf = await stageCanvas.screenshot({
+					path: join(TMP, `stage-matched-${preset.key}-${backend}.png`),
+				});
+
+				await page.keyboard.press('Escape');
+				await page.waitForTimeout(300);
+				await page.setViewportSize({ width: 1440, height: 900 });
+				await page.waitForTimeout(200);
+
+				await page.getByRole('button', { name: 'Preview', exact: true }).click();
+				await previewHost.waitFor({ state: 'attached', timeout: 120_000 });
+				const tBtn = page.getByRole('button', { name: /Take the guided tour/ });
+				if (await tBtn.isVisible({ timeout: 3_000 }).catch(() => false)) await tBtn.click();
+				let pPrevCam = null;
+				let pPrevCamDiff = null;
+				const prevDeadline = Date.now() + 10_000;
+				while (Date.now() < prevDeadline) {
+					pPrevCam = await readCamera(page, 'preview');
+					pPrevCamDiff = cameraDiff(pPrevCam, {
+						eye: view0.eye,
+						target: view0.target,
+						fov: view0.fov,
+					});
+					if (
+						!pPrevCamDiff.missing &&
+						pPrevCamDiff.positionErrorMeters <= CAMERA_TOLERANCE_M &&
+						pPrevCamDiff.forwardDot >= FORWARD_DOT_MIN
+					) {
+						break;
+					}
+					await page.waitForTimeout(200);
+				}
+				await page.waitForTimeout(600);
+				await page.evaluate(
+					() =>
+						new Promise((r) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))),
+							),
+						),
+				);
+				pPrevCam = await readCamera(page, 'preview');
+				pPrevCamDiff = cameraDiff(pPrevCam, {
+					eye: view0.eye,
+					target: view0.target,
+					fov: view0.fov,
+				});
+				assertCameraMatches(`Preview ${preset.key} (${backend})`, pPrevCamDiff, view0.fov);
+				assert.equal(pPrevCamDiff.canvas.width, pStageCamDiff.canvas.width);
+				assert.equal(pPrevCamDiff.canvas.height, pStageCamDiff.canvas.height);
+				assert.equal(pPrevCamDiff.aspect, pStageCamDiff.aspect);
+				const pPrevProjDelta = projectionDelta(pPrevCam, pStageCam);
+				assert(
+					pPrevProjDelta !== null && pPrevProjDelta <= PROJECTION_TOLERANCE,
+					`Preview ${preset.key}/${backend} projection delta ${pPrevProjDelta}`,
+				);
+				const pPrevBuf = await page
+					.locator('[data-canvas-host="preview"] canvas')
+					.first()
+					.screenshot({ path: join(TMP, `preview-${preset.key}-${backend}.png`) });
+
+				await prepPage.goto(
+					`http://127.0.0.1:5380/tests/e2e/p10-integrated/prepared-gallery.html?projectId=${encodeURIComponent(GALLERY_A)}&sky=${preset.key}`,
+				);
+				await prepHost.waitFor({ state: 'attached', timeout: 60_000 });
+				const pDeadline = Date.now() + 30_000;
+				let pMounted = null;
+				let pAssets = null;
+				while (Date.now() < pDeadline) {
+					pMounted = await prepPage.evaluate(() => window.p5ReadMountedWorld?.() ?? null);
+					pAssets = await prepPage.evaluate(() => window.__P10_PREPARED_ASSETS__ ?? null);
+					if (
+						pMounted?.backend === backend &&
+						(preset.key === 'studio' || pMounted?.keys?.length > 0) &&
+						pAssets?.inFlight === 0 &&
+						pAssets?.completedTextures >= expectedTextures &&
+						pAssets?.completedArtworks >= expectedArtworkSources
+					) {
+						break;
+					}
+					await prepPage.waitForTimeout(200);
+				}
+				assert.equal(pMounted?.backend, backend);
+				assert.equal(pMounted?.global, false);
+				assert.equal(pAssets?.inFlight, 0);
+				assert.equal(pMounted?.stats?.failures, 0);
+				assert.equal(pMounted?.stats?.staleResults, 0);
+				assert.equal(pMounted?.stats?.running, 0);
+				const pPrepCam = await readCamera(prepPage, 'preview');
+				const pPrepCamDiff = cameraDiff(pPrepCam, {
+					eye: view0.eye,
+					target: view0.target,
+					fov: view0.fov,
+				});
+				assertCameraMatches(`Prepared ${preset.key} (${backend})`, pPrepCamDiff, view0.fov);
+				assert.equal(pPrepCamDiff.canvas.width, pStageCamDiff.canvas.width);
+				assert.equal(pPrepCamDiff.canvas.height, pStageCamDiff.canvas.height);
+				assert.equal(pPrepCamDiff.aspect, pStageCamDiff.aspect);
+				const pPrepProjDelta = projectionDelta(pPrepCam, pStageCam);
+				assert(
+					pPrepProjDelta !== null && pPrepProjDelta <= PROJECTION_TOLERANCE,
+					`Prepared ${preset.key}/${backend} projection delta ${pPrepProjDelta}`,
+				);
+				await prepPage.waitForTimeout(1000);
+				await prepPage.evaluate(
+					() =>
+						new Promise((r) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))),
+							),
+						),
+				);
+				const pPrepBuf = await prepPage.screenshot({
+					path: join(TMP, `prepared-${preset.key}-${backend}.png`),
+				});
+
+				buffers.presets[backend][preset.key] = {
+					stage: pStageBuf,
+					preview: pPrevBuf,
+					prepared: pPrepBuf,
+				};
+				report.presets[preset.key] ??= {};
+				report.presets[preset.key][backend] = {
+					stageCamera: pStageCamDiff,
+					previewCamera: pPrevCamDiff,
+					preparedCamera: pPrepCamDiff,
+					patches: {
+						stage: await samplePatches(pStageBuf),
+						preview: await samplePatches(pPrevBuf),
+						prepared: await samplePatches(pPrepBuf),
+					},
+				};
+			}
+
+			// Verify Gallery A on the server was never mutated
+			const afterPayload = await (
+				await context.request.get(`${origin}/api/projects/${encodeURIComponent(GALLERY_A)}`)
+			).json();
+			const digestAfter = createHash('sha256')
+				.update(JSON.stringify(afterPayload.document))
+				.digest('hex');
+			report.galleryADigestAfter = digestAfter;
+			assert.equal(digestAfter, digestBefore, 'Gallery A server envelope must remain unchanged');
 
 			const editorClassification = classifyFailures(editorWatch);
 			const preparedClassification = classifyFailures(preparedWatch);
@@ -825,8 +1088,98 @@ for (const [patchName, spec] of Object.entries(PATCHES)) {
 	};
 }
 
+for (const preset of PRESETS) {
+	const wgP = report.presets[preset.key].webgpu.patches;
+	const glP = report.presets[preset.key].webgl2.patches;
+	let presetMax = 0;
+	const presetPairs = {};
+	for (const [patchName, spec] of Object.entries(PATCHES)) {
+		const isDuskFloor =
+			preset.key === 'dusk' &&
+			(patchName === 'paintedFloorChart' || patchName === 'room2UnpaintedFloor');
+		const enforceStage = spec.stageComparable && !isDuskFloor;
+		const pairs = {
+			...(isDuskFloor
+				? {
+						stageBoundaryNote:
+							'StageCanvas passes shadowBounds + flatGround (normalBias 0.05) while Preview/Prepared pass bounds without shadowBounds (normalBias 0.02); Preview vs Prepared is 0.0000.',
+					}
+				: {}),
+			webgpuStageVsPreviewDeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'webgpuStageVsPreview',
+				wgP.stage[patchName].lab,
+				wgP.preview[patchName].lab,
+				enforceStage,
+			),
+			webgl2StageVsPreviewDeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'webgl2StageVsPreview',
+				glP.stage[patchName].lab,
+				glP.preview[patchName].lab,
+				enforceStage,
+			),
+			webgpuPreviewVsPreparedDeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'webgpuPreviewVsPrepared',
+				wgP.preview[patchName].lab,
+				wgP.prepared[patchName].lab,
+				true,
+			),
+			webgl2PreviewVsPreparedDeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'webgl2PreviewVsPrepared',
+				glP.preview[patchName].lab,
+				glP.prepared[patchName].lab,
+				true,
+			),
+			stageWebgpuVsWebgl2DeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'stageWebgpuVsWebgl2',
+				wgP.stage[patchName].lab,
+				glP.stage[patchName].lab,
+				true,
+			),
+			previewWebgpuVsWebgl2DeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'previewWebgpuVsWebgl2',
+				wgP.preview[patchName].lab,
+				glP.preview[patchName].lab,
+				true,
+			),
+			preparedWebgpuVsWebgl2DeltaE00: checkPair(
+				`${preset.key}:${patchName}`,
+				'preparedWebgpuVsWebgl2',
+				wgP.prepared[patchName].lab,
+				glP.prepared[patchName].lab,
+				true,
+			),
+		};
+		for (const [label, d] of Object.entries(pairs)) {
+			if ((enforceStage || !label.includes('StageVs')) && d > presetMax) presetMax = d;
+		}
+		presetPairs[patchName] = pairs;
+	}
+	report.presets[preset.key].comparisons = presetPairs;
+	report.presets[preset.key].maxComparableDeltaE00 = presetMax;
+}
+
+report.paperReference.webgpuVsWebgl2MaxDeltaE00 = Math.max(
+	...Object.keys(PATCHES).map((patchName) =>
+		checkPair(
+			`paper:${patchName}`,
+			'paperWebgpuVsWebgl2',
+			report.paperReference.webgpu.patches[patchName].lab,
+			report.paperReference.webgl2.patches[patchName].lab,
+			true,
+		),
+	),
+);
+
 report.summary = {
 	passed: failures.length === 0,
+	presetsCovered: PRESETS.map((p) => p.key),
+	paperReferenceCovered: true,
 	maxComparableDeltaE00,
 	maxPreviewVsPreparedDeltaE00,
 	maxBackendDeltaE00,

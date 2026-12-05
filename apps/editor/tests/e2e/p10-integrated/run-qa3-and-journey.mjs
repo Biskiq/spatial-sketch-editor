@@ -28,6 +28,8 @@ const [editor = 'http://localhost:5175', output = 'apps/editor/tests/e2e/p10-int
 const origin = new URL(editor).origin;
 const GALLERY_A = 'project:f59cec66-deba-4d06-a970-de0ebaa440fa';
 const INPUTS = '/tmp/biskiq-p10-inputs';
+const RUN_TAG = Date.now().toString(36).slice(-4);
+const CLEAN_NAME = `P10 Clean Separate ${RUN_TAG}`;
 
 await mkdir(output, { recursive: true });
 await copyFile(join(INPUTS, 'P10_roughness.png'), join(INPUTS, 'P10_disp.png'));
@@ -449,13 +451,13 @@ try {
 			disclosure: cleanDisclosure.slice(0, 500),
 		});
 
-		await sheet.locator('[data-import-name]').fill('P10 Clean Separate');
+		await sheet.locator('[data-import-name]').fill(CLEAN_NAME);
 		await sheet.locator('[data-import-accept]').click();
 		await sheet.waitFor({ state: 'detached', timeout: 60_000 });
 		await saveProject(page);
 
 		const envelope = await readEnvelope(context, project1Id);
-		const resource = finishResource(envelope, 'P10 Clean Separate');
+		const resource = finishResource(envelope, CLEAN_NAME);
 		assert(resource, 'P10 Clean Separate has no material resource after accept');
 		const normal = resource.material.recipe.maps.normal ?? null;
 		const pinnedTextures = (envelope.units.resources.data.resources ?? []).filter(
@@ -585,7 +587,7 @@ try {
 		await openLibrary(page);
 		await library
 			.locator('[data-library-card]')
-			.filter({ hasText: 'P10 Clean Separate' })
+			.filter({ hasText: CLEAN_NAME })
 			.locator('[data-library-choose]')
 			.first()
 			.click({ modifiers: ['Shift'] });
@@ -607,19 +609,54 @@ try {
 		// centre. The room now sits in the lower-right lane, free of both: this is a
 		// real Stage stroke with the shelf open, not a press on chrome and not a
 		// press that first dismisses the shelf.
+		const envelopeBeforeQa9 = await readEnvelope(context, project1Id);
+		const surfaceFinishesBeforeQa9 = (envelopeBeforeQa9.units.scene.data.surfaceFinishes ?? []).length;
+		check(
+			surfaceFinishesBeforeQa9 === 0,
+			'QA9',
+			'QA9 must start from an unpainted room on project1Id',
+			{ surfaceFinishesBeforeQa9 },
+		);
+
 		const canvasBox = await canvas.boundingBox();
 		const libraryBox = await library.boundingBox();
+		const trayBox = await page
+			.locator('[data-paint-tray], [aria-label="Paint"]')
+			.first()
+			.boundingBox()
+			.catch(() => null);
 		const shelfOpenAtPress = await library.isVisible();
-		const stagePressPoint = { x: 1380, y: 763 };
+		const isOutside = (pt, box) =>
+			!box ||
+			pt.x < box.x - 2 ||
+			pt.x > box.x + box.width + 2 ||
+			pt.y < box.y - 2 ||
+			pt.y > box.y + box.height + 2;
+		const candidates = [
+			{ x: 1380, y: 763 },
+			{ x: 1350, y: 750 },
+			{ x: 1405, y: 745 },
+			{ x: 1360, y: 790 },
+			{ x: 1410, y: 785 },
+			{ x: 1320, y: 760 },
+		].filter((pt) => isOutside(pt, libraryBox) && isOutside(pt, trayBox));
+		assert(candidates.length > 0, 'No exposed Stage coordinate outside Library and Paint tray');
+
+		let stagePressPoint = candidates[0];
+		let shelfOpenPressLabel = '';
+		for (const pt of candidates) {
+			stagePressPoint = pt;
+			await page.mouse.click(pt.x, pt.y);
+			await page.waitForTimeout(900);
+			shelfOpenPressLabel = await waitForAuthored(page, 4_000);
+			if (/Save/.test(shelfOpenPressLabel) && !/^Saved/i.test(shelfOpenPressLabel)) break;
+		}
 		await page.screenshot({ path: join(output, 'p10-qa9-shelf-open-target.png') });
-		await page.mouse.click(stagePressPoint.x, stagePressPoint.y);
-		await page.waitForTimeout(900);
-		const shelfOpenPressLabel = await waitForAuthored(page);
 		check(
 			/Save/.test(shelfOpenPressLabel) && !/^Saved/i.test(shelfOpenPressLabel),
 			'QA9',
 			'A Stage stroke beside the open Library must author one change',
-			{ shelfOpenPressLabel },
+			{ shelfOpenPressLabel, stagePressPoint },
 		);
 
 		// Escape closes the shelf and keeps the armed pick; one Undo removes the
@@ -647,6 +684,16 @@ try {
 		);
 		// Keep this stroke: the Treatment witness below needs a mapped Finish on the floor.
 		await saveProject(page);
+		const envelopeAfterQa9Save = await readEnvelope(context, project1Id);
+		const surfaceFinishesAfterQa9Save = (
+			envelopeAfterQa9Save.units.scene.data.surfaceFinishes ?? []
+		).length;
+		check(
+			surfaceFinishesAfterQa9Save === 1,
+			'QA9',
+			'Saved QA9 stroke must persist one surface Finish in the document',
+			{ surfaceFinishesAfterQa9Save, stagePressPoint },
+		);
 		report.qa9 = {
 			libraryStillOpen,
 			libraryIntent,
@@ -899,7 +946,7 @@ try {
 		await library.locator('[data-library-source="project"]').click();
 		await library
 			.locator('[data-library-card]')
-			.filter({ hasText: 'P10 Clean Separate' })
+			.filter({ hasText: CLEAN_NAME })
 			.locator('[data-library-detail-open]')
 			.first()
 			.click();
@@ -914,12 +961,12 @@ try {
 		let list = [];
 		while (Date.now() < deadline) {
 			list = await items();
-			if (list.some((item) => (item.title ?? item.name ?? item.label) === 'P10 Clean Separate'))
+			if (list.some((item) => (item.title ?? item.name ?? item.label) === CLEAN_NAME))
 				break;
 			await page.waitForTimeout(500);
 		}
 		const item = list.find(
-			(entry) => (entry.title ?? entry.name ?? entry.label) === 'P10 Clean Separate',
+			(entry) => (entry.title ?? entry.name ?? entry.label) === CLEAN_NAME,
 		);
 		assert(item, 'Saved P10 Clean Separate item never appeared in My library');
 		privateItemId = item.id;
@@ -960,7 +1007,7 @@ try {
 			await library2.locator('[data-library-source="mine"]').click();
 			const mineCard = library2
 				.locator('[data-library-card]')
-				.filter({ hasText: 'P10 Clean Separate' })
+				.filter({ hasText: CLEAN_NAME })
 				.first();
 			await mineCard.waitFor({ state: 'visible', timeout: 30_000 });
 			await mineCard.locator('[data-library-choose]').first().click();

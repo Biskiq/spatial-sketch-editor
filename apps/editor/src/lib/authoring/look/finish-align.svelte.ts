@@ -30,7 +30,6 @@ import {
 import { wallSideFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
 import type { FinishCardTarget } from './finish-card.svelte';
-import { finishCardTargetKey } from './finish-card-contract';
 import {
 	chartCorners,
 	chartToWorld,
@@ -329,18 +328,6 @@ export function createFinishAlign() {
 		return true;
 	}
 
-	/**
-	 * Adopt one accepted Align commit into the open session. The entry object is a
-	 * snapshot; without this the overlay would keep rendering the pre-commit
-	 * alignment after its own keyup/pointerup commit.
-	 */
-	function acceptAlignment(target: FinishCardTarget, alignment: MetricAlignment | null): boolean {
-		if (active === null || finishCardTargetKey(active.target) !== finishCardTargetKey(target))
-			return false;
-		active = { ...active, alignment };
-		return true;
-	}
-
 	function clear(): void {
 		active = null;
 		framing = null;
@@ -351,7 +338,6 @@ export function createFinishAlign() {
 		get active() {
 			return active;
 		},
-		acceptAlignment,
 		get refusal() {
 			return refusal;
 		},

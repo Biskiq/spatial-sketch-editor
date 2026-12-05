@@ -1,11 +1,11 @@
 {
-  "capturedAt": "2026-12-05T02:28:03.226Z",
+  "capturedAt": "2026-12-05T04:29:42.059Z",
   "editor": "http://localhost:5175",
   "requestedBackend": "webgpu",
   "observedBackends": {
     "stage": "webgpu"
   },
-  "projectId": "project:ecf7f376-6c8b-422b-b540-1e9868c2dfa5",
+  "projectId": "project:e783c61d-d2e2-4fa6-9862-605a020c6fd0",
   "authored": {
     "firstSave": {
       "status": "saved",
@@ -23,26 +23,26 @@
       "label": "Saved"
     },
     "rooms": [
-      "room.5:4:face51:wall-chain-1.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-2.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-4.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F.8c857d7b-573e-4b7b-ad41-ebfc713443ab",
-      "room.5:4:face51:wall-chain-1.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50-F51:wall-chain-2.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50-F51:wall-chain-3.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50-F51:wall-chain-4.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50-F.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50"
+      "room.5:4:face51:wall-chain-1.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-2.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-4.196c08f4-171c-4988-b67a-f1a30bae0f43-F.196c08f4-171c-4988-b67a-f1a30bae0f43",
+      "room.5:4:face51:wall-chain-1.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674-F51:wall-chain-2.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674-F51:wall-chain-3.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674-F51:wall-chain-4.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674-F.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674"
     ],
     "walls": [
-      "wall-chain-1.8c857d7b-573e-4b7b-ad41-ebfc713443ab",
-      "wall-chain-2.8c857d7b-573e-4b7b-ad41-ebfc713443ab",
-      "wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab",
-      "wall-chain-4.8c857d7b-573e-4b7b-ad41-ebfc713443ab",
-      "wall-chain-1.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50",
-      "wall-chain-2.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50",
-      "wall-chain-3.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50",
-      "wall-chain-4.b7f0540d-07d6-4f0e-8dd8-410ab8c18c50",
-      "wall-chain-1.3d8e04b4-ce42-4bae-ab5b-c49c9554c1ec"
+      "wall-chain-1.196c08f4-171c-4988-b67a-f1a30bae0f43",
+      "wall-chain-2.196c08f4-171c-4988-b67a-f1a30bae0f43",
+      "wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43",
+      "wall-chain-4.196c08f4-171c-4988-b67a-f1a30bae0f43",
+      "wall-chain-1.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674",
+      "wall-chain-2.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674",
+      "wall-chain-3.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674",
+      "wall-chain-4.470ff5e9-c0c2-4873-8c0d-1a67c1e5c674",
+      "wall-chain-1.0e4bd48e-a4a5-4919-a596-3c80de88fecd"
     ],
     "objects": [
-      "layout-object-1.b7b28562-4f05-44df-ae95-e7d8a775fb5f"
+      "layout-object-1.205d1155-3e4a-4094-a79e-4da988c4174b"
     ],
     "materialInstances": [
       {
-        "id": "finish-e5166d43-dc19-4603-8f98-45ed065f2473",
+        "id": "finish-280337db-0329-48d2-8779-819011690313",
         "name": "P10 U6 Glaze"
       }
     ],
@@ -50,17 +50,17 @@
       {
         "surface": {
           "kind": "room-floor",
-          "roomId": "room.5:4:face51:wall-chain-1.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-2.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F51:wall-chain-4.8c857d7b-573e-4b7b-ad41-ebfc713443ab-F.8c857d7b-573e-4b7b-ad41-ebfc713443ab"
+          "roomId": "room.5:4:face51:wall-chain-1.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-2.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43-F51:wall-chain-4.196c08f4-171c-4988-b67a-f1a30bae0f43-F.196c08f4-171c-4988-b67a-f1a30bae0f43"
         },
         "finish": {
-          "materialInstanceId": "finish-e5166d43-dc19-4603-8f98-45ed065f2473"
+          "materialInstanceId": "finish-280337db-0329-48d2-8779-819011690313"
         }
       }
     ]
   },
   "row1ObjectCard": {
-    "sourceId": "3923b90e-f65c-461a-9ee8-f2f986a17fb5",
-    "rowId": "scene:entity:3923b90e-f65c-461a-9ee8-f2f986a17fb5",
+    "sourceId": "9baa0416-b887-4b3d-8b79-288541bc86b4",
+    "rowId": "scene:entity:9baa0416-b887-4b3d-8b79-288541bc86b4",
     "parts": 1,
     "finishName": "Painted Plaster",
     "reach": "this",
@@ -132,7 +132,7 @@
     }
   },
   "row2WallCard": {
-    "sourceId": "wall-chain-1.3d8e04b4-ce42-4bae-ab5b-c49c9554c1ec",
+    "sourceId": "wall-chain-1.0e4bd48e-a4a5-4919-a596-3c80de88fecd",
     "partCount": 2,
     "partLabels": [
       "Left side P10 U6 Glaze ›",
@@ -151,7 +151,7 @@
     }
   },
   "wallLine": {
-    "wallId": "wall-chain-1.3d8e04b4-ce42-4bae-ab5b-c49c9554c1ec",
+    "wallId": "wall-chain-1.0e4bd48e-a4a5-4919-a596-3c80de88fecd",
     "kind": "line",
     "paint": {
       "attempts": [
@@ -188,7 +188,7 @@
       ],
       "accepted": {
         "kind": "wall-side",
-        "wallId": "wall-chain-1.3d8e04b4-ce42-4bae-ab5b-c49c9554c1ec",
+        "wallId": "wall-chain-1.0e4bd48e-a4a5-4919-a596-3c80de88fecd",
         "side": "left"
       }
     }
@@ -288,12 +288,12 @@
     "floorName": "Oak Veneer",
     "alignVisible": true,
     "presentation": "floor",
-    "readoutBefore": "offset 0.04 → · 0.25 ↑ m · 0° · repeat 0.50 m",
-    "readoutDuring": "offset 0.05 → · 0.25 ↑ m · 0° · repeat 0.50 m",
-    "readoutAfter": "offset 0.05 → · 0.25 ↑ m · 0° · repeat 0.50 m",
-    "offsetBefore": "0.04",
-    "offsetDuring": "0.05",
-    "offsetAfter": "0.05",
+    "readoutBefore": "offset 0.25 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "readoutDuring": "offset 0.26 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "readoutAfter": "offset 0.26 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "offsetBefore": "0.25",
+    "offsetDuring": "0.26",
+    "offsetAfter": "0.26",
     "acceptedAlignmentAfter": {
       "scale": 1,
       "angle": 0,
@@ -318,7 +318,10 @@
       "label": "Save changes"
     },
     "closedByEscape": true,
-    "blockedBy537": false
+    "blockedBy537": false,
+    "resetEnabledAfterCommit": true,
+    "readoutAfterUndoInSession": "offset 0.25 → · 0.25 ↑ m · 0° · repeat 0.50 m",
+    "resetDisabledAfterUndoInSession": true
   },
   "responsiveMatrix": {
     "desktop-1440": {
@@ -442,14 +445,13 @@
     }
   },
   "consoleErrors": [
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "Failed to load resource: the server responded with a status of 404 (Not Found)",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id",
-    "slice: cap group \"cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab\" did not balance (cutaway-seam:cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.8c857d7b-573e-4b7b-ad41-ebfc713443ab, id"
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id",
+    "slice: cap group \"cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43\" did not balance (cutaway-seam:cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, 4 unmatched vertices). Its edges are drawn and no cap is filled. {group: cutaway:wall-chain-3.196c08f4-171c-4988-b67a-f1a30bae0f43, id"
   ],
   "failures": [],
   "wallPaint": {
@@ -469,7 +471,7 @@
     "acceptedSurfaces": [
       {
         "kind": "wall-side",
-        "wallId": "wall-chain-1.3d8e04b4-ce42-4bae-ab5b-c49c9554c1ec",
+        "wallId": "wall-chain-1.0e4bd48e-a4a5-4919-a596-3c80de88fecd",
         "side": "left"
       }
     ]

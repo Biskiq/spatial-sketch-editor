@@ -1,9 +1,9 @@
 {
-  "capturedAt": "2026-12-04T21:57:48.275Z",
+  "capturedAt": "2026-12-05T04:41:28.425Z",
   "editor": "http://localhost:5175",
   "stack": "biskiq-dev-07f19892",
-  "projectId": "project:d1b84b69-bfdc-4462-a5e8-09285e172c4f",
-  "colourAssetId": "37b6a544-762b-4905-81a3-d91591152198",
+  "projectId": "project:88efe322-18d1-4a17-8555-5d1a939199f8",
+  "colourAssetId": "61b8ab08-437c-4200-9f56-7d6bb15ecad2",
   "colourPin": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
   "fixture": {
     "kind": "isolated storage loss: the disposable asset row points at a missing object key",
@@ -33,8 +33,8 @@
         "healthyRowWrongBytes": {
           "status": 200,
           "body": {
-            "projectId": "project:d1b84b69-bfdc-4462-a5e8-09285e172c4f",
-            "assetId": "37b6a544-762b-4905-81a3-d91591152198",
+            "projectId": "project:88efe322-18d1-4a17-8555-5d1a939199f8",
+            "assetId": "61b8ab08-437c-4200-9f56-7d6bb15ecad2",
             "pin": {
               "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
               "mime": "image/png",
@@ -46,8 +46,8 @@
         "healthyRowExactBytes": {
           "status": 200,
           "body": {
-            "projectId": "project:d1b84b69-bfdc-4462-a5e8-09285e172c4f",
-            "assetId": "37b6a544-762b-4905-81a3-d91591152198",
+            "projectId": "project:88efe322-18d1-4a17-8555-5d1a939199f8",
+            "assetId": "61b8ab08-437c-4200-9f56-7d6bb15ecad2",
             "pin": {
               "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
               "mime": "image/png",
@@ -58,7 +58,7 @@
         }
       },
       "coldRefusal": {
-        "bootMessage": "Project image “37b6a544-762b-4905-81a3-d91591152198” has no stored bytes in this project. Repair it from the Finish or Artwork image with its exact original file, then reopen the project.",
+        "bootMessage": "Project image “61b8ab08-437c-4200-9f56-7d6bb15ecad2” has no stored bytes in this project. Repair it from the Finish or Artwork image with its exact original file, then reopen the project.",
         "refusalShown": true,
         "reasonNamesTheImage": true,
         "stageBlocked": true,
@@ -67,23 +67,23 @@
         "wrongByteApi": {
           "status": 422,
           "code": "image_mismatch",
-          "at": "2026-12-04T21:58:05.026Z"
+          "at": "2026-12-05T04:41:41.046Z"
         },
         "realServerRejection": true,
         "exactByteApi": {
           "status": 200,
           "code": null,
-          "at": "2026-12-04T21:58:05.272Z"
+          "at": "2026-12-05T04:41:41.194Z"
         },
         "restoredBackend": "webgpu",
         "rendered": {
           "name": "cold-restored",
           "deltaE00": 0,
-          "inkFraction": 0.43458,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.0125,
+          "inkFraction": 0.47389,
+          "baselineInk": 0.47389,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00052
+          "canvasAmber": 0.00036
         },
         "storageRow": "repaired-row"
       },
@@ -103,31 +103,31 @@
         },
         "failedRender": {
           "name": "retry-failed",
-          "deltaE00": 39.2916,
+          "deltaE00": 38.9519,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.1475,
-          "patchAmberDelta": 0.135,
-          "canvasAmber": 0.00568
+          "baselineInk": 0.47389,
+          "patchAmber": 0.14806,
+          "patchAmberDelta": 0.14056,
+          "canvasAmber": 0.00588
         },
         "failedRetryKeptIssue": true,
         "failedRetryRender": {
           "name": "retry-still-failed",
-          "deltaE00": 39.2916,
+          "deltaE00": 38.9519,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.1475,
-          "patchAmberDelta": 0.135,
-          "canvasAmber": 0.00568
+          "baselineInk": 0.47389,
+          "patchAmber": 0.14806,
+          "patchAmberDelta": 0.14056,
+          "canvasAmber": 0.00588
         },
         "restoredRender": {
           "name": "retry-restored",
-          "deltaE00": 4.2865,
-          "inkFraction": 0.42875,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.0125,
+          "deltaE00": 4.642,
+          "inkFraction": 0.45958,
+          "baselineInk": 0.47389,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00363
+          "canvasAmber": 0.00334
         },
         "contentGets": 6,
         "injectedTransient": "HTTP 503 at the colour asset content GET only"
@@ -142,35 +142,35 @@
         ],
         "failedRender": {
           "name": "relink-failed",
-          "deltaE00": 39.2916,
+          "deltaE00": 38.9519,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.1475,
-          "patchAmberDelta": 0.135,
-          "canvasAmber": 0.00568
+          "baselineInk": 0.47389,
+          "patchAmber": 0.14806,
+          "patchAmberDelta": 0.14056,
+          "canvasAmber": 0.00588
         },
         "wrongFileMessage": "That file does not match the saved image. Choose the original file or replace the image.",
         "wrongFileRefused": true,
         "wrongByteApi": {
           "status": 422,
           "code": "image_mismatch",
-          "at": "2026-12-04T21:58:36.919Z"
+          "at": "2026-12-05T04:42:06.617Z"
         },
         "realServerRejection": true,
         "exactByteApi": {
           "status": 200,
           "code": null,
-          "at": "2026-12-04T21:58:37.050Z"
+          "at": "2026-12-05T04:42:06.813Z"
         },
         "saveAfterRelink": "Saved",
         "restoredRender": {
           "name": "relink-restored",
-          "deltaE00": 4.2865,
-          "inkFraction": 0.42875,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.0125,
+          "deltaE00": 4.642,
+          "inkFraction": 0.45958,
+          "baselineInk": 0.47389,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00363
+          "canvasAmber": 0.00334
         },
         "contentGets": 4
       },
@@ -180,61 +180,61 @@
         "saveAfterReplace": "Save changes",
         "replacedRender": {
           "name": "replace",
-          "deltaE00": 21.3149,
-          "inkFraction": 0.61847,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.27347,
-          "patchAmberDelta": 0.26097,
-          "canvasAmber": 0.01653
+          "deltaE00": 22.0095,
+          "inkFraction": 0.53778,
+          "baselineInk": 0.47389,
+          "patchAmber": 0.33903,
+          "patchAmberDelta": 0.33153,
+          "canvasAmber": 0.01659
         },
         "undoLabel": "Saved",
         "incidentReturnedAfterUndo": true,
         "undoRender": {
           "name": "replace-undo",
-          "deltaE00": 39.2916,
+          "deltaE00": 38.9519,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.1475,
-          "patchAmberDelta": 0.135,
-          "canvasAmber": 0.00568
+          "baselineInk": 0.47389,
+          "patchAmber": 0.14806,
+          "patchAmberDelta": 0.14056,
+          "canvasAmber": 0.00588
         }
       },
       "liveUseColour": {
         "saveAfterFallback": "Save changes",
         "fallbackRender": {
           "name": "use-colour",
-          "deltaE00": 38.6437,
+          "deltaE00": 38.4926,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
+          "baselineInk": 0.47389,
           "patchAmber": 0,
-          "patchAmberDelta": -0.0125,
-          "canvasAmber": 0.00311
+          "patchAmberDelta": -0.0075,
+          "canvasAmber": 0.00298
         },
         "pillAfter": false,
         "undoLabel": "Saved",
         "incidentReturnedAfterUndo": true,
         "undoRender": {
           "name": "use-colour-undo",
-          "deltaE00": 39.2916,
+          "deltaE00": 38.9519,
           "inkFraction": 0,
-          "baselineInk": 0.43458,
-          "patchAmber": 0.1475,
-          "patchAmberDelta": 0.135,
-          "canvasAmber": 0.00568
+          "baselineInk": 0.47389,
+          "patchAmber": 0.14806,
+          "patchAmberDelta": 0.14056,
+          "canvasAmber": 0.00588
         }
       },
       "baseline": {
         "canvas": "1440x856",
         "patch": {
-          "left": 546,
-          "top": 408,
+          "left": 552,
+          "top": 412,
           "width": 120,
           "height": 60,
-          "inkPixels": 6835
+          "inkPixels": 7077
         },
-        "inkFraction": 0.43458,
-        "patchAmber": 0.0125,
-        "canvasAmber": 0.00052
+        "inkFraction": 0.47389,
+        "patchAmber": 0.0075,
+        "canvasAmber": 0.00036
       },
       "healAfterCold": "already-healthy",
       "healAfterReplace": "repaired",
@@ -247,8 +247,8 @@
         "healthyRowWrongBytes": {
           "status": 200,
           "body": {
-            "projectId": "project:d1b84b69-bfdc-4462-a5e8-09285e172c4f",
-            "assetId": "37b6a544-762b-4905-81a3-d91591152198",
+            "projectId": "project:88efe322-18d1-4a17-8555-5d1a939199f8",
+            "assetId": "61b8ab08-437c-4200-9f56-7d6bb15ecad2",
             "pin": {
               "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
               "mime": "image/png",
@@ -260,8 +260,8 @@
         "healthyRowExactBytes": {
           "status": 200,
           "body": {
-            "projectId": "project:d1b84b69-bfdc-4462-a5e8-09285e172c4f",
-            "assetId": "37b6a544-762b-4905-81a3-d91591152198",
+            "projectId": "project:88efe322-18d1-4a17-8555-5d1a939199f8",
+            "assetId": "61b8ab08-437c-4200-9f56-7d6bb15ecad2",
             "pin": {
               "hash": "sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81",
               "mime": "image/png",
@@ -272,7 +272,7 @@
         }
       },
       "coldRefusal": {
-        "bootMessage": "Project image “37b6a544-762b-4905-81a3-d91591152198” has no stored bytes in this project. Repair it from the Finish or Artwork image with its exact original file, then reopen the project.",
+        "bootMessage": "Project image “61b8ab08-437c-4200-9f56-7d6bb15ecad2” has no stored bytes in this project. Repair it from the Finish or Artwork image with its exact original file, then reopen the project.",
         "refusalShown": true,
         "reasonNamesTheImage": true,
         "stageBlocked": true,
@@ -281,23 +281,23 @@
         "wrongByteApi": {
           "status": 422,
           "code": "image_mismatch",
-          "at": "2026-12-04T21:59:26.984Z"
+          "at": "2026-12-05T04:42:42.806Z"
         },
         "realServerRejection": true,
         "exactByteApi": {
           "status": 200,
           "code": null,
-          "at": "2026-12-04T21:59:27.139Z"
+          "at": "2026-12-05T04:42:42.940Z"
         },
         "restoredBackend": "webgl2",
         "rendered": {
           "name": "cold-restored",
           "deltaE00": 0,
-          "inkFraction": 0.43583,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.01236,
+          "inkFraction": 0.47431,
+          "baselineInk": 0.47431,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00053
+          "canvasAmber": 0.0004
         },
         "storageRow": "repaired-row"
       },
@@ -317,31 +317,31 @@
         },
         "failedRender": {
           "name": "retry-failed",
-          "deltaE00": 39.7516,
+          "deltaE00": 39.3866,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.26764,
-          "patchAmberDelta": 0.25528,
-          "canvasAmber": 0.01085
+          "baselineInk": 0.47431,
+          "patchAmber": 0.26778,
+          "patchAmberDelta": 0.26028,
+          "canvasAmber": 0.01114
         },
         "failedRetryKeptIssue": true,
         "failedRetryRender": {
           "name": "retry-still-failed",
-          "deltaE00": 39.7516,
+          "deltaE00": 39.3866,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.26764,
-          "patchAmberDelta": 0.25528,
-          "canvasAmber": 0.01085
+          "baselineInk": 0.47431,
+          "patchAmber": 0.26778,
+          "patchAmberDelta": 0.26028,
+          "canvasAmber": 0.01114
         },
         "restoredRender": {
           "name": "retry-restored",
-          "deltaE00": 4.2485,
-          "inkFraction": 0.42931,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.01236,
+          "deltaE00": 4.6176,
+          "inkFraction": 0.46083,
+          "baselineInk": 0.47431,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00364
+          "canvasAmber": 0.00337
         },
         "contentGets": 6,
         "injectedTransient": "HTTP 503 at the colour asset content GET only"
@@ -356,35 +356,35 @@
         ],
         "failedRender": {
           "name": "relink-failed",
-          "deltaE00": 39.7516,
+          "deltaE00": 39.3866,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.26764,
-          "patchAmberDelta": 0.25528,
-          "canvasAmber": 0.01085
+          "baselineInk": 0.47431,
+          "patchAmber": 0.26778,
+          "patchAmberDelta": 0.26028,
+          "canvasAmber": 0.01114
         },
         "wrongFileMessage": "That file does not match the saved image. Choose the original file or replace the image.",
         "wrongFileRefused": true,
         "wrongByteApi": {
           "status": 422,
           "code": "image_mismatch",
-          "at": "2026-12-04T22:00:42.666Z"
+          "at": "2026-12-05T04:43:24.677Z"
         },
         "realServerRejection": true,
         "exactByteApi": {
           "status": 200,
           "code": null,
-          "at": "2026-12-04T22:00:43.127Z"
+          "at": "2026-12-05T04:43:24.863Z"
         },
         "saveAfterRelink": "Saved",
         "restoredRender": {
           "name": "relink-restored",
-          "deltaE00": 4.2485,
-          "inkFraction": 0.42931,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.01236,
+          "deltaE00": 4.6176,
+          "inkFraction": 0.46083,
+          "baselineInk": 0.47431,
+          "patchAmber": 0.0075,
           "patchAmberDelta": 0,
-          "canvasAmber": 0.00364
+          "canvasAmber": 0.00337
         },
         "contentGets": 4
       },
@@ -394,61 +394,61 @@
         "saveAfterReplace": "Save changes",
         "replacedRender": {
           "name": "replace",
-          "deltaE00": 21.3188,
-          "inkFraction": 0.61875,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.27375,
-          "patchAmberDelta": 0.26139,
-          "canvasAmber": 0.01646
+          "deltaE00": 22.0424,
+          "inkFraction": 0.53722,
+          "baselineInk": 0.47431,
+          "patchAmber": 0.33986,
+          "patchAmberDelta": 0.33236,
+          "canvasAmber": 0.01661
         },
         "undoLabel": "Saved",
         "incidentReturnedAfterUndo": true,
         "undoRender": {
           "name": "replace-undo",
-          "deltaE00": 39.7516,
+          "deltaE00": 39.3866,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.26764,
-          "patchAmberDelta": 0.25528,
-          "canvasAmber": 0.01085
+          "baselineInk": 0.47431,
+          "patchAmber": 0.26778,
+          "patchAmberDelta": 0.26028,
+          "canvasAmber": 0.01114
         }
       },
       "liveUseColour": {
         "saveAfterFallback": "Save changes",
         "fallbackRender": {
           "name": "use-colour",
-          "deltaE00": 38.66,
+          "deltaE00": 38.533,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
+          "baselineInk": 0.47431,
           "patchAmber": 0,
-          "patchAmberDelta": -0.01236,
-          "canvasAmber": 0.00311
+          "patchAmberDelta": -0.0075,
+          "canvasAmber": 0.00298
         },
         "pillAfter": false,
         "undoLabel": "Saved",
         "incidentReturnedAfterUndo": true,
         "undoRender": {
           "name": "use-colour-undo",
-          "deltaE00": 39.7516,
+          "deltaE00": 39.3866,
           "inkFraction": 0,
-          "baselineInk": 0.43583,
-          "patchAmber": 0.26764,
-          "patchAmberDelta": 0.25528,
-          "canvasAmber": 0.01085
+          "baselineInk": 0.47431,
+          "patchAmber": 0.26778,
+          "patchAmberDelta": 0.26028,
+          "canvasAmber": 0.01114
         }
       },
       "baseline": {
         "canvas": "1440x856",
         "patch": {
-          "left": 546,
-          "top": 408,
+          "left": 552,
+          "top": 412,
           "width": 120,
           "height": 60,
-          "inkPixels": 6838
+          "inkPixels": 7051
         },
-        "inkFraction": 0.43583,
-        "patchAmber": 0.01236,
-        "canvasAmber": 0.00053
+        "inkFraction": 0.47431,
+        "patchAmber": 0.0075,
+        "canvasAmber": 0.0004
       },
       "healAfterCold": "already-healthy",
       "healAfterReplace": "repaired",
