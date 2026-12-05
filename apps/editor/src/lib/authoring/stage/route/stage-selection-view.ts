@@ -18,12 +18,8 @@ import type {
 	PlanSourceMembership,
 } from '@portfolio/layout-core/world';
 import { planFragmentOf, planMembershipOf } from '@portfolio/layout-core/world';
-import type { ProjectEnvelope } from '@portfolio/project-model/units';
-import type {
-	CameraFreeSceneDocument,
-	SceneArtworkEntity,
-	SceneEntity,
-} from '@portfolio/project-model/scene';
+import type { CameraFreeSceneDocument, ProjectEnvelope } from '@portfolio/project-model/units';
+import type { SceneArtworkEntity, SceneEntity } from '@portfolio/project-model/scene';
 import type { StageReadSnapshot } from '../accepted-read';
 import type {
 	StageCardActionRecord,
