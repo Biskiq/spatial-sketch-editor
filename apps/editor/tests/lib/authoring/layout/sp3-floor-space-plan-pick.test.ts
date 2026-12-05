@@ -65,7 +65,7 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 	if (view.kind !== 'evaluated') throw new Error('Expected a Plan viewport');
 	const { evaluation } = view;
 
-	function selectAt([x, z]: LayoutVec2, datumMeters: number) {
+	function selectAt([x, z]: LayoutVec2, datumMeters: number, erase = false) {
 		const plan = evaluateLayoutPlan(
 			geometry,
 			{
@@ -90,7 +90,13 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 			snapshot: { compileGeneration: 'sp3-w12', domain: { geometry, datumMeters } },
 		} as unknown as StageAdapterContext;
 		return pick(
-			{ evaluationId: 'sp3-w12', css: projection.css, purpose: 'select', tool: null },
+			{
+				evaluationId: 'sp3-w12',
+				css: projection.css,
+				...(erase
+					? { purpose: 'tool' as const, tool: { kind: 'erase' } }
+					: { purpose: 'select' as const, tool: null }),
+			} as never,
 			context,
 		)?.hit;
 	}
@@ -104,6 +110,10 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 			sourceKind: 'room-floor',
 			sourceId: mezzanineId,
 		});
+	});
+
+	it('erases the floor, not the Space, from a horizon on the mezzanine', () => {
+		expect(selectAt([3, 4], MEZZANINE, true)).toMatchObject({ sourceKind: 'region' });
 	});
 
 	it('keeps the hall beside the mezzanine from either horizon', () => {

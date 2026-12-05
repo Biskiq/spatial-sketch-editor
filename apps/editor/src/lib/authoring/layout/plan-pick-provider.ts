@@ -682,7 +682,7 @@ export function createPlanPickProvider(
 					fragment.ref,
 					context.snapshot.domain.geometry,
 					worldPoint,
-					query.purpose === 'tool' && query.tool?.kind === 'paint',
+					query.purpose !== 'tool' ? 'select' : query.tool?.kind === 'paint' ? 'paint' : 'tool',
 				),
 				refusal:
 					query.purpose === 'tool' && query.tool?.kind === 'erase'

@@ -57,7 +57,19 @@ const documentRecord: Record<string, unknown> = {
 	],
 	junctions: [],
 	walls: [wall('ground-wall', 'ground'), wall('gallery-wall', 'gallery')],
-	rooms: [room('ground-room', ['ground-wall']), room('gallery-room', ['gallery-wall'])],
+	rooms: [
+		room('ground-room', ['ground-wall']),
+		room('gallery-room', ['gallery-wall']),
+		// SP3: a floor-backed Space takes its floor Region's Level.
+		{
+			id: 'gallery-terrace',
+			name: 'Terrace',
+			boundary: [],
+			virtualEdges: [],
+			overhead: 'open-to-sky' as const,
+			floorRegionId: 'gallery-slab',
+		},
+	],
 	openings: [
 		{
 			id: 'gallery-opening',
@@ -116,6 +128,7 @@ describe('ML8 · Index Level ownership', () => {
 			item('layout:wall:gallery-wall', 'wall'),
 			item('layout:opening:gallery-opening', 'opening'),
 			item('layout:room-floor:gallery-room', 'room-floor'),
+			item('layout:room-floor:gallery-terrace', 'room-floor'),
 			item('layout:region:gallery-slab', 'region'),
 			item('layout:object:gallery-table', 'object'),
 			item('layout:object:ground-chair', 'object'),
@@ -125,6 +138,7 @@ describe('ML8 · Index Level ownership', () => {
 		expect(levelOf.get('layout:wall:gallery-wall')).toBe('gallery');
 		expect(levelOf.get('layout:opening:gallery-opening')).toBe('gallery');
 		expect(levelOf.get('layout:room-floor:gallery-room')).toBe('gallery');
+		expect(levelOf.get('layout:room-floor:gallery-terrace')).toBe('gallery');
 		expect(levelOf.get('layout:region:gallery-slab')).toBe('gallery');
 		expect(levelOf.get('layout:object:gallery-table')).toBe('gallery');
 		expect(levelOf.get('layout:object:ground-chair')).toBe('ground');

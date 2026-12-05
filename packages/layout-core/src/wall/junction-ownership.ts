@@ -54,27 +54,25 @@ export type LayoutJunctionOwnership = {
 };
 
 /**
- * The Level of each Room's boundary Walls, when they agree.
+ * The canonical Level of each Room ({@link roomLevelOf}): its boundary Walls'
+ * Level when they agree, or for a floor-backed Space its floor Region's Level.
  *
  * A Room with no boundary or a boundary crossing Levels has no derived Level;
  * those conditions are refused by the structural reader, not redefined here.
  */
-export function roomLevels(document: WallAndRooms): Map<string, string> {
+export function roomLevels(
+	document: WallAndRooms & {
+		readonly regions?: readonly { readonly id: string; readonly levelId: string }[];
+	},
+): Map<string, string> {
 	const wallLevelById = new Map(document.walls.map((wall) => [wall.id, wall.levelId] as const));
+	const regionLevelById = new Map(
+		(document.regions ?? []).map((region) => [region.id, region.levelId] as const),
+	);
 	const result = new Map<string, string>();
 	for (const room of document.rooms) {
-		let levelId: string | undefined;
-		let spans = false;
-		for (const ref of room.boundary) {
-			const candidate = wallLevelById.get(ref.wallId);
-			if (candidate === undefined) continue;
-			if (levelId === undefined) levelId = candidate;
-			else if (candidate !== levelId) {
-				spans = true;
-				break;
-			}
-		}
-		if (levelId !== undefined && !spans) result.set(room.id, levelId);
+		const levelId = roomLevelOf(room, wallLevelById, regionLevelById);
+		if (levelId !== undefined) result.set(room.id, levelId);
 	}
 	return result;
 }

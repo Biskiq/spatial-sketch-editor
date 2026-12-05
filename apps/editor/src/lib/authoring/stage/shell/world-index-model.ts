@@ -74,7 +74,7 @@ export function createWorldIndexModel() {
 			);
 			// Every record names its own Level: a Wall, Region and Object carry
 			// one, and a Room's Level is the canonical derivation from its
-			// boundary Walls (`roomLevels`). Nothing here re-derives a Level from
+			// boundary Walls, or a floor-backed Space's floor (`roomLevels`). Nothing here re-derives a Level from
 			// geometry, and a Room whose boundary spans Levels has none.
 			const wallLevels = new Map(layout?.walls.map((wall) => [wall.id, wall.levelId]) ?? []);
 			const roomLevels = layout === null ? new Map<string, string>() : canonicalRoomLevels(layout);

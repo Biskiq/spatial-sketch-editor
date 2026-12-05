@@ -50,18 +50,25 @@ function followingSpaceFloor(
 	return followed ? surfaceRef : null;
 }
 
-/** Preserve physical selection while forwarding only a qualified semantic target to Paint. */
+/**
+ * Preserve physical selection while forwarding only a qualified semantic target to Paint.
+ * Only a selection resolves a floor-backed Space's floor to the Space: every other tool
+ * (Erase above all) keeps the Region it hit.
+ */
 export function planSurfaceHit(
 	ref: PlanSourceRef,
 	geometry: CompiledLayoutGeometry,
 	worldPoint: Vec3,
-	painting: boolean,
+	use: 'select' | 'paint' | 'tool',
 ) {
+	const painting = use === 'paint';
 	const surfaceRef = planSurfaceRef(ref, geometry, worldPoint);
 	const room =
 		painting && (surfaceRef?.kind === 'room-floor' || surfaceRef?.kind === 'room-lid')
 			? surfaceRef
-			: followingSpaceFloor(ref, geometry, surfaceRef);
+			: use === 'select'
+				? followingSpaceFloor(ref, geometry, surfaceRef)
+				: null;
 	const carrier = ref.sourceKind === 'region';
 	return {
 		...ref,
