@@ -51,7 +51,8 @@ validated).
 - a canonical **pick**: a press on a panel selects that Wall, and a press on an Opening void selects
   that Opening with its Wall;
 - no camera intent of its own: entering and putting back leave the standpoint exactly where it
-  is, and framing stays an explicit action through the existing Face and Fit intents;
+  is, and framing stays explicit through the existing Face action or manual navigation — the
+  reading contributes no bounds to Fit;
 - **Escape**, subject removal, a replaced document, a refused rebuild and a build that is no
   longer a strip end the reading;
 - the reading survives a valid accepted edit by rebuilding from the accepted revision.
@@ -108,7 +109,7 @@ validated).
 | Strip composition, frame, mesh mapping, pick | **new** `apps/editor/src/lib/layout/room-unroll.ts` |
 | The one live session | **new** `apps/editor/src/lib/authoring/layout/room-unroll-store.svelte.ts` |
 | The drawn strip | **new** `StageRoomUnroll.svelte` |
-| Camera pose | none: the reading makes no intent; framing is the explicit Face/Fit action through camera-core, and nothing is stored in Layout |
+| Camera pose | none: the reading makes no intent and contributes no bounds to Fit; framing is the explicit Face action or manual navigation, and nothing is stored in Layout |
 
 No layout-core change, no codec change, no format bump. The strip is never authored data.
 
@@ -184,11 +185,12 @@ editing surface. The press only exists while the strip **draws**: in Plan the re
 ### D6. Camera
 
 **Decided.** Entry makes **no camera intent**: the reading never fits, captures or restores a
-standpoint, so entering and **Put back** leave the Camera exactly where the creator put it. Framing
-the strip is an explicit action through the existing Camera authority — A6 **Face this wall** / the
-sheet's Fit, the same actions that frame any Wall — not an automatic consequence of entering a
-reading. No new intent, no second pose authority, no stored pose in Layout, and nothing to restore,
-because the reading changed nothing. A creator who wants the strip framed asks for it.
+standpoint, so entering and **Put back** leave the Camera exactly where the creator put it. The
+strip contributes no bounds to **Fit** — Fit frames the document's own content, not a session
+reading — so framing stays explicit: A6 **Face this wall** squares up to any of the strip's Walls,
+and manual navigation reaches the band. No new intent, no strip-aware fit, no second pose
+authority, no stored pose in Layout, and nothing to restore, because the reading changed nothing.
+A creator who wants the strip framed asks for it.
 
 ### D7. Lifecycle
 
@@ -327,7 +329,7 @@ Stop and report rather than work around:
 2. A panel cannot be developed without a second geometry map.
 3. The strip cannot pick without a new pick authority or a second selection path.
 4. Entering or leaving the reading cannot be kept camera-free — or framing the strip needs a new
-   intent beyond the existing Face and Fit actions.
+   intent beyond the existing Face action and manual navigation.
 5. A file or function would exceed the budgets with no cohesive split.
 6. A Space with no Walls has to be given a synthetic boundary to draw something.
 

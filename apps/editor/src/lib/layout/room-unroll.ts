@@ -123,9 +123,6 @@ export type RoomUnrollStrip = {
 	/** The Wall the strip starts on, or `null` when the Room has no Walls. */
 	readonly startWallId: string | null;
 	readonly lengthMeters: number;
-	/** Lowest base and highest peak in the strip, for bounds and the fit. */
-	readonly minY: number;
-	readonly maxY: number;
 	/** Every Wall drawn in the strip; the Stage hides these canonical bodies. */
 	readonly wallIds: readonly string[];
 };
@@ -477,13 +474,6 @@ export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBui
 		direction[1] / directionLength,
 	];
 	const lateral: LayoutVec2 = [-unitDirection[1], unitDirection[0]];
-	let minY = Number.POSITIVE_INFINITY;
-	let maxY = Number.NEGATIVE_INFINITY;
-	for (const panel of panels) {
-		if (panel.kind !== 'wall') continue;
-		minY = Math.min(minY, panel.baseY);
-		maxY = Math.max(maxY, panel.baseY + panel.peakMeters);
-	}
 	return {
 		roomId: room.id,
 		roomName: room.name,
@@ -495,8 +485,6 @@ export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBui
 		},
 		startWallId: first.wallId,
 		lengthMeters: stripStart,
-		minY: Number.isFinite(minY) ? minY : 0,
-		maxY: Number.isFinite(maxY) ? maxY : 0,
 		wallIds: panels
 			.filter((panel): panel is RoomUnrollWallPanel => panel.kind === 'wall')
 			.map((panel) => panel.wallId),

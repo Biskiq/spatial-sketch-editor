@@ -1,8 +1,8 @@
 import { eyeOfInspectionPose, fovYDegreesOf } from '@portfolio/camera-core/viewport';
 import { wallUnfoldShouldReturn, wallUnfoldViewCentreStation } from '$lib/layout/wall-unfold';
-import { buildRoomUnrollStrip, isRoomUnrollStrip } from '$lib/layout/room-unroll';
+import { buildRoomUnrollStrip } from '$lib/layout/room-unroll';
 import { wallUnfold } from '../../layout/wall-unfold-store.svelte';
-import { roomUnroll } from '../../layout/room-unroll-store.svelte';
+import { roomUnroll, roomUnrollRebuild } from '../../layout/room-unroll-store.svelte';
 import { wallBaseY } from '../subject-base';
 import { stageLayout, stageUnitRevision } from '../unit-stage-source';
 import { contribution } from '../../workspace/region-ownership';
@@ -102,30 +102,34 @@ export function createUnfoldHost(input: {
 			const snapshot = input.snapshot();
 			if (snapshot === null) return;
 			const roomIds = new Set(snapshot.domain.geometry.rooms.map((room) => room.roomId));
-			if (roomUnroll.invalidation({ roomIds }).kind === 'invalidated') {
-				roomUnroll.exit();
-				return;
-			}
+			const invalidation = roomUnroll.invalidation({ roomIds });
 			const revision = stageUnitRevision(snapshot, 'layout');
-			if (syncedRoom === state.roomId && syncedRevision === revision) return;
-			let document: ReturnType<typeof stageLayout>;
-			try {
-				document = stageLayout(snapshot);
-			} catch {
-				roomUnroll.exit();
+			// A valid revision the strip already matches needs no rebuild; an
+			// invalidation is never skipped by revision gating.
+			if (
+				invalidation.kind === 'valid' &&
+				syncedRoom === state.roomId &&
+				syncedRevision === revision
+			)
 				return;
-			}
-			const built = buildRoomUnrollStrip({
-				layout: document,
-				geometry: snapshot.domain.geometry,
-				roomId: state.roomId,
-				startWallId: state.strip.startWallId,
-				baseYOf: (wallId) => wallBaseY(snapshot.domain, wallId),
+			const rebuilt = roomUnrollRebuild({
+				state,
+				invalidation,
+				read: () => {
+					const document = stageLayout(snapshot);
+					return buildRoomUnrollStrip({
+						layout: document,
+						geometry: snapshot.domain.geometry,
+						roomId: state.roomId,
+						startWallId: state.strip.startWallId,
+						baseYOf: (wallId) => wallBaseY(snapshot.domain, wallId),
+					});
+				},
 			});
 			syncedRoom = state.roomId;
 			syncedRevision = revision;
-			if (isRoomUnrollStrip(built)) roomUnroll.sync(built);
-			else roomUnroll.exit();
+			if (rebuilt.kind === 'sync') roomUnroll.sync(rebuilt.strip);
+			else if (rebuilt.kind === 'end') roomUnroll.exit();
 		});
 	}
 

@@ -6,11 +6,11 @@
  * never captures, fits or restores the camera — entering and Put back must
  * leave every standpoint where the creator put it.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 
-import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
+import { roomUnroll, roomUnrollRebuild } from '$lib/authoring/layout/room-unroll-store.svelte';
 import { buildRoomUnrollStrip, isRoomUnrollStrip } from '$lib/layout/room-unroll';
 
 import { layoutEnclosure } from '../../../kit';
@@ -94,5 +94,82 @@ describe('Room Unroll session', () => {
 	it('reports a valid reading once nothing is open', () => {
 		roomUnroll.clear();
 		expect(roomUnroll.invalidation({ roomIds: new Set() })).toEqual({ kind: 'valid' });
+	});
+});
+
+describe('Room Unroll rebuild decision', () => {
+	it('stays idle when no session is open', () => {
+		const { strip } = stripForRoom();
+		const read = vi.fn(() => strip);
+
+		expect(roomUnrollRebuild({ state: null, invalidation: { kind: 'valid' }, read })).toEqual({
+			kind: 'idle',
+		});
+		expect(read).not.toHaveBeenCalled();
+	});
+
+	it('ends on the invalidation before reading the layout again', () => {
+		const { strip } = stripForRoom();
+		const state = { roomId: strip.roomId, strip };
+		const read = vi.fn(() => strip);
+
+		expect(
+			roomUnrollRebuild({
+				state,
+				invalidation: { kind: 'invalidated', reason: 'room-removed' },
+				read,
+			}),
+		).toEqual({ kind: 'end', reason: 'room-removed' });
+		expect(
+			roomUnrollRebuild({
+				state,
+				invalidation: { kind: 'invalidated', reason: 'document-replaced' },
+				read,
+			}),
+		).toEqual({ kind: 'end', reason: 'document-replaced' });
+		expect(read).not.toHaveBeenCalled();
+	});
+
+	it('ends when the accepted layout can no longer be read', () => {
+		const { strip } = stripForRoom();
+		const state = { roomId: strip.roomId, strip };
+		const read = () => {
+			throw new Error('the document was replaced');
+		};
+
+		expect(roomUnrollRebuild({ state, invalidation: { kind: 'valid' }, read })).toEqual({
+			kind: 'end',
+			reason: 'unreadable',
+		});
+	});
+
+	it('ends when the rebuilt boundary is no longer a strip', () => {
+		const { strip, document } = stripForRoom();
+		const state = { roomId: strip.roomId, strip };
+		const geometry = compileWallFirstLayoutGeometry(document).geometry;
+
+		const decision = roomUnrollRebuild({
+			state,
+			invalidation: { kind: 'valid' },
+			read: () =>
+				buildRoomUnrollStrip({
+					layout: document,
+					geometry,
+					roomId: 'another-room',
+					baseYOf: () => 0,
+				}),
+		});
+
+		expect(decision).toEqual({ kind: 'end', reason: 'not-a-strip' });
+	});
+
+	it('syncs a valid rebuilt strip and keeps the session id', () => {
+		const { strip } = stripForRoom();
+		const state = { roomId: strip.roomId, strip };
+		const rebuilt = stripForRoom().strip;
+
+		expect(
+			roomUnrollRebuild({ state, invalidation: { kind: 'valid' }, read: () => rebuilt }),
+		).toEqual({ kind: 'sync', strip: rebuilt });
 	});
 });

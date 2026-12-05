@@ -847,11 +847,14 @@ describe('Ink row, constrained Index and scrim (R217.S23)', () => {
 		expect(store).not.toContain('requestViewingIntent');
 		expect(host).not.toContain('attachRoomCameraPort');
 
-		// A Room that disappears, a refused rebuild, a thrown document and a build
-		// that is no longer a strip all end the session, so the last accepted strip
-		// can never stay pickable after the revision invalidated it.
+		// The rebuild policy is one pure decision (`roomUnrollRebuild`), and every
+		// invalid case it names returns `end`: a Room that disappears, a replaced
+		// document, a thrown read and a build that is no longer a strip all exit,
+		// so the last accepted strip can never stay pickable after the revision
+		// invalidated it.
 		expect(host).toContain('roomUnroll.invalidation({ roomIds })');
-		expect(host.match(/roomUnroll\.exit\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+		expect(host).toContain('roomUnrollRebuild({');
+		expect(host).toContain('roomUnroll.exit();');
 
 		// A live strip behind a Plan frame draws nothing, so it must not take a press.
 		expect(press).toContain("current.settledReading === 'plan'");

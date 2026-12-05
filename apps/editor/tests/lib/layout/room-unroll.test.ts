@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	compileWallFirstLayoutGeometry,
 	pointStrictlyInsidePolygon,
+	type CompiledPhysicalWall,
 } from '@portfolio/layout-core/geometry';
 import {
 	compiledWallTopAt,
@@ -36,7 +37,6 @@ import {
 } from '$lib/layout/room-unroll';
 import {
 	pickRoomUnroll,
-	roomUnrollBounds,
 	roomUnrollGapLabel,
 	roomUnrollWorldPoint,
 } from '$lib/layout/room-unroll-pick';
@@ -58,6 +58,14 @@ const L_SHAPE = [
 	[3, 3],
 	[3, 6],
 	[0, 6],
+] as const;
+
+/** Clockwise points: the signed-area normalisation reverses every reference. */
+const CLOCKWISE = [
+	[0, 0],
+	[0, 3],
+	[4, 3],
+	[4, 0],
 ] as const;
 
 function compiled(document: LayoutDocumentWallFirst) {
@@ -87,7 +95,14 @@ function wallPanels(strip: RoomUnrollStrip): RoomUnrollWallPanel[] {
 
 function withOpening(
 	document: LayoutDocumentWallFirst,
-	input: { readonly wallId: string; readonly offset: number; readonly width: number },
+	input: {
+		readonly wallId: string;
+		readonly offset: number;
+		readonly width: number;
+		readonly height?: number;
+		readonly sillHeight?: number;
+		readonly profile?: 'rectangular' | 'rounded' | 'pointed';
+	},
 ): LayoutDocumentWallFirst {
 	const placed = planCreateWallFirstOpening(
 		document,
@@ -96,9 +111,9 @@ function withOpening(
 			kind: 'window',
 			offset: input.offset,
 			width: input.width,
-			height: 1.2,
-			sillHeight: 1,
-			profile: 'rectangular',
+			height: input.height ?? 1.2,
+			sillHeight: input.sillHeight ?? 1,
+			profile: input.profile ?? 'rectangular',
 		},
 		mintLayoutIdCapture(() => `opening-${input.wallId}`),
 		document.levels[0]!.id,
@@ -371,8 +386,6 @@ describe('T1 R — Room Unroll strip', () => {
 			first.panels.map((panel) => [panel.kind, panel.stripStart, panel.lengthMeters]),
 		);
 		expect(second.frame).toEqual(first.frame);
-		expect(second.minY).toBe(first.minY);
-		expect(second.maxY).toBe(first.maxY);
 	});
 
 	it('stands every panel on its own subject base', () => {
@@ -385,8 +398,6 @@ describe('T1 R — Room Unroll strip', () => {
 		const panels = wallPanels(raised);
 		expect(panels[0]!.baseY).toBe(0);
 		expect(panels[1]!.baseY).toBe(3);
-		expect(raised.minY).toBe(0);
-		expect(raised.maxY).toBeCloseTo(6, 9);
 		// The developed XZ frame is unchanged: a raised Wall moves up, not along.
 		expect(raised.frame).toEqual(plan.frame);
 	});
@@ -418,22 +429,6 @@ describe('T1 R — Room Unroll strip', () => {
 		});
 		expect(isRoomUnrollStrip(missing)).toBe(false);
 		if (!isRoomUnrollStrip(missing)) expect(missing.reason).toBe('room_missing');
-	});
-
-	it('bounds the whole band, both ends and its full height', () => {
-		const document = layoutEnclosure(RECTANGLE);
-		const strip = stripOf(document);
-		const bounds = roomUnrollBounds(strip);
-		const first = wallPanels(strip)[0]!;
-		const start = roomUnrollWorldPoint(strip, first, 0, 0, 0);
-		const end = roomUnrollWorldPoint(strip, first, strip.lengthMeters, 0, 0);
-		for (const point of [start, end]) {
-			expect(bounds.min[0]).toBeLessThanOrEqual(point[0]);
-			expect(bounds.max[0]).toBeGreaterThanOrEqual(point[0]);
-			expect(bounds.min[2]).toBeLessThanOrEqual(point[2]);
-			expect(bounds.max[2]).toBeGreaterThanOrEqual(point[2]);
-		}
-		expect(bounds.max[1]).toBeGreaterThanOrEqual(strip.maxY);
 	});
 });
 
@@ -509,15 +504,6 @@ describe('T1 R — Room Unroll pick', () => {
 });
 
 describe('Room Unroll reversed traversal', () => {
-	// Clockwise points: the signed-area normalisation reverses every reference,
-	// so each Wall is developed from its canonical end back to its start.
-	const CLOCKWISE = [
-		[0, 0],
-		[0, 3],
-		[4, 3],
-		[4, 0],
-	] as const;
-
 	it('mirrors a station-dependent top profile with the reversed reference', () => {
 		const rectangle = layoutEnclosure(CLOCKWISE);
 		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
@@ -553,34 +539,57 @@ describe('Room Unroll reversed traversal', () => {
 		const document = withOpening(rectangle, { wallId, offset: 0.5, width: 1 });
 		const geometry = compiled(document);
 		const wall = geometry.walls.find((candidate) => candidate.wallId === wallId)!;
-		const shaped = {
+		const opening = wall.openings[0]!;
+		// Every authored arch is symmetric, so a real one cannot show the mirror.
+		// This is a compiled Opening whose profile carries an asymmetric boundary:
+		// the transformation, not a cast, is what is under test.
+		const shaped: CompiledPhysicalWall = {
 			...wall,
-			openings: wall.openings.map((opening) => ({
-				...opening,
-				profileShape: {
-					kind: 'arch',
-					rise: 1,
-					topBoundary: [
-						[0, 0],
-						[0.3, 1],
-						[opening.width, 0],
-					],
+			openings: [
+				{
+					...opening,
+					profileShape: {
+						kind: 'pointed',
+						width: opening.width,
+						height: opening.height,
+						rise: 1,
+						topBoundary: [
+							[0, 0],
+							[0.3, 1],
+							[opening.width, 0],
+						],
+					},
 				},
-			})),
-		} as unknown as typeof wall;
+			],
+		};
 
 		const reversed = roomUnrollTraversalWall(shaped, 'reverse');
-		const opening = reversed.openings[0]!;
-		expect(opening.offset).toBeCloseTo(wall.length - (0.5 + 1), 9);
+		const mirrored = reversed.openings[0]!;
+		expect(mirrored.offset).toBeCloseTo(wall.length - (0.5 + 1), 9);
 		// The apex was 0.3 m from the canonical start, so it sits 0.7 m from the
 		// reversed start, and the first point still springs from the same jamb.
-		expect(opening.profileShape!.topBoundary.map(([station]) => Number(station.toFixed(6)))).toEqual([
+		expect(mirrored.profileShape!.topBoundary.map(([station]) => Number(station.toFixed(6)))).toEqual([
 			0, 0.7, 1,
 		]);
 	});
 });
 
 describe('Room Unroll Opening pick', () => {
+	/** A ray from the Room side, straight at `(sheet, height)` on the panel's plane. */
+	function castAt(
+		strip: RoomUnrollStrip,
+		panel: RoomUnrollWallPanel,
+		sheet: number,
+		height: number,
+	) {
+		const lateral = strip.frame.lateral;
+		const point = roomUnrollWorldPoint(strip, panel, sheet, 0, height);
+		return pickRoomUnroll(strip, {
+			origin: [point[0] + lateral[0] * 10, point[1], point[2] + lateral[1] * 10],
+			direction: [-lateral[0], 0, -lateral[1]],
+		});
+	}
+
 	it('selects an Opening through its displayed band, not by centre proximity', () => {
 		const rectangle = layoutEnclosure(RECTANGLE);
 		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
@@ -588,29 +597,97 @@ describe('Room Unroll Opening pick', () => {
 		const strip = stripOf(document);
 		const panel = wallPanels(strip).find((candidate) => candidate.wallId === wallId)!;
 		const band = panel.openingBands[0]!;
-		const lateral = strip.frame.lateral;
-		const cast = (sheet: number, height: number) => {
-			const point = roomUnrollWorldPoint(strip, panel, sheet, 0, height);
-			return pickRoomUnroll(strip, {
-				origin: [
-					point[0] + lateral[0] * 10,
-					point[1],
-					point[2] + lateral[1] * 10,
-				],
-				direction: [-lateral[0], 0, -lateral[1]],
-			});
-		};
 
 		// Five centimetres inside the left jamb: the old width-derived centre
 		// approximation missed the edge of a 1.2 m Opening; the displayed band
 		// names it, with its canonical Opening id.
-		const edge = cast(band.stationStart + 0.05, (band.sillHeight + band.headHeight) / 2);
+		const edge = castAt(
+			strip,
+			panel,
+			band.stationStart + 0.05,
+			(band.sillHeight + band.headHeight) / 2,
+		);
 		expect(edge?.wallId).toBe(wallId);
 		expect(edge?.openingId).toBe(band.openingId);
 
 		// Above the displayed head is solid Wall above a void: never the Opening.
-		const above = cast(band.stationStart + 0.05, band.headHeight + 0.1);
+		const above = castAt(strip, panel, band.stationStart + 0.05, band.headHeight + 0.1);
 		expect(above?.wallId).toBe(wallId);
 		expect(above?.openingId).toBeNull();
+	});
+
+	it('reads a rounded arch by its displayed curve, not by its head height', () => {
+		const rectangle = layoutEnclosure(RECTANGLE);
+		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
+		const document = withOpening(rectangle, {
+			wallId,
+			offset: 1,
+			width: 1.2,
+			profile: 'rounded',
+		});
+		const strip = stripOf(document);
+		const panel = wallPanels(strip).find((candidate) => candidate.wallId === wallId)!;
+		const band = panel.openingBands[0]!;
+		expect(band.topBoundary?.length).toBeGreaterThan(2);
+		// Thirty centimetres above the springing: below the head, inside the width,
+		// and above the drawn curve near the jamb. A head-only test would select
+		// the Opening here; the displayed arch keeps it solid Wall.
+		const probe = band.sillHeight + band.topBoundary![0]![1]! + 0.3;
+		expect(probe).toBeLessThan(band.headHeight);
+		const nearJamb = castAt(strip, panel, band.stationStart + 0.05, probe);
+		expect(nearJamb?.wallId).toBe(wallId);
+		expect(nearJamb?.openingId).toBeNull();
+		// The same height at the crown is inside the void.
+		const crown = castAt(
+			strip,
+			panel,
+			band.stationStart + (band.stationEnd - band.stationStart) / 2,
+			probe,
+		);
+		expect(crown?.wallId).toBe(wallId);
+		expect(crown?.openingId).toBe(band.openingId);
+	});
+
+	it("reads a reversed panel's arch through its mirrored band and mesh", () => {
+		const rectangle = layoutEnclosure(CLOCKWISE);
+		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
+		const document = withOpening(rectangle, {
+			wallId,
+			offset: 0.5,
+			width: 1,
+			profile: 'rounded',
+		});
+		const strip = stripOf(document);
+		const panel = wallPanels(strip).find((candidate) => candidate.wallId === wallId)!;
+		expect(panel.direction).toBe('reverse');
+		const band = panel.openingBands[0]!;
+		// Canonical stations are measured from the Wall's start; the reversed band
+		// develops them from the other end.
+		const sheetOf = (canonical: number) => panel.lengthMeters - canonical;
+		const probe = band.sillHeight + band.topBoundary![0]![1]! + 0.3;
+		expect(probe).toBeLessThan(band.headHeight);
+
+		const crown = castAt(strip, panel, sheetOf(1), probe);
+		expect(crown?.wallId).toBe(wallId);
+		expect(crown?.openingId).toBe(band.openingId);
+		const nearJamb = castAt(strip, panel, sheetOf(0.55), probe);
+		expect(nearJamb?.wallId).toBe(wallId);
+		expect(nearJamb?.openingId).toBeNull();
+
+		// The developed void is cut from the mirrored boundary: every interior
+		// canonical boundary sample has its vertex at the reversed sheet.
+		const opening = compiled(document).walls.find((candidate) => candidate.wallId === wallId)!
+			.openings[0]!;
+		for (const index of [4, 8, 12]) {
+			const [station, rise] = opening.profileShape!.topBoundary[index]!;
+			const sheet = panel.lengthMeters - (opening.offset + station);
+			const height = opening.sillHeight + rise;
+			expect(
+				panel.mesh.vertices.some(
+					(vertex) =>
+						Math.abs(vertex.sheet - sheet) < 1e-6 && Math.abs(vertex.height - height) < 1e-6,
+				),
+			).toBe(true);
+		}
 	});
 });

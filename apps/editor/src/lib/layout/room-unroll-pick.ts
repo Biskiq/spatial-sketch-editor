@@ -1,5 +1,5 @@
 /**
- * The Room Unroll strip's world map, bounds, pick and labels.
+ * The Room Unroll strip's world map, pick and labels.
  *
  * The strip model itself (panels, frame, traversal) lives in `room-unroll.ts`.
  * These functions read only a built strip: they never touch the document and
@@ -30,31 +30,6 @@ export function roomUnrollWorldPoint(
 		panel.baseY + height,
 		strip.frame.origin[1] + strip.frame.direction[1] * along + strip.frame.lateral[1] * lateral,
 	];
-}
-
-/** The strip's world bounds: one band, its panels' thickness and its full height. */
-export function roomUnrollBounds(strip: RoomUnrollStrip): {
-	readonly min: [number, number, number];
-	readonly max: [number, number, number];
-} {
-	const pad = 0.2;
-	const thickness = Math.max(
-		0,
-		...strip.panels.map((panel) => (panel.kind === 'wall' ? panel.thicknessMeters : 0)),
-	);
-	const firstWall = strip.panels.find(
-		(panel): panel is RoomUnrollWallPanel => panel.kind === 'wall',
-	)!;
-	const ends = [
-		roomUnrollWorldPoint(strip, firstWall, 0, -thickness, 0),
-		roomUnrollWorldPoint(strip, firstWall, strip.lengthMeters, thickness, 0),
-	];
-	const xs = ends.map((point) => point[0]);
-	const zs = ends.map((point) => point[2]);
-	return {
-		min: [Math.min(...xs) - pad, strip.minY - pad, Math.min(...zs) - pad],
-		max: [Math.max(...xs) + pad, strip.maxY + pad, Math.max(...zs) + pad],
-	};
 }
 
 export type RoomUnrollRay = {
