@@ -40,6 +40,7 @@ function layout(
 		rooms: [],
 		openings,
 		objects: [],
+		voids: [],
 		regions: []
 	} as unknown as LayoutDocumentWallFirst;
 }

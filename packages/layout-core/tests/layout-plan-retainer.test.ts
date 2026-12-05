@@ -106,6 +106,7 @@ function document(
 				? []
 				: [{ id: 'door-1', wallId: 'w1', kind: 'door' as const, profile: 'rectangular' as const, ...options.door }],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

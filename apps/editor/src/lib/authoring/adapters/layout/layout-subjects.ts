@@ -5,7 +5,9 @@ import {
 	isClosedWall,
 	type LayoutDocumentWallFirst,
 	type LayoutRegion,
+	type LayoutVoid,
 } from '@portfolio/layout-core/wall';
+import { layoutVoidRing } from '@portfolio/layout-core/geometry';
 import type { LayoutVec2, CompiledRegion } from '@portfolio/layout-core/geometry';
 
 import { type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
@@ -142,6 +144,39 @@ export function selectedOpening(
 		width: opening.width,
 	};
 }
+/**
+ * The selected authored opening, with its compiled world ring, or `null`.
+ *
+ * In Plan the contour is drawn at `min(span.top, cut elevation)`, so handles
+ * and working-plane gestures use that same visible elevation; in 3D they use
+ * the opening's actual top.
+ */
+export function selectedVoid(
+	document: LayoutDocumentWallFirst,
+	adapterContext: StageAdapterContext,
+	planCutElevation: number | null = null,
+): {
+	readonly voidRecord: LayoutVoid;
+	readonly ring: LayoutVec2[];
+	readonly elevation: number;
+} | null {
+	const primary = adapterContext.selectionState().primary;
+	if (primary === null || primary.domain !== 'layout' || primary.subject.kind !== 'void')
+		return null;
+	const source = document.voids.find((candidate) => candidate.id === primary.subject.id);
+	if (source === undefined) return null;
+	const datum = document.levels.find((level) => level.id === source.levelId)?.elevation ?? 0;
+	const top = datum + source.span.top;
+	return {
+		voidRecord: source,
+		ring: layoutVoidRing(source.contour),
+		elevation:
+			adapterContext.evaluation.renderedReading === 'plan' && planCutElevation !== null
+				? Math.min(top, planCutElevation)
+				: top,
+	};
+}
+
 /** The selected authored region, with its compiled facts, or `null`. */
 export function selectedRegion(
 	document: LayoutDocumentWallFirst,

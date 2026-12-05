@@ -96,6 +96,7 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 		})),
 		openings: [] as LayoutDocumentWallFirst['openings'],
 		objects: [] as LayoutDocumentWallFirst['objects'],
+		voids: [],
 		regions: []
 	};
 	const extraction = extractBoundaryCandidateFaces({ ...shell, rooms: [] });
@@ -179,6 +180,7 @@ function nestedOuterInnerDocument(): LayoutDocumentWallFirst {
 		})),
 		openings: [] as LayoutDocumentWallFirst['openings'],
 		objects: [] as LayoutDocumentWallFirst['objects'],
+		voids: [],
 		regions: []
 	};
 	const extraction = extractBoundaryCandidateFaces({ ...shell, rooms: [] });

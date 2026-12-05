@@ -21,6 +21,7 @@ import { createRegionPlanners } from './region-planners';
 import { createRoomDuplicatePlanners } from './room-duplicate-planners';
 import { createSpaceCreatePlanner } from './space-create-planners';
 import { createSplitPlanners } from './split-planners';
+import { createVoidPlanners } from './void-planners';
 
 export function registerLayoutPlanners(
 	compileContext: ReturnType<typeof createLayoutCompileContext>,
@@ -38,6 +39,9 @@ export function registerLayoutPlanners(
 		// V1c — Terrace and Flat Roof authoring through the same planners the
 		// Card and the direct marks use.
 		...createRegionPlanners(),
+		// ML10 — authored openings: creation, contour, span, explicit targets and
+		// the one delete that restores every carrier exactly.
+		...createVoidPlanners(),
 		// Repeat is one retained planner beside the other Opening operations, on
 		// the same registry, admission and coordinator.
 		...createOpeningRepeatPlanners(),

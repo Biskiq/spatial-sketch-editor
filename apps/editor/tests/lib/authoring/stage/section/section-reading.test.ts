@@ -139,6 +139,7 @@ function rectangleDocument(): LayoutDocumentWallFirst {
 			},
 		],
 		objects: [],
+		voids: [],
 		regions: [],
 	};
 }

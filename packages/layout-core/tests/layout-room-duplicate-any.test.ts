@@ -87,6 +87,7 @@ function sharedWallDocument(withDoor = false): LayoutDocumentWallFirst {
 				]
 			: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 	const extraction = extractBoundaryCandidateFaces(base);

@@ -113,6 +113,7 @@ function rectangleDocument(
 		],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: [],
 	};
 }

@@ -21,7 +21,7 @@
 	import type { PlanEvaluation } from '@portfolio/layout-core/world';
 	import type { PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 	import type { StageSelectionEntry } from '../semantic-selection';
-	import { buildPaperPlan, type PaperReveal } from '../paper-plan';
+	import { buildPaperPlan, type PaperReveal, type PaperVoid } from '../paper-plan';
 	import {
 		createPaperMarkScene,
 		paperMarkSet,
@@ -33,6 +33,7 @@
 	let {
 		plan,
 		compiled,
+		voids = [],
 		footprints,
 		reveal,
 		isFootprintMounted = () => true,
@@ -47,6 +48,8 @@
 	}: {
 		plan: PlanEvaluation;
 		compiled: CompiledLayoutGeometry;
+		/** ML10 authored openings, in world rings and spans. */
+		voids?: readonly PaperVoid[];
 		footprints: PlanSceneProjection;
 		/** CSS pixels of the Stage viewport; fat-line widths are CSS pixels. */
 		width: number;
@@ -81,7 +84,7 @@
 		// The revision is an input, not a value: a late Scene root must redraw Paper even
 		// though the Plan and the footprint projection are unchanged.
 		void revision;
-		return buildPaperPlan(clipPlanRegionFragments(plan, resolvedSlice), compiled, footprints, { isFootprintMounted, datumMeters });
+		return buildPaperPlan(clipPlanRegionFragments(plan, resolvedSlice), compiled, footprints, { isFootprintMounted, datumMeters, voids });
 	});
 	// The selection is a filter over the drawing Paper already owns; a pan does not
 	// rebuild it, and the entries can never disagree with what is drawn underneath.

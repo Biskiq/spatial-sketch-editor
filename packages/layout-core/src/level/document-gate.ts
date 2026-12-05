@@ -2,7 +2,8 @@ import type { WallFirstLayoutValidationResult } from '../wall/codec/schema';
 import { validateWallFirstLayoutStructure } from '../wall/codec/document';
 import { invalidJsonMessage } from '../wall/codec/readers';
 import { validateWallFirstTopology } from '../topology/wall-first';
-import { regionGeometryIssues } from '../room/region-validation';
+import { regionGeometryIssues, voidConsumptionIssues } from '../room/region-validation';
+import { compiledLayoutVoids } from '../geometry/voids';
 import type { LayoutDocumentIssue } from '../plan/issue';
 import { projectLevel } from './projection';
 
@@ -61,10 +62,14 @@ export function validateLayoutDocument(input: unknown): WallFirstLayoutValidatio
 	const levelElevationById = new Map(
 		document.levels.map((level) => [level.id, level.elevation] as const),
 	);
-	const physical = regionGeometryIssues(
-		document.regions,
-		(levelId) => levelElevationById.get(levelId) ?? 0,
-	);
+	const levelElevationOf = (levelId: string) => levelElevationById.get(levelId) ?? 0;
+	const compiledVoids = compiledLayoutVoids(document);
+	const physical = [
+		...regionGeometryIssues(document.regions, levelElevationOf, compiledVoids),
+		// A void may not remove a carrier whole. This is the same canonical
+		// material G5 compares, evaluated with the opening's explicit cuts.
+		...voidConsumptionIssues(document.voids, document.regions, levelElevationOf),
+	];
 	if (physical.length > 0) return { success: false, issues: physical };
 	return structural;
 }

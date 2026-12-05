@@ -11,8 +11,11 @@ import { validateWallFirstTopology } from '../topology/wall-first';
 import {
 	admitRegionGeometry,
 	regionOverlapIssue,
+	voidConsumptionIssues,
 	type RegionGeometryCandidate,
 } from '../room/region-validation';
+import { compiledLayoutVoids, voidsTargetingRegion } from '../geometry/voids';
+import type { SurfaceVoid } from '../geometry/surface-stage/types';
 import type { WallFirstLayoutValidationResult } from '../wall/codec/schema';
 import { layoutDimensionLimitIssues } from '../geometry/limits';
 import { projectLevel } from './projection';
@@ -64,6 +67,7 @@ export type LayoutDocumentGateStats = {
 	readonly openingsChecked: number;
 	readonly objectsChecked: number;
 	readonly regionsChecked: number;
+	readonly voidsChecked: number;
 	readonly ownershipJunctionsChecked: number;
 	readonly roundRoomsChecked: number;
 	readonly fallbacks: number;
@@ -91,7 +95,14 @@ type RegionCache = {
 	readonly region: LayoutRegion;
 	readonly elevation: number;
 	readonly candidate: RegionGeometryCandidate;
+	/** The explicit target voids the material was evaluated with, by identity. */
+	readonly voids: readonly SurfaceVoid[];
 };
+
+/** Compiled voids are memoised per record, so element identity is equality. */
+function sameVoids(left: readonly SurfaceVoid[], right: readonly SurfaceVoid[]): boolean {
+	return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
 
 type SessionState = {
 	readonly levels: Map<string, LevelCache>;
@@ -118,6 +129,7 @@ const ZERO_STATS: LayoutDocumentGateStats = {
 	openingsChecked: 0,
 	objectsChecked: 0,
 	regionsChecked: 0,
+	voidsChecked: 0,
 	ownershipJunctionsChecked: 0,
 	roundRoomsChecked: 0,
 	fallbacks: 0,
@@ -172,6 +184,7 @@ function incrementalRegionIssues(
 	counts: { reused: number; evaluated: number; pairsCompared: number };
 } {
 	const elevations = levelElevations(document);
+	const voids = compiledLayoutVoids(document);
 	const issues: LayoutDocumentIssue[] = [];
 	const caches = new Map<string, RegionCache>();
 	const candidates: RegionGeometryCandidate[] = [];
@@ -180,8 +193,14 @@ function incrementalRegionIssues(
 	let evaluated = 0;
 	for (const [index, region] of document.regions.entries()) {
 		const elevation = elevations.get(region.levelId) ?? 0;
+		const targeting = voidsTargetingRegion(voids, region.id);
 		const retained = previous?.regions.get(region.id);
-		if (retained && retained.region === region && retained.elevation === elevation) {
+		if (
+			retained &&
+			retained.region === region &&
+			retained.elevation === elevation &&
+			sameVoids(retained.voids, targeting)
+		) {
 			const candidate =
 				retained.candidate.index === index ? retained.candidate : { ...retained.candidate, index };
 			caches.set(region.id, { ...retained, candidate });
@@ -192,10 +211,20 @@ function incrementalRegionIssues(
 		countWork('validation:gate:region-evaluated');
 		evaluated += 1;
 		changed.add(index);
-		const admission = admitRegionGeometry(region, index, (levelId) => elevations.get(levelId) ?? 0);
+		const admission = admitRegionGeometry(
+			region,
+			index,
+			(levelId) => elevations.get(levelId) ?? 0,
+			targeting,
+		);
 		issues.push(...admission.issues);
 		if (!admission.candidate) continue;
-		caches.set(region.id, { region, elevation, candidate: admission.candidate });
+		caches.set(region.id, {
+			region,
+			elevation,
+			candidate: admission.candidate,
+			voids: targeting,
+		});
 		candidates[index] = admission.candidate;
 	}
 	countWork('validation:gate:region-reused', reused);
@@ -238,14 +267,22 @@ function seedState(document: LayoutDocument, parsed: LayoutDocument): SessionSta
 		levels.set(level.id, { projection: projectionSnapshot(projectLevel(parsed, level.id)) });
 	}
 	const elevations = levelElevations(parsed);
+	const compiledVoids = compiledLayoutVoids(parsed);
 	const regions = new Map<string, RegionCache>();
 	for (const [index, region] of parsed.regions.entries()) {
-		const admission = admitRegionGeometry(region, index, (levelId) => elevations.get(levelId) ?? 0);
+		const targeting = voidsTargetingRegion(compiledVoids, region.id);
+		const admission = admitRegionGeometry(
+			region,
+			index,
+			(levelId) => elevations.get(levelId) ?? 0,
+			targeting,
+		);
 		if (admission.candidate) {
 			regions.set(region.id, {
 				region,
 				elevation: elevations.get(region.levelId) ?? 0,
 				candidate: admission.candidate,
+				voids: targeting,
 			});
 		}
 	}
@@ -265,6 +302,7 @@ function structureCounters(counters: GateStructureCounters): Partial<LayoutDocum
 		openingsChecked: counters.openingsChecked,
 		objectsChecked: counters.objectsChecked,
 		regionsChecked: counters.regionsChecked,
+		voidsChecked: counters.voidsChecked,
 		ownershipJunctionsChecked: counters.ownershipJunctionsChecked,
 		roundRoomsChecked: counters.roundRoomsChecked,
 	};
@@ -295,6 +333,7 @@ export function createLayoutDocumentGateSession(): LayoutDocumentGateSession {
 			openingsChecked: stats.openingsChecked + (next.openingsChecked ?? 0),
 			objectsChecked: stats.objectsChecked + (next.objectsChecked ?? 0),
 			regionsChecked: stats.regionsChecked + (next.regionsChecked ?? 0),
+			voidsChecked: stats.voidsChecked + (next.voidsChecked ?? 0),
 			ownershipJunctionsChecked:
 				stats.ownershipJunctionsChecked + (next.ownershipJunctionsChecked ?? 0),
 			roundRoomsChecked: stats.roundRoomsChecked + (next.roundRoomsChecked ?? 0),
@@ -414,7 +453,18 @@ export function createLayoutDocumentGateSession(): LayoutDocumentGateSession {
 				regionsEvaluated: regions.counts.evaluated,
 				regionPairsCompared: regions.counts.pairsCompared,
 			});
-			if (regions.issues.length > 0) return { success: false, issues: regions.issues };
+			// An opening may never remove a carrier whole. The full gate owns this
+			// pass too; both return the same concatenated issue list, not only the
+			// first family, so a candidate with an overlap and a consumed carrier is
+			// indistinguishable between the incremental and fresh readers.
+			const elevations = levelElevations(parsed);
+			const consumed = voidConsumptionIssues(
+				parsed.voids,
+				parsed.regions,
+				(levelId) => elevations.get(levelId) ?? 0,
+			);
+			if (regions.issues.length > 0 || consumed.length > 0)
+				return { success: false, issues: [...regions.issues, ...consumed] };
 
 			state = {
 				levels: new Map(

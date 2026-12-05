@@ -19,6 +19,7 @@ import {
 	type LayoutCompileSession,
 } from './session';
 import { createPhysicalCompileRetention, localGeometryOf } from './surface-stage/compiled';
+import { compiledLayoutVoids } from './voids';
 import type {
 	CompiledFloor,
 	CompiledJunction,
@@ -364,7 +365,9 @@ export function createLayoutDocumentCompileSession(): LayoutDocumentCompileSessi
 				levels.push(compiled);
 			}
 			const local = mergeLevels(levels);
-			const merged = physical.publish(local);
+			// Voids are a document input: one may cut a Region on another Level,
+			// so the stage reads the whole document's compiled openings.
+			const merged = physical.publish(local, compiledLayoutVoids(document));
 			stats = sumDocumentStats(levels);
 			return {
 				geometry: merged.geometry,

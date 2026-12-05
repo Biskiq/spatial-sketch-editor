@@ -31,6 +31,7 @@ function emptyDocument(elevation = 0): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

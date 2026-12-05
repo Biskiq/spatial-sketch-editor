@@ -35,6 +35,7 @@
 	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
 	import type { CompiledLayoutGeometry, OverheadSource } from '@portfolio/layout-core/geometry';
 	import type { PlanEvaluation } from '@portfolio/layout-core/world';
+import type { PaperVoid } from '../paper-plan';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
 	import VisitorLayoutShell from '$lib/visitor/VisitorLayoutShell.svelte';
@@ -88,6 +89,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 	let {
 		geometry,
+		voids = [],
 		sourceContentId,
 		layoutRevision,
 		scene,
@@ -154,6 +156,8 @@ import StageMatGround from './StageMatGround.svelte';
 		repairAffectedTargets
 	}: {
 		geometry: CompiledLayoutGeometry;
+		/** ML10 authored openings, compiled to world rings and spans for Paper. */
+		voids?: readonly PaperVoid[];
 		sourceContentId: string;
 		layoutRevision: string;
 		scene: RuntimeScene;
@@ -550,6 +554,7 @@ import StageMatGround from './StageMatGround.svelte';
 		<StagePaper
 			{plan}
 			compiled={geometry}
+			{voids}
 			{footprints}
 			width={evaluation.rect.width}
 			height={evaluation.rect.height}

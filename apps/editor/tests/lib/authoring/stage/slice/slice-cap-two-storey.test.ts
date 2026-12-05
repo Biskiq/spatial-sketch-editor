@@ -146,6 +146,7 @@ function twoStoreyRing(options: {
 				]
 			: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

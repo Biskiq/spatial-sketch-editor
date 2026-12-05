@@ -1,6 +1,6 @@
 {
   "units": "meters",
-  "formatVersion": 13,
+  "formatVersion": 14,
   "levels": [
     {
       "id": "floor",
@@ -295,5 +295,6 @@
   ],
   "openings": [],
   "objects": [],
-  "regions": []
+  "regions": [],
+  "voids": []
 }

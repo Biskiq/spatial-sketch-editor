@@ -383,13 +383,29 @@ export function planRenameRegion(
 	);
 }
 
-/** Remove one region. No Wall, Room or surface reference is rewritten. */
+/**
+ * Remove one region. No Wall, Room or surface reference is rewritten.
+ *
+ * An opening exists to cut explicit targets, so deleting a target drops it from
+ * that opening's list; an opening left with no targets is removed with the
+ * carrier it was made for. Surviving openings are re-gated by the document gate.
+ */
 export function planRemoveRegion(document: LayoutDocumentWallFirst, regionId: string): RegionPlan {
 	if (!document.regions.some((region) => region.id === regionId)) {
 		return reject('unknown_region', `Unknown region '${regionId}'`, [regionId]);
 	}
+	const voids = document.voids
+		.map((voidRecord) => {
+			if (!voidRecord.cuts.includes(regionId)) return voidRecord;
+			return { ...voidRecord, cuts: voidRecord.cuts.filter((id) => id !== regionId) };
+		})
+		.filter((voidRecord) => voidRecord.cuts.length > 0);
 	return finalizeRegionCandidate(
-		{ ...document, regions: document.regions.filter((region) => region.id !== regionId) },
+		{
+			...document,
+			regions: document.regions.filter((region) => region.id !== regionId),
+			voids,
+		},
 		'region-remove',
 		regionId,
 	);

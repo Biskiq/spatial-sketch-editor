@@ -17,6 +17,7 @@ import {
 import type { InkPaletteReading, InkPaletteSnapshot, InkPointerTarget, InkWallMode } from './ink';
 import type { OpeningPlacementSession } from './opening-placement-session';
 import type { createRegionInkSession } from './region-ink-session';
+import type { createVoidInkSession } from './void-ink-session';
 import type { createSpaceCreateSession } from './space-create-session';
 
 export type InkPaletteState = {
@@ -36,6 +37,7 @@ export type InkPaletteState = {
 	readonly boxPreviewDraft: () => ChainDraft | null;
 	readonly boxAnchor: () => ChainDraftPoint | null;
 	readonly region: ReturnType<typeof createRegionInkSession>;
+	readonly voidInk: ReturnType<typeof createVoidInkSession>;
 	readonly opening: OpeningPlacementSession;
 	readonly room: ReturnType<typeof createSpaceCreateSession>;
 	readonly contributedReadings: () => readonly StageInkReadingRecord[];
@@ -63,6 +65,11 @@ export function paletteReadings(
 			label: 'Roof',
 			summary: 'A Flat, Shed or Gable overhead region, drawn as a Box or a Line.',
 		},
+		{
+			id: 'void',
+			label: 'Cut opening',
+			summary: 'A rectangular opening through flat slabs and ceilings, drawn as a Box.',
+		},
 		...contributed.map((reading) => ({
 			id: reading.id,
 			label: reading.label,
@@ -81,6 +88,26 @@ export function snapshotForPalette(state: InkPaletteState): InkPaletteSnapshot {
 	const linePreviewBase = state.linePreviewBase;
 	const boxPreviewDraft = state.boxPreviewDraft;
 	const boxAnchor = state.boxAnchor;
+	if (memory.reading === 'void') {
+		const view = state.voidInk.snapshot();
+		return {
+			reading: 'void',
+			wallMode: memory.wallMode,
+			arc: null,
+			box: null,
+			readings: paletteReadings(state.contributedReadings()),
+			opening: null,
+			proposal: view.proposal,
+			points: view.points,
+			closed: false,
+			canFinish: false,
+			canClose: false,
+			canBacktrack: view.points.length > 0,
+			consequence: null,
+			pending: null,
+			refusal: view.refusal,
+		};
+	}
 	if (memory.reading === 'terrace' || memory.reading === 'roof') {
 		const view = region.snapshot();
 		return {

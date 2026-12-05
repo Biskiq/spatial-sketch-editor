@@ -16,7 +16,14 @@ export const PLAN_LEVEL_BELOW_CUT_HEIGHT_METERS = 1.2;
 export type PlanStream = (typeof PLAN_STREAMS)[number];
 
 /** The source kinds this representation can place in a stream. */
-export const PLAN_SOURCE_KINDS = ['wall', 'opening', 'object', 'room-floor', 'region'] as const;
+export const PLAN_SOURCE_KINDS = [
+	'wall',
+	'opening',
+	'object',
+	'room-floor',
+	'region',
+	'void',
+] as const;
 
 export type PlanSourceKind = (typeof PLAN_SOURCE_KINDS)[number];
 

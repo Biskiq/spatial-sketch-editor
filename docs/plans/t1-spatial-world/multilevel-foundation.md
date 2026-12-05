@@ -260,12 +260,12 @@ has 54 assertions and no timing, and `tsc` is clean.
 
 ## 3. Authored model [P]
 
-### 3.1 Layout format 13 (ML1)
+### 3.1 Layout format 14 (ML1, ML10)
 
 ```ts
 type LayoutLevel = { id: string; name: string; elevation: number }; // world metres of the datum
 type LayoutDocument = Brand<{                        // the stored Layout unit, never a projection
-  units: 'meters'; formatVersion: 13;
+  units: 'meters'; formatVersion: 14;
   levels: LayoutLevel[];                             // ≥ 1, strictly increasing elevation
   junctions: LayoutJunction[];                       // Structure-owned; Level derived from Walls
   walls: (LayoutWall & { levelId: string })[];       // the Wall's base reference
@@ -273,6 +273,7 @@ type LayoutDocument = Brand<{                        // the stored Layout unit, 
   openings: LayoutWallOpening[];                     // Level derived from host Wall
   objects: (LayoutObject & { levelId: string })[];   // position[1] floor-local
   regions: (LayoutRegion & { levelId: string })[];   // elevation floor-relative
+  voids: LayoutVoid[];                               // format 14; floor-local span, explicit cuts
   identity?: LayoutIdentityLedger;                   // document-scoped
 }, 'LayoutDocument'>;
 type LayoutLevelDocument = /* today's LayoutDocumentWallFirst: `floor` is the Level */;
@@ -332,7 +333,7 @@ type LayoutLevelDocument = /* today's LayoutDocumentWallFirst: `floor` is the Le
 Each is an additive Layout bump in its own PR (C7). None changes a format-13 field.
 
 ```ts
-// ML10 · Voids (format 14)
+// ML10 · Voids (format 14; landed)
 type LayoutVoid = {
   id: string; levelId: string; name?: string;
   contour: { kind: 'rectangle'; center: LayoutVec2; width: number; depth: number; rotation: number };
@@ -975,16 +976,24 @@ before the edit):
 
 ### 6.14 Voids (Phase 2)
 
-- **Cut opening.** Build › Floor › `Cut opening` arms Ink Box on a flat carrier picked under the
-  pointer, or on the horizon in Plan. The tool discovers the following as preview toggles:
+- **Cut opening.** Build › `Cut opening` arms Ink Box on a flat carrier picked under the pointer,
+  or on the horizon in Plan. The creator reviews and excludes proposed targets before accepting;
+  `Create opening` stays disabled while no target is chosen. The tool discovers:
   - **Targets:** the picked carrier, plus every flat carrier of any Level below it whose footprint
     meets the void, down to the first floor surface beneath. These include lower ceilings and drop
     Regions.
-  - **Span:** from 0.01 m above the highest target top down to 0.01 m below the lowest obstruction,
-    which may be a lid membrane. Each obstruction is listed: "Cuts Gallery slab · Hall ceiling ·
-    Lobby drop ceiling".
-- **Editing.** A selected void has a Card (name, size, rotation, targets, span) and handles to move,
-  resize and rotate.
+  - **Span:** from 0.01 m above the highest target top down to the nearest obstruction: 0.01 m below
+    a lid, or 0.01 m above a floor, so the obstruction is never cut. Obstructions include generated
+    Room floors and lids. Each obstruction is listed, and lower membranes stay whole: "Stops at Hall
+    ceiling · 2 lower membranes stay whole".
+  - **Names** are Index labels (an authored name, else `Region n`, `<Room> floor|ceiling`, `Opening
+    n`), the same in the proposal, the Card and the Card title; raw ids are never shown.
+  - **One reading.** Discovery reads the full Layout, not the working-Level projection. The Card
+    re-reads the same column with the opening's own span, so the membranes its own cut removed still
+    count as obstructions, and the Card matches what the proposal disclosed. A proposal is accepted
+    only against the revision it was discovered on.
+- **Editing.** A selected void has a Card with name, size, rotation, floor-local span and its
+  explicit target list, plus handles to move, resize and rotate.
   - Moving it off a target leaves the target listed as `No longer cuts Gallery slab`, and moving it
     back cuts again.
   - Targets are never added implicitly. When a moved void newly meets a flat carrier at a target's
@@ -1078,6 +1087,11 @@ before the edit):
 | **ML11b** Walls on any surface | Format 15 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
+
+**Landed:** ML0–ML10. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
+§6.14 pre-commit target/obstruction review, the opening's slab gaps in Section, and the imported-GLB
+stair witness in 3D (including the drawn Slice) and Visitor; its E3/E3b evidence is `packages/layout-core/tests/layout-voids.test.ts`. Curved void
+contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unshipped.
 
 **Parallel lanes.**
 
@@ -1283,18 +1297,51 @@ before the edit):
 
 **ML10 · Voids.**
 
+- **Landed.** Format 14 `voids[]` and the `voids` identity family, the carrier-material subtraction
+  and reveal provenance in the physical surface stage, `Cut opening` target and span discovery with
+  pre-commit target/obstruction review, the opening Card, Plan symbology, and datum movement with the
+  `opening-no-longer-reaches` warning. The E3/E3b evidence is
+  `packages/layout-core/tests/layout-voids.test.ts`; format-14 admission, invalid geometry and the
+  material round-trip are in the same suite. The live witness imported a dimensioned staircase GLB
+  through the ordinary model-import route, cut the Upper slab, read the stair through the opening in
+  3D (including the drawn Slice) and Visitor Preview, and read the slab gaps in the Section sheet; the
+  fixture is
+  `apps/editor/tests/fixtures/staircase.glb`, generated by `tools/fixtures/generate-stair-glb.mjs`.
+- **Acceptance evidence (WebGPU, `three.js r187 webgpu`).** Seeded project, Upper Level at 3.20 m,
+  screenshots in [evidence/ml10](./evidence/ml10/):
+  - `01-proposal.jpg`: the Ink Box proposal reads "Targets: Region 2 · Stops at Ground room ceiling ·
+    1 lower membrane stays whole", with all four contour edges drawn.
+  - `02-created-card.jpg`: `Opening 2` Card matching the proposal; width edited 1.88 → 1.5, with Undo
+    and Redo.
+  - `03-reloaded-reselected.jpg`: after Save and reload, reselected by its outline; Delete then Undo
+    restored it.
+  - `04-editor-3d-level-cut.jpg`: Editor 3D Level cut at 4.00 m, both openings, the stair through the
+    first and the ground floor intact under the second.
+  - `05-visitor-through-opening.jpg`: Visitor Preview looking down through the opening onto the stair.
+  - `06-section-drawn.jpg`: drawn Section showing the Upper slab gaps at both openings and the
+    ground floor whole. The stair is absent **by design**, on both backends: Section is Layout's
+    reading, Scene models are a declared loss (SL3 §B.9), and the opaque vellum occludes Scene
+    content behind the cut (`section-reading.test.ts`, "occludes a farther Scene winner"). The
+    earlier WebGL2 run's Section sheet omits it the same way; its 3D drawn Slice shows the stair.
+  The earlier pre-review run (WebGL2, headless) covered the import, Save, Undo/Redo, refusal wording
+  and `Create opening` enablement. WebGL2 stays a supported fallback; it was not requalified.
 - **Scope.**
   - Format 14 `voids[]` and identity family `voids`.
   - Codec refusals.
   - The stage subtracts voids.
-  - `Cut opening` with targets and span discovery (§6.14).
-  - Card and handles.
+  - `Cut opening` with targets and span discovery (§6.14), including pre-commit target exclusion and
+    obstruction disclosure.
+  - Opening Card with size, rotation, span and target editing, plus move/resize/rotate handles.
   - Plan symbology.
   - Datum edits move voids and warn `opening-no-longer-reaches`.
 - **Exit.**
-  - Every E3 case as a landed test, through the real consumers.
-  - Live Stage: an imported T5 or OBJ stair placed through a void with no surface obstructing it,
-    in 3D, Plan, Section and Visitor.
+  - Every rectangular E3 case as a landed test, through the real consumers: notch, bisection,
+    overlap, exact restore, order, bridge preservation, cross-Level targets and locality. The E3
+    curved-contour case (circle arc chords with one `arc` reveal identity) is **deferred**: format 14
+    admits rectangles only, so it cannot land in ML10.
+  - Live Stage: the imported staircase GLB placed through a void in 3D and Visitor, with the slab
+    gaps in Section (Scene models are not in Section, SL3 §B.9);
+    the opening was created on the Upper slab, edited, saved, reopened, undone and restored.
 - **Falsifier.** A consumer still reading the uncut footprint.
 
 **ML11a · Base-aware planar participation** (implementation prerequisite for ML11b, no format change).
@@ -1407,7 +1454,8 @@ before the edit):
   - The §11 specimen built natively in the editor and saved.
   - Delete the `LayoutDocumentWallFirst` alias and this plan file; update the T1 README.
 - **Exit.** Every §11 category 1–2 row works natively. Category 3 rows are recorded as their follow-up
-  plans.
+  plans. An imported stair is witnessed through the drawn Slice in 3D, not on the Section sheet,
+  which is Layout-only until a Scene section unit exists (SL3 §B.9).
 
 ## 9. SP3 and R [P]
 

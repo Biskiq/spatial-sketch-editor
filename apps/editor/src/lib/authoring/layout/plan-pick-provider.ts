@@ -9,11 +9,13 @@ import {
 } from '@portfolio/camera-core/viewport';
 import type { Vec3 } from '@portfolio/camera-core/camera';
 import {
+	compiledLayoutVoids,
 	indexedCompiledWall,
 	subjectBaseReader,
 	type CompiledLayoutGeometry,
 	type OverheadSource,
 	type SubjectBaseReader,
+	type SurfaceVoid,
 } from '@portfolio/layout-core/geometry';
 import {
 	eligiblePlanFragments,
@@ -66,6 +68,12 @@ export function createPlanPickProvider(
 	 * wiring and the provider can never hold a cut the Stage is not showing.
 	 */
 	cutawayOf: () => ResolvedCutaway | null = resolvedCutawayNow,
+	/**
+	 * The authored openings for one snapshot. The binding supplies the read; a
+	 * test or a boot snapshot can supply its own list and never touch the source
+	 * slot. The contour is the only pickable part of a void.
+	 */
+	voidsOf: (snapshot: LayoutPickContext['snapshot']) => readonly SurfaceVoid[] = () => [],
 ) {
 	/**
 	 * The retained pick index for one Plan evaluation.
@@ -359,6 +367,66 @@ export function createPlanPickProvider(
 		const slice = sliceOf();
 		const cutaway = cutawayOf();
 		const erasing = query.purpose === 'tool' && query.tool?.kind === 'erase';
+		/**
+		 * ML10 — a selected opening's Plan symbology is pickable by its contour, never
+		 * its interior. The hole is absent material, so a press inside it must reach
+		 * whatever is actually there beneath (or nothing). The contour is projected on
+		 * the same live evaluation the Paper drawing uses, and only an outline within
+		 * the ordinary hit tolerance is a candidate.
+		 */
+		const voidOutlinePick = (): StageDomainPick | null => {
+			if (evaluation.renderedReading !== 'plan') return null;
+			if (query.purpose === 'tool' && !erasing) return null;
+			const plan = result.plan;
+			const voids = voidsOf(context.snapshot);
+			let best: {
+				readonly voidRecord: ReturnType<typeof compiledLayoutVoids>[number];
+				readonly worldPoint: Vec3;
+				readonly cssDistance: number;
+			} | null = null;
+			for (const voidRecord of voids) {
+				const [bottom, top] = voidRecord.span;
+				if (bottom > plan.cutElevationMeters || top < plan.cutElevationMeters - plan.depthMeters)
+					continue;
+				const elevation = Math.min(top, plan.cutElevationMeters);
+				const ring = voidRecord.ring;
+				for (let index = 0; index < ring.length; index += 1) {
+					const start = ring[index]!;
+					const end = ring[(index + 1) % ring.length]!;
+					const startCss = project([start[0], elevation, start[1]]);
+					const endCss = project([end[0], elevation, end[1]]);
+					if (startCss === null || endCss === null) continue;
+					const closest = closestOnCssSegment(css, startCss, endCss);
+					if (closest.distance > PLAN_HIT_TOLERANCE_CSS_PX) continue;
+					if (best !== null && closest.distance >= best.cssDistance) continue;
+					const worldPoint: Vec3 = [
+						start[0] + (end[0] - start[0]) * closest.amount,
+						elevation,
+						start[1] + (end[1] - start[1]) * closest.amount,
+					];
+					if (slice !== null && sliceHides(slice, worldPoint[0], worldPoint[1], worldPoint[2]))
+						continue;
+					best = { voidRecord, worldPoint, cssDistance: closest.distance };
+				}
+			}
+			if (best === null) return null;
+			return {
+				hit: {
+					sourceId: best.voidRecord.id,
+					sourceKind: 'void',
+					generationId: context.snapshot.compileGeneration,
+					stream: 'symbol',
+					subRef: null,
+					worldPoint: best.worldPoint,
+				},
+				refusal: erasing
+					? 'Delete an opening from its Card or with Delete; the Eraser does not cut holes.'
+					: null,
+				depthMeters: null,
+				planLayer: PAPER_LAYER.projected,
+				cssDistance: best.cssDistance,
+			};
+		};
 		// In the 3D reading Paint needs the exact rendered triangle: the side tag
 		// distinguishes the two outward Wall faces and excludes tops, caps and
 		// Opening reveals. The ordinary Plan hit remains Layout's projected pick.
@@ -557,6 +625,9 @@ export function createPlanPickProvider(
 			}
 		}
 		winner = (byDepth === null ? winner : byDepth.winner) ?? floorWinner;
+		const voidPick = voidOutlinePick();
+		if (voidPick !== null && (winner === null || voidPick.cssDistance <= winner.pick.distanceCss))
+			return voidPick;
 		// A lifted overhead is only reachable in the 3D reading and only by the pointer's
 		// own verbs: a tool (Eraser, Measure) still works on what it can see.
 		if (evaluation.renderedReading !== 'plan' && query.purpose !== 'tool') {

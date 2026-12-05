@@ -33,6 +33,22 @@ export function layoutRegionCardActions(input: {
 	const region = document.regions.find((entry) => entry.id === regionId);
 	if (region === undefined) return [];
 	const resting = restingObjectsOnFloorRegion(context.snapshot, region.id);
+	const cuttingVoids = document.voids.filter((voidRecord) => voidRecord.cuts.includes(region.id));
+	const removedVoids = cuttingVoids.filter((voidRecord) => voidRecord.cuts.length === 1).length;
+	const retargetedVoids = cuttingVoids.length - removedVoids;
+	const voidConsequence =
+		cuttingVoids.length === 0
+			? null
+			: [
+					removedVoids === 0
+						? null
+						: `${removedVoids} ${removedVoids === 1 ? 'opening is' : 'openings are'} removed with it`,
+					retargetedVoids === 0
+						? null
+						: `${retargetedVoids} ${retargetedVoids === 1 ? 'opening loses' : 'openings lose'} this target`,
+				]
+					.filter((part): part is string => part !== null)
+					.join('; ');
 	const kind = region.role === 'overhead' ? 'Flat Roof' : 'Terrace';
 	const edge = regionEdgePick.read();
 	const picked = edge !== null && edge.regionId === region.id ? edge.index : null;
@@ -87,6 +103,7 @@ export function layoutRegionCardActions(input: {
 					: resting === 1
 						? '1 object rests on this platform and stays where it is when the platform is gone.'
 						: `${resting} objects rest on this platform and stay where they are when the platform is gone.`,
+				...(voidConsequence === null ? [] : [`${voidConsequence}.`]),
 				'Walls are unchanged.',
 			].join(' '),
 			run: async (): Promise<StageCardActionOutcome> => {

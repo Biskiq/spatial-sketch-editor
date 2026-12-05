@@ -12,7 +12,7 @@
 		reading,
 		onMore
 	}: {
-		reading: 'wall' | 'opening' | 'room' | 'terrace' | 'roof';
+		reading: 'wall' | 'opening' | 'void' | 'room' | 'terrace' | 'roof';
 		onMore: () => void;
 	} = $props();
 
@@ -58,7 +58,7 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
-	let appliedReading: 'wall' | 'opening' | 'room' | 'terrace' | 'roof' | null = null;
+	let appliedReading: 'wall' | 'opening' | 'void' | 'room' | 'terrace' | 'roof' | null = null;
 	$effect(() => {
 		const surface = inkSurface();
 		if (surface === null) return;
@@ -90,6 +90,14 @@
 		});
 	}
 
+	function setVoidTarget(regionId: string, chosen: boolean): void {
+		inkSurface()?.controller.setVoidTarget?.(regionId, chosen);
+	}
+
+	function acceptVoid(): void {
+		inkSurface()?.controller.finish();
+	}
+
 	const height = $derived(snapshot.options?.height ?? 3);
 	const heightName = $derived(Math.abs(height - 2.4) < 0.01 ? 'Low' : Math.abs(height - 3.6) < 0.01 ? 'Tall' : 'Room');
 	const shapeName = $derived(
@@ -112,6 +120,8 @@
 	// still write only through the Ink surface once it has an Opening to change.
 	const openingKind = $derived(snapshot.opening?.kind ?? 'door');
 	const openingProfile = $derived(snapshot.opening?.profile ?? 'rectangular');
+	const voidProposal = $derived(snapshot.proposal ?? null);
+	const voidChosen = $derived(voidProposal?.targets.some((target) => target.chosen) ?? false);
 	const kindName = $derived(openingKind === 'window' ? 'Window' : 'Door');
 	const profileName = $derived(
 		openingProfile === 'rounded' ? 'Arch' : openingProfile === 'pointed' ? 'Pointed' : 'Square'
@@ -179,6 +189,57 @@
 		</div>
 	{:else if reading === 'room'}
 		<RoomInkControls room={snapshot.room} />
+	{:else if (reading as string) === 'void'}
+		<div class="pg">
+			<span class="gl" title="Cut opening">Cut opening · Box</span>
+		</div>
+		{#if voidProposal !== null}
+			<div class="pg void-targets" data-void-proposal role="group" aria-label="Opening targets">
+				<span class="gl">Targets · review before creating</span>
+				{#each voidProposal.targets as target (target.regionId)}
+					<label class="target">
+						<input
+							type="checkbox"
+							checked={target.chosen}
+							onchange={(event) => setVoidTarget(target.regionId, event.currentTarget.checked)}
+						/>
+						<span>{target.name}</span>
+					</label>
+				{/each}
+				{#if voidProposal.obstructions.length > 0}
+					<span class="gl">
+						Stops at {voidProposal.obstructions[0]!.name}{#if voidProposal.obstructions.length > 1} · {voidProposal.obstructions.length - 1} lower
+							membrane{voidProposal.obstructions.length > 2 ? 's stay' : ' stays'} whole{/if}
+					</span>
+				{/if}
+			</div>
+			<div class="pg void-actions">
+				<span class="gl"></span>
+				<div class="opts">
+					<button
+						type="button"
+						class="act primary"
+						data-void-accept
+						disabled={!voidChosen}
+						onclick={acceptVoid}>Create opening</button
+					>
+					<button
+						type="button"
+						class="act"
+						data-void-cancel
+						onclick={() => inkSurface()?.controller.cancel()}>Cancel</button
+					>
+				</div>
+			</div>
+		{:else}
+			<div class="pg">
+				<span class="gl">
+					{snapshot.points.length === 0
+						? 'Press one corner and drag to the opposite corner.'
+						: 'Press the opposite corner.'}
+				</span>
+			</div>
+		{/if}
 	{:else if reading === 'terrace' || reading === 'roof'}
 		<div class="pg">
 			<span class="gl" title="Elevation from the Height Sheet">
@@ -393,6 +454,32 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.void-targets {
+		gap: 4px;
+	}
+	.void-targets .target {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		color: var(--shell-ink-2);
+		font: 500 10.5px/1.2 var(--shell-sans);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.void-targets input {
+		margin: 0;
+	}
+	.void-actions {
+		align-self: stretch;
+	}
+	.act.primary {
+		background: var(--shell-forest);
+		color: var(--shell-ink-light);
+	}
+	.act.primary:hover:not(:disabled) {
+		background: var(--shell-forest-deep);
+		color: var(--shell-ink-light);
 	}
 	button:focus-visible {
 		outline: var(--shell-focus-ring-light);

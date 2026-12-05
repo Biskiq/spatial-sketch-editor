@@ -96,6 +96,7 @@ export function raisedDatumLayout(
 			},
 		],
 		objects: [],
+		voids: [],
 		regions: [
 			{
 				id: 'terrace',

@@ -68,6 +68,7 @@ function buildDocument(options: {
 		rooms: options.rooms ?? [],
 		openings: options.openings ?? [],
 		objects: [] as LayoutDocumentWallFirst['objects'],
+		voids: [],
 		regions: []
 	};
 }

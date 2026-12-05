@@ -8,6 +8,7 @@ import {
 	type UnitProjectInput
 } from '../__fixtures__/unit-envelope-fixtures';
 import { sceneEntityReference } from '../__fixtures__/f4-current-source-fixtures';
+import { emptyLayout } from '../../../kit';
 import {
 	createStageSelectionView,
 	type StageSelectionViewInput
@@ -86,5 +87,58 @@ describe('stage selection view — the Index projection stays document-stable', 
 		expect(revised.labels).not.toBe(initial.labels);
 		expect(revised.worldIndex).not.toBe(initial.worldIndex);
 		expect(revised.worldIndex.contexts[0]?.label).toBe('Renamed project');
+	});
+
+	it('names a selected opening `Opening n`, never the domain word', async () => {
+		const base = emptyLayout();
+		const levelId = base.levels[0]!.id;
+		const voidRecord = (id: string, name?: string) => ({
+			id,
+			levelId,
+			contour: { kind: 'rectangle' as const, center: [1, 1] as [number, number], width: 1, depth: 1, rotation: 0 },
+			cuts: ['slab'],
+			span: { bottom: -0.3, top: 0.01 },
+			...(name === undefined ? {} : { name })
+		});
+		const slab = {
+			id: 'slab',
+			levelId,
+			role: 'floor' as const,
+			footprint: { kind: 'polygon' as const, points: [[0, 0], [4, 0], [4, 4], [0, 4]] as [number, number][] },
+			elevation: 0,
+			thickness: 0.2,
+			form: { kind: 'flat' as const },
+			intendedGaps: []
+		};
+		const layout = {
+			...base,
+			regions: [slab],
+			voids: [voidRecord('void.b'), voidRecord('void.a'), voidRecord('void.c', 'Stairwell')]
+		};
+		const snapshot = await snapshotOf(
+			{ id: 'project-1', name: 'Openings', layout: layout as never },
+			'Openings',
+			'content-voids'
+		);
+		const reference = {
+			...sceneEntityReference('content-voids', 'unused'),
+			domain: 'layout',
+			subject: { kind: 'void', id: 'void.b' }
+		} as never;
+		const view = createStageSelectionView();
+		const read = (selected: unknown) =>
+			view.read({
+				snapshot,
+				envelope: null,
+				sceneRooms: new Map(),
+				selection: { reference: selected as never },
+				planView: null,
+				subjects: [],
+				scope: 'project'
+			}).cardIdentity;
+		expect(read(reference)).toMatchObject({ sourceId: 'void.b', label: 'Opening 2', kind: 'Opening' });
+		expect(
+			read({ ...(reference as object), subject: { kind: 'void', id: 'void.c' } })
+		).toMatchObject({ label: 'Stairwell', kind: 'Opening' });
 	});
 });

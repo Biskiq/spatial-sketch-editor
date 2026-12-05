@@ -349,6 +349,9 @@ export type {
 	LayoutRegion,
 	LayoutRegionForm,
 	LayoutRoomRound,
+	LayoutVoid,
+	LayoutVoidContour,
+	LayoutVoidEdgeId,
 	LayoutSpaceOverhead,
 	LayoutSpaceVirtualEdge,
 	LayoutWall,
@@ -404,6 +407,7 @@ export {
 	CLOSED_WALL_CIRCLE_SPAN_COUNT,
 	KNOWN_LAYOUT_FORMAT_VERSIONS,
 	LAYOUT_IDENTITY_FAMILIES,
+	LAYOUT_VOID_EDGE_IDS,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from './types';
 

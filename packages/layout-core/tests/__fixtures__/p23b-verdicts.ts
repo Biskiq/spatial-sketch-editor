@@ -78,7 +78,7 @@ export type P23BFixtureVerdict = {
 /** The six CLASS 5 matrix cells, straight / target-curved / all-curved per size. */
 export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 	'p23b-12-wall-straight-v1': {
-		canonicalSha256: '0a3afab9c2acf6a1387091d69e6cdebea923eaa640f4b01ad0d8f95ddef217e8',
+		canonicalSha256: 'b0bd10300a683cfed4be3af93198680939670e1d6635bd369574f7b72099bfc1',
 		shape: {
 			rooms: 3,
 			walls: 12,
@@ -91,7 +91,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 		compilerIssues: []
 	},
 	'p23b-12-wall-target-curved-v1': {
-		canonicalSha256: '7540af99e00462272c0c666528a844f77702fe6cd724ecb442cc71bcba11448b',
+		canonicalSha256: '9b51462c668747331d5cf60f43f2db54d3c26ef35fe8f5c99035622ab25291ce',
 		shape: {
 			rooms: 3,
 			walls: 12,
@@ -104,7 +104,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 		compilerIssues: []
 	},
 	'p23b-12-wall-all-curved-v1': {
-		canonicalSha256: '5a3ebd5ed5b20fc4bb58f983e411fe65d5bf96e30ad4de68c4afe31be77cfbdb',
+		canonicalSha256: '9408426ebbee728a69adb3f270a3d357f1f0b4b69ff5389cd1da4ec05c98b2a8',
 		shape: {
 			rooms: 3,
 			walls: 12,
@@ -117,7 +117,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 		compilerIssues: []
 	},
 	'p23b-40-wall-straight-v1': {
-		canonicalSha256: 'ffd2c2e5f53b8b21a04d658a7b1faa71bb07054e2b6d9769e65db46a45e16e17',
+		canonicalSha256: 'a311c7edc987f65a4c06a15d8ae2e7a7ac5c6afc8ab5dbab34e5c91be4440dfc',
 		shape: {
 			rooms: 10,
 			walls: 40,
@@ -130,7 +130,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 		compilerIssues: []
 	},
 	'p23b-40-wall-target-curved-v1': {
-		canonicalSha256: '6f5024f26adb4abedf8484ba327ef5017a9c10957cecd221223bddb1438c2d72',
+		canonicalSha256: '86fd9b535371eadc6bf105eb58c6bf9747adce3b246112d5e702eb42dc718a51',
 		shape: {
 			rooms: 10,
 			walls: 40,
@@ -143,7 +143,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
 		compilerIssues: []
 	},
 	'p23b-40-wall-all-curved-v1': {
-		canonicalSha256: 'f61f4b722d3dc471f7718dd9ae1db2473b0372444520976ad495db80a611a50d',
+		canonicalSha256: 'd8ca695a92249def1b515f5cb2d98ae2222d1b70482cb5a24bf7c4ff82d727d4',
 		shape: {
 			rooms: 10,
 			walls: 40,
@@ -163,7 +163,7 @@ export const P23B_MATRIX_VERDICTS: Record<string, P23BFixtureVerdict> = {
  */
 export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtureVerdict> = {
 	'd12-exact-coincidence-v1': {
-		canonicalSha256: 'c2b59861eda88abb2feddd1c5a9b5c5420020ad8e1bd2d79d26d39a457fee373',
+		canonicalSha256: '2aecaf193f60c12ea149e928a4d62ab931f686bc7234088f3eebcd56e4f2cc14',
 		shape: {
 			rooms: 2,
 			walls: 8,
@@ -176,7 +176,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: []
 	},
 	'd12-partial-overlap-v1': {
-		canonicalSha256: '7ce873603cf622cbb605419c3b5bf6a1335c34e9798a76f890d84cccc2c696cb',
+		canonicalSha256: 'ca87bb7b6a7ac651c6f2d629f261ecc0cdfd14139d917192c979c850df63ace0',
 		shape: {
 			rooms: 2,
 			walls: 8,
@@ -189,7 +189,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: []
 	},
 	'd12-full-containment-v1': {
-		canonicalSha256: '86e1584da6ba898be181c7d58de2b85f2664fa4381d8215ed2011e16d58618a2',
+		canonicalSha256: '7ffa0fd193be3cbbd1e030951c76a7a85ff926dfbf0dddfca02837f8620a6e52',
 		shape: {
 			rooms: 2,
 			walls: 8,
@@ -202,7 +202,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: []
 	},
 	'N-2': {
-		canonicalSha256: 'ced3f203e4138823125982a2a4e3bba344c429599a24a03a33301552944bf3ff',
+		canonicalSha256: '2ec3edb91dd6e72e1d6e48d7965e7bbd8ad70329c8adaf42855d7c8ed0c04024',
 		shape: {
 			rooms: 0,
 			walls: 2,
@@ -215,7 +215,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: []
 	},
 	'N-2i': {
-		canonicalSha256: 'af5ca72e07efe5c0f96d1a75d8022cff64da90854ced041d2fe2a5030108e4ba',
+		canonicalSha256: '2d781b8304d9a175ce172c542b04cf71418c6eeb016bf1ec0fa496102a241c03',
 		shape: {
 			rooms: 0,
 			walls: 2,
@@ -228,7 +228,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: []
 	},
 	'class4-self-intersection-v1': {
-		canonicalSha256: '6de5ca60345333fbed415a87542607171bbd49b704ea969c9d45ab4c49aa387f',
+		canonicalSha256: '0c6e5f610cd07942877ea5acc10934ef76de08fe5f0636a77b02824ae2474ba4',
 		shape: {
 			rooms: 0,
 			walls: 1,
@@ -241,7 +241,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: ['wall_offset_overlap']
 	},
 	'class4-zero-length-wall-v1': {
-		canonicalSha256: '950c401613aff765bb6209c9f0bc80a20397b6d8b708abbe1dfa77a95a7c5015',
+		canonicalSha256: '2d1254d03386d5bb87b4da6514600b72e06d54f971e9196b46d335cc5cb6fa80',
 		shape: {
 			rooms: 0,
 			walls: 1,
@@ -267,7 +267,7 @@ export const P23B_CORRECTNESS_VERDICTS: Record<P23BCorrectnessCaseId, P23BFixtur
 		compilerIssues: ['disconnected_boundary']
 	},
 	'class4-component-duplicate-junction-v1': {
-		canonicalSha256: '0639ebebc1c3734367fb6ad3bf094034ad0cb50db3a1561a5b84ec0810f28bc2',
+		canonicalSha256: 'fd33be37864dded9ec63dd6dbec4e304090a6ce92d51f0c706d9fed4da7d4fdc',
 		shape: {
 			rooms: 1,
 			walls: 5,

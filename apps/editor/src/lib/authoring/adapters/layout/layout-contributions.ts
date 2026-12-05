@@ -32,6 +32,7 @@ import LayoutInkPalette from './LayoutInkPalette.svelte';
 import LayoutPlacementInstrument from './LayoutPlacementInstrument.svelte';
 import LayoutCardFields from './LayoutCardFields.svelte';
 import LayoutRegionCard from './LayoutRegionCard.svelte';
+import LayoutVoidCard from './LayoutVoidCard.svelte';
 import LayoutRoomCard from './LayoutRoomCard.svelte';
 import LayoutLevelCard from './LayoutLevelCard.svelte';
 import { layoutLevelFacts, levelNameTarget } from './level-card';
@@ -39,6 +40,8 @@ import { independentWallOverlapGuides } from './room-overlap-cue';
 import { type WallDeletionPreview } from './drawing-planners';
 import { LAYOUT_ROOM_DUPLICATE_KIND } from './room-duplicate-planners';
 import { layoutRegionNameTarget } from './region-planners';
+import { layoutVoidCardActions } from './layout-void-card-actions';
+import { layoutVoidNameTarget } from './void-planners';
 import type { RegionEdgePick } from './session-ports';
 import { LAYOUT_INK_ENTRY, LAYOUT_INK_TASK } from './ink';
 import type { StageHandleDescriptor } from '$lib/authoring/stage/stage-adapter-host';
@@ -390,6 +393,9 @@ export function createLayoutContributions({
 			if (cardSubject.sourceKind === 'region') {
 				return layoutRegionNameTarget(services, cardSubject.sourceId);
 			}
+			if (cardSubject.sourceKind === 'void') {
+				return layoutVoidNameTarget(services, cardSubject.sourceId);
+			}
 			const subject = layoutSubjectOf({
 				sourceKind: cardSubject.sourceKind,
 				sourceId: cardSubject.sourceId,
@@ -423,6 +429,13 @@ export function createLayoutContributions({
 					summary: 'Room surfaces',
 					fieldIds: room?.round === undefined ? [] : ['radius', 'diameter'],
 					view: { component: LayoutRoomCard, services },
+				};
+			}
+			if (cardSubject.sourceKind === 'void') {
+				return {
+					summary: 'Opening fields',
+					fieldIds: ['name', 'width', 'depth', 'rotation', 'span', 'cuts'],
+					view: { component: LayoutVoidCard, services },
 				};
 			}
 			if (cardSubject.sourceKind === 'region') {
@@ -474,6 +487,10 @@ export function createLayoutContributions({
 				},
 				cardSubject,
 			),
+			...layoutVoidCardActions({
+				services,
+				voidId: cardSubject.sourceKind === 'void' ? cardSubject.sourceId : '',
+			}),
 		],
 		heightTicks(): readonly StageHeightTick[] {
 			const datum = context.snapshot.domain.datumMeters;

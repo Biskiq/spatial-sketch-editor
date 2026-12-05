@@ -85,9 +85,15 @@ export type LayoutObject = {
  * `position[1]` is floor-local to that Level (`worldY = level.elevation +
  * position[1]`). Rooms and Openings derive their Level from their Walls.
  * There is no reader for format 12.
+ *
+ * Format 14 adds authored `voids[]`: bounded architectural openings through
+ * flat carrier Regions, with explicit `cuts`, a floor-local `span` and stable
+ * contour edge ids. A document without voids is byte-identical to format 13
+ * apart from the version and the empty `voids` array; there is no format-13
+ * reader.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 13 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 14 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -394,7 +400,13 @@ export type LayoutSpaceOverhead = 'closed' | 'open-to-sky';
  * the ledger keys, and they are the **only** families: a Junction is never
  * named, and Door/Window share the `openings` family because kind is mutable.
  */
-export type LayoutIdentityFamily = 'rooms' | 'junctions' | 'walls' | 'openings' | 'regions';
+export type LayoutIdentityFamily =
+	| 'rooms'
+	| 'junctions'
+	| 'walls'
+	| 'openings'
+	| 'regions'
+	| 'voids';
 
 /** Ledger key order for allocation and for canonical serialization. */
 export const LAYOUT_IDENTITY_FAMILIES = [
@@ -403,6 +415,7 @@ export const LAYOUT_IDENTITY_FAMILIES = [
 	'walls',
 	'openings',
 	'regions',
+	'voids',
 ] as const satisfies readonly LayoutIdentityFamily[];
 
 /**
@@ -426,6 +439,7 @@ export type LayoutIdentityLedger = {
 	walls: Record<string, string>;
 	openings: Record<string, string>;
 	regions: Record<string, string>;
+	voids: Record<string, string>;
 };
 
 /**
@@ -457,11 +471,13 @@ export type LayoutDocumentFields = {
 	openings: LayoutWallOpening[];
 	objects: LayoutObject[];
 	regions: LayoutRegion[];
+	/** Bounded architectural openings through flat carrier Regions (format 14). */
+	voids: LayoutVoid[];
 	identity?: LayoutIdentityLedger;
 };
 
 /**
- * Unbranded format-13 document fields shared by codecs and planners.
+ * Unbranded format-14 document fields shared by codecs and planners.
  *
  * This alias is not evidence that a value is a **stored** document:
  * `LayoutLevelProjection` is structurally compatible with it. Identity functions
@@ -492,7 +508,7 @@ export type LayoutRegion = {
 };
 
 /**
- * One Region's authored shape (format 13).
+ * One Region's authored shape (since format 13).
  *
  * A form is a profile extruded across the footprint and clipped by it: no hips,
  * valleys, dormers or further joints. `azimuth` is a canonical plan angle in
@@ -506,3 +522,58 @@ export type LayoutRegionForm =
 	| { kind: 'flat' }
 	| { kind: 'shed'; rise: number; azimuth: number }
 	| { kind: 'gable'; rise: number; azimuth: number; ridgeOffset: number };
+
+/**
+ * The stable logical ids of one rectangular void's four contour edges, in
+ * canonical ring order (`back`, `right`, `front`, `left`), matching
+ * {@link SurfaceVoid.edgeIds}. `back` faces -local Z and `front` +local Z
+ * before `rotation`; the ids rotate with the contour, so a chord never carries
+ * identity and a moved or resized opening keeps the same reveal edges.
+ */
+export const LAYOUT_VOID_EDGE_IDS = ['back', 'right', 'front', 'left'] as const;
+
+export type LayoutVoidEdgeId = (typeof LAYOUT_VOID_EDGE_IDS)[number];
+
+/**
+ * One rectangular void contour in its Level's plan frame.
+ *
+ * `center` is world X/Z, `width` runs along the contour's local X and `depth`
+ * along its local Z, both strictly positive. `rotation` is canonical radians in
+ * `(-pi, pi]`, turning the local frame about +Y exactly as the Room-unit
+ * rotation turns architecture. A future contour form uses persistent segment
+ * ids; a rectangle is the only form format 14 admits.
+ */
+export type LayoutVoidContour = {
+	kind: 'rectangle';
+	center: LayoutVec2;
+	width: number;
+	depth: number;
+	rotation: number;
+};
+
+/**
+ * One authored architectural opening (format 14).
+ *
+ * A void represents **genuinely absent material**: every flat carrier Region it
+ * names loses that area through its full thickness, and generated Room floor and
+ * lid membranes are cut where the void's span strictly contains their
+ * elevation. `cuts` is explicit and may name Regions on any Level; a carrier
+ * that is not named is never erased (a bridge, landing or balcony), while a
+ * generated membrane has no authored independence and is cut spatially inside
+ * `span`.
+ *
+ * `span` is floor-local to `levelId` (`bottom < top`); the world band is
+ * `level.elevation + span`. Datum edits move the whole opening rigidly with its
+ * Level. A rectangle's edge ids are `front`, `right`, `back`, `left` relative
+ * to its rotation.
+ */
+export type LayoutVoid = {
+	id: string;
+	levelId: string;
+	name?: string;
+	contour: LayoutVoidContour;
+	/** Region ids cut through their full thickness, on any Level. */
+	cuts: string[];
+	/** Floor-local vertical span of the absent material. */
+	span: { bottom: number; top: number };
+};

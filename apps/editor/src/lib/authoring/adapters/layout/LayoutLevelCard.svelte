@@ -158,13 +158,19 @@
 			document.regions.find((region) => region.id === id)?.name ?? 'a surface';
 		const roomName = (id: string) =>
 			document.rooms.find((room) => room.id === id)?.name ?? 'a room';
-		disclosure = levelCarryDisclosure(
+		const carryDisclosure = levelCarryDisclosure(
 			proposal.preview.movement,
 			levelEntityNames(stageScene(snapshot)),
 			regionName,
 			roomName,
 			carry
 		);
+		// ML10: a moved Level carries its openings rigidly, so an opening can stop
+		// reaching a target that stayed behind. The edit is allowed; it is named.
+		disclosure = {
+			...carryDisclosure,
+			warnings: [...carryDisclosure.warnings, ...proposal.preview.openingWarnings]
+		};
 	}
 
 	function preview(text: string): void {

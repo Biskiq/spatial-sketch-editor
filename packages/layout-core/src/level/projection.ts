@@ -10,7 +10,7 @@ import { junctionLevel, layoutJunctionOwnership, roomLevelOf } from '../wall/jun
  * Level projection and splice — the one seam between the stored document and a
  * single-Level working set (F.1 `LAYOUT_WORKING_LEVEL_INPUT`).
  *
- * A projection is a complete format-13 document with exactly one Level. It
+ * A projection is a complete format-14 document with exactly one Level. It
  * carries the stored reference ledger **read-only** (the same object, never a
  * copy the caller may mutate), and it never runs identity promotion: the
  * projection type is not assignable to `LayoutDocument`, so passing one to an
@@ -71,9 +71,15 @@ export function projectLevel(document: LayoutDocument, levelId: string): LayoutL
 	const openings = document.openings.filter((opening) => wallIds.has(opening.wallId));
 	const objects = document.objects.filter((object) => object.levelId === levelId);
 	const regions = document.regions.filter((region) => region.levelId === levelId);
-	// The projection is a derived value: `projectionOf` exists only in the type
-	// system, so the object itself is the exact authored records.
-	return {
+	// A void belongs to its Level like a Region. Its explicit `cuts` may name a
+	// Region on another Level, which the stored document (not a projection) is
+	// the authority for.
+	const voids = document.voids.filter((voidRecord) => voidRecord.levelId === levelId);
+	// The projection is a derived value: its `projectionOf` brand is
+	// **non-enumerable**, so canonical JSON and every shallow copy carry only the
+	// authored records while the runtime can still tell a projection from a
+	// stored document (a projection never re-resolves a cross-Level reference).
+	const projection = {
 		units: document.units,
 		formatVersion: document.formatVersion,
 		levels: [level],
@@ -83,8 +89,16 @@ export function projectLevel(document: LayoutDocument, levelId: string): LayoutL
 		openings,
 		objects,
 		regions,
+		voids,
 		...(document.identity ? { identity: document.identity } : {}),
 	} as LayoutLevelProjection;
+	Object.defineProperty(projection, 'projectionOf', {
+		value: levelId,
+		enumerable: false,
+		writable: false,
+		configurable: false,
+	});
+	return projection;
 }
 
 function spliceRecords<T>(
@@ -241,6 +255,11 @@ export function spliceLevel(
 			document.regions,
 			projection.regions,
 			(region) => region.levelId === levelId,
+		),
+		voids: spliceRecords(
+			document.voids,
+			projection.voids,
+			(voidRecord) => voidRecord.levelId === levelId,
 		),
 	} as LayoutDocument;
 }

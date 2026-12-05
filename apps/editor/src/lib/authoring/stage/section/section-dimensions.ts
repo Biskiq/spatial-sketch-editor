@@ -451,6 +451,9 @@ export function sectionSourceBaseMeters(
 			const region = geometry.regions.find((candidate) => candidate.regionId === sourceId);
 			return region === undefined ? null : baseOf(region);
 		}
+		case 'void':
+			// An opening has no material of its own to dimension.
+			return null;
 		case 'room-floor': {
 			const room = geometry.rooms.find((candidate) => candidate.roomId === sourceId);
 			return room === undefined ? null : room.floorElevation;

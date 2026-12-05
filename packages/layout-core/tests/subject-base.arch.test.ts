@@ -91,6 +91,7 @@ const WORKING_DATUM_OWNERS = new Set([
 	'apps/editor/src/lib/authoring/adapters/layout/layout-contributions.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/opening-placement-session.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/region-ink-session.ts',
+	'apps/editor/src/lib/authoring/adapters/layout/void-ink-session.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/space-create-session.ts',
 	'apps/editor/src/lib/authoring/adapters/layout/stage-pointer.ts',
 	'apps/editor/src/lib/authoring/adapters/light/light-placement-session.ts',

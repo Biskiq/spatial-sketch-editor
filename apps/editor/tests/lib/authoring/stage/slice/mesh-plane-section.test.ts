@@ -75,6 +75,7 @@ function scene(walls: readonly WallSeed[], extra: Partial<LayoutDocumentWallFirs
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: [],
 		...extra
 	};
