@@ -255,8 +255,13 @@ answers `getContext('webgpu')`). Images live under [`evidence/`](./evidence).
 
 1. **Entry** — a rectangular Room (four Walls, 23.9 m²); Wall `•••` → **Unroll the room** draws one
    band with four panels, dashed joins and a label, starting at the selected Wall: `r-room-unroll-strip.png`.
-2. **3D reading** — the same strip with the boundary Walls gone from the shell and the selected
-   panel amber: `r-room-unroll-3d.png`.
+2. **3D reading** — the same strip with the boundary Walls gone from the shell. Entered through
+   **Face this wall**, the selected Wall's panel carries the reading's tint and the Card names it:
+   `r-room-unroll-3d-face.png` (after the ink moved onto the panel; `r-room-unroll-3d.png` is the
+   earlier orbit view).
+   One entry note for the owner: the fit frames the strip's bounds from the current standpoint, so
+   an entry that looks along the strip opens it edge-on until the creator squares up; **Face this
+   wall** before **Unroll the room** is the readable route.
 3. **A panel press selects its Wall** — pressing the second panel moved the Card from Wall 1 to
    Wall 2: `r-room-unroll-panel-press.png`.
 4. **Put back** — Escape closes the selection first (Card closes, strip stays); the next Escape folds
