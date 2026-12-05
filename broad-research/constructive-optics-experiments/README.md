@@ -130,3 +130,8 @@ is [`supplementary-check.reproduced.txt`](./supplementary-check.reproduced.txt).
    radius 1.320869565217 at ω=0.5 and **0.415434782609 at ω=0.25**. Thus smaller fixed
    damping does restore convergence for this one example; the bound is for its constant mode
    alone and is not a universal guarantee for other modes, scenes or stale operators.
+
+
+## Blueprint discriminators
+
+The subsequent planning commission added independent probes for a stale coarse correction, a partially trusted aperture guide, and ordered coverage hits under instance scale. The recorded coefficients, seeds, commands, numerical results and scope are in the [blueprint evidence](../../docs/plans/t2-light-and-form/evidence.md#three-discriminating-probes). These scripts have separate filenames and do not change the original experiments or their outputs. Preserve the evidence page or move this link to its enduring location when the blueprint retires.

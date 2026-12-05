@@ -1,6 +1,6 @@
 # Initial production batch
 
-LF1 and the renderer proof in LF2 can start from the same approved head. Land LF1 first so LF2 uses its saved Views and exact resources. LF3 can prepare its capture/receiver test while LF2 owns the Scene format and Environment surface. Land LF3 after both. Each PR ends with a normal product journey, has one owner for its new state, and requests the repository preflight appropriate to its final head. The planning PR itself changes only documentation.
+After P10 and the existing T2 production foundation close and the applicable slice is approved, LF1 and the renderer proof in LF2 can start from the same accepted head. Land LF1 first so LF2 uses its saved Views and exact resources. LF3 can prepare its capture/receiver test while LF2 owns the Scene format and Environment surface. Land LF3 after both. Each PR ends with a normal product journey, has one owner for its new state, and requests the repository preflight appropriate to its final head. The planning PR contains specifications and isolated research probes.
 
 ## LF1 · An editable room and its controls
 
