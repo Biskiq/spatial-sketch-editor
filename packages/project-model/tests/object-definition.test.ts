@@ -13,7 +13,7 @@ import {
 	planGroupTransform,
 	type ObjectComponent,
 } from '@portfolio/project-model/scene-planning';
-import type { SceneFormEntity } from '@portfolio/project-model/scene';
+import type { SceneDocument, SceneFormEntity } from '@portfolio/project-model/scene';
 import {
 	CAMERA_UNIT_FORMAT_VERSION,
 	EXPERIENCE_UNIT_FORMAT_VERSION,
@@ -57,7 +57,13 @@ const initial: SceneFormEntity = {
 	},
 };
 
-async function setup(layout = createEmptyWallFirstLayoutDocument(), form = initial) {
+async function setup({
+	layout = createEmptyWallFirstLayoutDocument(),
+	entities = [initial],
+	clusters,
+}: Partial<Pick<SceneDocument, 'entities' | 'clusters'>> & {
+	layout?: ReturnType<typeof createEmptyWallFirstLayoutDocument>;
+} = {}) {
 	const source = await createProjectEnvelope({
 		id: 'table-project',
 		name: 'Assembly witness',
@@ -70,7 +76,8 @@ async function setup(layout = createEmptyWallFirstLayoutDocument(), form = initi
 				formatVersion: SCENE_UNIT_FORMAT_VERSION,
 				textures: [],
 				materials: [],
-				entities: [form],
+				entities,
+				...(clusters === undefined ? {} : { clusters }),
 			},
 		},
 		camera: {
@@ -172,6 +179,21 @@ function part(id: string, name: string, x: number, z: number): ObjectComponent {
 }
 
 describe('local object definitions', () => {
+	it('requires Ungroup before promoting a group member and preserves the accepted source', async () => {
+		const other = { ...initial, id: 'bench', name: 'Bench' };
+		const host = await setup({
+			entities: [initial, other],
+			clusters: [{ id: 'furniture', name: 'Furniture', memberIds: [initial.id, other.id] }],
+		});
+		const before = host.current();
+		expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({
+			kind: 'rejected',
+			code: 'already-grouped',
+			message: 'Ungroup this form before making it an assembly.',
+		});
+		expect(host.current()).toBe(before);
+	});
+
 	it('refuses legacy group motion and copying for an assembly with captured contact', async () => {
 		const host = await setup();
 		await host.apply({ action: 'promote' }, promotion);
@@ -237,7 +259,7 @@ describe('local object definitions', () => {
 					intendedGaps: [],
 				});
 			}
-			const host = await setup(layout, { ...initial, position: [1, pivotY, 2] });
+			const host = await setup({ layout, entities: [{ ...initial, position: [1, pivotY, 2] }] });
 			expect(await host.apply({ action: 'promote' }, promotion)).toMatchObject({
 				kind: 'admitted',
 			});

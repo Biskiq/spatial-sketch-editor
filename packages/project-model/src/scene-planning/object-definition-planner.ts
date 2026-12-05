@@ -207,6 +207,9 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 		) {
 			return refuse('unsupported-object', 'Choose an upright native form with a catalogue Finish.');
 		}
+		if (scene.clusters?.some((cluster) => cluster.memberIds.includes(root.id))) {
+			return refuse('already-grouped', 'Ungroup this form before making it an assembly.');
+		}
 		const definitionId = take('object-definition');
 		const id = take('object-component');
 		if (
