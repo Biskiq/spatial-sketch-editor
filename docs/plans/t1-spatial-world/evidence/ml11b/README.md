@@ -31,6 +31,15 @@ schema version. SP3's floor-backed Space follows as format 16; this slice does n
   and headroom for both chains and Circles. The retired `wall-horizon.ts` refusal is gone: a Wall may
   now start at any horizon. A pre-ML11b payload that names neither a base nor headroom still takes
   the historical 3 m default; an explicit `baseOffset: 0` opts into horizon inheritance.
+- Ink targeting: every Junction and Wall projects on its own base, and connection targets are
+  filtered to the working base. Coincident plan marks on another base are never offered as a
+  Junction or host snap, so a projected snap identity cannot acquire shared topology. Typed and Box
+  points classify against the same working base. An explicit host or Junction anchor on another
+  base fails closed with `junction_mixed_base`.
+- Chain noding: `validateEndpointHostSnaps` refuses a declared host or Junction anchor on another
+  base (same Level and offset), and `nextNodingFix` ignores a different-base pair even if a caller
+  reaches it with a forged declaration. Same-base snapping, splitting and T-junction adoption are
+  unchanged.
 - G0: the shared `ml11a-g0-corpus` digest projects only `formatVersion` back to the frozen format 14
   in objects and embedded canonical JSON strings, and only for the known additive versions 14, 15 and
   16. An additive format bump therefore moves no digest; every other byte, including the
@@ -50,6 +59,46 @@ All are executable in `packages/layout-core/tests/ml11b-walls-any-surface.test.t
 | E1b band case for a different-base pair meeting by abutment | `keeps each base's bands for a different-base abutment` |
 | G0 at offset 0 | `compiles an absent offset and an explicit zero identically` |
 
+Production-authoring evidence is in `packages/layout-core/tests/ml11b-authored-surfaces.test.ts`.
+It authors a floor slab with `planCreateRegion`, then plans the closet, mezzanine and slab partition
+with `planWallChain`; the mezzanine and closet share plan corners on different bases, and the
+partition host-nodes the actual slab-base Walls and divides the raised Room. Base-aware Ink targets
+and typed points are covered by `apps/editor/tests/lib/authoring/adapters/layout-ink-base-targeting.test.ts`.
+
+## Retained-delta qualification
+
+`packages/layout-core/tests/ml11b-retained-mixed.test.ts` builds a 120-Wall document with alternating
+base-0 and base-2.6 Rooms through `planWallChain`, edits one Wall, and compares the raised-document
+fallback with the fresh compiler and with a same-size flat control.
+
+- Correctness: fallback Wall, Junction and Room geometry equals the fresh compile.
+- Locality: the fallback evaluated 1 Wall and reused 119; the flat control also evaluated 1 and
+  reused 119. The datum-relative delta is bypassed, but the base-aware full compiler retains every
+  untouched Wall.
+- Cost (macOS host, 120 Walls, 9 samples, median): fallback 1.29 ms, fresh 12.26 ms. The test keeps
+  no product latency budget; it asserts only that the representative fallback is not an order of
+  magnitude slower than a cold fresh pass. No optimization is warranted by this evidence.
+
+## Live WebGPU journey
+
+`apps/editor/tests/e2e/p6-stage/run-ml11b-live.mjs` drives the local editor on an empty admitted
+project seeded by `apps/editor/tests/e2e/ml11b-live-seed.ts`. Evidence is in
+`apps/editor/tests/e2e/p6-stage/evidence/ml11b-live/`.
+
+1. The observed Stage backend is `webgpu`; the Height Sheet moves from 0.00 m to 2.60 m.
+2. Ink is armed at that horizon. Five clicks continue one chain around a concave ring, then **Close
+   ring** commits it. The saved Layout has five Walls, all `baseOffset: 2.6`, and one Room.
+3. The selected Wall's Card height changes from 3.0 m to 2.8 m.
+4. Save reports `saved`; `saved-project.json` is format 15 and carries all five bases and the edited
+   height. Reload returns the `webgpu` Stage with Room 1 present.
+
+Captures: `01-open.png`, `02-height-2.6.png`, `03-chain-hover.png`, `04-chain-finished.png`,
+`05-wall-edited.png`, `06-reloaded.png`; `journey.json` records the clicks, saved facts and reload.
+The run also logged one cutaway diagnostic: the Height Sheet's cut plane equals the new Wall base,
+so the cap group for one Wall is open and its edges are drawn without a filled cap. Geometry,
+topology, Save and reload are unaffected; this is the slice's base-plane cap limitation, not a
+targeting or noding failure.
+
 The Ink rules, the absent-versus-zero chain replay and the horizon intent wire are covered by
 `apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts`. Lifecycle preservation, the
 base-only Junction retention case, the raised-Wall fresh differential and open-Space placement are
@@ -59,22 +108,26 @@ cases in the ML11b suite.
 
 ```text
 npx vitest run packages/layout-core/tests/ml11b-walls-any-surface.test.ts \
+  packages/layout-core/tests/ml11b-authored-surfaces.test.ts \
+  packages/layout-core/tests/ml11b-retained-mixed.test.ts \
   packages/layout-core/tests/ml11a-base-classes.test.ts \
   packages/layout-core/tests/layout-voids.test.ts \
   packages/layout-core/tests/ml11a-g0-differential.test.ts \
   packages/layout-core/tests/layout-curve-correspondence.test.ts
-# Test Files 5 passed (5) · Tests 145 passed (145)
+# Test Files 7 passed (7) · Tests 150 passed (150)
 
-npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts
-# Test Files 1 passed (1) · Tests 5 passed (5)
+npx vitest run apps/editor/tests/lib/authoring/adapters/layout-ink-horizon.test.ts \
+  apps/editor/tests/lib/authoring/adapters/layout-ink-base-targeting.test.ts
+# Test Files 2 passed (2) · Tests 10 passed (10)
 
 npm run check:layout-core     # tsc --noEmit, exit 0
 npm run check                 # svelte-check: 0 errors, 9 warnings
-npx biome ci .                # 1681 files checked, 0 errors, 15 warnings
+npx biome ci .                # 1688 files checked, 0 errors, 15 pre-existing warnings
 npm run check:docs            # exit 0
+npm run test:fast             # 659 files, 7557 tests, exit 0
+npm run test:arch             # 17 files, 464 tests, exit 0
 ```
 
-`npm run test:arch -- --maxWorkers=1 --testTimeout=180000` passed all 463 tests in 17 files, exit 0.
 The required PR preflight then caught two incremental-path regressions: the raised-Wall retained
 guard materialized every source Wall, and a precise height edit dropped the authored base. The
 guard now reads only the COW-dirtied Walls, and scalar edits preserve the base; the 100-Room
@@ -94,8 +147,11 @@ files and functions, and the compiler entry was removed because it is now below 
 
 ## Limits
 
-- No running editor session was driven: the Ink wiring is covered by unit tests, not a live pointer
-  gesture.
+- The live journey uses a 3D Stage reading. In Plan, the working-plane ray at a raised horizon
+  reports "That press does not land on the working plane" on this host; Plan projection of raised
+  subjects is covered by the unit targeting tests, not by a live Plan gesture.
+- The cutaway base-plane cap diagnostic above is left as an observed limitation. It did not affect
+  the authored source, the compiled Room, Save or reload.
 - Format 15 is not merged. This branch is based on merged ML11a `5e6a8dfc0` (`origin/main`); the
   preferred merge order is ML11b then SP3, so SP3 follows with format 16.
 - The plan's `ML11b` status stays “remaining” until this branch merges.

@@ -120,19 +120,33 @@ export function junctionMarkDistance(
 	return Math.hypot(css[0] - left, css[1] - top);
 }
 
-/** Every Junction and Wall of the accepted source, projected once. */
+/**
+ * Every Junction and Wall of the accepted source, projected once on its own
+ * base. A different-base subject therefore keeps its true projected mark even
+ * when it shares plan coordinates with the working base (ML11b).
+ */
 export function projectedScene(
 	document: LayoutDocumentWallFirst,
 	adapterContext: StageAdapterContext,
-	y = adapterContext.snapshot.domain.datumMeters,
+	fallbackBaseY = adapterContext.snapshot.domain.datumMeters,
 ): {
 	junctions: readonly ProjectedJunction[];
 	walls: readonly ProjectedWall[];
 } {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
+	const domain = adapterContext.snapshot.domain;
+	const compiledJunctionIds = new Set(
+		(domain.geometry.junctions ?? []).map((junction) => junction.junctionId),
+	);
+	const compiledWallIds = new Set(domain.geometry.walls.map((wall) => wall.wallId));
+	const junctionBase = (junctionId: string): number =>
+		compiledJunctionIds.has(junctionId) ? junctionBaseY(domain, junctionId) : fallbackBaseY;
+	const wallBase = (wallId: string): number =>
+		compiledWallIds.has(wallId) ? wallBaseY(domain, wallId) : fallbackBaseY;
 	const junctions: ProjectedJunction[] = [];
 	for (const junction of document.junctions) {
-		const css = adapterContext.project([junction.point[0], y, junction.point[1]]);
+		const base = junctionBase(junction.id);
+		const css = adapterContext.project([junction.point[0], base, junction.point[1]]);
 		if (css === null) continue;
 		junctions.push({
 			id: junction.id,
@@ -141,6 +155,7 @@ export function projectedScene(
 				css[1] - adapterContext.evaluation.rect.top,
 			],
 			point: [junction.point[0], junction.point[1]],
+			base,
 		});
 	}
 	const walls: ProjectedWall[] = [];
@@ -158,8 +173,9 @@ export function projectedScene(
 		const start = junctionById.get(wall.startJunctionId)?.point;
 		const end = junctionById.get(wall.endJunctionId)?.point;
 		if (start === undefined || end === undefined) continue;
-		const startCss = adapterContext.project([start[0], y, start[1]]);
-		const endCss = adapterContext.project([end[0], y, end[1]]);
+		const base = wallBase(wall.id);
+		const startCss = adapterContext.project([start[0], base, start[1]]);
+		const endCss = adapterContext.project([end[0], base, end[1]]);
 		if (startCss === null || endCss === null) continue;
 		let path: readonly LayoutVec2[] | undefined;
 		let pathCss: readonly (readonly [number, number])[] | undefined;
@@ -177,7 +193,7 @@ export function projectedScene(
 				if (!near(worldPath.at(-1)!, end)) worldPath.push([end[0], end[1]]);
 				const cssPath: (readonly [number, number])[] = [];
 				for (const point of worldPath) {
-					const projected = adapterContext.project([point[0], y, point[1]]);
+					const projected = adapterContext.project([point[0], base, point[1]]);
 					if (projected === null) {
 						cssPath.length = 0;
 						break;
@@ -196,6 +212,7 @@ export function projectedScene(
 			endCss: localCss(endCss),
 			start: [start[0], start[1]],
 			end: [end[0], end[1]],
+			base,
 			...(path === undefined || pathCss === undefined ? {} : { path, pathCss }),
 		});
 	}

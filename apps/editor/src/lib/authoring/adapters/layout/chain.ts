@@ -112,8 +112,11 @@ export function closeChainDraft(draft: ChainDraft): ChainDraft | ChainDraftRefus
 export function classifyTypedChainPoint(
 	document: LayoutDocumentWallFirst,
 	point: LayoutVec2,
+	baseOffset: number,
+	levelId: string,
 ): ChainDraftPoint {
 	for (const junction of document.junctions) {
+		if (!junctionOnBase(document, junction.id, baseOffset, levelId)) continue;
 		if (coincidesAsJunction(point, junction.point)) {
 			return {
 				point: [junction.point[0], junction.point[1]],
@@ -123,6 +126,7 @@ export function classifyTypedChainPoint(
 	}
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	for (const wall of document.walls) {
+		if (wall.levelId !== levelId || (wall.baseOffset ?? 0) !== baseOffset) continue;
 		const start = junctionById.get(wall.startJunctionId)?.point;
 		const end = junctionById.get(wall.endJunctionId)?.point;
 		if (start === undefined || end === undefined) continue;
@@ -133,6 +137,22 @@ export function classifyTypedChainPoint(
 		return { point: [point[0], point[1]], target: { kind: 'host', wallId: wall.id } };
 	}
 	return { point: [point[0], point[1]], target: { kind: 'free' } };
+}
+
+/** Whether a Junction's class is the chain's base: same Level and offset. */
+function junctionOnBase(
+	document: LayoutDocumentWallFirst,
+	junctionId: string,
+	baseOffset: number,
+	levelId: string,
+): boolean {
+	const incident = document.walls.find(
+		(wall) => wall.startJunctionId === junctionId || wall.endJunctionId === junctionId,
+	);
+	return (
+		incident === undefined ||
+		(incident.levelId === levelId && (incident.baseOffset ?? 0) === baseOffset)
+	);
 }
 
 /**
@@ -153,6 +173,8 @@ export function boxChainDraft(
 	document: LayoutDocumentWallFirst,
 	first: ChainDraftPoint,
 	opposite: ChainDraftPoint,
+	baseOffset: number,
+	levelId: string,
 ): ChainDraft | ChainDraftRefusal {
 	const [ax, az] = first.point;
 	const [cx, cz] = opposite.point;
@@ -168,9 +190,9 @@ export function boxChainDraft(
 	return {
 		points: [
 			{ point: [ax, az], target: first.target },
-			classifyTypedChainPoint(document, [cx, az]),
+			classifyTypedChainPoint(document, [cx, az], baseOffset, levelId),
 			{ point: [cx, cz], target: opposite.target },
-			classifyTypedChainPoint(document, [ax, cz]),
+			classifyTypedChainPoint(document, [ax, cz], baseOffset, levelId),
 		],
 		closed: true,
 	};

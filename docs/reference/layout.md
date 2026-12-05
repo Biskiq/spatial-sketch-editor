@@ -185,6 +185,10 @@ else `min(3 m, headroom to the next Level)`. The compiled `CompiledPhysicalWall.
 `CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps the
 compiled G0 behavioural output byte-identical in every field but the schema version (the shared
 oracle projects that one field). An authored explicit `baseOffset: 0` stays explicit in the document.
+Ink projects every Junction and Wall on its own base and offers only working-base subjects as
+Junction or host connection targets. A declared host or Junction anchor on another base is refused
+(`junction_mixed_base`), and chain noding ignores a different-base pair, so a plan overlap remains
+the independent cross-class relationship the band rules above decide.
 
 ## Spaces (persisted Room records)
 

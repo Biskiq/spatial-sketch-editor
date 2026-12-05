@@ -84,6 +84,8 @@ export type WallChainRejectionCode =
 	| 'room_reconciliation_rejected'
 	| 'captured_id_in_use'
 	| 'invalid_candidate_document'
+	/** ML11b — a declared Junction or host Wall stands on another base. */
+	| 'junction_mixed_base'
 	| 'candidate_does_not_compile';
 
 export type WallChainRejection = {

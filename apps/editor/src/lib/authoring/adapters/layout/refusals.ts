@@ -153,6 +153,8 @@ export function wallRefusalWords(
 			return 'This point is too close to the top’s apex or its low end to cut exactly. Cut at the apex or a little further away.';
 		case 'room_ceiling_changed':
 			return `This would change the ceiling of ${quoted(subjects.roomName, 'a Room')}. Adjust the Wall’s top first.`;
+		case 'junction_mixed_base':
+			return "A Wall cannot attach to a Wall on a different base. Move this line clear, or edit the other Wall's base first.";
 		case 'duplicate_junction_point':
 		case 'duplicate_joined_wall':
 		case 'junction_point_mismatch':

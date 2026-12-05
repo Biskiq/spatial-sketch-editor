@@ -22,8 +22,11 @@ export type InkTargetState = {
 	readonly memory: { readonly wallMode: string };
 	readonly draft: () => ChainDraft;
 	readonly document: LayoutDocumentWallFirst;
-	/** ML8: the working Level's datum, the plane Ink draws on. */
-	readonly datumMeters: number;
+	/**
+	 * ML11b: the world elevation of the working Wall base. A target on another
+	 * base is never offered as a connection, even when plan projection overlaps.
+	 */
+	readonly workingBaseMeters: () => number;
 	readonly linePreviewBase: () => ChainDraft;
 	readonly setSnap: (winner: LayoutSnapWinner | null) => void;
 };
@@ -41,11 +44,12 @@ export function inkTargetAt(
 	const draft = state.draft();
 	const document = state.document;
 	const linePreviewBase = state.linePreviewBase;
+	const workingBase = state.workingBaseMeters();
 	const start =
 		memory.wallMode === 'line' && draft.points.length >= 3 ? draft.points[0] : undefined;
 	if (start !== undefined) {
 		const { left, top } = adapterContext.evaluation.rect;
-		const projected = adapterContext.project([start.point[0], state.datumMeters, start.point[1]]);
+		const projected = adapterContext.project([start.point[0], workingBase, start.point[1]]);
 		if (
 			projected !== null &&
 			Math.hypot(css[0] + left - projected[0], css[1] + top - projected[1]) <=
@@ -55,7 +59,14 @@ export function inkTargetAt(
 			return { ...start, css };
 		}
 	}
-	const projected = projectedScene(document, adapterContext, state.datumMeters);
+	// Only the working base can be a connection target. Different-base subjects
+	// keep their own projected marks in the overlay, but a projected identity
+	// from another base must never become a shared Junction or host.
+	const scene = projectedScene(document, adapterContext, workingBase);
+	const projected = {
+		junctions: scene.junctions.filter((junction) => junction.base === workingBase),
+		walls: scene.walls.filter((wall) => wall.base === workingBase),
+	};
 	const hit = classifyInkPointerTarget({
 		css,
 		junctions: projected.junctions,
@@ -67,7 +78,7 @@ export function inkTargetAt(
 		state.setSnap({ point: junction.point, kind: 'junction', name: 'Junction' });
 		return { target: hit, point: junction.point, css };
 	}
-	const point = pointerDatumPoint(adapterContext, css, state.datumMeters);
+	const point = pointerDatumPoint(adapterContext, css, workingBase);
 	if (point === null) return null;
 	if (hit?.kind === 'host') {
 		const wall = projected.walls.find((candidate) => candidate.id === hit.wallId);
@@ -91,15 +102,35 @@ export function inkTargetAt(
 		anchor: linePreviewBase().points.at(-1)?.point ?? null,
 		drafting,
 	});
-	if (winner !== null) {
-		if (winner.kind === 'junction') {
+	// Grid and guide snaps have no subject identity, so they stay valid on any
+	// base. Only a Junction or Wall winner can carry a different-base identity.
+	let sameBaseWinner: LayoutSnapWinner | null = winner;
+	if (
+		winner?.kind === 'junction' &&
+		!projected.junctions.some(
+			(candidate) =>
+				Math.hypot(candidate.point[0] - winner.point[0], candidate.point[1] - winner.point[1]) <=
+				1e-9,
+		)
+	)
+		sameBaseWinner = null;
+	else if (
+		winner?.kind === 'wall-span' &&
+		(winner.wallId === undefined ||
+			!projected.walls.some((candidate) => candidate.id === winner.wallId))
+	)
+		sameBaseWinner = null;
+	if (sameBaseWinner !== null) {
+		if (sameBaseWinner.kind === 'junction') {
 			const junction = projected.junctions.find(
 				(candidate) =>
-					Math.hypot(candidate.point[0] - winner.point[0], candidate.point[1] - winner.point[1]) <=
-					1e-9,
+					Math.hypot(
+						candidate.point[0] - sameBaseWinner.point[0],
+						candidate.point[1] - sameBaseWinner.point[1],
+					) <= 1e-9,
 			);
 			if (junction !== undefined) {
-				state.setSnap(winner);
+				state.setSnap(sameBaseWinner);
 				return {
 					target: { kind: 'junction', junctionId: junction.id },
 					point: junction.point,
@@ -107,19 +138,23 @@ export function inkTargetAt(
 				};
 			}
 		}
-		if (winner.kind === 'wall-span' && winner.wallId !== undefined) {
-			const wall = projected.walls.find((candidate) => candidate.id === winner.wallId);
+		if (sameBaseWinner.kind === 'wall-span' && sameBaseWinner.wallId !== undefined) {
+			const wall = projected.walls.find((candidate) => candidate.id === sameBaseWinner.wallId);
 			if (wall !== undefined) {
-				state.setSnap(winner);
-				return { target: { kind: 'host', wallId: wall.id }, point: winner.point, css };
+				state.setSnap(sameBaseWinner);
+				return {
+					target: { kind: 'host', wallId: wall.id },
+					point: sameBaseWinner.point,
+					css,
+				};
 			}
 		}
-		if (freePointWouldCreateContact(winner.point, projected)) {
+		if (freePointWouldCreateContact(sameBaseWinner.point, projected)) {
 			state.setSnap(null);
 			return { target: { kind: 'free' }, point: [point[0], point[1]], css };
 		}
-		state.setSnap(winner);
-		return { target: { kind: 'free' }, point: winner.point, css };
+		state.setSnap(sameBaseWinner);
+		return { target: { kind: 'free' }, point: sameBaseWinner.point, css };
 	}
 	state.setSnap(null);
 	return { target: { kind: 'free' }, point: [point[0], point[1]], css };

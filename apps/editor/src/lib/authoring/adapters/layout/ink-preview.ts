@@ -159,9 +159,17 @@ export function boxPreviewDraft(
 	draft: ChainDraft,
 	press: InkPreviewPress,
 	hover: InkPointerTarget | null,
+	baseOffset: number,
+	levelId: string,
 ): ChainDraft | null {
 	const anchor = boxAnchor(draft, press);
 	if (anchor === null || hover === null) return null;
-	const box = boxChainDraft(document, anchor, { point: hover.point, target: hover.target });
+	const box = boxChainDraft(
+		document,
+		anchor,
+		{ point: hover.point, target: hover.target },
+		baseOffset,
+		levelId,
+	);
 	return 'points' in box ? box : null;
 }

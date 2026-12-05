@@ -1,0 +1,255 @@
+{
+  "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+  "name": "ML11b live raised Wall",
+  "version": 2,
+  "updatedAt": "2026-12-05T23:08:56.027Z",
+  "document": {
+    "formatVersion": 1,
+    "id": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+    "name": "ML11b live raised Wall",
+    "acceptedRevision": {
+      "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+      "revisionId": "aaa542b3-b5a5-4526-8f11-567a7ee3836c"
+    },
+    "dependencyLock": {
+      "formatVersion": 1,
+      "entries": []
+    },
+    "units": {
+      "layout": {
+        "header": {
+          "domain": "layout",
+          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:layout",
+          "formatVersion": 15,
+          "contentRevision": "sha256-d299fb4a765bfee11cb1556a47a30a5923fee49f716b04a4b7e58a54a871f3d3"
+        },
+        "data": {
+          "units": "meters",
+          "formatVersion": 15,
+          "levels": [
+            {
+              "id": "floor",
+              "name": "Floor",
+              "elevation": 0
+            }
+          ],
+          "junctions": [
+            {
+              "id": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "point": [
+                -1.5,
+                1
+              ]
+            },
+            {
+              "id": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "point": [
+                0.5,
+                1
+              ]
+            },
+            {
+              "id": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "point": [
+                1.5,
+                2.5
+              ]
+            },
+            {
+              "id": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "point": [
+                0.5,
+                4
+              ]
+            },
+            {
+              "id": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "point": [
+                -1.2923507017926443,
+                3.818439926545028
+              ]
+            }
+          ],
+          "walls": [
+            {
+              "id": "wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "endJunctionId": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "thickness": 0.2,
+              "height": 3,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            },
+            {
+              "id": "wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "endJunctionId": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "thickness": 0.2,
+              "height": 3,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            },
+            {
+              "id": "wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "endJunctionId": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "thickness": 0.2,
+              "height": 3,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            },
+            {
+              "id": "wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "endJunctionId": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "thickness": 0.2,
+              "height": 3,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            },
+            {
+              "id": "wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "levelId": "floor",
+              "baseOffset": 2.6,
+              "startJunctionId": "junction-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "endJunctionId": "junction-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "thickness": 0.2,
+              "height": 2.8,
+              "top": {
+                "kind": "level"
+              },
+              "centerline": {
+                "kind": "line"
+              }
+            }
+          ],
+          "rooms": [
+            {
+              "id": "room.6:4:face51:wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F51:wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445-F.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+              "name": "Room 1",
+              "boundary": [
+                {
+                  "wallId": "wall-chain-1.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "direction": "forward"
+                },
+                {
+                  "wallId": "wall-chain-2.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "direction": "forward"
+                },
+                {
+                  "wallId": "wall-chain-3.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "direction": "forward"
+                },
+                {
+                  "wallId": "wall-chain-4.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "direction": "forward"
+                },
+                {
+                  "wallId": "wall-chain-5.1e3ead2b-d93a-4e06-b4e8-0a217fcac445",
+                  "direction": "forward"
+                }
+              ],
+              "virtualEdges": [],
+              "overhead": "closed"
+            }
+          ],
+          "openings": [],
+          "objects": [],
+          "regions": [],
+          "voids": [],
+          "identity": {
+            "cursor": 0,
+            "rooms": {},
+            "junctions": {},
+            "walls": {},
+            "openings": {},
+            "regions": {},
+            "voids": {}
+          }
+        }
+      },
+      "scene": {
+        "header": {
+          "domain": "scene",
+          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:scene",
+          "formatVersion": 17,
+          "contentRevision": "sha256-c6748676b0bf9570b331c913dde6c361fdaade01fd3e689f56f07bec4df27487"
+        },
+        "data": {
+          "formatVersion": 17,
+          "textures": [],
+          "materials": [],
+          "entities": []
+        }
+      },
+      "camera": {
+        "header": {
+          "domain": "camera",
+          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:camera",
+          "formatVersion": 1,
+          "contentRevision": "sha256-bc34d5cbec17db2aed8857f8d0489e4917e5832839aeec337e42934abca17df0"
+        },
+        "data": {
+          "formatVersion": 1,
+          "views": [],
+          "connections": []
+        }
+      },
+      "experience": {
+        "header": {
+          "domain": "experience",
+          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:experience",
+          "formatVersion": 4,
+          "contentRevision": "sha256-6330329d2f6c7a92008f553b1cc3c5de6ff34588bd6cb896e9b75d955d9667bb"
+        },
+        "data": {
+          "formatVersion": 4,
+          "experiences": []
+        }
+      },
+      "resources": {
+        "header": {
+          "domain": "resources",
+          "unitId": "23192509-2e0f-4153-a41c-54b3ba87f3b4:resources",
+          "formatVersion": 5,
+          "contentRevision": "sha256-ac2169024e15277aeeb9ddbe5c022c009ab8a7d4d6aef166fd14abc744952a41"
+        },
+        "data": {
+          "formatVersion": 5,
+          "resources": []
+        }
+      }
+    }
+  },
+  "sourceFormat": "unit-envelope-v1",
+  "savedBaseToken": "saved-base:bded48f1-b917-49b3-a942-1435836c6c7c",
+  "savedRevision": {
+    "projectId": "23192509-2e0f-4153-a41c-54b3ba87f3b4",
+    "revisionId": "aaa542b3-b5a5-4526-8f11-567a7ee3836c"
+  },
+  "savedSourceContentId": "sha256-6a25afc1eb2a2d405f8568fe7cd72dac8bef6b1b7252be375eea72073aaeb3fd"
+}

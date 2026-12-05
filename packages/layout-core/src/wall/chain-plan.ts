@@ -63,11 +63,9 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 	const levelIssue = layoutWorkingLevelIssue(options.baseline, options.levelId);
 	if (levelIssue !== null)
 		return reject({ code: 'invalid_candidate_document', message: levelIssue });
-
 	// ML11b — one base and one height for the whole compound gesture.
 	const base = resolveChainBase(options.baseOffset);
 	if (typeof base !== 'number') return reject(base.rejection);
-
 	// --- draft normalization -------------------------------------------------
 	const points = options.points.map((point) => [...point] as LayoutVec2);
 	if (points.some((point) => point.some((value) => !Number.isFinite(value)))) {
@@ -101,8 +99,8 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 		declaredAnchorByPointIndex.set(snap.pointIndex, snap.junctionId);
 	}
 	for (const [pointIndex, junctionId] of declaredAnchorByPointIndex) {
-		const declared = baselineJunctionById.get(junctionId);
-		const point = points[pointIndex];
+		const declared = baselineJunctionById.get(junctionId),
+			point = points[pointIndex];
 		if (!declared || !point) {
 			return reject({
 				code: 'invalid_candidate_document',
@@ -212,6 +210,8 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 	// the Junction anchors above already follow).
 	const hostValidation = validateEndpointHostSnaps({
 		baseline: options.baseline,
+		base,
+		levelId: options.levelId,
 		resolved,
 		legs: legEndpoints.map((leg) => ({ start: leg.start.point, end: leg.end.point })),
 		declaredJunctionByPointIndex: declaredAnchorByPointIndex,

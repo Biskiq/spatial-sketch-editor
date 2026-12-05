@@ -99,7 +99,6 @@ import {
 } from './ink-preview';
 
 const _EMPTY_CANDIDATE_GEOMETRY: CandidatePaperGeometry = { polygons: [], segments: [] };
-
 /** The Ink task as the binding drives it, across every reading it carries. */
 export type InkSession = {
 	/** The Ink pointer contract: contributed reading, Opening reading or Wall reading. */
@@ -138,7 +137,6 @@ export type InkSession = {
 	 */
 	release(): void;
 };
-
 export function createInkSession(
 	ports: Omit<LayoutSessionPorts, 'publish'> & {
 		readonly opening: OpeningPlacementSession;
@@ -209,12 +207,15 @@ export function createInkSession(
 	const linePreviewBase = (): ChainDraft => linePreviewBaseOf(draft, inkPress);
 	const linePreviewDraft = (): ChainDraft => linePreviewDraftOf(draft, inkPress, inkHover);
 	const wallHorizon = () => wallHorizonOf(services.stage.heightSheet());
+	const typedChainPoint = (point: LayoutVec2) =>
+		classifyTypedChainPoint(document, point, wallHorizon().baseOffset, levelId);
 	const planInkDraft = (target: ChainDraft, arc?: WallChainArc): ChainPlanPreview =>
 		planInkDraftOf(document, target, chainCapture, levelId, memory, wallHorizon(), arc);
 	const arcApexAt = (point: LayoutVec2): LayoutVec2 | null => arcApexAtOf(point, draft);
 	const circlePreviewPoints = () => circlePreviewPointsOf(draft, inkPress, inkHover);
 	const boxAnchor = () => boxAnchorOf(draft, inkPress);
-	const boxPreviewDraft = () => boxPreviewDraftOf(document, draft, inkPress, inkHover);
+	const boxPreviewDraft = () =>
+		boxPreviewDraftOf(document, draft, inkPress, inkHover, wallHorizon().baseOffset, levelId);
 	const circlePlanInput = {
 		document: () => document,
 		capture: () => chainCapture,
@@ -278,14 +279,15 @@ export function createInkSession(
 		memory,
 		draft: () => draft,
 		document,
-		datumMeters: ports.datumMeters,
+		workingBaseMeters: () => ports.datumMeters + wallHorizon().baseOffset,
 		linePreviewBase,
 		setSnap: (winner: LayoutSnapWinner | null) => {
 			inkSnapWinner = winner;
 		},
 	};
 	const arcHoverAt = (context: StageAdapterContext, css: readonly [number, number]) =>
-		(pointerDatumPoint(context, css, ports.datumMeters)?.slice(0, 2) ?? null) as LayoutVec2 | null;
+		(pointerDatumPoint(context, css, targetState.workingBaseMeters())?.slice(0, 2) ??
+			null) as LayoutVec2 | null;
 	const inkTargetAt = (adapterContext: StageAdapterContext, css: readonly [number, number]) =>
 		inkTargetAtOf(targetState, adapterContext, css);
 	const circleCommitInput = {
@@ -372,7 +374,7 @@ export function createInkSession(
 	 * stays so the creator can name another opposite corner.
 	 */
 	function commitBox(first: ChainDraftPoint, opposite: ChainDraftPoint): void {
-		const box = boxChainDraft(document, first, opposite);
+		const box = boxChainDraft(document, first, opposite, wallHorizon().baseOffset, levelId);
 		if (!('points' in box)) {
 			inkNotice = box.message;
 			return;
@@ -411,7 +413,6 @@ export function createInkSession(
 		refreshInkPreview();
 		publish();
 	}
-
 	/** Drop the live chain and its proposal, exactly once. */
 	function clearChain(): void {
 		draft = EMPTY_CHAIN_DRAFT;
@@ -426,7 +427,6 @@ export function createInkSession(
 		inkProposal = null;
 		publish();
 	}
-
 	/** The chapter the palette reads: the live binding's own state. */
 	function publish(): void {
 		if (!ports.inkTaskOpen()) {
@@ -597,7 +597,7 @@ export function createInkSession(
 					publish();
 					return;
 				}
-				const next = classifyTypedChainPoint(document, parsed.point);
+				const next = typedChainPoint(parsed.point);
 				appendInkPoint(next);
 			},
 			setOptions: (options) => {
