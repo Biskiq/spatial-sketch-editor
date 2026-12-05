@@ -104,7 +104,7 @@ export type LayoutSessionPorts = {
 	/** Publish the palette's chapter (the binding's own live state). */
 	readonly publish: () => void;
 	/** Install one created Layout subject as the selection, by id, on the fresh source. */
-	readonly select: (sourceKind: 'wall' | 'opening' | 'region', sourceId: string) => void;
+	readonly select: (sourceKind: 'wall' | 'opening' | 'region' | 'void', sourceId: string) => void;
 	/** The filtered Paper drawing for one planner candidate document. */
 	readonly candidatePaper: (
 		document: LayoutDocumentWallFirst,

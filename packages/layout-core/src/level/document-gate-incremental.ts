@@ -38,6 +38,7 @@ const FAMILY_ARRAYS = [
 	'openings',
 	'objects',
 	'regions',
+	'voids',
 ] as const;
 
 /**
@@ -165,7 +166,7 @@ export function incrementalStructure(
 	// Step 1 — every family in authored order, reusing unchanged parsed records.
 	const families = assembleFamilies(state, next, levelDiff.change, counters);
 	if (!families) return fallbackResult(issues, counters);
-	const { junctions, walls, rooms, openings, objects, regions, changes } = families;
+	const { junctions, walls, rooms, openings, objects, regions, voids, changes } = families;
 	// Build the current index once from canonical records. It is a map, not a
 	// validation pass: only the changed records below are checked against it.
 	const document: LayoutDocument = {
@@ -178,6 +179,7 @@ export function incrementalStructure(
 		openings,
 		objects,
 		regions,
+		voids,
 		...(parsedIdentity ? { identity: parsedIdentity } : {}),
 	};
 	const gateIndex = buildIndex(document);
@@ -188,7 +190,8 @@ export function incrementalStructure(
 		document.rooms.length +
 		document.openings.length +
 		document.objects.length +
-		document.regions.length;
+		document.regions.length +
+		document.voids.length;
 
 	// Step 3 — one document-scoped ID ledger. Only IDs introduced by this edit can
 	// collide with the retained document; the index holds every current location.
@@ -205,6 +208,7 @@ export function incrementalStructure(
 		openings: 4,
 		objects: 5,
 		regions: 6,
+		voids: 7,
 	};
 	for (const id of changedIdList) {
 		counters.idsChecked += 1;
@@ -236,6 +240,7 @@ export function incrementalStructure(
 		openings,
 		objects,
 		regions,
+		voids,
 		changes,
 		gateIndex,
 		previousIndex: state.index,

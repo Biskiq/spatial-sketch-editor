@@ -32,6 +32,7 @@ function document(
 		})),
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

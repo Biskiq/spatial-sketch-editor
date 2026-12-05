@@ -62,6 +62,7 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 		})),
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 	const extraction = extractBoundaryCandidateFaces({ ...shell, rooms: [] });

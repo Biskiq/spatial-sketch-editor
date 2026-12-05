@@ -77,6 +77,7 @@ function rectangleDocument(options: {
 		],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

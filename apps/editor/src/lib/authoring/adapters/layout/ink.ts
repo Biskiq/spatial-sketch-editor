@@ -305,7 +305,7 @@ export function classifyOpeningHost(input: {
  * One reading the one Pen offers. `wall` and `opening` are Layout's built-ins;
  * any other id is a reading another domain contributed through the Stage host.
  */
-export type BuiltInInkReading = 'wall' | 'opening' | 'room' | 'terrace' | 'roof';
+export type BuiltInInkReading = 'wall' | 'opening' | 'room' | 'terrace' | 'roof' | 'void';
 export type InkReading = BuiltInInkReading | (string & {});
 
 /** One reading row as the palette renders it. */

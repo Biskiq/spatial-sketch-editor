@@ -52,6 +52,7 @@ function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: La
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

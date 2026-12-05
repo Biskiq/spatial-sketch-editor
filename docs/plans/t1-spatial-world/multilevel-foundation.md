@@ -260,12 +260,12 @@ has 54 assertions and no timing, and `tsc` is clean.
 
 ## 3. Authored model [P]
 
-### 3.1 Layout format 13 (ML1)
+### 3.1 Layout format 14 (ML1, ML10)
 
 ```ts
 type LayoutLevel = { id: string; name: string; elevation: number }; // world metres of the datum
 type LayoutDocument = Brand<{                        // the stored Layout unit, never a projection
-  units: 'meters'; formatVersion: 13;
+  units: 'meters'; formatVersion: 14;
   levels: LayoutLevel[];                             // ≥ 1, strictly increasing elevation
   junctions: LayoutJunction[];                       // Structure-owned; Level derived from Walls
   walls: (LayoutWall & { levelId: string })[];       // the Wall's base reference
@@ -273,6 +273,7 @@ type LayoutDocument = Brand<{                        // the stored Layout unit, 
   openings: LayoutWallOpening[];                     // Level derived from host Wall
   objects: (LayoutObject & { levelId: string })[];   // position[1] floor-local
   regions: (LayoutRegion & { levelId: string })[];   // elevation floor-relative
+  voids: LayoutVoid[];                               // format 14; floor-local span, explicit cuts
   identity?: LayoutIdentityLedger;                   // document-scoped
 }, 'LayoutDocument'>;
 type LayoutLevelDocument = /* today's LayoutDocumentWallFirst: `floor` is the Level */;
@@ -332,7 +333,7 @@ type LayoutLevelDocument = /* today's LayoutDocumentWallFirst: `floor` is the Le
 Each is an additive Layout bump in its own PR (C7). None changes a format-13 field.
 
 ```ts
-// ML10 · Voids (format 14)
+// ML10 · Voids (format 14; landed)
 type LayoutVoid = {
   id: string; levelId: string; name?: string;
   contour: { kind: 'rectangle'; center: LayoutVec2; width: number; depth: number; rotation: number };
@@ -1079,6 +1080,10 @@ before the edit):
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
+**Landed:** ML0–ML10, except ML10's live imported-stair witness and §6.14 pre-commit target toggles.
+ML10 ships format-14 Voids, the `voids` identity family and stage subtraction; its E3/E3b evidence is
+`packages/layout-core/tests/layout-voids.test.ts`. ML11a, ML11b, SP3 and ML12 remain unshipped.
+
 **Parallel lanes.**
 
 - **Core lane:** ML0 → ML1 → ML2 → ML3 → ML4 → ML5 → ML8 → ML9.
@@ -1283,18 +1288,33 @@ before the edit):
 
 **ML10 · Voids.**
 
+- **Landed, with one exit witness outstanding.** Format 14 `voids[]` and the `voids` identity family,
+  the carrier-material subtraction and reveal provenance in the physical surface stage, `Cut opening`
+  target and span discovery, the void Card and handles, Plan symbology, and datum movement with the
+  `opening-no-longer-reaches` warning. The E3/E3b evidence is
+  `packages/layout-core/tests/layout-voids.test.ts`; format-14 admission, invalid geometry and the
+  material round-trip are in the same suite. The live imported-stair witness has not been run:
+  this repository has no stair asset and no OBJ importer, so that observation stays open below.
+  **Also outstanding:** §6.14's pre-commit target/obstruction preview toggles. `Cut opening` discovers
+  the column and commits every discovered target; the target toggles and obstruction list live in the
+  Card after creation. The discovery, picked-host refusal and span are implemented.
 - **Scope.**
   - Format 14 `voids[]` and identity family `voids`.
   - Codec refusals.
   - The stage subtracts voids.
-  - `Cut opening` with targets and span discovery (§6.14).
+  - `Cut opening` with targets and span discovery (§6.14); pre-commit preview toggles outstanding.
   - Card and handles.
   - Plan symbology.
   - Datum edits move voids and warn `opening-no-longer-reaches`.
 - **Exit.**
-  - Every E3 case as a landed test, through the real consumers.
+  - Every rectangular E3 case as a landed test, through the real consumers: notch, bisection,
+    overlap, exact restore, order, bridge preservation, cross-Level targets and locality. The E3
+    curved-contour case (circle arc chords with one `arc` reveal identity) is **deferred**: format 14
+    admits rectangles only, so it cannot land in ML10.
   - Live Stage: an imported T5 or OBJ stair placed through a void with no surface obstructing it,
-    in 3D, Plan, Section and Visitor.
+    in 3D, Plan, Section and Visitor. **Outstanding:** requires a stair asset or OBJ path the
+    repository does not yet provide; the kernel, 3D mesh/ray, Plan, Section and Visitor readings are
+    covered by tests, but the imported-asset observation is not.
 - **Falsifier.** A consumer still reading the uncut footprint.
 
 **ML11a · Base-aware planar participation** (implementation prerequisite for ML11b, no format change).

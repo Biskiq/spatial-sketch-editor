@@ -73,6 +73,7 @@ import { type LayoutSnapWinner } from './snap';
 import { pointerDatumPoint } from './stage-pointer';
 import { wallHorizonRefusalFor } from './wall-horizon';
 import { createRegionInkSession } from './region-ink-session';
+import { createVoidInkSession } from './void-ink-session';
 import { createContributedInkReader } from './ink-contributed';
 import { previews as previewsOf } from './ink-previews';
 import {
@@ -159,6 +160,15 @@ export function createInkSession(
 		publish: () => publish(),
 		select: ports.select,
 	});
+	/** ML10 — `Cut opening`, Box over flat carriers. */
+	const voidInk = createVoidInkSession({
+		services,
+		document,
+		levelId,
+		inkTaskOpen: ports.inkTaskOpen,
+		publish: () => publish(),
+		select: ports.select,
+	});
 	/** The live chain draft, its hover target and its planner preview. */
 	let draft: ChainDraft = EMPTY_CHAIN_DRAFT;
 	/** A3 — the decided bulge apex and the raw plane point currently shaping it. */
@@ -233,6 +243,7 @@ export function createInkSession(
 		circleDraftPreview,
 		room,
 		region,
+		voidInk,
 		opening,
 		ports,
 	};
@@ -255,6 +266,7 @@ export function createInkSession(
 		boxPreviewDraft,
 		boxAnchor,
 		region,
+		voidInk,
 		opening,
 		room,
 		contributedReadings: () => services.stage.inkReadings(),
@@ -442,6 +454,11 @@ export function createInkSession(
 					publish();
 					return;
 				}
+				if (voidInk.snapshot().points.length > 0) {
+					inkNotice = 'Finish or cancel the opening before switching readings.';
+					publish();
+					return;
+				}
 				// A contributed reading owns live input too; a switch must not
 				// silently throw away a half-drawn outline or a chosen depth.
 				if (contributed.current()?.hasWork?.() === true) {
@@ -453,6 +470,7 @@ export function createInkSession(
 				endContributedSession();
 				room.clear();
 				region.clear();
+				voidInk.clear();
 				if (next === 'opening') opening.captureHost();
 				memory.reading = next;
 				inkNotice = null;
@@ -497,6 +515,11 @@ export function createInkSession(
 					publish();
 					return;
 				}
+				if (voidInk.snapshot().points.length > 0) {
+					inkNotice = 'Finish or cancel the opening before switching between Box and Line.';
+					publish();
+					return;
+				}
 				memory.regionMode = mode;
 				inkNotice = null;
 				services.stage.notifySurfaceChange();
@@ -525,6 +548,7 @@ export function createInkSession(
 					region.finish();
 					return;
 				}
+				if (memory.reading === 'void') return;
 				if (memory.reading === 'wall' && memory.wallMode === 'arc') {
 					if (draft.points.length < 2 || inkArcApex === null) {
 						inkNotice = 'An Arc needs a start, an end and a bulge.';
@@ -553,11 +577,13 @@ export function createInkSession(
 				if (memory.reading === 'room') room.backtrack();
 				else if (memory.reading === 'terrace' || memory.reading === 'roof')
 					region.key({ kind: 'backtrack' });
+				else if (memory.reading === 'void') voidInk.key({ kind: 'backtrack' });
 				else backtrackChain();
 			},
 			cancel: () => {
 				if (memory.reading === 'room') room.key({ kind: 'cancel' });
 				else if (memory.reading === 'terrace' || memory.reading === 'roof') region.clear();
+				else if (memory.reading === 'void') voidInk.clear();
 				else clearChain();
 			},
 			typePoint: (xText: string, zText: string) => {
@@ -927,6 +953,7 @@ export function createInkSession(
 	function hover(intent: StagePointerIntent, adapterContext: StageAdapterContext): boolean {
 		if (memory.reading === 'terrace' || memory.reading === 'roof')
 			return region.hover(intent, adapterContext);
+		if (memory.reading === 'void') return voidInk.hover(intent, adapterContext);
 		if (memory.reading === 'room') {
 			const claimed = room.hover(intent, adapterContext);
 			if (claimed) {
@@ -961,6 +988,7 @@ export function createInkSession(
 	function pointer(intent: StagePointerIntent, adapterContext: StageAdapterContext): boolean {
 		if (memory.reading === 'terrace' || memory.reading === 'roof')
 			return region.pointer(intent, adapterContext);
+		if (memory.reading === 'void') return voidInk.pointer(intent, adapterContext);
 		if (memory.reading === 'room') {
 			const claimed = room.pointer(intent, adapterContext);
 			if (claimed) {
@@ -982,6 +1010,7 @@ export function createInkSession(
 
 	function key(intent: StageKeyboardIntent, adapterContext: StageAdapterContext): boolean {
 		if (memory.reading === 'terrace' || memory.reading === 'roof') return region.key(intent);
+		if (memory.reading === 'void') return voidInk.key(intent);
 		if (memory.reading === 'room') {
 			return room.key(intent);
 		}
@@ -1033,7 +1062,8 @@ export function createInkSession(
 			memory.reading === 'opening' ||
 			memory.reading === 'room' ||
 			memory.reading === 'terrace' ||
-			memory.reading === 'roof'
+			memory.reading === 'roof' ||
+			memory.reading === 'void'
 		)
 			return [];
 		return contributed.current()?.ghosts?.(adapterContext) ?? [];
@@ -1055,6 +1085,7 @@ export function createInkSession(
 			opening.clear();
 			room.clear();
 			region.clear();
+			voidInk.clear();
 			endContributedSession();
 			publishInkSurface(null);
 		},

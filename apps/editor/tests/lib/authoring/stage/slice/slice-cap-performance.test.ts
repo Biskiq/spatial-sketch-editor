@@ -86,6 +86,7 @@ function roomDocument(rooms: number): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

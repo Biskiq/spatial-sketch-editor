@@ -140,6 +140,7 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 					roomId: 'room-l'
 				}
 			],
+			voids: [],
 			regions: []
 		} satisfies Omit<LayoutDocumentWallFirst, 'rooms'>;
 

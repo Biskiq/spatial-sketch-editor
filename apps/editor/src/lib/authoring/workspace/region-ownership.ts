@@ -46,6 +46,7 @@ export function overlayList<Key extends OverlayList>(
 export const REGION_KEY_OWNER = {
 	canvas: {
 		geometry: 'core',
+		voids: 'core',
 		sourceContentId: 'core',
 		layoutRevision: 'core',
 		scene: 'appearance',

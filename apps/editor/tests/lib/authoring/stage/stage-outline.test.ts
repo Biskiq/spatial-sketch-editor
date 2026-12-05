@@ -34,6 +34,7 @@ function bodyOf(points: Record<string, [number, number]>, walls: LayoutWall[], w
 		rooms: [],
 		openings,
 		objects: [],
+		voids: [],
 		regions: []
 	} as unknown as LayoutDocumentWallFirst;
 	const compiled = compileWallFirstLayoutGeometry(document);

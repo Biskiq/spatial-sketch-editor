@@ -236,6 +236,7 @@ describe('ML2 review · whole-Level reuse after normalization', () => {
 			junctions: {},
 			walls: {},
 			openings: {},
+			voids: {},
 			regions: {},
 		};
 		const session = createLayoutDocumentCompileSession();
@@ -263,7 +264,15 @@ describe('ML2 review · whole-Level reuse after normalization', () => {
 			{ ...base, rooms: base.rooms.filter((room) => !room.id.startsWith('upper')) },
 			{
 				...base,
-				identity: { cursor: 42, rooms: {}, junctions: {}, walls: {}, openings: {}, regions: {} },
+				identity: {
+					cursor: 42,
+					rooms: {},
+					junctions: {},
+					walls: {},
+					openings: {},
+					regions: {},
+					voids: {},
+				},
 			},
 		];
 		const session = createLayoutDocumentCompileSession();

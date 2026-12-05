@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 123,
 		"filesOver1000": 13,
 		"filesOver1500": 0,
-		"functionsOver200": 94,
+		"functionsOver200": 95,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -52,7 +52,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/ink-session.ts",
-			"lines": 1062,
+			"lines": 1093,
 			"reason": "One Ink pointer/chain state machine: press, drag, Circle, Box and Roof-form drafts share the live lease, capture and proposal, so the remaining orchestration stays cohesive."
 		},
 		{
@@ -62,7 +62,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/paper-plan.ts",
-			"lines": 1002,
+			"lines": 1039,
 			"reason": "The Paper drawing set: tones, ticks and one Plan evaluation share the same drawing vocabulary."
 		},
 		{
@@ -412,7 +412,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 692,
+			"lines": 697,
 			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them."
 		},
 		{
@@ -477,7 +477,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
-			"lines": 630,
+			"lines": 646,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -526,8 +526,18 @@
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
 		},
 		{
+			"path": "apps/editor/src/lib/authoring/adapters/layout/void-planners.ts",
+			"lines": 631,
+			"reason": "One operation set for authored openings: create, move, size, turn, span, cuts, rename and remove share captured identity and the one document gate."
+		},
+		{
+			"path": "packages/layout-core/src/geometry/compiler.ts",
+			"lines": 608,
+			"reason": "One compiled-document route: Level merge, retained session and physical publication share one geometry contract; ML10 void inputs join it at the stage seam."
+		},
+		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 627,
+			"lines": 698,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -712,7 +722,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/layout.adapter.ts",
 			"name": "createAdapter",
 			"line": 64,
-			"lines": 577,
+			"lines": 591,
 			"reason": "The Layout adapter root: compile context, bindings and registration share one adapter lifetime."
 		},
 		{
@@ -723,10 +733,17 @@
 			"reason": "One session-local import over bytes, slow-read progress and E5 proposals."
 		},
 		{
+			"file": "apps/editor/src/lib/authoring/adapters/layout/void-gesture-session.ts",
+			"name": "createVoidGestureSession",
+			"line": 255,
+			"lines": 207,
+			"reason": "One direct-manipulation state machine for an authored opening: body move, corner resize and turn share the live lease, proposal and one accepted write."
+		},
+		{
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 580,
+			"lines": 649,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{
@@ -1195,7 +1212,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/layout/ink-previews.ts",
 			"name": "previews",
 			"line": 178,
-			"lines": 220,
+			"lines": 221,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

@@ -24,6 +24,7 @@ import type { LayoutSessionPorts } from './session-ports';
 import type { LayoutSnapWinner } from './snap';
 import type { OpeningPlacementSession } from './opening-placement-session';
 import type { createRegionInkSession } from './region-ink-session';
+import type { createVoidInkSession } from './void-ink-session';
 import type { createSpaceCreateSession } from './space-create-session';
 
 const EMPTY_CANDIDATE_GEOMETRY: CandidatePaperGeometry = { polygons: [], segments: [] };
@@ -51,6 +52,7 @@ export type InkPreviewState = {
 	}) => ChainPlanPreview;
 	readonly room: ReturnType<typeof createSpaceCreateSession>;
 	readonly region: ReturnType<typeof createRegionInkSession>;
+	readonly voidInk: ReturnType<typeof createVoidInkSession>;
 	readonly opening: OpeningPlacementSession;
 	readonly ports: Pick<LayoutSessionPorts, 'candidatePaper'>;
 };
@@ -202,6 +204,7 @@ export function previews(
 	if (memory.reading === 'room') return room.previews(adapterContext, y);
 	if (memory.reading === 'terrace' || memory.reading === 'roof')
 		return region.previews(adapterContext, y);
+	if (memory.reading === 'void') return state.voidInk.previews(adapterContext, y);
 	if (memory.reading === 'opening') return opening.previews(adapterContext, y);
 	if (memory.reading === 'wall' && memory.wallMode === 'arc') {
 		return arcPreviews({

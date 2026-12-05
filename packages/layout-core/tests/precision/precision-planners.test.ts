@@ -39,6 +39,7 @@ function squareDocument(): LayoutDocumentWallFirst {
 			id: 'door', wallId: 'w1', kind: 'door', offset: 1, width: 1, height: 2, sillHeight: 0, profile: 'rectangular'
 		}],
 		objects: [{ levelId: 'floor',  id: 'chair', kind: 'box', position: [1, 0.5, 1], rotation: [0, 0, 0], dimensions: [1, 1, 1] }],
+		voids: [],
 		regions: []
 	};
 }

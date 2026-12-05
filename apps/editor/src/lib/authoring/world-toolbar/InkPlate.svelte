@@ -179,6 +179,17 @@
 		</div>
 	{:else if reading === 'room'}
 		<RoomInkControls room={snapshot.room} />
+	{:else if (reading as string) === 'void'}
+		<div class="pg">
+			<span class="gl" title="Cut opening">Cut opening · Box</span>
+		</div>
+		<div class="pg">
+			<span class="gl">
+				{snapshot.points.length === 0
+					? 'Press one corner and drag to the opposite corner.'
+					: 'Press the opposite corner.'}
+			</span>
+		</div>
 	{:else if reading === 'terrace' || reading === 'roof'}
 		<div class="pg">
 			<span class="gl" title="Elevation from the Height Sheet">

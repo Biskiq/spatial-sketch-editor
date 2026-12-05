@@ -41,6 +41,7 @@ function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): Layout
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	} as unknown as LayoutDocumentWallFirst;
 }

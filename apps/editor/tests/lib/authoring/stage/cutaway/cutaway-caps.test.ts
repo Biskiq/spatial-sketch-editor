@@ -266,6 +266,7 @@ function scene(walls: WallSeed[], elevation = 0): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

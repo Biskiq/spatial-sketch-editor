@@ -4,6 +4,7 @@ import type {
 	LayoutLevel,
 	LayoutObject,
 	LayoutRegion,
+	LayoutVoid,
 	LayoutWall,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
@@ -16,6 +17,9 @@ import { MAX_LAYOUT_DIMENSION_METERS } from '../../geometry/limits';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { closedBoundaryChains } from './document';
 import { parseObject, parseOpening } from './parse-contents';
+import { parseVoid } from './parse-void';
+import { compiledLayoutVoids } from '../../geometry/voids';
+import { voidConsumptionIssues } from '../../room/region-validation';
 import { junctionOwnershipIssues } from '../junction-ownership';
 import {
 	parseIdentityLedger,
@@ -31,7 +35,7 @@ import type { ParsedValue } from './schema';
 import { ROOT_KEYS, UNITS } from './schema';
 
 /**
- * Strict read of one format-13 Layout document.
+ * Strict read of one format-14 Layout document.
  *
  * The steps run in the document gate's order, so a refusal names its first
  * cause:
@@ -107,16 +111,21 @@ export function parseDocument(
 	const openings = parseArray(record.openings, `${path}.openings`, issues, parseOpening);
 	const objects = parseArray(record.objects, `${path}.objects`, issues, parseObject);
 	const regions = parseArray(record.regions, `${path}.regions`, issues, parseRegion);
+	const voids = parseArray(record.voids, `${path}.voids`, issues, parseVoid);
 	// The current format permits an omitted reference ledger. A present ledger
 	// must contain well-formed, unique tokens.
 	const identity = parseIdentityLedger(record.identity, `${path}.identity`, issues);
 	if (record.identity !== undefined && !identity) return undefined;
-	if (!junctions || !walls || !rooms || !openings || !objects || !regions) {
+	if (!junctions || !walls || !rooms || !openings || !objects || !regions || !voids) {
 		return undefined;
 	}
 
 	// Step 3 — document-scoped identity, one ledger for Levels and every family.
-	checkDocumentIds({ levels, junctions, walls, rooms, openings, objects, regions }, path, issues);
+	checkDocumentIds(
+		{ levels, junctions, walls, rooms, openings, objects, regions, voids },
+		path,
+		issues,
+	);
 	if (issues.length > 0) return undefined;
 
 	const junctionIds = new Set(junctions.map((junction) => junction.id));
@@ -189,6 +198,57 @@ export function parseDocument(
 				'missing_reference',
 				`Unknown roomId '${object.roomId}'`,
 			);
+		}
+	}
+	const regionById = new Map(regions.map((region) => [region.id, region] as const));
+	// A projection carries only its own Level's voids, and an explicit cut may
+	// name a Region on another Level. The stored document already resolved that
+	// reference, so a derived projection never re-reports it; a full document
+	// always resolves every cut here (step 4).
+	const resolveVoidTargets = !isLevelProjection(input);
+	for (const [index, voidRecord] of voids.entries()) {
+		if (!levelIds.has(voidRecord.levelId)) {
+			addIssue(
+				issues,
+				`${path}.voids[${index}].levelId`,
+				'missing_reference',
+				`Unknown levelId '${voidRecord.levelId}'`,
+			);
+			continue;
+		}
+		const level = levelById.get(voidRecord.levelId);
+		if (
+			level !== undefined &&
+			(Math.abs(level.elevation + voidRecord.span.bottom) > MAX_LAYOUT_DIMENSION_METERS ||
+				Math.abs(level.elevation + voidRecord.span.top) > MAX_LAYOUT_DIMENSION_METERS)
+		) {
+			addIssue(
+				issues,
+				`${path}.voids[${index}].span`,
+				'dimension_out_of_range',
+				'Void span is limited to ±1000 m',
+			);
+		}
+		if (!resolveVoidTargets) continue;
+		for (const [cutIndex, regionId] of voidRecord.cuts.entries()) {
+			const target = regionById.get(regionId);
+			if (target === undefined) {
+				addIssue(
+					issues,
+					`${path}.voids[${index}].cuts[${cutIndex}]`,
+					'missing_reference',
+					`Unknown regionId '${regionId}'`,
+				);
+				continue;
+			}
+			if (target.form !== undefined && target.form.kind !== 'flat') {
+				addIssue(
+					issues,
+					`${path}.voids[${index}].cuts[${cutIndex}]`,
+					'void_target_sloped',
+					'Skylights through sloped roofs come later',
+				);
+			}
 		}
 	}
 
@@ -300,9 +360,21 @@ export function parseDocument(
 		// world band. World bands make cross-Level admission equal same-Level
 		// admission (R2); a Region's authored elevation is floor-relative. The
 		// full gate defers this phase until after per-Level topology.
-		issues.push(
-			...regionGeometryIssues(regions, (levelId) => levelById.get(levelId)?.elevation ?? 0),
-		);
+		const elevationOf = (levelId: string) => levelById.get(levelId)?.elevation ?? 0;
+		const compiledVoids = compiledLayoutVoids({
+			units: UNITS,
+			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
+			levels,
+			junctions,
+			walls,
+			rooms,
+			openings,
+			objects,
+			regions,
+			voids,
+		});
+		issues.push(...regionGeometryIssues(regions, elevationOf, compiledVoids));
+		issues.push(...voidConsumptionIssues(voids, regions, elevationOf));
 	}
 
 	if (issues.length > 0) return undefined;
@@ -316,6 +388,7 @@ export function parseDocument(
 		openings,
 		objects,
 		regions,
+		voids,
 		...(identity ? { identity } : {}),
 	};
 }
@@ -334,6 +407,7 @@ function checkDocumentIds(
 		openings: readonly LayoutWallOpening[];
 		objects: readonly LayoutObject[];
 		regions: readonly LayoutRegion[];
+		voids: readonly LayoutVoid[];
 	},
 	path: string,
 	issues: LayoutDocumentIssue[],
@@ -361,6 +435,22 @@ function checkDocumentIds(
 		registerId(object.id, `${path}.objects[${index}].id`);
 	for (const [index, region] of families.regions.entries())
 		registerId(region.id, `${path}.regions[${index}].id`);
+	for (const [index, voidRecord] of families.voids.entries())
+		registerId(voidRecord.id, `${path}.voids[${index}].id`);
+}
+
+/**
+ * A Level projection is a derived one-Level document. Its brand is the only
+ * runtime evidence that a cross-Level reference was already resolved by the
+ * stored document, so a projection is never re-diagnosed for one.
+ */
+function isLevelProjection(input: unknown): boolean {
+	return (
+		typeof input === 'object' &&
+		input !== null &&
+		!Array.isArray(input) &&
+		typeof (input as { projectionOf?: unknown }).projectionOf === 'string'
+	);
 }
 
 /** Steps 4–5 — Room boundaries, their derived Level and their closed outline. */

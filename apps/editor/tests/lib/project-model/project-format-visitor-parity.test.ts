@@ -67,6 +67,7 @@ async function wallFirstPayload() {
 				{ id: 'door-1', wallId: 'wall-a', kind: 'door' as const, offset: 1, width: 0.9, height: 2.1, sillHeight: 0, profile: 'rectangular' as const }
 			],
 			objects: [],
+			voids: [],
 			regions: []
 		},
 		capture: freshCapture(),

@@ -48,6 +48,7 @@ function document(
 		rooms: [],
 		openings,
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

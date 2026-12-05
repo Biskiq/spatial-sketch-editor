@@ -38,6 +38,7 @@ function shell(options: {
 		rooms: [] as LayoutWallFirstRoom[],
 		openings: options.openings ?? [],
 		objects: options.objects ?? [],
+		voids: [],
 		regions: []
 	};
 }

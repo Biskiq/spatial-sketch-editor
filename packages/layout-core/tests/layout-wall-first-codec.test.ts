@@ -85,6 +85,7 @@ function wallFirstDocument(): LayoutDocumentWallFirst {
 				roomId: 'room-main'
 			}
 		],
+		voids: [],
 		regions: []
 	};
 }

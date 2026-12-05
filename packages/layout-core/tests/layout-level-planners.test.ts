@@ -138,6 +138,7 @@ describe('ML5 · Level CRUD', () => {
 			openings: 0,
 			regions: 0,
 			objects: 0,
+			voids: 0,
 		});
 		expect(removed.document.levels.map(({ id }) => id)).toEqual(['ground']);
 		expect(removed.document.walls).toEqual(ground().walls);

@@ -145,6 +145,7 @@ function wallDocument(
 				: []),
 		],
 		objects: [],
+		voids: [],
 		regions: [],
 	};
 }

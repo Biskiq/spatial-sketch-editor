@@ -110,16 +110,14 @@ export const LAYOUT_JUNCTION_MOVE_KIND = 'layout-junction-move';
 
 /** The one opening field each edit owns; the UI never sends a combined patch. */
 export type LayoutOpeningField = 'offset' | 'width' | 'height' | 'sillHeight';
+export type LayoutSubjectKind = 'wall' | 'opening' | 'object' | 'region' | 'void';
 
-export type LayoutSubjectKind = 'wall' | 'opening' | 'object' | 'region';
-
-export type LayoutSubject = {
-	readonly kind: LayoutSubjectKind;
-	readonly id: string;
-};
-
+export type LayoutSubject = { readonly kind: LayoutSubjectKind; readonly id: string };
 /** A Room is addressed only by the name planner; it has no field instrument. */
 export type LayoutRoomSubject = { readonly kind: 'room'; readonly id: string };
+
+/** Any addressable Layout subject for a reference; never a field owner. */
+export type LayoutReferenceSubject = LayoutSubject | LayoutRoomSubject;
 
 /** Keys an operation accepts but never requires; a Wall top may carry the eave. */
 const OPTIONAL_PAYLOAD_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -222,7 +220,7 @@ export function isLayoutOpeningField(value: unknown): value is LayoutOpeningFiel
 /** An exact F.1 reference to one Layout subject in the current level. */
 export function layoutReference(
 	_snapshot: PlannerRequest<ProjectEnvelope>['snapshot'],
-	subject: LayoutSubject | LayoutRoomSubject,
+	subject: LayoutReferenceSubject,
 	contentRevision: string,
 	/** The working level, supplied by the caller as an explicit input. */
 	levelId: string,
@@ -413,7 +411,7 @@ export function capturedWorkingLevel(
 export function preparedLayoutCandidate(
 	request: PlannerRequest<ProjectEnvelope>,
 	operationKind: string,
-	subject: LayoutSubject | LayoutRoomSubject,
+	subject: LayoutReferenceSubject,
 	document: LayoutDocumentWallFirst,
 	fields: readonly string[],
 	options: {
@@ -466,6 +464,7 @@ export function layoutSubjectOf(
 	if (selection.sourceKind === 'opening') return { kind: 'opening', id: selection.sourceId };
 	if (selection.sourceKind === 'object') return { kind: 'object', id: selection.sourceId };
 	if (selection.sourceKind === 'region') return { kind: 'region', id: selection.sourceId };
+	if (selection.sourceKind === 'void') return { kind: 'void', id: selection.sourceId };
 	return null;
 }
 

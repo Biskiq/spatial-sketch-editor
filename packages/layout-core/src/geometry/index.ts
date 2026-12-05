@@ -1,4 +1,17 @@
 export type { LayoutVec2 } from './coordinates';
+export type { SurfaceVoid } from './surface-stage/types';
+
+export {
+	compileLayoutVoid,
+	compiledLayoutVoids,
+	layoutVoidEdgeIds,
+	layoutVoidRing,
+	layoutVoidWorldSpan,
+	LAYOUT_VOID_RING_EDGE_IDS,
+	normalizeVoidRotation,
+	voidsTargetingRegion,
+	VOID_SPAN_MARGIN_METERS,
+} from './voids';
 
 export {
 	canonicalBoundaryCycleKey,

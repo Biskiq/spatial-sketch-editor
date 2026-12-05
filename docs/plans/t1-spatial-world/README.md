@@ -1,7 +1,9 @@
 # T1 next batch: product and UX proposal
 
 **Landed:** `A0–A8`, `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c` and `V3a–V3c` are implementation
-history; this folder contains only the remaining slices. Each plan file deletes when its slices merge.
+history; `ML0–ML10` of the [multilevel foundation](./multilevel-foundation.md) are landed as well,
+with ML10 adding format-14 Voids. ML10's live imported-stair witness and §6.14's pre-commit target
+toggles remain outstanding. This folder contains only the remaining slices. Each plan file deletes when its slices merge.
 
 **Status:** revision 3, 2026-11-10, final for implementation planning. Owner decisions are approved
 and recorded in [implementation-prs.md](./implementation-prs.md#decision-record); none remain open
@@ -457,7 +459,7 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
 | Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
 | SP3 | **Sequenced, not planned.** It keeps its full design on every Level. Its surfaces come from the multilevel surface stage, so it starts after `ML4` ([§9](./multilevel-foundation.md#9-sp3-and-r-p)) | After `ML4` |
-| Levels (`ML0–ML12`) | **Final for owner authorization.** [multilevel-foundation.md](./multilevel-foundation.md) | Owner authorization |
+| Levels (`ML0–ML12`) | **Landed through `ML10`**, except ML10's live imported-stair witness (needs a stair asset or OBJ path this repository does not yet provide) and §6.14's pre-commit target toggles (targets are editable in the Card after creation). Levels, slabs, the surface stage, authoring and format-14 Voids shipped; ML11a, ML11b, SP3 and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML10 toggles and live witness, then ML11a and ML11b |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
 planning for Spaces, Reveal, Slice and verticality. It is deliberately **not** a technical plan for

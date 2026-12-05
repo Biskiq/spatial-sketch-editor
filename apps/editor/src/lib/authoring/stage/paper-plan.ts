@@ -160,6 +160,17 @@ export const PAPER_FILL_INK: {
 
 export type PaperSegment = readonly [LayoutVec2, LayoutVec2];
 
+/**
+ * ML10 authored opening as Paper reads it: the world ring and world span the
+ * compiled Layout publishes. Structural on purpose, so Paper needs no second
+ * geometry type from the kernel.
+ */
+export type PaperVoid = {
+	readonly id: string;
+	readonly ring: readonly LayoutVec2[];
+	readonly span: readonly [number, number];
+};
+
 export type PaperLineDraw = {
 	readonly key: string;
 	readonly sourceId: string;
@@ -736,6 +747,8 @@ export function buildPaperPlan(
 	options: {
 		readonly isFootprintMounted?: (entityId: string) => boolean;
 		readonly datumMeters?: number;
+		/** Authored format-14 openings, already compiled to world rings and spans. */
+		readonly voids?: readonly PaperVoid[];
 	} = {},
 ): PaperPlanDrawing {
 	countWork('paper:plan-build');
@@ -893,6 +906,30 @@ export function buildPaperPlan(
 				polygons,
 			};
 		});
+	// ML10 — an opening is drawn with the Paper opening convention: its contour
+	// plus diagonals, quiet weight, never a fill. The hole is absent material, so
+	// nothing is drawn inside it. An opening entirely outside the visible depth
+	// window, including one wholly above the cut, is not drawn at all.
+	for (const voidRecord of options.voids ?? []) {
+		const ring = voidRecord.ring;
+		if (ring.length < 3) continue;
+		const [bottom, top] = voidRecord.span;
+		if (bottom > plan.cutElevationMeters || top < plan.cutElevationMeters - plan.depthMeters)
+			continue;
+		const segments: PaperSegment[] = [];
+		for (let index = 0; index < ring.length; index += 1)
+			segments.push([ring[index]!, ring[(index + 1) % ring.length]!]);
+		if (ring.length === 4) segments.push([ring[0]!, ring[2]!], [ring[1]!, ring[3]!]);
+		lines.push({
+			key: `paper:void:${voidRecord.id}`,
+			sourceId: voidRecord.id,
+			stream: 'projected',
+			layer: PAPER_LAYER.projected,
+			treatment: 'projected',
+			elevationMeters: Math.min(top, plan.cutElevationMeters),
+			segments,
+		});
+	}
 	return { lines: coincidentYield(lines, compiled.floors.length > 1), fills, footprints };
 }
 

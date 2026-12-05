@@ -76,10 +76,11 @@ export const LAYOUT_REFERENCE_PREFIX: Record<LayoutIdentityFamily, string> = {
 	walls: 'W',
 	openings: 'O',
 	regions: 'H',
+	voids: 'V',
 };
 
 /** One reference: family prefix, `-`, four unambiguous characters. */
-export const LAYOUT_REFERENCE_PATTERN = /^[RJWOH]-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/;
+export const LAYOUT_REFERENCE_PATTERN = /^[RJWOHV]-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/;
 
 /** Named failure code for a document that has exhausted its allocation space. */
 export const LAYOUT_IDENTITY_EXHAUSTED_CODE = 'identity_space_exhausted';
@@ -113,6 +114,7 @@ const FAMILY_BY_PREFIX: Record<string, LayoutIdentityFamily> = {
 	W: 'walls',
 	O: 'openings',
 	H: 'regions',
+	V: 'voids',
 };
 
 /**
@@ -178,7 +180,15 @@ export function indexOfReference(token: string): number | undefined {
 
 /** An empty ledger: no assignment, cursor at the start of the space. */
 export function emptyLayoutIdentityLedger(): LayoutIdentityLedger {
-	return { cursor: 0, rooms: {}, junctions: {}, walls: {}, openings: {}, regions: {} };
+	return {
+		cursor: 0,
+		rooms: {},
+		junctions: {},
+		walls: {},
+		openings: {},
+		regions: {},
+		voids: {},
+	};
 }
 
 /** The document's allocation cursor; `0` when the document carries no ledger. */
@@ -210,6 +220,7 @@ function liveIdsByFamily(document: LayoutDocument): Record<LayoutIdentityFamily,
 		walls: document.walls.map((wall) => wall.id),
 		openings: document.openings.map((opening) => opening.id),
 		regions: document.regions.map((region) => region.id),
+		voids: document.voids.map((voidRecord) => voidRecord.id),
 	};
 }
 

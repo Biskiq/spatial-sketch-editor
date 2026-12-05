@@ -37,6 +37,7 @@ export const ROOT_KEYS = [
 	'openings',
 	'objects',
 	'regions',
+	'voids',
 	'identity',
 ] as const;
 
@@ -48,6 +49,7 @@ export const IDENTITY_KEYS = [
 	'walls',
 	'openings',
 	'regions',
+	'voids',
 ] as const;
 
 /**
@@ -123,3 +125,12 @@ export const LINE_SEGMENT_KEYS = ['id', 'kind', 'start', 'end'] as const;
 export const AUTO_BEZIER_SEGMENT_KEYS = ['id', 'kind', 'start', 'end', 'interiorAnchors'] as const;
 
 export const INTERIOR_ANCHOR_KEYS = ['id', 'point'] as const;
+
+/** Canonical void key set: identity, Level, optional name, contour, cuts, span. */
+export const VOID_KEYS = ['id', 'levelId', 'name', 'contour', 'cuts', 'span'] as const;
+
+/** One rectangular contour: no other kind is admitted in format 14. */
+export const VOID_CONTOUR_KEYS = ['kind', 'center', 'width', 'depth', 'rotation'] as const;
+
+/** The floor-local span of the absent material. */
+export const VOID_SPAN_KEYS = ['bottom', 'top'] as const;

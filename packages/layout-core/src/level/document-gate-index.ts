@@ -5,12 +5,14 @@ import type {
 	LayoutLevel,
 	LayoutObject,
 	LayoutRegion,
+	LayoutVoid,
 	LayoutWall,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
 } from '../wall/types';
 import { parseObject, parseOpening } from '../wall/codec/parse-contents';
 import { parseJunction, parseRegion, parseRoom, parseWall } from '../wall/codec/parse-structure';
+import { parseVoid } from '../wall/codec/parse-void';
 import type { ParsedValue } from '../wall/codec/schema';
 import { roomLevelOf } from '../wall/junction-ownership';
 import { hasImmutableJsonProof, rememberImmutableJsonNode } from '../kernel/immutable-json';
@@ -23,6 +25,7 @@ export const FAMILIES = [
 	'openings',
 	'objects',
 	'regions',
+	'voids',
 ] as const;
 export type Family = (typeof FAMILIES)[number];
 
@@ -42,6 +45,7 @@ export type GateStructureCounters = {
 	openingsChecked: number;
 	objectsChecked: number;
 	regionsChecked: number;
+	voidsChecked: number;
 	ownershipJunctionsChecked: number;
 	roundRoomsChecked: number;
 	indexRecords: number;
@@ -59,6 +63,7 @@ export type GateStructureState = {
 		readonly openings: readonly LayoutWallOpening[];
 		readonly objects: readonly LayoutObject[];
 		readonly regions: readonly LayoutRegion[];
+		readonly voids: readonly LayoutVoid[];
 	};
 	/** The admitted identity reference, independent of later root replacement. */
 	readonly previousIdentity: LayoutDocument['identity'];
@@ -94,6 +99,10 @@ export type GateIndex = {
 	readonly openingsByWall: Map<string, Set<string>>;
 	readonly openingsByRoom: Map<string, Set<string>>;
 	readonly objectsByRoom: Map<string, Set<string>>;
+	readonly regionIds: Set<string>;
+	readonly regionById: Map<string, LayoutRegion>;
+	/** Void ids whose explicit `cuts` name one Region. */
+	readonly voidsByRegion: Map<string, Set<string>>;
 };
 
 /**
@@ -130,6 +139,7 @@ export function createGateStructureState(
 		openings: [...input.openings],
 		objects: [...input.objects],
 		regions: [...input.regions],
+		voids: [...input.voids],
 	} as const;
 	const previousIdentity = input.identity;
 	freezeJsonTree(parsed);
@@ -190,6 +200,9 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 	const openingsByWall = new Map<string, Set<string>>();
 	const openingsByRoom = new Map<string, Set<string>>();
 	const objectsByRoom = new Map<string, Set<string>>();
+	const regionIds = new Set<string>();
+	const regionById = new Map<string, LayoutRegion>();
+	const voidsByRegion = new Map<string, Set<string>>();
 
 	for (const [index, level] of document.levels.entries())
 		locate('levels', level.id, index, `$.levels[${index}].id`);
@@ -239,6 +252,12 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 	}
 	for (const [index, region] of document.regions.entries()) {
 		locate('regions', region.id, index, `$.regions[${index}].id`);
+		regionIds.add(region.id);
+		regionById.set(region.id, region);
+	}
+	for (const [index, voidRecord] of document.voids.entries()) {
+		locate('voids', voidRecord.id, index, `$.voids[${index}].id`);
+		for (const regionId of voidRecord.cuts) addToSet(voidsByRegion, regionId, voidRecord.id);
 	}
 	return {
 		idLocations,
@@ -254,6 +273,9 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 		openingsByWall,
 		openingsByRoom,
 		objectsByRoom,
+		regionIds,
+		regionById,
+		voidsByRegion,
 	};
 }
 
@@ -275,6 +297,7 @@ export function emptyCounters(): GateStructureCounters {
 		openingsChecked: 0,
 		objectsChecked: 0,
 		regionsChecked: 0,
+		voidsChecked: 0,
 		ownershipJunctionsChecked: 0,
 		roundRoomsChecked: 0,
 		indexRecords: 0,
@@ -369,6 +392,7 @@ export function assembleFamilies(
 			openings: LayoutWallOpening[];
 			objects: LayoutObject[];
 			regions: LayoutRegion[];
+			voids: LayoutVoid[];
 			changes: Record<Family, FamilyChange>;
 	  }
 	| undefined {
@@ -380,6 +404,7 @@ export function assembleFamilies(
 		openings: LayoutWallOpening[];
 		objects: LayoutObject[];
 		regions: LayoutRegion[];
+		voids: LayoutVoid[];
 	};
 	const diffs = {
 		junctions: diffFamily(
@@ -418,6 +443,12 @@ export function assembleFamilies(
 			next.regions,
 			state.inputProof,
 		),
+		voids: diffFamily(
+			state.previousFamilies.voids,
+			state.parsed.voids,
+			next.voids,
+			state.inputProof,
+		),
 	};
 	changes.junctions = diffs.junctions.change;
 	changes.walls = diffs.walls.change;
@@ -425,8 +456,17 @@ export function assembleFamilies(
 	changes.openings = diffs.openings.change;
 	changes.objects = diffs.objects.change;
 	changes.regions = diffs.regions.change;
+	changes.voids = diffs.voids.change;
 	changes.levels = levelChange;
-	for (const family of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {
+	for (const family of [
+		'junctions',
+		'walls',
+		'rooms',
+		'openings',
+		'objects',
+		'regions',
+		'voids',
+	] as const) {
 		if (diffs[family].fallback) return undefined;
 	}
 	const parsers = {
@@ -436,8 +476,17 @@ export function assembleFamilies(
 		openings: parseOpening,
 		objects: parseObject,
 		regions: parseRegion,
+		voids: parseVoid,
 	} as const;
-	for (const family of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {
+	for (const family of [
+		'junctions',
+		'walls',
+		'rooms',
+		'openings',
+		'objects',
+		'regions',
+		'voids',
+	] as const) {
 		const diff = diffs[family];
 		const issues: LayoutDocumentIssue[] = [];
 		const parsed = parseChanged(

@@ -515,6 +515,7 @@ describe('spatial route source replacement', () => {
 			rooms: [],
 			openings: [],
 			objects: [],
+			voids: [],
 			regions: []
 		};
 		const project = await createUnitProject({ id: 'project-1', name: 'Oversized' });

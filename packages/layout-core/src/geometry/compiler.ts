@@ -1,4 +1,5 @@
 import { publishPhysicalLayout, retainPhysicalLayout } from './surface-stage/compiled';
+import { compiledLayoutVoids } from './voids';
 import { firstLevel } from '../level/projection';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { isCanonicalWallSampling } from '../wall/centerline';
@@ -82,7 +83,10 @@ export function compileWallFirstLayoutGeometryFresh(
 		return layoutDocumentResultOf(
 			compileLayoutDocumentFreshly(document as unknown as LayoutDocument, sampling),
 		);
-	return publishPhysicalLayout(compileSessionlessOnce(document, sampling));
+	return publishPhysicalLayout(
+		compileSessionlessOnce(document, sampling),
+		compiledLayoutVoids(document),
+	);
 }
 
 /**
@@ -107,7 +111,11 @@ export function compileWallFirstLayoutGeometry(
 	// session holds this Level's retained units.
 	const routed = compileLevelThroughBoundSession(document, sampling, reuse);
 	if (routed) return routed;
-	return retainPhysicalLayout(compileLocalWallFirst(document, sampling, reuse), reuse);
+	return retainPhysicalLayout(
+		compileLocalWallFirst(document, sampling, reuse),
+		reuse,
+		compiledLayoutVoids(document),
+	);
 }
 
 export function compileLocalWallFirst(

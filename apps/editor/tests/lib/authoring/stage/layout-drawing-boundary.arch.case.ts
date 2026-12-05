@@ -53,6 +53,8 @@ const ALLOWED_IMPORTS: Readonly<Record<string, ReadonlySet<string>>> = {
 		'./space-create-session',
 		'./precision',
 		'./region-ink-session',
+		// ML10 — `Cut opening` is a sibling controller like Terrace/Roof.
+		'./void-ink-session',
 		'./session-ports',
 		'./snap',
 		'./stage-pointer',

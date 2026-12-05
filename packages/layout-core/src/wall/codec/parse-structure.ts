@@ -94,6 +94,7 @@ export function parseIdentityLedger(
 		walls: {},
 		openings: {},
 		regions: {},
+		voids: {},
 	};
 	let failed = false;
 	for (const family of LAYOUT_IDENTITY_FAMILIES) {

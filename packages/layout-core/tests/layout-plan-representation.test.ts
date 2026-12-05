@@ -74,6 +74,7 @@ function rectangleDocument(options: { elevation?: number; wallHeight?: number } 
 		],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

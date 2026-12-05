@@ -118,6 +118,7 @@ export {
 	regionFootprintBounds,
 	regionGeometryIssues,
 	regionVerticalBand,
+	voidConsumptionIssues,
 } from './region-validation';
 export {
 	normalizeRegionAzimuth,
@@ -316,3 +317,26 @@ export {
 export type { JunctionTopologyComponentKey, LayoutTopologyComponent } from './topology-components';
 
 export { overheadHostFacets, stageSurfaceOffersSupport } from './floor-support/stage-support';
+
+export {
+	discoverVoidColumn,
+	planCreateVoid,
+	planMoveVoid,
+	planRemoveVoid,
+	planRenameVoid,
+	planRotateVoid,
+	planSetVoidCuts,
+	planSetVoidSize,
+	planSetVoidSpan,
+} from './void';
+
+export type {
+	VoidColumn,
+	VoidColumnTarget,
+	VoidContourInput,
+	VoidCreateIntent,
+	VoidPlan,
+	VoidPlannerOperation,
+	VoidPlannerRejection,
+	VoidPlannerRejectionCode,
+} from './void';

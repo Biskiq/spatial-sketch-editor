@@ -46,8 +46,17 @@ function awaitEmptyDocument(): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: [],
-		identity: { cursor: 0, rooms: {}, junctions: {}, walls: {}, openings: {}, regions: {} }
+		identity: {
+			cursor: 0,
+			rooms: {},
+			junctions: {},
+			walls: {},
+			openings: {},
+			regions: {},
+			voids: {},
+		}
 	};
 }
 

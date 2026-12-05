@@ -85,6 +85,7 @@ function documentWith(
 		rooms: [],
 		openings: [],
 		objects: [],
+		voids: [],
 		regions: []
 	};
 }

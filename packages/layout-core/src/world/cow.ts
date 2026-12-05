@@ -527,6 +527,9 @@ function buildCowWrapper(
 		rooms: overrides.rooms ?? baseline.rooms,
 		openings: overrides.openings ?? baseline.openings,
 		objects: overrides.objects ?? baseline.objects,
+		// Voids are not part of the COW override set: a Wall/Opening/Room edit
+		// keeps every authored opening exactly as it was.
+		voids: baseline.voids,
 		regions: baseline.regions,
 		...(baseline.identity !== undefined ? { identity: baseline.identity } : {}),
 	};
