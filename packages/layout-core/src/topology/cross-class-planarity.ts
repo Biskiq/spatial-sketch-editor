@@ -1,5 +1,5 @@
 /**
- * Band-gated planarity between base classes (ML11a).
+ * Band-gated planarity between base classes (ML11a), maintained for ML11b.
  *
  * Inside one base class the component-scoped gate in `wall-first.ts` is unchanged:
  * a component shares one base (`junction_mixed_base`), so every pair it relates has
@@ -38,6 +38,12 @@
  * by half the thickness, filtered by class and band, so the work is the pairs that
  * can relate, never the Level squared. On a one-class Level the stage returns before
  * it builds anything (G0).
+ *
+ * ML11b locality: a one-Level document reuses the index across every pointermove
+ * (`WallClassIndex`), so a scoped pass samples only the affected Walls and queries
+ * those boxes against the maintained index. It never re-samples or re-indexes an
+ * untouched Wall. Without a maintained index a scoped pass falls back to the
+ * canonical whole-Level build and filters pairs afterwards (correct, not local).
  */
 import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import type { LayoutGeometryIssue } from '../geometry/types';
@@ -50,7 +56,8 @@ import type { PlanBox } from '../world/plan-box-index';
 import { createPlanBoxIndex } from '../world/plan-box-index';
 import { bandsOverlap, hasSingleBaseClass, wallBand, wallBase, type WallBand } from './base-class';
 
-type ClassWall = {
+/** One Wall's plan solid and band, as the cross-class stage reads it. */
+export type WallClassEntry = {
 	wall: LayoutWall;
 	base: number;
 	band: WallBand;
@@ -59,20 +66,40 @@ type ClassWall = {
 	box: PlanBox;
 };
 
+/** A maintained Level Wall index: rebuilt once per baseline, queried per move. */
+export type WallClassIndex = {
+	readonly entries: readonly WallClassEntry[];
+	readonly byWallId: ReadonlyMap<string, WallClassEntry>;
+	readonly index: ReturnType<typeof createPlanBoxIndex>;
+};
+
 /**
- * The first cross-class pair whose bands overlap and whose solids are entered, in
- * document order of the first Wall then the second. `affectedWallIds` scopes a
- * patch pass to pairs with at least one affected member.
+ * Build the Level's maintained Wall class index. `undefined` on a one-class Level:
+ * the stage is the identity there and pays nothing.
  */
-export function validateCrossClassPlanarity(
+export function createWallClassIndex(
 	document: Pick<LayoutDocumentWallFirst, 'walls'>,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
 	sampling?: WallSamplingDerivation,
-	affectedWallIds?: ReadonlySet<string>,
-): LayoutGeometryIssue | undefined {
+): WallClassIndex | undefined {
 	if (hasSingleBaseClass(document.walls)) return undefined;
-	const entries: ClassWall[] = [];
-	for (const wall of document.walls) {
+	const entries = wallClassEntries(document.walls, junctionPointById, sampling);
+	if (entries.length === 0) return undefined;
+	countWork('topology:wall-class-index-build', entries.length);
+	return {
+		entries,
+		byWallId: new Map(entries.map((entry) => [entry.wall.id, entry] as const)),
+		index: createPlanBoxIndex(entries.map((entry) => entry.box)),
+	};
+}
+
+function wallClassEntries(
+	walls: readonly LayoutWall[],
+	junctionPointById: ReadonlyMap<string, LayoutVec2>,
+	sampling: WallSamplingDerivation | undefined,
+): WallClassEntry[] {
+	const entries: WallClassEntry[] = [];
+	for (const wall of walls) {
 		const centerline = centerlineSamples(wall, junctionPointById, sampling);
 		if (!centerline) continue;
 		const { points, normals } = centerline;
@@ -85,28 +112,116 @@ export function validateCrossClassPlanarity(
 			box: paddedBox(points, wall.thickness / 2),
 		});
 	}
-	const index = createPlanBoxIndex(entries.map((entry) => entry.box));
+	return entries;
+}
+
+/**
+ * The first cross-class pair whose bands overlap and whose solids are entered, in
+ * document order of the first Wall then the second. `affectedWallIds` scopes a
+ * patch pass to pairs with at least one affected member. A supplied
+ * `maintainedIndex` (built once by `createWallClassIndex`) keeps that scoped pass
+ * local: only affected Walls are sampled, and their boxes query the maintained
+ * index.
+ */
+export function validateCrossClassPlanarity(
+	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	junctionPointById: ReadonlyMap<string, LayoutVec2>,
+	sampling?: WallSamplingDerivation,
+	affectedWallIds?: ReadonlySet<string>,
+	maintainedIndex?: WallClassIndex,
+): LayoutGeometryIssue | undefined {
+	if (hasSingleBaseClass(document.walls)) return undefined;
+
+	if (maintainedIndex && affectedWallIds) {
+		return scopedFailure(document, maintainedIndex, junctionPointById, sampling, affectedWallIds);
+	}
+
+	const index = maintainedIndex ?? createWallClassIndex(document, junctionPointById, sampling);
+	if (!index) return undefined;
+	const entries = index.entries;
 	for (let first = 0; first < entries.length; first += 1) {
 		const a = entries[first]!;
-		for (const second of index.overlaps(a.box)) {
+		for (const second of index.index.overlaps(a.box)) {
 			if (second <= first) continue;
 			const b = entries[second]!;
 			if (a.base === b.base) continue;
 			if (affectedWallIds && !affectedWallIds.has(a.wall.id) && !affectedWallIds.has(b.wall.id)) {
 				continue;
 			}
-			if (!bandsOverlap(a.band, b.band)) continue;
-			countWork('pairs:wall-wall:cross-class');
-			if (!solidsOverlap(a, b)) continue;
-			return {
-				path: `topology.${a.wall.id}`,
-				code: 'wall_crossing',
-				message: `Walls '${a.wall.id}' and '${b.wall.id}' stand on different bases with overlapping heights and no Junction, and their thicknesses overlap`,
-				targetId: b.wall.id,
-			};
+			const failure = pairFailure(a, b);
+			if (failure) return failure;
 		}
 	}
 	return undefined;
+}
+
+/** The AFFECTED-ONLY pass over the maintained index. */
+function scopedFailure(
+	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	maintained: WallClassIndex,
+	junctionPointById: ReadonlyMap<string, LayoutVec2>,
+	sampling: WallSamplingDerivation | undefined,
+	affectedWallIds: ReadonlySet<string>,
+): LayoutGeometryIssue | undefined {
+	countWork('topology:wall-class-index-reused', 1);
+	const affectedWalls = document.walls.filter((wall) => affectedWallIds.has(wall.id));
+	const fresh = wallClassEntries(affectedWalls, junctionPointById, sampling);
+	countWork('topology:wall-class-entry', fresh.length);
+	if (fresh.length === 0) return undefined;
+	const orderByWallId = new Map(document.walls.map((wall, index) => [wall.id, index] as const));
+	const pairs = new Map<string, readonly [WallClassEntry, WallClassEntry]>();
+	const addPair = (first: WallClassEntry, second: WallClassEntry): void => {
+		if (first.wall.id === second.wall.id) return;
+		const firstOrder = orderByWallId.get(first.wall.id) ?? Number.MAX_SAFE_INTEGER;
+		const secondOrder = orderByWallId.get(second.wall.id) ?? Number.MAX_SAFE_INTEGER;
+		const [a, b] =
+			firstOrder <= secondOrder ? ([first, second] as const) : ([second, first] as const);
+		pairs.set(`${a.wall.id}\u0000${b.wall.id}`, [a, b]);
+	};
+	for (const entry of fresh) {
+		countWork('topology:wall-class-index-query', 1);
+		for (const candidateIndex of maintained.index.overlaps(entry.box)) {
+			const other = maintained.entries[candidateIndex]!;
+			// Affected × affected below, from the fresh entries only.
+			if (affectedWallIds.has(other.wall.id)) continue;
+			addPair(entry, other);
+		}
+	}
+	for (let first = 0; first < fresh.length; first += 1) {
+		for (let second = first + 1; second < fresh.length; second += 1) {
+			addPair(fresh[first]!, fresh[second]!);
+		}
+	}
+	const ordered = [...pairs.values()].sort((left, right) => {
+		const leftFirst = orderByWallId.get(left[0].wall.id) ?? Number.MAX_SAFE_INTEGER;
+		const rightFirst = orderByWallId.get(right[0].wall.id) ?? Number.MAX_SAFE_INTEGER;
+		if (leftFirst !== rightFirst) return leftFirst - rightFirst;
+		return (
+			(orderByWallId.get(left[1].wall.id) ?? Number.MAX_SAFE_INTEGER) -
+			(orderByWallId.get(right[1].wall.id) ?? Number.MAX_SAFE_INTEGER)
+		);
+	});
+	for (const [first, second] of ordered) {
+		const failure = pairFailure(first, second);
+		if (failure) return failure;
+	}
+	return undefined;
+}
+
+function pairFailure(
+	first: WallClassEntry,
+	second: WallClassEntry,
+): LayoutGeometryIssue | undefined {
+	if (first.base === second.base) return undefined;
+	if (!bandsOverlap(first.band, second.band)) return undefined;
+	countWork('pairs:wall-wall:cross-class');
+	if (!solidsOverlap(first, second)) return undefined;
+	return {
+		path: `topology.${first.wall.id}`,
+		code: 'wall_crossing',
+		message: `Walls '${first.wall.id}' and '${second.wall.id}' stand on different bases with overlapping heights and no Junction, and their thicknesses overlap`,
+		targetId: second.wall.id,
+	};
 }
 
 /** Centerline samples and their normals, as the compiler offsets the faces. */
@@ -149,7 +264,7 @@ function paddedBox(points: readonly LayoutVec2[], pad: number): PlanBox {
 }
 
 /** The compiled solid as convex quads, one per sample interval (fold-free offset). */
-function solidQuads(entry: ClassWall): LayoutVec2[][] {
+function solidQuads(entry: WallClassEntry): LayoutVec2[][] {
 	const half = entry.wall.thickness / 2;
 	const side = (index: number, sign: number): LayoutVec2 => {
 		const point = entry.points[index]!;
@@ -164,7 +279,7 @@ function solidQuads(entry: ClassWall): LayoutVec2[][] {
 }
 
 /** Do two Walls' compiled solids overlap by more than ε (touching is not overlap)? */
-function solidsOverlap(first: ClassWall, second: ClassWall): boolean {
+function solidsOverlap(first: WallClassEntry, second: WallClassEntry): boolean {
 	const secondQuads = solidQuads(second);
 	const secondBoxes = secondQuads.map((quad) => paddedBox(quad, 0));
 	for (const quad of solidQuads(first)) {

@@ -19,16 +19,17 @@ import {
 	tangentAnchorsAllowContinuation,
 } from '../wall/junction-resolution';
 import { compiledWallEndTop } from '../wall/wall-top';
+import { wallBase } from '../wall/base';
 import { cacheKeyOf } from './keys';
 import type { LayoutCompileReuse } from './reuse';
 import { sameAuthored } from './reuse';
-import { floorElevationOf } from './physical-walls';
+import { floorElevationOf } from './level-elevation';
 
 /**
  *  Task 1/2 — build the compiled Junction records from canonical
- * incidence and resolve each Junction locally. `bottomY`/`topY` on a leg are
- * wall-local (0 = Wall base), matching compiled section coordinates; bounds3
- * adds `floorElevation`.
+ * incidence and resolve each Junction locally. `bottomY`/`topY` on a leg and
+ * every resolved band are measured from the Junction's class base (0 = datum);
+ * the record carries that `baseOffset` and `bounds3` is world.
  */
 export function compileWallFirstJunctions(
 	document: LayoutDocumentWallFirst,
@@ -119,6 +120,10 @@ export function compileWallFirstJunctions(
 		for (const issue of junctionIssues) issues.push(issue);
 		const minBand = Math.min(...legs.map((leg) => leg.bottomY));
 		const maxBand = Math.max(...legs.map((leg) => leg.topY));
+		// Legs and bands are measured from the class base; the Junction record
+		// names that base and `bounds3` is the only world value.
+		const firstWall = legs[0] ? wallById.get(legs[0].wallId) : undefined;
+		const baseOffset = firstWall?.baseOffset ?? 0;
 		const resolvedJunction: CompiledJunction = {
 			id: compiledJunctionId(firstLevel(document).id, junctionId),
 			cacheKey: cacheKeyOf([
@@ -153,18 +158,19 @@ export function compileWallFirstJunctions(
 			]),
 			junctionId,
 			floorId: firstLevel(document).id,
+			...(baseOffset !== 0 ? { baseOffset } : {}),
 			point,
 			legs,
 			resolution: resolved.resolution,
 			bounds3: {
 				min: [
 					resolved.resolution.bounds2.min[0],
-					floorElevation + minBand,
+					floorElevation + baseOffset + minBand,
 					resolved.resolution.bounds2.min[1],
 				],
 				max: [
 					resolved.resolution.bounds2.max[0],
-					floorElevation + maxBand,
+					floorElevation + baseOffset + maxBand,
 					resolved.resolution.bounds2.max[1],
 				],
 			},

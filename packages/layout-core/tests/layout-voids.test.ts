@@ -540,7 +540,7 @@ describe('ML10 authored void contract', () => {
 		expect(levelContents(document, 'ground')).toMatchObject({ voids: 0 });
 	});
 
-	it('round-trips format 14 canonically and preserves stable identity and provenance', () => {
+	it('round-trips the current format canonically and preserves stable identity and provenance', () => {
 		const created = authored(withSlab(), {
 			center: HOLE,
 			width: 3,
@@ -560,7 +560,7 @@ describe('ML10 authored void contract', () => {
 			contour: { kind: 'rectangle', rotation: 0.25 },
 		});
 		expect(serializeWallFirstLayoutDocument(parsed.document)).toBe(json);
-		expect(json).toContain('"formatVersion": 14');
+		expect(json).toContain('"formatVersion": 16');
 		expect(json).toContain('"voids"');
 	});
 

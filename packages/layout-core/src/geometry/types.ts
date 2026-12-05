@@ -1,3 +1,4 @@
+import type { BaseOffsetField } from './base-offset';
 import type { CompiledRegion } from './surface-stage/region-types';
 import type { PhysicalSurface, RoomCover } from './surface-stage/types';
 import type { Vec3 } from '../kernel/types';
@@ -120,7 +121,7 @@ export type CompilerOpeningHeightLimit =
 			readonly reversed: boolean;
 	  };
 
-export type CompilerRoomSource = {
+export type CompilerRoomSource = BaseOffsetField & {
 	room: CompilerRoomShell;
 	boundary: CompilerBoundarySource;
 	openings: readonly CompilerOpening[];
@@ -255,37 +256,34 @@ export type CompiledSpaceEdge = {
 	end: LayoutVec2;
 };
 
-export type CompiledRoom = CompiledIdentity & {
-	roomId: string;
-	/**
-	 * The compiled Floor — the Level — this Room stands on. Additive in ML0
-	 * (C2): the subject base that lifts the Room's floor-local values into
-	 * world metres.
-	 */
-	floorId: string;
-	/** Authored overhead intent of this Space. */
-	overhead: 'closed' | 'open-to-sky';
-	cover?: RoomCover;
-	floorRings?: LayoutVec2[][];
-	lidRings?: LayoutVec2[][];
-	/**
-	 * The Space's stated open sides. They contribute to the outline and area but
-	 * are never Walls, never pick targets and never visitor geometry; an editor
-	 * surface reads them for its dashed open-side ink. Absent on an enclosed Room
-	 * so its compiled reading keeps the physical boundary shape.
-	 */
-	openSides?: CompiledSpaceEdge[];
-	floorElevation: number;
-	ceilingElevation: number;
+export type CompiledRoom = CompiledIdentity &
+	BaseOffsetField & {
+		roomId: string;
+		/** The Level this Room stands on; its base lifts the Room's values into world metres. */
+		floorId: string;
+		/** Authored overhead intent of this Space. */
+		overhead: 'closed' | 'open-to-sky';
+		cover?: RoomCover;
+		floorRings?: LayoutVec2[][];
+		lidRings?: LayoutVec2[][];
+		/**
+		 * The Space's stated open sides. They contribute to the outline and area but
+		 * are never Walls, never pick targets and never visitor geometry; an editor
+		 * surface reads them for its dashed open-side ink. Absent on an enclosed Room
+		 * so its compiled reading keeps the physical boundary shape.
+		 */
+		openSides?: CompiledSpaceEdge[];
+		floorElevation: number;
+		ceilingElevation: number;
 
-	wallThickness: number;
-	floorPolygon: LayoutVec2[];
-	ceilingPolygon: LayoutVec2[];
-	walls: CompiledWall[];
-	openings: CompiledOpening[];
-	bounds2: LayoutBounds2;
-	bounds3: LayoutBounds3;
-};
+		wallThickness: number;
+		floorPolygon: LayoutVec2[];
+		ceilingPolygon: LayoutVec2[];
+		walls: CompiledWall[];
+		openings: CompiledOpening[];
+		bounds2: LayoutBounds2;
+		bounds3: LayoutBounds3;
+	};
 
 /**
  * Compiled Floor.
@@ -392,44 +390,40 @@ export type CompiledLayoutQueryGeometry = {
 	aabbs: CompiledQueryAabb[];
 };
 
-export type CompiledPhysicalWall = CompiledIdentity & {
-	wallId: string;
-	/**
-	 * The derived Wall role (format 6): `bounding` = one Room boundary references it,
-	 * `dividing` = two or more do, `free-standing` = none. Derived from the reconciled
-	 * Rooms, never authored, and therefore the same vocabulary `deriveLayoutWallRole`
-	 * returns. Every Wall participates in face extraction regardless of this value.
-	 */
-	role: LayoutDerivedWallRole;
-	floorId: string;
-	thickness: number;
-	/**
-	 * The Wall's authoritative physical height in meters, carried into
-	 * compiled output so downstream consumers (mesh builders, Inspector, Plan)
-	 * never have to re-read `LayoutDocument`. Vertical extent is
-	 * `[floor.elevation, floor.elevation + height]`.
-	 */
-	height: number;
-	/** Compiled top above the Floor datum; absent for a level top. */
-	topProfile?: WallTopProfile;
-	length: number;
-	samples: CompiledCurveSample[];
-	sections: CompiledWallSection[];
-	solidSpans: CompiledSolidSpan[];
-	openings: CompiledOpening[];
-	/** Opening-free centerline polylines for the Plan wall strokes. */
-	solidCenterlinePolylines: LayoutVec2[][];
-	bounds2: LayoutBounds2;
-	bounds3: LayoutBounds3;
-	/**
-	 * The canonical Junction at each Wall end, carried into compiled
-	 * output so renderers and visitors can see a Wall's neighbours without ever
-	 * receiving `LayoutDocument`. Optional so hand-built/legacy compiled Walls
-	 * (and test fixtures) stay valid; wall-first compilation always sets them.
-	 */
-	startJunctionId?: string;
-	endJunctionId?: string;
-};
+export type CompiledPhysicalWall = CompiledIdentity &
+	BaseOffsetField & {
+		wallId: string;
+		/**
+		 * The derived Wall role (format 6): `bounding` = one Room boundary references it,
+		 * `dividing` = two or more do, `free-standing` = none. Derived from the reconciled
+		 * Rooms, never authored, and therefore the same vocabulary `deriveLayoutWallRole`
+		 * returns. Every Wall participates in face extraction regardless of this value.
+		 */
+		role: LayoutDerivedWallRole;
+		floorId: string;
+		thickness: number;
+		/** Height above `baseOffset`; world extent is `[floor.elevation + baseOffset, bounds3.max[1]]`. */
+		height: number;
+		/** Compiled top above the Floor datum; absent for a level top. */
+		topProfile?: WallTopProfile;
+		length: number;
+		samples: CompiledCurveSample[];
+		sections: CompiledWallSection[];
+		solidSpans: CompiledSolidSpan[];
+		openings: CompiledOpening[];
+		/** Opening-free centerline polylines for the Plan wall strokes. */
+		solidCenterlinePolylines: LayoutVec2[][];
+		bounds2: LayoutBounds2;
+		bounds3: LayoutBounds3;
+		/**
+		 * The canonical Junction at each Wall end, carried into compiled
+		 * output so renderers and visitors can see a Wall's neighbours without ever
+		 * receiving `LayoutDocument`. Optional so hand-built/legacy compiled Walls
+		 * (and test fixtures) stay valid; wall-first compilation always sets them.
+		 */
+		startJunctionId?: string;
+		endJunctionId?: string;
+	};
 
 /**
  * One vertical band of a Wall endpoint's cross-section. `solid` is
@@ -619,18 +613,19 @@ export type CompiledJunctionResolution = {
 };
 
 /** Compiled Junction topology: canonical identity + incident legs + local solve. */
-export type CompiledJunction = CompiledIdentity & {
-	junctionId: string;
-	/**
-	 * The compiled Floor — the Level — this Junction belongs to. Additive in ML0
-	 * (C2). Its leg bands are floor-local; `bounds3` is world.
-	 */
-	floorId: string;
-	point: LayoutVec2;
-	legs: CompiledJunctionLeg[];
-	resolution: CompiledJunctionResolution;
-	bounds3: LayoutBounds3;
-};
+export type CompiledJunction = CompiledIdentity &
+	BaseOffsetField & {
+		junctionId: string;
+		/**
+		 * The compiled Floor — the Level — this Junction belongs to. Additive in ML0
+		 * (C2). Its leg bands are floor-local; `bounds3` is world.
+		 */
+		floorId: string;
+		point: LayoutVec2;
+		legs: CompiledJunctionLeg[];
+		resolution: CompiledJunctionResolution;
+		bounds3: LayoutBounds3;
+	};
 
 export type { CompiledRegion } from './surface-stage/region-types';
 export type CompiledLayoutGeometry = {

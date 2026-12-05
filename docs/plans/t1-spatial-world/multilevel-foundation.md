@@ -341,7 +341,7 @@ type LayoutVoid = {
   cuts: string[];                         // Region ids cut through their full thickness, any Level
   span: { bottom: number; top: number };  // floor-local; generated membranes inside it are cut
 };
-// ML11b · Walls on any surface (format 15)
+// ML11b · Walls on any surface (format 16)
 type LayoutWall = { /* … */ levelId: string; baseOffset: number }; // floor-local base, default 0
 ```
 
@@ -1064,7 +1064,7 @@ before the edit):
 
 **Free to evolve after ML1, each by an additive bump or no format change:**
 
-- voids (14), Wall `baseOffset` (15), the SP3 relation;
+- voids (14), the SP3 floor relation (15), Wall `baseOffset` (16);
 - ML11a's band-gated topology, which is behaviour-identical while every base is 0;
 - borrowed refs, elevation-dependent junctions and contour arcs (§12);
 - the surface stage's internal representation.
@@ -1084,7 +1084,7 @@ before the edit):
 | **ML9** Two-storey acceptance | Signed-in two-storey exhibition, both backends | S–M | ML8 | Independent product |
 | **ML10** Voids | Format 14; Cut opening; targets and span; consumers | L | ML4 (UI: ML6a) | Frontier (geometry) |
 | **ML11a** Base-aware planar participation | Band-gated planarity, base classes for Room discovery, `junction_mixed_base`, abutment; no format change; G0 exact | M | ML2 | Frontier (topology) |
-| **ML11b** Walls on any surface | Format 15 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
+| **ML11b** Walls on any surface | Format 16 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
 | **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
@@ -1433,7 +1433,7 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
 **ML11b · Walls on any surface.**
 
 - **Scope.**
-  - Format 15 `baseOffset`.
+  - Format 16 `baseOffset`.
   - Spans and sections from the base.
   - Room floor from the class base.
   - Opening sill from the Wall base.
@@ -1445,6 +1445,7 @@ contours remain deferred under format 14. ML11a, ML11b, SP3 and ML12 remain unsh
   - A balcony partition stands on a slab.
   - E1b's band solver case is landed for a different-base pair meeting by abutment.
   - G0 at offset 0.
+- **Evidence.** [ML11b evidence](./evidence/ml11b/README.md).
 
 **SP3** is reconciled in §9 and planned in its own document.
 

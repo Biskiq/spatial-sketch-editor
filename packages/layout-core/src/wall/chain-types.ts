@@ -223,6 +223,20 @@ export type WallChainPlanOptions = {
 	thickness?: number;
 	height?: number;
 	/**
+	 * The chain's base above its Level datum, floor-local metres (format 16).
+	 * Omitted means zero (G0). Every leg shares it, so a chain never creates a
+	 * mixed-base Junction; connecting to a Wall on another base is refused by
+	 * `junction_mixed_base`.
+	 */
+	baseOffset?: number;
+	/**
+	 * Headroom to the next Level datum above the working Level, floor-local above
+	 * `baseOffset`. Used only when `height` is absent: the default becomes
+	 * `min(WALL_AUTHORING_DEFAULT_HEIGHT, maxHeight)`. Omitted keeps the default
+	 * uncapped.
+	 */
+	maxHeight?: number;
+	/**
 	 * A3 — the one drawn Arc leg. Omitted for an ordinary straight chain. The
 	 * leg still uses the same points, noding, reconciliation and gates; only its
 	 * centerline is the canonical cubic-chain (or the straight fallback).

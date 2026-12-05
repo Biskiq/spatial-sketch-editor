@@ -355,6 +355,10 @@ export function planChainDraft(options: {
 	readonly levelId: string;
 	readonly thickness?: number;
 	readonly height?: number;
+	/** The working horizon: the Wall base above the Level datum (format 16). */
+	readonly baseOffset?: number;
+	/** Headroom below the next Level; used only when `height` is absent. */
+	readonly maxHeight?: number;
 	/** A3 — the one drawn Arc leg, when the Wall reading is in Arc mode. */
 	readonly arc?: WallChainArc | null;
 }): ChainPlanPreview {
@@ -389,6 +393,8 @@ export function planChainDraft(options: {
 		endpointHostSnaps: request.endpointHostSnaps,
 		...(options.thickness === undefined ? {} : { thickness: options.thickness }),
 		...(options.height === undefined ? {} : { height: options.height }),
+		...(options.baseOffset === undefined ? {} : { baseOffset: options.baseOffset }),
+		...(options.maxHeight === undefined ? {} : { maxHeight: options.maxHeight }),
 		...(options.arc === undefined || options.arc === null ? {} : { arc: options.arc }),
 	});
 	if (plan.kind === 'rejected') return refusedChainPreview(plan.rejection);

@@ -411,12 +411,16 @@ export {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from './types';
 
+export { wallBase } from './base';
+
 export {
 	findRoomCeilingChange,
 	resolveWallBirthHeight,
+	resolveWallBirthHeightAtHorizon,
 	ROOM_CEILING_CHANGED_CODE,
 	roomCeilingHeight,
 	uniqueIncidentWallHeight,
+	uniqueIncidentWallHeightAtBase,
 	validateWallFirstWallHeights,
 	validateWallHeight,
 	WALL_AUTHORING_DEFAULT_HEIGHT,

@@ -130,6 +130,7 @@ export function cloneRoomEnclosure(
 		clonedWalls.push({
 			id: newId,
 			levelId: policy.levelId ?? wall.levelId,
+			...(wall.baseOffset !== undefined ? { baseOffset: wall.baseOffset } : {}),
 			startJunctionId: junctionIdMap.get(wall.startJunctionId)!,
 			endJunctionId: junctionIdMap.get(wall.endJunctionId)!,
 			thickness: wall.thickness,

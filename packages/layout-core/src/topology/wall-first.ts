@@ -25,7 +25,7 @@ import type { WallFirstArchitectureCandidatePair } from '../precision/types';
 import { POINT_EPSILON } from '../vec2';
 import { detectWallCurveTopologyCrossings, topologyFailure } from './curve-crossings';
 import { hasSingleBaseClass, roomBaseClass, validateBaseClasses, wallBase } from './base-class';
-import { validateCrossClassPlanarity } from './cross-class-planarity';
+import { validateCrossClassPlanarity, type WallClassIndex } from './cross-class-planarity';
 
 /**
  * The one canonical **wall-first topology gate** for wall-first candidates:
@@ -89,6 +89,12 @@ export type WallFirstTopologyOptions = {
 	 * production code.
 	 */
 	disableExtentPruneForTest?: boolean;
+	/**
+	 * A maintained Level Wall class index, supplied by a scoped pass. It is built
+	 * once per baseline by the architecture verdict scope; the pass then samples
+	 * only its subject Walls instead of every Wall of the Level.
+	 */
+	wallClassIndex?: WallClassIndex;
 };
 
 /**
@@ -260,12 +266,10 @@ export function validateWallFirstTopologyPass(
 		document.junctions.map((junction) => [junction.id, junction.point] as const),
 	);
 
-	// ML11a: no patch changes a base or Junction membership, so a scoped pass keeps
-	// the clean pass's class verdict. ML11b obligations: multilevel-foundation §8.
-	if (!subject) {
-		const classIssue = validateBaseClasses(document);
-		if (classIssue) return classIssue;
-	}
+	// ML11b: a scoped pass re-runs the class rules for its touched Walls.
+	const classScope = subject ? { wallIds: new Set(subject.wallIds) } : undefined;
+	const classIssue = validateBaseClasses(document, classScope);
+	if (classIssue) return classIssue;
 
 	const closedContact = validateClosedWallContacts(
 		document,
@@ -459,6 +463,7 @@ export function validateWallFirstTopologyPass(
 		junctionPointById,
 		options.sampling,
 		subject ? new Set(subject.wallIds) : undefined,
+		options.wallClassIndex,
 	);
 	if (crossClass) return crossClass;
 

@@ -45,6 +45,7 @@ const ALLOWED_IMPORTS: Readonly<Record<string, ReadonlySet<string>>> = {
 		'./ink-circle',
 		'./ink-circle-commit',
 		'./ink-contributed',
+		'./ink-horizon',
 		'./ink-palette',
 		'./ink-preview',
 		'./ink-previews',
@@ -58,7 +59,6 @@ const ALLOWED_IMPORTS: Readonly<Record<string, ReadonlySet<string>>> = {
 		'./session-ports',
 		'./snap',
 		'./stage-pointer',
-		'./wall-horizon'
 	]),
 	[OPENING]: new Set([
 		'@portfolio/layout-core',
@@ -82,6 +82,7 @@ const ALLOWED_IMPORTS: Readonly<Record<string, ReadonlySet<string>>> = {
 		'./ink-circle',
 		'./ink-circle-commit',
 		'./ink-contributed',
+		'./ink-horizon',
 		'./ink-palette',
 		'./ink-preview',
 		'./ink-previews',

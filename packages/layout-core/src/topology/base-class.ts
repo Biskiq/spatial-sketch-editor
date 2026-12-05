@@ -2,7 +2,7 @@
  * Base classes (ML11a): which Walls of one Level projection share a planar graph.
  *
  * A Wall's **base** is its floor-local bottom, the Level datum plus `baseOffset`
- * (format 15, ML11b). Until then every admitted Wall reads base 0, so every Level
+ * (format 16, ML11b). Until then every admitted Wall reads base 0, so every Level
  * has exactly one class and each rule below is the identity on it (G0).
  *
  * ```text
@@ -21,7 +21,10 @@
 import type { LayoutGeometryIssue } from '../geometry/types';
 import { JUNCTION_BAND_EPSILON } from '../wall/junction/geometry';
 import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
+import { wallBase } from '../wall/base';
 import { wallTopMaxRise } from '../wall/wall-top';
+
+export { wallBase } from '../wall/base';
 
 /** Two distinct bases on one Level must be at least this far apart. */
 export const NEAR_COINCIDENT_BASE_METERS = 0.001;
@@ -31,11 +34,6 @@ const NEAR_COINCIDENT_SLACK = 1e-9;
 
 /** Two bands must overlap by more than this for planarity to relate their Walls. */
 export const BASE_BAND_OVERLAP_EPSILON = JUNCTION_BAND_EPSILON;
-
-/** The one base reader: floor-local metres above the Wall's Level datum. */
-export function wallBase(wall: Pick<LayoutWall, 'baseOffset'>): number {
-	return wall.baseOffset ?? 0;
-}
 
 export type WallBand = { readonly bottom: number; readonly top: number };
 
@@ -95,11 +93,83 @@ export function roomBaseClass(
 	return base;
 }
 
+/** The Walls one scoped pass touches. */
+export type BaseClassScope = { readonly wallIds: ReadonlySet<string> };
+
 /**
  * The class rules every later stage relies on: finite bases, distinct bases at
  * least 1 mm apart, and one base per Junction. Silent on a one-class Level.
+ *
+ * A scoped pass supplies its touched Wall set (ML11b): finite and coincident
+ * bases are checked for those Walls, and Junction membership only for the
+ * Junctions they touch. The near-base rule still compares a touched Wall against
+ * every Wall, because a moved base can approach any existing class; that scan is
+ * numeric and never samples geometry.
  */
 export function validateBaseClasses(
+	document: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>,
+	scope?: BaseClassScope,
+): LayoutGeometryIssue | undefined {
+	if (!scope) return validateWholeDocumentBaseClasses(document);
+	const scopedWalls = document.walls.filter((wall) => scope.wallIds.has(wall.id));
+	if (scopedWalls.length === 0) return undefined;
+	for (const wall of scopedWalls) {
+		if (Number.isFinite(wallBase(wall))) continue;
+		return {
+			path: `walls.${wall.id}.baseOffset`,
+			code: 'invalid_value',
+			message: `Wall '${wall.id}' needs a finite base`,
+			targetId: wall.id,
+		};
+	}
+	for (const wall of scopedWalls) {
+		const base = wallBase(wall);
+		for (const other of document.walls) {
+			if (other.id === wall.id) continue;
+			const otherBase = wallBase(other);
+			if (otherBase === base) continue;
+			if (Math.abs(otherBase - base) >= NEAR_COINCIDENT_BASE_METERS - NEAR_COINCIDENT_SLACK)
+				continue;
+			const [lower, upper] = base < otherBase ? [wall, other] : [other, wall];
+			const [lowerBase, upperBase] = base < otherBase ? [base, otherBase] : [otherBase, base];
+			return {
+				path: `walls.${upper.id}.baseOffset`,
+				code: 'near_coincident_bases',
+				message: `Walls '${lower.id}' and '${upper.id}' stand on bases ${lowerBase} m and ${upperBase} m: distinct bases on one Level must be at least 1 mm apart`,
+				targetId: upper.id,
+			};
+		}
+	}
+	const touchedJunctions = new Set<string>();
+	for (const wall of scopedWalls) {
+		touchedJunctions.add(wall.startJunctionId);
+		touchedJunctions.add(wall.endJunctionId);
+	}
+	const firstByJunction = new Map<string, LayoutWall>();
+	const indexByJunction = new Map(
+		document.junctions.map((junction, index) => [junction.id, index]),
+	);
+	for (const wall of document.walls) {
+		for (const junctionId of [wall.startJunctionId, wall.endJunctionId]) {
+			if (!touchedJunctions.has(junctionId)) continue;
+			const first = firstByJunction.get(junctionId);
+			if (!first) {
+				firstByJunction.set(junctionId, wall);
+				continue;
+			}
+			if (wallBase(first) === wallBase(wall)) continue;
+			return {
+				path: `junctions[${indexByJunction.get(junctionId) ?? -1}]`,
+				code: 'junction_mixed_base',
+				message: `Junction '${junctionId}' joins Walls on different bases: '${first.id}' at ${wallBase(first)} m and '${wall.id}' at ${wallBase(wall)} m`,
+				targetId: junctionId,
+			};
+		}
+	}
+	return undefined;
+}
+
+function validateWholeDocumentBaseClasses(
 	document: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>,
 ): LayoutGeometryIssue | undefined {
 	if (hasSingleBaseClass(document.walls)) {

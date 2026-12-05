@@ -30,6 +30,7 @@
  * splits or merges Rooms.
  */
 import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import { wallBase } from './base';
 
 /**
  * Shared tolerance for Wall-height comparisons. One epsilon so the codec, the
@@ -119,6 +120,27 @@ export function uniqueIncidentWallHeight(
 }
 
 /**
+ * The unique height among a Junction's incident Walls **on one base**, or
+ * `undefined` when none or their heights disagree. A Junction never mixes bases
+ * once admitted, so this differs from {@link uniqueIncidentWallHeight} only for a
+ * below-codec candidate or a chain about to be refused.
+ */
+export function uniqueIncidentWallHeightAtBase(
+	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	junctionId: string,
+	baseOffset: number,
+): number | undefined {
+	const heights = new Set<number>();
+	for (const wall of document.walls) {
+		if (wall.startJunctionId !== junctionId && wall.endJunctionId !== junctionId) continue;
+		if (wallBase(wall) !== baseOffset) continue;
+		heights.add(wall.height);
+		if (heights.size > 1) return undefined;
+	}
+	return heights.size === 1 ? [...heights][0] : undefined;
+}
+
+/**
  * Canonical Wall-birth height for the **first segment** of an authoring gesture.
  *
  * This is the durable, document-only rule, so a headless caller and the editor
@@ -148,6 +170,42 @@ export function resolveWallBirthHeight(
 	if (explicitHeight !== undefined) return explicitHeight;
 	if (startJunctionId === null) return WALL_AUTHORING_DEFAULT_HEIGHT;
 	return uniqueIncidentWallHeight(document, startJunctionId) ?? WALL_AUTHORING_DEFAULT_HEIGHT;
+}
+
+/**
+ * Wall-birth height at a horizon (ML11b):
+ *
+ * ```text
+ * explicit height        the creator's value, uncapped
+ * unique incident height at the same base   inherit it
+ * otherwise              min(WALL_AUTHORING_DEFAULT_HEIGHT, maxHeight)
+ * ```
+ *
+ * `maxHeight` is the headroom to the next Level datum above the working Level,
+ * expressed floor-local above this Wall's base (the editor's height sheet owns
+ * that subtraction). Omitting it keeps the pre-ML11b default. A result of zero
+ * or less means there is no headroom and the caller refuses the chain.
+ */
+export function resolveWallBirthHeightAtHorizon(
+	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	startJunctionId: string | null,
+	baseOffset: number,
+	explicitHeight?: number,
+	maxHeight?: number,
+): number {
+	if (explicitHeight !== undefined) return explicitHeight;
+	const inherited =
+		startJunctionId === null
+			? undefined
+			: uniqueIncidentWallHeightAtBase(document, startJunctionId, baseOffset);
+	// An explicit height wins, and a height inherited from the Junction is a
+	// deliberate continuation of that Wall rather than a default: neither is
+	// capped. Only the otherwise-default height takes the headroom below the
+	// next Level.
+	const preferred = inherited ?? WALL_AUTHORING_DEFAULT_HEIGHT;
+	if (inherited !== undefined || maxHeight === undefined) return preferred;
+	if (!Number.isFinite(maxHeight)) return preferred;
+	return Math.min(preferred, Math.max(0, maxHeight));
 }
 
 /**

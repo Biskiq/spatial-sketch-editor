@@ -229,8 +229,9 @@ export function createClosedWallCircleDocument(options: {
 	wallId: string;
 	thickness: number;
 	height: number;
+	baseOffset?: number;
 }): ClosedWallCircleDocumentResult {
-	const { junctionId, wallId, thickness, height } = options;
+	const { junctionId, wallId, thickness, height, baseOffset } = options;
 	if (!Number.isFinite(thickness) || thickness <= 0 || !Number.isFinite(height) || height <= 0) {
 		return {
 			kind: 'rejected',
@@ -251,6 +252,7 @@ export function createClosedWallCircleDocument(options: {
 		endJunctionId: junctionId,
 		thickness,
 		height,
+		...(baseOffset !== undefined ? { baseOffset } : {}),
 		// A closed Wall is level: the one shape the seam can close.
 		top: { kind: 'level' },
 		centerline: construction.centerline,

@@ -5,7 +5,7 @@ import type { LayoutDocumentIssue } from '../../plan/issue';
  * Validation result carrying the wall-first document type, not the legacy one.
  *
  * A success is **always** the canonical current-format document. There is one
- * recognized version (13) and no historical variant: a payload declaring anything
+ * recognized version (16) and no historical variant: a payload declaring anything
  * else fails as `unsupported_format_version`.
  */
 export type WallFirstLayoutValidationResult =
@@ -63,6 +63,7 @@ export const JUNCTION_KEYS = ['id', 'point'] as const;
 export const WALL_KEYS = [
 	'id',
 	'levelId',
+	'baseOffset',
 	'startJunctionId',
 	'endJunctionId',
 	'thickness',

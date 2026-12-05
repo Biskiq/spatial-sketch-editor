@@ -162,7 +162,6 @@ export function planDissolveJunction(
 			junctionIds: [junctionId],
 		});
 	}
-
 	const junction = document.junctions.find((candidate) => candidate.id === junctionId);
 	if (!junction) {
 		return reject({
@@ -456,6 +455,7 @@ export function planDissolveJunction(
 	const joinedWall: LayoutWall = {
 		id: survivor.id,
 		levelId: survivor.levelId,
+		...(survivor.baseOffset !== undefined ? { baseOffset: survivor.baseOffset } : {}),
 		startJunctionId: joinedStartId,
 		endJunctionId: joinedEndId,
 		thickness: survivor.thickness,

@@ -1,11 +1,11 @@
 import type { LayoutDocumentWallFirst, LayoutWall } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { p2311Measure } from '../kernel/work-observer';
+import { resolveChainBase, resolveChainHeight } from './chain-horizon';
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE, exceedsLayoutDimension } from '../geometry/limits';
 import { projectPointToSampledSegment } from '../geometry/curve';
 import { LayoutIdCollisionError, layoutWorkingLevelIssue } from '../plan/id-capture';
 import { classifyWallIntersection } from './topology';
-import { WALL_AUTHORING_DEFAULT_HEIGHT } from './heights';
 import { wallCenterlineSamples } from './centerline';
 import type { ResolvedWallSplitResult } from './curve-algebra';
 import { resolveWallCurveSplit, wallCurveChainLength } from './curve-algebra';
@@ -64,15 +64,9 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 	if (levelIssue !== null)
 		return reject({ code: 'invalid_candidate_document', message: levelIssue });
 
-	//  birth semantics. `planWallChain` is the **bounded compound** planner
-	// (Rectangle/Polygon and explicit multi-point callers): the whole generated
-	// chain uses one explicit height or the named authoring default, deliberately
-	// with no per-leg or per-vertex inheritance — one gesture must produce one
-	// coherent height. Continuous segment-first authoring resolves the birth height
-	// from canonical topology in `planWallSegment` (see `resolveWallBirthHeight`)
-	// and passes it explicitly, which is why the default lives here rather than a
-	// Floor-derived value: the canonical Floor has no vertical extent to inherit.
-	const height = options.height ?? WALL_AUTHORING_DEFAULT_HEIGHT;
+	// ML11b — one base and one height for the whole compound gesture.
+	const base = resolveChainBase(options.baseOffset);
+	if (typeof base !== 'number') return reject(base.rejection);
 
 	// --- draft normalization -------------------------------------------------
 	const points = options.points.map((point) => [...point] as LayoutVec2);
@@ -152,6 +146,11 @@ function planWallChainInternal(options: WallChainPlanOptions): WallChainPlan {
 				: 'An open chain needs at least two distinct vertices',
 		});
 	}
+
+	const resolvedHeight = resolveChainHeight(options, resolved[0]?.junctionId ?? null);
+	if (typeof resolvedHeight !== 'number') return reject(resolvedHeight.rejection);
+	const baseOffset = base;
+	const height = resolvedHeight;
 
 	// Chain legs: consecutive resolved points, wrapping when closed.
 	const legEndpoints: Array<{

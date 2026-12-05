@@ -206,7 +206,6 @@ function planWallSplitInternal(
 			wallId,
 		});
 	}
-
 	// One resolved split result decides the split point, the resolved
 	// distance and both fragment chains. A straight Wall's chord IS its arc
 	// length, so the straight path keeps its exact chord arithmetic; a curved
@@ -264,7 +263,6 @@ function planWallSplitInternal(
 		fragmentA = wallCubicChain(result.fragments.a.knots, result.fragments.a.spans);
 		fragmentB = wallCubicChain(result.fragments.b.knots, result.fragments.b.spans);
 	}
-
 	const tops = splitWallTops(wall, resolvedDistance, wallLength);
 	if ('rejection' in tops) return tops;
 	const { topA, topB } = tops;
@@ -316,6 +314,7 @@ function planWallSplitInternal(
 		walls.push({
 			id: newWallId,
 			levelId: candidate.levelId,
+			...(candidate.baseOffset !== undefined ? { baseOffset: candidate.baseOffset } : {}),
 			startJunctionId: junctionId,
 			endJunctionId: candidate.endJunctionId,
 			thickness: candidate.thickness,

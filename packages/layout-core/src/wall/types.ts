@@ -69,7 +69,7 @@ export type LayoutObject = {
  * dividing or free-standing because of the topology it is part of, never because a
  * field says so.
  *
- * **`13` is the only recognized version.** Format 8 introduced open Spaces.
+ * **`15` is the only recognized version.** Format 8 introduced open Spaces.
  * Format 9 kept their Wall, virtual-edge and overhead fields, removed Room
  * padding, and added independently authored Horizontal Regions and their names.
  * Format 10 adds the optional `round: { center, radius }` fact on Rooms and
@@ -91,9 +91,15 @@ export type LayoutObject = {
  * contour edge ids. A document without voids is byte-identical to format 13
  * apart from the version and the empty `voids` array; there is no format-13
  * reader.
+ * Format 15 is SP3's floor-backed Space (`floorRegionId`), which this branch
+ * does not carry. Format 16 adds the optional Wall `baseOffset`: floor-local
+ * metres above the Wall's Level datum. Absent means zero, so a document without
+ * offsets keeps the preceding format's bytes apart from the version and its
+ * compiler output is byte-identical (G0). Only the current version admits the
+ * key; earlier versions are refused whole as unsupported.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 14 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 16 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -277,9 +283,9 @@ export type LayoutWall = {
 	 */
 	levelId: string;
 	/**
-	 * Reserved for format 15 (ML11b): the Wall's base above its Level datum.
-	 * Earlier formats refuse the key (`unknown_key`), so every admitted Wall reads
-	 * base 0. Only below-codec constructions carry it, and only through `wallBase`.
+	 * The Wall's base above its Level datum, floor-local metres (format 16).
+	 * Absent means zero; read it through `wallBase`, never directly. A Junction
+	 * requires every incident Wall to share this value (`junction_mixed_base`).
 	 */
 	baseOffset?: number;
 	startJunctionId: string;

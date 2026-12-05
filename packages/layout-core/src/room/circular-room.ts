@@ -17,6 +17,7 @@ import { validateClosedWallContacts } from '../topology/wall-first';
 import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { createClosedWallCircleDocument, isClosedWall } from '../wall/closed-wall';
+import { resolveWallBirthHeightAtHorizon } from '../wall/heights';
 import {
 	buildRoundRoomGeometryFromCertified,
 	type CertifiedRoundRoom,
@@ -162,6 +163,10 @@ type CircularRoomCreateOptions = {
 	readonly levelId: string;
 	readonly thickness?: number;
 	readonly height?: number;
+	/** The working horizon: the closed Wall's class base. */
+	readonly baseOffset?: number;
+	/** Headroom below the next Level; only the default height is capped. */
+	readonly maxHeight?: number;
 	readonly roomNamePrefix?: string;
 };
 
@@ -188,13 +193,28 @@ function circularWallCandidate(
 		const wallId = allocateCapturedId(taken, 'circle-wall', capture);
 		taken.add(wallId);
 		const junctionId = allocateCapturedId(taken, 'circle-junction', capture);
+		const baseOffset = options.baseOffset ?? 0;
+		const height = resolveWallBirthHeightAtHorizon(
+			baseline,
+			null,
+			baseOffset,
+			options.height,
+			options.maxHeight,
+		);
+		if (!(height > 0)) {
+			return reject(
+				'invalid_candidate_document',
+				'There is no headroom for a circular Wall below the next Level',
+			);
+		}
 		const created = createClosedWallCircleDocument({
 			center: options.center,
 			rim: options.rim,
 			junctionId,
 			wallId,
 			thickness: options.thickness ?? 0.2,
-			height: options.height ?? 3,
+			height,
+			...(baseOffset !== 0 ? { baseOffset } : {}),
 		});
 		if (created.kind === 'rejected') {
 			return reject(

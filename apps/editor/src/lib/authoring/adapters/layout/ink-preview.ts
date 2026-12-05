@@ -83,6 +83,7 @@ export function planInkDraft(
 	capture: ReturnType<typeof mintLayoutIdCapture> | null,
 	levelId: string,
 	memory: { readonly thickness: number | null; readonly height: number | null },
+	horizon: { readonly baseOffset: number; readonly maxHeight?: number },
 	arc?: WallChainArc,
 ): ChainPlanPreview {
 	return planChainDraft({
@@ -90,6 +91,8 @@ export function planInkDraft(
 		draft: target,
 		capture: capture ?? mintLayoutIdCapture(),
 		levelId,
+		baseOffset: horizon.baseOffset,
+		...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 		...(memory.thickness === null ? {} : { thickness: memory.thickness }),
 		...(memory.height === null ? {} : { height: memory.height }),
 		...(arc === undefined ? {} : { arc }),

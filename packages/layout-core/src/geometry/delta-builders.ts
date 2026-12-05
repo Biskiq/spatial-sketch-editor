@@ -45,7 +45,8 @@ import {
 } from './validation';
 import { createQueryGeometryBuilder } from './queries';
 import { junctionInputs, junctionLeg } from './junctions';
-import { floorElevationOf, wallEndExpansion } from './physical-walls';
+import { floorElevationOf } from './level-elevation';
+import { wallEndExpansion } from './physical-walls';
 import {
 	aabbRecord,
 	buildWallFirstFloorAndAggregateAabbs,

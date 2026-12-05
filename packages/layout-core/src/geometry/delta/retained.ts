@@ -44,16 +44,18 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		(document.regions.length !== 0 || world.document.regions.length !== 0)
 	)
 		return null;
-
 	const defaultWallThickness = layoutItem(document, 'walls', 0)?.thickness ?? 0.1;
+	const raised =
+		document.walls.some((wall) => (wall.baseOffset ?? 0) !== 0) ||
+		world.document.walls.some((wall) => (wall.baseOffset ?? 0) !== 0);
 	if (
 		!Object.is(firstLevel(document).id, world.floorId) ||
 		!Object.is(firstLevel(document).elevation, world.floorElevation) ||
-		!Object.is(defaultWallThickness, world.defaultWallThickness)
+		!Object.is(defaultWallThickness, world.defaultWallThickness) ||
+		raised
 	) {
 		return null;
 	}
-
 	if (
 		layoutLength(document, 'walls') !== layoutLength(world.document, 'walls') ||
 		layoutLength(document, 'junctions') !== layoutLength(world.document, 'junctions') ||
@@ -62,13 +64,11 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 	) {
 		return null;
 	}
-
 	const dirty = resolveCowDirtyIds(world.document, document);
 	if (!dirty) return null;
 	if (dirty.changedRoomIds.length > 0) {
 		return null;
 	}
-
 	// Verify ID-at-index invariants for candidate junctions/walls/openings touched by `dirty`,
 	// and filter out sibling candidates whose values are actually identical to `world`!
 	const changedJunctionIds = new Set<string>();
