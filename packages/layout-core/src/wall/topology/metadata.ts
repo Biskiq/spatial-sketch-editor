@@ -85,6 +85,14 @@ export function planRoomMetadataUpdate(
 				roomIds: [roomId],
 			});
 		}
+		if (patch.overhead === 'closed' && room.floorRegionId !== undefined) {
+			return reject({
+				code: 'space_floor_overhead',
+				message:
+					'A space on a floor has no walls to carry a ceiling. Draw an overhead region to cover it.',
+				roomIds: [roomId],
+			});
+		}
 		nextRoom.overhead = patch.overhead;
 	}
 	if (nextRoom.name === room.name && nextRoom.overhead === room.overhead) {

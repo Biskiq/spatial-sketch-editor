@@ -25,6 +25,9 @@ export type WallFirstOpRejectionCode =
 	/* Open Space lifecycle. */
 	| 'not_open_space'
 	| 'space_outline_invalid'
+	/* SP3: a floor-backed Space's outline is its floor's. */
+	| 'space_follows_floor'
+	| 'space_floor_overhead'
 	/* C2 Round repack conflict. */
 	| 'round_repack_conflict';
 

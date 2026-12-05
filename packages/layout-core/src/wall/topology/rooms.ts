@@ -3,6 +3,7 @@ import type { LayoutDocumentWallFirst } from '../types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutIdCapture } from '../../plan/id-capture';
 import { LayoutIdCollisionError, layoutWorkingLevelIssue } from '../../plan/id-capture';
+import { floorSpaceShapeRefusal, withoutSpace } from '../../room/floor-space';
 import { validateAndCompile } from './birth';
 import { planWallRemovalSet } from './removal';
 
@@ -82,6 +83,14 @@ export function planRemoveRoom(
 			roomIds: [roomId],
 		});
 	}
+	const followsFloor = floorSpaceShapeRefusal(
+		document,
+		roomId,
+		(name) => `${name} follows its floor and has no walls to remove. Use Remove space instead.`,
+	);
+	if (followsFloor !== null) {
+		return reject({ code: followsFloor.code, message: followsFloor.message, roomIds: [roomId] });
+	}
 	if (room.boundary.length === 0) {
 		return reject({
 			code: 'ambiguous_room_removal',
@@ -132,11 +141,15 @@ export function planRemoveRoom(
 }
 
 /**
- * Canonical **Remove space**: remove one open Space record without demolishing
- * its Walls. Objects lose the association, door relations naming it are
- * cleared, and only the anchors the operation released are pruned (I8/T16).
- * No face extraction and no reconciliation run: the candidate has no topology
- * change, so it only passes the canonical codec + compile gate.
+ * Canonical **Remove space**: remove one open or floor-backed Space record
+ * without demolishing anything. Objects lose the association, door relations
+ * naming it are cleared, and only the anchors the operation released are pruned
+ * (I8/T16); a floor-backed Space releases none. No face extraction and no
+ * reconciliation run: the candidate has no topology change, so it only passes
+ * the canonical codec + compile gate.
+ *
+ * SP3 (§10): a floor-backed Space's floor Finish returns to its Region's top,
+ * unless the top has its own assignment, which wins (the top is listed first).
  */
 export function planRemoveSpace(
 	document: LayoutDocumentWallFirst,
@@ -154,7 +167,7 @@ export function planRemoveSpace(
 	if (!room) {
 		return reject({ code: 'unknown_room', message: `Unknown room '${roomId}'`, roomIds: [roomId] });
 	}
-	if (room.virtualEdges.length === 0) {
+	if (room.virtualEdges.length === 0 && room.floorRegionId === undefined) {
 		return reject({
 			code: 'not_open_space',
 			message: `Room '${roomId}' is enclosed; Remove space applies to open Spaces only`,
@@ -167,20 +180,7 @@ export function planRemoveSpace(
 		releasedJunctionIds.add(edge.startJunctionId);
 		releasedJunctionIds.add(edge.endJunctionId);
 	}
-	const openings = document.openings.map((opening) => {
-		if (!opening.connectsRoomIds?.includes(roomId)) return opening;
-		const cleared = { ...opening };
-		delete cleared.connectsRoomIds;
-		return cleared;
-	});
-	const candidate: LayoutDocumentWallFirst = {
-		...document,
-		rooms: document.rooms.filter((candidate) => candidate.id !== roomId),
-		objects: document.objects.map((object) =>
-			object.roomId === roomId ? { ...object, roomId: undefined } : object,
-		),
-		openings,
-	};
+	const candidate = withoutSpace(document, roomId);
 	const referencedJunctionIds = new Set<string>();
 	for (const wall of candidate.walls) {
 		referencedJunctionIds.add(wall.startJunctionId);
@@ -195,12 +195,16 @@ export function planRemoveSpace(
 	candidate.junctions = document.junctions.filter(
 		(junction) => !releasedJunctionIds.has(junction.id) || referencedJunctionIds.has(junction.id),
 	);
+	const top =
+		room.floorRegionId === undefined
+			? undefined
+			: ({ kind: 'region-face', regionId: room.floorRegionId, face: 'top' } as const);
 
 	return validateAndCompile(candidate, reject, (committed) => ({
 		kind: 'success',
 		document: committed,
 		lineage: [],
-		surfaceLineage: [],
+		surfaceLineage: top ? [{ to: top, from: [top, { kind: 'room-floor', roomId }] }] : [],
 		retiredRoomIds: [roomId],
 		spaceRetirements: [{ roomId, reason: 'explicit-remove' }],
 	}));

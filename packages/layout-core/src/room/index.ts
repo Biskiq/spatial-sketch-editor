@@ -62,6 +62,8 @@ export {
 	planFitWallsToRegion,
 	planMoveRegion,
 	planRemoveRegion,
+	planCreateTerrace,
+	planMakeFloorSpace,
 	planRenameRegion,
 	planRotateRegion,
 	planSetRegionElevation,
@@ -299,6 +301,11 @@ export {
 } from './space-outline';
 
 export { isOpenSpace, spacePlacementIssues } from './space-placement';
+export {
+	floorRegionLabel,
+	floorSpaceShapeRefusal,
+	spaceFollowingRegion,
+} from './floor-space';
 
 export type { SpacePlacementIssue } from './space-placement';
 

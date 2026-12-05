@@ -25,7 +25,9 @@ export type DuplicateRejectionCode =
 	| 'opening_set_invalid'
 	| 'portal_relation_invalid'
 	| 'candidate_does_not_compile'
-	| 'captured_id_in_use';
+	| 'captured_id_in_use'
+	/* SP3: a floor-backed Space duplicates with its floor. */
+	| 'space_follows_floor';
 
 export type DuplicateRejection = {
 	code: DuplicateRejectionCode;

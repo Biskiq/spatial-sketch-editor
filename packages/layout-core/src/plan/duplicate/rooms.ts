@@ -3,6 +3,7 @@ import { buildRoundRoomGeometryFromCertified, certifyRoundRoom } from '../../roo
 import type { LayoutIdCapture } from '../id-capture';
 import { layoutWorkingLevelIssue } from '../id-capture';
 import type { RoomCopyDroppedRelation } from '../../room/isolation';
+import { floorSpaceShapeRefusal } from '../../room/floor-space';
 import { resolveIsolatedRoomSubgraph, resolveRoomCopyEnclosure } from '../../room/isolation';
 import type {
 	LayoutDocumentWallFirst,
@@ -297,6 +298,9 @@ export function planDuplicateIsolatedRoom(
 ): DuplicatePlan {
 	const levelIssue = layoutWorkingLevelIssue(document, levelId);
 	if (levelIssue !== null) return reject('invalid_value', levelIssue, [intent.roomId]);
+	const followsFloor = floorSpaceShapeRefusal(document, intent.roomId);
+	if (followsFloor !== null)
+		return reject(followsFloor.code, followsFloor.message, followsFloor.targetIds);
 	return guardedDuplicatePlan(() => planDuplicateIsolatedRoomInternal(document, intent, capture));
 }
 
@@ -367,6 +371,9 @@ export function planDuplicateRoom(
 ): DuplicatePlan {
 	const levelIssue = layoutWorkingLevelIssue(document, levelId);
 	if (levelIssue !== null) return reject('invalid_value', levelIssue, [intent.roomId]);
+	const followsFloor = floorSpaceShapeRefusal(document, intent.roomId);
+	if (followsFloor !== null)
+		return reject(followsFloor.code, followsFloor.message, followsFloor.targetIds);
 	return guardedDuplicatePlan(() => planDuplicateRoomInternal(document, intent, capture));
 }
 

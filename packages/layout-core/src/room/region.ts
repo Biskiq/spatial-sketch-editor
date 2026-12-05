@@ -54,6 +54,7 @@ export {
 	planFitWallsToRegion,
 } from './region/fit';
 export { planSetRegionForm } from './region/form-edit';
+export { planCreateTerrace, planMakeFloorSpace } from './region/floor-space-edits';
 export type { RegionFormInput } from './region/contracts';
 export {
 	REGION_FIT_CLOSED_WALL_CODE,

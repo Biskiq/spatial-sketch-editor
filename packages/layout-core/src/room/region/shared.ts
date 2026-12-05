@@ -55,7 +55,13 @@ export function finalizeRegionCandidate(
 	regionId: string,
 	extra: Pick<
 		RegionPlan & { kind: 'success' },
-		'createdRegionId' | 'changedWallIds' | 'fittedWallIds' | 'skippedWallIds'
+		| 'createdRegionId'
+		| 'changedWallIds'
+		| 'fittedWallIds'
+		| 'skippedWallIds'
+		| 'createdRoomId'
+		| 'retiredRoomIds'
+		| 'surfaceLineage'
 	> = {},
 ): RegionPlan {
 	const structural = validateWallFirstLayoutDocument(candidate);
