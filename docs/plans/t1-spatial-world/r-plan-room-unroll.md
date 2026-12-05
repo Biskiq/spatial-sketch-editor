@@ -125,7 +125,7 @@ band that begins exactly where the first Wall begins and reads left to right alo
 before development, so the sheet's `+lateral` face is the Room-side face for the whole strip and one
 sign names the inside for the pick, the label and the thickness offset.
 
-**Decided.** A gap's label is its length in metres, formatted with the shared metres formatter. Gaps
+**Decided.** A gap's label is its length to two decimals with the unit (`X.XX m open`). Gaps
 carry no height, no thickness and no Opening, so they stay handles of the Space.
 
 ### D3. Order, cut and face
@@ -237,7 +237,7 @@ action's label and detail follow the live session (**Unroll the room** ↔ **Put
 Stage Card suites record its id in the Wall Card's action list.
 
 **Architecture:** the reading is unreachable from `/p/[publicationId]` and visitor Preview
-(the existing `test:arch` envelope). The two new modules are under the 600-line ratchet and need no
+(the existing `test:arch` envelope). The new modules are under the 600-line ratchet and need no
 budget entry. The ratchet drove three cohesive extractions rather than a raise: the readings' Escape
 rungs now share `stage-reading-rungs.ts`, the strip's press lives in `room-unroll-press.ts` beside
 the gestures, and `rayTriangle` lost a duplicated doc line. `createStageKeyboard` (354 → 347) and

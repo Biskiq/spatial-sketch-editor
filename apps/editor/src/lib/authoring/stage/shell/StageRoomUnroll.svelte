@@ -253,25 +253,48 @@
 		return geometry.walls.find((candidate) => candidate.wallId === wallId);
 	}
 
+	/** The Wall panels a gap joins; a gap with no Wall beside it has no place to stand. */
+	function gapNeighbours(gap: RoomUnrollGapPanel): RoomUnrollWallPanel[] {
+		const strip = builtStrip!;
+		return [strip.panels[gap.panelIndex - 1], strip.panels[gap.panelIndex + 1]].filter(
+			(panel): panel is RoomUnrollWallPanel => panel?.kind === 'wall',
+		);
+	}
+
+	/**
+	 * The gap's frame carrier and its lift onto the neighbours' highest base: a gap
+	 * between panels on different bases must not dip to the first panel's floor.
+	 */
+	function gapBase(gap: RoomUnrollGapPanel): { panel: RoomUnrollWallPanel; lift: number } | null {
+		const neighbours = gapNeighbours(gap);
+		const [panel] = neighbours;
+		if (panel === undefined) return null;
+		return {
+			panel,
+			lift: Math.max(...neighbours.map((neighbour) => neighbour.baseY)) - panel.baseY,
+		};
+	}
+
 	function gapFrame(gap: RoomUnrollGapPanel, height: number): number[] {
 		const strip = builtStrip!;
-		const first = strip.panels.find((panel): panel is RoomUnrollWallPanel => panel.kind === 'wall');
-		if (first === undefined) return [];
+		const base = gapBase(gap);
+		if (base === null) return [];
 		// A gap has no body, so its frame stands on the neighbours' tallest line
 		// and sits on the strip plane at zero thickness.
-		const top = Math.max(0.4, height);
+		const bottom = base.lift;
+		const top = bottom + Math.max(0.4, height);
 		const positions: number[] = [];
 		positions.push(
-			...roomUnrollWorldPoint(strip, first, gap.stripStart + gap.lengthMeters, 0, 0),
-			...roomUnrollWorldPoint(strip, first, gap.stripStart + gap.lengthMeters, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, bottom),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, top),
 		);
 		positions.push(
-			...roomUnrollWorldPoint(strip, first, gap.stripStart, 0, 0),
-			...roomUnrollWorldPoint(strip, first, gap.stripStart, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, bottom),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, top),
 		);
 		positions.push(
-			...roomUnrollWorldPoint(strip, first, gap.stripStart, 0, top),
-			...roomUnrollWorldPoint(strip, first, gap.stripStart + gap.lengthMeters, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart, 0, top),
+			...roomUnrollWorldPoint(strip, base.panel, gap.stripStart + gap.lengthMeters, 0, top),
 		);
 		return positions;
 	}
@@ -280,8 +303,8 @@
 	function gapLabel(gap: RoomUnrollGapPanel, height: number): Sprite | null {
 		if (typeof document === 'undefined') return null;
 		const strip = builtStrip!;
-		const first = strip.panels.find((panel): panel is RoomUnrollWallPanel => panel.kind === 'wall');
-		if (first === undefined) return null;
+		const base = gapBase(gap);
+		if (base === null) return null;
 		const text = roomUnrollGapLabel(gap);
 		const canvas = document.createElement('canvas');
 		const ratio = 2;
@@ -310,7 +333,13 @@
 		sprite.center.set(0.5, 0);
 		sprite.scale.set(1.32, 0.34, 1);
 		const mid = gap.stripStart + gap.lengthMeters / 2;
-		const point = roomUnrollWorldPoint(strip, first, mid, 0, Math.max(0.4, height) + 0.08);
+		const point = roomUnrollWorldPoint(
+			strip,
+			base.panel,
+			mid,
+			0,
+			base.lift + Math.max(0.4, height) + 0.08,
+		);
 		sprite.position.set(point[0], point[1], point[2]);
 		disposables.push(texture, material);
 		return sprite;
@@ -339,14 +368,15 @@
 				geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
 				geometry.computeBoundingSphere();
 				const material = sheetMaterial.clone();
-				material.color.set(panel.wallId === selectedWallId ? 0xefe4c8 : 0xe9dfca);
 				disposables.push(geometry, material);
 				const mesh = new Mesh(geometry, material);
 				mesh.name = `RoomUnrollPanel:${panel.wallId}`;
 				mesh.frustumCulled = false;
 				built.add(mesh);
 			}
-			addLines(panelContour(panel), contourMaterial, `RoomUnrollContour:${panel.wallId}`, built);
+			const contour = contourMaterial.clone();
+			disposables.push(contour);
+			addLines(panelContour(panel), contour, `RoomUnrollContour:${panel.wallId}`, built);
 			addLines(panelGrid(panel), gridMaterial, `RoomUnrollGrid:${panel.wallId}`, built);
 			addLines(panelReference(panel), referenceMaterial, `RoomUnrollAsBuilt:${panel.wallId}`, built);
 		}
@@ -367,17 +397,28 @@
 	});
 
 	$effect(() => {
-		// The selected Wall's panel inks gold; a rebuild is not needed for that,
-		// so the material colour is the one mutable display value.
+		// The selected Wall's panel inks gold on its sheet and its contour. The effect
+		// reads the live strip so a rebuild re-inks, while the build itself never reads
+		// selection (a panel press must not rebuild the whole band).
+		const state = roomUnroll.state;
+		if (state === null) return;
+		const isSelected = (suffix: string) => suffix === selectedWallId;
 		for (const child of built.children) {
-			if (!(child instanceof Mesh) || !child.name.startsWith('RoomUnrollPanel:')) continue;
-			const wallId = child.name.slice('RoomUnrollPanel:'.length);
-			const material = child.material;
-			if (material instanceof MeshBasicMaterial) {
-				material.color.set(wallId === selectedWallId ? 0xefe4c8 : 0xe9dfca);
-				invalidate();
+			if (child instanceof Mesh && child.name.startsWith('RoomUnrollPanel:')) {
+				const material = child.material;
+				if (material instanceof MeshBasicMaterial)
+					material.color.set(
+						isSelected(child.name.slice('RoomUnrollPanel:'.length)) ? 0xefe4c8 : 0xe9dfca,
+					);
+			} else if (child instanceof LineSegments && child.name.startsWith('RoomUnrollContour:')) {
+				const material = child.material;
+				if (material instanceof LineBasicMaterial)
+					material.color.set(
+						isSelected(child.name.slice('RoomUnrollContour:'.length)) ? 0xb9932f : 0x4d4a43,
+					);
 			}
 		}
+		invalidate();
 	});
 
 	$effect(() => () => {

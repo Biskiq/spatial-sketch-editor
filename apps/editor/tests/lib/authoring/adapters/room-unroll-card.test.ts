@@ -49,7 +49,7 @@ describe('T1 R — Room Unroll Card action', () => {
 		const document = layoutEnclosure(POINTS);
 		const room = document.rooms[0]!;
 		const built = buildRoomUnrollStrip({
-			document,
+			layout: document,
 			geometry: compileWallFirstLayoutGeometry(document).geometry,
 			roomId: room.id,
 			baseYOf: () => 0,

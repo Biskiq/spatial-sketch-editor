@@ -114,6 +114,53 @@ describe('stage keyboard arbitration', () => {
 		expect(calls).toEqual(['interrupt:escape', 'close-selection', 'interrupt:escape', 'put-back-lift']);
 	});
 
+	it('folds the Room strip after the selection closes and before Lift', () => {
+		let selected = true;
+		let room = true;
+		const { calls, keyboard } = harness({
+			selectionPresent: () => selected,
+			closeSelection: () => {
+				selected = false;
+				calls.push('close-selection');
+			},
+			roomUnrollActive: () => room,
+			putBackRoomUnroll: () => {
+				room = false;
+				calls.push('put-back-room');
+			},
+			liftActive: () => true
+		});
+
+		keyboard.handleKey(keyEvent('Escape'));
+		expect(calls).toEqual(['interrupt:escape', 'close-selection']);
+		keyboard.handleKey(keyEvent('Escape'));
+		expect(calls).toEqual(['interrupt:escape', 'close-selection', 'interrupt:escape', 'put-back-room']);
+		expect(calls).not.toContain('put-back-lift');
+	});
+
+	it('passes the Room rung when no strip is open', () => {
+		const { calls, keyboard } = harness({
+			roomUnrollActive: () => false,
+			liftActive: () => true
+		});
+
+		keyboard.handleKey(keyEvent('Escape'));
+		expect(calls).toEqual(['interrupt:escape', 'put-back-lift']);
+	});
+
+	it('never puts the Room strip back when the posture layer claims the unwind', () => {
+		const putBack = vi.fn();
+		const { keyboard } = harness({
+			roomUnrollActive: () => true,
+			putBackRoomUnroll: putBack,
+			activeLayer: () =>
+				({ key: (_event: KeyboardEvent, kind: string) => (kind === 'unwind' ? 'claimed' : 'pass') }) as never
+		});
+
+		keyboard.handleKey(keyEvent('Escape'));
+		expect(putBack).not.toHaveBeenCalled();
+	});
+
 	it('leaves Object Studio after every pending rung, before the selection closes', () => {
 		let inStudio = true;
 		const { keyboard, calls } = harness({

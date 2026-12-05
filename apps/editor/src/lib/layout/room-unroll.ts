@@ -146,7 +146,7 @@ export type RoomUnrollRefusal = {
 export type RoomUnrollBuild = RoomUnrollStrip | RoomUnrollRefusal;
 
 export type RoomUnrollBuildInput = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentWallFirst;
 	readonly geometry: CompiledLayoutGeometry;
 	readonly roomId: string;
 	/** The selected Wall, or `null` for the first Wall of the boundary. */
@@ -250,7 +250,7 @@ function reverseSpan(
 
 /** One developed Wall panel, or `null` when its development refuses. */
 function buildWallPanel(input: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentWallFirst;
 	readonly wall: CompiledPhysicalWall;
 	readonly direction: 'forward' | 'reverse';
 	readonly startJunctionId: string;
@@ -277,7 +277,7 @@ function buildWallPanel(input: {
 	if (isWallDevelopmentRefusal(prepared)) return null;
 	const development = prepared;
 	const spans = (() => {
-		const canonical = wallUnfoldSourceSpans(input.document, traversal.wallId, length);
+		const canonical = wallUnfoldSourceSpans(input.layout, traversal.wallId, length);
 		if (input.direction === 'forward') return canonical;
 		return canonical
 			.map((span, index) => reverseSpan(span, length, canonical.length - 1 - index))
@@ -352,7 +352,7 @@ function buildWallPanel(input: {
  * Room's boundary refuses rather than being silently ignored.
  */
 export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBuild {
-	const room = input.document.rooms.find((candidate) => candidate.id === input.roomId);
+	const room = input.layout.rooms.find((candidate) => candidate.id === input.roomId);
 	if (room === undefined) {
 		return refusal('room_missing', 'That Space is no longer in the project.');
 	}
@@ -361,7 +361,7 @@ export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBui
 	if (room.boundary.length === 0) {
 		return refusal('space_has_no_walls', 'This Space has no Walls to unroll.');
 	}
-	const composed = composeSpaceBoundary(input.document, room);
+	const composed = composeSpaceBoundary(input.layout, room);
 	if (composed.kind === 'failed') {
 		return refusal(
 			'boundary_failed',
@@ -369,7 +369,7 @@ export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBui
 		);
 	}
 	const junctionPointById = new Map(
-		input.document.junctions.map((junction) => [junction.id, junction.point]),
+		input.layout.junctions.map((junction) => [junction.id, junction.point]),
 	);
 	// Develop the cycle so the Room is on `+lateral`, whichever way it was stored.
 	const edges =
@@ -423,7 +423,7 @@ export function buildRoomUnrollStrip(input: RoomUnrollBuildInput): RoomUnrollBui
 			return refusal('boundary_failed', `${room.name} references a Wall that is not compiled.`);
 		}
 		const panel = buildWallPanel({
-			document: input.document,
+			layout: input.layout,
 			wall,
 			direction: edge.direction,
 			startJunctionId: edge.startJunctionId,

@@ -300,6 +300,9 @@ describe('Stage shell composition', () => {
 			// C3 checkpoint 5 — the unfolded Wall sheet. It draws the checkpoint-4
 			// developed mesh on the existing Canvas and owns no camera or pick root.
 			'apps/editor/src/lib/authoring/stage/shell/StageWallDevelopment.svelte',
+			// T1 R — the Room strip: one developed band drawn on the existing Canvas;
+			// it owns no camera, control object, pick root or second renderer.
+			'apps/editor/src/lib/authoring/stage/shell/StageRoomUnroll.svelte',
 			// The one Wall-unroll pin material. It is a shared marker, not a camera,
 			// control object or second renderer.
 			'apps/editor/src/lib/authoring/stage/shell/StageWallPin.svelte',

@@ -67,7 +67,7 @@ function stripOf(
 	options: { readonly startWallId?: string | null; readonly baseYOf?: (wallId: string) => number } = {},
 ): RoomUnrollStrip {
 	const built = buildRoomUnrollStrip({
-		document,
+		layout: document,
 		geometry: compiled(document),
 		roomId: document.rooms[0]!.id,
 		startWallId: options.startWallId ?? null,
@@ -200,7 +200,7 @@ describe('T1 R — Room Unroll strip', () => {
 	it('refuses a Wall that is not on the Space boundary', () => {
 		const document = layoutEnclosure(RECTANGLE);
 		const built = buildRoomUnrollStrip({
-			document,
+			layout: document,
 			geometry: compiled(document),
 			roomId: document.rooms[0]!.id,
 			startWallId: 'not-a-wall',
@@ -396,7 +396,7 @@ describe('T1 R — Room Unroll strip', () => {
 		};
 		const geometry = compiled(document);
 		const noWalls = buildRoomUnrollStrip({
-			document: wallLess,
+			layout: wallLess,
 			geometry,
 			roomId: room.id,
 			baseYOf: () => 0,
@@ -407,7 +407,7 @@ describe('T1 R — Room Unroll strip', () => {
 			expect(noWalls.message).toBe('This Space has no Walls to unroll.');
 		}
 		const missing = buildRoomUnrollStrip({
-			document,
+			layout: document,
 			geometry,
 			roomId: 'gone',
 			baseYOf: () => 0,

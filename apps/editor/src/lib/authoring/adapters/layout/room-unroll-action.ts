@@ -55,7 +55,7 @@ export function roomUnrollCardAction(input: {
 				return { kind: 'refused', message: 'That Space is no longer in the project.' };
 			}
 			const built: RoomUnrollBuild = buildRoomUnrollStrip({
-				document,
+				layout: document,
 				geometry: snapshot.domain.geometry,
 				roomId: input.roomId,
 				startWallId: input.startWallId,

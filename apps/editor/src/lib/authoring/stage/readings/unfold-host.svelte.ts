@@ -157,7 +157,7 @@ export function createUnfoldHost(input: {
 				return;
 			}
 			const built = buildRoomUnrollStrip({
-				document,
+				layout: document,
 				geometry: snapshot.domain.geometry,
 				roomId: state.roomId,
 				startWallId: state.strip.startWallId,

@@ -56,7 +56,7 @@ function stripForRoom() {
 	const document = layoutEnclosure(POINTS);
 	const geometry = compileWallFirstLayoutGeometry(document).geometry;
 	const built = buildRoomUnrollStrip({
-		document,
+		layout: document,
 		geometry,
 		roomId: document.rooms[0]!.id,
 		baseYOf: () => 0,

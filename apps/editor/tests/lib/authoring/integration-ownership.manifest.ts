@@ -208,7 +208,19 @@ export const SINGLETONS = [
 				'setAnchor', 'setOpeningPreview', 'setU', 'state'
 			],
 			[shell + 'StageCanvas.svelte']: ['state'],
-			[shell + 'StageWallDevelopment.svelte']: ['state', 'previewOpening', 'presentationAngle']
+			[shell + 'StageWallDevelopment.svelte']: ['state', 'previewOpening', 'presentationAngle'],
+			[layout + 'room-unroll-store.svelte.ts']: ['state', 'exit']
+		}
+	},
+	{
+		name: 'roomUnroll', module: layout + 'room-unroll-store.svelte.ts',
+		constructor: 'RoomUnrollStore', owners: [readings + 'unfold-host.svelte.ts'],
+		consumers: {
+			[layoutAdapter + 'room-unroll-action.ts']: ['isActive', 'enter', 'exit'],
+			[core + 'room-unroll-press.ts']: ['state'],
+			[core + 'stage-unfold-gestures.svelte.ts']: ['state'],
+			[shell + 'StageCanvas.svelte']: ['state'],
+			[shell + 'StageRoomUnroll.svelte']: ['state']
 		}
 	},
 	{
@@ -444,6 +456,12 @@ export const SINGLETON_MEMBERS = {
 		sync: [],
 		intent: ['face', 'faceFloor', 'reframe', 'putBack'],
 		read: ['reading', 'isActive', 'section']
+	},
+	roomUnroll: {
+		lifecycle: ['clear', 'setCameraPort'],
+		sync: ['sync'],
+		intent: ['enter', 'exit'],
+		read: ['state', 'isActive']
 	},
 	wallUnfold: {
 		lifecycle: ['setCameraExecutor'],
