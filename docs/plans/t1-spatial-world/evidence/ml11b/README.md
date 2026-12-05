@@ -78,8 +78,12 @@ guard materialized every source Wall, and a precise height edit dropped the auth
 guard now reads only the COW-dirtied Walls, and scalar edits preserve the base; the 100-Room
 persistence case is 4/4 and the ML11b suite is 22/22. The API oversized-Wall fixture now reads the
 current source format instead of pinning 14.
-Single-worker execution avoided host-load `onTaskUpdate` timeouts from unrelated worktrees; an
-earlier parallel run passed every assertion except the then-stale shrink-only budget. The
+The preflight's fast lane also exposed the remaining format-14 test pins: the format authority,
+refusal and round-trip cases, the P23B canonical digests, and the World-index fixture were still
+asserting the previous format. They were updated at format 15; shape, topology and compiler
+expectations did not move. Single-worker execution avoided host-load `onTaskUpdate` timeouts from
+unrelated worktrees; an earlier parallel run passed every assertion except the then-stale
+shrink-only budget. The
 locality budgets in `tools/metrics/budgets.json` were lowered to the measured values for the split
 files and functions, and the compiler entry was removed because it is now below 600 lines.
 
