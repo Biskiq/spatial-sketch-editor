@@ -419,7 +419,7 @@ Old kernel microbenchmarks do not certify integrated editor or visitor responsiv
 
 ### Docking and delivery order
 
-Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](../t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel when active; it is currently suspended.
+Dock the scheduled T1 single-level support, surface and working-horizon contracts with the T2 appearance foundation first. T1 and T2 reconcile their shared support, surface identity, Finish mapping, version and Preview fixtures on main through the [production foundation gate](https://github.com/Biskiq/spatial-sketch-editor/blob/e41b80c30/docs/plans/t2-look-atmosphere/production-foundation.md). Record the accepted head and known boundaries there. This is the engineering handoff to focused T5 work. The Study itself uses one level; completion of the entire ML programme is not a Study prerequisite. The multilevel Grand Hall remains T1's separate acceptance scene. Factory production may proceed in parallel when active; it is currently suspended.
 
 | Order | Owner and deliverable | Acceptance before the next consumer |
 | --- | --- | --- |

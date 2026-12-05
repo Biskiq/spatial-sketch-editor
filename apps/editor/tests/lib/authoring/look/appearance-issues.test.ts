@@ -1166,4 +1166,62 @@ describe('appearance-issues service (T2.S8 · U6)', () => {
 		resetFinishViewsForTests();
 		flushDeferredTextureReleases();
 	});
+
+	it('resolves assetId and expectedPin for imported MaterialResourceRecord recipes during Retry and Relink', async () => {
+		const envelope = await makeEnvelopeWithTwoUsers();
+		const colorHash = 'sha256-70eee93b9988df42424ead0e62ac7aa294c4c823f5dd4d3debaefb896b539c81';
+		const materialHash = 'sha256-dc2e23d79f155241e1a432b9fb0eef5319da59e90bfb3849dde297548ec46e90';
+		const scene = envelope.units.scene.data as unknown as {
+			materials: { id: string; name: string; base: { material: string } }[];
+			entities: { id: string; materialInstanceId?: string }[];
+		};
+		scene.materials = [
+			{ id: 'fin-imported', name: 'Imported Glaze', base: { material: materialHash } },
+		];
+		scene.entities[0]!.materialInstanceId = 'fin-imported';
+		const resources = envelope.units.resources.data.resources as unknown as Record<string, unknown>[];
+		resources.push(
+			{
+				kind: 'texture',
+				id: 'tex-imported-colour',
+				contentRevision: colorHash,
+				pin: { hash: colorHash, mime: 'image/png', size: 849, locator: '/project-assets/tex-imported-colour' },
+			},
+			{
+				kind: 'material',
+				id: materialHash,
+				contentRevision: materialHash,
+				// A synthetic top-level `maps` shape used to be read as a fallback.
+				// The canonical definition below is the only resolved identity.
+				maps: { color: { image: { textureId: 'tex-obsolete-shape' } } },
+				material: {
+					recipe: {
+						profile: 'pbr-metallic-roughness/v1',
+						maps: { color: { image: colorHash } },
+					},
+					images: [{ hash: colorHash, source: { textureId: 'tex-imported-colour' } }],
+				},
+			},
+		);
+
+		const reloaded: string[] = [];
+		const service = createAppearanceIssues({
+			envelope: () => envelope,
+			invalidateAndReloadAsset: (assetId) => reloaded.push(assetId),
+		});
+		service.recordOutcome({
+			targetKey: 'entity:box-1',
+			finishKey: 'project:fin-imported',
+			state: 'failed',
+			issues: [
+				{ code: 'image-load-failed', role: 'color', phase: 'acquire', httpStatus: 503 },
+			],
+		});
+		expect(service.count).toBe(1);
+		expect(service.open[0]?.assetId).toBe('tex-imported-colour');
+		expect(service.open[0]?.expectedPin).toBe(colorHash);
+
+		service.retry(service.open[0]!);
+		expect(reloaded).toEqual(['tex-imported-colour']);
+	});
 });

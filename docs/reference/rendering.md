@@ -41,6 +41,14 @@ requesting native WebGPU with Three's own WebGL2 fallback, on the host's own DOM
 keeps stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline; the factory
 names that pipeline once (`CANVAS_TONE_MAPPING`) and counts frames per surface.
 
+- **Backend policy (standing owner ruling):** For the remainder of the current implementation
+  programme, **WebGPU is the primary and required acceptance backend**, and **WebGL2 is a supported
+  transitional fallback** intended for eventual retirement. Preserve existing fallback compatibility
+  and inexpensive automated coverage, address known fallback defects proportionately, do not require
+  exhaustive dual-backend browser journeys, visual matrices or numerical fidelity qualification, and
+  retain previously collected WebGL2 evidence. Do not remove the fallback implementation or weaken
+  WebGPU acceptance.
+
 `CanvasHost.svelte` makes the renderer usable before anything draws:
 
 - `autoRender` stays false and children mount only after `renderer.init()` resolved;

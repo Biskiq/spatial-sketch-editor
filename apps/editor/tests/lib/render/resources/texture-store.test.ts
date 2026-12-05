@@ -407,6 +407,35 @@ describe('texture-cache extensions', () => {
 			expect(signals[0]!.aborted).toBe(true);
 		});
 
+		it('a cancelled read does not poison the next acquisition', async () => {
+			let attempt = 0;
+			const loader = vi.fn(
+				(_uri: string, _slot: string, options?: { signal?: AbortSignal }) => {
+					attempt += 1;
+					if (attempt === 1) {
+						return new Promise<ThreeTexture>((_resolve, reject) => {
+							options?.signal?.addEventListener('abort', () =>
+								reject(new DOMException('aborted', 'AbortError'))
+							);
+						});
+					}
+					return Promise.resolve(sizedTexture('after-cancel', 4, 4));
+				}
+			);
+			setDefaultTextureSourceLoader(loader);
+			const controller = new AbortController();
+			const cancelled = loadFinishTexture('/textures/cancel.png', 'color', null, controller.signal);
+			await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
+			controller.abort();
+			await expect(cancelled).rejects.toThrow();
+
+			// The cancelled entry must be dropped: the next acquisition starts a
+			// fresh read instead of reusing a permanently rejected promise.
+			const fresh = await loadFinishTexture('/textures/cancel.png', 'color');
+			expect(fresh.uuid).toBe('after-cancel');
+			expect(loader).toHaveBeenCalledTimes(2);
+		});
+
 		it('keeps a shared read alive for the remaining waiter', async () => {
 			let settle: ((texture: ThreeTexture) => void) | undefined;
 			const loader = vi.fn(
@@ -438,6 +467,28 @@ describe('texture-cache extensions', () => {
 			__resetDefaultSourceLoaderForTests();
 			const legacyTex = await loadSourceTexture('/textures/post-reset.png', 'map');
 			expect(legacyTex.uuid).toBe('/textures/post-reset.png');
+		});
+
+		it('refuses unscoped private /project-assets/ URIs without poisoning scoped loads', async () => {
+			const uri = '/project-assets/private-asset-123';
+			await expect(loadSourceTexture(uri, 'map', null)).rejects.toMatchObject({
+				name: 'ImageLoadFailure',
+				phase: 'acquire',
+			});
+			await expect(loadFinishTexture(uri, 'color', null)).rejects.toMatchObject({
+				name: 'ImageLoadFailure',
+				phase: 'acquire',
+			});
+
+			const scoped = await loadFinishTexture(uri, 'color', {
+				scopeId: 'project:scoped-test',
+				loader: async () => new (await import('three')).Texture(),
+			});
+			expect(scoped).toBeDefined();
+			releaseFinishTexture(uri, 'color', { scopeId: 'project:scoped-test', loader: async () => scoped });
+
+			const publicTex = await loadSourceTexture('/textures/public-fallback.png', 'map');
+			expect(publicTex.uuid).toBe('/textures/public-fallback.png');
 		});
 	});
 });

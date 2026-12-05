@@ -1,0 +1,975 @@
+{
+  "capturedAt": "2026-12-05T05:41:19.223Z",
+  "retentionMethod": "tests/e2e/d8c-probe/{acquisition/acquire.mjs,acquisition/prepare.mjs,derive.mjs}",
+  "fixtureDigests": {
+    "industrial_wall_sconce": {
+      "probeSourceBytes": 2384916,
+      "probeStrippedBytes": 2384916,
+      "probeStrippedSha256": "97ee7ada8e3b2d205e3dbdca8982188a76102f9865ac8e6b0a4ebcc06bf2ad8c"
+    },
+    "hanging_industrial_lamp": {
+      "probeStrippedSha256": "b3453f7431917e8178f02d2e0f5d939e23e255fb4d755891f77b5f9c9faef3aa",
+      "matchesLicenseDoc": true
+    },
+    "lantern_chandelier_01": {
+      "probeStrippedSha256": "a012c62b1bc698fe0adecfab2a5f9bc65b589b5fa0b7d32cd6d74e6ac3e3f002",
+      "matchesDerivativesJson": true
+    },
+    "modern_ceiling_lamp_01": {
+      "probeStrippedSha256": "4bef3f52594924441d4b92dc070ee5430c8bbca6a9b2620adcdf5adddb2badff",
+      "matchesDerivativesJson": true
+    }
+  },
+  "primaryBackend": "webgpu",
+  "fallbackBackend": "webgl2",
+  "violations": [],
+  "chartAndParity": {
+    "webgpu": {
+      "lifetime": {
+        "orbitBuilds": 0,
+        "beforeTeardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        },
+        "teardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        }
+      },
+      "presets": {
+        "daylight": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.02492,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 1.07726,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84059,
+              "brass": 0.69822
+            },
+            "exterior": {
+              "steel": 0.47691,
+              "brass": 0.54401
+            }
+          }
+        },
+        "overcast": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.0312,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.77294,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84063,
+              "brass": 0.69817
+            },
+            "exterior": {
+              "steel": 0.42164,
+              "brass": 0.48567
+            }
+          }
+        },
+        "dusk": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.03123,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 2.75602,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84178,
+              "brass": 0.6972
+            },
+            "exterior": {
+              "steel": 0.10367,
+              "brass": 0.10391
+            }
+          }
+        },
+        "studio": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0.01287,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.58074,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.00261,
+              "brass": 0.00221
+            },
+            "exterior": {
+              "steel": 0.00262,
+              "brass": 0.00095
+            }
+          }
+        }
+      },
+      "selection": {
+        "preview-before-acceptance": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "daylight": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.47353149614800955,0.6239603916750761,0.6104955708078648],\"horizon\":[0.8549926081242338,0.8713671191987972,0.7912979403326302],\"ground\":[0.7454042095403874,0.7758222183174236,0.6514056374198242],\"glow\":null}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "overcast": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9906028506526028,0.991344820685669,0.9877166860182958]}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.5700966367568676,0.6382597300425696,0.6321584830871145],\"horizon\":[0.9060285065260278,0.9134482068566893,0.8771668601829574],\"ground\":[0.7454042095403874,0.7758222183174236,0.6514056374198242],\"glow\":null}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "dusk": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9176689262963494,0.9111668764531256,0.9092242950582555]}",
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.013448992006886184,0.02249190682961477,0.03857533647023818],\"horizon\":[0.17668926296349377,0.11166876453125507,0.0922429505825553],\"ground\":[0.04311743311852977,0.04610217455441707,0.03545623404562023],\"glow\":{\"bearing\":90,\"color\":[0.8148465722161012,0.386429433787049,0.1946178304415758],\"strength\":1}}",
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "accepted": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9921489761972053,0.9795453305160625,0.9591219245304612]}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.7015576250007208,0.4311787670034601,0.26937659758760135],\"horizon\":[0.9214897619720533,0.7954533051606253,0.5912192453046116],\"ground\":[0.757417820549295,0.6234749650966179,0.4055038871820881],\"glow\":null}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "preview": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9921489761972053,0.9795453305160625,0.9591219245304612]}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.7015576250007208,0.4311787670034601,0.26937659758760135],\"horizon\":[0.9214897619720533,0.7954533051606253,0.5912192453046116],\"ground\":[0.757417820549295,0.6234749650966179,0.4055038871820881],\"glow\":null}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "commit": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.901370208304729,0.902315336617811,0.9057805430191067]}",
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.003346535763899161,0.006048833022857054,0.019382360956935723],\"horizon\":[0.013702083047289686,0.02315336617811041,0.05780543019106723],\"ground\":[0.010329823029626936,0.012286488356915872,0.01599629336550963],\"glow\":null}",
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "studio": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        }
+      },
+      "neutralMetal": {
+        "paper-cold": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "studio-cold": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "studio-warm": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "paper-warm": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        }
+      }
+    },
+    "webgl2": {
+      "lifetime": {
+        "orbitBuilds": 0,
+        "beforeTeardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        },
+        "teardown": {
+          "builds": 6,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 2,
+          "staleResults": 0
+        }
+      },
+      "presets": {
+        "daylight": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 1.07726,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84053,
+              "brass": 0.69811
+            },
+            "exterior": {
+              "steel": 0.47695,
+              "brass": 0.54395
+            }
+          }
+        },
+        "overcast": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.77294,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84057,
+              "brass": 0.69812
+            },
+            "exterior": {
+              "steel": 0.42151,
+              "brass": 0.48579
+            }
+          }
+        },
+        "dusk": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 2.75602,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.84173,
+              "brass": 0.69693
+            },
+            "exterior": {
+              "steel": 0.10369,
+              "brass": 0.10389
+            }
+          }
+        },
+        "studio": {
+          "matteAndArtworkDeltaE00": 0,
+          "newClippedArtworkPatchPixels": 0,
+          "backendDeltaE00": 0,
+          "snapshotDeltaE00": 0,
+          "snapshotEncodingDeltaE00": 0.58074,
+          "inspectionDeltaE00": 0,
+          "contrast": {
+            "interior": {
+              "steel": 0.00261,
+              "brass": 0.0022
+            },
+            "exterior": {
+              "steel": 0.00262,
+              "brass": 0.00094
+            }
+          }
+        }
+      },
+      "selection": {
+        "preview-before-acceptance": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": null,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "daylight": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.47353149614800955,0.6239603916750761,0.6104955708078648],\"horizon\":[0.8549926081242338,0.8713671191987972,0.7912979403326302],\"ground\":[0.7454042095403874,0.7758222183174236,0.6514056374198242],\"glow\":null}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "overcast": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9906028506526028,0.991344820685669,0.9877166860182958]}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.5700966367568676,0.6382597300425696,0.6321584830871145],\"horizon\":[0.9060285065260278,0.9134482068566893,0.8771668601829574],\"ground\":[0.7454042095403874,0.7758222183174236,0.6514056374198242],\"glow\":null}",
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "dusk": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9176689262963494,0.9111668764531256,0.9092242950582555]}",
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.013448992006886184,0.02249190682961477,0.03857533647023818],\"horizon\":[0.17668926296349377,0.11166876453125507,0.0922429505825553],\"ground\":[0.04311743311852977,0.04610217455441707,0.03545623404562023],\"glow\":{\"bearing\":90,\"color\":[0.8148465722161012,0.386429433787049,0.1946178304415758],\"strength\":1}}",
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 20.25,
+            "shownTime": 20.25,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "accepted": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9921489761972053,0.9795453305160625,0.9591219245304612]}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.7015576250007208,0.4311787670034601,0.26937659758760135],\"horizon\":[0.9214897619720533,0.7954533051606253,0.5912192453046116],\"ground\":[0.757417820549295,0.6234749650966179,0.4055038871820881],\"glow\":null}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 18.333333333333332,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "preview": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.9921489761972053,0.9795453305160625,0.9591219245304612]}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.7015576250007208,0.4311787670034601,0.26937659758760135],\"horizon\":[0.9214897619720533,0.7954533051606253,0.5912192453046116],\"ground\":[0.757417820549295,0.6234749650966179,0.4055038871820881],\"glow\":null}",
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 18.333333333333332,
+            "shownTime": 23,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "commit": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": "{\"recipe\":\"gallery-light/1\",\"tint\":[0.901370208304729,0.902315336617811,0.9057805430191067]}",
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": "{\"recipe\":\"exterior-sky/1\",\"zenith\":[0.003346535763899161,0.006048833022857054,0.019382360956935723],\"horizon\":[0.013702083047289686,0.02315336617811041,0.05780543019106723],\"ground\":[0.010329823029626936,0.012286488356915872,0.01599629336550963],\"glow\":null}",
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": true,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 23,
+            "shownTime": 23,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        },
+        "studio": {
+          "interior": {
+            "selection": "interior",
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "exterior": {
+            "selection": "exterior",
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          },
+          "ambiguous": {
+            "selection": null,
+            "sourceKey": null,
+            "acceptedTime": 13,
+            "shownTime": 13,
+            "localTarget": false,
+            "deltaE00": 0
+          }
+        }
+      },
+      "neutralMetal": {
+        "paper-cold": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "studio-cold": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "studio-warm": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        },
+        "paper-warm": {
+          "builds": 0,
+          "ready": 0,
+          "environment": false,
+          "materials": {
+            "finish": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-standard": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            },
+            "imported-physical": {
+              "deltaE00": 0,
+              "changedPixels": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "mountedPrepared": {
+    "webgpu": {
+      "readings": {
+        "preview": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "cancel": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "commit": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "reopen": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      },
+      "recovery": [
+        {
+          "backend": "webgpu",
+          "generation": 1,
+          "route": 0,
+          "keys": [
+            "4daadb48-992b-4721-b838-1276c988b39e"
+          ],
+          "stats": {
+            "builds": 1,
+            "failures": 0,
+            "running": 0,
+            "ready": 1,
+            "peakReady": 1,
+            "staleResults": 0
+          },
+          "global": false
+        },
+        {
+          "backend": "webgl2",
+          "generation": 2,
+          "route": 0,
+          "keys": [
+            "ddf53d82-aaf4-448b-90da-67f84879f0f6"
+          ],
+          "stats": {
+            "builds": 1,
+            "failures": 0,
+            "running": 0,
+            "ready": 1,
+            "peakReady": 1,
+            "staleResults": 0
+          },
+          "global": false
+        }
+      ],
+      "replacement": {
+        "backend": "webgpu",
+        "generation": 0,
+        "route": 2,
+        "keys": [
+          "7a862e65-cf52-458d-93e1-9ce48a0dc7df"
+        ],
+        "stats": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "global": false
+      },
+      "retired": [
+        {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      ]
+    },
+    "webgl2": {
+      "readings": {
+        "preview": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "cancel": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "commit": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "reopen": {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      },
+      "recovery": [],
+      "replacement": {
+        "backend": "webgl2",
+        "generation": 0,
+        "route": 2,
+        "keys": [
+          "a1d25363-37d4-4ee4-a8af-e0f5e87db39d"
+        ],
+        "stats": {
+          "builds": 1,
+          "failures": 0,
+          "running": 0,
+          "ready": 1,
+          "peakReady": 1,
+          "staleResults": 0
+        },
+        "global": false
+      },
+      "retired": [
+        {
+          "builds": 2,
+          "failures": 0,
+          "running": 0,
+          "ready": 0,
+          "peakReady": 1,
+          "staleResults": 0
+        }
+      ]
+    }
+  }
+}

@@ -26,10 +26,10 @@ import {
 import { twoRoomDocument } from '../../lib/layout/__fixtures__/two-room-fixture';
 import { createUnitProject } from '../../../../../packages/project-model/tests/__fixtures__/unit-envelope';
 
-const editor = 'http://localhost:5173';
 const stack = JSON.parse(
 	readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'),
 );
+const editor = `http://localhost:${stack.ports.editor}`;
 const api = `http://localhost:${stack.ports.api}`;
 
 async function createSeedProject(input: {

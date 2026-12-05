@@ -16,7 +16,6 @@ import { baseRecipeOf, type FinishSource } from '@portfolio/project-model/scene-
 import {
 	MATERIAL_MAP_ROLES,
 	NEUTRAL_RECIPE,
-	type MapRole,
 	type Mapping,
 	type MetricAlignment,
 	type Recipe,

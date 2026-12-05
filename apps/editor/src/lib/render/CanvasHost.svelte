@@ -22,6 +22,7 @@
 	 */
 	import { Canvas } from '@threlte/core';
 	import { onDestroy, type Snippet } from 'svelte';
+	import CanvasCameraProbe from './CanvasCameraProbe.svelte';
 	import { PCFShadowMap } from 'three';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { CANVAS_TONE_MAPPING, type RendererBackend, type RendererSurface } from './renderer-backend';
@@ -192,6 +193,7 @@
 			>
 				{#if ready}
 					{@render children()}
+					<CanvasCameraProbe {surface} />
 				{/if}
 			</Canvas>
 		{/key}
