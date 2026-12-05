@@ -78,54 +78,11 @@ export function createUnfoldHost(input: {
 	}
 
 	/**
-	 * The Room strip's one camera port: entry asks for a bounded `fit`, Put back
-	 * restores the captured standpoint. Both intents already exist, and the return
-	 * rule is the Wall's own, so this reading adds no camera behaviour.
-	 */
-	function attachRoomCameraPort(): void {
-		$effect(() => {
-			roomUnroll.setCameraPort({
-				standpoint: () => input.gestures.facade()?.camera.state() ?? null,
-				fit: (bounds) => {
-					const stage = input.gestures.facade();
-					const ticket = stage?.inspectionTicket() ?? null;
-					if (stage === null || ticket === null) return null;
-					const result = stage.requestViewingIntent(
-						{ kind: 'fit', bounds, rect: input.gestures.measure() },
-						ticket,
-						performance.now() / 1000,
-					);
-					return result.kind === 'accepted'
-						? { pose: result.state.pose, reading: result.state.reading }
-						: null;
-				},
-				returnTo: (entry) => {
-					const stage = input.gestures.facade();
-					const ticket = stage?.inspectionTicket() ?? null;
-					if (stage === null || ticket === null) return false;
-					return (
-						stage.requestViewingIntent(
-							{
-								kind: 'set-view',
-								eye: eyeOfInspectionPose(entry.pose),
-								target: entry.pose.target,
-								fovYDegrees: fovYDegreesOf(entry.pose),
-								transition: true,
-							},
-							ticket,
-							performance.now() / 1000,
-						).kind === 'accepted'
-					);
-				},
-			});
-			return () => roomUnroll.setCameraPort(null);
-		});
-	}
-
-	/**
 	 * Rebuild the live strip from the accepted revision, once per layout change.
-	 * A Room that disappears ends the reading; a boundary that no longer composes
-	 * keeps the last good strip rather than guessing a new one.
+	 * A Room that disappears, or a boundary or starting Wall that no longer
+	 * composes, ends the reading: the last strip never stays pickable after an
+	 * accepted edit has invalidated it. A valid edit keeps the session and its
+	 * entry; only the strip is rebuilt.
 	 */
 	function attachRoomSync(): void {
 		let syncedRoom: string | null = null;
@@ -144,7 +101,8 @@ export function createUnfoldHost(input: {
 			}
 			const snapshot = input.snapshot();
 			if (snapshot === null) return;
-			if (!snapshot.domain.geometry.rooms.some((room) => room.roomId === state.roomId)) {
+			const roomIds = new Set(snapshot.domain.geometry.rooms.map((room) => room.roomId));
+			if (roomUnroll.invalidation({ roomIds }).kind === 'invalidated') {
 				roomUnroll.exit();
 				return;
 			}
@@ -154,6 +112,7 @@ export function createUnfoldHost(input: {
 			try {
 				document = stageLayout(snapshot);
 			} catch {
+				roomUnroll.exit();
 				return;
 			}
 			const built = buildRoomUnrollStrip({
@@ -166,6 +125,7 @@ export function createUnfoldHost(input: {
 			syncedRoom = state.roomId;
 			syncedRevision = revision;
 			if (isRoomUnrollStrip(built)) roomUnroll.sync(built);
+			else roomUnroll.exit();
 		});
 	}
 
@@ -182,13 +142,11 @@ export function createUnfoldHost(input: {
 	});
 
 	attachCameraPort();
-	attachRoomCameraPort();
 	return {
 		canvas,
 		gestures,
 		attachAnchor,
 		attachCameraPort,
-		attachRoomCameraPort,
 		attachRoomSync,
 		active: () => wallUnfold.state !== null || roomUnroll.state !== null,
 		roomUnrollActive: () => roomUnroll.state !== null,

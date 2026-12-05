@@ -26,7 +26,7 @@ Precedents reused, not re-implemented: the Wall development map
 (`packages/layout-core/src/wall/development.ts`), the Wall unfold session and pick
 (`lib/layout/wall-unfold.ts`, `lib/layout/wall-unfold-pick.ts`,
 `lib/authoring/layout/wall-unfold-store.svelte.ts`), the Stage sheet
-(`StageWallDevelopment.svelte`), A6 Face (`wall-face-store.ts`) and the `fit` viewing intent.
+(`StageWallDevelopment.svelte`), A6 Face (`wall-face-store.ts`) and the explicit `fit` viewing intent.
 
 Labels: **Verified** (read in the code at this head), **Approved** (required by the documents
 above), **Decided** (this plan's engineering choice), **Assumption** (reasoned, with how it is
@@ -50,10 +50,11 @@ validated).
 
 - a canonical **pick**: a press on a panel selects that Wall, and a press on an Opening void selects
   that Opening with its Wall;
-- one bounded **entry fit** on the strip bounds and an exact **Put back**, through the existing
-  camera intents and the Wall's existing return rule;
-- **Escape**, subject removal and a replaced document end the reading;
-- the reading survives an accepted edit by rebuilding from the accepted revision.
+- no camera intent of its own: entering and putting back leave the standpoint exactly where it
+  is, and framing stays an explicit action through the existing Face and Fit intents;
+- **Escape**, subject removal, a replaced document, a refused rebuild and a build that is no
+  longer a strip end the reading;
+- the reading survives a valid accepted edit by rebuilding from the accepted revision.
 
 ## Verified current behaviour
 
@@ -72,7 +73,10 @@ validated).
    faces the Room on the development's `+lateral` side (`wallUnfoldInsideSide`). A reverse
    reference faces it on `−lateral`. Reversing the compiled samples (point order, `distance →
    L − distance`, `tangent → −tangent`, `normal → −normal`) makes **every** traversal
-   interior-on-the-left, which is what lets one strip use one lateral sign.
+   interior-on-the-left, which is what lets one strip use one lateral sign. Every other
+   station-dependent value is mirrored with them: the Wall's `topProfile` (`distance → L −
+   distance`, reversed) and each Opening's `profileShape.topBoundary` (`u → width − u`,
+   reversed), so an asymmetric slope keeps its high end and an off-centre arch keeps its jamb.
 4. `CompiledPhysicalWall` carries `height`, `topProfile`, `thickness`, `samples`, `openings`
    (`offset`, `width`, `sillHeight`, `height`, `kind`, `profileShape`) and
    `startJunctionId`/`endJunctionId`; a self-connected Wall is a closed Wall.
@@ -80,9 +84,11 @@ validated).
    (ML6b). It is the strip's vertical origin per panel (multilevel §9).
 6. `wallUnfoldShouldReturn({entryAdjusted, settled, current})` restores only when entry adjusted the
    view and the creator has not navigated since; the `fit` intent takes `{bounds, rect}` and the
-   `set-view` intent restores a captured pose.
+   `set-view` intent restores a captured pose. That is the **Wall** sheet's rule; the Room reading
+   adds no port and calls neither intent.
 7. The Stage hides a Wall's canonical body by `hiddenWallIds` while its development is shown, and the
-   `layout-readings` host owns the readings' camera ports and the Escape input list.
+   `layout-readings` host owns the Wall's camera port and the Escape input list. The Room session is
+   a strip and nothing else.
 8. The Card's `•••` lists **Unroll the room** as a disabled placeholder for both the Wall and the Room
    (`EditorCard.svelte` `FUNCTIONS`). The Wall's own Unroll lives in the Card foot
    (`LayoutWallUnfold.svelte`).
@@ -102,7 +108,7 @@ validated).
 | Strip composition, frame, mesh mapping, pick | **new** `apps/editor/src/lib/layout/room-unroll.ts` |
 | The one live session | **new** `apps/editor/src/lib/authoring/layout/room-unroll-store.svelte.ts` |
 | The drawn strip | **new** `StageRoomUnroll.svelte` |
-| Camera pose | camera-core through the host's port; nothing stored in Layout |
+| Camera pose | none: the reading makes no intent; framing is the explicit Face/Fit action through camera-core, and nothing is stored in Layout |
 
 No layout-core change, no codec change, no format bump. The strip is never authored data.
 
@@ -161,26 +167,39 @@ draws nothing, as the Wall sheet does.
 **Decided.** A press casts the existing pointer ray through the accepted Camera evaluation into the
 strip's own triangles. The nearest positive hit interpolates `(station, lateral, height)` from the
 panel's own vertices, maps the station back to the canonical Wall (identity for a forward panel,
-`L − station` for a reverse panel) and reports the Opening whose band contains it. Selection goes
-through the route's ordinary selection, so selecting in the strip selects the Wall or Opening
-everywhere else. No adapter gesture starts from the strip: it is a reading, not an editing surface.
+`L − station` for a reverse panel) and reports the Opening whose band contains it.
+
+An Opening's void carries no triangles, so the ray is also intersected with each panel's own sheet
+plane (`lateral = 0`), converted to `(station = along − stripStart, height = y − baseY)`, and asked
+of `developmentOpeningIdentity` — the same displayed-profile authority the mesh cut the void from.
+An Opening is selected only when that point is inside its displayed band; a point above an arch,
+below a sill or beside a jamb is solid Wall. There is no width-derived centre-proximity
+approximation, and the canonical Opening id comes from the band, not from a second guess.
+
+Selection goes through the route's ordinary selection, so selecting in the strip selects the Wall
+or Opening everywhere else. No adapter gesture starts from the strip: it is a reading, not an
+editing surface. The press only exists while the strip **draws**: in Plan the reading persists but
+`pressRoomUnroll` returns `false`, so an invisible band can never intercept a Plan press.
 
 ### D6. Camera
 
-**Decided.** Entry asks the Camera for **one bounded `fit`** on the strip's bounds through the
-existing `fit` viewing intent, because the strip is longer than the Room and otherwise opens out of
-frame. The settled standpoint is recorded; **Put back** restores it exactly when the creator has not
-navigated since, using `wallUnfoldShouldReturn` and the existing `set-view` intent. A creator who has
-navigated keeps their view, exactly as the Wall's Put back does. No new intent, no second pose
-authority, no stored pose in Layout.
+**Decided.** Entry makes **no camera intent**: the reading never fits, captures or restores a
+standpoint, so entering and **Put back** leave the Camera exactly where the creator put it. Framing
+the strip is an explicit action through the existing Camera authority — A6 **Face this wall** / the
+sheet's Fit, the same actions that frame any Wall — not an automatic consequence of entering a
+reading. No new intent, no second pose authority, no stored pose in Layout, and nothing to restore,
+because the reading changed nothing. A creator who wants the strip framed asks for it.
 
 ### D7. Lifecycle
 
 **Decided.** One reading. Entering either Unroll ends the other. It ends on Put back, Escape, the
 Room disappearing, or a replaced document, and it survives a 2D/3D switch. An accepted edit rebuilds
-the strip from the new revision; a boundary that no longer composes refuses with words and leaves the
-reading intact on its last good strip. It is never serialized, never in history, never dirty, never
-in Preview, a snapshot or a release, and Undo never changes it.
+the strip from the new revision and keeps the session. When the reading becomes invalid — its Room
+gone, the document replaced, the boundary no longer composing, the layout unreadable, or the rebuilt
+subject no longer a strip — the session **ends** through the same `exit()` path: the last accepted
+strip is never left pickable after a revision invalidated its starting Wall or boundary. It is never
+serialized, never in history, never dirty, never in Preview, a snapshot or a release, and Undo never
+changes it.
 
 ### D8. Compatibility with unmerged work
 
@@ -220,15 +239,26 @@ Deterministic, in the fast lane unless noted.
 8. The strip is a pure function: the same document twice gives equal panels, the document is never
    mutated, and shuffled Junction/Wall arrays give the same strip.
 9. Per-panel base: two Walls with different bases produce two different vertical origins.
+10. A reversed cycle mirrors a station-dependent `topProfile` in the same step as its samples: an
+    asymmetric slope low at the canonical start and high at its end develops high at the sheet's
+    first edge and low at its last, and the panel's own vertices carry that rise.
+11. A reversed Opening keeps its canonical jamb (`offset → L − offset − width`) and mirrors its
+    `profileShape.topBoundary` in `u`, so an apex 0.3 m from the canonical start sits 0.7 m from
+    the reversed start.
 
 **Pick** (same file): a panel hit resolves the canonical Wall, its station and the Room-side face for
-forward and reverse panels; an Opening void hit resolves that Opening; a miss returns `null`.
+forward and reverse panels; an Opening void hit resolves that Opening; a miss returns `null`. An
+Opening is named through its displayed band: a ray 5 cm inside the jamb selects it (a width-derived
+centre approximation misses that point on a 1.2 m Opening), and a ray above the displayed head is
+solid Wall with no Opening id.
 
-**Session** (`apps/editor/tests/lib/authoring/layout/room-unroll-store.test.ts`): enter captures the
-standpoint and submits one `fit` on the strip bounds; Put back restores exactly when not navigated
-and leaves a navigated view alone; no restore when entry never adjusted the standpoint; a rebuilt
-strip keeps the session and its entry; another Space cannot hijack it; the Room disappearing
-invalidates. Entering a Wall Unroll ends the Room strip by construction (`enter` calls the Wall's
+**Session** (`apps/editor/tests/lib/authoring/layout/room-unroll-store.test.ts`): enter holds the
+built strip and answers for its own Room only; a valid rebuild keeps the session and replaces only
+the strip; another Room cannot hijack it; `exit` drops the state before it notifies; a removed Room
+and a replaced document report `invalidated`; nothing is open reports `valid`. The store has no
+camera port, no pose and no intent — the arch case below keeps it that way. Press
+(`room-unroll-press.test.ts`): no strip passes through, and a live strip behind a Plan frame passes
+through too. Entering a Wall Unroll ends the Room strip by construction (`enter` calls the Wall's
 `exit`); the Wall-entry call sites know nothing about the Room reading.
 
 **Card** (`apps/editor/tests/lib/authoring/adapters/room-unroll-card.test.ts`): the Wall's `•••`
@@ -241,11 +271,14 @@ Stage Card suites record its id in the Wall Card's action list.
 budget entry. The ratchet drove three cohesive extractions rather than a raise: the readings' Escape
 rungs now share `stage-reading-rungs.ts`, the strip's press lives in `room-unroll-press.ts` beside
 the gestures, and `rayTriangle` lost a duplicated doc line. `createStageKeyboard` (354 → 347) and
-`createStageUnfoldGestures` with its file (613/794 → 607/790) had their budgets lowered accordingly.
-The one file that cannot reach its recorded size is `StageCanvas.svelte` (697 → 711): the composition
-root must mount the strip and add the strip's Walls to the hidden set, and no cohesive move takes
-those lines elsewhere without changing `VisitorLayoutShell`'s contract or the Plan reading, which is
-out of R's scope. This is recorded as the open blocker (stop condition 5) rather than forced.
+`createStageUnfoldGestures` with its file (613/794 → 607/790) keep their lowered budgets.
+`StageCanvas.svelte` is the one authorized raise (697 → 711): the composition root must mount the
+strip and add the strip's Walls to the hidden set, both composition-root responsibilities, and no
+cohesive move takes those lines elsewhere without changing `VisitorLayoutShell`'s contract or the
+Plan reading, which is out of R's scope. The reason is recorded in `tools/metrics/budgets.json`.
+The Arch case in `stage-shell-composition.arch.case.ts` pins the enduring contracts: the store has
+no camera port and no viewing intent, the host ends the session on every invalid build, and the
+press passes through in Plan.
 
 ## Browser evidence (WebGPU, primary backend)
 
@@ -261,15 +294,20 @@ answers `getContext('webgpu')`). Images live under [`evidence/`](./evidence).
    **Face this wall**, the selected Wall's panel carries the reading's tint and the Card names it:
    `r-room-unroll-3d-face.png` (after the ink moved onto the panel; `r-room-unroll-3d.png` is the
    earlier orbit view).
-   One entry note for the owner: the fit frames the strip's bounds from the current standpoint, so
-   an entry that looks along the strip opens it edge-on until the creator squares up; **Face this
-   wall** before **Unroll the room** is the readable route.
+   Entry makes no camera intent, so the strip opens from whatever standpoint the creator already
+   had; **Face this wall** is the explicit way to square up to it, before or after entering (this is
+   the D6 contract, not a limitation).
 3. **A panel press selects its Wall** — pressing the second panel moved the Card from Wall 1 to
    Wall 2: `r-room-unroll-panel-press.png`.
 4. **Put back** — Escape closes the selection first (Card closes, strip stays); the next Escape folds
    the strip and the Walls return: `r-room-unroll-put-back.png`, `r-room-unroll-restored.png`.
 5. **Console** — no errors from entry, press or Put back; the only entry is the browser refusing the
    `beforeunload` confirm on reload.
+6. **Review round witness** — an asymmetric sloped Wall on a reversed cycle draws its high end at the
+   strip's first edge (`r-room-unroll-reversed-slope.png`); a Plan press with the session live selects
+   the Plan's own subject and not the invisible strip; entry and **Put back** leave the Camera
+   standpoint bit-identical (`r-room-unroll-camera-stationary.png`). Recorded after the D5/D6/D7
+   corrections; the earlier full campaign was not repeated.
 
 Not exercised in this pass (covered by the deterministic suites, not by a browser run): the L-shaped
 six-panel Room, a curved Wall, the erased-Wall gap label, an Opening press, a shared-Wall start, a
@@ -284,8 +322,8 @@ Stop and report rather than work around:
 1. A strip needs a layout-core type, codec or format change.
 2. A panel cannot be developed without a second geometry map.
 3. The strip cannot pick without a new pick authority or a second selection path.
-4. The entry fit or Put back cannot go through the existing camera intents and the Wall's return
-   rule.
+4. Entering or leaving the reading cannot be kept camera-free — or framing the strip needs a new
+   intent beyond the existing Face and Fit actions.
 5. A file or function would exceed the budgets with no cohesive split.
 6. A Space with no Walls has to be given a synthetic boundary to draw something.
 

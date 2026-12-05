@@ -286,14 +286,21 @@ straight band, from the same development maps, with no second geometry. Order is
 when the Space is selected. The cycle is developed so the Space is always on the band's `+lateral`
 side: a cycle whose winding puts the interior on its right is walked backwards, and a Wall whose
 reference opposes that walk has its samples reversed (order, `distance → L − distance`, tangent and
-normal negated, Openings re-based). An open Space's virtual edges are **gaps**: a labelled span with
+normal negated, Openings re-based and their profiles mirrored in `u`). A station-dependent Wall top
+is mirrored with them (`topProfile`: `distance → L − distance`, reversed), so an asymmetric slope
+keeps its high end at the correct end of the developed band. An open Space's virtual edges are **gaps**: a labelled span with
 its measured length and no body. Each panel stands on its own subject base, so a raised Wall needs
 no special case. Openings are the as-built canonical Openings at their canonical stations, cut from
 the developed body as real voids. The whole strip is a pure function of the accepted revision and
 never writes the document, history, Save, Preview or a release. A Space with no Walls refuses with
-words; a Wall that is not on the Space's boundary refuses rather than starting elsewhere. **Camera:**
-entry is one bounded `fit` on the strip (the strip is longer than the Room), and Put back restores
-the exact entry standpoint through the Wall Unroll's own return rule — never a second one.
+words; a Wall that is not on the Space's boundary refuses rather than starting elsewhere. A press
+picks the canonical Wall, or the Opening whose **displayed** band contains the ray's hit on the
+panel's sheet plane; a press in Plan belongs to the Plan, because the strip draws nothing there.
+**Camera:** the reading makes no intent — entering and Put back leave the standpoint exactly where
+it is, and framing the strip is the explicit **Face this wall** / Fit action, never an automatic
+consequence of entering. When an accepted revision removes the Room, replaces the document or makes
+the boundary (or its starting Wall) stop composing, the reading ends rather than leaving the last
+strip pickable; a valid edit rebuilds it and keeps the session.
 
 **Face this wall** is one explicit Look action on the selected Wall, offered from the Card's `•••`
 menu. Layout supplies the framed **bounds** and a horizontal **look** direction; camera-core's

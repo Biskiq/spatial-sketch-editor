@@ -226,7 +226,29 @@ export function roomUnrollTraversalWall(
 		openings: wall.openings.map((opening) => ({
 			...opening,
 			offset: length - (opening.offset + opening.width),
+			// An Opening's own profile is authored along its canonical local
+			// station, so a reversed reference mirrors it as well: the arch
+			// keeps springing from the same jamb it was placed against.
+			...(opening.profileShape === undefined
+				? {}
+				: {
+						profileShape: {
+							...opening.profileShape,
+							topBoundary: opening.profileShape.topBoundary
+								.map(([station, rise]) => [opening.width - station, rise] as LayoutVec2)
+								.reverse(),
+						},
+					}),
 		})),
+		// The Wall's own top profile is authored on canonical stations too; a
+		// reversed traversal mirrors every station and keeps each top height.
+		...(wall.topProfile === undefined
+			? {}
+			: {
+					topProfile: wall.topProfile
+						.map((point) => ({ distance: length - point.distance, topY: point.topY }))
+						.reverse(),
+				}),
 		startJunctionId: wall.endJunctionId,
 		endJunctionId: wall.startJunctionId,
 	};

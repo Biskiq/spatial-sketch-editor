@@ -39,7 +39,7 @@ export function roomUnrollCardAction(input: {
 		id: 'layout-room-unroll',
 		label: active ? 'Put back' : 'Unroll the room',
 		detail: active
-			? `Folds ${input.roomName}'s strip away and returns to the view Unroll started from.`
+			? `Folds ${input.roomName}'s strip away. The view stays exactly where it is; frame a Wall from the Face actions when you want a new one.`
 			: `Shows ${input.roomName}'s Walls as one developed strip, Room side showing. Open sides read as labelled gaps. Nothing in the document changes.`,
 		run: async () => {
 			if (roomUnroll.isActive(input.roomId)) {

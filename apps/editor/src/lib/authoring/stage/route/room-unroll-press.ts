@@ -19,7 +19,9 @@ export function pressRoomUnroll(
 	current: ViewportEvaluation,
 ): boolean {
 	const live = roomUnroll.state;
-	if (live === null) return false;
+	// The reading persists across a 2D/3D switch, but the strip draws nothing in
+	// Plan. A press there belongs to the Plan's own pick, never to an invisible band.
+	if (live === null || current.settledReading === 'plan') return false;
 	const ray = pointerRay([event.clientX, event.clientY], current, current.token);
 	const pick = ray.kind === 'ray' ? pickRoomUnroll(live.strip, ray.ray) : null;
 	if (pick === null) return false;

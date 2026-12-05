@@ -20,4 +20,23 @@ describe('Room strip press', () => {
 		expect(select).not.toHaveBeenCalled();
 		expect(refuse).not.toHaveBeenCalled();
 	});
+
+	it('passes the press through in Plan, where the strip draws nothing', () => {
+		// The reading survives a 2D/3D switch, so a live strip can exist behind a
+		// Plan frame. An invisible band must never take the Plan's pick.
+		roomUnroll.enter({ roomId: 'room', strip: { panels: [] } } as never);
+		const select = vi.fn();
+		const refuse = vi.fn();
+
+		const handled = pressRoomUnroll(
+			{ selectSubject: select, press: { refuse } },
+			new PointerEvent('pointerdown'),
+			{ settledReading: 'plan' } as never,
+		);
+
+		expect(handled).toBe(false);
+		expect(select).not.toHaveBeenCalled();
+		expect(refuse).not.toHaveBeenCalled();
+		roomUnroll.clear();
+	});
 });

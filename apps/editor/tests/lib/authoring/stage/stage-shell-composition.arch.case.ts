@@ -832,4 +832,28 @@ describe('Ink row, constrained Index and scrim (R217.S23)', () => {
 		expect(panels).toContain('onclick={() => onCloseScrim?.()}');
 		expect(panels).toContain('tabindex="-1"');
 	});
+
+	it('keeps the Room reading camera-free and ends it on any invalid rebuild', () => {
+		const store = stripComments(
+			readFileSync(join(STAGE_DIR, '..', 'layout', 'room-unroll-store.svelte.ts'), 'utf8'),
+		);
+		const host = stripComments(readFileSync(UNFOLD_OWNER, 'utf8'));
+		const press = stripComments(readFileSync(join(STAGE_DIR, 'route', 'room-unroll-press.ts'), 'utf8'));
+
+		// Entering the reading and Put back never move the camera: framing stays an
+		// explicit action through the Stage's own viewing intents, never a
+		// consequence of the reading.
+		expect(store).not.toContain('setCameraPort');
+		expect(store).not.toContain('requestViewingIntent');
+		expect(host).not.toContain('attachRoomCameraPort');
+
+		// A Room that disappears, a refused rebuild, a thrown document and a build
+		// that is no longer a strip all end the session, so the last accepted strip
+		// can never stay pickable after the revision invalidated it.
+		expect(host).toContain('roomUnroll.invalidation({ roomIds })');
+		expect(host.match(/roomUnroll\.exit\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+
+		// A live strip behind a Plan frame draws nothing, so it must not take a press.
+		expect(press).toContain("current.reading === 'plan'");
+	});
 });

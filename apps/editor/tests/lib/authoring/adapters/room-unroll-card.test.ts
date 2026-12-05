@@ -74,9 +74,8 @@ describe('T1 R — Room Unroll Card action', () => {
 			startWallId: null,
 		});
 		expect(active.label).toBe('Put back');
-		expect(active.detail).toContain('returns to the view Unroll started from');
+		expect(active.detail).toContain('The view stays exactly where it is');
 		roomUnroll.exit();
-		roomUnroll.setCameraPort(null);
 	});
 
 	it('offers nothing for a Space whose Walls do not bound it', () => {

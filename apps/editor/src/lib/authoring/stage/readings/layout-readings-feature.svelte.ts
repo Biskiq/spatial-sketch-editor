@@ -37,7 +37,6 @@ export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 		clearCutawayFailures: cutaway.clearFailures,
 		installEffects: [
 			unfold.attachAnchor,
-			unfold.attachRoomCameraPort,
 			unfold.attachRoomSync,
 			cutaway.attachPreviewHold,
 			slice.attachMirror,

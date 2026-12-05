@@ -19,7 +19,11 @@ import {
 	compileWallFirstLayoutGeometry,
 	pointStrictlyInsidePolygon,
 } from '@portfolio/layout-core/geometry';
-import { planCreateWallFirstOpening, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import {
+	compiledWallTopAt,
+	planCreateWallFirstOpening,
+	type LayoutDocumentWallFirst,
+} from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom } from '@portfolio/layout-core/room';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 
@@ -501,5 +505,112 @@ describe('T1 R — Room Unroll pick', () => {
 				direction: [0, 1, 0],
 			}),
 		).toBeNull();
+	});
+});
+
+describe('Room Unroll reversed traversal', () => {
+	// Clockwise points: the signed-area normalisation reverses every reference,
+	// so each Wall is developed from its canonical end back to its start.
+	const CLOCKWISE = [
+		[0, 0],
+		[0, 3],
+		[4, 3],
+		[4, 0],
+	] as const;
+
+	it('mirrors a station-dependent top profile with the reversed reference', () => {
+		const rectangle = layoutEnclosure(CLOCKWISE);
+		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
+		const document: LayoutDocumentWallFirst = {
+			...rectangle,
+			walls: rectangle.walls.map((wall) =>
+				wall.id === wallId ? { ...wall, top: { kind: 'slope', startRise: 0, endRise: 2 } } : wall,
+			),
+		};
+		const geometry = compiled(document);
+		const wall = geometry.walls.find((candidate) => candidate.wallId === wallId)!;
+		const strip = stripOf(document);
+		const panel = wallPanels(strip).find((candidate) => candidate.wallId === wallId)!;
+		expect(panel.direction).toBe('reverse');
+
+		// Canonical: low at the Wall's start, high at its end.
+		const reversed = roomUnrollTraversalWall(wall, 'reverse');
+		expect(compiledWallTopAt(reversed.topProfile!, 0)).toBeCloseTo(wall.height + 2, 9);
+		expect(compiledWallTopAt(reversed.topProfile!, wall.length)).toBeCloseTo(wall.height, 9);
+
+		// The developed panel draws the same mirrored profile: the sheet's first
+		// edge stands on the canonical end, so the rise must be there, not at the
+		// far end of the band.
+		const heightAt = (sheet: number): number =>
+			Math.max(...panel.mesh.vertices.filter((vertex) => Math.abs(vertex.sheet - sheet) < 1e-6).map((vertex) => vertex.height));
+		expect(heightAt(0)).toBeCloseTo(wall.height + 2, 6);
+		expect(heightAt(panel.lengthMeters)).toBeCloseTo(wall.height, 6);
+	});
+
+	it('keeps a reversed Opening on its canonical jamb and mirrors its profile', () => {
+		const rectangle = layoutEnclosure(CLOCKWISE);
+		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
+		const document = withOpening(rectangle, { wallId, offset: 0.5, width: 1 });
+		const geometry = compiled(document);
+		const wall = geometry.walls.find((candidate) => candidate.wallId === wallId)!;
+		const shaped = {
+			...wall,
+			openings: wall.openings.map((opening) => ({
+				...opening,
+				profileShape: {
+					kind: 'arch',
+					rise: 1,
+					topBoundary: [
+						[0, 0],
+						[0.3, 1],
+						[opening.width, 0],
+					],
+				},
+			})),
+		} as unknown as typeof wall;
+
+		const reversed = roomUnrollTraversalWall(shaped, 'reverse');
+		const opening = reversed.openings[0]!;
+		expect(opening.offset).toBeCloseTo(wall.length - (0.5 + 1), 9);
+		// The apex was 0.3 m from the canonical start, so it sits 0.7 m from the
+		// reversed start, and the first point still springs from the same jamb.
+		expect(opening.profileShape!.topBoundary.map(([station]) => Number(station.toFixed(6)))).toEqual([
+			0, 0.7, 1,
+		]);
+	});
+});
+
+describe('Room Unroll Opening pick', () => {
+	it('selects an Opening through its displayed band, not by centre proximity', () => {
+		const rectangle = layoutEnclosure(RECTANGLE);
+		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
+		const document = withOpening(rectangle, { wallId, offset: 1, width: 1.2 });
+		const strip = stripOf(document);
+		const panel = wallPanels(strip).find((candidate) => candidate.wallId === wallId)!;
+		const band = panel.openingBands[0]!;
+		const lateral = strip.frame.lateral;
+		const cast = (sheet: number, height: number) => {
+			const point = roomUnrollWorldPoint(strip, panel, sheet, 0, height);
+			return pickRoomUnroll(strip, {
+				origin: [
+					point[0] + lateral[0] * 10,
+					point[1],
+					point[2] + lateral[1] * 10,
+				],
+				direction: [-lateral[0], 0, -lateral[1]],
+			});
+		};
+
+		// Five centimetres inside the left jamb: the old width-derived centre
+		// approximation missed the edge of a 1.2 m Opening; the displayed band
+		// names it, with its canonical Opening id.
+		const edge = cast(band.stationStart + 0.05, (band.sillHeight + band.headHeight) / 2);
+		expect(edge?.wallId).toBe(wallId);
+		expect(edge?.openingId).toBe(band.openingId);
+
+		// Above the displayed head is solid Wall above a void: never the Opening.
+		const above = cast(band.stationStart + 0.05, band.headHeight + 0.1);
+		expect(above?.wallId).toBe(wallId);
+		expect(above?.openingId).toBeNull();
 	});
 });

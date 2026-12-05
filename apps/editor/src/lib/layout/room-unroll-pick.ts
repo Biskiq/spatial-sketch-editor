@@ -157,57 +157,53 @@ export function pickRoomUnroll(strip: RoomUnrollStrip, ray: RoomUnrollRay): Room
 			};
 		}
 	}
-	for (const panel of strip.panels) {
-		if (panel.kind !== 'wall') continue;
-		for (const band of panel.openingBands) {
-			const width = band.stationEnd - band.stationStart;
-			if (!(width > 0)) continue;
-			const centre = Math.min(panel.lengthMeters, Math.max(0, band.stationStart + width / 2));
-			const bandHeight = (band.sillHeight + band.headHeight) / 2;
-			const world = roomUnrollWorldPoint(strip, panel, centre, 0, bandHeight);
-			const lengthSquared =
-				direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2];
-			const toCentre: readonly [number, number, number] = [
-				world[0] - origin[0],
-				world[1] - origin[1],
-				world[2] - origin[2],
+	// An Opening's void carries no triangles, so the solid pass above cannot name
+	// it. The ray is tested against each panel's own sheet plane and converted to
+	// `(station, height)`; the same displayed-profile authority the mesh built the
+	// void from decides whether that point is inside an Opening. No centre
+	// proximity, no width-derived guess, and a point above an arch or below a sill
+	// stays solid Wall.
+	const normalX = -strip.frame.direction[1];
+	const normalZ = strip.frame.direction[0];
+	const denominator = direction[0] * normalX + direction[2] * normalZ;
+	if (Math.abs(denominator) > 1e-9) {
+		for (const panel of strip.panels) {
+			if (panel.kind !== 'wall') continue;
+			if (panel.openingBands.length === 0) continue;
+			const plane = roomUnrollWorldPoint(strip, panel, 0, 0, 0);
+			const distance =
+				((plane[0] - origin[0]) * normalX + (plane[2] - origin[2]) * normalZ) / denominator;
+			if (!(distance > 0)) continue;
+			const hit: readonly [number, number, number] = [
+				origin[0] + direction[0] * distance,
+				origin[1] + direction[1] * distance,
+				origin[2] + direction[2] * distance,
 			];
-			const along =
-				(toCentre[0] * direction[0] + toCentre[1] * direction[1] + toCentre[2] * direction[2]) /
-				lengthSquared;
-			if (!(along > 0)) continue;
-			const closest: readonly [number, number, number] = [
-				origin[0] + direction[0] * along,
-				origin[1] + direction[1] * along,
-				origin[2] + direction[2] * along,
-			];
-			// A void's own triangles are skipped, so an Opening is picked by its centre
-			// line — but only where that line crosses the Opening's own span of the strip.
-			// Without this bound a click far down the same line would select it.
 			const alongStrip =
-				(closest[0] - strip.frame.origin[0]) * strip.frame.direction[0] +
-				(closest[2] - strip.frame.origin[1]) * strip.frame.direction[1];
-			const bandStart = panel.stripStart + Math.min(band.stationStart, band.stationEnd);
-			const bandEnd = panel.stripStart + Math.max(band.stationStart, band.stationEnd);
-			if (alongStrip < bandStart - 0.05 || alongStrip > bandEnd + 0.05) continue;
-			const perpendicular = Math.hypot(
-				closest[0] - world[0],
-				closest[1] - world[1],
-				closest[2] - world[2],
+				(hit[0] - strip.frame.origin[0]) * strip.frame.direction[0] +
+				(hit[2] - strip.frame.origin[1]) * strip.frame.direction[1];
+			const sheet = alongStrip - panel.stripStart;
+			if (sheet < 0 || sheet > panel.lengthMeters) continue;
+			const height = hit[1] - panel.baseY;
+			const openingId = developmentOpeningIdentity(
+				panel.development,
+				panel.openingBands,
+				sheet,
+				height,
 			);
-			if (perpendicular > width / 2 + 0.05) continue;
-			const distance = Math.sqrt(along * along * lengthSquared);
+			if (openingId === null) continue;
 			if (nearest !== null && distance >= nearest.distanceMeters) continue;
+			const station = Math.min(panel.lengthMeters, Math.max(0, sheet));
 			nearest = {
 				wallId: panel.wallId,
 				station:
 					panel.direction === 'forward'
-						? centre
-						: wrapStation(panel.lengthMeters - centre, panel.lengthMeters),
+						? station
+						: wrapStation(panel.lengthMeters - station, panel.lengthMeters),
 				lateral: 0,
-				height: bandHeight,
+				height,
 				face: 'inside',
-				openingId: band.openingId,
+				openingId,
 				panelIndex: panel.panelIndex,
 				distanceMeters: distance,
 			};
