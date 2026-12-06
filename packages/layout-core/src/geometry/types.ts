@@ -145,16 +145,14 @@ export type CompilerRoomSource = CompiledRoomFloorFacts &
 		 */
 		openingHeightLimitBySegmentId?: Readonly<Record<string, CompilerOpeningHeightLimit>>;
 		/**
-		 * Explicit derived Room ceiling elevation (wall-first), computed once
-		 * by the adapter as `floor.elevation + max(boundary Wall heights)`. Absent means
-		 * the Floor-derived ceiling.
+		 * Derived Room ceiling, `floor.elevation + max(boundary Wall heights)`,
+		 * computed once by the adapter. Absent means the Floor-derived ceiling.
 		 */
 		ceilingElevation?: number;
 		/**
-		 * Pre-sampled room-boundary segments keyed by segment object
-		 * identity, derived through the chain-scoped sampling derivation at the
-		 * adapter (where Wall + traversal authority are known). The shared core
-		 * serves a mapped segment instead of re-sampling it.
+		 * Pre-sampled room-boundary segments keyed by segment object identity,
+		 * derived by the chain-scoped sampling at the adapter (where Wall and
+		 * traversal authority are known). The core serves a mapped segment.
 		 */
 		preSampled?: ReadonlyMap<SampleableSegment, SampledSegment>;
 	};
