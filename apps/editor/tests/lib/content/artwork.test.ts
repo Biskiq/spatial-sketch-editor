@@ -6,6 +6,7 @@ import { SCENE_UNIT_FORMAT_VERSION, validateCameraFreeScenePayload } from '@port
 import { artworkPlacement, isArtworkWallFace } from '$lib/authoring/artwork/artwork-placement';
 import type { SceneRenderedHit } from '$lib/authoring/scene/scene-pick-source';
 import { artworkCornerPoint, resizeArtworkAtRay } from '$lib/authoring/artwork/artwork-resize';
+import { artworkDragTransform } from '$lib/authoring/stage/route/stage-artwork-interaction.svelte';
 
 const image = { assetId: '00000000-0000-4000-8000-000000000001', pixelWidth: 2, pixelHeight: 1 };
 const artwork: SceneArtworkEntity = {
@@ -81,8 +82,69 @@ describe('Scene Artwork', () => {
 		expect(artworkPlacement(ray as never, null, 0, [0, 2, 3], [0, 0, -1]))
 			.toEqual({ position: [0, 1.5, 2], rotation: [0, 0, 0] });
 	});
+	it('admits a free pose only inside the architecture, even where a cutaway draws no Wall', () => {
+		// The ML12 Grand Hall reproduction: from an elevated Camera a pointer just
+		// above the cut 8 m back Wall (plan y = -6) meets the eye-line plane about
+		// 10 m outside the hall. The ghost showed that free pose; nothing hung it.
+		const span = (bottomY: number, topY: number) => ({
+			sectionIndex: 0, startDistance: 0, endDistance: 11.26,
+			start: [-5, -6], end: [6.26, -6], bottomY, topY,
+		});
+		const floor = (backZ: number) => [[-5, backZ], [6.26, backZ], [6.26, 3.1], [-5, 3.1]];
+		const hall = (wall: Record<string, unknown>, rooms: unknown[]) => ({
+			floors: [{ floorId: 'floor', elevation: 0 }],
+			rooms,
+			walls: [{ wallId: 'back', floorId: 'floor', thickness: 0.2, samples: [], ...wall }],
+		}) as unknown as CompiledLayoutGeometry;
+		const eye = [0.8, 14, 10];
+		const target = [0.84, 1.5, -16.48];
+		const direction = target.map((value, index) => value - eye[index]!);
+		const length = Math.hypot(...direction);
+		const ray = { origin: eye, direction: direction.map((value) => value / length) } as never;
+		const forward = [0, -0.6, -0.8];
+		const tall = { solidSpans: [span(0, 8)] };
+		const railing = { baseOffset: 2.4, solidSpans: [span(0, 1.1)] };
+		// Outside every Space's floor: no placement.
+		expect(artworkPlacement(ray, null, 0, eye, forward, hall(railing, [{ floorPolygon: floor(-6) }]))).toBeNull();
+		// Over a Space's floor but through a Wall solid the cutaway is not drawing.
+		expect(artworkPlacement(ray, null, 0, eye, forward, hall(tall, [{ floorPolygon: floor(-20) }]))).toBeNull();
+		// Over a Space's floor, over a 1.10 m railing raised to +2.40 m: admitted.
+		const free = artworkPlacement(ray, null, 0, eye, forward, hall(railing, [{ floorPolygon: floor(-20) }]));
+		expect(free?.position[1]).toBeCloseTo(1.5);
+		expect(free?.position[2]).toBeCloseTo(-16.48);
+		// No compiled Spaces, or no geometry: the historical free pose.
+		expect(artworkPlacement(ray, null, 0, eye, forward, hall(tall, []))).toEqual(free);
+		expect(artworkPlacement(ray, null, 0, eye, forward)).toEqual(free);
+	});
+	it('accepts the yaw a move showed, not only its position', () => {
+		const moved = {
+			id: 'a', name: 'A', kind: 'artwork', widthMeters: 1,
+			position: [5.9, 1.5, 0], rotation: [0, -Math.PI / 2, 0],
+		} as unknown as SceneArtworkEntity;
+		expect(artworkDragTransform('move', moved)).toEqual({ position: moved.position, rotation: moved.rotation });
+		expect(artworkDragTransform('turn', moved)).toEqual({ rotation: moved.rotation });
+	});
+	it('hangs on the compiled Wall normal, not a tilted drawn triangle', () => {
+		// The Grand Hall back Wall is exactly axis-aligned; a sliver in its drawn
+		// mesh reported a 0.38° normal and the hung pose kept it.
+		const geometry = { rooms: [], walls: [{
+			wallId: 'back',
+			samples: [
+				{ point: [-5, -6], tangent: [1, 0], normal: [0, 1] },
+				{ point: [6.26, -6], tangent: [1, 0], normal: [0, 1] }
+			]
+		}] } as unknown as CompiledLayoutGeometry;
+		const tilted: SceneRenderedHit = {
+			kind: 'layout', entityId: null, distanceMeters: 4, worldPoint: [-2.72, 1.5, -5.9],
+			wallId: 'back', wallNormal: [-0.006577, 0, 0.999978]
+		};
+		const ray = { origin: [-2.72, 1.6, 0], direction: [0, 0, -1] } as never;
+		expect(artworkPlacement(ray, tilted, 0, [-2.72, 1.6, 0], [0, 0, -1], geometry)?.rotation[1]).toBe(0);
+		const behind = { ...tilted, wallNormal: [0.006577, 0, -0.999978] as [number, number, number] };
+		expect(Math.abs(artworkPlacement(ray, behind, 0, [-2.72, 1.6, 0], [0, 0, -1], geometry)?.rotation[1] ?? 0)).toBeCloseTo(Math.PI);
+	});
 	it('refuses a free-end cap but keeps the local tangent of a curved wall side', () => {
-		const geometry = { walls: [{
+		const geometry = { rooms: [], walls: [{
 			wallId: 'wall-1',
 			samples: [
 				{ point: [0, 1], tangent: [1, 0], normal: [0, 1] },

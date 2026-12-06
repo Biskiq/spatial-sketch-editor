@@ -979,6 +979,20 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		expect(labels).toEqual(expect.arrayContaining(['Terrace Terrace', 'Flat Roof Canopy']));
 		expect(labels).not.toContain('Shed Roof Shed');
 	});
+
+	it('names an unnamed carrier tick by its display name, never its canonical id', async () => {
+		const fixture = fixtureDocument();
+		const created = planCreateRegion({
+			baseline: fixture.document,
+			capture: captureFor('unnamed-terrace-tick'),
+			intent: { role: 'floor', footprint: [[1, 1], [3, 1], [3, 3], [1, 3]], elevation: 1.25, thickness: 0.1 }
+		});
+		if (created.kind !== 'success') throw new Error(`the terrace was refused: ${created.rejection.message}`);
+		const mounted = await mount({ ...fixture, document: created.document });
+		const labels = mounted.facade.heightTicks().map((tick) => tick.label);
+		expect(labels).toContain('Terrace');
+		expect(labels.join(' ')).not.toContain(created.regionId);
+	});
 });
 
 /** The V1c fixture plus a shed over the whole enclosure (T1 V3b). */

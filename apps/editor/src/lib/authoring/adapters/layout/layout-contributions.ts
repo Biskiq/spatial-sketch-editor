@@ -1,5 +1,4 @@
 import { selectedRegion, selectedRoomLabel } from './layout-subjects';
-import { stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutMarkDescriptors, type ActiveKnot, type LayoutMarkState } from './layout-marks';
 import { layoutDeletionPreview } from './layout-deletion-preview';
 import { layoutCardActions } from './layout-card-actions';
@@ -8,7 +7,6 @@ import { findEnclosingRoundRoomForWall } from '@portfolio/layout-core/room';
 import { candidatePreviewOf } from './candidate-preview';
 import { regionGapPreviews } from './region-gap-previews';
 import { restingObjectsOnFloorRegion } from './region-resting';
-import type { StageCandidatePreview } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	resolveLayoutSurface,
 	spacePaintReading,
@@ -16,8 +14,9 @@ import {
 	type LayoutSurfaceRef,
 } from '@portfolio/layout-core/plan';
 import { isClosedWall, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
-
 import {
+	layoutRegionDisplayName,
+	stageWorkingLevelId,
 	type StageAdapterBinding,
 	type StageAdapterContext,
 	type StageCardActionOutcome,
@@ -25,9 +24,9 @@ import {
 	type StageGuideContribution,
 	type StagePaintAnswer,
 	type StagePaintSpaceScope,
+	type StageCandidatePreview,
+	type StageHeightTick,
 } from '$lib/authoring/stage/stage-adapter-host';
-import type { StageHeightTick } from '$lib/authoring/stage/stage-adapter-host';
-
 import LayoutInkPalette from './LayoutInkPalette.svelte';
 import LayoutPlacementInstrument from './LayoutPlacementInstrument.svelte';
 import LayoutCardFields from './LayoutCardFields.svelte';
@@ -516,10 +515,11 @@ export function createLayoutContributions({
 				const heightMeters =
 					(region.role === 'floor' ? region.topY : region.bottomY) - ownerElevation;
 				if (!Number.isFinite(heightMeters)) continue;
+				const name = layoutRegionDisplayName(document, region.regionId);
 				ticks.push({
 					kind: 'found',
 					heightMeters,
-					label: `${region.role === 'floor' ? 'Terrace' : authored?.form.kind === 'shed' ? 'Shed Roof' : authored?.form.kind === 'gable' ? 'Gable Roof' : 'Flat Roof'} ${authored?.name ?? region.regionId}`,
+					label: `${region.role === 'floor' ? 'Terrace' : 'Flat Roof'}${name === null ? '' : ` ${name}`}`,
 					levelId: region.floorId,
 					bounds: region.bounds3,
 				});

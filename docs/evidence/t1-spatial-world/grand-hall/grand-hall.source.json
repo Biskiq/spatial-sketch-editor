@@ -4,7 +4,7 @@
   "name": "Grand Hall",
   "acceptedRevision": {
     "projectId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e",
-    "revisionId": "009d55f8-c214-4a6f-960a-abea91aa208d"
+    "revisionId": "2bdf1bb3-3665-4128-bd1f-154442be7495"
   },
   "dependencyLock": {
     "formatVersion": 1,
@@ -49,7 +49,7 @@
         "domain": "layout",
         "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:layout",
         "formatVersion": 16,
-        "contentRevision": "sha256-882fcce1e1173198ca0dd402fffc799372cabac2abdb5673b1cc2d649b1977c4"
+        "contentRevision": "sha256-3a123226ce0b2f2ac9e645ca00082cc2ae4d90dc497e08ed3262c37847c7a9a9"
       },
       "data": {
         "units": "meters",
@@ -201,28 +201,28 @@
           {
             "id": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
             "point": [
-              2.6799283794361495,
+              1.6799283794361495,
               -5.228829287361061
             ]
           },
           {
             "id": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
             "point": [
-              5.5,
+              4.5,
               -5.228829287361061
             ]
           },
           {
             "id": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
             "point": [
-              5.5,
+              4.5,
               -2.5
             ]
           },
           {
             "id": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
             "point": [
-              2.6799283794361495,
+              1.6799283794361495,
               -2.5
             ]
           }
@@ -668,6 +668,14 @@
             ],
             "virtualEdges": [],
             "overhead": "closed"
+          },
+          {
+            "id": "room.floor.90be12d9-c956-4628-8c07-594c76f8028d",
+            "name": "Curved Balcony",
+            "boundary": [],
+            "virtualEdges": [],
+            "overhead": "open-to-sky",
+            "floorRegionId": "region.90be12d9-c956-4628-8c07-594c76f8028d"
           }
         ],
         "openings": [],
@@ -801,6 +809,50 @@
             },
             "intendedGaps": [],
             "name": "East Gallery floor"
+          },
+          {
+            "id": "region.90be12d9-c956-4628-8c07-594c76f8028d",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  1.5495159546421553,
+                  -2.518436477034393
+                ],
+                [
+                  0.9211222204416887,
+                  -2.695172214778274
+                ],
+                [
+                  0.46946422398510407,
+                  -3.166467515428623
+                ],
+                [
+                  -0.10001759763406738,
+                  -3.7948612496290877
+                ],
+                [
+                  0.46946422398510407,
+                  -4.4428922880233195
+                ],
+                [
+                  0.9211222204416887,
+                  -4.894550284479903
+                ],
+                [
+                  1.5495159546421553,
+                  -5.071286022223784
+                ]
+              ]
+            },
+            "elevation": 0,
+            "thickness": 0.1,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": []
           }
         ],
         "voids": [
@@ -824,6 +876,27 @@
               "bottom": -3.99,
               "top": 0.01
             }
+          },
+          {
+            "id": "void.526b042a-714e-4627-bc01-8595bd2035c5",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "contour": {
+              "kind": "rectangle",
+              "center": [
+                0.8131170473759841,
+                -4.560716113185906
+              ],
+              "width": 0.41238338806905406,
+              "depth": 0.39274608387529053,
+              "rotation": 0
+            },
+            "cuts": [
+              "region.90be12d9-c956-4628-8c07-594c76f8028d"
+            ],
+            "span": {
+              "bottom": -2.6400000000000006,
+              "top": 0.01
+            }
           }
         ],
         "identity": {
@@ -842,7 +915,7 @@
         "domain": "scene",
         "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:scene",
         "formatVersion": 17,
-        "contentRevision": "sha256-f2946ae9d87b3b6df42419d220864c9ee5d7db299cfa59dff52ea1b1355ca9e5"
+        "contentRevision": "sha256-ab5fcadfcc2e3bd68c33dd38cb917b14986b86c07f3c5e6dfd009c60b61b0ef9"
       },
       "data": {
         "formatVersion": 17,
@@ -960,13 +1033,13 @@
             "id": "02fe8fa2-2bdb-4ede-ac75-5d5d7e010604",
             "name": "Atrium Study",
             "position": [
-              0.8363658919567065,
+              -2.820074672053429,
               1.5,
-              -16.48141857035132
+              -5.89800009536743
             ],
             "rotation": [
               0,
-              -0.006576860644907023,
+              0,
               0
             ],
             "source": {
@@ -976,27 +1049,6 @@
               "pixelHeight": 128
             },
             "widthMeters": 1
-          },
-          {
-            "kind": "light",
-            "id": "light-0c4e376e-f676-4f1a-8a53-d9a7c893989f",
-            "name": "Picture spot",
-            "light": "spot",
-            "color": "#ffffff",
-            "intensity": 3.141592653589793,
-            "angle": 0.4168454446665997,
-            "castShadow": false,
-            "position": [
-              0.8271583534329987,
-              2.308290376865476,
-              -15.081448848809337
-            ],
-            "rotation": [
-              -0.5236081407194318,
-              -0.005695718130125336,
-              -0.0015261954884499248
-            ],
-            "range": 2.3743811500567586
           },
           {
             "kind": "model",
@@ -1048,6 +1100,45 @@
               4.5,
               4.00000000000525,
               -1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": 1
+          },
+          {
+            "kind": "light",
+            "id": "light-3849b5a8-123c-4391-8738-afaabab5ced1",
+            "name": "Picture spot",
+            "light": "spot",
+            "color": "#ffffff",
+            "intensity": 3.141592653589793,
+            "angle": 0.41684544466660034,
+            "castShadow": false,
+            "position": [
+              -2.820074672053429,
+              2.308290376865476,
+              -4.498000095367431
+            ],
+            "rotation": [
+              -0.523598775598299,
+              0,
+              0
+            ],
+            "range": 2.3743811500567578
+          },
+          {
+            "kind": "model",
+            "id": "entity-9fe92fdd-83ae-4f8e-aecd-6eb752fb2daa",
+            "name": "Upholstered Paris Salon Chair",
+            "assetId": "paris-salon-chair",
+            "fallback": "chair",
+            "position": [
+              1.013627249,
+              6.65000000000525,
+              -3.720517888
             ],
             "rotation": [
               0,
