@@ -89,16 +89,28 @@ re-identify every part rather than sharing a mutable definition.
 | --- | --- |
 | **Model** | Catalogue asset or a model resource pinned in the same envelope; world-local. Catalogue models may declare `Asset.footprint {width, depth, outline?}` in metres relative to the pivot; a missing or invalid footprint is ineligible for Plan projection. `defaultScale` and `defaultRotation` are already reflected and are not applied again. |
 | **Primitive** | `box \| plane \| cylinder \| sphere`; dimensions finite and greater than zero. |
-| **Form** | Authored native outline evaluated by `@portfolio/geometry-core`. `FormMesh` is derived, deterministic, renderer-neutral and never serialized; the editor derives normals and metre UVs. |
+| **Form** | Authored native outline, optionally pierced by explicit inner hole loops, evaluated by `@portfolio/geometry-core`. `FormMesh` is derived, deterministic, renderer-neutral and never serialized; the editor derives normals and metre UVs. |
 | **Light** | Point or Spot. The Sky owns the only Sun; a `directional` entity refuses with `unsupported_light_kind`. |
 | **Artwork** | World-local centre and rotation, tagged image source with its immutable P20 id and oriented pixel dimensions, one authored width in metres; height follows the image aspect. Optional frame `{style: none\|thin\|gallery\|float, mat, color}`; absent is the canonical no-frame/no-Mat default, and a present none/no-Mat record canonicalizes away. Frame/Mat dimensions, generated geometry and physical colours are never serialized; they come from one real-world table at render. Artwork Library entries live in the Scene unit and survive deletion of a hanging. A hanging carries its own entity id and pose; it has no Finish, uniform scale or persistent wall host. Wall snapping sets the placement pose from compiled wall geometry; eye-line and neighbour guides are editor-only. Undo/redo restore accepted Scene records while P20 retains the bytes. **Replace image** changes the hanging's source in one accepted write and preserves identity, pose, frame and a custom name; the old shelf entry and bytes remain. |
 
 **Native forms.** `form` holds `generator {kind:'extrude', plane:'plan'|'elevation'}`, a keyed
 `outline` of 3–256 anchors, `extent` in `[0.001, 100]` m, a per-axis `scale` in `[0.01, 100]` and
-`nextKey` greater than every outline key. Anchors are unique positive integer keys with coordinates
-inside ±50 m; the profile is validated exactly (edge length, collinearity, simplicity, winding) and
-a rejected outline refuses with its issue code and anchor keys. A form refuses an entity-level
-`scale` and `roomId`: its size is `form.scale`, so size has one writer.
+`nextKey` greater than every outline and hole key. Anchors are unique positive integer keys with
+coordinates inside ±50 m; the profile is validated exactly (edge length, collinearity, simplicity,
+winding) and a rejected outline refuses with its issue code and anchor keys. A form refuses an
+entity-level `scale` and `roomId`: its size is `form.scale`, so size has one writer.
+
+`generator.holes` is the required, possibly empty array of explicitly authored inner loops. Each
+hole has a stable positive `key` and a straight closed `outline` of 3–256 anchors with unique keys;
+the outer outline and all holes share the 256-control limit, with at most 8 holes. Every hole lies
+strictly inside the outer profile and at least 1 mm from it and every other hole after `form.scale`;
+crossing, touching, nesting and zero-area loops refuse before triangulation. Moving anchors preserves
+a loop's key, order and count. Deleting and redrawing a hole retires its identity: a new loop and
+its anchors take fresh keys at or above `nextKey`, and `nextKey` advances. The caps use profile-plane
+coordinates, each loop's sides use its own arclength and depth UVs, and a closing seam duplicates
+the final UV. Stage, Plan and Preview draw the opening empty; the Plan footprint carries the hole
+rings for picking and Paper draws them as outlines, never as filled proxies. Whole-object Size
+revalidates separation at the new scale.
 
 - `create-form` creates one form. `set-form-size` writes a full per-axis scale resting on the
   evaluated contact. Move, Turn, Place on floor, Duplicate and Delete use existing planners.
@@ -173,8 +185,9 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-Scene 13 is the group format. Another Scene version refuses with `unsupported_format_version`; no
-reader converts a Scene 12 cluster into a group.
+The current Scene unit is format 18; format 17 lacked authored holes and format 18 requires every
+form generator's `holes` array. Another Scene version refuses with `unsupported_format_version`; no
+reader converts a Scene 12 cluster into a group or a pre-18 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;
 `penumbra` in `[0, 1]`. Point lights reject angle/penumbra; spot lights require angle. Editor-only

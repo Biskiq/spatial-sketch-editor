@@ -122,6 +122,7 @@ export async function addAssemblyPart(
 					plane: 'plan',
 					outline: outline.outline.map((point, index) => ({ ...point, key: index + 1 })),
 					extent: 0.2,
+					holes: [],
 				},
 				scale: [1, 1, 1],
 				nextKey: outline.outline.length + 1,

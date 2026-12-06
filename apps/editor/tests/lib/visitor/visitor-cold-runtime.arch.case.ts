@@ -381,8 +381,9 @@ describe('P22.1 cold runtime + asset seam', () => {
 									{ key: 3, u: 1, v: 1, smooth: false },
 									{ key: 4, u: 0, v: 1, smooth: false }
 								],
-								extent: 0.6
-							},
+								extent: 0.6,
+								holes: []
+								},
 							scale: [1, 1, 1],
 							nextKey: 5
 						},

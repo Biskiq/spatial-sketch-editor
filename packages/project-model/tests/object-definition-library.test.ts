@@ -53,6 +53,7 @@ function form(extent = 0.05) {
 				{ key: 3, u: 0.6, v: 0.4, smooth: false },
 				{ key: 4, u: -0.6, v: 0.4, smooth: false },
 			],
+			holes: [],
 			extent,
 		},
 		scale: [1, 1, 1] as [number, number, number],
@@ -170,7 +171,7 @@ describe('object-definition library payload — canonical identity', () => {
 describe('object-definition library payload — strict admission', () => {
 	it('refuses another format version before it reads the parts', () => {
 		expect(
-			readObjectDefinitionLibraryPayload({ ...payload(), formatVersion: 2 }),
+			readObjectDefinitionLibraryPayload({ ...payload(), formatVersion: 3 }),
 		).toMatchObject({
 			success: false,
 			issues: [{ path: '$.formatVersion', code: 'unsupported_format_version' }],

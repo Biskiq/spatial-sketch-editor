@@ -482,6 +482,7 @@ function planOperation(
 				context,
 				entityId,
 				outline: payload.outline,
+				holes: payload.holes,
 				extent: payload.extent,
 				...(payload.choice === undefined ? {} : { choice: payload.choice }),
 			});

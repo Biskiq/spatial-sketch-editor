@@ -43,11 +43,7 @@ export function resolvePlanSceneHit(
 ): PlanSceneHit | null {
 	for (let index = footprints.length - 1; index >= 0; index -= 1) {
 		const footprint = footprints[index]!;
-		if (
-			(footprint.polygons ?? [footprint.points]).some((polygon) =>
-				pointInPlanPolygon(point, polygon),
-			)
-		) {
+		if (pointInPlanFootprintMaterial(footprint, point)) {
 			return { entityId: footprint.entityId, footprint, reason: 'containment' };
 		}
 	}
@@ -55,15 +51,38 @@ export function resolvePlanSceneHit(
 	if (!Number.isFinite(edgeHaloMeters) || edgeHaloMeters < 0) return null;
 	for (let index = footprints.length - 1; index >= 0; index -= 1) {
 		const footprint = footprints[index]!;
-		if (
-			(footprint.polygons ?? [footprint.points]).some(
-				(polygon) => distanceToPlanPolygonEdge(point, polygon) <= edgeHaloMeters,
-			)
-		) {
+		if (distanceToPlanFootprintEdge(footprint, point) <= edgeHaloMeters) {
 			return { entityId: footprint.entityId, footprint, reason: 'edge-halo' };
 		}
 	}
 	return null;
+}
+
+/** Whether a Plan point falls in a footprint's material, not in one of its holes. */
+export function pointInPlanFootprintMaterial(
+	footprint: Pick<PlanSceneFootprint, 'points' | 'polygons' | 'holes'>,
+	point: LayoutVec2,
+): boolean {
+	if (
+		!(footprint.polygons ?? [footprint.points]).some((polygon) =>
+			pointInPlanPolygon(point, polygon),
+		)
+	)
+		return false;
+	return !(footprint.holes ?? []).some((ring) => pointInPlanPolygon(point, ring));
+}
+
+/** The nearest footprint boundary, including every hole edge. */
+export function distanceToPlanFootprintEdge(
+	footprint: Pick<PlanSceneFootprint, 'points' | 'polygons' | 'holes'>,
+	point: LayoutVec2,
+): number {
+	let minimum = Number.POSITIVE_INFINITY;
+	for (const polygon of footprint.polygons ?? [footprint.points])
+		minimum = Math.min(minimum, distanceToPlanPolygonEdge(point, polygon));
+	for (const ring of footprint.holes ?? [])
+		minimum = Math.min(minimum, distanceToPlanPolygonEdge(point, ring));
+	return minimum;
 }
 
 /** Resolve six CSS pixels at current Plan zoom. */
@@ -218,12 +237,7 @@ export function pickPlanSceneSubject(input: {
 	let cssDistance = 0;
 	if (hit.reason === 'edge-halo') {
 		if (!(input.pixelsPerMeter > 0) || !Number.isFinite(input.pixelsPerMeter)) return null;
-		cssDistance =
-			Math.min(
-				...(hit.footprint.polygons ?? [hit.footprint.points]).map((polygon) =>
-					distanceToPlanPolygonEdge(input.point, polygon),
-				),
-			) / input.pixelsPerMeter;
+		cssDistance = distanceToPlanFootprintEdge(hit.footprint, input.point) / input.pixelsPerMeter;
 	}
 	if (drawn?.kind !== 'entity') {
 		// A footprint cannot select an unmounted or hidden body through a floor. Only
@@ -273,17 +287,21 @@ export function planSceneHaloProbe(
 	point: LayoutVec2,
 ): LayoutVec2 | null {
 	let nearest: { distance: number; point: LayoutVec2 } | null = null;
-	for (const polygon of footprint.polygons ?? [footprint.points]) {
+	const rings: { ring: readonly LayoutVec2[]; material: 1 | -1 }[] = [
+		...(footprint.polygons ?? [footprint.points]).map((ring) => ({ ring, material: 1 as const })),
+		...(footprint.holes ?? []).map((ring) => ({ ring, material: -1 as const })),
+	];
+	for (const { ring, material } of rings) {
 		let area = 0;
-		for (let i = 0; i < polygon.length; i++) {
-			const a = polygon[i]!,
-				b = polygon[(i + 1) % polygon.length]!;
+		for (let i = 0; i < ring.length; i++) {
+			const a = ring[i]!,
+				b = ring[(i + 1) % ring.length]!;
 			area += a[0] * b[1] - b[0] * a[1];
 		}
 		if (Math.abs(area) < 1e-12) continue;
-		for (let i = 0; i < polygon.length; i++) {
-			const a = polygon[i]!,
-				b = polygon[(i + 1) % polygon.length]!;
+		for (let i = 0; i < ring.length; i++) {
+			const a = ring[i]!,
+				b = ring[(i + 1) % ring.length]!;
 			const dx = b[0] - a[0],
 				dz = b[1] - a[1],
 				length = Math.hypot(dx, dz);
@@ -295,9 +313,12 @@ export function planSceneHaloProbe(
 			const x = a[0] + t * dx,
 				z = a[1] + t * dz;
 			const distance = Math.hypot(point[0] - x, point[1] - z);
-			const epsilon = Math.min(length * 0.000001, 0.000001) * Math.sign(area);
+			const epsilon = Math.min(length * 0.000001, 0.000001) * Math.sign(area) * material;
 			const inside: LayoutVec2 = [x - (dz / length) * epsilon, z + (dx / length) * epsilon];
-			if ((nearest === null || distance < nearest.distance) && pointInPlanPolygon(inside, polygon))
+			if (
+				(nearest === null || distance < nearest.distance) &&
+				pointInPlanFootprintMaterial(footprint, inside)
+			)
 				nearest = { distance, point: inside };
 		}
 	}

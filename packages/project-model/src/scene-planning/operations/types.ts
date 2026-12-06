@@ -140,10 +140,12 @@ export const YAW_SCOPE_FIELD = 'rotation[1]';
 export const FORM_SCALE_SCOPE_FIELD = 'form.scale';
 
 /**
- * A profile revision owns the generator — its keyed outline and extent — while
- * `form.scale` and `form.nextKey` still compare exactly.
+ * A profile revision owns the generator — its keyed outline, holes and extent —
+ * while `form.scale` still compares exactly. A newly drawn hole also advances
+ * the form's monotonic key allocator, which is its own owned field.
  */
 export const FORM_GENERATOR_SCOPE_FIELD = 'form.generator';
+export const FORM_NEXT_KEY_SCOPE_FIELD = 'form.nextKey';
 
 /** The highest admitted lift above a support, in meters. */
 export const SCENE_LIFT_LIMIT_METERS = 50;

@@ -283,8 +283,9 @@ function formEntity(
 					{ key: 3, u: 1, v: 1, smooth: false },
 					{ key: 4, u: -1, v: 1, smooth: false }
 				],
-				extent: 1
-			},
+				extent: 1,
+				holes: []
+				},
 			scale: overrides.scale ?? [1, 1, 1],
 			nextKey: 5
 		},
@@ -2540,7 +2541,7 @@ describe('scene operation planners — lift and name (review pass 2)', () => {
 				operationId: 'profile-form',
 				snapshot,
 				targets: [target],
-				payload: { entityId: 'form-1', outline: revisedOutline, extent: 2.5 }
+				payload: { entityId: 'form-1', outline: revisedOutline, holes: [], extent: 2.5 }
 			})
 		);
 		expect(result.kind).toBe('prepared');
@@ -2576,7 +2577,7 @@ describe('scene operation planners — lift and name (review pass 2)', () => {
 					operationId: `profile-${String(payload.extent)}-${payload.outline === undefined ? 'default' : 'custom'}`,
 					snapshot,
 					targets: [target],
-					payload: { entityId: 'form-1', extent: 2, ...payload }
+					payload: { entityId: 'form-1', holes: [], extent: 2, ...payload }
 				})
 			);
 		expect(revise({ outline: outline.slice(0, 3) }).kind).toBe('rejected');

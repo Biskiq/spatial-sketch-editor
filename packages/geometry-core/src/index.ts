@@ -19,10 +19,19 @@ export {
 	type ProfileIssueCode,
 } from './profile';
 export {
+	HOLE_LIMITS,
+	canonicalizeHoleWinding,
+	evaluatePiercedProfile,
+	type EvaluatedHole,
+	type EvaluatedLoop,
+	type ProfileHole,
+} from './profile-holes';
+export {
 	extrudeProfile,
 	type ExtrudeFormInput,
 	type FormBounds,
 	type FormMesh,
+	type FormMeshLoop,
 } from './extrude';
 export { formMeshDigest } from './digest';
 export { GeometryCoreError } from './errors';

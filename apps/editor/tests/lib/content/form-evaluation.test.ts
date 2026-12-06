@@ -28,8 +28,9 @@ function formSourceOf(form: ValidFormSource): SceneFormSource {
 			kind: 'extrude',
 			plane: form.plane,
 			outline: form.outline.map((anchor) => ({ ...anchor })),
-			extent: form.extent
-		},
+			extent: form.extent,
+			holes: []
+			},
 		scale: [form.scale[0], form.scale[1], form.scale[2]],
 		nextKey: Math.max(...form.outline.map((anchor) => anchor.key)) + 1
 	};

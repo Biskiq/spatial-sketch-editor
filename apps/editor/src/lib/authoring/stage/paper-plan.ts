@@ -31,6 +31,7 @@ import {
 import { countWork } from '@portfolio/layout-core/kernel';
 import { coincidentYield } from './paper-coincident';
 import { levelBelowLines } from './paper-level-below';
+import { footprintDraw } from './paper-footprints';
 import type { PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import { SPATIAL_PAINT_ROLES } from '$lib/design/spatial-paint';
 
@@ -205,6 +206,8 @@ export type PaperFootprintDraw = {
 	readonly elevationMeters: number;
 	readonly segments: readonly PaperSegment[];
 	readonly polygons: readonly (readonly LayoutVec2[])[];
+	/** Inner rings that stay empty; a footprint is outline-only, never filled. */
+	readonly holes?: readonly (readonly LayoutVec2[])[];
 };
 
 export type PaperPlanDrawing = {
@@ -882,34 +885,16 @@ export function buildPaperPlan(
 		});
 		lines.push({ ...line, segments: unionOutline(bands) });
 	}
-	const footprints: PaperFootprintDraw[] = projection.footprints
+	const footprints = projection.footprints
 		.filter((footprint) => options.isFootprintMounted?.(footprint.entityId) ?? true)
-		.map((footprint) => {
-			const polygons =
-				footprint.polygons !== undefined && footprint.polygons.length > 0
-					? footprint.polygons
-					: footprint.points.length >= 2
-						? [footprint.points]
-						: [];
-			const segments =
-				footprint.polygons !== undefined && footprint.polygons.length > 0
-					? unionOutline(footprint.polygons)
-					: ringSegments(footprint.points);
-			return {
-				key:
-					footprint.componentId === undefined
-						? `paper:footprint:${footprint.entityId}`
-						: `paper:part:${JSON.stringify([footprint.entityId, footprint.componentId])}`,
-				entityId: footprint.entityId,
-				...(footprint.componentId === undefined ? {} : { componentId: footprint.componentId }),
-				kind: footprint.kind,
+		.map((footprint) =>
+			footprintDraw(footprint, {
 				layer: PAPER_LAYER.sceneFootprint,
-				treatment: 'footprint',
 				elevationMeters: options.datumMeters ?? 0,
-				segments,
-				polygons,
-			};
-		});
+				unionOutline,
+				ringSegments,
+			}),
+		);
 	for (const voidRecord of options.voids ?? []) {
 		const ring = voidRecord.ring;
 		if (ring.length < 3) continue;

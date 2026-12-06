@@ -116,7 +116,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 5 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 6 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -640,7 +640,7 @@ describe('Scene placement session', () => {
 	it('places an armed My Objects copy with its saved source verbatim and consumes the arm', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'form',
 			name: 'Saved plinth',
 			form: {
@@ -653,8 +653,9 @@ describe('Scene placement session', () => {
 						{ key: 3, u: 2, v: 1, smooth: false },
 						{ key: 4, u: 0, v: 1, smooth: false }
 					],
-					extent: 0.8
-				},
+					extent: 0.8,
+					holes: []
+					},
 				scale: [1, 1.5, 0.75],
 				nextKey: 5
 			},
@@ -702,7 +703,7 @@ describe('Scene placement session', () => {
 	it('previews and commits a saved assembly through the same Place session', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'object-definition',
 			name: 'Saved table',
 			components: [
@@ -724,7 +725,8 @@ describe('Scene placement session', () => {
 									{ key: 4, u: 0, v: 1, smooth: false },
 								],
 								extent: 0.8,
-							},
+								holes: []
+								},
 							scale: [1, 1, 1],
 							nextKey: 5,
 						},
@@ -783,7 +785,7 @@ describe('Scene placement session', () => {
 	it('cancels an armed saved assembly without writing or leaving a candidate', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'object-definition',
 			name: 'Cancelled table',
 			components: [
@@ -804,7 +806,8 @@ describe('Scene placement session', () => {
 									{ key: 3, u: 1, v: 1, smooth: false },
 								],
 								extent: 0.5,
-							},
+								holes: []
+								},
 							scale: [1, 1, 1],
 							nextKey: 4,
 						},
@@ -825,7 +828,7 @@ describe('Scene placement session', () => {
 	it('allocates a cross-project transfer copy under the exact id the transfer minted', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'form',
 			name: 'Shape',
 			form: {
@@ -837,8 +840,9 @@ describe('Scene placement session', () => {
 						{ key: 2, u: 1, v: 0, smooth: false },
 						{ key: 3, u: 1, v: 1, smooth: false }
 					],
-					extent: 0.5
-				},
+					extent: 0.5,
+					holes: []
+					},
 				scale: [1, 1, 1],
 				nextKey: 4
 			},
@@ -858,7 +862,7 @@ describe('Scene placement session', () => {
 	it('places the armed copy through typed coordinates instead of the primitive', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'form',
 			name: 'Typed copy',
 			form: {
@@ -870,8 +874,9 @@ describe('Scene placement session', () => {
 						{ key: 2, u: 1, v: 0, smooth: false },
 						{ key: 3, u: 1, v: 1, smooth: false }
 					],
-					extent: 0.5
-				},
+					extent: 0.5,
+					holes: []
+					},
 				scale: [1, 1, 1],
 				nextKey: 4
 			},
@@ -893,7 +898,7 @@ describe('Scene placement session', () => {
 			})
 		);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'form',
 			name: 'Retry copy',
 			form: {
@@ -905,8 +910,9 @@ describe('Scene placement session', () => {
 						{ key: 2, u: 1, v: 0, smooth: false },
 						{ key: 3, u: 1, v: 1, smooth: false }
 					],
-					extent: 0.5
-				},
+					extent: 0.5,
+					holes: []
+					},
 				scale: [1, 1, 1],
 				nextKey: 4
 			},
