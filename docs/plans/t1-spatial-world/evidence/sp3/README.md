@@ -43,12 +43,11 @@ renders through the existing Region slab and surface paths. Under the standing p
 transitional fallback, so its compatibility is held by the unchanged shared paths and no
 dual-backend journey was run.
 
-## Noted, not changed
+## Closeout
 
-- The Plan room label (`room-labels.ts`) shows the full floor-polygon area and sits at the widest
-  scan-span midpoint. With a nested walled Room it can sit over that Room, while the Card shows the
-  owned area. This is shared presentation code that predates SP3 and also applies to nested walled
-  Rooms.
-- SP1's `space-create-session.ts` selects a newly created open Space by reference only, without its
-  representation. That is the same defect fixed here for floor-backed Spaces, but it is outside SP3's
-  scope.
+- **Plan label area.** A floor-backed Space's label now reads its owned area, the same value its
+  Card shows (`sp3-floor-space-plan-pick.test.ts`). A walled Room's label keeps its floor-polygon area.
+- **Carried to ML12** (`multilevel-foundation.md` § ML12): the remaining W16 creator interactions,
+  overlapping label placement, and SP1's empty Card after creating an open Space.
+- **Door portal.** A same-Level door naming a floor-backed Space is refused. This intentionally
+  preserves the existing adjacency contract (`layout.md` § Floor-backed Spaces).

@@ -259,7 +259,10 @@ open-Space placement gate between Wall-composed Spaces; a floor-backed Space may
 A closed ring of raised Walls on the floor births an ordinary Room by reconciliation; nothing is
 converted or merged. Reconciliation carries every floor-backed Space verbatim at its Room-list
 index. Door portal adjacency is Wall-boundary membership, so a door relation naming a floor-backed
-Space is a `nonadjacent_portal_relation` that blocks Save; no surface authors one.
+Space is a `nonadjacent_portal_relation` that blocks Save; no surface authors one. This refusal is
+intentional. It preserves the existing adjacency contract unchanged: a same-Level door portal joins
+two Spaces that share a Wall, and a floor-backed Space has no Walls. SP3 does not widen portal
+adjacency.
 
 **Lifecycle.** Terrace creates a floor Region and its Space from one capture; **Make a space** names
 an existing floor (default name: the Region's, else "Open Space n"). Floor edits (move, turn,

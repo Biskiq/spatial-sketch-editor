@@ -16,6 +16,8 @@ import {
 } from '@portfolio/camera-core/viewport';
 import {
 	compileWallFirstLayoutGeometry,
+	faceArea,
+	ownedFloorArea,
 	type CompiledLayoutGeometry,
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
@@ -25,6 +27,7 @@ import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import { drawnRegionHit } from '$lib/authoring/layout/plan-surface-ref';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
+import { roomLabelFacts } from '$lib/authoring/stage/room-labels';
 import {
 	box,
 	storey,
@@ -199,11 +202,12 @@ describe('SP3 × ML11b · Plan picks on a terrace with a raised pavilion', () =>
 		)!;
 		return {
 			geometry: compileWallFirstLayoutGeometry(pavilion.document).geometry,
+			rooms: pavilion.document.rooms,
 			terraceId: terrace.createdRoomId!,
 			pavilionId: born.id,
 		};
 	}
-	const { geometry, terraceId, pavilionId } = pavilionOnTerrace();
+	const { geometry, rooms, terraceId, pavilionId } = pavilionOnTerrace();
 	const selectAt = planSelector(geometry);
 
 	it('selects the terrace beside the pavilion', () => {
@@ -217,5 +221,15 @@ describe('SP3 × ML11b · Plan picks on a terrace with a raised pavilion', () =>
 			sourceKind: 'region',
 			surfaceRef: { kind: 'room-floor', roomId: pavilionId },
 		});
+	});
+
+	it('labels the terrace with the owned area its Card reads; the pavilion keeps its floor area', () => {
+		const labels = new Map(roomLabelFacts(geometry, rooms).map((fact) => [fact.id, fact.area]));
+		const owned = ownedFloorArea(geometry, terraceId)!;
+		expect(labels.get(terraceId)).toBeCloseTo(owned, 9);
+		expect(owned).toBeLessThan(72);
+		const pavilion = geometry.rooms.find(({ roomId }) => roomId === pavilionId)!;
+		expect(labels.get(pavilionId)).toBe(faceArea({ polygon: pavilion.floorPolygon }));
+		expect(owned + labels.get(pavilionId)!).toBeCloseTo(72, 6);
 	});
 });

@@ -2,7 +2,10 @@
  * Lift on a Space's Card (V1b): a reading of the overhead, never an edit.
  */
 import { interiorLift } from '$lib/authoring/layout/interior-lift-store.svelte';
-import type { StageAdapterServices, StageCardAction } from '$lib/authoring/stage/stage-adapter-host';
+import type {
+	StageAdapterServices,
+	StageCardAction,
+} from '$lib/authoring/stage/stage-adapter-host';
 
 /**
  * Lift is a **reading, not an edit**.

@@ -1476,6 +1476,22 @@ Space's floor birth an ordinary raised Room by reconciliation
   integration acceptance must resolve this or record an explicit product acceptance; ML11b records
   the observed diagnostic without claiming it fixed. Geometry, topology, Save and reload are
   unaffected.
+- **Carried from SP3 (owner closeout, 2026-12-06).** ML12's integrated acceptance on the live
+  Stage owns these three obligations:
+  - **Remaining W16 creator interactions.** SP3 recorded live on WebGPU: Terrace, Duplicate,
+    Remove space, Make a space, Erase in Plan and 3D, the 3D floor pick, Undo and Redo, a raised
+    pavilion on a +0.30 m terrace, and visitor Preview (`evidence/sp3/`). Still to exercise in the
+    Grand Hall journey: rename a Space, place an object on it, resize its floor, cut an opening,
+    save and reopen, name a gallery walkway beside two walled Rooms on one slab, and the one-step
+    WebGL2 smoke.
+  - **Overlapping label placement.** A floor-backed Space's Plan label reads its owned area, as its
+    Card does. Its placement is unchanged: it sits at the widest scan-span midpoint of the full
+    floor, so it can land over a walled Room nested on that floor. ML12 resolves this or records a
+    product acceptance.
+  - **SP1 empty Card after creating an open Space.** `space-create-session.ts` selects a new open
+    Space by reference only, without its `room-floor` representation, so the Card is empty until
+    you select the Space again. SP3 fixed the same defect for floor-backed Spaces
+    (`floor-space-card-actions.ts` `selectCreatedSpace`).
 
 ## 9. SP3 and R [P]
 
