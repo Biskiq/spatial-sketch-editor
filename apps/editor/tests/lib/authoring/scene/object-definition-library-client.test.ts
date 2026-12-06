@@ -23,7 +23,7 @@ const CONTENT_ID = `sha256-${'a'.repeat(64)}`;
 
 function payload(name = 'Saved table'): ObjectDefinitionLibraryPayload {
 	return canonicalObjectDefinitionLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'object-definition',
 		name,
 		components: [
@@ -45,7 +45,8 @@ function payload(name = 'Saved table'): ObjectDefinitionLibraryPayload {
 								{ key: 4, u: -0.6, v: 0.4, smooth: false },
 							],
 							extent: 0.05,
-						},
+							holes: []
+							},
 						scale: [1, 1, 1],
 						nextKey: 5,
 					},
@@ -82,7 +83,7 @@ const summary = {
 	id: '11111111-1111-4111-8111-111111111111',
 	name: 'Saved table',
 	kind: 'object-definition',
-	formatVersion: 1,
+	formatVersion: 2,
 	contentId: CONTENT_ID,
 	createdAt: '2026-12-05T12:00:00.000Z',
 };
@@ -113,7 +114,7 @@ describe('saved-objects client', () => {
 					headers: {
 						'Content-Type': 'application/json',
 						ETag: `"${contentId}"`,
-						'x-library-format-version': '1',
+						'x-library-format-version': '2',
 					},
 				}),
 		);
@@ -131,7 +132,7 @@ describe('saved-objects client', () => {
 		const fetchImpl = vi.fn(
 			async () =>
 				bytesResponse(canonicalObjectDefinitionLibraryBytes(payload()), {
-					headers: { ETag: `"sha256-${'d'.repeat(64)}"`, 'x-library-format-version': '1' },
+					headers: { ETag: `"sha256-${'d'.repeat(64)}"`, 'x-library-format-version': '2' },
 				}),
 		);
 		const client = createObjectDefinitionLibraryClient({

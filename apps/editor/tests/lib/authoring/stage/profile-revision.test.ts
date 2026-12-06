@@ -12,8 +12,17 @@ import { Euler, Vector3 } from 'three';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
-import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
-import type { ProjectEnvelope } from '@portfolio/project-model/units';
+import type { SceneEntity, SceneFormEntity, Vec3 } from '@portfolio/project-model/scene';
+import {
+	OBJECT_DEFINITION_CAPABILITY,
+	type ObjectComponent,
+	type SceneAssemblyEntity,
+} from '@portfolio/project-model/scene-planning';
+import {
+	RESOURCE_UNIT_FORMAT_VERSION,
+	SCENE_UNIT_FORMAT_VERSION,
+	type ProjectEnvelope,
+} from '@portfolio/project-model/units';
 
 import { createAdapter } from '$lib/authoring/adapters/scene.adapter';
 import {
@@ -22,6 +31,7 @@ import {
 } from '$lib/authoring/adapters/scene/profile-revision';
 import { SCENE_PROFILE_REVISION_TASK } from '$lib/authoring/adapters/scene/scene-task-ids';
 import { sceneObjectCardController } from '$lib/authoring/adapters/scene/object-card';
+import { assemblyPartOf } from '$lib/authoring/adapters/scene/assembly-commands';
 import { sceneEntityReference } from '$lib/authoring/adapters/scene/placement';
 import { planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
 import { buildPaperPlan } from '$lib/authoring/stage/paper-plan';
@@ -65,8 +75,9 @@ function elevationForm(): Extract<SceneEntity, { kind: 'form' }> {
 					{ key: 2, u: 0.5, v: 0, smooth: false },
 					{ key: 3, u: 0.5, v: 1, smooth: false },
 					{ key: 4, u: -0.5, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1.25, 1.6, 0.8],
 			nextKey: 5
 		}
@@ -93,12 +104,134 @@ function nativeForm(): Extract<SceneEntity, { kind: 'form' }> {
 					{ key: 2, u: 0.5, v: 0, smooth: false },
 					{ key: 3, u: 0.5, v: 1, smooth: false },
 					{ key: 4, u: -0.5, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1.3, 1, 1],
 			nextKey: 5
 		}
 	};
+}
+
+function piercedForm(): Extract<SceneEntity, { kind: 'form' }> {
+	const base = nativeForm();
+	return {
+		...base,
+		form: {
+			...base.form,
+			generator: {
+				...base.form.generator,
+				holes: [
+					{
+						key: 5,
+						outline: [
+							{ key: 6, u: -0.2, v: 0.2, smooth: false },
+							{ key: 7, u: 0.2, v: 0.2, smooth: false },
+							{ key: 8, u: 0.2, v: 0.5, smooth: false },
+							{ key: 9, u: -0.2, v: 0.5, smooth: false }
+						]
+					}
+				]
+			},
+			nextKey: 10
+		}
+	};
+}
+
+const ASSEMBLY_ID = 'entity-profile-assembly';
+const COMPONENT_ID = 'component-profile-panel';
+const DEFINITION_ID = 'definition-profile-panel';
+const DEFINITION_REVISION = 'revision-profile-panel';
+
+/** One plan-plane part whose form source is authored through the assembly. */
+function assemblyComponent(): ObjectComponent {
+	return {
+		id: COMPONENT_ID,
+		name: 'Panel',
+		position: [0, 0.6, 0],
+		rotation: [0, 0, 0],
+		leaf: {
+			kind: 'form',
+			form: {
+				generator: {
+					kind: 'extrude',
+					plane: 'plan',
+					extent: 0.1,
+					outline: [
+						{ key: 1, u: -0.5, v: 0, smooth: false },
+						{ key: 2, u: 0.5, v: 0, smooth: false },
+						{ key: 3, u: 0.5, v: 1, smooth: false },
+						{ key: 4, u: -0.5, v: 1, smooth: false },
+					],
+					holes: [],
+				},
+				scale: [1, 1, 1],
+				nextKey: 5,
+			},
+			materialId: 'plaster-warm',
+			castShadow: true,
+			receiveShadow: true,
+		},
+	};
+}
+
+async function assemblyProject(): Promise<ProjectEnvelope> {
+	const root: SceneAssemblyEntity = {
+		kind: 'assembly',
+		id: ASSEMBLY_ID,
+		name: 'Pierced panel assembly',
+		position: [4, 0, 3],
+		rotation: [0, 0, 0],
+		definitionId: DEFINITION_ID,
+		definitionRevision: DEFINITION_REVISION,
+	};
+	const baseline = createEmptyWallFirstLayoutDocument();
+	const planned = planWallChain({
+		baseline,
+		points: [[0, 0], [7, 0], [7, 6], [0, 6]],
+		close: true,
+		capture: freshCapture(),
+		levelId: baseline.levels[0]!.id,
+	});
+	if (planned.kind !== 'success') throw new Error('the room fixture was refused');
+	return createUnitProject({
+		id: PROJECT_ID,
+		name: 'Profile revision assembly',
+		layout: planned.document,
+		scene: {
+			formatVersion: SCENE_UNIT_FORMAT_VERSION,
+			textures: [],
+			materials: [],
+			entities: [root],
+		},
+		resources: {
+			formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
+			resources: [
+				{
+					kind: 'object-definition',
+					id: DEFINITION_ID,
+					contentRevision: DEFINITION_REVISION,
+					pin: null,
+					unresolved: null,
+					objectDefinition: { components: [assemblyComponent()] },
+				},
+			],
+		},
+		dependencyLock: {
+			formatVersion: 1,
+			entries: [
+				{
+					domain: 'resource:object-definition',
+					subjectKind: 'resource',
+					subjectId: DEFINITION_ID,
+					instancePath: [],
+					contentRevision: DEFINITION_REVISION,
+					requiredCapabilities: [OBJECT_DEFINITION_CAPABILITY],
+					pin: null,
+				},
+			],
+		},
+	});
 }
 
 async function project(sceneForm: SceneEntity = nativeForm()): Promise<ProjectEnvelope> {
@@ -127,10 +260,13 @@ async function project(sceneForm: SceneEntity = nativeForm()): Promise<ProjectEn
 }
 
 async function mounted(sceneForm: SceneEntity = nativeForm()) {
-	const source = await project(sceneForm);
+	return mountedSource(await project(sceneForm));
+}
+
+async function mountedSource(source: ProjectEnvelope) {
 	const admitted = await admitSource(source, {
 		sessionEpoch: 'session-profile-revision',
-		acceptedRevision: { projectId: PROJECT_ID, revisionId: 'revision-boot' }
+		acceptedRevision: { projectId: source.id, revisionId: 'revision-boot' }
 	});
 	if (admitted.kind !== 'admitted') throw new Error('the outline fixture was not admitted');
 	const stageSession = createStageSession({ sessionEpoch: admitted.snapshot.sessionEpoch });
@@ -209,6 +345,34 @@ async function openOutline(facade: StageFacade) {
 	if (session === null) throw new Error('the outline session was not published');
 	// The live selection is the target, not a stale contribution targetRef.
 	expect(session.state()?.entityId).toBe(FORM_ID);
+	return session;
+}
+
+function selectPart(facade: StageFacade): void {
+	const reference = {
+		...sceneEntityReference(ASSEMBLY_ID, facade.snapshot().domain.unitRevisions.scene),
+		componentId: COMPONENT_ID,
+	};
+	facade.setSelection({ ordered: [{ reference }], primary: reference });
+}
+
+function partForm(facade: StageFacade): SceneFormEntity {
+	const part = assemblyPartOf(facade.snapshot(), ASSEMBLY_ID, COMPONENT_ID);
+	if (part === null) throw new Error('the assembly part disappeared');
+	return part.form;
+}
+
+async function openPartOutline(facade: StageFacade) {
+	selectPart(facade);
+	expect(facade.selectionState().primary?.subject.id).toBe(ASSEMBLY_ID);
+	expect(facade.selectionState().primary?.componentId).toBe(COMPONENT_ID);
+	facade.camera.evaluate(RECT, 10);
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	const opened = facade.openContributedTask(SCENE_PROFILE_REVISION_TASK, 'scene');
+	if (opened.kind !== 'opened') throw new Error(`The part outline was not opened: ${opened.message}`);
+	const session = profileRevisionSession();
+	if (session === null) throw new Error('the part outline session was not published');
+	expect(session.state()?.entityId).toBe(COMPONENT_ID);
 	return session;
 }
 
@@ -479,6 +643,174 @@ describe('studio.profile-revision — outline task', () => {
 		expect(session.ghost()).toBeNull();
 		expect(await session.apply()).toEqual({ kind: 'refused', message: stale });
 		expect(accept).not.toHaveBeenCalled();
+	});
+
+	it('moves, deletes and draws holes with stable and fresh identities', async () => {
+		const { facade, host } = await mounted(piercedForm());
+		const session = await openOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 20);
+
+		let state = session.state()!;
+		expect(state.holes.map((hole) => hole.key)).toEqual([5]);
+		expect(state.holes[0]?.anchors.map((anchor) => anchor.key)).toEqual([6, 7, 8, 9]);
+		session.selectLoop({ kind: 'hole', key: 5 });
+		expect(session.state()?.activeLoop).toEqual({ kind: 'hole', key: 5 });
+		session.setHoleAnchor(5, 0, { u: -0.3 });
+		expect(session.state()?.refusal).toBeNull();
+		// Four outer segments plus four hole segments; the selected loop is editable.
+		expect(session.candidatePreview()?.segments).toHaveLength(8);
+		expect(await session.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		let accepted = formEntity(facade);
+		expect(accepted.form.generator.holes[0]?.key).toBe(5);
+		expect(accepted.form.generator.holes[0]?.outline[0]).toMatchObject({ key: 6, u: -0.3 });
+		expect(accepted.form.nextKey).toBe(10);
+
+		// Undo/redo round-trip the hole edit as one accepted F4 entry.
+		await host.undo();
+		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.2);
+		await host.redo();
+		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.3);
+
+		// Remove the loop; its identity is retired and never reused.
+		const deleting = await openOutline(facade);
+		deleting.selectLoop({ kind: 'hole', key: 5 });
+		expect(deleting.deleteActiveHole()).toBe(true);
+		expect(deleting.state()?.holes).toHaveLength(0);
+		expect(await deleting.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		accepted = formEntity(facade);
+		expect(accepted.form.generator.holes).toEqual([]);
+		expect(accepted.form.nextKey).toBe(10);
+
+		// Draw a new hole with pointer clicks. Each click is a source-plane point;
+		// Finish allocates the loop and anchor keys from the form's allocator.
+		const drawing = await openOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 30);
+		expect(drawing.beginHole()).toBe(true);
+		expect(drawing.state()?.drawingHole).toBe(true);
+		const entity = formEntity(facade);
+		const evaluationId = facade.evaluationId()!;
+		for (const [u, v] of [
+			[-0.2, 0.6],
+			[0.2, 0.6],
+			[0.2, 0.9],
+			[-0.2, 0.9]
+		] as const) {
+			const world = worldOf(entity, [u * 1.3, 0, v]);
+			expect(
+				facade.pointerIntent({ phase: 'down', css: cssOf(facade, world), evaluationId }).claimed
+			).toBe(true);
+		}
+		expect(drawing.state()?.draftPoints).toHaveLength(4);
+		expect(drawing.finishHole()).toBe(true);
+		const drawn = drawing.state()!.holes[0]!;
+		expect(drawn.key).toBe(10);
+		expect(drawn.anchors.map((anchor) => anchor.key)).toEqual([11, 12, 13, 14]);
+		// A hole loop is straight by construction, so the kernel admits it.
+		expect(drawn.anchors.every((anchor) => anchor.smooth === false)).toBe(true);
+		expect(drawing.state()?.refusal).toBeNull();
+		expect(await drawing.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		accepted = formEntity(facade);
+		expect(accepted.form.generator.holes.map((hole) => hole.key)).toEqual([10]);
+		expect(accepted.form.generator.holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
+			11, 12, 13, 14
+		]);
+		expect(accepted.form.nextKey).toBe(15);
+		// The retired hole key 5 is not present in the redrawn source.
+		expect(accepted.form.generator.holes.some((hole) => hole.key === 5)).toBe(false);
+	});
+
+	it('draws, deletes and redraws holes inside an assembly component', async () => {
+		// The part path runs the same identity rule as the root planner. Before the
+		// shared rule, the component kept its old `nextKey`, so a second hole after
+		// delete/redraw reused the retired key and the accepted source was invalid.
+		const { facade } = await mountedSource(await assemblyProject());
+		const session = await openPartOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 30);
+		expect(session.beginHole()).toBe(true);
+		const component = partForm(facade);
+		const evaluationId = facade.evaluationId()!;
+		for (const [u, v] of [
+			[-0.2, 0.2],
+			[0.2, 0.2],
+			[0.2, 0.5],
+			[-0.2, 0.5],
+		] as const) {
+			const world = worldOf(component, [u, 0, v]);
+			expect(
+				facade.pointerIntent({ phase: 'down', css: cssOf(facade, world), evaluationId }).claimed,
+			).toBe(true);
+		}
+		expect(session.finishHole()).toBe(true);
+		const drawn = session.state()!.holes[0]!;
+		expect(drawn.key).toBe(5);
+		expect(drawn.anchors.map((anchor) => anchor.key)).toEqual([6, 7, 8, 9]);
+		expect(session.state()?.refusal).toBeNull();
+		expect(await session.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		expect(partForm(facade).form.generator.holes.map((hole) => hole.key)).toEqual([5]);
+		expect(partForm(facade).form.nextKey).toBe(10);
+
+		// Delete retires the loop; the allocator does not rewind.
+		const deleting = await openPartOutline(facade);
+		deleting.selectLoop({ kind: 'hole', key: 5 });
+		expect(deleting.deleteActiveHole()).toBe(true);
+		expect(await deleting.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		expect(partForm(facade).form.generator.holes).toEqual([]);
+		expect(partForm(facade).form.nextKey).toBe(10);
+
+		// The redraw takes fresh keys above the accepted allocator.
+		const redrawing = await openPartOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 30);
+		expect(redrawing.beginHole()).toBe(true);
+		const acceptedPart = partForm(facade);
+		const redrawEvaluation = facade.evaluationId()!;
+		for (const [u, v] of [
+			[-0.3, 0.15],
+			[0.3, 0.15],
+			[0.3, 0.45],
+			[-0.3, 0.45],
+		] as const) {
+			const world = worldOf(acceptedPart, [u, 0, v]);
+			expect(
+				facade.pointerIntent({ phase: 'down', css: cssOf(facade, world), evaluationId: redrawEvaluation })
+					.claimed,
+			).toBe(true);
+		}
+		expect(redrawing.finishHole()).toBe(true);
+		const redrawn = redrawing.state()!.holes[0]!;
+		expect(redrawn.key).toBe(10);
+		expect(redrawn.anchors.map((anchor) => anchor.key)).toEqual([11, 12, 13, 14]);
+		expect(await redrawing.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		const accepted = partForm(facade).form;
+		expect(accepted.generator.holes.map((hole) => hole.key)).toEqual([10]);
+		expect(accepted.generator.holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
+			11, 12, 13, 14,
+		]);
+		expect(accepted.generator.holes.some((hole) => hole.key === 5)).toBe(false);
+		expect(accepted.nextKey).toBe(15);
+	});
+
+	it('refuses a moved hole that leaves the outer profile and writes nothing', async () => {
+		const { facade, host } = await mounted(piercedForm());
+		const session = await openOutline(facade);
+		session.selectLoop({ kind: 'hole', key: 5 });
+		session.setHoleAnchor(5, 1, { u: 0.6 });
+		expect(session.state()?.refusal).not.toBeNull();
+		const before = facade.snapshot().canonicalJson;
+		const beforeHistory = host.history();
+		expect((await session.apply()).kind).toBe('refused');
+		expect(facade.snapshot().canonicalJson).toBe(before);
+		expect(host.history()).toEqual(beforeHistory);
+		facade.closeTask();
 	});
 
 	it('draws the revised source in Paper from one fresh evaluation', async () => {

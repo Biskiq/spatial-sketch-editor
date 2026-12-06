@@ -35,7 +35,9 @@ const baselinePath = resolve('tests/lib/authoring/__fixtures__/stage-pick-baseli
 const entities: SceneEntity[] = [
 	{ kind: 'model', id: 'catalogue', name: 'Catalogue', assetId: 'paris-grand-piano', fallback: 'piano', position: [2, 1, 4], rotation: [0, 0, 0], scale: 2 },
 	{ kind: 'primitive', primitive: 'box', id: 'primitive', name: 'Primitive', dimensions: { width: 1, height: 1, depth: 1 }, materialId: 'plaster-warm', castShadow: true, receiveShadow: true, position: [4, .5, 2], rotation: [0, 0, 0] },
-	{ kind: 'form', id: 'form', name: 'Form', position: [5, 0, 3], rotation: [0, 0, 0], materialId: 'plaster-warm', castShadow: true, receiveShadow: true, form: { generator: { kind: 'extrude', plane: 'plan', extent: 1, outline: [ { key: 1, u: -.5, v: 0, smooth: false }, { key: 2, u: .5, v: 0, smooth: false }, { key: 3, u: .5, v: 1, smooth: false }, { key: 4, u: -.5, v: 1, smooth: false } ] }, scale: [1, 1, 1], nextKey: 5 } }
+	{ kind: 'form', id: 'form', name: 'Form', position: [5, 0, 3], rotation: [0, 0, 0], materialId: 'plaster-warm', castShadow: true, receiveShadow: true, form: { generator: { kind: 'extrude', plane: 'plan', extent: 1, outline: [ { key: 1, u: -.5, v: 0, smooth: false }, { key: 2, u: .5, v: 0, smooth: false }, { key: 3, u: .5, v: 1, smooth: false }, { key: 4, u: -.5, v: 1, smooth: false } ],
+	holes: []
+	}, scale: [1, 1, 1], nextKey: 5 } }
 ];
 const fixtures = [
 	{ name: 'starter', points: STARTER_ENCLOSURE_POINTS, entities: [] },
@@ -193,7 +195,8 @@ describe('S03 recorded pre-change selection differential', () => {
 			// that already hit a Room floor. Every winner, point and other pick field
 			// is unchanged (266 generationId values; 100 added room-floor surfaceRef
 			// values; 0 other diffs across 2,400 samples).
-			// Scene 17 updates 16 Scene content revisions. All pick winners and points survive.
+			// Scene 18 updates 16 Scene content revisions because every form generator
+			// now carries its holes array. All pick winners and points survive.
 			expect(actual).toEqual(expected);
 		}
 	});

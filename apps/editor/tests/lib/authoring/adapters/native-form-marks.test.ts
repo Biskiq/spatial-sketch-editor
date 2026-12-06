@@ -49,8 +49,9 @@ function squareForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 					{ key: 3, u: 1, v: 1, smooth: false },
 					{ key: 4, u: 0, v: 1, smooth: false }
 				],
-				extent: 0.75
-			},
+				extent: 0.75,
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		},

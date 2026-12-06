@@ -413,7 +413,7 @@ describe('native forms', () => {
 				intentRevision: state.intentRevision,
 				contentId: state.contentId,
 				entityId: 'entity-form',
-				payload: { entityId: 'entity-form', outline, extent: 1.1 }
+				payload: { entityId: 'entity-form', outline, holes: [], extent: 1.1 }
 			})
 		);
 		expect(revised.kind).toBe('accepted');
@@ -444,7 +444,7 @@ describe('native forms', () => {
 				intentRevision: noopState.intentRevision,
 				contentId: noopState.contentId,
 				entityId: 'entity-form',
-				payload: { entityId: 'entity-form', outline, extent: 1.1 }
+				payload: { entityId: 'entity-form', outline, holes: [], extent: 1.1 }
 			})
 		);
 		expect(noop.kind).toBe('no-op');

@@ -61,8 +61,9 @@ function form(): SceneFormEntity {
 					{ key: 2, u: 1, v: -0.5, smooth: false },
 					{ key: 3, u: 1, v: 0.5, smooth: false },
 					{ key: 4, u: -1, v: 0.5, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		}
@@ -129,6 +130,20 @@ function expectedFootprint(entity: SceneFormEntity) {
 	] as const);
 }
 
+
+function expectedHoleFootprint(entity: SceneFormEntity) {
+	const mesh = evaluateFormMesh(entity.form);
+	if (mesh === null) throw new Error('accepted form did not evaluate');
+	const ring = mesh.footprintHoles[0];
+	if (ring === undefined) throw new Error('accepted form did not evaluate its hole');
+	const [x, , z] = entity.position;
+	const yaw = entity.rotation[1];
+	return ring.map(([localX, localZ]) => [
+		x + localX * Math.cos(yaw) + localZ * Math.sin(yaw),
+		z - localX * Math.sin(yaw) + localZ * Math.cos(yaw)
+	] as const);
+}
+
 describe('native form Paper agreement', () => {
 	it('draws the hit-resolved Width edit from fresh accepted evaluation with one history entry', async () => {
 		const { facade, host, layout } = await mountedHost();
@@ -176,6 +191,47 @@ describe('native form Paper agreement', () => {
 		expect(paperFootprint.polygons).toEqual([footprint.points]);
 		expect(drawing.footprints.map((entry) => entry.entityId)).toEqual(['form-paper-width']);
 		expect(beforeDrawing.footprints[0]!.polygons).not.toEqual(paperFootprint.polygons);
+	});
+
+	it('draws the authored hole ring as an outline, never as filled material', async () => {
+		const base = form();
+		const pierced: SceneFormEntity = {
+			...base,
+			form: {
+				...base.form,
+				generator: {
+					...base.form.generator,
+					holes: [
+						{
+							key: 5,
+							outline: [
+								{ key: 6, u: -0.4, v: -0.25, smooth: false },
+								{ key: 7, u: 0.4, v: -0.25, smooth: false },
+								{ key: 8, u: 0.4, v: 0.25, smooth: false },
+								{ key: 9, u: -0.4, v: 0.25, smooth: false }
+							]
+						}
+					]
+				},
+				nextKey: 10
+			}
+		};
+		const { facade, layout } = await mountedHost(pierced);
+		settlePlan(facade);
+		const runtimeScene = facade.snapshot().domain.scene;
+		const projection = planSceneFootprintsFor(runtimeScene, runtimeScene.modelFootprints);
+		const footprint = projection.footprints[0]!;
+		expect(footprint.holes).toHaveLength(1);
+		const hole = footprint.holes![0]!;
+		expect(hole).toEqual(expectedHoleFootprint(pierced));
+		const drawing = paper(layout, projection);
+		const paperFootprint = drawing.footprints.find((entry) => entry.entityId === pierced.id)!;
+		expect(paperFootprint.holes).toEqual(footprint.holes);
+		// The opening is drawn as its own outline; no polygon fills it.
+		expect(paperFootprint.polygons).toEqual([footprint.points]);
+		expect(paperFootprint.segments).toEqual(
+			expect.arrayContaining(hole.map((point, index) => [point, hole[(index + 1) % hole.length]!]))
+		);
 	});
 
 	it('keeps support contact through a centered factor-two 3D Height edit', async () => {

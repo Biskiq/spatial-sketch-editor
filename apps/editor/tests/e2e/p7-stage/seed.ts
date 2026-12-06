@@ -284,7 +284,8 @@ async function main() {
 						{ key: 4, u: -0.2, v: 0.16, smooth: true },
 					],
 					extent: 0.32,
-				},
+					holes: []
+					},
 				scale: [1, 1, 1],
 				nextKey: 5,
 			},
@@ -568,7 +569,7 @@ async function main() {
 				surfaceFinishes,
 			},
 			resources: {
-				formatVersion: 5,
+				formatVersion: 6,
 				resources: [
 					materialResource(glowId, glowRecipe, []),
 					materialResource(glowZeroId, glowZeroRecipe, []),

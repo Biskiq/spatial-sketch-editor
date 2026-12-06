@@ -48,8 +48,9 @@ const FORM = {
 			{ key: 3, u: 0.6, v: 0.4, smooth: false },
 			{ key: 4, u: -0.6, v: 0.4, smooth: false }
 		],
-		extent: 0.05
-	},
+		extent: 0.05,
+		holes: []
+		},
 	scale: [1, 1, 1],
 	nextKey: 5
 };
@@ -72,7 +73,7 @@ function part(id, name, x, z) {
 
 function payload(overrides = {}) {
 	return canonicalObjectDefinitionLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'object-definition',
 		name: 'Saved table',
 		components: [part('top', 'Top', 0, 0), part('leg', 'Leg', -0.5, 0.3)],
@@ -161,7 +162,7 @@ test('saves one canonical owner item that lists, reads and removes', async () =>
 	const summary = saved.json();
 	assert.equal(summary.name, 'Saved table');
 	assert.equal(summary.kind, 'object-definition');
-	assert.equal(summary.formatVersion, 1);
+	assert.equal(summary.formatVersion, 2);
 	assert.equal(summary.contentId, await objectDefinitionLibraryContentId(item));
 	// The whole dependency set is the payload: no recipe hash or thumbnail.
 	assert.equal(summary.recipeHash, undefined);
@@ -185,7 +186,7 @@ test('saves one canonical owner item that lists, reads and removes', async () =>
 	const expected = Buffer.from(canonicalObjectDefinitionLibraryBytes(item));
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '1');
+	assert.equal(read.headers['x-library-format-version'], '2');
 	assert.equal(read.headers['x-library-kind'], 'object-definition');
 
 	const stored = await pool.query(
@@ -249,7 +250,7 @@ test('a canonical mismatch, a malformed body or an unsupported version stores no
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 
@@ -266,7 +267,7 @@ test('a canonical mismatch, a malformed body or an unsupported version stores no
 test('an item stored by a format this build does not read lists, reads and removes', async () => {
 	const owner = await newOwner('older-format');
 	const bytes = Buffer.from(
-		JSON.stringify({ formatVersion: 2, kind: 'object-definition', name: 'Older', components: [] }),
+		JSON.stringify({ formatVersion: 1, kind: 'object-definition', name: 'Older', components: [] }),
 		'utf8'
 	);
 	const contentId = `sha256-${createHash('sha256').update(bytes).digest('hex')}`;
@@ -274,19 +275,19 @@ test('an item stored by a format this build does not read lists, reads and remov
 	await pool.query(
 		`INSERT INTO form_library_items
 			(id, owner_id, kind, name, format_version, content_id, canonical_bytes)
-		 VALUES ($1::uuid, $2, 'object-definition', 'Older', 2, $3, $4)`,
+		 VALUES ($1::uuid, $2, 'object-definition', 'Older', 1, $3, $4)`,
 		[id, owner.id, contentId, bytes]
 	);
 
 	const listed = await listItems(owner.cookie);
-	assert.equal(listed.find((candidate) => candidate.id === id)?.formatVersion, 2);
+	assert.equal(listed.find((candidate) => candidate.id === id)?.formatVersion, 1);
 	const read = await app.inject({
 		method: 'GET',
 		url: `/library/items/${id}`,
 		headers: { cookie: owner.cookie }
 	});
 	assert.equal(read.statusCode, 200);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], '1');
 	const removed = await app.inject({
 		method: 'DELETE',
 		url: `/library/items/${id}`,

@@ -30,7 +30,7 @@ import { withSceneValidationOptions } from '../scene-validation';
 import { sha256Bytes } from '../package-sha';
 
 /** The one payload format this tree writes and reads. */
-export const FORM_LIBRARY_PAYLOAD_FORMAT_VERSION = 1 as const;
+export const FORM_LIBRARY_PAYLOAD_FORMAT_VERSION = 2 as const;
 
 /** A user-chosen library name is bounded so the list stays readable. */
 export const FORM_LIBRARY_NAME_MAX_LENGTH = 120;
@@ -94,6 +94,15 @@ export function canonicalFormSource(form: SceneFormSource): SceneFormSource {
 				smooth: anchor.smooth,
 			})),
 			extent: form.generator.extent,
+			holes: form.generator.holes.map((hole) => ({
+				key: hole.key,
+				outline: hole.outline.map((anchor) => ({
+					key: anchor.key,
+					u: anchor.u,
+					v: anchor.v,
+					smooth: anchor.smooth,
+				})),
+			})),
 		},
 		scale: [form.scale[0], form.scale[1], form.scale[2]],
 		nextKey: form.nextKey,

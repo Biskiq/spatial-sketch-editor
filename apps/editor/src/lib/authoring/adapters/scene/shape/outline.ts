@@ -15,6 +15,7 @@
  * `validateProfile` code the planner would give, in words a creator can act on.
  */
 import {
+	HOLE_LIMITS,
 	PROFILE_LIMITS,
 	canonicalizeWinding,
 	validateProfile,
@@ -291,5 +292,23 @@ export function outlineIssueWords(issue: ProfileIssue): string {
 			return 'The outline crosses itself; redraw it without crossing.';
 		case 'clockwise':
 			return 'The outline is wound the wrong way; redraw it in the other direction.';
+		case 'too-many-holes':
+			return `A form can hold at most ${HOLE_LIMITS.maxHoles} holes.`;
+		case 'too-many-vertices':
+			return `A form can hold at most ${HOLE_LIMITS.maxControlVertices} control points across its outline and holes.`;
+		case 'too-few-hole-anchors':
+			return `A hole needs at least ${PROFILE_LIMITS.minAnchors} points.`;
+		case 'curved-hole':
+			return 'A hole is made of straight edges; turn off smoothing on its points.';
+		case 'hole-outside':
+			return 'A hole must sit fully inside the outer outline.';
+		case 'hole-touching':
+			return `Holes must stay at least ${HOLE_LIMITS.minSeparationMeters * 1000} mm from the outline and from each other.`;
+		case 'hole-nesting':
+			return 'Holes cannot contain another hole.';
+		case 'cap-not-conforming':
+			return 'A cap face could not follow the outline and holes; simplify the shape.';
+		case 'cap-coverage-mismatch':
+			return 'The cap faces do not cover the outline and holes exactly.';
 	}
 }
