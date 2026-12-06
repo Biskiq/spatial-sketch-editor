@@ -14,8 +14,13 @@ import {
 	evaluateViewport,
 	projectWorld,
 } from '@portfolio/camera-core/viewport';
-import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import {
+	compileWallFirstLayoutGeometry,
+	type CompiledLayoutGeometry,
+	type LayoutVec2,
+} from '@portfolio/layout-core/geometry';
 import { planCreateTerrace } from '@portfolio/layout-core/room';
+import { planWallChain } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import { drawnRegionHit } from '$lib/authoring/layout/plan-surface-ref';
@@ -43,8 +48,7 @@ function hallWithMezzanine() {
 	};
 }
 
-describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => {
-	const { geometry, hallId, mezzanineId } = hallWithMezzanine();
+function planView() {
 	const view = evaluateViewport(
 		createViewportCameraState({
 			outputId: 'stage',
@@ -64,9 +68,12 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 		1,
 	);
 	if (view.kind !== 'evaluated') throw new Error('Expected a Plan viewport');
-	const { evaluation } = view;
+	return view.evaluation;
+}
 
-	function selectAt([x, z]: LayoutVec2, datumMeters: number, erase = false) {
+function planSelector(geometry: CompiledLayoutGeometry) {
+	const evaluation = planView();
+	return function selectAt([x, z]: LayoutVec2, datumMeters: number, erase = false) {
 		const plan = evaluateLayoutPlan(
 			geometry,
 			{
@@ -100,7 +107,12 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 			} as never,
 			context,
 		)?.hit;
-	}
+	};
+}
+
+describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => {
+	const { geometry, hallId, mezzanineId } = hallWithMezzanine();
+	const selectAt = planSelector(geometry);
 
 	it('selects the hall under the mezzanine from the hall horizon', () => {
 		expect(selectAt([3, 4], 0)).toMatchObject({ sourceKind: 'room-floor', sourceId: hallId });
@@ -160,5 +172,50 @@ describe('SP3 §11 · a 3D click on the drawn floor selects the Space', () => {
 		expect(
 			drawnRegionHit({ ...underside, surfaceRef: undefined }, geometry, 'g', true),
 		).toMatchObject({ sourceKind: 'region', sourceId: regionId });
+	});
+});
+
+describe('SP3 × ML11b · Plan picks on a terrace with a raised pavilion', () => {
+	function pavilionOnTerrace() {
+		const ground = storey('ground', 0, 1, 1);
+		const terrace = planCreateTerrace({
+			baseline: ground,
+			capture: captureFor('terracebirth'),
+			intent: { footprint: box(2, 0, 11, 8), elevation: 0.3, thickness: 0.1 },
+		});
+		if (terrace.kind !== 'success') throw new Error(JSON.stringify(terrace));
+		const pavilion = planWallChain({
+			baseline: terrace.document,
+			levelId: 'ground',
+			points: box(3, 2, 7, 6),
+			height: 2.4,
+			close: true,
+			baseOffset: 0.3,
+			capture: captureFor('pavilion'),
+		});
+		if (pavilion.kind !== 'success') throw new Error(JSON.stringify(pavilion));
+		const born = pavilion.document.rooms.find(
+			(room) => !terrace.document.rooms.some(({ id }) => id === room.id),
+		)!;
+		return {
+			geometry: compileWallFirstLayoutGeometry(pavilion.document).geometry,
+			terraceId: terrace.createdRoomId!,
+			pavilionId: born.id,
+		};
+	}
+	const { geometry, terraceId, pavilionId } = pavilionOnTerrace();
+	const selectAt = planSelector(geometry);
+
+	it('selects the terrace beside the pavilion', () => {
+		expect(selectAt([9.5, 4], 0)).toMatchObject({ sourceKind: 'room-floor', sourceId: terraceId });
+	});
+
+	it('keeps the landed walled-claim rule inside the pavilion (D7): the carrier, with the claim', () => {
+		// A walled Room's claim on a slab selects the slab, as before SP3; Paint
+		// still reaches the pavilion's own floor through the surface reference.
+		expect(selectAt([5, 4], 0)).toMatchObject({
+			sourceKind: 'region',
+			surfaceRef: { kind: 'room-floor', roomId: pavilionId },
+		});
 	});
 });

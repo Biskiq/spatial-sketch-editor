@@ -26,13 +26,18 @@ const STONE = { materialId: 'marble-light' } as const;
 const OAK = { materialId: 'paper-aged' } as const;
 const VELVET = { materialId: 'velvet-dark' } as const;
 
-/** Three walled rooms on one slab; the first is finished, the others are not. */
-function gallery(): { layout: LayoutDocumentWallFirst; rooms: string[] } {
+/**
+ * Three walled rooms on one slab; the first is finished, the others are not.
+ * With a `base`, the slab stands at that height and the Walls are raised onto
+ * it (ML11b), so the rooms are raised Rooms on the slab's top.
+ */
+function gallery(base = 0): { layout: LayoutDocumentWallFirst; rooms: string[] } {
 	const ground = storey('ground', 0, 3, 4, true);
 	return {
 		layout: {
 			...ground,
-			regions: [slab('gallery-slab', 'ground', 'floor', 0, box(-1, -1, 13, 5))],
+			walls: base === 0 ? ground.walls : ground.walls.map((wall) => ({ ...wall, baseOffset: base })),
+			regions: [slab('gallery-slab', 'ground', 'floor', base, box(-1, -1, 13, 5))],
 		},
 		rooms: ground.rooms.map(({ id }) => id),
 	};
@@ -71,8 +76,8 @@ function applied(
 }
 
 /** Make a space on the gallery slab, applying its lineage. */
-function named(beforeScene: CameraFreeSceneDocument) {
-	const { layout, rooms } = gallery();
+function named(beforeScene: CameraFreeSceneDocument, base = 0) {
+	const { layout, rooms } = gallery(base);
 	const plan = planMakeFloorSpace(layout, 'gallery-slab', captureFor('makewalkway'));
 	if (plan.kind !== 'success') throw new Error(JSON.stringify(plan));
 	const result = applied(beforeScene, layout, plan.document, plan.surfaceLineage!);
@@ -140,13 +145,16 @@ describe('SP3 W13 · a Finish never disappears on naming', () => {
 });
 
 describe('SP3 W17 · nested walled Rooms keep their records and Finishes', () => {
-	it('through Make a space, Remove space, Duplicate and floor erase', () => {
-		const { rooms } = gallery();
+	it.each([
+		['at the datum', 0],
+		['raised onto a +0.30 m slab', 0.3],
+	])('through Make a space, Remove space, Duplicate and floor erase (%s)', (_, base) => {
+		const { rooms } = gallery(base);
 		const roomFinish = { surface: floorOf(rooms[0]!), finish: OAK };
-		const made = named(scene([{ surface: TOP, finish: STONE }, roomFinish]));
+		const made = named(scene([{ surface: TOP, finish: STONE }, roomFinish]), base);
 		const walled = (layout: LayoutDocumentWallFirst) =>
 			JSON.stringify(layout.rooms.filter((room) => room.floorRegionId === undefined));
-		const original = walled(gallery().layout);
+		const original = walled(gallery(base).layout);
 		const expectNested = (layout: LayoutDocumentWallFirst, next: CameraFreeSceneDocument) => {
 			expect(walled(layout)).toBe(original);
 			const after = finishes(next);
