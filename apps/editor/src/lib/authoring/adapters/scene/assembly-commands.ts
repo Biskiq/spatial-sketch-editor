@@ -1,10 +1,15 @@
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
-import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
+import {
+	objectDefinitionLibraryDefinition,
+	type ObjectDefinitionLibraryPayload,
+} from '@portfolio/project-model/library';
 import {
 	EDIT_OBJECT_DEFINITION,
+	allObjectDefinitionMemberIds,
+	componentForm,
+	evaluateObjectDefinition,
 	objectDefinitionBounds,
 	objectDefinitionOf,
-	componentForm,
 	type ObjectComponent,
 } from '@portfolio/project-model/scene-planning';
 import type {
@@ -23,11 +28,42 @@ export function assemblyOf(snapshot: StageReadSnapshot, rootId: string) {
 	return definition === undefined ? null : { root, definition };
 }
 
+export function assemblyActiveComponents(snapshot: StageReadSnapshot, rootId: string) {
+	const assembly = assemblyOf(snapshot, rootId);
+	if (assembly === null) return [];
+	const evaluated = evaluateObjectDefinition(assembly.definition);
+	return evaluated.kind === 'evaluated'
+		? evaluated.activeComponents
+		: assembly.definition.components;
+}
+
 export function assemblyPartOf(snapshot: StageReadSnapshot, rootId: string, componentId: string) {
 	const assembly = assemblyOf(snapshot, rootId);
 	if (assembly === null) return null;
-	const part = assembly.definition.components.find((entry) => entry.id === componentId);
-	return part === undefined ? null : { part, form: componentForm(assembly.root, part) };
+	const literal = assembly.definition.components.find((entry) => entry.id === componentId) ?? null;
+	const evaluated = evaluateObjectDefinition(assembly.definition);
+	if (evaluated.kind === 'evaluated') {
+		const entry = evaluated.parts.find((p) => p.id === componentId);
+		if (entry === undefined) return null;
+		return {
+			kind: entry.kind,
+			part: entry.component,
+			source: entry.kind === 'literal' ? literal : null,
+			form: componentForm(assembly.root, entry.component),
+			suppressed: entry.suppressed,
+			...(entry.repeatId === undefined ? {} : { repeatId: entry.repeatId }),
+			...(entry.ordinal === undefined ? {} : { ordinal: entry.ordinal }),
+		};
+	}
+	return literal === null
+		? null
+		: {
+				kind: 'literal' as const,
+				part: literal,
+				source: literal,
+				form: componentForm(assembly.root, literal),
+				suppressed: false,
+			};
 }
 
 export function objectPartReference(
@@ -89,7 +125,10 @@ export async function duplicateAssembly(services: StageAdapterServices, rootId: 
 	const intent = assemblyIntent(snapshot, rootId, null, 'duplicate-object', [
 		id,
 		allocate('object-definition'),
-		...assembly.definition.components.map(() => allocate('object-component')),
+		...allObjectDefinitionMemberIds(assembly.definition).map(() => allocate('object-component')),
+		...(assembly.definition.parameters ?? []).map(() => allocate('object-parameter')),
+		...(assembly.definition.bindings ?? []).map(() => allocate('object-binding')),
+		...(assembly.definition.repeats ?? []).map(() => allocate('object-repeat')),
 	]);
 	const outcome = await services.authoring.accept(intent);
 	if (outcome.kind === 'installed' && !services.stage.postureScoped())
@@ -159,13 +198,25 @@ export async function insertObjectDefinitionCopy(
 	} = {},
 ) {
 	const snapshot = services.stage.snapshot();
-	const definition = { components: item.components };
+	const definition = objectDefinitionLibraryDefinition(item);
 	const contactMinY = objectDefinitionBounds(definition).min[1];
 	const entity = allocate('scene-entity');
 	const definitionId = allocate('object-definition');
 	const revision = allocate('object-definition-revision');
-	const componentRemap = item.components.map((component) => ({
-		from: component.id,
+	const componentRemap = allObjectDefinitionMemberIds(definition).map((from) => ({
+		from,
+		to: crypto.randomUUID(),
+	}));
+	const parameterRemap = (item.parameters ?? []).map((p) => ({
+		from: p.id,
+		to: crypto.randomUUID(),
+	}));
+	const bindingRemap = (item.bindings ?? []).map((b) => ({
+		from: b.id,
+		to: crypto.randomUUID(),
+	}));
+	const repeatRemap = (item.repeats ?? []).map((r) => ({
+		from: r.id,
 		to: crypto.randomUUID(),
 	}));
 	const worldXZ = options.worldXZ ?? [0, 0];
@@ -177,6 +228,9 @@ export async function insertObjectDefinitionCopy(
 		yaw: options.yaw ?? 0,
 		contactMinY,
 		componentRemap,
+		parameterRemap,
+		bindingRemap,
+		repeatRemap,
 		entityId: entity.id,
 		definitionId: definitionId.id,
 		revisionId: revision.id,
@@ -213,4 +267,29 @@ export async function changeAssemblyPart(
 	if (outcome.kind === 'installed' && action !== 'revise')
 		selectObjectPart(services, rootId, copy?.id ?? null);
 	return outcome;
+}
+
+export function assemblyPartCardName(
+	services: StageAdapterServices,
+	rootId: string,
+	componentId: string,
+) {
+	const partInfo = assemblyPartOf(services.stage.snapshot(), rootId, componentId);
+	if (partInfo === null || partInfo.kind !== 'literal') return null;
+	return {
+		value: partInfo.part.name,
+		async commit(name: string) {
+			const opening = services.stage.snapshot();
+			const current = assemblyPartOf(opening, rootId, componentId)?.source ?? null;
+			if (current === null)
+				return { kind: 'refused' as const, code: 'refused', message: 'The part is unavailable.' };
+			const result = await changeAssemblyPart(services, opening, rootId, componentId, 'revise', {
+				...current,
+				name: name.trim(),
+			});
+			return result.kind === 'refused'
+				? { kind: 'refused' as const, code: 'refused', message: result.message }
+				: { kind: 'accepted' as const };
+		},
+	};
 }

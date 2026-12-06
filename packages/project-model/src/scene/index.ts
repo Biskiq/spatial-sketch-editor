@@ -112,4 +112,4 @@ export {
 	type FixtureGlowReceiver,
 } from '../fixture-glow-receivers';
 
-export { componentForm } from '../object-definition';
+export { componentForm, evaluateObjectDefinition } from '../object-definition';

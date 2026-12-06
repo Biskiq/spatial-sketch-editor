@@ -17,12 +17,15 @@ import { Pool } from 'pg';
 import test, { after, before } from 'node:test';
 
 import {
+	OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
 	canonicalObjectDefinitionLibraryBytes,
 	canonicalObjectDefinitionLibraryPayload,
 	objectDefinitionLibraryContentId
 } from '@portfolio/project-model/library';
+import { sha256Bytes } from '@portfolio/project-model/package';
 
 import { createApp } from '../dist/app.js';
+import { parseObjectDefinitionLibrarySaveBody } from '../dist/form-library/object-definition.js';
 import { runMigrations } from '../dist/migrate.js';
 
 import { SESSION_KEY, memoryObjectStore, sessionCookie } from './test-support.mjs';
@@ -73,7 +76,7 @@ function part(id, name, x, z) {
 
 function payload(overrides = {}) {
 	return canonicalObjectDefinitionLibraryPayload({
-		formatVersion: 2,
+		formatVersion: OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		kind: 'object-definition',
 		name: 'Saved table',
 		components: [part('top', 'Top', 0, 0), part('leg', 'Leg', -0.5, 0.3)],
@@ -162,7 +165,7 @@ test('saves one canonical owner item that lists, reads and removes', async () =>
 	const summary = saved.json();
 	assert.equal(summary.name, 'Saved table');
 	assert.equal(summary.kind, 'object-definition');
-	assert.equal(summary.formatVersion, 2);
+	assert.equal(summary.formatVersion, OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION);
 	assert.equal(summary.contentId, await objectDefinitionLibraryContentId(item));
 	// The whole dependency set is the payload: no recipe hash or thumbnail.
 	assert.equal(summary.recipeHash, undefined);
@@ -186,7 +189,7 @@ test('saves one canonical owner item that lists, reads and removes', async () =>
 	const expected = Buffer.from(canonicalObjectDefinitionLibraryBytes(item));
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], String(OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION));
 	assert.equal(read.headers['x-library-kind'], 'object-definition');
 
 	const stored = await pool.query(
@@ -250,7 +253,7 @@ test('a canonical mismatch, a malformed body or an unsupported version stores no
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 
@@ -398,6 +401,24 @@ test('the migration applies on a baseline, is idempotent and preserves earlier r
 			),
 			{ code: '23514' }
 		);
+
+		// A parametric/repeat object-definition payload (format 3) round-trips through canonical validation.
+		const parametric = {
+			...payload(),
+			parameters: [{ id: 'p-1', name: 'Width', type: 'length', value: 1.5, min: 0.4, max: 3 }],
+			bindings: [
+				{
+					id: 'b-1',
+					target: { scope: 'component', componentId: 'top', family: 'form', port: 'size-x' },
+					expression: { kind: 'affine-length', constant: 0, terms: [{ parameterId: 'p-1', coefficient: 1 }] },
+				},
+			],
+		};
+		const paramBytes = Buffer.from(canonicalObjectDefinitionLibraryBytes(parametric), 'utf8');
+		const paramContentId = await sha256Bytes(paramBytes);
+		const parsedParam = parseObjectDefinitionLibrarySaveBody({ contentId: paramContentId, payload: parametric });
+		assert.equal(parsedParam.payload.parameters?.length, 1);
+		assert.equal(parsedParam.payload.bindings?.length, 1);
 	} finally {
 		await scoped.end();
 		await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);

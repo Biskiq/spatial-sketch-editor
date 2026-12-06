@@ -1,11 +1,21 @@
-import { evaluateSceneForm } from './form';
-import { rigidOriginPosition, rigidTurnRotation, eulerXyzToMatrix } from './scene-rigid';
+import {
+	evaluateObjectDefinition,
+	type EvaluatedObjectDefinition,
+	type EvaluatedObjectFailure,
+	type EvaluatedObjectPart,
+	type ObjectDefinitionEvaluation,
+} from './object-definition-evaluate';
+import type {
+	ObjectBinding,
+	ObjectLinearRepeat,
+	ObjectParameter,
+} from './object-definition-parametric';
+import { rigidOriginPosition, rigidTurnRotation } from './scene-rigid';
 import type { SceneFormEntity, Vec3 } from './scene';
 import type { ProjectEnvelope, TypedResource } from './units/types';
 
 export const OBJECT_DEFINITION_KIND = 'object-definition';
 export const OBJECT_DEFINITION_CAPABILITY = { id: 'scene.object-definition', version: '1' };
-export const MAX_OBJECT_COMPONENTS = 128;
 
 export type SceneAssemblyEntity = {
 	kind: 'assembly';
@@ -28,7 +38,12 @@ export type ObjectComponent = {
 	};
 };
 
-export type ObjectDefinition = { components: readonly ObjectComponent[] };
+export type ObjectDefinition = {
+	components: readonly ObjectComponent[];
+	parameters?: readonly ObjectParameter[];
+	bindings?: readonly ObjectBinding[];
+	repeats?: readonly ObjectLinearRepeat[];
+};
 
 /**
  * One explicit internal-reference remap: an old part identity and the fresh
@@ -133,24 +148,54 @@ export function componentForm(
 	};
 }
 
-export function objectDefinitionBounds(definition: ObjectDefinition) {
-	const min: Vec3 = [Infinity, Infinity, Infinity];
-	const max: Vec3 = [-Infinity, -Infinity, -Infinity];
-	for (const component of definition.components) {
-		const { positions } = evaluateSceneForm(component.leaf.form);
-		const rotation = eulerXyzToMatrix(component.rotation);
-		for (let i = 0; i < positions.length; i += 3) {
-			for (const axis of [0, 1, 2] as const) {
-				const row = rotation[axis];
-				const coordinate =
-					component.position[axis] +
-					row[0] * positions[i]! +
-					row[1] * positions[i + 1]! +
-					row[2] * positions[i + 2]!;
-				min[axis] = Math.min(min[axis], coordinate);
-				max[axis] = Math.max(max[axis], coordinate);
-			}
-		}
+export function objectDefinitionBounds(definition: ObjectDefinition): {
+	min: Vec3;
+	max: Vec3;
+} {
+	const evaluated = evaluateObjectDefinition(definition);
+	if (evaluated.kind === 'evaluated') {
+		return { min: [...evaluated.bounds.min], max: [...evaluated.bounds.max] };
 	}
-	return { min, max };
+	throw new Error(evaluated.message);
 }
+
+export { evaluateObjectDefinition };
+export type {
+	EvaluatedObjectDefinition,
+	EvaluatedObjectFailure,
+	EvaluatedObjectPart,
+	ObjectDefinitionEvaluation,
+};
+export {
+	MAX_EXPANDED_DEFINITION_TRIANGLES,
+	MAX_OBJECT_COMPONENTS,
+	MAX_LEAF_TRIANGLES,
+	MAX_OBJECT_BINDINGS,
+	MAX_OBJECT_PARAMETERS,
+	MAX_OBJECT_REPEATS,
+	MAX_REPEAT_COUNT,
+	MIN_REPEAT_SPACING_METERS,
+	allObjectDefinitionMemberIds,
+	bindingTargetKey,
+	normalizeObjectDefinition,
+	remapObjectDefinition,
+} from './object-definition-parametric';
+export type {
+	ObjectAffineTerm,
+	ObjectBinding,
+	ObjectBindingExpression,
+	ObjectBindingTarget,
+	ObjectComponentPort,
+	ObjectDefinitionRemap,
+	ObjectIdRemap,
+	ObjectIntegerExpression,
+	ObjectIntegerParameter,
+	ObjectLengthExpression,
+	ObjectLengthParameter,
+	ObjectLinearRepeat,
+	ObjectParameter,
+	ObjectRepeatAxis,
+	ObjectRepeatMember,
+	ObjectRepeatPort,
+	ObjectRepeatTemplatePort,
+} from './object-definition-parametric';
