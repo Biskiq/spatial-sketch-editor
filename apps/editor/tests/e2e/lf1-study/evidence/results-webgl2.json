@@ -1,0 +1,290 @@
+{
+  "backend": "webgl2",
+  "seedIdentity": {
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "a77dd66ee0c77f59c194e1207564ee6006bcbb43f5bb394f1c7b64e532971e23",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+  },
+  "seedSourceContentId": "sha256-8b987f30139f1c1db9e622cc8aaeacf1ddd1742592027c84c390a645e8199390",
+  "steps": {
+    "as-built Stage": true,
+    "as-built Views (Preview)": true,
+    "cold reload of as-built matches": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ],
+    "diagnostic: sealed window (reversible)": true,
+    "diagnostic: practical off/on at fixed exposure (reversible)": true,
+    "orbit past the cabinet (video + frames)": true,
+    "cancel a drag": true,
+    "accept: relocate the prop": true,
+    "accept: move the Opening along its host": true,
+    "accept: change the cabinet Finish": true,
+    "accept: operate the practical": true,
+    "Undo and redo": true,
+    "live detached Preview of the edited room": true,
+    "Save": true,
+    "saved source: measured edits, untouched pins and Views": {
+      "lampIntensity": [
+        1.5707963267948966,
+        3.141592653589793
+      ],
+      "propPositions": {
+        "before": [
+          [
+            3.1,
+            0.45,
+            2.45
+          ],
+          [
+            3.1,
+            0.9,
+            2.45
+          ]
+        ],
+        "after": [
+          [
+            4.487635129,
+            0.45,
+            3.501150189
+          ],
+          [
+            4.487635129,
+            0.9,
+            3.501150189
+          ]
+        ]
+      },
+      "layoutChange": [
+        {
+          "path": "$.units.layout.header.contentRevision",
+          "before": "sha256-873dabae7d950044bfd7f244a16c13e87697d55890ada6459bc67b3512d937c5",
+          "after": "sha256-1e462d6961e0db966d7efb9b19d071a187b44ae2fa444fc92fed314eaf22fa9b"
+        },
+        {
+          "path": "$.units.layout.data.openings.0.offset",
+          "before": 1,
+          "after": 1.5
+        }
+      ],
+      "finishPaths": [
+        "$.units.scene.data.materials.0"
+      ],
+      "changedPathCount": 11
+    },
+    "cold Load of the saved edit": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ]
+  },
+  "failures": [],
+  "asBuilt": {
+    "sourceId": "ece6fac2-3cd0-4f3e-bbb7-e2b5e50aa8ee",
+    "acceptedRevision": {
+      "projectId": "ece6fac2-3cd0-4f3e-bbb7-e2b5e50aa8ee",
+      "revisionId": "3633a3e7-f7ca-4780-a3c3-02ae720a42fc"
+    },
+    "pins": {
+      "lock": {
+        "formatVersion": 1,
+        "entries": [
+          {
+            "domain": "resource:asset",
+            "subjectKind": "resource",
+            "subjectId": "fixture-lantern-chandelier-01",
+            "instancePath": [],
+            "contentRevision": "sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+            "requiredCapabilities": [],
+            "pin": null
+          }
+        ]
+      },
+      "resources": {
+        "header": {
+          "domain": "resources",
+          "unitId": "ece6fac2-3cd0-4f3e-bbb7-e2b5e50aa8ee:resources",
+          "formatVersion": 5,
+          "contentRevision": "sha256-64c3a751f32b09e3565c643d586cfc0b1e44f365c4017b123fcf246163979319"
+        },
+        "data": {
+          "formatVersion": 5,
+          "resources": [
+            {
+              "kind": "asset",
+              "id": "fixture-lantern-chandelier-01",
+              "contentRevision": "sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+              "pin": null,
+              "unresolved": null
+            }
+          ]
+        }
+      },
+      "artworkLibrary": [
+        {
+          "assetId": "cde1c31c-b1a7-412f-8d02-9df576220608",
+          "pixelWidth": 480,
+          "pixelHeight": 600,
+          "name": "Study in Ochre and Slate.png"
+        }
+      ],
+      "models": [
+        [
+          "lf1-practical",
+          "fixture-lantern-chandelier-01"
+        ]
+      ]
+    },
+    "viewFrames": [
+      "webgl2-asbuilt-view1",
+      "webgl2-asbuilt-view2",
+      "webgl2-asbuilt-view3"
+    ],
+    "reloadCompare": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ]
+  },
+  "actualBackend": "webgl2",
+  "diagnostics": {
+    "sealed": [
+      "webgl2-diag-sealed-view1",
+      "webgl2-diag-sealed-view2",
+      "webgl2-diag-sealed-view3"
+    ],
+    "open": [
+      "webgl2-diag-open-view1",
+      "webgl2-diag-open-view2",
+      "webgl2-diag-open-view3"
+    ],
+    "practicalOffReadout": "0.125×",
+    "practicalOff": [
+      "webgl2-diag-practical-off-view1",
+      "webgl2-diag-practical-off-view2",
+      "webgl2-diag-practical-off-view3"
+    ],
+    "practicalOn": [
+      "webgl2-diag-practical-on-view1",
+      "webgl2-diag-practical-on-view2",
+      "webgl2-diag-practical-on-view3"
+    ]
+  },
+  "orbitVideo": {
+    "startSeconds": 18.11,
+    "durationSeconds": 9.34,
+    "dragPxPerSecond": 90,
+    "animationFramesPerSecond": 60
+  },
+  "openingOffset": {
+    "was": 1,
+    "requested": 1.5,
+    "shown": 1.5
+  },
+  "practical": {
+    "wasStops": -1,
+    "nowStops": 0,
+    "readout": "1×"
+  },
+  "undoRedo": {
+    "canUndoBefore": true,
+    "practicalAfterUndo": "-0.25",
+    "practicalAfterRedo": "0"
+  },
+  "liveFrames": [
+    "webgl2-edited-live-view1",
+    "webgl2-edited-live-view2",
+    "webgl2-edited-live-view3"
+  ],
+  "savedRevision": {
+    "projectId": "ece6fac2-3cd0-4f3e-bbb7-e2b5e50aa8ee",
+    "revisionId": "f51b789c-0cf7-4e93-a96e-1d48f0faec16"
+  },
+  "changedPaths": [
+    "$.acceptedRevision.revisionId",
+    "$.units.layout.header.contentRevision",
+    "$.units.layout.data.openings.0.offset",
+    "$.units.scene.header.contentRevision",
+    "$.units.scene.data.materials.0",
+    "$.units.scene.data.entities.0.materialInstanceId",
+    "$.units.scene.data.entities.3.position.0",
+    "$.units.scene.data.entities.3.position.2",
+    "$.units.scene.data.entities.4.position.0",
+    "$.units.scene.data.entities.4.position.2",
+    "$.units.scene.data.entities.11.intensity"
+  ],
+  "coldLoadCompare": [
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    },
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    },
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    }
+  ]
+}

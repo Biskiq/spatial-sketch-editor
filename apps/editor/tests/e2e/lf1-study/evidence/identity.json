@@ -1,0 +1,60 @@
+[
+  {
+    "backend": "webgpu",
+    "projectId": "78480bb2-bf0b-4aa1-ae98-c8682d5c53da",
+    "artworkAssetId": "644a2341-0bdb-42d5-bd92-8ad2687398f8",
+    "sourceContentId": "sha256-753747ad1be152f7e4b2e6c198ffb7025acf09780ebd3450cfd69b6aa9daaf75",
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "97963602484cc67cf022b9646245352771e758fd8822f902f4e0ebfcb244a309",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+  },
+  {
+    "backend": "webgl2",
+    "projectId": "ece6fac2-3cd0-4f3e-bbb7-e2b5e50aa8ee",
+    "artworkAssetId": "cde1c31c-b1a7-412f-8d02-9df576220608",
+    "sourceContentId": "sha256-8b987f30139f1c1db9e622cc8aaeacf1ddd1742592027c84c390a645e8199390",
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "a77dd66ee0c77f59c194e1207564ee6006bcbb43f5bb394f1c7b64e532971e23",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+  }
+]

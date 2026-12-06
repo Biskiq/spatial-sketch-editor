@@ -52,7 +52,7 @@ Each row is a bounded implementation contract. Owners may divide delivery into P
 
 | Slice | Start after | First observable result and specification |
 | --- | --- | --- |
-| LF1 | P10 + foundation closure | Edit and reopen a composition with native sculpture, an arch, real Artwork and an admitted fixture; three saved Views. [Room](./initial-batch.md#lf1--an-editable-room-and-its-controls) |
+| LF1 | P10 + foundation closure | Edit and reopen a composition with native sculpture, an arch, real Artwork and an admitted fixture; three saved Views. [Room](./initial-batch.md#lf1--an-editable-room-and-its-controls) · [Study and evidence](../../../apps/editor/tests/e2e/lf1-study/README.md) |
 | LF2 | Same gate; land after LF1 | The explicit Spatial display response holds lit tones and separates bright highlights on both backends, independent of which optical producers are attached. [Shoulder, ink and snapshot](./initial-batch.md#lf2--highlight-reproduction-in-the-world) |
 | LF3 | LF1 + LF2 | Cabinet reflects its off-camera window through the local captured field. **Crafted.** [Capture and parallax](./initial-batch.md#lf3--the-window-in-the-furniture) |
 | LF4 | LF1; integrate with LF2/3 | One location, clock and atmospheric state drive the visible bodies, shadows, sky and reflections. **Living.** [Ephemeris and dial semantics](./environment-and-illumination.md#lf4--one-place-and-instant) |
