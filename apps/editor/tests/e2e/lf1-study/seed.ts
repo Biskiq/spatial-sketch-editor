@@ -30,7 +30,9 @@ import {
 	STUDY_IDS,
 	STUDY_PROJECT_NAME,
 	studyRecipeIdentity,
+	type StudyVariant,
 } from './study-recipe';
+import { studyOpticsFacts } from './study-optics';
 import { STUDY_ARTWORK_SHA256, studyArtworkPng, studyArtworkSha256 } from './study-artwork';
 
 const stack = JSON.parse(
@@ -45,18 +47,24 @@ async function json<T>(response: Response, what: string): Promise<T> {
 	return JSON.parse(text) as T;
 }
 
-async function seedOne(backend: string) {
+type Session = { readonly headers: Record<string, string>; readonly username: string; readonly password: string };
+
+async function register(backend: string): Promise<Session> {
 	const username = `lf1${backend}${Date.now().toString(36)}`;
 	const password = `lf1-${backend}-${randomUUID()}`;
-	const register = await fetch(`${api}/auth/register`, {
+	const response = await fetch(`${api}/auth/register`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', Origin: editor },
 		body: JSON.stringify({ username, password }),
 	});
-	if (!register.ok) throw new Error(`register ${register.status}: ${await register.text()}`);
-	const cookie = register.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
-	const headers = { Origin: editor, Cookie: cookie, Accept: 'application/json' };
+	if (!response.ok) throw new Error(`register ${response.status}: ${await response.text()}`);
+	const cookie = response.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+	return { headers: { Origin: editor, Cookie: cookie, Accept: 'application/json' }, username, password };
+}
 
+/** Save one project for the owner: the Study, or one disposable diagnostic copy of it. */
+async function seedProject(session: Session, variant: StudyVariant | undefined) {
+	const { headers } = session;
 	const bytes = studyArtworkPng();
 	if (studyArtworkSha256(bytes) !== STUDY_ARTWORK_SHA256) {
 		throw new Error('The generated Artwork no longer matches its recipe digest.');
@@ -121,6 +129,7 @@ async function seedOne(backend: string) {
 	const recipe = await buildStudyProject({
 		projectId,
 		artworkAssetId: reserved.id,
+		...(variant === undefined ? {} : { variant }),
 	});
 	const finalProject = {
 		...recipe.project,
@@ -131,16 +140,34 @@ async function seedOne(backend: string) {
 		token: first.savedBaseToken,
 	});
 	return {
-		backend,
-		username,
-		password,
-		editor,
+		variant: variant ?? null,
 		projectId,
 		artworkAssetId: reserved.id,
 		savedBaseToken: saved.savedBaseToken,
 		identity: studyRecipeIdentity(recipe, reserved.id),
 		sourceContentId: await computeEnvelopeSourceContentId(finalProject as typeof recipe.project),
+		layout: recipe.project.units.layout.data,
+	};
+}
+
+async function seedOne(backend: string) {
+	const session = await register(backend);
+	const study = await seedProject(session, undefined);
+	// Disposable diagnostic copies: same owner, never the Study itself.
+	const sealed = await seedProject(session, 'shutter-closed');
+	const zero = await seedProject(session, 'practical-zero');
+	const drag = await seedProject(session, undefined);
+	const { layout, ...studySeed } = study;
+	const drop = ({ layout: _layout, ...rest }: typeof study) => rest;
+	return {
+		backend,
+		username: session.username,
+		password: session.password,
+		editor,
+		...studySeed,
 		ids: STUDY_IDS,
+		optics: studyOpticsFacts(layout),
+		variants: { sealed: drop(sealed), zero: drop(zero), drag: drop(drag) },
 	};
 }
 

@@ -8,7 +8,10 @@
  * `seed.ts`. Drives the real editor on WebGPU and WebGL2 through:
  *  1. As-built capture: Stage plus every saved View in Preview.
  *  2. A cold second load of the same saved project: View frames must match.
- *  3. Reversible diagnostics (never saved): sealed window, practical off/on.
+ *  3. Diagnostics. Exact disposable source variants (Shutter closed; practical at
+ *     intensity 0) are compared with the as-built Study at fixed Sky and Display
+ *     response; the Plan-drag way of sealing is checked on a disposable copy; the
+ *     Stage's own dimming floor is kept as separate, reversible authoring evidence.
  *  4. The edit journey: cancel a drag, accept a prop move, move the Opening by
  *     a measured distance, change the cabinet Finish, operate the practical,
  *     Undo, Redo, Save, cold Load, detached visitor Preview.
@@ -20,6 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
+import { checkEditedSource, diffPaths } from './source-check.ts';
 
 const seedsPath = process.argv[2];
 const out = process.argv[3] ?? 'apps/editor/tests/e2e/lf1-study/evidence';
@@ -88,15 +92,6 @@ async function readDoc(context, seed) {
 
 /* ---------- document comparison ---------- */
 
-function diffPaths(a, b, path = '$', acc = []) {
-	if (JSON.stringify(a) === JSON.stringify(b)) return acc;
-	if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
-		const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-		for (const key of keys) diffPaths(a[key], b[key], `${path}.${key}`, acc);
-	} else acc.push({ path, before: a, after: b });
-	return acc;
-}
-
 const sceneOf = (doc) => doc.units.scene.data;
 const entityOf = (doc, id) => sceneOf(doc).entities.find((e) => e.id === id);
 const pinsOf = (doc) => ({
@@ -113,18 +108,60 @@ async function rawOf(path) {
 	return { data, width: info.width, height: info.height };
 }
 
-async function compareImages(aPath, bPath) {
+/** Is (x, y) inside a convex polygon given in pixel coordinates? */
+function inPolygon(polygon, x, y) {
+	let sign = 0;
+	for (let i = 0; i < polygon.length; i += 1) {
+		const [ax, ay] = polygon[i];
+		const [bx, by] = polygon[(i + 1) % polygon.length];
+		const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+		if (cross === 0) continue;
+		if (sign === 0) sign = Math.sign(cross);
+		else if (Math.sign(cross) !== sign) return false;
+	}
+	return true;
+}
+
+/** Mean absolute channel difference; `exclude` leaves a convex polygon out, `include` keeps only one. */
+async function compareImages(aPath, bPath, { exclude, include } = {}) {
 	const [a, b] = await Promise.all([rawOf(aPath), rawOf(bPath)]);
 	if (a.width !== b.width || a.height !== b.height) return { equalSize: false };
 	let sum = 0;
 	let over = 0;
+	let pixels = 0;
 	for (let i = 0; i < a.data.length; i += 3) {
+		if (exclude) {
+			const n = i / 3;
+			if (inPolygon(exclude, n % a.width, Math.floor(n / a.width))) continue;
+		}
+		if (include) {
+			const n = i / 3;
+			if (!inPolygon(include, n % a.width, Math.floor(n / a.width))) continue;
+		}
 		const d = Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
 		sum += d;
 		if (d > 12) over += 1;
+		pixels += 1;
 	}
-	const pixels = a.data.length / 3;
 	return { equalSize: true, meanAbsDiff: +(sum / pixels).toFixed(4), fractionOver12: +(over / pixels).toFixed(5) };
+}
+
+/** Rec. 709 luma of the sRGB-coded frame over a convex polygon: mean, brightest 1% and pixel count. */
+async function regionLuma(path, polygon) {
+	const { data, width, height } = await rawOf(path);
+	const xs = polygon.map((p) => p[0]);
+	const ys = polygon.map((p) => p[1]);
+	const values = [];
+	for (let y = Math.max(0, Math.min(...ys)); y <= Math.min(height - 1, Math.max(...ys)); y += 1) {
+		for (let x = Math.max(0, Math.min(...xs)); x <= Math.min(width - 1, Math.max(...xs)); x += 1) {
+			if (!inPolygon(polygon, x, y)) continue;
+			const i = (y * width + x) * 3;
+			values.push(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]);
+		}
+	}
+	values.sort((m, n) => m - n);
+	const mean = values.reduce((sum, v) => sum + v, 0) / (values.length || 1);
+	return { pixels: values.length, mean: +mean.toFixed(2), p99: +(values[Math.floor(values.length * 0.99)] ?? 0).toFixed(2) };
 }
 
 /* ---------- UI helpers ---------- */
@@ -210,6 +247,34 @@ async function brightnessSlider(page) {
 	return page.locator('input[type=range][id$="-brightness"]').first();
 }
 
+/** Does a saved Shutter cover the Window's aperture? Computed from saved source and the Layout facts. */
+function shutterCoverageOf(doc, seed) {
+	const window = seed.optics.window;
+	const shutter = entityOf(doc, seed.ids.shutter);
+	const { width, height, depth } = shutter.dimensions;
+	// The recipe maps the panel's width to world x and its depth to world z (Wall along z).
+	const zLo = shutter.position[2] - depth / 2;
+	const zHi = shutter.position[2] + depth / 2;
+	const alongLo = (zLo - window.start[1]) * window.along[1];
+	const alongHi = (zHi - window.start[1]) * window.along[1];
+	const lo = Math.min(alongLo, alongHi);
+	const hi = Math.max(alongLo, alongHi);
+	const alongMargin = [+(window.span[0] - lo).toFixed(4), +(hi - window.span[1]).toFixed(4)];
+	const heightMargin = [
+		+(window.heightSpan[0] - (shutter.position[1] - height / 2)).toFixed(4),
+		+(shutter.position[1] + height / 2 - window.heightSpan[1]).toFixed(4),
+	];
+	const faces = [shutter.position[0] - width / 2, shutter.position[0] + width / 2].map((x) => x * window.inward[0] + shutter.position[2] * window.inward[1]);
+	const clearanceFromInnerFace = +(Math.min(...faces) - window.innerFace).toFixed(4);
+	return {
+		position: shutter.position,
+		alongMargin,
+		heightMargin,
+		clearanceFromInnerFace,
+		covers: [...alongMargin, ...heightMargin].every((margin) => margin > 0) && clearanceFromInnerFace > 0,
+	};
+}
+
 /* ---------- per-backend journey ---------- */
 
 async function runBackend(seed) {
@@ -270,47 +335,154 @@ async function runBackend(seed) {
 			return compare;
 		});
 
-		/* 3. reversible diagnostics: nothing is saved */
-		await step('diagnostic: sealed window (reversible)', async () => {
-			await clickIndex(page, 'Objects', 'Shutter');
-			await page.getByRole('button', { name: 'Plan', exact: true }).click();
-			await page.waitForTimeout(1200);
-			await shot(page, `${backend}-diag-open-plan`);
-			await dragGizmo(page, [885, 571], [885, 418]);
-			await shot(page, `${backend}-diag-sealed-plan`);
-			await page.getByRole('button', { name: '3D', exact: true }).click();
-			await page.waitForTimeout(1500);
-			await page.keyboard.press('Escape');
-			await enterPreview(page);
-			results.diagnostics = { sealed: await previewViewShots(page, `${backend}-diag-sealed`) };
-			await exitPreview(page);
-			await page.locator('[data-head-undo]').click();
-			await page.waitForTimeout(1200);
-			const state = await undoState(page);
-			if (state.canUndo) throw new Error('sealed-window edit needed more than one Undo');
-			await enterPreview(page);
-			results.diagnostics.open = await previewViewShots(page, `${backend}-diag-open`);
-			await exitPreview(page);
+		/* 3. diagnostics at fixed Sky and Display response */
+		results.diagnostics = {};
+		const variantSeed = (name) => ({ ...seed, ...seed.variants[name] });
+		// Each project owns its server-minted Artwork asset id; mask it so only authored differences remain.
+		const maskedScene = (doc, artworkAssetId) => JSON.parse(JSON.stringify(sceneOf(doc)).split(artworkAssetId).join('<artwork-asset-id>'));
+		const sceneDelta = (variantDoc, name) => diffPaths(maskedScene(baseDoc, seed.artworkAssetId), maskedScene(variantDoc, seed.variants[name].artworkAssetId)).map((d) => d.path);
+		const openVariant = async (name) => {
+			const context = await newContext(browser, backend);
+			const variantPage = await openProject(context, variantSeed(name));
+			if ((await backendOf(variantPage)) !== results.actualBackend) throw new Error(`${name} variant opened on a different backend`);
+			return { context, variantPage };
+		};
+
+		await step('diagnostic: Shutter closed, exact source variant', async () => {
+			const variantDoc = await readDoc(contextA, variantSeed('sealed'));
+			const coverage = shutterCoverageOf(variantDoc, seed);
+			const closed = entityOf(variantDoc, seed.ids.shutter).position;
+			results.diagnostics.shutterClosed = { position: closed, coverage };
+			if (!(Math.abs(closed[2] - seed.optics.shutter.closedCentreZ) < 1e-9)) {
+				throw new Error(`the sealed variant's Shutter is not at the recipe's closed position: ${closed}`);
+			}
+			if (!coverage.covers) throw new Error(`the closed Shutter does not cover the Window: ${JSON.stringify(coverage)}`);
+			const sceneDiff = sceneDelta(variantDoc, 'sealed');
+			results.diagnostics.shutterClosed.changedScenePaths = sceneDiff;
+			const shutterIndex = sceneOf(baseDoc).entities.findIndex((e) => e.id === seed.ids.shutter);
+			if (sceneDiff.length !== 1 || sceneDiff[0] !== `$.entities.${shutterIndex}.position.2`) throw new Error(`the sealed variant differs by more than the Shutter's z: ${sceneDiff}`);
+			const { context, variantPage } = await openVariant('sealed');
+			await enterPreview(variantPage);
+			results.diagnostics.sealed = await previewViewShots(variantPage, `${backend}-diag-sealed`);
+			await exitPreview(variantPage);
+			await context.close();
 		});
-		await step('diagnostic: practical off/on at fixed exposure (reversible)', async () => {
+
+		await step('diagnostic: Shutter closed by a Plan drag (disposable copy)', async () => {
+			const { context, variantPage } = await openVariant('drag');
+			const before = entityOf(await readDoc(contextA, variantSeed('drag')), seed.ids.shutter).position;
+			await clickIndex(variantPage, 'Objects', 'Shutter');
+			await variantPage.getByRole('button', { name: 'Plan', exact: true }).click();
+			await variantPage.waitForTimeout(1200);
+			await shot(variantPage, `${backend}-diag-open-plan`);
+			await dragGizmo(variantPage, [885, 571], [885, 418]);
+			await shot(variantPage, `${backend}-diag-sealed-plan`);
+			await variantPage.locator('[data-head-save-button]').click();
+			await variantPage.waitForFunction(() => {
+				const head = document.querySelector('[data-head-save]');
+				return head?.getAttribute('data-save-status') === 'saved' && !head.hasAttribute('data-unsaved');
+			}, null, { timeout: 30_000 });
+			const saved = await readDoc(contextA, variantSeed('drag'));
+			const accepted = entityOf(saved, seed.ids.shutter).position;
+			const coverage = shutterCoverageOf(saved, seed);
+			results.diagnostics.dragSealed = { before, accepted, coverage, acceptedMovedBy: accepted.map((v, axis) => +(v - before[axis]).toFixed(4)) };
+			// An observation, not an assertion: the Plan drag snaps the panel onto the host Wall's centreline,
+			// so it is not a reliable way to seal the Window. The exact source variant is the sealed evidence.
+			await variantPage.getByRole('button', { name: '3D', exact: true }).click();
+			await variantPage.waitForTimeout(1500);
+			await variantPage.keyboard.press('Escape');
+			await enterPreview(variantPage);
+			const frames = await previewViewShots(variantPage, `${backend}-diag-dragsealed`);
+			await exitPreview(variantPage);
+			await context.close();
+			const compare = [];
+			for (let n = 1; n <= 3; n += 1) compare.push(await compareImages(png(`${backend}-diag-sealed-view${n}`), png(frames[n - 1])));
+			results.diagnostics.dragSealed.versusExactVariant = compare;
+		});
+
+		await step('diagnostic: practical at zero intensity, exact source variant', async () => {
+			const variantDoc = await readDoc(contextA, variantSeed('zero'));
+			const emitterIndex = sceneOf(baseDoc).entities.findIndex((e) => e.id === seed.ids.lampEmitter);
+			const emitterBefore = entityOf(baseDoc, seed.ids.lampEmitter);
+			const emitterAfter = entityOf(variantDoc, seed.ids.lampEmitter);
+			const model = entityOf(variantDoc, seed.ids.lamp);
+			const cluster = sceneOf(variantDoc).clusters.find((c) => c.id === seed.ids.lampCluster);
+			results.diagnostics.practicalZero = {
+				emitterIntensity: [emitterBefore.intensity, emitterAfter.intensity],
+				glowLink: model.fixtureGlow,
+				groupMembers: cluster?.memberIds,
+			};
+			if (!(emitterBefore.intensity > 0) || emitterAfter.intensity !== 0) throw new Error('the zero variant is not authored/zero');
+			if (model.fixtureGlow?.emitterId !== seed.ids.lampEmitter) throw new Error('the linked Glow no longer names the emitter');
+			if (!cluster?.memberIds.includes(seed.ids.lamp) || !cluster.memberIds.includes(seed.ids.lampEmitter)) throw new Error('the lamp group changed');
+			const sceneDiff = sceneDelta(variantDoc, 'zero');
+			results.diagnostics.practicalZero.changedScenePaths = sceneDiff;
+			if (sceneDiff.length !== 1 || sceneDiff[0] !== `$.entities.${emitterIndex}.intensity`) throw new Error(`the zero variant differs by more than the emitter's intensity: ${sceneDiff}`);
+			const { context, variantPage } = await openVariant('zero');
+			await enterPreview(variantPage);
+			results.diagnostics.zero = await previewViewShots(variantPage, `${backend}-diag-zero`);
+			await exitPreview(variantPage);
+			await context.close();
+		});
+
+		await step('diagnostic: Stage dimming floor (authoring evidence, reversible)', async () => {
 			await clickIndex(page, 'Lights', 'Emitter');
 			const slider = await brightnessSlider(page);
 			await slider.focus();
 			await page.keyboard.press('Home');
 			await page.waitForTimeout(900);
-			results.diagnostics.practicalOffReadout = await page.locator('[data-field="brightness-readout"]').innerText();
+			results.diagnostics.stageDimReadout = await page.locator('[data-field="brightness-readout"]').innerText();
 			await page.keyboard.press('Escape');
 			await enterPreview(page);
-			results.diagnostics.practicalOff = await previewViewShots(page, `${backend}-diag-practical-off`);
+			results.diagnostics.stageDim = await previewViewShots(page, `${backend}-stage-dim`);
 			await exitPreview(page);
 			await page.locator('[data-head-undo]').click();
 			await page.waitForTimeout(1200);
 			if ((await undoState(page)).canUndo) throw new Error('practical edit needed more than one Undo');
-			await enterPreview(page);
-			results.diagnostics.practicalOn = await previewViewShots(page, `${backend}-diag-practical-on`);
-			await exitPreview(page);
 			const after = await readDoc(contextA, seed);
-			if (JSON.stringify(after) !== JSON.stringify(baseDoc)) throw new Error('diagnostics changed saved source');
+			if (JSON.stringify(after) !== JSON.stringify(baseDoc)) throw new Error('the dimming step changed saved source');
+		});
+
+		await step('measurements: receiver, enclosure, linked lamp', async () => {
+			const f = (name, n) => png(`${backend}-${name}-view${n}`);
+			const { view1, view3 } = seed.optics;
+			const measured = { frameDefinition: 'top 1400 x 720 px of the 1400 x 900 Preview canvas; Rec. 709 luma of sRGB-coded pixels' };
+			// Sun receiver in View 1: the beam's predicted floor patch against a neighbouring shaded strip.
+			const receiver = {};
+			for (const [label, name] of [['open', 'asbuilt'], ['sealed', 'diag-sealed']]) {
+				const patch = await regionLuma(f(name, 1), view1.patch);
+				const control = await regionLuma(f(name, 1), view1.control);
+				receiver[label] = { patch, control, patchOverControl: +(patch.mean / control.mean).toFixed(3) };
+			}
+			measured.sunReceiver = {
+				predictedPatchFloor: seed.optics.sunPatchFloor,
+				controlFloor: seed.optics.controlFloor,
+				doorwayAdmitsSunBeam: seed.optics.doorwayAdmitsSunBeam,
+				...receiver,
+				patchChangeWhenSealed: +(receiver.open.patch.mean - receiver.sealed.patch.mean).toFixed(2),
+			};
+			if (Math.min(receiver.open.patch.pixels, receiver.open.control.pixels) < 300) throw new Error('a receiver region has too few pixels to measure');
+			// Whole-room response: does sealing the Window change the room's own light, away from the aperture?
+			measured.sealedVersusOpen = [];
+			for (let n = 1; n <= 3; n += 1) {
+				const wholeFrame = await compareImages(f('asbuilt', n), f('diag-sealed', n));
+				const outsideWindow = n === 1 ? await compareImages(f('asbuilt', n), f('diag-sealed', n), { exclude: view1.window }) : null;
+				measured.sealedVersusOpen.push({ view: n, wholeFrame, outsideWindow });
+			}
+			const windowOpen = await regionLuma(f('asbuilt', 1), view1.window);
+			const windowSealed = await regionLuma(f('diag-sealed', 1), view1.window);
+			measured.windowAperture = { open: windowOpen, sealed: windowSealed };
+			// The panel and the exterior sky are near-equal in mean luma, so the variant is proven by a per-pixel difference inside the aperture.
+		measured.windowAperture.pixelDifference = await compareImages(f('asbuilt', 1), f('diag-sealed', 1), { include: view1.window });
+		if (!(measured.windowAperture.pixelDifference.meanAbsDiff > 8)) throw new Error(`sealing the Window did not change the aperture region: ${JSON.stringify(measured.windowAperture.pixelDifference)}`);
+			// The lamp, authored versus zero intensity (its linked Glow follows the emitter).
+			const lampAuthored = await regionLuma(f('asbuilt', 3), view3.lamp);
+			const lampZero = await regionLuma(f('diag-zero', 3), view3.lamp);
+			measured.lamp = { authored: lampAuthored, zero: lampZero, wholeFrameByView: [] };
+			for (let n = 1; n <= 3; n += 1) measured.lamp.wholeFrameByView.push({ view: n, ...(await compareImages(f('asbuilt', n), f('diag-zero', n))) });
+			if (!(lampZero.p99 < lampAuthored.p99)) throw new Error(`the zero-intensity lamp is not dimmer where its Glow was: ${JSON.stringify(measured.lamp)}`);
+			results.diagnostics.measurements = measured;
+			return measured;
 		});
 		await contextA.close();
 
@@ -351,7 +523,9 @@ async function runBackend(seed) {
 				startSeconds: +((orbitBegan - recordingStart) / 1000).toFixed(2),
 				durationSeconds: +orbitSeconds.toFixed(2),
 				dragPxPerSecond: 90,
-				animationFramesPerSecond: +(rafFrames / orbitSeconds).toFixed(1),
+				// requestAnimationFrame callbacks per second on the page: the display/page cadence.
+				// It is not a measured renderer frame rate (draws submitted or presented).
+				rafCallbacksPerSecond: +(rafFrames / orbitSeconds).toFixed(1),
 			};
 			await contextV.close();
 			const dir = join(out, 'video', `tmp-${backend}`);
@@ -437,29 +611,18 @@ async function runBackend(seed) {
 		});
 
 		/* 5. source comparison: edited paths only, pins and Views intact */
-		await step('saved source: measured edits, untouched pins and Views', async () => {
+		await step('saved source: exactly the intended edits, nothing else', async () => {
 			if (!saved) throw new Error('no saved document');
-			const changed = diffPaths(baseDoc, saved);
-			const touched = (prefix) => changed.some((d) => d.path.startsWith(prefix));
-			const out2 = {};
-			if (JSON.stringify(baseDoc.units.camera) !== JSON.stringify(saved.units.camera)) throw new Error('camera unit changed');
+			const checked = checkEditedSource(baseDoc, saved, {
+				ids: seed.ids,
+				windowId: seed.ids.window,
+				windowMoveM: WINDOW_MOVE_M,
+				practicalStopsDelta: results.practical.nowStops - results.practical.wasStops,
+			});
+			results.savedSource = checked.observed;
+			if (!checked.ok) throw new Error(checked.problems.join('; '));
 			if (JSON.stringify(pinsOf(baseDoc)) !== JSON.stringify(pinsOf(saved))) throw new Error('image/GLB pins changed');
-			const lampBefore = entityOf(baseDoc, seed.ids.lampEmitter);
-			const lampAfter = entityOf(saved, seed.ids.lampEmitter);
-			out2.lampIntensity = [lampBefore.intensity, lampAfter.intensity];
-			if (!(lampAfter.intensity > lampBefore.intensity)) throw new Error('the practical was not operated in saved source');
-			const sculptureBefore = sceneOf(baseDoc).entities.filter((e) => [seed.ids.plinth, seed.ids.sculpture].includes(e.id)).map((e) => e.position ?? e.origin);
-			const sculptureAfter = sceneOf(saved).entities.filter((e) => [seed.ids.plinth, seed.ids.sculpture].includes(e.id)).map((e) => e.position ?? e.origin);
-			out2.propPositions = { before: sculptureBefore, after: sculptureAfter };
-			if (JSON.stringify(sculptureBefore) === JSON.stringify(sculptureAfter)) throw new Error('the prop did not move in saved source');
-			const layoutPaths = changed.filter((d) => d.path.startsWith('$.units.layout'));
-			out2.layoutChange = layoutPaths.map((d) => ({ path: d.path, before: d.before, after: d.after }));
-			if (!layoutPaths.length) throw new Error('the Opening move did not reach Layout source');
-			out2.finishPaths = changed.filter((d) => /surfaceFinishes|finish|materials/i.test(d.path)).map((d) => d.path);
-			if (!out2.finishPaths.length) throw new Error('no Finish binding changed for the cabinet');
-			out2.changedPathCount = changed.length;
-			void touched;
-			return out2;
+			return { changedPathCount: checked.observed.changedPaths.length };
 		});
 
 		/* 6. cold Load of the saved edit: source and frames match the live edit */

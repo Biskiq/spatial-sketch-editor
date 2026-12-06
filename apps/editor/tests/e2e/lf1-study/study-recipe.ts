@@ -29,8 +29,10 @@ import type {
 	ScenePrimitiveEntity,
 	SceneSurfaceFinish,
 } from '@portfolio/project-model/scene';
+import { planUpdateLight } from '@portfolio/project-model/scene-planning';
 import { skyFromPreset } from '@portfolio/project-model/units';
 import {
+	type CameraFreeSceneDocument,
 	CAMERA_UNIT_FORMAT_VERSION,
 	EXPERIENCE_UNIT_FORMAT_VERSION,
 	RESOURCE_UNIT_FORMAT_VERSION,
@@ -83,6 +85,25 @@ export const STUDY_SHUTTER = {
 	closed: [5.8, 1.5, 1.7] as [number, number, number],
 } as const;
 
+/** The saved Views: one pose each, shared by the recipe and the optics analysis. */
+export const STUDY_VIEW_POSES = {
+	doorway: { eye: [1.65, 1.55, 4.7], target: [4.6, 0.9, 1.5], fov: 50 },
+	grazing: { eye: [3.4, 0.3, 3.7], target: [0.6, 0.62, 2.45], fov: 55 },
+	artwork: { eye: [2.7, 1.6, 3.7], target: [2.35, 2.0, 0.4], fov: 52 },
+} as const;
+
+/** The Sky the Study is lit by; no exposure control is authored. */
+export const STUDY_SKY = { preset: 'daylight', heading: 90 } as const;
+
+/**
+ * Disposable diagnostic variants. Each is the Study built again with exactly one
+ * admitted source change; the saved Study (no variant) is never altered.
+ * - `shutter-closed`: the Shutter entity placed at its closed position.
+ * - `practical-zero`: the practical's Point emitter set to intensity 0 by the
+ *   admitted light-update planner (its linked Glow follows the emitter).
+ */
+export type StudyVariant = 'shutter-closed' | 'practical-zero';
+
 /** The pinned, original, rights-cleared Artwork source (see README provenance). */
 export const STUDY_ARTWORK = {
 	name: 'Study in Ochre and Slate.png',
@@ -95,6 +116,8 @@ export type StudyRecipeInputs = {
 	readonly projectId: string;
 	/** The server-minted id of the uploaded original, verified by digest. */
 	readonly artworkAssetId: string;
+	/** Absent for the Study itself; a disposable diagnostic copy otherwise. */
+	readonly variant?: StudyVariant;
 };
 
 /** Deterministic Layout identity: a readable nonce per operation. */
@@ -337,7 +360,7 @@ export async function buildStudyProject(input: StudyRecipeInputs): Promise<Study
 			'Shutter',
 			{ width: STUDY_SHUTTER.size.depth, height: STUDY_SHUTTER.size.height, depth: STUDY_SHUTTER.size.width },
 			'plaster-painted',
-			[...STUDY_SHUTTER.open],
+			[...(input.variant === 'shutter-closed' ? STUDY_SHUTTER.closed : STUDY_SHUTTER.open)],
 		),
 		// The exterior patch outside the window: a bright plane the opening looks onto.
 		{
@@ -374,25 +397,25 @@ export async function buildStudyProject(input: StudyRecipeInputs): Promise<Study
 			{
 				id: STUDY_IDS.views.doorway,
 				label: 'Doorway',
-				eye: [1.65, 1.55, 4.7],
-				target: [4.6, 1.45, 1.5],
-				fov: 50,
+				eye: [...STUDY_VIEW_POSES.doorway.eye],
+				target: [...STUDY_VIEW_POSES.doorway.target],
+				fov: STUDY_VIEW_POSES.doorway.fov,
 				connectedViewIds: [],
 			},
 			{
 				id: STUDY_IDS.views.grazing,
 				label: 'Brass and parquet',
-				eye: [3.4, 0.3, 3.7],
-				target: [0.6, 0.62, 2.45],
-				fov: 55,
+				eye: [...STUDY_VIEW_POSES.grazing.eye],
+				target: [...STUDY_VIEW_POSES.grazing.target],
+				fov: STUDY_VIEW_POSES.grazing.fov,
 				connectedViewIds: [],
 			},
 			{
 				id: STUDY_IDS.views.artwork,
 				label: 'Artwork and lamp',
-				eye: [2.7, 1.6, 3.7],
-				target: [2.35, 2.0, 0.4],
-				fov: 52,
+				eye: [...STUDY_VIEW_POSES.artwork.eye],
+				target: [...STUDY_VIEW_POSES.artwork.target],
+				fov: STUDY_VIEW_POSES.artwork.fov,
 				connectedViewIds: [],
 			},
 		],
@@ -426,33 +449,46 @@ export async function buildStudyProject(input: StudyRecipeInputs): Promise<Study
 			},
 		],
 	};
+	let scene = {
+		formatVersion: SCENE_UNIT_FORMAT_VERSION,
+		textures: [],
+		materials: [],
+		entities,
+		surfaceFinishes,
+		artworkLibrary: [
+			{
+				assetId: input.artworkAssetId,
+				name: STUDY_ARTWORK.name,
+				pixelWidth: STUDY_ARTWORK.pixelWidth,
+				pixelHeight: STUDY_ARTWORK.pixelHeight,
+			},
+		],
+		clusters: [
+			{ id: STUDY_IDS.cabinetCluster, name: 'Cabinet', memberIds: [STUDY_IDS.cabinetBody, STUDY_IDS.cabinetTop, STUDY_IDS.cabinetFitting] },
+			{ id: STUDY_IDS.sculptureCluster, name: 'Sculpture', memberIds: [STUDY_IDS.plinth, STUDY_IDS.sculpture] },
+			{ id: STUDY_IDS.lampCluster, name: 'Lantern Chandelier 01', memberIds: [STUDY_IDS.lamp, STUDY_IDS.lampEmitter] },
+		],
+		environment: { sky: skyFromPreset(STUDY_SKY.preset, STUDY_SKY.heading) },
+	} as CameraFreeSceneDocument;
+	if (input.variant === 'practical-zero') {
+		// The admitted light-update planner owns the edit; the linked Glow reads the emitter.
+		const planned = planUpdateLight({
+			context: { layout, scene, sourceContentId: 'lf1-study-variant' },
+			entityId: STUDY_IDS.lampEmitter,
+			update: { intensity: 0 },
+		});
+		if (planned.kind !== 'candidate') {
+			throw new Error(`LF1 recipe: the zero-intensity practical was refused: ${JSON.stringify(planned)}`);
+		}
+		scene = planned.scene as CameraFreeSceneDocument;
+	}
 	const base = await createUnitProject({
 		id: input.projectId,
-		name: STUDY_PROJECT_NAME,
+		name: input.variant === undefined ? STUDY_PROJECT_NAME : `${STUDY_PROJECT_NAME} · diagnostic ${input.variant}`,
 		layout,
 		camera,
 		experience,
-		scene: {
-			formatVersion: SCENE_UNIT_FORMAT_VERSION,
-			textures: [],
-			materials: [],
-			entities,
-			surfaceFinishes,
-			artworkLibrary: [
-				{
-					assetId: input.artworkAssetId,
-					name: STUDY_ARTWORK.name,
-					pixelWidth: STUDY_ARTWORK.pixelWidth,
-					pixelHeight: STUDY_ARTWORK.pixelHeight,
-				},
-			],
-			clusters: [
-				{ id: STUDY_IDS.cabinetCluster, name: 'Cabinet', memberIds: [STUDY_IDS.cabinetBody, STUDY_IDS.cabinetTop, STUDY_IDS.cabinetFitting] },
-				{ id: STUDY_IDS.sculptureCluster, name: 'Sculpture', memberIds: [STUDY_IDS.plinth, STUDY_IDS.sculpture] },
-				{ id: STUDY_IDS.lampCluster, name: 'Lantern Chandelier 01', memberIds: [STUDY_IDS.lamp, STUDY_IDS.lampEmitter] },
-			],
-			environment: { sky: skyFromPreset('daylight', 90) },
-		},
+		scene,
 		resources: { formatVersion: RESOURCE_UNIT_FORMAT_VERSION, resources: [catalogue.resource] },
 		dependencyLock: { formatVersion: 1, entries: [catalogue.lock] },
 	});

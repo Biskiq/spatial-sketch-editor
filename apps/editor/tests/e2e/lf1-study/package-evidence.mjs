@@ -9,7 +9,7 @@
  * recording with the ffmpeg that ships with Playwright and copies the JSON results.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -18,6 +18,8 @@ const source = process.argv[2];
 const dest = process.argv[3] ?? 'apps/editor/tests/e2e/lf1-study/evidence';
 const seedsPath = process.argv[4];
 if (!source) throw new Error('usage: package-evidence.mjs <witness-output-dir> [destination]');
+// Start clean so no frame from an earlier run lingers in the reviewed set.
+for (const sub of ['frames', 'sheets', 'video']) rmSync(join(dest, sub), { recursive: true, force: true });
 mkdirSync(join(dest, 'frames'), { recursive: true });
 mkdirSync(join(dest, 'sheets'), { recursive: true });
 mkdirSync(join(dest, 'video'), { recursive: true });
@@ -46,6 +48,18 @@ async function sheet(file, rows) {
 		.toFile(join(dest, 'sheets', file));
 }
 
+async function cropSheet(file, tiles, region) {
+	const composites = [];
+	for (let c = 0; c < tiles.length; c += 1) {
+		const input = await sharp(tiles[c].image).extract(region).resize(TILE_W, Math.round((TILE_W * region.height) / region.width)).toBuffer();
+		composites.push({ input, left: c * TILE_W, top: LABEL_H });
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE_W}" height="${LABEL_H}"><rect width="100%" height="100%" fill="#14201c"/><text x="10" y="18" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#f3efe4">${tiles[c].label}</text></svg>`;
+		composites.push({ input: Buffer.from(svg), left: c * TILE_W, top: 0 });
+	}
+	const height = LABEL_H + Math.round((TILE_W * region.height) / region.width);
+	await sharp({ create: { width: tiles.length * TILE_W, height, channels: 3, background: '#14201c' } }).composite(composites).jpeg({ quality: 85 }).toFile(join(dest, 'sheets', file));
+}
+
 const VIEW_NAMES = ['1 · Doorway', '2 · Brass and parquet', '3 · Artwork and lamp'];
 const backends = readdirSync(source).filter((f) => /^results-.*\.json$/.test(f)).map((f) => f.slice(8, -5));
 
@@ -56,8 +70,15 @@ for (const backend of backends) {
 	}
 	const views = (name, suffix = '') => [1, 2, 3].map((n) => ({ image: frame(backend, `${name}-view${n}`), label: `${backend} · ${name}${suffix} · ${VIEW_NAMES[n - 1]}` }));
 	await sheet(`${backend}-as-built-views.jpg`, [views('asbuilt')]);
-	await sheet(`${backend}-window-open-vs-sealed.jpg`, [views('diag-open'), views('diag-sealed')]);
-	await sheet(`${backend}-practical-on-vs-off.jpg`, [views('diag-practical-on'), views('diag-practical-off')]);
+	await sheet(`${backend}-window-open-vs-sealed.jpg`, [views('asbuilt', ' (Window open)'), views('diag-sealed', ' (Shutter closed)')]);
+	await sheet(`${backend}-practical-zero-vs-authored.jpg`, [views('asbuilt', ' (authored 0.5×)'), views('diag-zero', ' (intensity 0)')]);
+	await sheet(`${backend}-stage-dimming-floor.jpg`, [views('asbuilt', ' (authored 0.5×)'), views('stage-dim', ' (Stage floor ⅛×)')]);
+	await sheet(`${backend}-sealed-exact-vs-plan-drag.jpg`, [views('diag-sealed', ' (exact source)'), views('diag-dragsealed', ' (Plan drag, saved copy)')]);
+	// The sun receiver: the floor under the Window in the Doorway View, open and sealed, enlarged.
+	await cropSheet(`${backend}-sun-receiver-crop.jpg`, [
+		{ image: frame(backend, 'asbuilt-view1'), label: `${backend} · Doorway · Window open` },
+		{ image: frame(backend, 'diag-sealed-view1'), label: `${backend} · Doorway · Shutter closed` },
+	], { left: 560, top: 440, width: 560, height: 280 });
 	await sheet(`${backend}-edit-journey.jpg`, [
 		[
 			{ image: frame(backend, 'asbuilt-stage'), label: `${backend} · as-built Stage` },
@@ -100,7 +121,15 @@ for (const backend of backends) {
 }
 if (seedsPath) {
 	// The reproducible identity of exactly what the witness opened; credentials stay out.
-	const identity = JSON.parse(readFileSync(seedsPath, 'utf8')).map(({ backend, projectId, artworkAssetId, identity: recipe, sourceContentId }) => ({ backend, projectId, artworkAssetId, sourceContentId, ...recipe }));
+	const identity = JSON.parse(readFileSync(seedsPath, 'utf8')).map(({ backend, projectId, artworkAssetId, identity: recipe, sourceContentId, optics, variants }) => ({
+		backend,
+		projectId,
+		artworkAssetId,
+		sourceContentId,
+		...recipe,
+		optics,
+		variants: Object.fromEntries(Object.entries(variants).map(([name, v]) => [name, { variant: v.variant, projectId: v.projectId, artworkAssetId: v.artworkAssetId, sourceContentId: v.sourceContentId, portableSceneSha256: v.identity.portableSceneSha256 }])),
+	}));
 	writeFileSync(join(dest, 'identity.json'), `${JSON.stringify(identity, null, 2)}\n`);
 }
 console.log(`Packaged ${backends.join(', ')} into ${dest}`);

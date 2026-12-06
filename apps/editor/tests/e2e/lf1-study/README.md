@@ -15,7 +15,7 @@ cd apps/editor
 npx vite-node tests/e2e/lf1-study/seed.ts /tmp/lf1-study-seeds.json    # one fresh user + project per backend
 node tests/e2e/lf1-study/run.mjs /tmp/lf1-study-seeds.json /tmp/lf1-witness   # [backend] to run one path
 node tests/e2e/lf1-study/package-evidence.mjs /tmp/lf1-witness tests/e2e/lf1-study/evidence /tmp/lf1-study-seeds.json
-npx vitest run --root . tests/e2e/lf1-study/study-recipe.test.ts      # recipe stays admitted and byte-stable
+npx vitest run --root . tests/e2e/lf1-study                           # recipe, optics geometry and saved-source check
 ```
 
 The witness edits and Saves the seeded project, so seed again before every run. Seeding registers a
@@ -32,10 +32,10 @@ next accepted revision with the expected saved base. Run `npm run dev:local:stop
 | Furniture | Low cabinet (carcase, top, brass cylinder pull) in one Cluster; plinth plus a native profile-extruded **Stele** Form in a second. |
 | Artwork | A framed, matted, walnut-edged Artwork, hung on the z = 0 m wall. The image is an original generated PNG (`study-artwork.ts`), imported through the P9 route; the saved project references the server-verified asset, not a path. |
 | Practical | Curated Lantern Chandelier 01 model plus Point emitter, built from the same curated fixture template the Library places (model, emitter, linked Glow, one Cluster). |
-| Shutter | An opaque 1.6 × 2.1 m panel, parked clear of the frame at z = 4.0 m. Closing it is a move along the x = 6 m wall to z ≈ 1.75 m. It is ordinary content that exists in the as-built room (open), never a hidden toggle. |
+| Shutter | An opaque 1.6 × 2.1 m panel, parked clear of the frame at z = 4.0 m. Exactly closed (diagnostic variant only) it sits at x = 5.8, z = 1.7 m: it covers the Window's 1.4 × 1.9 m aperture with 0.1 m to spare on every side and clears the inner wall face (x = 5.9 m) by 0.08 m. It is ordinary content in the as-built room, never a hidden toggle. |
 | Exterior | A bright plane outside the Window so the opening looks onto something. |
 | Sky | Daylight preset, heading 90°. No exposure control is authored; every pair below uses the same sky and Display response. |
-| Views | Three Camera Views: **1 · Doorway** (composition across the arch), **2 · Brass and parquet** (low grazing), **3 · Artwork and lamp** (close, beside the practical). One explorable Presentation, *The Study*, lists them. |
+| Views | Three Camera Views: **1 · Doorway** (composition across the arch, now aimed so the floor the Window's sun lands on is in frame), **2 · Brass and parquet** (low grazing), **3 · Artwork and lamp** (close, beside the practical). One explorable Presentation, *The Study*, lists them. |
 
 ## Source identity
 
@@ -69,21 +69,36 @@ ANGLE/Metal stack), recording the actual backend from
 
 1. **As-built:** Stage (3D and Living) and each saved View in Preview.
 2. **Cold second load** of the same saved source: all three View frames must equal the first load.
-3. **Reversible diagnostics (never saved):** sealed vs open window (the Shutter dragged across the
-   Window in Plan, then one Undo); practical on vs off (Brightness to its lowest Stage stop, then one
-   Undo). The saved source is asserted byte-identical afterwards.
+3. **Diagnostics (never saved to the Study).** Each uses a disposable project built by the same
+   recipe with exactly one admitted source change, and the witness asserts that the scene differs
+   from the Study by that one path only:
+   - **Window sealed:** the Shutter at its closed position (`position.2` only). The witness checks
+     the aperture is fully covered and the panel clears the wall face.
+   - **Practical at zero:** the Point emitter's `intensity` set to 0 through `planUpdateLight`
+     (admitted; the Stage card cannot author it). The Glow stays linked to the emitter and the
+     group is unchanged.
+   - **Plan drag of the Shutter** on another disposable copy, to record what the Stage's own drag
+     does (see findings).
+   - **Stage dimming floor** on the Study itself: Brightness to the card's lowest stop, one Undo,
+     saved source byte-identical. This is authoring evidence, not the zero-intensity comparison.
 4. **Orbit** past the cabinet from View 2 on the as-built room: a continuous ~90 px/s drag (about
-   9 s, measured at 60 animation frames/s on both backends), recorded on video and trimmed to the
-   drag. Frames in `sheets/*-orbit-frames.jpg` are taken from that video, bar included.
+   10 s), recorded on video and trimmed to the drag. The page also counted 60
+   `requestAnimationFrame` callbacks per second; that is the browser's frame-callback rate, not an
+   independently measured renderer frame rate, and makes no claim about GPU cost. Frames in
+   `sheets/*-orbit-frames.jpg` are taken from the video, bar included.
 5. **Edit journey** on a fresh load: cancel a drag with Escape (nothing enters history, the project
    stays Saved); accept a drag of the Sculpture group; move the Window Opening +0.5 m along its wall
    through Advanced → Offset; change the cabinet carcase Sheen to Gloss (its first change makes a
    Finish); raise the practical by one stop; Undo and Redo; enter detached visitor Preview (no
    authoring chrome); Save.
-6. **Source checks against the saved document:** the Opening `offset` is 1.5 and is the only Layout
-   change; the prop positions moved; a Finish binding changed on the carcase only; the practical's
-   intensity rose; the Camera unit, resource entries, dependency lock, Artwork library and GLB model
-   references are unchanged.
+6. **Source checks against the saved document** (`source-check.mjs`, unit-tested in
+   `source-check.test.ts`): every changed path must belong to an intended edit. The Opening's
+   `offset` moved by exactly 0.5 m with width, height, sill and host unchanged; the Plinth and
+   Sculpture translated by the same horizontal delta and kept their height; the carcase, and only
+   it, took one new Finish based on its previous catalogue material and overriding roughness only;
+   the practical's intensity rose by exactly one stop. The Camera, Experience and Resources units,
+   dependency lock, Artwork library, Sky, Surface Finish bindings and clusters must be identical,
+   and any other changed path fails the run with its name.
 7. **Cold Load of the saved edit:** the Window Offset reads 1.5; the saved document read back equals
    the document that was saved; View frames equal the live edited frames (mean absolute difference
    threshold 1.5/255 over the whole frame; both backends measured 0).
@@ -92,32 +107,57 @@ Documented exclusions when comparing Stage to Preview: Stage-only marks (gizmos,
 outlines, the light's reach ring), the Stage ground plane and grid, and inspection overlays are not
 part of Views. Frames are the visitor canvas above the View bar.
 
-The practical "off" is the **lowest Brightness the Stage card can author (⅛×)**: the card's slider
-floors there and has no zero stop. The pair is therefore *dim vs authored (0.5×)* at fixed sky and
-Display response, which is what the Stage offers a user today. A true zero needs a source edit and is
-an LF2/LF3 question, not hidden here.
+The zero-intensity pair and the Stage dimming journey are different evidence. The Stage card's
+Brightness slider floors at ⅛× (no zero stop), so the dimming sheet shows *the lowest authorable
+dim*; the zero pair is the disposable source variant at intensity 0.
 
 ## Review images (`evidence/`)
 
-`sheets/` holds the labelled review sheets per backend: as-built Views, window open vs sealed,
-practical on vs off, the edit journey, live-edit vs cold-Load Views and orbit frames.
+`sheets/` holds the labelled review sheets per backend: as-built Views, window open vs
+Shutter closed, the sun-receiver crop, exact closed Shutter vs Plan-drag result, practical authored
+vs zero intensity, the Stage dimming floor, the edit journey, live-edit vs cold-Load Views and
+orbit frames.
 `frames/` has every captured frame, `video/` the trimmed orbit recordings and `results-*.json` the
 measured values (backend, Offset, practical stops, image differences, changed document paths).
 
-## What current lighting gets wrong (baseline for LF2/LF3)
+## Measurements and findings (both backends agree)
 
-Observed in the frames on both backends; none of it is concealed or tuned away:
+Frames are the top 1400 × 720 px of the Preview canvas; luma is Rec. 709 of the sRGB-coded pixels.
+Numbers below are from `results-*.json`; WebGPU and WebGL2 differ by at most 0.1 luma.
 
-- **No enclosure.** Sealing the Window with the Shutter changes only what the Window shows. The
-  room's light is the same with the Window open, sealed and under a closed overhead, so the Sky is
-  not occluded by the room's own walls or overhead.
-- **No sunlight through the opening.** Open, the Window casts no patch of light or shadow across the
-  parquet, the cabinet or the sculpture.
-- **No reflection.** The cabinet's veneer top and brass pull and the parquet show neither the Window
-  nor the lamp in View 2.
-- **The exterior is flat.** Through the arch the exterior patch reads as an unlit grey plane, not a
-  bright courtyard, and it does not light the room.
-- **The practical is a local halo.** Dimming it to ⅛× removes a warm bloom on the overhead and nearby
-  plaster; nothing else in the room responds (View 3).
+**The Plan drag does not close the Window.** Dragging the parked Shutter to the Window in Plan
+accepts [6, 1.5, 1.5]: the drag snaps onto the wall centreline, so the panel is embedded in the
+wall (0.12 m behind the inner face) and leaves a 0.1 m gap at one edge. Earlier evidence that used
+this result as "sealed" was wrong. The exact source variant above is the sealed evidence; the
+drag result is kept (`diag-dragsealed`) and differs from it in View 1 by 3.0/255 mean.
+
+**The sun through the Window is rendered.** Sun az 90°, el 62° (Daylight, heading 90°) enters the
+Window and lands on the parquet at x 4.80–5.61 m, z 1.0–2.4 m. View 1 shows it (its target was moved
+by lowering the target height from 1.45 to 0.9 m, nothing else, so that floor is in frame). In the frames a soft,
+roughly elliptical light patch is visible there with the Window open and absent with the Shutter
+closed. Over the predicted patch mean luma is 107.0 open and 92.6 closed (−14.4, about 13 %); a
+neighbouring shaded strip is unchanged at 117.0. The patch is softer and less contrasty than a
+hard-edged sun patch, and its elliptical outline does not follow the aperture; whether that is
+intended shadow softness is an LF2/LF3 question. My earlier "no sunlight" claim was wrong.
+
+**The Doorway cannot admit the sun.** The Door in the z = 5 wall faces +z and the sun has no z
+component, so sealing the Window does not "enclose" the room: a real open Opening remains. Views 2
+and 3 do not see the Window and are pixel-identical open vs closed; View 1 differs outside the
+aperture only by the closed panel itself (larger than the aperture) and the missing patch.
+
+**Linked Glow follows the emitter.** With the emitter at 0 (and the Glow link unchanged) the
+bloom on the overhead and the lamp's lit glass vanish: lamp region mean luma 85.2 → 52.6 and 99th
+percentile 165.9 → 94.4 in View 3, whole-frame mean difference 18.5/255 in View 3, 5.5 in
+View 2 and 3.0 in View 1 (the lamp's light on walls and floor). The Study's authored practical is
+0.5× (π/2); the Stage dimming floor (⅛×, readout "0.125×") is recorded separately.
+
+**Still missing in current lighting (baseline for LF2/LF3):**
+
+- **No reflection.** The cabinet's veneer top and brass pull and the parquet show neither the
+  Window nor the lamp in View 2.
+- **The exterior is flat.** Through the arch the exterior patch reads as an unlit grey plane, and
+  it does not light the room; closing the Shutter does not change the room's other light.
+- **The practical is mostly local.** Its effect is a warm halo and a modest wash; there is no
+  second-order response elsewhere in the room.
 
 Highlight reproduction (LF2) is not evaluated here: the Study is the fixed input LF2 will compare.

@@ -13,7 +13,7 @@ After P10 and the existing T2 production foundation close and the applicable sli
 
 **Done** when a reviewer can open the project, recognize the same room from each View, reproduce the edits and see what current lighting gets wrong. Record one pair each for the sealed/open window and practical off/on with fixed exposure, plus a normal-speed orbit past the cabinet. Use these as baselines even when enclosure and reflection are visually wrong on main. Attach the recipe invocation, exact source identity, license/provenance and review images to the PR. An attractive flattened image cannot satisfy the edit/reload journey.
 
-**Landed.** The recipe, seeder, both-backend witness and baseline evidence are in [`apps/editor/tests/e2e/lf1-study/`](../../../apps/editor/tests/e2e/lf1-study/README.md): reproduction commands, source identity and pins, licence and provenance, the diagnostic pairs and orbit, and what current lighting gets wrong. LF2 and LF3 start from its saved Views and recorded frames. Scene format at the accepted head is 17.
+**Landed.** The recipe, seeder, both-backend witness and baseline evidence are in [`apps/editor/tests/e2e/lf1-study/`](../../../apps/editor/tests/e2e/lf1-study/README.md): reproduction commands, source identity and pins, licence and provenance, the sealed-window (exact Shutter) and zero-intensity practical pairs, the sun-receiver measurement, the orbit, and what current lighting still gets wrong. LF2 and LF3 start from its saved Views and recorded frames. Scene format at the accepted head is 17.
 
 ## LF2 · Highlight reproduction in the World
 
