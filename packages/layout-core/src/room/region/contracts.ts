@@ -1,6 +1,7 @@
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutGeometryIssue } from '../../geometry/types';
 import type { LayoutDocumentIssue } from '../../plan/issue';
+import type { LayoutSurfaceLineage } from '../../plan/surface-reference';
 import type { LayoutDocumentWallFirst, LayoutRegion } from '../../wall/types';
 
 export type RegionPlannerOperation =
@@ -14,6 +15,8 @@ export type RegionPlannerOperation =
 	| 'region-rename'
 	| 'region-remove'
 	| 'region-duplicate'
+	| 'region-terrace'
+	| 'region-make-space'
 	| 'region-fit-space'
 	| 'region-fit-edge'
 	| 'region-fit-walls'
@@ -62,6 +65,12 @@ export type RegionPlan =
 			fittedWallIds?: readonly string[];
 			/** Chosen Walls a fit left alone because they are only partly covered. */
 			skippedWallIds?: readonly string[];
+			/** SP3: the floor-backed Space born with the operation (Terrace, Make a space, Duplicate). */
+			createdRoomId?: string;
+			/** SP3: the floor-backed Space retired with its floor (§8.1). */
+			retiredRoomIds?: readonly string[];
+			/** SP3: Finish correspondence (§10), applied through the Layout + Scene compound path. */
+			surfaceLineage?: LayoutSurfaceLineage;
 	  }
 	| { kind: 'rejected'; rejection: RegionPlannerRejection };
 

@@ -45,6 +45,7 @@ import {
 	type LayoutSurfaceLineage,
 } from '@portfolio/layout-core/plan';
 import { recordPreparedCowCandidate } from '@portfolio/layout-core/world';
+import { followingSpacePreserved } from './following-space-correspondence';
 import { prepareOnCapturedLevel } from './level-projection-planner';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
@@ -424,12 +425,9 @@ export function preparedLayoutCandidate(
 	const level = capturedWorkingLevel(request);
 	if ('kind' in level) return level;
 	const levelId = level.levelId;
-	const reference = layoutReference(
-		request.snapshot,
-		subject,
-		request.snapshot.domain.source.units.layout.header.contentRevision,
-		levelId,
-	);
+	const { header, data: baseline } = request.snapshot.domain.source.units.layout;
+	const contentRevision = header.contentRevision;
+	const reference = layoutReference(request.snapshot, subject, contentRevision, levelId);
 	recordPreparedCowCandidate(
 		request.intent.operationId,
 		document,
@@ -448,6 +446,9 @@ export function preparedLayoutCandidate(
 				: options.retired
 					? { relation: 'retired', before: reference, after: null }
 					: { relation: 'preserved', before: reference, after: reference },
+			...followingSpacePreserved(baseline, document, subject, (id) =>
+				layoutReference(request.snapshot, { kind: 'room', id }, contentRevision, levelId),
+			),
 		],
 		diagnostics: [],
 	};

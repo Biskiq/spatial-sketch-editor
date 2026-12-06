@@ -1,5 +1,6 @@
 import {
 	faceArea,
+	ownedFloorArea,
 	type CompiledLayoutGeometry,
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
@@ -9,17 +10,25 @@ import type { PlanBodyReading } from '@portfolio/layout-core/world';
  * Presentation over the compiler's usable floor. No Room is inferred from a draft.
  * ML8: with a multi-Level Plan `reading`, only Rooms whose floor lies in the
  * working storey (its datum up to the next Level) are labelled.
+ * SP3: a floor-backed Space's label reads the owned-area authority its Card
+ * reads, so a walled Room nested on its floor is not counted twice. A walled
+ * Room keeps its usable floor polygon area.
  */
 export function roomLabelFacts(
 	geometry: CompiledLayoutGeometry,
-	rooms: readonly { id: string; name: string }[],
+	rooms: readonly { id: string; name: string; floorRegionId?: string }[],
 	reading: PlanBodyReading | null = null,
 ) {
 	const names = new Map(rooms.map((room) => [room.id, room.name]));
+	const floorBacked = new Set(
+		rooms.filter((room) => room.floorRegionId !== undefined).map((room) => room.id),
+	);
 	return geometry.rooms.flatMap((room) => {
 		if (!floorInReading(room.floorElevation, reading)) return [];
 		const polygon = room.floorPolygon;
-		const area = faceArea({ polygon });
+		const area = floorBacked.has(room.roomId)
+			? (ownedFloorArea(geometry, room.roomId) ?? 0)
+			: faceArea({ polygon });
 		if (!Number.isFinite(area) || area <= 0 || polygon.length < 3) return [];
 		// A midpoint of an interior scan interval is inside even for a concave floor.
 		// Sample between vertex heights, avoiding ambiguous vertex intersections.

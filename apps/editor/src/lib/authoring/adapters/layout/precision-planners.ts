@@ -582,8 +582,8 @@ function roomOverheadPlanner(): DomainPlanner<ProjectEnvelope> {
 }
 
 /**
- * Remove space is the open-Space-only command: the record goes, its Walls stay,
- * objects lose the association and the released anchors are pruned. The
+ * Remove space (open or floor-backed Space): the record goes, its Walls or floor
+ * stay, objects lose the association and released anchors are pruned. The
  * canonical planner owns that meaning; this adapter only prepares its intent.
  */
 function spaceRemovePlanner(): DomainPlanner<ProjectEnvelope> {

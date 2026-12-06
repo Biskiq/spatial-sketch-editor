@@ -95,11 +95,12 @@ export type LayoutObject = {
  * Wall's Level datum. Absent means zero, so a document without offsets keeps
  * the preceding format's bytes apart from the version and its compiler output
  * is byte-identical (G0). Only the current version admits the key; earlier
- * versions are refused whole as unsupported. SP3's floor-backed Space is the
- * next additive bump (16).
+ * versions are refused whole as unsupported. Format 16 adds the optional Room
+ * `floorRegionId` (SP3); a document without one keeps format 15's bytes apart
+ * from the version, and there is no format-15 reader.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 15 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 16 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -363,7 +364,7 @@ export type LayoutRoomRound = {
 export type LayoutWallFirstRoom = {
 	id: string;
 	name: string;
-	/** Wall sides only, in cycle order. At least one. */
+	/** Wall sides only, in cycle order. At least one, or none if floor-backed (I1′). */
 	boundary: OrientedWallRef[];
 	/**
 	 * Stated straight segments that close the gaps between consecutive boundary
@@ -381,7 +382,19 @@ export type LayoutWallFirstRoom = {
 	 * `boundary` anchors the canonical seam.
 	 */
 	round?: LayoutRoomRound;
+	/**
+	 * SP3: the floor Region whose footprint is this Space's outline (outline only;
+	 * FB1–FB4 in the Layout reference fix the record's other fields).
+	 */
+	floorRegionId?: string;
 };
+
+/** A floor-backed Space (SP3): its outline follows one floor Region. */
+export function isFloorBackedSpace(
+	room: Pick<LayoutWallFirstRoom, 'floorRegionId'>,
+): room is LayoutWallFirstRoom & { floorRegionId: string } {
+	return room.floorRegionId !== undefined;
+}
 
 /**
  * One stated straight segment between two Junctions, in a Space's boundary
@@ -484,7 +497,7 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Unbranded format-15 document fields shared by codecs and planners.
+ * Unbranded current-format document fields shared by codecs and planners.
  *
  * This alias is not evidence that a value is a **stored** document:
  * `LayoutLevelProjection` is structurally compatible with it. Identity functions

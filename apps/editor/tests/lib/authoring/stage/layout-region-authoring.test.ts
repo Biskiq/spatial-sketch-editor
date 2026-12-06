@@ -370,8 +370,10 @@ describe('T1 V1c — regions through the production Layout adapter', () => {
 		);
 		const writer = stageCardWriter(mounted.facade, subject);
 		expect(writer?.fieldIds).toEqual(['elevation', 'thickness', 'width', 'depth']);
+		// SP3: a floor no Space follows offers Make a space beside Delete.
 		expect(stageCardActions(mounted.facade, subject).map((action) => action.id)).toEqual([
-			'layout-region-delete'
+			'layout-region-delete',
+			'layout-region-make-space'
 		]);
 	});
 

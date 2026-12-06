@@ -152,7 +152,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/LayoutRegionCard.svelte",
-			"lines": 940,
+			"lines": 933,
 			"reason": "One selected Region Card: form fields, procedure fits and the Edit shape/Section reading share one subject, one writer and one consequence message."
 		},
 		{
@@ -532,7 +532,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
-			"lines": 698,
+			"lines": 694,
 			"reason": "Baseline exception: the owning split removes this entry. ML0: every Wall pick box resolves through the indexed subject base (+8), so a raised datum or ML11b baseOffset needs no consumer change."
 		},
 		{
@@ -733,7 +733,7 @@
 			"file": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
 			"name": "createPlanPickProvider",
 			"line": 45,
-			"lines": 649,
+			"lines": 645,
 			"reason": "One pick arbitration: broad phase, exact face tests, lifted outlines and slice/cutaway precedence share the retained index and the live readings."
 		},
 		{
@@ -1258,7 +1258,7 @@
 			"file": "packages/layout-core/src/geometry/rooms.ts",
 			"name": "compileRoom",
 			"line": 323,
-			"lines": 202,
+			"lines": 201,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{

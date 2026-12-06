@@ -12,6 +12,7 @@ import {
 } from '@portfolio/layout-core/room';
 import {
 	faceArea,
+	ownedFloorArea,
 	regionsOverSpace,
 	type CompiledLayoutGeometry,
 } from '@portfolio/layout-core/geometry';
@@ -105,6 +106,7 @@ export function layoutRoomFacts(
 ): readonly LayoutFact[] {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
 	if (room === undefined) return [];
+	if (room.floorRegionId !== undefined) return floorSpaceFacts(document, geometry, room);
 	const compiled = geometry.rooms.find((candidate) => candidate.roomId === roomId);
 	const openSides = openSideRunCount(document, room);
 	const walls = room.boundary.length;
@@ -175,6 +177,65 @@ export function layoutRoomFacts(
 			value: `${walls} ${walls === 1 ? 'Wall' : 'Walls'} · ${openSides} open ${openSides === 1 ? 'side' : 'sides'}`,
 			fieldId: 'bounds',
 		},
+	];
+}
+
+/** The reason a floor-backed Space's Overhead is fixed, shown on hover (SP3 §11). */
+export const FLOOR_SPACE_OVERHEAD_REASON =
+	'A space on a floor has no walls to carry a ceiling. Draw an overhead region to cover it.';
+
+/** "+0.30 m" or "−0.30 m": a signed elevation as the Card and the live tag read it. */
+export function signedMeters(value: number): string {
+	return `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(2)} m`;
+}
+
+/**
+ * The floor-backed Space Card (SP3 §11): Area is the owned surface area read
+ * from the one stage partition, never the floor's material area, which the
+ * Region Card shows; Bounds reads "Follows a floor".
+ */
+function floorSpaceFacts(
+	document: LayoutDocumentWallFirst,
+	geometry: CompiledLayoutGeometry,
+	room: LayoutDocumentWallFirst['rooms'][number],
+): readonly LayoutFact[] {
+	const region = document.regions.find((candidate) => candidate.id === room.floorRegionId);
+	const owned = ownedFloorArea(geometry, room.id);
+	const cuts = document.voids.filter((entry) => entry.cuts.includes(room.floorRegionId!)).length;
+	const overheadRegion = regionsOverSpace(geometry, room.id).find(
+		(entry) => entry.role === 'overhead',
+	);
+	const overheadName =
+		overheadRegion === undefined
+			? null
+			: (document.regions.find((entry) => entry.id === overheadRegion.regionId)?.name ??
+				overheadRegion.regionId);
+	return [
+		{ label: 'Kind', value: 'Open space', fieldId: 'kind' },
+		{ label: 'Name', value: room.name ?? '(unnamed)', fieldId: 'name' },
+		{
+			label: 'Area',
+			value:
+				owned === undefined
+					? '—'
+					: `${owned.toFixed(2)} m²${cuts === 0 ? '' : ` · ${cuts} ${cuts === 1 ? 'opening' : 'openings'}`}`,
+			fieldId: 'area',
+		},
+		...(region === undefined
+			? []
+			: [
+					{
+						label: 'Floor',
+						value: `${region.name ?? `${room.name} floor`} · ${signedMeters(region.elevation)} · ${region.thickness.toFixed(2)} m thick`,
+						fieldId: 'floor',
+					} as const,
+				]),
+		{
+			label: 'Overhead',
+			value: overheadName === null ? 'Open to sky' : `Open to sky · under ${overheadName}`,
+			fieldId: 'overhead',
+		},
+		{ label: 'Bounds', value: 'Follows a floor', fieldId: 'bounds' },
 	];
 }
 

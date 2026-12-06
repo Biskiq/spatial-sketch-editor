@@ -50,6 +50,9 @@ export function layoutUnitSubjects(
 		structureInstancePath: [],
 	});
 	const wallLevelById = new Map(layout.walls.map((wall) => [wall.id, wall.levelId] as const));
+	const regionLevelById = new Map(
+		layout.regions.map((region) => [region.id, region.levelId] as const),
+	);
 	const ownership = layoutJunctionOwnership(layout);
 	const onLevel = (levelId: string | undefined) =>
 		levelId === undefined ? {} : { levelId, location: levelLocation(levelId) };
@@ -69,7 +72,7 @@ export function layoutUnitSubjects(
 			id: room.id,
 			instancePath: [] as readonly string[],
 			revision: layoutRevision,
-			...onLevel(roomLevelOf(room, wallLevelById)),
+			...onLevel(roomLevelOf(room, wallLevelById, regionLevelById)),
 		})),
 		...layout.regions.map((region) => ({
 			kind: 'region',

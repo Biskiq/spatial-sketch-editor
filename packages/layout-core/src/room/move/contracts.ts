@@ -18,7 +18,9 @@ export type RoomMoveRejectionCode =
 	| 'opening_set_invalid'
 	| 'portal_relation_invalid'
 	| 'invalid_candidate_document'
-	| 'candidate_does_not_compile';
+	| 'candidate_does_not_compile'
+	/* SP3: a floor-backed Space moves with its floor. */
+	| 'space_follows_floor';
 
 export type RoomMoveRejection = {
 	code: RoomMoveRejectionCode;

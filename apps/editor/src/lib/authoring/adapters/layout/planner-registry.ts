@@ -10,6 +10,7 @@ import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-ho
 
 import { createLayoutCompileContext, plannerInContext } from './compile-context';
 import { createDrawingPlanners } from './drawing-planners';
+import { createFloorSpacePlanners } from './floor-space-planners';
 import { createJoinPlanners } from './join-planners';
 import { createLevelPlanners } from './level-planners';
 import { architecturalMovementHost } from '$lib/authoring/movement-carry-host';
@@ -39,6 +40,8 @@ export function registerLayoutPlanners(
 		// V1c — Terrace and Flat Roof authoring through the same planners the
 		// Card and the direct marks use.
 		...createRegionPlanners(),
+		// SP3 — Terrace (a floor and its Space) and Make a space on a floor's Card.
+		...createFloorSpacePlanners(),
 		// ML10 — authored openings: creation, contour, span, explicit targets and
 		// the one delete that restores every carrier exactly.
 		...createVoidPlanners(),

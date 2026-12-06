@@ -16,6 +16,8 @@ import type {
 	StageCardActionOutcome,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
+import { floorRegionLabel, spaceFollowingRegion } from '@portfolio/layout-core/room';
+import { makeSpaceAction } from './floor-space-card-actions';
 import { restingObjectsOnFloorRegion } from './region-resting';
 import { LAYOUT_REGION_FOOTPRINT_KIND, LAYOUT_REGION_REMOVE_KIND } from './region-planners';
 import { regionEditIntent } from './region-planners';
@@ -50,6 +52,8 @@ export function layoutRegionCardActions(input: {
 					.filter((part): part is string => part !== null)
 					.join('; ');
 	const kind = region.role === 'overhead' ? 'Flat Roof' : 'Terrace';
+	const space = spaceFollowingRegion(document, region.id);
+	const makeSpace = makeSpaceAction(services, document, region.id);
 	const edge = regionEdgePick.read();
 	const picked = edge !== null && edge.regionId === region.id ? edge.index : null;
 	const addCorner: StageCardAction | null =
@@ -93,11 +97,14 @@ export function layoutRegionCardActions(input: {
 				};
 	return [
 		...(addCorner === null ? [] : [addCorner]),
+		...(makeSpace === null ? [] : [makeSpace]),
 		{
 			id: 'layout-region-delete',
 			label: `Delete ${kind}`,
 			destructive: true,
 			detail: [
+				// SP3 §11: the Space that follows this floor retires with it.
+				...(space === undefined ? [] : [`Removes ${space.name} and its floor.`]),
 				region.role !== 'floor'
 					? 'Removes this slab in one undo step; the Rooms and objects under it stay.'
 					: resting === 1
@@ -125,7 +132,10 @@ export function layoutRegionCardActions(input: {
 				}
 				services.stage.notifySurfaceChange();
 				return outcome.kind === 'no-op'
-					? { kind: 'no-op', message: `The ${kind} was already gone.` }
+					? {
+							kind: 'no-op',
+							message: `${space === undefined ? `The ${kind}` : floorRegionLabel(region, space)} was already gone.`,
+						}
 					: { kind: 'accepted' };
 			},
 		},

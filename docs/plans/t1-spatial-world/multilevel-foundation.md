@@ -351,7 +351,9 @@ type LayoutWall = { /* … */ levelId: string; baseOffset: number }; // floor-lo
 - **`cuts` is explicit.** A bridge, landing or balcony is never erased by a void it was not targeted
   by (E3 bridge). Generated membranes have no authored independence, so the void cuts them
   spatially inside `span`. A Room split or a new lid never reopens an opening.
-- **SP3** adds its Room↔Region relation in its own bump (§9).
+- **SP3** adds its Room↔Region relation (`Room.floorRegionId`) in format 16 (§9), after ML11b's
+  format 15. Each bump refers only to `LAYOUT_WALL_FIRST_FORMAT_VERSION`, regenerates fixtures in
+  its own PR and refuses the previous version strictly.
 
 ## 4. Document gate, identity and atomic acceptance [P]
 
@@ -1085,13 +1087,14 @@ before the edit):
 | **ML10** Voids | Format 14; Cut opening; targets and span; consumers | L | ML4 (UI: ML6a) | Frontier (geometry) |
 | **ML11a** Base-aware planar participation | Band-gated planarity, base classes for Room discovery, `junction_mixed_base`, abutment; no format change; G0 exact | M | ML2 | Frontier (topology) |
 | **ML11b** Walls on any surface | Format 15 `baseOffset`; Room floor from base; Openings from base; Ink Walls on any horizon | L | ML11a, ML6b | Frontier (junction bands) |
-| **SP3** Space from a floor | Floor-backed Spaces on any Level (§9; its own plan) | M–L | ML4 | Per its plan |
+| **SP3** Space from a floor | Format 16; floor-backed Spaces on any Level (§9; [Layout reference](../../reference/layout.md#floor-backed-spaces)) | M–L | ML4, ML11b | Frontier (topology, surface stage) |
 | **ML12** Grand Hall checkpoint and retirement | §11 specimen built natively; plan retired | M | ML9, ML10, ML11b, SP3 | Independent product |
 
-**Landed:** ML0–ML11a. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
+**Landed:** ML0–ML11b. ML10 ships format-14 Voids, the `voids` identity family, stage subtraction,
 §6.14 pre-commit target/obstruction review, the opening's slab gaps in Section, and the imported-GLB
 stair witness in 3D (including the drawn Slice) and Visitor; its E3/E3b evidence is `packages/layout-core/tests/layout-voids.test.ts`. Curved void
-contours remain deferred under the current format. ML11a has landed; ML11b, SP3 and ML12 remain unshipped.
+contours remain deferred under the current format. ML11a and ML11b (format 15) have landed; SP3
+(format 16) is in owner acceptance; ML12 remains unshipped.
 
 **Parallel lanes.**
 
@@ -1448,7 +1451,17 @@ contours remain deferred under the current format. ML11a has landed; ML11b, SP3 
   - G0 at offset 0.
 - **Evidence.** [ML11b evidence](./evidence/ml11b/README.md).
 
-**SP3** is reconciled in §9 and planned in its own document.
+**SP3** is reconciled in §9; its landed contract is in
+[Layout reference · Floor-backed Spaces](../../reference/layout.md#floor-backed-spaces). SP3
+conforms to the shared contracts ML11b landed: `CompiledRoom.baseOffset` is a Space's floor height
+above its datum (omitted at zero), and `compileRoom` keeps ML11b's one rule, `floorElevation = datum
++ (baseOffset ?? 0)`, with a floor-backed Space passing its Region's elevation as `baseOffset`.
+Topology entry points (the base-class wrapper, open-Space placement per class) receive walled
+Spaces only, through the floor-backed partition every planner reconciles through;
+`roomBoundaryPolygon` stays the one outline reader; and raised Rooms and floor-backed Spaces are
+picked in Plan through the same `plan-pick-provider` tier rule. Raised Walls on a floor-backed
+Space's floor birth an ordinary raised Room by reconciliation
+(`packages/layout-core/tests/sp3-floor-spaces-raised-walls.test.ts`).
 
 **ML12 · Grand Hall checkpoint.**
 
@@ -1463,6 +1476,22 @@ contours remain deferred under the current format. ML11a has landed; ML11b, SP3 
   integration acceptance must resolve this or record an explicit product acceptance; ML11b records
   the observed diagnostic without claiming it fixed. Geometry, topology, Save and reload are
   unaffected.
+- **Carried from SP3 (owner closeout, 2026-12-06).** ML12's integrated acceptance on the live
+  Stage owns these three obligations:
+  - **Remaining W16 creator interactions.** SP3 recorded live on WebGPU: Terrace, Duplicate,
+    Remove space, Make a space, Erase in Plan and 3D, the 3D floor pick, Undo and Redo, a raised
+    pavilion on a +0.30 m terrace, and visitor Preview (`evidence/sp3/`). Still to exercise in the
+    Grand Hall journey: rename a Space, place an object on it, resize its floor, cut an opening,
+    save and reopen, name a gallery walkway beside two walled Rooms on one slab, and the one-step
+    WebGL2 smoke.
+  - **Overlapping label placement.** A floor-backed Space's Plan label reads its owned area, as its
+    Card does. Its placement is unchanged: it sits at the widest scan-span midpoint of the full
+    floor, so it can land over a walled Room nested on that floor. ML12 resolves this or records a
+    product acceptance.
+  - **SP1 empty Card after creating an open Space.** `space-create-session.ts` selects a new open
+    Space by reference only, without its `room-floor` representation, so the Card is empty until
+    you select the Space again. SP3 fixed the same defect for floor-backed Spaces
+    (`floor-space-card-actions.ts` `selectCreatedSpace`).
 
 ## 9. SP3 and R [P]
 
@@ -1487,7 +1516,8 @@ contours remain deferred under the current format. ML11a has landed; ML11b, SP3 
   - it takes the next Layout number in the C7 order;
   - its acceptance includes a two-Level case below admission once ML2 lands.
 - Same-elevation terrace overlap, raised-floor support and floor-removal semantics stay SP3's own
-  decisions. Multilevel adds no constraint.
+  decisions. Multilevel adds no constraint. They are settled in the
+  [Layout reference](../../reference/layout.md#floor-backed-spaces).
 
 **R · Unroll the room.** It lands whenever ready, with no format change. The strip's vertical origin
 is each Wall's subject base (C1). It refuses wall-less Spaces with words.

@@ -2,7 +2,7 @@
  * P23B durable fixture contracts.
  *
  * The fixtures are deterministic constructors; what this suite pins is their
- * durable identity: the canonical Layout serialization digest, the document
+ * durable identity: the version-normalized canonical Layout serialization digest, the document
  * shape, and the shipped codec/topology/compiler verdict of every committed
  * fixture.
  *
@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { planDeleteWall, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, planDeleteWall, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology } from '@portfolio/layout-core/wall';
 import {
 	buildP23BCorrectnessFixture,
 	buildP23BMatrixFixture,
@@ -34,6 +34,18 @@ import { freshCapture } from './__fixtures__/layout-id-capture';
 
 function sha256(value: string | Uint8Array): string {
 	return createHash('sha256').update(value).digest('hex');
+}
+
+/**
+ * The canonical serialization digest with the format version normalized. The
+ * authored bytes are pinned exactly, but a format bump that adds an optional
+ * field (G0: an absent field serializes nothing) does not re-pin every fixture;
+ * a fixture whose bytes change beyond the version still fails here.
+ */
+function canonicalDigest(canonical: string): string {
+	const marker = `"formatVersion": ${LAYOUT_WALL_FIRST_FORMAT_VERSION}`;
+	expect(canonical.split(marker)).toHaveLength(2);
+	return sha256(canonical.replace(marker, '"formatVersion": "current"'));
 }
 
 function shape(document: ReturnType<typeof buildP23BMatrixFixture>) {
@@ -69,7 +81,7 @@ describe('P23B durable fixture contracts', () => {
 			expect(verdict.compilerIssues, spec.id).toEqual([]);
 			// Exact document shape and canonical identity, not a subset match.
 			expect(shape(document), spec.id).toEqual(verdict.shape);
-			expect(sha256(canonical), spec.id).toBe(verdict.canonicalSha256);
+			expect(canonicalDigest(canonical), spec.id).toBe(verdict.canonicalSha256);
 			// Canonical serialization is a function of the document, not the call.
 			expect(serializeWallFirstLayoutDocument(document), spec.id).toBe(canonical);
 		}
@@ -110,7 +122,7 @@ describe('P23B durable fixture contracts', () => {
 			if (!codec.success) continue;
 			const canonical = codec.canonicalJson;
 			expect(shape(document), spec.id).toEqual(verdict.shape);
-			expect(sha256(canonical), spec.id).toBe(verdict.canonicalSha256);
+			expect(canonicalDigest(canonical), spec.id).toBe(verdict.canonicalSha256);
 			// The shipped gate this row pins: `admitted`, or the rejection code.
 			expect(topology?.code ?? 'admitted', spec.id).toBe(verdict.topology);
 			expect(compiled.issues.map((issue) => issue.code), spec.id).toEqual(verdict.compilerIssues);

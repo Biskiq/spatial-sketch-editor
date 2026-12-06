@@ -384,6 +384,7 @@ export function detectUnsupportedChainConnections(
 		(input.endpointJunctionSnaps ?? []).map((snap) => snap.junctionId),
 	);
 	for (const room of input.baseline.rooms) {
+		if (room.floorRegionId !== undefined) continue; // FB6
 		const polygon = roomBoundaryPolygon(input.baseline, room.id);
 		if (polygon === null || polygon.length < 3) continue;
 		// A ring merely touching the boundary is a crossing/contact the checks above

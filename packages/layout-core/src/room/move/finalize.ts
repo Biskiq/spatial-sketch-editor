@@ -5,7 +5,7 @@ import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
 import { validateWallFirstPortalRelations } from '../../wall/portals';
-import { reconcileRooms } from '../base-class-reconciliation';
+import { reconcileRooms } from '../floor-backed-reconciliation';
 import type { ComponentLineage } from '../reconciliation-types';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
 import { validateWallFirstTopology } from '../../topology/wall-first';

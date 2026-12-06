@@ -7,6 +7,8 @@ import {
 	allocateCapturedId,
 	isLayoutIdCapture,
 } from '../../plan/id-capture';
+import { duplicateRegionSurfaceLineage } from '../../plan/surface-reference';
+import { nextSpaceName, spaceFollowingRegion, withoutSpace } from '../floor-space';
 import { regionWallRelations } from '../region-relations';
 import type { LayoutDocumentWallFirst, LayoutRegion } from '../../wall/types';
 import type { RegionCreateIntent, RegionFormInput, RegionPlan } from './contracts';
@@ -384,11 +386,15 @@ export function planRenameRegion(
 }
 
 /**
- * Remove one region. No Wall, Room or surface reference is rewritten.
+ * Remove one region. No Wall or walled Room is rewritten.
  *
  * An opening exists to cut explicit targets, so deleting a target drops it from
  * that opening's list; an opening left with no targets is removed with the
  * carrier it was made for. Surviving openings are re-gated by the document gate.
+ *
+ * SP3 (§8.1): the floor-backed Space following the Region retires in the same
+ * candidate, its Object and door references cleared; its Finish prunes when the
+ * caller applies the (empty) lineage. Undo restores both from the snapshot.
  */
 export function planRemoveRegion(document: LayoutDocumentWallFirst, regionId: string): RegionPlan {
 	if (!document.regions.some((region) => region.id === regionId)) {
@@ -400,20 +406,27 @@ export function planRemoveRegion(document: LayoutDocumentWallFirst, regionId: st
 			return { ...voidRecord, cuts: voidRecord.cuts.filter((id) => id !== regionId) };
 		})
 		.filter((voidRecord) => voidRecord.cuts.length > 0);
+	const space = spaceFollowingRegion(document, regionId);
+	const kept = space ? withoutSpace(document, space.id) : document;
 	return finalizeRegionCandidate(
 		{
-			...document,
+			...kept,
 			regions: document.regions.filter((region) => region.id !== regionId),
 			voids,
 		},
 		'region-remove',
 		regionId,
+		space ? { retiredRoomIds: [space.id], surfaceLineage: [] } : {},
 	);
 }
 
 /**
  * Duplicate one region: a fresh captured id, every point translated by the same
  * delta, and no intended-gap flags — intent never travels with a copy.
+ *
+ * SP3: a floor followed by a Space duplicates with a new Space following the
+ * copy (`<name> copy`), both ids from the one capture. The copy carries the
+ * same Finish: the Region rows plus the Space's `room-floor` row (§10).
  */
 export function planDuplicateRegion(
 	document: LayoutDocumentWallFirst,
@@ -439,11 +452,44 @@ export function planDuplicateRegion(
 			form: { ...source.form },
 			intendedGaps: [],
 		};
+		const lineage = duplicateRegionSurfaceLineage(source.id, id);
+		const space = spaceFollowingRegion(document, source.id);
+		if (space === undefined) {
+			return finalizeRegionCandidate(
+				{ ...document, regions: [...document.regions, region] },
+				'region-duplicate',
+				id,
+				{ createdRegionId: id, surfaceLineage: lineage },
+			);
+		}
+		const roomId = allocateCapturedId(layoutIds(document), 'room.floor', capture);
 		return finalizeRegionCandidate(
-			{ ...document, regions: [...document.regions, region] },
+			{
+				...document,
+				regions: [...document.regions, region],
+				rooms: [
+					...document.rooms,
+					{
+						...space,
+						id: roomId,
+						name: nextSpaceName(document, `${space.name} copy`),
+						floorRegionId: id,
+					},
+				],
+			},
 			'region-duplicate',
 			id,
-			{ createdRegionId: id },
+			{
+				createdRegionId: id,
+				createdRoomId: roomId,
+				surfaceLineage: [
+					...lineage,
+					{
+						to: { kind: 'room-floor', roomId },
+						from: [{ kind: 'room-floor', roomId: space.id }],
+					},
+				],
+			},
 		);
 	} catch (error) {
 		if (error instanceof LayoutIdCollisionError)

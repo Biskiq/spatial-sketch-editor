@@ -20,7 +20,7 @@ import type {
 	ReconciliationResult,
 	RoomIdAllocator,
 } from '../room/reconciliation-types';
-import { reconcileRooms } from '../room/base-class-reconciliation';
+import { reconcileRooms } from '../room/floor-backed-reconciliation';
 import type { LayoutDocumentWallFirst } from '../wall/types';
 import { createWallSamplingDerivation } from '../wall/centerline';
 import type { PrecisionOperation, PrecisionPlan, PrecisionRejection } from './types';

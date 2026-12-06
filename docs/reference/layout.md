@@ -134,12 +134,12 @@ profiled Wall level at the fitted height; under a sloped Region it derives the t
 (§ Horizontal Regions). Flat Region relations
 and the flat roof fit read a Wall's top over each station interval the footprint covers, never the
 continuous hull of disjoint intervals. The landed model
-is format 15: it adds the Wall `baseOffset`; SP3's floor-backed Space is the next additive bump (16). The
+is format 16: format 15 added the Wall `baseOffset`, and format 16 adds the optional Room
+`floorRegionId` (SP3, § Floor-backed Spaces). The
 document gate admits several Levels, and the product capability gate admits a multi-Level project.
 An Object's authored `position[1]` is floor-local to its Level
 (`worldY = level.elevation + position[1]`), so a datum edit carries it without rewriting the
-Object. There is no format-12, format-13 or format-14 reader; canonical reads accept format 15
-only.
+Object. There is no format-12 through format-15 reader; canonical reads accept format 16 only.
 
 A Junction's Level is derived once: incident Walls name it, or, for a Junction held only by a
 Space's virtual edges, that Space names it. The two routes must agree; otherwise
@@ -214,6 +214,90 @@ reconciliation; geometry remains derived.
   (booth in hall); any other overlap refuses.
 - The collection and type keep the name Room; `LayoutObject.roomId` and draft `connectsRoomIds`
   references are unchanged. An open Space's Wall rows keep their `room:` relation.
+
+### Floor-backed Spaces
+
+A Space either composes Wall sides or **follows one floor Region**, never both. A floor-backed
+Space stores `floorRegionId` with empty `boundary` and `virtualEdges`, no `round` and `overhead:
+'open-to-sky'`. The key is the outline source only: the Region footprint is the Space outline, and
+no other Space fact lives on the Region. "Floor-backed" is a derived reading, as "open" is.
+
+| # | Invariant | Refusal |
+| --- | --- | --- |
+| I1′ | At least one Wall ref or one floor Region, never both | `room_boundary_empty`, `space_floor_with_walls` |
+| FB1 | No `boundary`, `virtualEdges` or `round` | `space_floor_with_walls`, `space_floor_round` |
+| FB2 | `floorRegionId` names an existing Region whose `role` is `floor` | `missing_reference`, `space_floor_not_floor` |
+| FB3 | At most one Space follows a Region | `space_floor_shared` |
+| FB4 | `overhead` is `open-to-sky`: no Walls carry a ceiling; cover is physical | `space_floor_overhead` |
+| FB5 | The Space's Level is its Region's Level (derived) | – |
+| FB6 | Never in face extraction, reconciliation, base classes, noding, I5, I6 or I7 | – |
+| FB7 | Owned surface area is the area of `room-floor` pieces published under its ref | – |
+| FB8 | Its floor is the carrier top, claimed whole; no generated membrane, lid or soffit | – |
+
+**Derivations.** `roomBoundaryPolygon` is the one outline reader for both kinds. `roomLevelOf`
+reads the Region's Level, so projection, splice, the codec derivation and `levelContents` (Delete
+level counts) agree; `spliceLevel` refuses a floor-backed Space installed away from its Region's
+Level. The incremental gate re-checks a following Space through `roomsByRegion`. The compiler
+builds the Space from the Region source: floor and ceiling polygons are the footprint, the source
+states the Region `elevation` as its `baseOffset`, so the one vertical rule a raised Room uses
+(`floorElevation = datum + baseOffset`) lifts it, `ceilingElevation` equals `floorElevation`, and
+`CompiledRoom.floorRegionId` is echoed. As for any Room, `CompiledRoom.baseOffset` is omitted at
+zero.
+
+**Three areas, never conflated.** *Outline area* is the footprint polygon. *Physical material
+area* is the carrier's evaluated top after every cutting void, shown on the Region Card. *Owned
+surface area* is read from the one stage partition, shown on the Space Card: material area minus
+pieces a nested walled Room or a lower-id overlapping claimant owns. Summed over the Spaces on one
+surface it never exceeds the material area.
+
+**Precedence on one surface** falls out of the stage's total order: a walled Room inside a
+floor-backed Space owns its outline and the Space keeps the rest; a floor-backed Space inside a
+walled Room owns its footprint; a partial overlap where both claim goes to the lower Room id; where
+only the floor-backed Space claims, it owns the piece. Different elevations never interact, and two
+floor-backed Spaces cannot share a surface because G5 refuses their carriers. I7 stays the
+open-Space placement gate between Wall-composed Spaces; a floor-backed Space may overlap any Space.
+A closed ring of raised Walls on the floor births an ordinary Room by reconciliation; nothing is
+converted or merged. Reconciliation carries every floor-backed Space verbatim at its Room-list
+index. Door portal adjacency is Wall-boundary membership, so a door relation naming a floor-backed
+Space is a `nonadjacent_portal_relation` that blocks Save; no surface authors one. This refusal is
+intentional. It preserves the existing adjacency contract unchanged: a same-Level door portal joins
+two Spaces that share a Wall, and a floor-backed Space has no Walls. SP3 does not widen portal
+adjacency.
+
+**Lifecycle.** Terrace creates a floor Region and its Space from one capture; **Make a space** names
+an existing floor (default name: the Region's, else "Open Space n"). Floor edits (move, turn,
+corners, elevation, thickness, cutting voids) change no Space record; the Space follows by
+derivation and an editor Region edit preserves it in correspondence. Room move, rotate, Room
+duplicate, exact dimensions and Add a floor above refuse with `space_follows_floor`. Duplicate
+copies the floor and its Space as one Region duplicate.
+
+Retirement is atomic and local: **Remove space** keeps the floor, and erasing or deleting the
+floor removes the Space with it, each in one candidate and one history entry. Object `roomId` and
+Opening `connectsRoomIds` references to the Space clear in the same planned document, and its
+`room-floor` Finish prunes through lineage. Every other Space, including walled Rooms drawn on,
+nested in or overlapping the floor, keeps its record, references and Finishes byte-for-byte. No
+outline source is converted. Undo restores everything together.
+
+**Lineage** names only the Space's `room-floor` and its Region's `region-face top`: Make a space
+copies the top's Finish to the Space; Remove space copies it back only when the top has none of its
+own; Duplicate adds source → copy `room-floor`. A nested walled Room's Finish is never a source or
+target.
+
+**Picking.** A click on the claimed top selects the Space; the Region stays reachable from the
+Space Card, the Index and its edge. Plan picking runs through `plan-pick-provider` over the eligible
+Plan fragments, where a `room-floor` fragment is an overhead carrier above the cut even on a
+single-Level Plan, so a mezzanine above the hall's horizon never steals the hall's click.
+
+**Authoring copy.** Selecting the Space shows its floor's handles (corners, body drag, turn mark,
+height ray); each writes the Region planner. The Card reads Kind **Open space**, Area (owned, "· n
+opening(s)"), Floor (`<floor> · +0.30 m · 0.10 m thick`, the step to the Region), Overhead **Open to
+sky** fixed with its reason (· under *name* where covered), Bounds **Follows a floor**, and actions
+Duplicate, **Remove space** ("Keeps the floor · *Space* stops being a space.") and Lift where an
+overhead covers it. An unnamed backing Region reads "*Space* floor"; the Index lists it with
+"Floor of *Space*". Deleting the floor reads "Removes *Space* and its floor." Refusals: "*Region*
+already belongs to *Space*." (`space_floor_shared`), "Only a floor can carry a space."
+(`space_floor_not_floor`), "*Space* follows its floor. Move or resize the floor instead."
+(`space_follows_floor`), and the FB4 reason for a closed overhead.
 
 ## Connected curves and closed circular Walls
 

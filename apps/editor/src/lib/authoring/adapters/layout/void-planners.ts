@@ -4,7 +4,7 @@
  * One `DomainPlanner` per writable void fact, each delegating to a retained
  * planner in `@portfolio/layout-core/room`. Nothing here mutates a document by
  * hand: the document gate, the stage's material evaluation and the void
- * planners decide, so an accepted candidate is a real format-15 Layout.
+ * planners decide, so an accepted candidate is a real current-format Layout.
  *
  * **Addressing.** A void is a first-class F.1 Layout subject on its owning Level.
  * Every edit addresses that `void` subject and reports the exact `voids` field the

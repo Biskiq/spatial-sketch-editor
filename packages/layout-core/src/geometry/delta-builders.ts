@@ -58,7 +58,8 @@ import {
 	wallBounds2,
 	wallBounds3,
 } from './query-records';
-import { buildSolidSpans, buildWallFirstRoomSource, compileOpening, compileRoom } from './rooms';
+import { buildRoomSource, compileRoomSource } from './floor-backed-room';
+import { buildSolidSpans, compileOpening } from './rooms';
 import { compileObjects } from './room-objects';
 
 export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
@@ -83,7 +84,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 			wallThicknessBySegmentId[wall.id] = wall.thickness;
 			openingHeightLimitBySegmentId[wall.id] = wall.height;
 		}
-		const built = buildWallFirstRoomSource(document, room, {
+		const built = buildRoomSource(document, room, {
 			junctionById,
 			pointById,
 			wallById,
@@ -152,7 +153,7 @@ export const DELTA_BUILDERS: CanonicalDeltaBuilders = {
 		}
 
 		const roomQueryBuilder = createQueryGeometryBuilder();
-		const compiledRoom = compileRoom(
+		const compiledRoom = compileRoomSource(
 			source,
 			floor,
 			prepared.segments as SampledSegment[],

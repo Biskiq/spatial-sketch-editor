@@ -108,12 +108,16 @@ export function surfaceEvaluator({ planes, carriers, openings }: Context) {
 		const retained = claims.get(plane);
 		if (retained !== undefined) return retained;
 		const eligible = carriers.filter((carrier) => claimCandidate(plane, carrier));
+		// SP3 — a floor-backed Space's floor is its own carrier's outline, so it
+		// claims by construction; no floating-point partition equality is asked.
+		const followed = plane.kind === 'floor' ? plane.room.floorRegionId : undefined;
 		const covered =
-			eligible.length > 0 &&
-			subtractRings(
-				plane.rings,
-				eligible.flatMap((carrier) => material(carrier, true).pieces),
-			).length === 0;
+			(followed !== undefined && eligible.some(({ region }) => region.regionId === followed)) ||
+			(eligible.length > 0 &&
+				subtractRings(
+					plane.rings,
+					eligible.flatMap((carrier) => material(carrier, true).pieces),
+				).length === 0);
 		claims.set(plane, covered);
 		return covered;
 	}

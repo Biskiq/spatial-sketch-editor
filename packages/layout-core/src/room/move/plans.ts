@@ -1,3 +1,4 @@
+import { floorSpaceShapeRefusal } from '../floor-space';
 import { resolveIsolatedRoomGroupSubgraph } from '../isolation';
 import { certifyRoundRoom } from '../round-room';
 import type { LayoutDocumentWallFirst } from '../../wall/types';
@@ -35,6 +36,9 @@ export function planWallFirstRoomMove(
 	if (!document.rooms.some((room) => room.id === roomId)) {
 		return reject('unknown_room', `Unknown room '${roomId}'`, [roomId]);
 	}
+	const followsFloor = floorSpaceShapeRefusal(document, roomId);
+	if (followsFloor !== null)
+		return reject(followsFloor.code, followsFloor.message, followsFloor.targetIds);
 
 	// Round translation carries the complete attached physical component;
 	// ordinary Rooms retain the existing group isolation policy.
@@ -129,6 +133,9 @@ export function planWallFirstRoomRotation(
 	if (!document.rooms.some((room) => room.id === roomId)) {
 		return reject('unknown_room', `Unknown room '${roomId}'`, [roomId]);
 	}
+	const followsFloor = floorSpaceShapeRefusal(document, roomId);
+	if (followsFloor !== null)
+		return reject(followsFloor.code, followsFloor.message, followsFloor.targetIds);
 
 	// Shared isolation policy in its group scope: the rotatable unit is
 	// the connected Room group containing this Room, exactly as for translation.

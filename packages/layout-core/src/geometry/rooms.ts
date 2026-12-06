@@ -227,6 +227,7 @@ export function spacePreflight(document: LayoutDocumentWallFirst): {
 	const invalidRoomIds = new Set<string>();
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall]));
 	document.rooms.forEach((room, index) => {
+		if (room.floorRegionId !== undefined) return; // SP3: the Region gate proved the footprint
 		const path = `floors[0].rooms[${index}]`;
 		// A structurally closed Room keeps the shared core's established
 		// Wall-chain validation and never enters the Space composer. A closed
@@ -478,8 +479,7 @@ export function compileRoom(
 			'room',
 			floor.id,
 			floor.elevation,
-			// Conditional so a format-15 document with no raised class keeps
-			// format-14 keys byte for byte (G0).
+			// Conditional: a document with no raised class keeps its keys byte for byte (G0).
 			...(baseOffset !== 0 ? [baseOffset] : []),
 			floor.height ?? roomSource.ceilingElevation,
 			room.id,

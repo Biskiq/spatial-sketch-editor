@@ -1,5 +1,5 @@
 import { Box3, Ray, Vector3 } from 'three';
-import { planSurfaceHit } from './plan-surface-ref';
+import { drawnRegionHit, planSurfaceHit } from './plan-surface-ref';
 import { compiledOpeningFaceLoops } from './opening-faces';
 import {
 	projectWorld,
@@ -538,16 +538,12 @@ export function createPlanPickProvider(
 			const drawn = ray.kind === 'ray' ? context.pickScene(ray.ray) : null;
 			if (drawn?.region) {
 				return {
-					hit: {
-						sourceId: drawn.region.regionId,
-						sourceKind: 'region',
-						generationId: context.snapshot.compileGeneration,
-						stream: 'projected',
-						subRef: { kind: 'component', componentId: drawn.region.face },
-						carrierId: drawn.region.regionId,
-						...(drawn.surfaceRef ? { surfaceRef: drawn.surfaceRef } : {}),
-						worldPoint: drawn.worldPoint,
-					},
+					hit: drawnRegionHit(
+						{ ...drawn, region: drawn.region },
+						context.snapshot.domain.geometry,
+						context.snapshot.compileGeneration,
+						query.purpose !== 'tool',
+					),
 					refusal:
 						query.purpose === 'tool' && query.tool?.kind === 'erase'
 							? eraseRefusal('region')
@@ -682,7 +678,7 @@ export function createPlanPickProvider(
 					fragment.ref,
 					context.snapshot.domain.geometry,
 					worldPoint,
-					query.purpose === 'tool' && query.tool?.kind === 'paint',
+					query.purpose !== 'tool' ? 'select' : query.tool?.kind === 'paint' ? 'paint' : 'tool',
 				),
 				refusal:
 					query.purpose === 'tool' && query.tool?.kind === 'erase'

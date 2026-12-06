@@ -181,6 +181,10 @@ export function planAddFloorAbove(
 	if (room === undefined || source === undefined) {
 		return levelReject('unknown_room', `Unknown room '${intent.roomId}'`);
 	}
+	// SP3: a floor-backed Space has no Walls to carry a storey.
+	if (source.floorRegionId !== undefined) {
+		return levelReject('space_follows_floor', 'Add a floor above needs a room bounded by walls.');
+	}
 	const thickness = intent.slabThickness ?? FLOOR_ABOVE_DEFAULT_SLAB_THICKNESS;
 	if (!Number.isFinite(thickness) || thickness < 0) {
 		return levelReject('invalid_value', 'A slab thickness must be 0 or more metres');

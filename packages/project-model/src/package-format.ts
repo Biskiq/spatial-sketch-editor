@@ -46,7 +46,7 @@ export interface PackageManifestPackage {
 	 *  (stage 2): portable package format version. A SEPARATE concept
 	 * from the nested Scene/Layout schema versions — package orchestration
 	 * must never dispatch on the generator string, and the nested documents
-	 * identify themselves (`layout.formatVersion` wall-first — current 15;
+	 * identify themselves (`layout.formatVersion` wall-first, the current `LAYOUT_WALL_FIRST_FORMAT_VERSION`;
 	 * every earlier value is refused, `scene.formatVersion: 1` world-local).
 	 * Old manifests without the key remain importable through the recognized
 	 * legacy decoder path.

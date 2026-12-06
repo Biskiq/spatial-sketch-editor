@@ -25,7 +25,7 @@ export type RoomReconciliation = {
 	document: LayoutDocumentWallFirst;
 	lineage: readonly RoomLineageRecord[];
 	retiredRoomIds: readonly string[];
-	/** Open predecessors preserved by the carry rule, in baseline document order. */
+	/** Predecessors preserved verbatim: open Spaces by the carry rule, in baseline order, then floor-backed Spaces (SP3). */
 	carriedRoomIds: readonly string[];
 	/** Why an open Space left the document (SP-plan §5.4). */
 	spaceRetirements: readonly SpaceRetirement[];

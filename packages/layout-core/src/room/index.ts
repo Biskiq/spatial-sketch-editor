@@ -62,6 +62,8 @@ export {
 	planFitWallsToRegion,
 	planMoveRegion,
 	planRemoveRegion,
+	planCreateTerrace,
+	planMakeFloorSpace,
 	planRenameRegion,
 	planRotateRegion,
 	planSetRegionElevation,
@@ -190,7 +192,7 @@ export {
 	spaceBoundaryPolygonFromEdges,
 	spaceOpenSideCount,
 } from './reconciliation-boundary';
-export { reconcileRooms, reconcileRoomsWithGeometry } from './base-class-reconciliation';
+export { reconcileRooms, reconcileRoomsWithGeometry } from './floor-backed-reconciliation';
 export { wallRef } from './reconciliation-survivors';
 
 export type {
@@ -299,6 +301,11 @@ export {
 } from './space-outline';
 
 export { isOpenSpace, spacePlacementIssues } from './space-placement';
+export {
+	floorRegionLabel,
+	floorSpaceShapeRefusal,
+	spaceFollowingRegion,
+} from './floor-space';
 
 export type { SpacePlacementIssue } from './space-placement';
 

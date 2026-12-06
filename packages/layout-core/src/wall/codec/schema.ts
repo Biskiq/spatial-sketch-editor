@@ -85,7 +85,15 @@ export const WALL_CURVE_KNOT_KEYS = ['id', 'point'] as const;
 /** One cubic span of a Wall `cubic-chain` centerline: controls only. */
 export const WALL_CURVE_SPAN_KEYS = ['handleOut', 'handleIn'] as const;
 
-export const ROOM_KEYS = ['id', 'name', 'boundary', 'virtualEdges', 'overhead', 'round'] as const;
+export const ROOM_KEYS = [
+	'id',
+	'name',
+	'boundary',
+	'virtualEdges',
+	'overhead',
+	'round',
+	'floorRegionId',
+] as const;
 
 export const ROOM_ROUND_KEYS = ['center', 'radius'] as const;
 

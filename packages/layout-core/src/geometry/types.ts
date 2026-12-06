@@ -3,6 +3,7 @@ import type { CompiledRegion } from './surface-stage/region-types';
 import type { PhysicalSurface, RoomCover } from './surface-stage/types';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
+import type { CompiledRoomFloorFacts } from './floor-backed-types';
 import type {
 	LayoutObject,
 	LayoutDerivedWallRole,
@@ -100,7 +101,6 @@ export type CompilerFloorSource = {
 export type CompilerRoomShell = {
 	id: string;
 	wallThickness: number;
-
 	/** Authored overhead intent; absent keeps the closed lid. */
 	overhead?: 'closed' | 'open-to-sky';
 };
@@ -121,42 +121,41 @@ export type CompilerOpeningHeightLimit =
 			readonly reversed: boolean;
 	  };
 
-export type CompilerRoomSource = BaseOffsetField & {
-	room: CompilerRoomShell;
-	boundary: CompilerBoundarySource;
-	openings: readonly CompilerOpening[];
-	/**
-	 * Boundary segment ids that are stated virtual edges, not Walls. Their
-	 * segments contribute to the outline, floor polygon and area, but never to
-	 * compiled `walls`, Wall bounds, Openings or Wall query records.
-	 */
-	virtualSegmentIds?: readonly string[];
-	/**
-	 * Per-wall thickness override keyed by boundary segment id (wall
-	 * thickness is Wall-owned in the wall-first schema). Absent keeps the
-	 * room-uniform fallback.
-	 */
-	wallThicknessBySegmentId?: Readonly<Record<string, number>>;
-	/**
-	 * Per-wall Opening vertical limit keyed by boundary segment id
-	 * (the wall-first adapter supplies each Wall's authoritative `height`).
-	 * Absent keeps the `floor.height` rule.
-	 */
-	openingHeightLimitBySegmentId?: Readonly<Record<string, CompilerOpeningHeightLimit>>;
-	/**
-	 * Explicit derived Room ceiling elevation (wall-first), computed once
-	 * by the adapter as `floor.elevation + max(boundary Wall heights)`. Absent means
-	 * the Floor-derived ceiling.
-	 */
-	ceilingElevation?: number;
-	/**
-	 * Pre-sampled room-boundary segments keyed by segment object
-	 * identity, derived through the chain-scoped sampling derivation at the
-	 * adapter (where Wall + traversal authority are known). The shared core
-	 * serves a mapped segment instead of re-sampling it.
-	 */
-	preSampled?: ReadonlyMap<SampleableSegment, SampledSegment>;
-};
+export type CompilerRoomSource = CompiledRoomFloorFacts &
+	BaseOffsetField & {
+		room: CompilerRoomShell;
+		boundary: CompilerBoundarySource;
+		openings: readonly CompilerOpening[];
+		/**
+		 * Boundary segment ids that are stated virtual edges, not Walls. Their
+		 * segments contribute to the outline, floor polygon and area, but never to
+		 * compiled `walls`, Wall bounds, Openings or Wall query records.
+		 */
+		virtualSegmentIds?: readonly string[];
+		/**
+		 * Per-wall thickness override keyed by boundary segment id (wall
+		 * thickness is Wall-owned in the wall-first schema). Absent keeps the
+		 * room-uniform fallback.
+		 */
+		wallThicknessBySegmentId?: Readonly<Record<string, number>>;
+		/**
+		 * Per-wall Opening vertical limit keyed by boundary segment id
+		 * (the wall-first adapter supplies each Wall's authoritative `height`).
+		 * Absent keeps the `floor.height` rule.
+		 */
+		openingHeightLimitBySegmentId?: Readonly<Record<string, CompilerOpeningHeightLimit>>;
+		/**
+		 * Derived Room ceiling, `floor.elevation + max(boundary Wall heights)`,
+		 * computed once by the adapter. Absent means the Floor-derived ceiling.
+		 */
+		ceilingElevation?: number;
+		/**
+		 * Pre-sampled room-boundary segments keyed by segment object identity,
+		 * derived by the chain-scoped sampling at the adapter (where Wall and
+		 * traversal authority are known). The core serves a mapped segment.
+		 */
+		preSampled?: ReadonlyMap<SampleableSegment, SampledSegment>;
+	};
 
 /** One floor's worth of compiler input: the floor frame plus its rooms. */
 export type CompilerFloorEntry = {
@@ -257,6 +256,7 @@ export type CompiledSpaceEdge = {
 };
 
 export type CompiledRoom = CompiledIdentity &
+	CompiledRoomFloorFacts &
 	BaseOffsetField & {
 		roomId: string;
 		/** The Level this Room stands on; its base lifts the Room's values into world metres. */

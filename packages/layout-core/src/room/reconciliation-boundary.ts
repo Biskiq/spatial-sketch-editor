@@ -308,8 +308,8 @@ export function spaceOpenSideCount(edges: readonly SpaceBoundaryEdge[]): number 
 }
 
 /**
- * The composed outline of one Space, or `null` when its boundary cannot
- * compose. This is a thin wrapper over {@link composeSpaceBoundary}, so every
+ * The outline of one Space, or `null` when its boundary cannot compose: the
+ * composed Wall boundary, or a floor-backed Space's floor footprint. This is a thin wrapper over {@link composeSpaceBoundary}, so every
  * caller that uses it as reconciliation evidence reads the true outline.
  */
 export function roomBoundaryPolygon(
@@ -322,6 +322,13 @@ export function roomBoundaryPolygon(
 		? lookup.roomById.get(roomId)
 		: document.rooms.find((candidate) => candidate.id === roomId);
 	if (!room) return null;
+	// SC5 — the one outline reader for every Space. A floor-backed Space's
+	// outline is its floor Region's footprint, in stored order. Reconciliation
+	// never asks for one (FB6), so this is never used as Wall evidence.
+	if (room.floorRegionId !== undefined) {
+		const region = document.regions.find((candidate) => candidate.id === room.floorRegionId);
+		return region?.footprint.points ?? null;
+	}
 	const composed = composeSpaceBoundary(document, room, lookup);
 	if (composed.kind === 'failed') return null;
 	return spaceBoundaryPolygonFromEdges(composed.edges, document, lookup, sampling);

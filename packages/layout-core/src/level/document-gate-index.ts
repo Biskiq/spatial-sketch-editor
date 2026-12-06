@@ -95,6 +95,8 @@ export type GateIndex = {
 	readonly roomLevelById: Map<string, string>;
 	readonly roomsByWall: Map<string, Set<string>>;
 	readonly roomsByJunction: Map<string, Set<string>>;
+	/** Floor-backed Space ids by the floor Region they follow (SP3). */
+	readonly roomsByRegion: Map<string, Set<string>>;
 	readonly sideOwners: Map<string, number[]>;
 	readonly openingsByWall: Map<string, Set<string>>;
 	readonly openingsByRoom: Map<string, Set<string>>;
@@ -196,6 +198,7 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 	const roomLevelById = new Map<string, string>();
 	const roomsByWall = new Map<string, Set<string>>();
 	const roomsByJunction = new Map<string, Set<string>>();
+	const roomsByRegion = new Map<string, Set<string>>();
 	const sideOwners = new Map<string, number[]>();
 	const openingsByWall = new Map<string, Set<string>>();
 	const openingsByRoom = new Map<string, Set<string>>();
@@ -219,11 +222,18 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 		if (group) group.push(index);
 		else wallPairWalls.set(pairKey, [index]);
 	}
+	// A floor-backed Space derives its Level from its Region (SP3). Id
+	// locations keep family order: the first location of a duplicate is the
+	// one the incremental gate treats as original.
+	const regionLevelById = new Map(
+		document.regions.map((region) => [region.id, region.levelId] as const),
+	);
 	for (const [index, room] of document.rooms.entries()) {
 		locate('rooms', room.id, index, `$.rooms[${index}].id`);
 		roomIndexById.set(room.id, index);
-		const level = roomLevelOf(room, wallLevelById);
+		const level = roomLevelOf(room, wallLevelById, regionLevelById);
 		if (level !== undefined) roomLevelById.set(room.id, level);
+		if (room.floorRegionId !== undefined) addToSet(roomsByRegion, room.floorRegionId, room.id);
 		for (const ref of room.boundary) {
 			addToSet(roomsByWall, ref.wallId, room.id);
 			const wall = wallById.get(ref.wallId);
@@ -269,6 +279,7 @@ export function buildIndex(document: LayoutDocument): GateIndex {
 		roomLevelById,
 		roomsByWall,
 		roomsByJunction,
+		roomsByRegion,
 		sideOwners,
 		openingsByWall,
 		openingsByRoom,

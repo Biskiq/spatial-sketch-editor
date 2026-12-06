@@ -30,7 +30,7 @@ import { HEADER_KEYS, delegatedIssues } from './shared';
 /**
  * Strict read of the current Layout payload, then the capability gate.
  *
- * The document gate admits every format-15 document, including one with several
+ * The document gate admits every current-format document, including one with several
  * Levels; the capability constant is the single editor/product admission check
  * (§7). This one reader covers Editor admission, Save and Load, image repair and
  * visitor reads.

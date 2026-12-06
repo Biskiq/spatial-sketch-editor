@@ -30,9 +30,9 @@ that have not been tried by a creator. What still needs a check is listed once, 
 **At planning time (`97e208d7`), T1 had a wiring gap, not a design gap, in its fundamentals.** Split,
 join, isolated Room duplicate and Opening Repeat existed as tested layout-core planners that no editor
 intent reached, and Arc was disabled on the Walls plate. Those initial wiring slices (`A0–A8`), along
-with `X0–X2`, `SL1–SL2`, `SP1–SP2`, `C1–C4`, `V1a–V1d`, `V2a–V2c`, `V3a–V3c`, `SL3a–SL3c` and `R`
+with `X0–X2`, `SL1–SL2`, `SP1–SP3`, `C1–C4`, `V1a–V1d`, `V2a–V2c`, `V3a–V3c`, `SL3a–SL3c` and `R`
 (Unroll the room), have since landed; the sections below keep the planning baseline and design
-rationale intact for the remaining unshipped slice (`SP3`).
+rationale intact as evidence. No Spatial World slice remains; the multilevel foundation carries on.
 
 Behind them sit five pieces of real design, now resolved to the level a plan can start from:
 
@@ -459,8 +459,8 @@ Slice's Section, an opened Room before a pavilion, a flat canopy before a gable.
 | Verticality | **Landed (`V1a–V1d`, `V2a–V2c`, `V3a–V3c`).** Wall top profiles and shed and gable forms shipped | – |
 | Connected curves | **Landed (`C1–C4`).** The C-plan is retired after acceptance | – |
 | Section (SL3) | **Landed (`SL3a–SL3c`, #452).** Section reading, picking, dimensions and lifecycle followed [sl3-plan-section.md](sl3-plan-section.md) | – |
-| SP3 | **Sequenced, not planned.** It keeps its full design on every Level. Its surfaces come from the multilevel surface stage, so it starts after `ML4` ([§9](./multilevel-foundation.md#9-sp3-and-r-p)) | After `ML4` |
-| Levels (`ML0–ML12`) | **Landed through `ML10`.** Levels, slabs, the surface stage, authoring and format-14 Voids shipped, with §6.14 pre-commit target/obstruction review and the imported-GLB stair witness verified live in 3D and Visitor, with the slab gaps in Section; ML11a, ML11b, SP3 and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML11a and ML11b |
+| SP3 | **Implemented** in one PR with one Layout bump; the contract is promoted to the [Layout reference](../../reference/layout.md#floor-backed-spaces) | – |
+| Levels (`ML0–ML12`) | **Landed through `ML10`.** Levels, slabs, the surface stage, authoring and format-14 Voids shipped, with §6.14 pre-commit target/obstruction review and the imported-GLB stair witness verified live in 3D and Visitor, with the slab gaps in Section; ML11a, ML11b and ML12 remain ([multilevel-foundation.md](./multilevel-foundation.md)) | ML11a and ML11b |
 
 Overall: the proposal is ready to drive implementation of the fundamentals and implementation
 planning for Spaces, Reveal, Slice and verticality. It is deliberately **not** a technical plan for
