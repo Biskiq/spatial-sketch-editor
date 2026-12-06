@@ -39,7 +39,6 @@ import {
 	SCENE_UNIT_FORMAT_VERSION
 } from '@portfolio/project-model/units';
 import { createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtures';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
 import { Group, Mesh, BoxGeometry, MeshStandardMaterial } from 'three';
 import type { Texture as ThreeTexture } from 'three';
 
@@ -414,9 +413,7 @@ describe('P22.1 cold runtime + asset seam', () => {
 		expect(() => composeColdReleaseBundle({
 			document: { ...outgoing, units: { ...outgoing.units, layout: oldLayout } },
 			manifest: { releaseId: `${outgoing.id}@v1`, bytesByUri: new Map() }
-		})).toThrow(
-			`$.units.layout.header.formatVersion must be ${LAYOUT_WALL_FIRST_FORMAT_VERSION} for the layout unit`
-		);
+		})).toThrow('$.units.layout.header.formatVersion must be 16 for the layout unit');
 	});
 
 	it('composes an empty project store-free and disposes cleanly', async () => {

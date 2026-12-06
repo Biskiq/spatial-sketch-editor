@@ -54,6 +54,11 @@ import {
 import { wallStraightenIntent } from './precision-intents';
 import { previewWallStraighten, wallStationFrame } from './precision-frames';
 import { roundRoomActions, wallBoundingRoomActions } from './round-room-card-actions';
+import {
+	roomBoundingWall,
+	roomUnrollCardAction,
+	roomUnrollFaceFrameFor,
+} from './room-unroll-action';
 /**
  * Lift is a **reading, not an edit**.
  *
@@ -174,6 +179,14 @@ export function layoutCardActions(
 		const openSpace = room.virtualEdges.length > 0;
 		const nextOverhead = room.overhead === 'open-to-sky' ? 'closed' : 'open-to-sky';
 		return [
+			// R — Unroll the room. A Room selection starts at the first boundary
+			// Wall; the Wall's own Card starts the strip on itself.
+			roomUnrollCardAction({
+				services,
+				roomId,
+				roomName: room.name,
+				startWallId: null,
+			}),
 			roomLiftAction(services, roomId, room.name),
 			roomFloorAboveAction(services, roomId, room.name),
 			{
@@ -346,18 +359,15 @@ export function layoutCardActions(
 	}
 	if (cardSubject.sourceKind !== 'wall') return [];
 	const wallId = cardSubject.sourceId;
-	// A6 — Face is one explicit Look action over the landed `face` intent.
-	// Layout supplies the frame (bounds + look); the Camera derives the pose
-	// and the route owns the clock, so nothing here writes a camera. Put back
-	// restores the exact standpoint Face started from and is the action when
-	// this Wall is the faced one.
+	// A6 — Face: Layout supplies bounds + look, the Camera derives the pose, and
+	// Put back restores the exact standpoint Face started from.
 	const facing = wallFace.isActive(wallId);
 	const faceAction: StageCardAction = {
 		id: 'layout-wall-face',
 		label: facing ? 'Put back' : 'Face this wall',
 		detail: facing
 			? 'Returns the Camera to the view it had before Face.'
-			: 'Squares the Camera to this Wall or its unrolled sheet. Put back returns to where you were looking.',
+			: 'Squares the Camera to this Wall, its unrolled sheet or its developed panel. Put back returns to where you were looking.',
 		run: async () => {
 			if (wallFace.isActive(wallId)) {
 				const outcome = wallFace.putBack(wallId);
@@ -384,8 +394,10 @@ export function layoutCardActions(
 			if (evaluation === null) {
 				return { kind: 'refused', message: 'The Stage is not ready to face a Wall.' };
 			}
+			const panelFrame = roomUnrollFaceFrameFor(wallId, evaluation.settledReading);
 			const frame =
-				session !== null && session.wallId === wallId
+				panelFrame ??
+				(session !== null && session.wallId === wallId
 					? wallSheetFaceFrame({
 							wall,
 							state: session,
@@ -395,7 +407,7 @@ export function layoutCardActions(
 					: wallFaceFrame(wall, {
 							pose: evaluation.pose,
 							reading: evaluation.settledReading,
-						});
+						}));
 			if (frame === null) {
 				return { kind: 'refused', message: 'That Wall has no face to square the view to.' };
 			}
@@ -534,11 +546,25 @@ export function layoutCardActions(
 	// owns Put back and the face switch. Shape rings are contextual on
 	// the selected Wall; there is no hidden Bend-armed mode.
 	const preview = deletionPreview(wallId);
+	// R — a Wall starts the strip on itself, so the creator keeps the Wall they
+	// were reading. The bounding Room is the first in document order.
+	const boundingRoom = roomBoundingWall({ document, wallId });
+	const unrollAction =
+		boundingRoom === null
+			? null
+			: roomUnrollCardAction({
+					services,
+					roomId: boundingRoom.id,
+					roomName: boundingRoom.name,
+					startWallId: wallId,
+				});
+	const roomActions = unrollAction === null ? [] : [unrollAction];
 	if (preview.kind === 'refused') {
 		return [
 			faceAction,
 			splitAction,
 			...curveActions,
+			...roomActions,
 			...wallBoundingRoomActions(services, document, wallId),
 			{
 				id: 'layout-wall-delete',
@@ -553,6 +579,7 @@ export function layoutCardActions(
 		faceAction,
 		splitAction,
 		...curveActions,
+		...roomActions,
 		...wallBoundingRoomActions(services, document, wallId),
 		{
 			id: 'layout-wall-delete',

@@ -4,7 +4,7 @@ import { validateWallFirstLayoutDocument } from '../codec';
 import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
 import { extractBoundaryCandidateFaces } from '../../geometry/face-extraction';
-import { reconcileRooms } from '../../room/reconciliation';
+import { reconcileRooms } from '../../room/floor-backed-reconciliation';
 import type { ComponentLineage, RoomIdAllocator } from '../../room/reconciliation-types';
 import { roomSurfaceLineage } from '../../plan/surface-reference';
 import type { LayoutIdCapture } from '../../plan/id-capture';

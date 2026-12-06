@@ -1,3 +1,4 @@
+import { assemblyOf, objectPartReference } from '$lib/authoring/adapters/scene/assembly-commands';
 import {
 	stageWorldCardView,
 	type StageSelectionView,
@@ -24,6 +25,7 @@ import {
 	selectionSetActions,
 	selectMoreActions,
 } from '$lib/authoring/stage/route/scene-selection-card';
+
 import { sameReference } from '$lib/authoring/stage/semantic-selection';
 import { levelSelectionReference } from '$lib/authoring/adapters/layout/level-reference';
 
@@ -61,6 +63,29 @@ function artworkShelf(view: StageSelectionView) {
  * that supplies the value, so the host never carries the region shape itself.
  */
 const INK_PLATE_TOOLS = ['walls', 'opening', 'cut', 'room', 'terrace', 'roofline'] as const;
+
+function readPartsIndex(input: StageRegionInput) {
+	const studio = input.studioFeature.controller;
+
+	return (() => {
+		const rootId = studio.active ? studio.rootId : null;
+		const stage = input.facade();
+		const selected = input.selection()?.reference;
+		// The established view invalidates on accepted source and adapter changes.
+		void input.selectionViewView();
+		if (stage === null || rootId === null) return null;
+		const snapshot = stage.snapshot();
+		const assembly = assemblyOf(snapshot, rootId);
+		if (assembly === null) return null;
+		return {
+			root: assembly.root.name,
+			rows: assembly.definition.components.map(({ id, name }) => ({ id, name })),
+			selected: selected?.subject.id === rootId ? selected.componentId : null,
+			onSelect: (id: string | null) =>
+				input.commands.selectStageReference(objectPartReference(stage.snapshot(), rootId, id)),
+		};
+	})();
+}
 
 export function createStageRegionModels(input: StageRegionInput) {
 	const studio = input.studioFeature.controller;
@@ -116,8 +141,6 @@ export function createStageRegionModels(input: StageRegionInput) {
 			facts: worldCard.facts,
 			nameWriter: worldCard.nameWriter,
 			writer: worldCard.writer,
-			// Studio offers only what it owns: no World functions (Paint, Section, Present),
-			// no Look recipes; the facade withholds Duplicate/Delete of the root being edited.
 			actions:
 				!studio.active && subject?.domain === 'scene'
 					? [...worldCard.actions, ...selectMoreActions(input.shell)]
@@ -253,6 +276,7 @@ export function createStageRegionModels(input: StageRegionInput) {
 		},
 		onRename: () => input.shell.requestCardRename(),
 		experience: input.experience.index,
+		parts: readPartsIndex(input),
 	}));
 	const cardRegion = $derived.by((): RegionProps['panels']['card'] => ({
 		identity: !input.previewing() && input.shell.cardOpen ? shownCard.identity : null,

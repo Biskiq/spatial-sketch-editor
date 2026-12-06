@@ -233,7 +233,7 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 		)
 	];
 	const resources: ResourceUnitPayload = {
-		formatVersion: 4,
+		formatVersion: 5,
 		resources: [...catalogueEntries.map((entry) => entry.resource), creatorEntry.resource]
 	};
 	const project = await createUnitProject({

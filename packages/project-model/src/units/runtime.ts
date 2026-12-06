@@ -11,6 +11,7 @@
  * Runtime-safe: no editor, renderer, Svelte or Three import.
  */
 
+import { objectDefinitionOf } from '../object-definition';
 import {
 	compileLayoutDocumentFreshly,
 	compileWallFirstLayoutGeometry,
@@ -325,6 +326,14 @@ export function prepareValidatedUnitRuntime(
 		// part of the resolved Scene, so it is read only on a cache miss — a retained
 		// Scene already carries the footprints it was resolved with, and a Scene-only
 		// edit must not walk an unchanged resources unit.
+		const objectDefinitions = new Map(
+			envelope.units.scene.data.entities.flatMap((root) => {
+				if (root.kind !== 'assembly') return [];
+				const definition = objectDefinitionOf(envelope, root)?.objectDefinition;
+				return definition === undefined ? [] : [[root.id, definition] as const];
+			}),
+		);
+		if (objectDefinitions.size > 0) runtimeScene = { ...runtimeScene, objectDefinitions };
 		const modelFootprints = modelFootprintsOf(envelope.units.resources.data);
 		if (modelFootprints.size > 0) runtimeScene = { ...runtimeScene, modelFootprints };
 		// The material index is the resources unit's read projection: definitions

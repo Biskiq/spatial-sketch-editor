@@ -10,7 +10,7 @@ import type { LayoutGeometryIssue } from '../../geometry/types';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
-import { reconcileRooms } from '../reconciliation';
+import { reconcileRooms } from '../floor-backed-reconciliation';
 import type { ComponentLineage, RoomIdAllocator } from '../reconciliation-types';
 import type { RoundOperationCorrespondence } from '../round-room';
 import { buildRoundRoomGeometryFromCertified, certifyRoundRoom } from '../round-room';

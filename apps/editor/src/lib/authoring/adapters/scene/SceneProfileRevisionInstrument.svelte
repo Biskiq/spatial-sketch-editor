@@ -237,7 +237,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		max-height: 15rem;
+		min-height: 0;
+		max-height: clamp(4rem, calc(100dvh - 490px), 15rem);
 		overflow: auto;
 	}
 	.anchor {

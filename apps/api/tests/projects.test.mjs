@@ -46,7 +46,7 @@ function oversizedProjectDocument(projectId) {
 	const document = projectDocument('Oversized project', { id: projectId });
 	const layout = {
 		units: 'meters',
-		formatVersion: 15,
+		formatVersion: document.units.layout.data.formatVersion,
 		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],
 		junctions: [
 			{ id: 'j-1', point: [0, 0] },

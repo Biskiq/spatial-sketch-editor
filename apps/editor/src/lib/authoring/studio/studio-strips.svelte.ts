@@ -17,8 +17,12 @@ export function createStudioStrips(input: {
 		const studio = input.controller();
 		if (studio === undefined || !studio.active || input.previewing() || input.lens() !== 'world')
 			return null;
+		const phase = studio.phase;
+		const assembly =
+			phase.kind === 'active' &&
+			studio.roots.some((root) => root.id === phase.rootId && root.assembly);
 		return {
-			phase: studio.phase,
+			phase,
 			origin: studio.origin,
 			context: studio.context,
 			name: studio.rootName,
@@ -29,7 +33,7 @@ export function createStudioStrips(input: {
 			onBackToWorld: () => studio.backToWorld(),
 			onBackToProjects: () => studio.backToProjects(),
 			onOpenInWorld: () => studio.openInWorld(),
-			onPlaceCopy: () => void studio.placeCopyInWorld(),
+			onPlaceCopy: assembly ? undefined : () => void studio.placeCopyInWorld(),
 			placingCopy: studio.placingCopy,
 		};
 	});

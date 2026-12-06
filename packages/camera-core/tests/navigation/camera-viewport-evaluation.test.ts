@@ -690,6 +690,33 @@ describe('view working plane and evaluation identity', () => {
 		expect(degenerate.kind === 'failed' && degenerate.code).toBe('invalid-frame');
 	});
 
+	it('keeps a raised Plan working plane on its orthographic pointer line', () => {
+		// An empty project declares a one-metre scene radius. The Plan eye stands
+		// 100 m above the target, so its near plane sits at +1 m; a raised Wall
+		// horizon at 2.6 m is above that depth-range origin but still on the
+		// pointer's orthographic line. It must remain authorable.
+		const plan = state({
+			reading: 'plan',
+			pose: {
+				target: [0, 0, 0],
+				azimuthRadians: 0,
+				elevationRadians: Math.PI / 2,
+				targetPlaneHeightMeters: 8
+			},
+			sceneRadiusMeters: 1
+		});
+		const evaluation = evaluated(plan);
+		expect(evaluation.renderedReading).toBe('plan');
+		const ray = pointerRay([400, 300], evaluation, evaluation.token);
+		if (ray.kind !== 'ray') throw new Error(`expected a Plan ray, got ${ray.code}`);
+		expect(ray.ray.origin[1]).toBeLessThan(2.6);
+
+		const hit = intersectWorkingPlane(ray.ray, planeAt([0, 2.6, 0]), evaluation, evaluation.token);
+		if (hit.kind !== 'intersected') throw new Error(`expected an intersection, got ${hit.code}`);
+		expect(hit.worldPoint[1]).toBeCloseTo(2.6, 9);
+		expect(hit.distanceMeters).toBeLessThan(0);
+	});
+
 	it('refuses a stale evaluation rather than projecting through superseded matrices', () => {
 		const evaluation = evaluated(state(), RECT, 0, 1);
 		const stale = { ...evaluation.token, evaluationGeneration: 2 };

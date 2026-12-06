@@ -7,14 +7,16 @@
  * distance or a lens: `camera-core`'s `face` intent derives the pose, and its
  * evaluator realises it, so no UI component writes the Camera.
  *
- * Two sources, one rule:
+ * Three sources, one rule:
  *
  * - a **folded Wall** is faced at the station nearest the view centre, on the
  *  side the creator is already looking at (the Plan reading has no eye, so it
  *  faces the Wall's left/Room face);
  * - an **unrolled sheet** is faced as the sheet is displayed right now — its
  *  displayed positions at the current peel amount and side angle, and the
- *  displayed face normal at the pin.
+ *  displayed face normal at the pin;
+ * - a **developed strip panel** is faced on the band the creator is reading,
+ *  from the Room side, never at its hidden canonical Wall.
  *
  * Bounds are the subject's whole extent as a **face footprint**: the axis-aligned
  * extent moved so the side facing the eye lies on the target plane. That keeps a
@@ -31,6 +33,8 @@ import {
 	unfoldDisplayPointAtStation,
 	type WallUnfoldDisplay,
 } from './wall-unfold-pick';
+import { roomUnrollWorldPoint } from './room-unroll-pick';
+import type { RoomUnrollStrip, RoomUnrollWallPanel } from './room-unroll';
 import {
 	wallUnfoldSideTowardCamera,
 	wallUnfoldViewCentreStation,
@@ -221,4 +225,38 @@ export function wallSheetFaceFrame(input: {
 	});
 	if (display === null) return null;
 	return sheetFaceFrame(display, input.state.anchorStation);
+}
+
+/**
+ * A live Room strip panel's own face: its developed body's bounds, squared from
+ * the Room side (`+lateral`), which is the side the band is read from. A panel
+ * with no face refuses with `null`.
+ */
+export function roomUnrollFaceFrame(input: {
+	readonly strip: RoomUnrollStrip;
+	readonly panel: RoomUnrollWallPanel;
+}): WallFaceFrame | null {
+	const min: [number, number, number] = [Infinity, Infinity, Infinity];
+	const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+	for (const vertex of input.panel.mesh.vertices) {
+		const point = roomUnrollWorldPoint(
+			input.strip,
+			input.panel,
+			vertex.sheet,
+			vertex.lateral,
+			vertex.height,
+		);
+		for (let axis = 0; axis < 3; axis += 1) {
+			if (point[axis]! < min[axis]!) min[axis] = point[axis]!;
+			if (point[axis]! > max[axis]!) max[axis] = point[axis]!;
+		}
+	}
+	const bounds = orderedBounds(min, max);
+	if (bounds === null) return null;
+	const normal = unitHorizontal(input.strip.frame.lateral[0], input.strip.frame.lateral[1]);
+	if (normal === null) return null;
+	// The eye reads the band from the Room side, at `+lateral`; `look` runs
+	// eye -> face, so it is the negative lateral.
+	const look: Vec3 = [-normal[0], 0, -normal[2]];
+	return { bounds: facePlaneBounds(bounds, look), look };
 }

@@ -19,7 +19,7 @@ import {
 } from './operations/support';
 import type { SceneOperationRefusal } from './operations/types';
 import { refusal } from './operations/refusals';
-import { rigidPivot } from './rigid';
+import { rigidPivot } from '../scene-rigid';
 import { resolveSceneSupportAtOrBelow } from './support';
 import type { NormalizedPlacementDefinition } from './types';
 import {
@@ -214,6 +214,11 @@ function memberContact(
 			);
 		}
 		return { kind: 'contact', value: admitted.value };
+	}
+	if (entity.kind === 'assembly') {
+		return refusal('ineligible-member', 'Assembly library reuse is unavailable for this object.', [
+			entity.id,
+		]);
 	}
 	const analytical =
 		entity.kind === 'form' ? sceneFormContactMinY(entity.form) : analyticalContactMinY(entity);

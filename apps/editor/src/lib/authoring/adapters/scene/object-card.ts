@@ -406,7 +406,7 @@ export async function deleteSceneObject(
 	entityId: string,
 ): Promise<SceneObjectCardCommandOutcome> {
 	const entity = stageScene(snapshot).entities.find((entry) => entry.id === entityId);
-	if (!isSceneObjectEntity(entity)) {
+	if (!isSceneObjectEntity(entity) && entity?.kind !== 'assembly') {
 		return { kind: 'refused', message: `No object "${entityId}" exists in the accepted source.` };
 	}
 	const outcome = await acceptFormCommand(services, snapshot, entityId, 'delete-one', { entityId });

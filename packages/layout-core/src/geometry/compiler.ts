@@ -35,7 +35,9 @@ import {
 } from './validation';
 import { createQueryGeometryBuilder } from './queries';
 import { DELTA_BUILDERS } from './delta-builders';
-import { compileWallFirstWithPhysicalWalls, floorElevationOf } from './physical-walls';
+import { compileWallFirstWithPhysicalWalls } from './physical-walls';
+import { floorElevationOf } from './level-elevation';
+import { deriveRoomCeilingElevations } from './room-ceiling';
 import {
 	aabbRecord,
 	emitBoundsAabb,
@@ -243,32 +245,11 @@ function compileWallFirstLayoutGeometryOnce(
 		openingHeightLimitBySegmentId[wall.id] = wall.height;
 	}
 
-	// A wall-first Room's ceiling is the derived flat plane
-	// `Level elevation + max(boundary Wall heights)`, computed once here and fed
-	// into the shared Room compile path. The Level supplies only its datum.
-	// An unresolvable boundary is invalid state, not an architecture
-	// to invent a ceiling for — the shared core skips such a Room with a blocking
-	// `room_ceiling_undefined` issue and no fallback.
-	const ceilingElevationByRoomId = new Map<string, number>();
-	for (const room of document.rooms) {
-		const heights: number[] = [];
-		let resolved = room.boundary.length > 0;
-		for (const ref of room.boundary) {
-			const wall = wallById.get(ref.wallId);
-			if (!wall || !Number.isFinite(wall.height)) {
-				resolved = false;
-				break;
-			}
-			heights.push(wall.height);
-		}
-		if (!resolved || heights.length === 0) {
-			// No derived ceiling: the shared core owns the skip + blocking
-			// issue — never a manufactured ceiling.
-			continue;
-		}
-		ceilingElevationByRoomId.set(room.id, firstLevel(document).elevation + Math.max(...heights));
-	}
-
+	const ceilingElevationByRoomId = deriveRoomCeilingElevations(
+		document.rooms,
+		wallById,
+		firstLevel(document).elevation,
+	);
 	// Segment-identity map serving the shared-core room validation
 	// from the chain derivation. One map for all rooms is sound: segment objects
 	// are created fresh per room above, so identity lookup can never alias rooms.

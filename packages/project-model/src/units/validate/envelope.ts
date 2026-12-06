@@ -1,3 +1,4 @@
+import { validateObjectDefinitionUses } from './object-definition';
 import { countWork, p2311Measure } from '@portfolio/layout-core/kernel';
 import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
 import { shippedImage } from '../../materials/catalogue';
@@ -130,6 +131,8 @@ export function validateProjectEnvelopeOnce(
 		return { success: false, issues: reader.issues };
 	}
 	const units: ProjectUnits = { layout, scene, camera, experience, resources };
+	validateObjectDefinitionUses(reader, units, lock.value);
+	if (reader.issues.length > 0) return { success: false, issues: reader.issues };
 	const found = envelopeFindings(units, lock.value);
 	return {
 		success: true,

@@ -19,7 +19,7 @@ import {
 	turnPointAboutPivot,
 	yawMatrix,
 	type RotationMatrix,
-} from '../src/scene-planning/rigid';
+} from '../src/scene-rigid';
 
 const DEGREES = Math.PI / 180;
 const TURNS = [90 * DEGREES, 37 * DEGREES, -0.8, Math.PI];

@@ -67,6 +67,8 @@ import StageMatGround from './StageMatGround.svelte';
 	import { ghostSubjectOf, selectionBodiesOf } from './stage-selection-source';
 	import { subjectWhollyHidden } from '../slice/slice-ghost';
 	import StageWallDevelopment from './StageWallDevelopment.svelte';
+	import StageRoomUnroll from './StageRoomUnroll.svelte';
+	import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
 	import StageWallPin from './StageWallPin.svelte';
 	import StageCelestialDial from './StageCelestialDial.svelte';
 	import type { CelestialDialModel } from '../../look/celestial-dial';
@@ -334,6 +336,8 @@ import StageMatGround from './StageMatGround.svelte';
 	);
 	/** The display sheet owns the canonical body while a Wall is unfolded. */
 	const unfoldedWallId = $derived(wallUnfold.state?.wallId ?? null);
+	/** The Room strip owns its boundary Walls' canonical bodies while it is open. */
+	const roomUnrollWallIds = $derived(roomUnroll.state?.strip.wallIds ?? []);
 	/**
 	 * A lifted overhead is selected through its Room, so the Lift ink reads the same
 	 * subject a floor click selects. No ceiling-specific selection exists in Lift.
@@ -501,7 +505,11 @@ import StageMatGround from './StageMatGround.svelte';
 		<VisitorLayoutShell {geometry} {scene} textureScope={textureScope} plinth={false} doorFrames={false}
 			{textureRevision}
 			treatment={scene.environment?.treatment}
-			hiddenWallIds={unfoldedWallId === null ? alignHiddenWallIds : [unfoldedWallId, ...alignHiddenWallIds]}
+			hiddenWallIds={[
+				...(unfoldedWallId === null ? [] : [unfoldedWallId]),
+				...roomUnrollWallIds,
+				...alignHiddenWallIds
+			]}
 			{liftedRoomIds}
 			{liftedRegionIds}
 			{cutawayWallIds}
@@ -516,6 +524,12 @@ import StageMatGround from './StageMatGround.svelte';
 			selection.reference.subject.id === unfoldedWallId}
 		pinHovered={unfoldPinHovered}
 		pinActive={unfoldPinActive} />
+	<!-- The Room strip: one developed band for a Space's boundary Walls. It is a
+		Canvas child, not a second scene, and never a registered pick root. -->
+	<StageRoomUnroll {geometry}
+		selectedWallId={selection?.reference.domain === 'layout' && selection.reference.subject.kind === 'wall'
+			? selection.reference.subject.id
+			: null} />
 	{#if unfoldedWallId === null && unfoldAnchorPin !== null}
 		<StageWallPin position={unfoldAnchorPin} hovered={unfoldPinHovered} active={unfoldPinActive} />
 	{/if}
@@ -672,7 +686,7 @@ import StageMatGround from './StageMatGround.svelte';
 					metersPerCssPixel={evaluation?.targetPlaneMetersPerCssPixel ?? 0.01}
 					form={ghost.shape.form}
 					position={ghost.center}
-					yaw={ghost.yaw}
+					yaw={ghost.yaw} rotation={ghost.rotation}
 					treatment={ghost.treatment}
 				/>
 			{:else}

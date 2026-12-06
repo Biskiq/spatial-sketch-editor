@@ -89,6 +89,8 @@ function copyVec3(value: readonly [number, number, number]): Vec3 {
  */
 export function templateMemberOf(source: TemplateMemberSource): GroupTemplateMember | null {
 	switch (source.kind) {
+		case 'assembly':
+			return null;
 		case 'artwork':
 			return null;
 		case 'light':

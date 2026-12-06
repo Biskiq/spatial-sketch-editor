@@ -109,6 +109,8 @@ type ClusterRead =
 
 /** An entity a group operation can move rigidly at this moment. */
 export function groupMemberEligible(entity: SceneEntity): boolean {
+	// Group motion captures only Scene records and cannot verify or detach a definition.
+	if (entity.kind === 'assembly') return false;
 	return (
 		entity.kind === 'light' || entity.kind === 'artwork' || floorTransformSupport(entity).supported
 	);

@@ -29,8 +29,8 @@ export type SubjectBaseFloors = {
 /**
  * A compiled record whose vertical values are floor-local.
  *
- * `baseOffset` is a Wall's authored base above its Level datum. Format 15 adds it
- * in ML11b; until then every subject has offset 0 and only this reader changes.
+ * `baseOffset` is a Wall's authored base above its Level datum. Format 15 adds
+ * it; every subject that carries one lifts through this reader.
  */
 export type SubjectBase = {
 	readonly floorId: string;
@@ -101,7 +101,7 @@ function liftedBase(datum: number | null, subject: SubjectBase): number | null {
 /**
  * The world elevation a subject's floor-local values are measured from.
  *
- * The Level datum, plus the Wall's `baseOffset` once ML11b lands. A Scene entity
+ * The Level datum, plus the Wall's authored `baseOffset`. A Scene entity
  * reads the elevation of the qualified surface it rests on instead; that is a
  * Scene-side subject and never reaches this layout-core reader.
  */

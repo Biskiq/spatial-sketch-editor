@@ -26,10 +26,12 @@ import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
 import { createSceneSession, publishSceneSurface, sceneEntityReference, sceneReadingKey, type SceneWritePort } from '$lib/authoring/adapters/scene/placement';
-import { stageLayout, stageScene } from '$lib/authoring/stage/unit-stage-source';
+import { stageEnvelope, stageLayout, stageScene } from '$lib/authoring/stage/unit-stage-source';
 import { createAdapter } from '$lib/authoring/adapters/scene.adapter';
 import { sceneObjectCommands } from '../__fixtures__/scene-object-commands';
 import { sceneObjectCardController } from '$lib/authoring/adapters/scene/object-card';
+import { assemblyOf, changeAssemblyPart, promoteObject } from '$lib/authoring/adapters/scene/assembly-commands';
+import { restingObjectsOnFloorRegion } from '$lib/authoring/adapters/layout/region-resting';
 import { SCENE_OBJECT_MARK } from '$lib/authoring/adapters/scene/object-marks';
 import { armTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
 import { captureUnitSave } from '@portfolio/project-model/units';
@@ -90,7 +92,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 4 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 5 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -164,10 +166,9 @@ describe('card and history', () => {
 			] }, scale: [1, 1, 1], nextKey: 5 } };
 	}
 
-	// A Scene object is one thing wherever it came from: a primitive, a catalogue
-	// model and a drawn form share one Card writer, one action set and one mark
-	// vocabulary. Only sizing differs (a uniform Size, or a form's per-axis rays).
-	it('gives every Scene object kind the same Card, actions and shared marks', async () => {
+	// Primitives and native forms share the object Card and common marks.
+	// Native forms also offer assembly promotion and per-axis size rays.
+	it('shares common Card controls and marks and offers assembly promotion on native forms', async () => {
 		const { facade, host } = await mounted(await supportedProject([boxEntity('box-1', [2, 0.5, 2]), nativeForm('plan', 4)]));
 		mountStageAdapter(facade, host, createAdapter);
 		try {
@@ -194,14 +195,55 @@ describe('card and history', () => {
 			expect(form.summary).toBe(box.summary);
 			expect(form.component).toBe(box.component);
 			expect(form.component).toBeDefined();
-			expect(form.actions).toEqual(box.actions);
+			expect(form.actions).toEqual([...box.actions, 'scene-object-promote']);
 			for (const id of [SCENE_OBJECT_MARK.move, SCENE_OBJECT_MARK.turn, SCENE_OBJECT_MARK.scalePoint, SCENE_OBJECT_MARK.lift]) {
 				expect(box.marks.has(id)).toBe(true);
 				expect(form.marks.has(id)).toBe(true);
 			}
-			// The one kind-specific capability: per-axis rays on a form only.
+			// Per-axis rays belong to native forms.
 			expect(form.marks.has('scene-form-mark-width')).toBe(true);
 			expect(box.marks.has('scene-form-mark-width')).toBe(false);
+		} finally { facade.dispose(); }
+	});
+
+	it('counts the exact assembly contact and leaves source, locks and Undo unchanged for an identical part edit', async () => {
+		const root = { ...nativeForm('plan', 4), position: [4, 1.6, 3] as Vec3 };
+		const { facade, host } = await mounted(await supportedProject([root], undefined, {
+			footprint: [[2, 1], [5, 1], [5, 4], [2, 4]],
+			elevation: 0.6
+		}));
+		mountStageAdapter(facade, host, createAdapter);
+		const services = createStageAdapterServices(facade, host);
+		const platform = stageLayout(facade.snapshot()).regions[0]!.id;
+		const count = () => restingObjectsOnFloorRegion(facade.snapshot(), platform);
+		try {
+			expect(await promoteObject(services, root.id)).toMatchObject({ kind: 'installed' });
+			const elevated = facade.snapshot();
+			const part = assemblyOf(elevated, root.id)!.definition.components[0]!;
+			expect(count()).toBe(0);
+
+			const resting = { ...part, position: [0, -1, 0] as Vec3 };
+			expect(await changeAssemblyPart(services, elevated, root.id, part.id, 'revise', resting))
+				.toMatchObject({ kind: 'installed' });
+			expect(count()).toBe(1);
+			const accepted = facade.snapshot();
+			const source = stageEnvelope(accepted);
+			const history = host.history();
+
+			// A value-identical clone exercises the planner, independent of Card input guards.
+			const result = await changeAssemblyPart(
+				services, accepted, root.id, part.id, 'revise', structuredClone(resting),
+			);
+			expect(result).toMatchObject({ kind: 'no-op', revision: accepted.acceptedRevision });
+			expect(facade.snapshot()).toBe(accepted);
+			expect(stageEnvelope(facade.snapshot()).units.resources).toBe(source.units.resources);
+			expect(stageEnvelope(facade.snapshot()).dependencyLock).toBe(source.dependencyLock);
+			expect(host.history()).toEqual(history);
+
+			expect((await host.undo()).kind).toBe('installed');
+			expect(count()).toBe(0);
+			expect((await host.redo()).kind).toBe('installed');
+			expect(count()).toBe(1);
 		} finally { facade.dispose(); }
 	});
 

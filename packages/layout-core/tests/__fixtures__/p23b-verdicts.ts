@@ -52,6 +52,17 @@
  * digest moved again. Each value below was re-derived from
  * `serializeWallFirstLayoutDocument` at format 12; shape, topology and compiler
  * issue expectations are unchanged.
+ *
+ * ML11B FORMAT 15 RE-DERIVATION (2026-12-05). The additive Wall `baseOffset`
+ * schema bump moves the serialized `formatVersion`, so every canonical digest
+ * moved again. Each value below was re-derived from
+ * `serializeWallFirstLayoutDocument` at format 15; shape, topology and compiler
+ * issue expectations are unchanged.
+ *
+ * SP3 FORMAT 16 RE-DERIVATION (2026-12-05). The additive Room `floorRegionId`
+ * schema bump moves the serialized `formatVersion` again; each value below was
+ * re-derived from `serializeWallFirstLayoutDocument` at format 16. Shape,
+ * topology and compiler issue expectations are unchanged.
  */
 import type { P23BCorrectnessCaseId } from './p23b-fixtures';
 

@@ -3,7 +3,7 @@ import { countWork } from '../kernel/work-observer';
 import type { LayoutGeometryIssue } from '../geometry/types';
 import { validateWallFirstOpeningSet } from '../wall/opening-set';
 import { composeSpaceBoundary, roomBoundaryPolygon } from '../room/reconciliation-boundary';
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineCarriesPoint, wallCenterlineSamples } from '../wall/centerline';
 import { isClosedWall } from '../wall/closed-wall';
@@ -24,6 +24,8 @@ import { segmentPlanBox, sharedJunctionIds, wallEndpoints } from '../precision/d
 import type { WallFirstArchitectureCandidatePair } from '../precision/types';
 import { POINT_EPSILON } from '../vec2';
 import { detectWallCurveTopologyCrossings, topologyFailure } from './curve-crossings';
+import { hasSingleBaseClass, roomBaseClass, validateBaseClasses, wallBase } from './base-class';
+import { validateCrossClassPlanarity, type WallClassIndex } from './cross-class-planarity';
 
 /**
  * The one canonical **wall-first topology gate** for wall-first candidates:
@@ -59,6 +61,12 @@ import { detectWallCurveTopologyCrossings, topologyFailure } from './curve-cross
  * in DIFFERENT components. Labelling is the same general Wall/Junction test the
  * reconciliation authorization uses, never a second connectivity recipe, so every
  * same-component verdict this gate produced before is still produced.
+ *
+ * BASE CLASSES (ML11a). Every Junction joins Walls of one base, so a component lies
+ * in one base class and every pair it relates has overlapping bands: the band gate
+ * is the identity on the component-scoped stages. Pairs from two classes are
+ * related only when their bands overlap, by `validateCrossClassPlanarity`. On a
+ * one-class Level (every admitted document until ML11b) both added stages are silent.
  */
 export type WallFirstTopologyOptions = {
 	/** Only the closed-Wall pair check is scoped by an edit. */
@@ -81,6 +89,12 @@ export type WallFirstTopologyOptions = {
 	 * production code.
 	 */
 	disableExtentPruneForTest?: boolean;
+	/**
+	 * A maintained Level Wall class index, supplied by a scoped pass. It is built
+	 * once per baseline by the architecture verdict scope; the pass then samples
+	 * only its subject Walls instead of every Wall of the Level.
+	 */
+	wallClassIndex?: WallClassIndex;
 };
 
 /**
@@ -162,6 +176,8 @@ export function validateClosedWallContacts(
 		if (!samples.has(wall.id)) samples.set(wall.id, sample(wall));
 		return samples.get(wall.id);
 	};
+	// ML11a: a different-base pair is the cross-class stage's (band gate, `wall_crossing`).
+	const oneClass = hasSingleBaseClass(document.walls);
 	for (const closed of document.walls) {
 		if (!isClosedWall(closed)) continue;
 		const seam = junctionPointById.get(closed.startJunctionId);
@@ -170,6 +186,7 @@ export function validateClosedWallContacts(
 			if (other.id === closed.id) continue;
 			if (affectedWallIds && !affectedWallIds.has(closed.id) && !affectedWallIds.has(other.id))
 				continue;
+			if (!oneClass && wallBase(closed) !== wallBase(other)) continue;
 			if (
 				other.startJunctionId === closed.startJunctionId ||
 				other.endJunctionId === closed.startJunctionId
@@ -253,6 +270,11 @@ export function validateWallFirstTopologyPass(
 	const junctionPointById = new Map(
 		document.junctions.map((junction) => [junction.id, junction.point] as const),
 	);
+
+	// ML11b: a scoped pass re-runs the class rules for its touched Walls.
+	const classScope = subject ? { wallIds: new Set(subject.wallIds) } : undefined;
+	const classIssue = validateBaseClasses(document, classScope);
+	if (classIssue) return classIssue;
 
 	const closedContact = validateClosedWallContacts(
 		document,
@@ -440,68 +462,20 @@ export function validateWallFirstTopologyPass(
 		);
 	}
 
+	// Band-gated planarity between base classes (ML11a); silent on one class.
+	const crossClass = validateCrossClassPlanarity(
+		document,
+		junctionPointById,
+		options.sampling,
+		subject ? new Set(subject.wallIds) : undefined,
+		options.wallClassIndex,
+	);
+	if (crossClass) return crossClass;
+
+	const singleClass = hasSingleBaseClass(walls);
 	for (const room of subject && !subject.evaluateRooms ? [] : walledSpaces(document)) {
-		// An open Space's cycle is Walls + virtual edges; its closure is proven by
-		// composing that mixed sequence, not by the Wall-only chain below.
-		if (room.virtualEdges.length > 0) {
-			const composed = composeSpaceBoundary(document, room);
-			if (composed.kind === 'failed') {
-				return topologyFailure(room.id, undefined, composed.issue.message);
-			}
-			if (composed.edges.length < 3) {
-				return topologyFailure(
-					room.id,
-					undefined,
-					`Room '${room.id}' needs at least three boundary edges`,
-				);
-			}
-			if (!roomBoundaryPolygon(document, room.id)) {
-				return topologyFailure(room.id, undefined, `Room '${room.id}' has no resolvable outline`);
-			}
-			continue;
-		}
-		// A closed Wall contributes ONE oriented ref but many sampled vertices, and
-		// a two-Wall curved lens contributes TWO refs and a bounded polygon. The
-		// floor is resolved vertices, not Wall-ref count. Resolve the polygon before
-		// refusing a short boundary, so only a genuinely degenerate loop fails.
-		if (room.boundary.length < 3) {
-			const roomPolygon = roomBoundaryPolygon(document, room.id);
-			if (!roomPolygon || roomPolygon.length < 3) {
-				return topologyFailure(
-					room.id,
-					undefined,
-					`Room '${room.id}' needs at least three boundary Walls`,
-				);
-			}
-		}
-		let previousEnd: string | undefined;
-		let firstStart: string | undefined;
-		for (const [index, ref] of room.boundary.entries()) {
-			const wall = wallById.get(ref.wallId);
-			// Format 6 accepts any existing Wall as a Room boundary, so a reference to
-			// a Wall the candidate does not contain is refused here rather than read as
-			// if it existed.
-			if (!wall) {
-				return topologyFailure(
-					room.id,
-					ref.wallId,
-					`Room '${room.id}' references unknown Wall '${ref.wallId}'`,
-				);
-			}
-			const start = ref.direction === 'forward' ? wall.startJunctionId : wall.endJunctionId;
-			const end = ref.direction === 'forward' ? wall.endJunctionId : wall.startJunctionId;
-			if (index === 0) firstStart = start;
-			if (previousEnd !== undefined && previousEnd !== start) {
-				return topologyFailure(
-					room.id,
-					ref.wallId,
-					`Room '${room.id}' boundary is disconnected at Wall '${ref.wallId}'`,
-				);
-			}
-			previousEnd = end;
-		}
-		if (previousEnd !== firstStart)
-			return topologyFailure(room.id, undefined, `Room '${room.id}' boundary is not closed`);
+		const roomIssue = roomTopologyIssue(document, room, wallById, singleClass);
+		if (roomIssue) return roomIssue;
 	}
 
 	if (options.openingSet !== 'defer') {
@@ -526,5 +500,86 @@ export function validateWallFirstTopologyPass(
 			return topologyFailure(openingIssue.openingId, openingIssue.wallId, openingIssue.message);
 		}
 	}
+	return undefined;
+}
+
+/** One Room's or Space's own topology: its class, closure and boundary references. */
+function roomTopologyIssue(
+	document: LayoutDocumentWallFirst,
+	room: LayoutWallFirstRoom,
+	wallById: ReadonlyMap<string, LayoutWall>,
+	singleClass: boolean,
+): LayoutGeometryIssue | undefined {
+	// A Space bounded by two classes closes against another class's Wall:
+	// borrowed-boundary work (§12.1), not a base class.
+	if (!singleClass && roomBaseClass(room, wallById) === 'mixed') {
+		return {
+			path: `rooms.${room.id}`,
+			code: 'space_mixed_base',
+			message: `Room '${room.id}' is bounded by Walls on different bases`,
+			targetId: room.id,
+		};
+	}
+	// An open Space's cycle is Walls + virtual edges; its closure is proven by
+	// composing that mixed sequence, not by the Wall-only chain below.
+	if (room.virtualEdges.length > 0) {
+		const composed = composeSpaceBoundary(document, room);
+		if (composed.kind === 'failed') {
+			return topologyFailure(room.id, undefined, composed.issue.message);
+		}
+		if (composed.edges.length < 3) {
+			return topologyFailure(
+				room.id,
+				undefined,
+				`Room '${room.id}' needs at least three boundary edges`,
+			);
+		}
+		if (!roomBoundaryPolygon(document, room.id)) {
+			return topologyFailure(room.id, undefined, `Room '${room.id}' has no resolvable outline`);
+		}
+		return undefined;
+	}
+	// A closed Wall contributes ONE oriented ref but many sampled vertices, and
+	// a two-Wall curved lens contributes TWO refs and a bounded polygon. The
+	// floor is resolved vertices, not Wall-ref count. Resolve the polygon before
+	// refusing a short boundary, so only a genuinely degenerate loop fails.
+	if (room.boundary.length < 3) {
+		const roomPolygon = roomBoundaryPolygon(document, room.id);
+		if (!roomPolygon || roomPolygon.length < 3) {
+			return topologyFailure(
+				room.id,
+				undefined,
+				`Room '${room.id}' needs at least three boundary Walls`,
+			);
+		}
+	}
+	let previousEnd: string | undefined;
+	let firstStart: string | undefined;
+	for (const [index, ref] of room.boundary.entries()) {
+		const wall = wallById.get(ref.wallId);
+		// Format 6 accepts any existing Wall as a Room boundary, so a reference to
+		// a Wall the candidate does not contain is refused here rather than read as
+		// if it existed.
+		if (!wall) {
+			return topologyFailure(
+				room.id,
+				ref.wallId,
+				`Room '${room.id}' references unknown Wall '${ref.wallId}'`,
+			);
+		}
+		const start = ref.direction === 'forward' ? wall.startJunctionId : wall.endJunctionId;
+		const end = ref.direction === 'forward' ? wall.endJunctionId : wall.startJunctionId;
+		if (index === 0) firstStart = start;
+		if (previousEnd !== undefined && previousEnd !== start) {
+			return topologyFailure(
+				room.id,
+				ref.wallId,
+				`Room '${room.id}' boundary is disconnected at Wall '${ref.wallId}'`,
+			);
+		}
+		previousEnd = end;
+	}
+	if (previousEnd !== firstStart)
+		return topologyFailure(room.id, undefined, `Room '${room.id}' boundary is not closed`);
 	return undefined;
 }

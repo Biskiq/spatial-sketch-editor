@@ -19,6 +19,7 @@ import { createPlanBoxIndex, type PlanBox } from '../world/plan-box-index';
 import { roomBoundaryPolygon } from './reconciliation-boundary';
 import { spacePairIssue } from './space-outline';
 import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
+import { roomBaseClass } from '../topology/base-class';
 
 export {
 	polygonContainsPolygon,
@@ -42,6 +43,14 @@ export type SpacePlacementIssue = {
 export function spacePlacementIssues(document: LayoutDocumentWallFirst): SpacePlacementIssue[] {
 	const openRooms = document.rooms.filter((room) => room.virtualEdges.length > 0);
 	if (openRooms.length === 0) return [];
+	// ML11b — placement is per base class: an open Space above a Room on another
+	// base may share plan area, because their floors are different surfaces.
+	// `space_mixed_base` refuses a Space whose own boundary spans classes, so an
+	// unresolved or mixed class keeps the conservative all-pairs comparison.
+	const wallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));
+	const baseClassByRoomId = new Map(
+		document.rooms.map((room) => [room.id, roomBaseClass(room, wallById)] as const),
+	);
 	// Compose each resolvable outline once, then prune the room pairs by their
 	// plan boxes. A pair whose boxes do not overlap cannot share interior area,
 	// so the predicate still sees every pair it could accept. This uses the
@@ -67,6 +76,16 @@ export function spacePlacementIssues(document: LayoutDocumentWallFirst): SpacePl
 		for (const second of boxIndex.overlaps(indexedRooms[first]!.box)) {
 			if (second <= first) continue;
 			const b = indexedRooms[second]!.room;
+			const baseA = baseClassByRoomId.get(a.id);
+			const baseB = baseClassByRoomId.get(b.id);
+			if (
+				baseA !== undefined &&
+				baseB !== undefined &&
+				baseA !== 'mixed' &&
+				baseB !== 'mixed' &&
+				baseA !== baseB
+			)
+				continue;
 			const verdict = spacePairIssue(
 				polygonA,
 				indexedRooms[second]!.polygon,

@@ -1,4 +1,6 @@
+import { readCircleRoomPayload, type CircleRoomCreatePayload } from './circle-payload';
 import { drawingRefusalWords } from './refusals';
+import { readHorizonPayload } from './horizon-payload';
 /**
  * The two bounded F.4 operations drawing adds.
  *
@@ -63,14 +65,23 @@ import {
 	readCapturedOperation,
 	registerLayoutSurfaceLineage,
 } from './precision';
+import {
+	LAYOUT_WALL_CHAIN_COMMIT_KIND,
+	LAYOUT_WALL_DELETE_KIND,
+	type WallChainCommitPayload,
+	type WallChainCommitPoint,
+} from './drawing-intents';
 import { createRoundRoomPlanners } from './round-room-planners';
 
-// The Opening operations address their host through the same reference and
-// captured-identity readers; these stay reachable from the drawing module.
-export { layoutSubjectReference, readCapturedOperation } from './precision';
+export {
+	LAYOUT_WALL_CHAIN_COMMIT_KIND,
+	LAYOUT_WALL_DELETE_KIND,
+	wallChainCommitIntent,
+	wallDeleteIntent,
+} from './drawing-intents';
+export type { WallChainCommitPayload, WallChainCommitPoint } from './drawing-intents';
+export type { CircleRoomCreatePayload } from './circle-payload';
 
-export const LAYOUT_WALL_CHAIN_COMMIT_KIND = 'layout-wall-chain-commit';
-export const LAYOUT_WALL_DELETE_KIND = 'layout-wall-delete';
 /** One centre → rim Circle gesture becomes one closed Wall and one Room. */
 export const LAYOUT_CIRCLE_ROOM_CREATE_KIND = 'layout-circle-room-create';
 /** Exact radius edit on a closed Wall, preserving Opening stations. */
@@ -78,24 +89,9 @@ export const LAYOUT_CIRCLE_RADIUS_KIND = 'layout-circle-radius';
 /** A circular Wall's body drag is one rigid translation. */
 export const LAYOUT_CIRCLE_TRANSLATE_KIND = 'layout-circle-translate';
 
-/** One draft vertex as the intent carries it: exact coordinates, no display units. */
-export type WallChainCommitPoint = LayoutVec2;
-
-export type WallChainCommitPayload = {
-	readonly points: readonly WallChainCommitPoint[];
-	readonly close: boolean;
-	readonly junctionSnaps: readonly { readonly pointIndex: number; readonly junctionId: string }[];
-	readonly hostSnaps: readonly { readonly pointIndex: number; readonly wallId: string }[];
-	/** `null` when the chain uses the canonical authoring default. */
-	readonly thickness: number | null;
-	/** `null` when the chain resolves the birth height canonically. */
-	readonly height: number | null;
-	/**
-	 * A3 — the one drawn Arc leg, or `null`/absent for a straight chain. The
-	 * payload stays the same operation: one chain, one candidate, one history entry.
-	 */
-	readonly arc?: WallChainArc | null;
-};
+// The Opening operations address their host through the same reference and
+// captured-identity readers; these stay reachable from the drawing module.
+export { layoutSubjectReference, readCapturedOperation } from './precision';
 
 function refused(message: string): PlannerOutcome<ProjectEnvelope> {
 	return { kind: 'rejected', code: 'invalid-value', message, diagnostics: [] };
@@ -115,7 +111,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly message: string } {
 	if (!isRecord(payload)) return { message: 'The chain commit payload must be an object.' };
-	const expected = ['points', 'close', 'junctionSnaps', 'hostSnaps', 'thickness', 'height', 'arc'];
+	const expected = [
+		'points',
+		'close',
+		'junctionSnaps',
+		'hostSnaps',
+		'thickness',
+		'height',
+		'baseOffset',
+		'maxHeight',
+		'arc',
+	];
 	const required = ['points', 'close', 'junctionSnaps', 'hostSnaps', 'thickness', 'height'];
 	const unknown = Object.keys(payload).filter((key) => !expected.includes(key));
 	if (unknown.length > 0)
@@ -192,6 +198,8 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		return { message: 'Chain thickness must be null or a finite positive number.' };
 	if (height === undefined)
 		return { message: 'Chain height must be null or a finite positive number.' };
+	const horizon = readHorizonPayload(payload, 'Chain');
+	if ('message' in horizon) return horizon;
 	const readArc = (value: unknown): WallChainArc | null | { readonly message: string } => {
 		if (value === null) return null;
 		if (!isRecord(value)) return { message: 'A chain arc must be an object or null.' };
@@ -226,6 +234,8 @@ function readChainPayload(payload: unknown): WallChainCommitPayload | { readonly
 		hostSnaps: hostSnaps as readonly { pointIndex: number; wallId: string }[],
 		thickness,
 		height,
+		...(horizon.baseOffset === undefined ? {} : { baseOffset: horizon.baseOffset }),
+		...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 		arc,
 	};
 }
@@ -247,6 +257,8 @@ function wallChainCommitPlanner(): DomainPlanner<ProjectEnvelope> {
 		const captured = readCapturedOperation(request);
 		if ('kind' in captured) return captured;
 		const { capture, levelId } = captured;
+		const baseOffset = payload.baseOffset;
+		const maxHeight = payload.maxHeight;
 		const baseline = request.snapshot.domain.source.units.layout.data;
 		// The drawing policy refuses before the planner builds a candidate, so an
 		// intent that bypassed the live preview still cannot author permitted-looking
@@ -268,6 +280,8 @@ function wallChainCommitPlanner(): DomainPlanner<ProjectEnvelope> {
 			levelId,
 			endpointJunctionSnaps: payload.junctionSnaps,
 			endpointHostSnaps: payload.hostSnaps,
+			...(baseOffset === undefined ? {} : { baseOffset }),
+			...(maxHeight === undefined ? {} : { maxHeight }),
 			...(payload.thickness === null ? {} : { thickness: payload.thickness }),
 			...(payload.height === null ? {} : { height: payload.height }),
 			...(payload.arc === null || payload.arc === undefined ? {} : { arc: payload.arc }),
@@ -674,53 +688,6 @@ function wallDeletePlanner(): DomainPlanner<ProjectEnvelope> {
 	});
 }
 
-/** Circle payload: exact centre and rim points plus optional Wall dimensions. */
-export type CircleRoomCreatePayload = {
-	readonly center: LayoutVec2;
-	readonly rim: LayoutVec2;
-	readonly thickness: number | null;
-	readonly height: number | null;
-};
-
-function readCircleRoomPayload(
-	payload: unknown,
-): CircleRoomCreatePayload | { readonly message: string } {
-	if (!isRecord(payload)) return { message: 'The Circle payload must be an object.' };
-	const expected = ['center', 'rim', 'thickness', 'height'];
-	const unknown = Object.keys(payload).filter((key) => !expected.includes(key));
-	if (unknown.length > 0)
-		return { message: `The Circle payload cannot carry ${unknown.join(', ')}.` };
-	for (const key of expected) {
-		if (!(key in payload)) return { message: `The Circle payload is missing "${key}".` };
-	}
-	const point = (value: unknown): LayoutVec2 | null => {
-		if (!Array.isArray(value) || value.length !== 2) return null;
-		const [x, z] = value as unknown[];
-		return typeof x === 'number' &&
-			typeof z === 'number' &&
-			Number.isFinite(x) &&
-			Number.isFinite(z)
-			? [x, z]
-			: null;
-	};
-	const center = point(payload.center);
-	const rim = point(payload.rim);
-	if (center === null || rim === null)
-		return { message: 'A Circle needs finite centre and rim [x, z] points.' };
-	const optional = (value: unknown): number | null | undefined => {
-		if (value === null) return null;
-		if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
-		return undefined;
-	};
-	const thickness = optional(payload.thickness);
-	const height = optional(payload.height);
-	if (thickness === undefined)
-		return { message: 'Circle thickness must be null or a finite positive number.' };
-	if (height === undefined)
-		return { message: 'Circle height must be null or a finite positive number.' };
-	return { center, rim, thickness, height };
-}
-
 function circleRoomCreatePlanner(): DomainPlanner<ProjectEnvelope> {
 	return layoutPlanner(LAYOUT_CIRCLE_ROOM_CREATE_KIND, (request) => {
 		const payload = readCircleRoomPayload(request.intent.payload);
@@ -738,6 +705,8 @@ function circleRoomCreatePlanner(): DomainPlanner<ProjectEnvelope> {
 			roomNamePrefix: 'Room',
 			...(payload.thickness === null ? {} : { thickness: payload.thickness }),
 			...(payload.height === null ? {} : { height: payload.height }),
+			...(payload.baseOffset === undefined ? {} : { baseOffset: payload.baseOffset }),
+			...(payload.maxHeight === undefined ? {} : { maxHeight: payload.maxHeight }),
 		});
 		if (plan.kind === 'rejected') {
 			return {
@@ -916,6 +885,8 @@ export function circleRoomCreateIntent(input: {
 			rim: [input.payload.rim[0], input.payload.rim[1]],
 			thickness: input.payload.thickness,
 			height: input.payload.height,
+			...(input.payload.baseOffset === undefined ? {} : { baseOffset: input.payload.baseOffset }),
+			...(input.payload.maxHeight === undefined ? {} : { maxHeight: input.payload.maxHeight }),
 		},
 		capturedInputs: [layoutWorkingLevelInput(input.levelId), layoutIdCaptureInput(input.capture)],
 		allocatedIds: [],
@@ -976,81 +947,6 @@ export function circleTranslateIntent(input: {
 		],
 		payload: { wallId: input.wallId, deltaX: input.delta[0], deltaZ: input.delta[1] },
 		capturedInputs: [layoutWorkingLevelInput(input.levelId)],
-		allocatedIds: [],
-	};
-}
-
-/** The F.4 intent for one chain commit, with its captured identity and level. */
-export function wallChainCommitIntent(input: {
-	readonly payload: WallChainCommitPayload;
-	readonly capture: LayoutIdCapture;
-	readonly operationId: string;
-	readonly projectId: string;
-	readonly revisionId: string;
-	readonly contentRevision: string;
-	readonly levelId: string;
-}): AuthoringIntent {
-	return {
-		version: 1,
-		kind: LAYOUT_WALL_CHAIN_COMMIT_KIND,
-		operationId: input.operationId,
-		expectedRevision: { projectId: input.projectId, revisionId: input.revisionId },
-		targets: [],
-		payload: {
-			points: input.payload.points.map((point) => [point[0], point[1]]),
-			close: input.payload.close,
-			junctionSnaps: input.payload.junctionSnaps.map((snap) => ({
-				pointIndex: snap.pointIndex,
-				junctionId: snap.junctionId,
-			})),
-			hostSnaps: input.payload.hostSnaps.map((snap) => ({
-				pointIndex: snap.pointIndex,
-				wallId: snap.wallId,
-			})),
-			thickness: input.payload.thickness,
-			height: input.payload.height,
-			...(input.payload.arc === null || input.payload.arc === undefined
-				? {}
-				: {
-						arc: {
-							pointIndex: input.payload.arc.pointIndex,
-							apex: [input.payload.arc.apex[0], input.payload.arc.apex[1]],
-						},
-					}),
-		},
-		// The capture and the working level are the **canonical** captured inputs, not a
-		// phase-local encoding: the planner reads them through the same readers every
-		// other Layout operation uses, so a replay reproduces the same ids.
-		capturedInputs: [layoutWorkingLevelInput(input.levelId), layoutIdCaptureInput(input.capture)],
-		allocatedIds: [],
-	};
-}
-
-/** The F.4 intent for one Wall deletion, addressed at the Wall it deletes. */
-export function wallDeleteIntent(input: {
-	readonly wallId: string;
-	readonly capture: LayoutIdCapture;
-	readonly operationId: string;
-	readonly projectId: string;
-	readonly revisionId: string;
-	readonly contentRevision: string;
-	readonly levelId: string;
-}): AuthoringIntent {
-	return {
-		version: 1,
-		kind: LAYOUT_WALL_DELETE_KIND,
-		operationId: input.operationId,
-		expectedRevision: { projectId: input.projectId, revisionId: input.revisionId },
-		targets: [
-			layoutSubjectReference({
-				kind: 'wall',
-				id: input.wallId,
-				contentRevision: input.contentRevision,
-				levelId: input.levelId,
-			}),
-		],
-		payload: { wallId: input.wallId },
-		capturedInputs: [layoutWorkingLevelInput(input.levelId), layoutIdCaptureInput(input.capture)],
 		allocatedIds: [],
 	};
 }

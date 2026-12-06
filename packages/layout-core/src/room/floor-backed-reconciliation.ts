@@ -1,11 +1,13 @@
 /**
  * SP3 · floor-backed Spaces never take part in Wall reconciliation (FB6).
  *
- * A floor-backed Space's outline follows a floor Region, not Walls, so no Wall
- * edit can carry, split, merge or retire it. This entry partitions them out of
- * the baseline and candidate Room lists, runs the Wall-composed reconciliation
- * on walled Spaces only, and carries every floor-backed Space through verbatim
- * (listed in `carriedRoomIds`, after the walled carries).
+ * Every planner reconciles through this entry. A floor-backed Space's outline
+ * follows a floor Region, not Walls, so no Wall edit can carry, split, merge or
+ * retire it. This entry partitions them out of the baseline and candidate Room
+ * lists, runs the per-base-class Wall reconciliation (ML11a) on walled Spaces
+ * only, and carries every floor-backed Space through verbatim (listed in
+ * `carriedRoomIds`, after the walled carries) at its baseline index, so a Wall
+ * edit never reorders the Room list.
  *
  * The allocator still sees the floor-backed Spaces, so a Room born by the
  * operation can never take one's id or name. Object and portal references to a
@@ -14,7 +16,7 @@
  */
 import { countWork } from '../kernel/work-observer';
 import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
-import { reconcileWalledRooms } from './reconciliation';
+import { reconcileRooms as reconcileWalledRooms } from './base-class-reconciliation';
 import type { ReconciliationResult, RoomIdAllocator } from './reconciliation-types';
 
 type ReconcileOptions = Parameters<typeof reconcileWalledRooms>[0];
@@ -60,7 +62,7 @@ export function reconcileRooms(options: ReconcileOptions): ReconciliationResult 
 		...result,
 		document: {
 			...result.document,
-			rooms: [...result.document.rooms, ...floorBacked],
+			rooms: atBaselineIndex(result.document.rooms, options.baseline.rooms),
 		},
 		// Carried means preserved verbatim; a floor-backed Space always is.
 		carriedRoomIds: [...result.carriedRoomIds, ...floorBackedIds],
@@ -73,6 +75,18 @@ export function reconcileRooms(options: ReconcileOptions): ReconciliationResult 
  * geometry; never persisted).
  */
 export const reconcileRoomsWithGeometry = reconcileRooms;
+
+/** Re-insert each floor-backed Space at its baseline index (clamped), in order. */
+function atBaselineIndex(
+	walled: readonly LayoutWallFirstRoom[],
+	baseline: readonly LayoutWallFirstRoom[],
+): LayoutWallFirstRoom[] {
+	const rooms = [...walled];
+	baseline.forEach((room, index) => {
+		if (isFloorBacked(room)) rooms.splice(Math.min(index, rooms.length), 0, room);
+	});
+	return rooms;
+}
 
 function isFloorBacked(room: LayoutWallFirstRoom): boolean {
 	return room.floorRegionId !== undefined;

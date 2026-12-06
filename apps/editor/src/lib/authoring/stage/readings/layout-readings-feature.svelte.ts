@@ -30,12 +30,14 @@ export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 	});
 	const lifetime = createLayoutReadingsLifecycle({
 		clearFace: wallFace.clear,
+		clearRoomUnroll: unfold.clearRoomUnroll,
 		clearLift: lift.clear,
 		clearSlice: slice.clear,
 		resetCutaway: cutaway.reset,
 		clearCutawayFailures: cutaway.clearFailures,
 		installEffects: [
 			unfold.attachAnchor,
+			unfold.attachRoomSync,
 			cutaway.attachPreviewHold,
 			slice.attachMirror,
 			cutaway.attachClassification,
@@ -69,6 +71,8 @@ export function createLayoutReadingsFeature(deps: LayoutReadingsDependencies) {
 			setCutawayHeld: cutaway.setHeld,
 		},
 		escape: {
+			roomUnrollActive: unfold.roomUnrollActive,
+			putBackRoomUnroll: unfold.putBackRoom,
 			liftActive: lift.active,
 			putBackLift: lift.putBack,
 			sliceActive: slice.active,

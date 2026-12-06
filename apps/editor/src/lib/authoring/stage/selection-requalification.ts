@@ -217,9 +217,22 @@ export function requalifySelectionEntry(
 function unrelatedEntry(entry: StageSelectionEntry, next: StageReadSnapshot): EntryRequalification {
 	const revision = entry.reference.revision;
 	const current = next.domain.unitRevisions[entry.reference.domain as UnitDomain];
-	if (revision.kind !== 'exact' || current === undefined || revision.contentRevision !== current)
+	const part =
+		entry.reference.domain === 'scene' &&
+		entry.reference.subject.kind === 'entity' &&
+		entry.reference.componentId !== null;
+	if (
+		revision.kind !== 'exact' ||
+		current === undefined ||
+		(!part && revision.contentRevision !== current)
+	)
 		return { kind: 'cleared', reason: 'no-correspondence' };
-	const resolved = resolveReference(entry.reference, next.domain.references);
+	const resolved = resolveReference(
+		part
+			? { ...entry.reference, revision: { kind: 'exact', contentRevision: current } }
+			: entry.reference,
+		next.domain.references,
+	);
 	if (resolved.kind !== 'resolved') return { kind: 'cleared', reason: 'no-correspondence' };
 	const reference = canonicalReference(resolved.subject);
 	const representation = entry.representation

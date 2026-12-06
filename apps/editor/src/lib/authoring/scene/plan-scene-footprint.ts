@@ -12,6 +12,7 @@ import type {
 } from '@portfolio/project-model/scene';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import type { Asset } from '$lib/types/assets';
+import { componentForm, type ObjectDefinition } from '@portfolio/project-model/scene-planning';
 import type { Vec3 } from '$lib/types/scene';
 import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { geometryId } from '@portfolio/layout-core/geometry';
@@ -27,6 +28,7 @@ const CIRCLE_STEPS = 32;
 export type PlanSceneFootprint = {
 	key: string;
 	entityId: string;
+	componentId?: string;
 	kind: 'model' | 'primitive' | 'form';
 	/**
 	 * The entity's own world Y, used only to project a Plan visibility probe onto
@@ -77,7 +79,9 @@ export type PlanSceneFootprintOptions = {
 export function buildPlanSceneFootprintProjection(
 	// `SceneDocument` and the Camera-free Scene 2 unit share the entity records
 	// this projection reads; naming only that member keeps both callers exact.
-	document: Pick<SceneDocument, 'entities'>,
+	document: Pick<SceneDocument, 'entities'> & {
+		readonly objectDefinitions?: ReadonlyMap<string, ObjectDefinition>;
+	},
 	options: PlanSceneFootprintOptions = {},
 ): PlanSceneProjection {
 	const assetById = options.assetById ?? getAssetById;
@@ -85,6 +89,27 @@ export function buildPlanSceneFootprintProjection(
 
 	for (const entity of document.entities) {
 		if (entity.kind === 'light' || entity.kind === 'artwork') continue;
+		if (entity.kind === 'assembly') {
+			for (const component of document.objectDefinitions?.get(entity.id)?.components ?? []) {
+				const form = componentForm(entity, component);
+				const points = projectFormFootprint(form);
+				if (points === null) continue;
+				const presentation = options.presentationForEntity?.(entity.id);
+				footprints.push({
+					key: geometryId(['plan', 'scene-footprint', entity.id, component.id]),
+					entityId: entity.id,
+					componentId: component.id,
+					kind: 'form',
+					worldY: form.position[1],
+					points,
+					...(form.rotation[0] !== 0 || form.rotation[2] !== 0
+						? { polygons: tiltedFormPolygons(form) }
+						: {}),
+					...(presentation ? { presentation } : {}),
+				});
+			}
+			continue;
+		}
 		if (entity.kind === 'form') {
 			// A form's ring is already the evaluated, source-scaled footprint, so it
 			// is transformed by yaw and translation only: applying the entity scale

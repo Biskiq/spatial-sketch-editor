@@ -30,7 +30,7 @@ import {
 	rigidTurnPosition,
 	rigidTurnRotation,
 	rigidYawAdd,
-} from './rigid';
+} from '../scene-rigid';
 
 export type SceneGroupMotion =
 	| { readonly kind: 'move'; readonly deltaXZ: readonly [number, number] }

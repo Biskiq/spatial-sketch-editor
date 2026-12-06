@@ -20,18 +20,23 @@ import {
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { SceneEntity, ScenePrimitiveEntity } from '../scene';
 import { sceneFormContactMinY } from '../form';
+import {
+	objectDefinitionBounds,
+	type ObjectDefinition,
+	type SceneAssemblyEntity,
+} from '../object-definition';
 
 /** The planners' upright tolerance: pitch and roll this close to zero are level. */
 const UPRIGHT_TOLERANCE = 1e-9;
 
 /**
  * The contact height a Scene root would rest with, using the planners' own
- * rules: an upright analytic primitive, an evaluable form, or a verified model
- * contact supplied by the caller. Everything else has no floor contact.
+ * rules: an analytic primitive, an evaluable form, or a model or assembly's
+ * verified contact supplied by the caller. Everything else has no floor contact.
  */
 export function sceneRootContactMinY(
 	entity: SceneEntity,
-	modelContactMinY: number | null,
+	verifiedContactMinY: number | null,
 ): number | null {
 	if (entity.kind === 'light' || entity.kind === 'artwork') return null;
 	const rotation = entity.rotation;
@@ -45,12 +50,12 @@ export function sceneRootContactMinY(
 		return null;
 	}
 	if (entity.kind === 'form') return sceneFormContactMinY(entity.form);
-	if (entity.kind === 'model') {
-		return typeof modelContactMinY === 'number' && Number.isFinite(modelContactMinY)
-			? modelContactMinY
+	if (entity.kind === 'model' || entity.kind === 'assembly') {
+		return verifiedContactMinY !== null && Number.isFinite(verifiedContactMinY)
+			? verifiedContactMinY
 			: null;
 	}
-	return primitiveContactMinY(entity);
+	return entity.kind === 'primitive' ? primitiveContactMinY(entity) : null;
 }
 
 function primitiveContactMinY(entity: ScenePrimitiveEntity): number | null {
@@ -81,13 +86,22 @@ export function countSceneRootsOnFloorRegion(input: {
 	readonly regionId: string;
 	/** Approved model contact, when the host can read the accepted resource. */
 	readonly modelContactMinY?: (entity: SceneEntity) => number | null;
+	/** The exact definition named by this root, when available in accepted source. */
+	readonly assemblyDefinition?: (entity: SceneAssemblyEntity) => ObjectDefinition | undefined;
 }): number {
 	const region = input.geometry.regions.find((candidate) => candidate.regionId === input.regionId);
 	if (region === undefined || region.role !== 'floor') return 0;
 	const snapshot = floorSupportSnapshotOf(input.geometry);
 	let count = 0;
 	for (const entity of input.scene.entities) {
-		const contact = sceneRootContactMinY(entity, input.modelContactMinY?.(entity) ?? null);
+		const definition = entity.kind === 'assembly' ? input.assemblyDefinition?.(entity) : undefined;
+		const verifiedContact =
+			definition === undefined
+				? entity.kind === 'model'
+					? (input.modelContactMinY?.(entity) ?? null)
+					: null
+				: objectDefinitionBounds(definition).min[1];
+		const contact = sceneRootContactMinY(entity, verifiedContact);
 		if (contact === null) continue;
 		const scale = entityScale(entity);
 		const base = entity.position[1] + contact * scale;

@@ -83,6 +83,7 @@ export function planInkDraft(
 	capture: ReturnType<typeof mintLayoutIdCapture> | null,
 	levelId: string,
 	memory: { readonly thickness: number | null; readonly height: number | null },
+	horizon: { readonly baseOffset: number; readonly maxHeight?: number },
 	arc?: WallChainArc,
 ): ChainPlanPreview {
 	return planChainDraft({
@@ -90,6 +91,8 @@ export function planInkDraft(
 		draft: target,
 		capture: capture ?? mintLayoutIdCapture(),
 		levelId,
+		baseOffset: horizon.baseOffset,
+		...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 		...(memory.thickness === null ? {} : { thickness: memory.thickness }),
 		...(memory.height === null ? {} : { height: memory.height }),
 		...(arc === undefined ? {} : { arc }),
@@ -156,9 +159,17 @@ export function boxPreviewDraft(
 	draft: ChainDraft,
 	press: InkPreviewPress,
 	hover: InkPointerTarget | null,
+	baseOffset: number,
+	levelId: string,
 ): ChainDraft | null {
 	const anchor = boxAnchor(draft, press);
 	if (anchor === null || hover === null) return null;
-	const box = boxChainDraft(document, anchor, { point: hover.point, target: hover.target });
+	const box = boxChainDraft(
+		document,
+		anchor,
+		{ point: hover.point, target: hover.target },
+		baseOffset,
+		levelId,
+	);
 	return 'points' in box ? box : null;
 }

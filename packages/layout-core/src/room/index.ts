@@ -192,7 +192,7 @@ export {
 	spaceBoundaryPolygonFromEdges,
 	spaceOpenSideCount,
 } from './reconciliation-boundary';
-export { reconcileRooms, reconcileRoomsWithGeometry } from './reconciliation';
+export { reconcileRooms, reconcileRoomsWithGeometry } from './floor-backed-reconciliation';
 export { wallRef } from './reconciliation-survivors';
 
 export type {

@@ -32,10 +32,22 @@ import type { StageCardActionRecord } from '$lib/authoring/stage/stage-facade';
 import { createAdapter } from '$lib/authoring/adapters/layout.adapter';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { wallFace } from '$lib/authoring/layout/wall-face-store';
+import { roomUnroll } from '$lib/authoring/layout/room-unroll-store.svelte';
 import { readingIntentClockSeconds } from '$lib/authoring/stage/stage-input';
 import { sameInspectionPose } from '$lib/layout/wall-unfold';
-import { wallFaceFrame, wallSheetFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
+import {
+	roomUnrollFaceFrame,
+	wallFaceFrame,
+	wallSheetFaceFrame,
+	type WallFaceFrame,
+} from '$lib/layout/wall-face';
+import {
+	buildRoomUnrollStrip,
+	isRoomUnrollStrip,
+	type RoomUnrollWallPanel,
+} from '$lib/layout/room-unroll';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
+import { layoutEnclosure } from '../../../kit';
 
 const RECT: ViewportRect = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 const PROJECT_ID = 'project-layout-a6-face';
@@ -107,12 +119,25 @@ function scene(): CameraFreeSceneDocument {
 	};
 }
 
-async function mount(layout: LayoutDocumentWallFirst): Promise<Mounted> {
+// The canonical scene format omits an empty optional field rather than storing it.
+function emptyScene(): CameraFreeSceneDocument {
+	return {
+		formatVersion: SCENE_UNIT_FORMAT_VERSION,
+		textures: [],
+		materials: [],
+		entities: []
+	} as CameraFreeSceneDocument;
+}
+
+async function mount(
+	layout: LayoutDocumentWallFirst,
+	sceneDocument: CameraFreeSceneDocument = scene()
+): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'A6 face this wall',
 		layout,
-		scene: scene()
+		scene: sceneDocument
 	});
 	const admitted = await admitSource(project, {
 		sessionEpoch: 'session-a6-face',
@@ -258,6 +283,7 @@ afterEach(() => {
 	wallFace.setCameraPort(null);
 	wallFace.clear();
 	wallUnfold.exit();
+	roomUnroll.clear();
 });
 
 describe('Face this Wall', () => {
@@ -425,6 +451,68 @@ describe('Face this Wall', () => {
 		expect((await faceAction(mounted.facade, mounted.wallId).run()).kind).toBe('accepted');
 		expect(sameInspectionPose(mounted.facade.camera.state().pose, entry.pose)).toBe(true);
 		expect(wallUnfold.isActive(mounted.wallId)).toBe(true);
+	});
+
+	it('faces the developed strip panel, not the hidden canonical Wall', async () => {
+		const points = [
+			[0, 0],
+			[4, 0],
+			[4, 3],
+			[0, 3]
+		] as const;
+		const document = layoutEnclosure(points);
+		const mounted = await mount(document, emptyScene());
+		const built = buildRoomUnrollStrip({
+			layout: document,
+			geometry: mounted.facade.snapshot().domain.geometry,
+			roomId: document.rooms[0]!.id,
+			baseYOf: () => FLOOR_Y
+		});
+		if (!isRoomUnrollStrip(built)) throw new Error(built.message);
+		// Panel 2 is a developed body: it lies on the band, not where its hidden
+		// canonical Wall still stands.
+		const panel = built.panels.filter(
+			(candidate): candidate is RoomUnrollWallPanel => candidate.kind === 'wall'
+		)[1]!;
+		const expected = roomUnrollFaceFrame({ strip: built, panel })!;
+		expect(expected).not.toBeNull();
+
+		roomUnroll.enter(built);
+		selectWall(mounted.facade, panel.wallId);
+		settle(mounted.facade, 2);
+		installFacePort(mounted.facade, { clock: 2 });
+		const entry = mounted.facade.camera.state();
+
+		expect((await faceAction(mounted.facade, panel.wallId).run()).kind).toBe('accepted');
+		settle(mounted.facade, 2 + VIEWPORT_READING_TRANSITION_SECONDS + 1);
+		const settled = mounted.facade.camera.state();
+		expect(settled.reading).toBe('3d');
+		expect(wallFace.isActive(panel.wallId)).toBe(true);
+		// The settled aim is the frame's own look: the Camera squared up to the
+		// panel, read from the Room side.
+		const evaluation = mounted.facade.evaluation()!;
+		const aim: [number, number, number] = [
+			evaluation.target[0] - evaluation.eye[0],
+			0,
+			evaluation.target[2] - evaluation.eye[2]
+		];
+		const aimLength = Math.hypot(aim[0], aim[2]);
+		expect(aim[0] / aimLength).toBeCloseTo(expected.look[0], 5);
+		expect(aim[2] / aimLength).toBeCloseTo(expected.look[2], 5);
+		// The target is the panel's frame, not the canonical Wall's place at x = 4.
+		for (let axis = 0; axis < 3; axis += 1) {
+			expect(settled.pose.target[axis]).toBeGreaterThanOrEqual(
+				expected.bounds.min[axis]! - 1e-6
+			);
+			expect(settled.pose.target[axis]).toBeLessThanOrEqual(
+				expected.bounds.max[axis]! + 1e-6
+			);
+		}
+		expect(settled.pose.target[0]).toBeGreaterThan(4.5);
+
+		// Put back restores the exact standpoint Face started from.
+		expect((await faceAction(mounted.facade, panel.wallId).run()).kind).toBe('accepted');
+		expect(sameInspectionPose(mounted.facade.camera.state().pose, entry.pose)).toBe(true);
 	});
 
 	it('settles a Face on the first evaluation under reduced motion', async () => {

@@ -53,6 +53,7 @@ import {
 } from './query-records';
 import type { WallFirstRoomSourceMaps } from './room-objects';
 import { emitRoomQueryRecords, virtualBoundarySegmentId } from './room-objects';
+import { derivedRoomCeiling, roomClassBaseOffset, roomVerticalFrame } from './room-base';
 
 /**
  * Assemble one Room's compiler source from its **composed** boundary.
@@ -170,9 +171,12 @@ export function buildWallFirstRoomSource(
 	}
 
 	const ceilingHeight = roomCeilingHeight(room.boundary, maps.wallById);
-	const derivedCeiling =
-		ceilingHeight !== undefined ? document.levels[0]!.elevation + ceilingHeight : undefined;
-
+	const baseOffset = roomClassBaseOffset(room.boundary, maps.wallById);
+	const derivedCeiling = derivedRoomCeiling(
+		document.levels[0]!.elevation,
+		baseOffset,
+		ceilingHeight,
+	);
 	return {
 		source: {
 			room: {
@@ -186,11 +190,11 @@ export function buildWallFirstRoomSource(
 			...(maps.sampling && maps.preSampled ? { preSampled: maps.preSampled } : {}),
 			wallThicknessBySegmentId: maps.wallThicknessBySegmentId,
 			openingHeightLimitBySegmentId: openingHeightLimits,
+			...(baseOffset !== 0 ? { baseOffset } : {}),
 			...(derivedCeiling !== undefined ? { ceilingElevation: derivedCeiling } : {}),
 		},
 	};
 }
-
 /** True when an enclosed Room's Wall references already form one closed chain. */
 function closedRoomBoundaryChains(
 	room: Pick<LayoutWallFirstRoom, 'boundary'>,
@@ -210,7 +214,6 @@ function closedRoomBoundaryChains(
 	}
 	return previousEnd === firstStart;
 }
-
 /**
  * Blocking Space checks that run before the shared core: the composed outline
  * must be positive, simple, and free of I7 conflicts. A failing Room compiles
@@ -302,7 +305,6 @@ export function spacePreflight(document: LayoutDocumentWallFirst): {
 	}
 	return { issues, invalidRoomIds };
 }
-
 /**
  * Group authored Openings by hosting Wall id, preserving document order inside
  * each group. D.1: one grouping replaces the Room × Opening and
@@ -328,7 +330,10 @@ export function compileRoom(
 	recordMode: 'room' | 'physical-wall',
 ): CompiledRoom {
 	const room = roomSource.room;
-	const floorElevation = floor.elevation;
+	const { baseOffset, floorElevation, ceilingElevation, roomVerticalExtent } = roomVerticalFrame(
+		roomSource,
+		floor,
+	);
 	const overhead = room.overhead ?? 'closed';
 	const virtualSegmentIds = new Set(roomSource.virtualSegmentIds ?? []);
 	// The stated open sides keep their own compiled reading: an editor surface
@@ -350,14 +355,6 @@ export function compileRoom(
 		closed: roomSource.boundary.closed,
 		segments: roomSource.boundary.segments.filter((segment) => !virtualSegmentIds.has(segment.id)),
 	};
-	// A wall-first Room carries its derived ceiling (`floor.elevation +
-	// max(boundary Wall heights)`); a source that supplies no derived ceiling
-	// keeps the storey-derived one, and no format-6 source supplies a storey
-	// height, so a wall-first Room always takes the derived value here.
-	const ceilingElevation = roomSource.ceilingElevation ?? floor.elevation + (floor.height ?? 0);
-	// Vertical extent handed to the shared Opening-splitting helper: absent a
-	// derived ceiling it equals `floor.height` exactly.
-	const roomVerticalExtent = ceilingElevation - floorElevation;
 
 	const floorPolygon: LayoutVec2[] = roomSource.boundary.segments.flatMap((segment, index) => {
 		const samples = sampledSegments[index]!.samples;
@@ -482,6 +479,9 @@ export function compileRoom(
 			'room',
 			floor.id,
 			floor.elevation,
+			// Conditional so a document with no raised class keeps
+			// format-14 keys byte for byte (G0).
+			...(baseOffset !== 0 ? [baseOffset] : []),
 			floor.height ?? roomSource.ceilingElevation,
 			room.id,
 			roomSource.boundary,
@@ -509,6 +509,7 @@ export function compileRoom(
 		]),
 		roomId: room.id,
 		floorId: floor.id,
+		...(baseOffset !== 0 ? { baseOffset } : {}),
 		overhead,
 		...(openSides.length === 0 ? {} : { openSides }),
 		floorElevation,

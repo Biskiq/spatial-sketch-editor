@@ -168,6 +168,8 @@ export type RetainedCompileWorld = {
 	readonly floorId: string;
 	readonly floorElevation: number;
 	readonly defaultWallThickness: number;
+	/** True when any authored Wall stands above its Level datum. */
+	readonly hasRaisedWalls: boolean;
 	readonly hydratedWithoutSources: boolean;
 	pointById: ReadonlyMap<string, LayoutVec2>;
 	junctionById: ReadonlyMap<string, LayoutJunction>;

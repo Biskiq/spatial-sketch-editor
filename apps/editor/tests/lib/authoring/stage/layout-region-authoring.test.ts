@@ -155,7 +155,7 @@ async function mount(
 		...(creatorEntry === null
 			? {}
 			: {
-					resources: { formatVersion: 4 as const, resources: [creatorEntry.resource] },
+					resources: { formatVersion: 5 as const, resources: [creatorEntry.resource] },
 					dependencyLock: { formatVersion: 1, entries: [creatorEntry.lock] }
 				})
 	});

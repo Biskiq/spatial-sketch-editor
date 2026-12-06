@@ -31,7 +31,7 @@ import type {
 	SpaceRetirementReason,
 } from './reconciliation-types';
 
-export function reconcileWalledRooms(options: {
+export function reconcileRoomsInBaseClass(options: {
 	baseline: LayoutDocumentWallFirst;
 	candidateDocument: Omit<LayoutDocumentWallFirst, 'rooms'>;
 	extraction: FaceExtractionResult;
@@ -613,9 +613,3 @@ export function reconcileWalledRooms(options: {
 		spaceRetirements,
 	};
 }
-
-/**
- * The public entry partitions floor-backed Spaces out first (SP3 FB6), so
- * this Wall-composed reconciliation never sees a Space without Walls.
- */
-export { reconcileRooms, reconcileRoomsWithGeometry } from './floor-backed-reconciliation';

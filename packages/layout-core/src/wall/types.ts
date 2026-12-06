@@ -69,7 +69,7 @@ export type LayoutObject = {
  * dividing or free-standing because of the topology it is part of, never because a
  * field says so.
  *
- * **`13` is the only recognized version.** Format 8 introduced open Spaces.
+ * **`15` is the only recognized version.** Format 8 introduced open Spaces.
  * Format 9 kept their Wall, virtual-edge and overhead fields, removed Room
  * padding, and added independently authored Horizontal Regions and their names.
  * Format 10 adds the optional `round: { center, radius }` fact on Rooms and
@@ -91,14 +91,19 @@ export type LayoutObject = {
  * contour edge ids. A document without voids is byte-identical to format 13
  * apart from the version and the empty `voids` array; there is no format-13
  * reader.
+ * Format 15 adds the optional Wall `baseOffset`: floor-local metres above the
+ * Wall's Level datum. Absent means zero, so a document without offsets keeps
+ * the preceding format's bytes apart from the version and its compiler output
+ * is byte-identical (G0). Only the current version admits the key; earlier
+ * versions are refused whole as unsupported.
  *
- * The SP3 format adds an optional Room `floorRegionId`: a floor-backed Space
- * whose outline follows one floor Region. A document without one is
- * byte-identical to format 14 apart from the version; there is no format-14
+ * Format 16 adds an optional Room `floorRegionId`: a floor-backed Space whose
+ * outline follows one floor Region (SP3). A document without one is
+ * byte-identical to format 15 apart from the version; there is no format-15
  * reader.
  * Other versions fail as `unsupported_format_version`.
  */
-export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 15 as const;
+export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 16 as const;
 
 /**
  * One Level: a named horizontal datum in project-world metres.
@@ -249,11 +254,12 @@ export type LayoutWallTop =
  * crossing or endpoint attachment.
  *
  * `height` is the **authoritative eave height** of this Wall, measured upward
- * from its Level datum; `top` adds the rise above it:
+ * from its Wall base (`level.elevation + wallBase(wall)`), with `top` adding
+ * the rise above it:
  *
  * ```text
- * bottomY = level.elevation
- * topY(s) = level.elevation + wall.height + top.rise(s)
+ * bottomY = level.elevation + wallBase(wall)
+ * topY(s) = bottomY + wall.height + top.rise(s)
  * ```
  *
  * It is finite and strictly positive, per physical Wall, shared by both sides of
@@ -281,6 +287,12 @@ export type LayoutWall = {
 	 * share this value (`junction_spans_levels`).
 	 */
 	levelId: string;
+	/**
+	 * The Wall's base above its Level datum, floor-local metres (format 15).
+	 * Absent means zero; read it through `wallBase`, never directly. A Junction
+	 * requires every incident Wall to share this value (`junction_mixed_base`).
+	 */
+	baseOffset?: number;
 	startJunctionId: string;
 	endJunctionId: string;
 	thickness: number;
@@ -493,7 +505,7 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Unbranded format-14 document fields shared by codecs and planners.
+ * Unbranded current-format document fields shared by codecs and planners.
  *
  * This alias is not evidence that a value is a **stored** document:
  * `LayoutLevelProjection` is structurally compatible with it. Identity functions

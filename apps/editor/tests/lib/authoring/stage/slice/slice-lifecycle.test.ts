@@ -33,7 +33,9 @@ describe('the reading ends with the project and with the lens', () => {
 		expect(slice).toMatch(
 			/function clear\(\): void \{[\s\S]{0,400}?if \(input\.face\.isActive\(SLICE_FACE_KEY\)\) input\.face\.clear\(\);[\s\S]{0,120}?sliceReading\.clear\(\);[\s\S]{0,120}?setResolvedSlice\(null\);/,
 		);
-		expect(lifetime).toMatch(/function clearReadings\(\): void \{\s*input\.clearLift\(\);\s*input\.clearSlice\(\);\s*input\.resetCutaway\(\);/);
+		// R's strip is a session reading too: a project leave that clears Lift, the
+		// Slice and the cut also clears the Room Unroll, in the same step.
+		expect(lifetime).toMatch(/function clearReadings\(\): void \{\s*input\.clearRoomUnroll\(\);\s*input\.clearLift\(\);\s*input\.clearSlice\(\);\s*input\.resetCutaway\(\);/);
 		expect(lifetime).toMatch(/function reset\(\): void \{\s*input\.clearFace\(\);\s*clearReadings\(\);/);
 		expect(readings).toContain('clearLift: lift.clear');
 		expect(readings).toContain('clearSlice: slice.clear');

@@ -15,6 +15,7 @@ import {
 	wallCenterlineSamples,
 } from './centerline';
 import { isClosedWall } from './closed-wall';
+import { wallBase } from './base';
 import { JUNCTION_COINCIDENCE_EPSILON, coincidesAsJunction } from './junction-identity';
 import type { WallChainIdAllocator, WallChainRejection, WallEndpointHostSnap } from './chain-types';
 import type { NodingFix } from './chain-repair';
@@ -57,12 +58,15 @@ import type { NodingFix } from './chain-repair';
  */
 export function validateEndpointHostSnaps(input: {
 	baseline: LayoutDocumentWallFirst;
+	levelId: string;
+	base: number;
 	resolved: readonly { junctionId: string | null; point: LayoutVec2 }[];
 	legs: readonly { start: LayoutVec2; end: LayoutVec2 }[];
 	declaredJunctionByPointIndex: ReadonlyMap<number, string>;
 	hostSnaps: readonly WallEndpointHostSnap[];
 }): { rejection: WallChainRejection } | { declaredHostByPointIndex: Map<number, string> } {
-	const { baseline, resolved, legs, declaredJunctionByPointIndex, hostSnaps } = input;
+	const { baseline, levelId, base, resolved, legs, declaredJunctionByPointIndex, hostSnaps } =
+		input;
 	const invalid = (message: string): { rejection: WallChainRejection } => ({
 		rejection: { code: 'invalid_candidate_document', message },
 	});
@@ -82,6 +86,22 @@ export function validateEndpointHostSnaps(input: {
 		}
 		declaredHostByPointIndex.set(snap.pointIndex, snap.wallId);
 	}
+	for (const [pointIndex, junctionId] of declaredJunctionByPointIndex) {
+		// A declared Junction anchor is a de-jure attachment. A different-base
+		// Junction cannot become this chain's node, so refuse instead of minting a
+		// coincident independent Junction at the same plan point.
+		const incident = baseline.walls.find(
+			(wall) => wall.startJunctionId === junctionId || wall.endJunctionId === junctionId,
+		);
+		if (incident === undefined || (incident.levelId === levelId && wallBase(incident) === base))
+			continue;
+		return {
+			rejection: {
+				code: 'junction_mixed_base',
+				message: `Declared Junction anchor '${junctionId}' at point ${pointIndex} stands on base ${wallBase(incident)} m; this chain is on base ${base} m`,
+			},
+		};
+	}
 
 	const componentKeyByWallId = topologyComponentKeyByWallId(baseline);
 	const componentKeyByJunctionId = topologyComponentKeyByJunctionId(baseline, componentKeyByWallId);
@@ -89,6 +109,17 @@ export function validateEndpointHostSnaps(input: {
 		const host = wallById(baseline, wallId);
 		if (!host) {
 			return invalid(`Declared host Wall '${wallId}' is not part of the baseline document`);
+		}
+		// A host declaration is a statement of attachment. Failing closed here is
+		// clearer than accepting it and then declining to node the pair: the
+		// creator named a connection across bases, which the model cannot carry.
+		if (host.levelId !== levelId || wallBase(host) !== base) {
+			return {
+				rejection: {
+					code: 'junction_mixed_base',
+					message: `Declared host Wall '${wallId}' stands on base ${wallBase(host)} m; this chain is on base ${base} m`,
+				},
+			};
 		}
 		// A Junction anchor on the same point is the stronger statement of the group
 		// being extended, so host and Junction must agree about that group.

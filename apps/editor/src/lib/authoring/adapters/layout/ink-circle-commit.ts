@@ -15,6 +15,7 @@ import { LAYOUT_INK_ENTRY } from './ink';
 export type InkCircleCommitInput = {
 	readonly services: StageAdapterServices;
 	readonly memory: { readonly thickness: number | null; readonly height: number | null };
+	readonly horizon: () => { readonly baseOffset: number; readonly maxHeight?: number };
 	readonly levelId: string;
 	readonly inFlight: () => boolean;
 	readonly setInFlight: (value: boolean) => void;
@@ -53,6 +54,10 @@ export async function commitCircle(
 					rim: [rim.point[0], rim.point[1]],
 					thickness: input.memory.thickness,
 					height: input.memory.height,
+					baseOffset: input.horizon().baseOffset,
+					...(input.horizon().maxHeight === undefined
+						? {}
+						: { maxHeight: input.horizon().maxHeight }),
 				},
 				capture,
 				operationId: globalThis.crypto.randomUUID(),

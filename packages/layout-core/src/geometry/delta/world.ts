@@ -15,6 +15,7 @@ import type {
 	LayoutWallOpening,
 } from '../../wall/types';
 import type { Vec3 } from '../../kernel/types';
+import { wallBase } from '../../wall/base';
 import { PersistentMap, PersistentVector } from '../../kernel/persistent-store';
 import { layoutItem, layoutLength, mappedReadonlyMap } from '../../kernel/source-collections';
 import { countWork } from '../../kernel/work-observer';
@@ -160,6 +161,7 @@ export function buildRetainedCompileWorldFromPass(input: {
 		junctionDocIndexById.set(j.id, i);
 	}
 	const wallById = new Map<string, LayoutWall>();
+	let hasRaisedWalls = false;
 	const wallDocIndexById = new Map<string, number>();
 	const wallIdsByJunctionId = new Map<string, string[]>();
 	const pushIncident = (jId: string, wId: string): void => {
@@ -172,6 +174,7 @@ export function buildRetainedCompileWorldFromPass(input: {
 	};
 	for (let i = 0; i < layoutLength(document, 'walls'); i += 1) {
 		const w = layoutItem(document, 'walls', i)!;
+		if (wallBase(w) !== 0) hasRaisedWalls = true;
 		wallById.set(w.id, w);
 		wallDocIndexById.set(w.id, i);
 		pushIncident(w.startJunctionId, w.id);
@@ -241,6 +244,7 @@ export function buildRetainedCompileWorldFromPass(input: {
 		floorId: firstLevel(document).id,
 		floorElevation: firstLevel(document).elevation,
 		defaultWallThickness: layoutItem(document, 'walls', 0)?.thickness ?? 0.1,
+		hasRaisedWalls,
 		hydratedWithoutSources: false,
 		junctionDocIndexById,
 		wallDocIndexById,

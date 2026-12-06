@@ -32,7 +32,8 @@ import type {
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
-import { createProfileRevisionBinding, publishProfileRevision } from './scene/profile-revision';
+import { createProfileRevisionBinding } from './scene/profile-revision-binding';
+import { publishProfileRevision } from './scene/profile-revision';
 import {
 	NATIVE_PLACEMENT_PRIMITIVES,
 	admittedPlacementDefinitions,
@@ -41,9 +42,11 @@ import {
 import {
 	createFinishPlanners,
 	createScenePlanners,
+	createObjectDefinitionPlanner,
 	createArtworkPlanners,
 	type NormalizedPlacementDefinition,
 } from '@portfolio/project-model/scene-planning';
+import { createSceneEnvironmentSetPlanner } from '@portfolio/project-model/units/planning';
 import { getMaterial, materialById } from '$lib/content/materials';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import type { MaterialId } from '$lib/types/materials';
@@ -98,6 +101,36 @@ function primePlacementDefinitions(admitted: NormalizedPlacementDefinition[]): v
 	void admittedPlacementDefinitions().then((definitions) => admitted.push(...definitions));
 }
 
+function createSceneScopePlanners() {
+	return [
+		createObjectDefinitionPlanner(),
+		createSceneEnvironmentSetPlanner(),
+		...createArtworkPlanners(),
+	];
+}
+
+function openSceneProfile(
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	context: StageAdapterContext,
+	fallbackId?: string,
+) {
+	// The Card action opens this task for the **live** selected form. A
+	// contributed task's targetRef was captured when the binding was built,
+	// and a later selection does not rebuild every contribution; the
+	// selection at the moment of opening is the target that was acted on.
+	// `selectionState` is the canonical selection and is populated by both
+	// selection paths, including `setSelection` without a plan representation.
+	const primary = context.selectionState().primary;
+	const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
+	const content = profile.open(
+		liveTarget ?? fallbackId ?? null,
+		context,
+		primary?.componentId ?? null,
+	);
+	publishProfileRevision(content === null ? null : profile.session, profile.session);
+	return content;
+}
+
 export const createAdapter: StageAdapterFactory = (services: StageAdapterServices) => {
 	// Every planner is registered once, and the placement planner's definitions
 	// are re-read for each preparation instead of being frozen at registration:
@@ -111,7 +144,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 	// The planners and the group-copy preview read the same definitions.
 	const sceneDefinitions = () => scenePlacementDefinitions(services, admitted);
 	const planners = [
-		...createArtworkPlanners(),
+		...createSceneScopePlanners(),
 		...createFinishPlanners({
 			labelForMaterial: catalogueLabel,
 			treatmentFacts: materialTreatmentFacts(catalogueLabel),
@@ -269,17 +302,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 				},
 				instrument(task) {
 					if (task.kind === SCENE_PROFILE_REVISION_KIND) {
-						// The Card action opens this task for the **live** selected form. A
-						// contributed task's targetRef was captured when the binding was built,
-						// and a later selection does not rebuild every contribution; the
-						// selection at the moment of opening is the target that was acted on.
-						// `selectionState` is the canonical selection and is populated by both
-						// selection paths, including `setSelection` without a plan representation.
-						const primary = context.selectionState().primary;
-						const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
-						const content = profile.open(liveTarget ?? task.targetRef?.sourceId ?? null, context);
-						publishProfileRevision(content === null ? null : profile.session, profile.session);
-						return content;
+						return openSceneProfile(profile, context, task.targetRef?.sourceId);
 					}
 					if (profile.active()) {
 						profile.taskClosed();

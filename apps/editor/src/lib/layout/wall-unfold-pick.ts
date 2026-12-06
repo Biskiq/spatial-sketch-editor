@@ -597,7 +597,7 @@ function wrap(value: number, length: number): number {
 	return result < 0 ? result + length : result;
 }
 
-function rayTriangle(
+export function rayTriangle(
 	origin: readonly [number, number, number],
 	direction: readonly [number, number, number],
 	ax: number,

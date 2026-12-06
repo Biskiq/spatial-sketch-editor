@@ -236,6 +236,10 @@ describe('[cap:layout.canonical-compiler core] G1 geometry boundary', () => {
 		// forbidding animation and browser APIs.
 		const layoutFiles = ALL_SOURCE_FILES.filter((file) => file.startsWith(`${libRoot}/layout/`));
 		expect(layoutFiles.map((file) => file.slice(libRoot.length + 1))).toEqual([
+			// T1 R's strip build and its inverse pick: geometry and a ray in, panels
+			// and a hit out — no renderer, session store or browser API.
+			'layout/room-unroll-pick.ts',
+			'layout/room-unroll.ts',
 			// X2's pure Junction seam derivation: compiled geometry in, seam faces out.
 			// No renderer, editor state or browser API.
 			'layout/wall-cutaway-seams.ts',

@@ -10,6 +10,7 @@ import { collectJoinsForWall, resolveCowDirtyIds } from './seed';
 import { compileSnapshot } from './snapshots';
 import type { CanonicalDeltaBuilders, EvaluatedWallBaseUnit, RetainedCompileWorld } from './units';
 import { compileSourceViews } from './world';
+import { wallBase } from '../../wall/base';
 
 /**
  * Attempt a persistent delta compile against `reuse.world`. Returns `null` when the
@@ -44,16 +45,15 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		(document.regions.length !== 0 || world.document.regions.length !== 0)
 	)
 		return null;
-
 	const defaultWallThickness = layoutItem(document, 'walls', 0)?.thickness ?? 0.1;
 	if (
 		!Object.is(firstLevel(document).id, world.floorId) ||
 		!Object.is(firstLevel(document).elevation, world.floorElevation) ||
-		!Object.is(defaultWallThickness, world.defaultWallThickness)
+		!Object.is(defaultWallThickness, world.defaultWallThickness) ||
+		world.hasRaisedWalls
 	) {
 		return null;
 	}
-
 	if (
 		layoutLength(document, 'walls') !== layoutLength(world.document, 'walls') ||
 		layoutLength(document, 'junctions') !== layoutLength(world.document, 'junctions') ||
@@ -62,13 +62,11 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 	) {
 		return null;
 	}
-
 	const dirty = resolveCowDirtyIds(world.document, document);
 	if (!dirty) return null;
 	if (dirty.changedRoomIds.length > 0) {
 		return null;
 	}
-
 	// Verify ID-at-index invariants for candidate junctions/walls/openings touched by `dirty`,
 	// and filter out sibling candidates whose values are actually identical to `world`!
 	const changedJunctionIds = new Set<string>();
@@ -92,6 +90,9 @@ export function tryCompileWallFirstLayoutGeometryDelta(
 		if (docIdx === undefined) return null;
 		const nextW = layoutItem(document, 'walls', docIdx);
 		if (!nextW || nextW.id !== wId) return null;
+		// Raised candidates take the fresh pass; only a dirtied Wall can raise
+		// here, and scanning every source Wall would materialize the vector.
+		if (wallBase(nextW) !== 0) return null;
 		const prevW = world.wallById.get(wId)!;
 		if (
 			nextW.startJunctionId !== prevW.startJunctionId ||

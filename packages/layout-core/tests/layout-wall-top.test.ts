@@ -100,6 +100,7 @@ describe('V2a · the Wall top source contract (P1–P6)', () => {
 	it('round-trips a level Wall canonically at the new format', () => {
 		const document = documentOf(line(), [wall('w1', 'a', 'b')]);
 		expect(document.formatVersion).toBe(LAYOUT_WALL_FIRST_FORMAT_VERSION);
+		expect(LAYOUT_WALL_FIRST_FORMAT_VERSION).toBe(16);
 		const json = serializeWallFirstLayoutDocument(document);
 		expect(json).toMatch(/"top": \{\s*"kind": "level"\s*\}/);
 		const parsed = parseWallFirstLayoutDocumentJson(json);
@@ -189,9 +190,7 @@ describe('V2a · the Wall top source contract (P1–P6)', () => {
 		if (parsed.success) return;
 		expect(parsed.issues[0]!.code).toBe('unsupported_format_version');
 		expect(parsed.issues[0]!.path).toBe('$.formatVersion');
-		expect(parsed.issues[0]!.message).toContain(
-			`Recognized versions: ${LAYOUT_WALL_FIRST_FORMAT_VERSION}`,
-		);
+		expect(parsed.issues[0]!.message).toContain('Recognized versions: 16');
 	});
 
 	it('refuses the frozen format-11 payload outright', () => {
@@ -204,9 +203,7 @@ describe('V2a · the Wall top source contract (P1–P6)', () => {
 		if (parsed.success) return;
 		expect(parsed.issues[0]!.code).toBe('unsupported_format_version');
 		expect(parsed.issues[0]!.path).toBe('$.formatVersion');
-		expect(parsed.issues[0]!.message).toContain(
-			`Recognized versions: ${LAYOUT_WALL_FIRST_FORMAT_VERSION}`,
-		);
+		expect(parsed.issues[0]!.message).toContain('Recognized versions: 16');
 	});
 });
 

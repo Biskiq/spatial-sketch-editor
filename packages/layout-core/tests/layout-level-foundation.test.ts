@@ -10,7 +10,6 @@ import {
 	validateLayoutDocument,
 } from '@portfolio/layout-core/level';
 import {
-	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	createEmptyWallFirstLayoutDocument,
 	parseWallFirstLayoutDocumentJson,
 	serializeWallFirstLayoutDocument,
@@ -140,8 +139,8 @@ function codecCodes(result: ReturnType<typeof validateWallFirstLayoutDocument>):
 	return result.success ? [] : result.issues.map((issue) => issue.code);
 }
 
-describe('ML1 · format 14 document gate', () => {
-	it('refuses format 12, 13 and 15 outright', () => {
+describe('ML1 · format 16 document gate', () => {
+	it('refuses format 12, 13, 14 and 15 outright', () => {
 		const document = oneLevelDocument();
 		const v12 = parseWallFirstLayoutDocumentJson(
 			JSON.stringify({
@@ -155,12 +154,9 @@ describe('ML1 · format 14 document gate', () => {
 			expect(v12.issues[0]!.code).toBe('unsupported_format_version');
 			expect(v12.issues[0]!.path).toBe('$.formatVersion');
 		}
-		// The previous format is a former format, not a readable one, and the
-		// next is unknown: both are refused rather than silently read.
-		for (const version of [
-			LAYOUT_WALL_FIRST_FORMAT_VERSION - 1,
-			LAYOUT_WALL_FIRST_FORMAT_VERSION + 1,
-		]) {
+		// Former formats are not readable ones: each is refused rather than
+		// silently upgraded.
+		for (const version of [13, 14, 15] as const) {
 			const refused = parseWallFirstLayoutDocumentJson(
 				JSON.stringify({ ...document, formatVersion: version }),
 			);

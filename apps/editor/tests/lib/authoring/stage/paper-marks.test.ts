@@ -455,6 +455,19 @@ describe('Paper mark filtering', () => {
 		expect(marks.selection.fills[0]!.polygons).toEqual([SQUARE]);
 	});
 
+	it('marks only the addressed assembly part and all parts for its root', () => {
+		const root = entry('scene', 'entity', ENTITY_ID);
+		const first = { ...DRAWING.footprints[0]!, componentId: 'top' };
+		const second = { ...DRAWING.footprints[1]!, entityId: ENTITY_ID, componentId: 'leg' };
+		const drawing = { ...DRAWING, footprints: [first, second] };
+		const part = { ...root, reference: { ...root.reference, componentId: 'leg' } };
+		expect(paperMarkSet(drawing, part, null).selection.contours[0]?.segments).toEqual(second.segments);
+		expect(paperMarkSet(drawing, root, null).selection.contours[0]?.segments).toEqual([
+			...first.segments,
+			...second.segments,
+		]);
+	});
+
 	it('marks every member of a Scene group as one identity', () => {
 		// A group is selected or hovered by its own id; its members' retained
 		// footprints are the ink, and no footprint exists for the group id itself.

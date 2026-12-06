@@ -94,9 +94,10 @@ export function buildRoomSource(
 }
 
 /**
- * Compile one Room source. A floor-backed source compiles on its Level's Floor
- * lifted to the Region's top, so its floor ring, bounds and query records sit
- * at that height; its compiled identity keeps the Level's Floor id.
+ * Compile one Room source. A floor-backed source states its floor's top as its
+ * `baseOffset`, so ML11b's one rule (`floorElevation = datum + baseOffset`)
+ * lifts its floor ring, bounds and query records to that height; its compiled
+ * identity keeps the Level's Floor id and names the Region it follows.
  */
 export function compileRoomSource(
 	roomSource: CompilerRoomSource,
@@ -105,33 +106,8 @@ export function compileRoomSource(
 	queryBuilder: QueryGeometryBuilder,
 	recordMode: 'room' | 'physical-wall',
 ): CompiledRoom {
-	if (roomSource.floorRegionId === undefined) {
-		return compileRoom(roomSource, floor, sampledSegments, queryBuilder, recordMode);
-	}
-	const lifted = {
-		...floor,
-		elevation: roomSourceFloorElevation(roomSource, floor),
-	};
-	const { openSides: _openSides, ...compiled } = compileRoom(
-		roomSource,
-		lifted,
-		sampledSegments,
-		queryBuilder,
-		recordMode,
-	);
-	return {
-		...compiled,
-		floorRegionId: roomSource.floorRegionId,
-		baseOffset: roomSource.baseOffset ?? 0,
-	};
-}
-
-/** The Floor elevation a Room source compiles at: the Level datum, or its floor's top. */
-export function roomSourceFloorElevation(
-	roomSource: CompilerRoomSource,
-	floor: CompilerFloorSource,
-): number {
-	return roomSource.floorRegionId === undefined
-		? floor.elevation
-		: floor.elevation + (roomSource.baseOffset ?? 0);
+	const compiled = compileRoom(roomSource, floor, sampledSegments, queryBuilder, recordMode);
+	if (roomSource.floorRegionId === undefined) return compiled;
+	const { openSides: _openSides, ...floorBacked } = compiled;
+	return { ...floorBacked, floorRegionId: roomSource.floorRegionId };
 }

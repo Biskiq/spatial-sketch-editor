@@ -123,7 +123,7 @@
 	 * mount had — and the next update builds them.
 	 */
 	let formSupport = $state<SceneFormSupport | null>(null);
-	const hasForms = $derived(scene.entities.some(isSceneFormEntity));
+	const hasForms = $derived(scene.entities.some((entity) => isSceneFormEntity(entity) || entity.kind === 'assembly'));
 	$effect(() => {
 		if (formSupport !== null || !hasForms) return;
 		let cancelled = false;

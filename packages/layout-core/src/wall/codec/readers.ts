@@ -285,3 +285,13 @@ export function invalidJsonMessage(error: unknown, json: string): string {
 	const column = offset - before.lastIndexOf('\n');
 	return `Invalid JSON near line ${line}, column ${column}.`;
 }
+
+/** Optional authored name: absent means unnamed, blank rejects. */
+export function parseOptionalName(
+	input: unknown,
+	path: string,
+	issues: LayoutDocumentIssue[],
+): string | undefined {
+	if (input === undefined) return undefined;
+	return readNonEmptyString(input, path, issues);
+}

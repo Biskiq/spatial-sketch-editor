@@ -1,5 +1,5 @@
 /**
- * Levels — the multi-Level format-14 document seam.
+ * Levels — the multi-Level document seam.
  *
  * `projectLevel` / `spliceLevel` / `runLevelPlanner` are the only bridge between
  * a stored `LayoutDocument` and a single-Level working set; `validateLayoutDocument`

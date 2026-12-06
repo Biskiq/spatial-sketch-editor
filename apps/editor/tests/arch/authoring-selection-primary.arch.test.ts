@@ -60,6 +60,10 @@ const CONSUMERS: Readonly<Record<string, PrimaryConsumer>> = {
 		kind: 'single-subject',
 		why: 'The transform instrument edits one object; a set has no instrument.',
 	},
+	'adapters/scene/SceneAssemblyCard.svelte': {
+		kind: 'single-subject',
+		why: 'The assembly fields read one root or one qualified part from the canonical primary.',
+	},
 	'adapters/scene/SceneObjectCardFields.svelte': {
 		kind: 'single-subject',
 		why: 'Object fields read the one selected entity; a group renders its own writer.',

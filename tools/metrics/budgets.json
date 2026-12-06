@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
-		"filesOver1000": 13,
+		"filesOver600": 121,
+		"filesOver1000": 12,
 		"filesOver1500": 0,
-		"functionsOver200": 95,
+		"functionsOver200": 94,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -47,7 +47,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/drawing-planners.ts",
-			"lines": 1056,
+			"lines": 952,
 			"reason": "The drawing planners: both bounded operations share the F.4 request vocabulary and one canonical planner registry."
 		},
 		{
@@ -222,7 +222,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
-			"lines": 794,
+			"lines": 790,
 			"reason": "The route's unfold gestures: pin, peel and Opening offset share one Wall sheet session and one acceptance port."
 		},
 		{
@@ -287,7 +287,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
-			"lines": 764,
+			"lines": 710,
 			"reason": "One pending outline revision: generator candidate, preview and acceptance share one selected object."
 		},
 		{
@@ -372,7 +372,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 819,
+			"lines": 800,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -412,8 +412,8 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
-			"lines": 697,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them."
+			"lines": 711,
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 → 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -522,18 +522,13 @@
 		},
 		{
 			"path": "packages/layout-core/src/geometry/types.ts",
-			"lines": 673,
+			"lines": 668,
 			"reason": "One compiled-geometry type vocabulary; the types must stay together so no consumer imports half a contract. Format 12 adds the compiled Region form facts."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/void-planners.ts",
 			"lines": 631,
 			"reason": "One operation set for authored openings: create, move, size, turn, span, cuts, rename and remove share captured identity and the one document gate."
-		},
-		{
-			"path": "packages/layout-core/src/geometry/compiler.ts",
-			"lines": 606,
-			"reason": "One compiled-document route: Level merge, retained session and physical publication share one geometry contract; ML10 void inputs join it at the stage seam."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/layout/plan-pick-provider.ts",
@@ -577,12 +572,12 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/reconciliation.ts",
-			"lines": 621,
+			"lines": 615,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"path": "packages/layout-core/src/geometry/physical-walls.ts",
-			"lines": 617,
+			"lines": 606,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -619,11 +614,6 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
-		},
-		{
-			"path": "apps/editor/src/lib/render/scene-entity-representation.ts",
-			"lines": 601,
-			"reason": "One retained entity representation over its mounted scene items; P7 updates a retained Glow emission in place and releases only touched items."
 		}
 	],
 	"functions": [
@@ -708,7 +698,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-unfold-gestures.svelte.ts",
 			"name": "createStageUnfoldGestures",
 			"line": 148,
-			"lines": 613,
+			"lines": 607,
 			"reason": "The route's unfold gestures over one Wall sheet session and one acceptance port."
 		},
 		{
@@ -792,7 +782,7 @@
 			"file": "packages/layout-core/src/geometry/physical-walls.ts",
 			"name": "compileWallFirstWithPhysicalWalls",
 			"line": 68,
-			"lines": 500,
+			"lines": 497,
 			"reason": "One compile pass: Wall, Junction and Opening phases share the accumulating compiler source."
 		},
 		{
@@ -806,7 +796,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 274,
-			"lines": 546,
+			"lines": 522,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -820,7 +810,7 @@
 			"file": "packages/layout-core/src/wall/chain-plan.ts",
 			"name": "planWallChainInternal",
 			"line": 57,
-			"lines": 464,
+			"lines": 462,
 			"reason": "One chain plan: chord, arc and noding phases share the candidate document and rejection state."
 		},
 		{
@@ -904,7 +894,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
 			"name": "createProfileRevisionSession",
 			"line": 365,
-			"lines": 400,
+			"lines": 394,
 			"reason": "One pending outline revision over the selected object and generator candidate."
 		},
 		{
@@ -967,7 +957,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts",
 			"name": "createStageKeyboard",
 			"line": 132,
-			"lines": 354,
+			"lines": 347,
 			"reason": "The Stage keyboard router over one precedence ladder and one active gesture."
 		},
 		{
@@ -981,7 +971,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 365,
+			"lines": 364,
 			"reason": "One retained entity representation over its mounted scene items; the retained same-key branch writes the emission uniform without reacquiring the material."
 		},
 		{
@@ -1022,8 +1012,8 @@
 		{
 			"file": "packages/layout-core/src/topology/wall-first.ts",
 			"name": "validateWallFirstTopologyPass",
-			"line": 222,
-			"lines": 304,
+			"line": 233,
+			"lines": 261,
 			"reason": "One whole-document topology pass: its phases share the junction and wall indexes and the first-failure order; splitting would forward them."
 		},
 		{
@@ -1135,7 +1125,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-selection-view.ts",
 			"name": "createStageSelectionView",
 			"line": 169,
-			"lines": 289,
+			"lines": 263,
 			"reason": "The Stage selection view over one canonical selection and one facade read."
 		},
 		{
@@ -1191,7 +1181,7 @@
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
 			"name": "createStageRegionModels",
 			"line": 51,
-			"lines": 252,
+			"lines": 251,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -1240,7 +1230,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene.adapter.ts",
 			"name": "createAdapter",
 			"line": 105,
-			"lines": 218,
+			"lines": 208,
 			"reason": "The Scene adapter's one registration, composition and dispatch surface; D8p routes the armed group-copy binding beside Place, Mark, Group and Profile."
 		},
 		{
@@ -1268,20 +1258,13 @@
 			"file": "packages/layout-core/src/geometry/rooms.ts",
 			"name": "compileRoom",
 			"line": 323,
-			"lines": 203,
+			"lines": 202,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
 			"file": "packages/project-model/src/units/planning/experience/guide.ts",
 			"name": "createExperienceGuideCreatePlanner",
 			"line": 57,
-			"lines": 201,
-			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"file": "packages/project-model/src/units/validate/resources.ts",
-			"name": "validateResourcePayload",
-			"line": 55,
 			"lines": 201,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},

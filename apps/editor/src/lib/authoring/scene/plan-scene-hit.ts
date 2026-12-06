@@ -179,6 +179,7 @@ export function pickPlanSceneSubject(input: {
 	readonly rayAtCss: (css: readonly [number, number]) => PointerRay | null;
 }): {
 	readonly entityId: string;
+	readonly componentId?: string;
 	readonly distanceMeters: number;
 	readonly cssDistance: number;
 } | null {
@@ -206,7 +207,11 @@ export function pickPlanSceneSubject(input: {
 	if (drawn?.kind === 'layout') return null;
 	const eligible =
 		drawn?.kind === 'entity'
-			? footprints.filter((footprint) => footprint.entityId === drawn.entityId)
+			? footprints.filter(
+					(footprint) =>
+						footprint.entityId === drawn.entityId &&
+						(drawn.componentId === undefined || footprint.componentId === drawn.componentId),
+				)
 			: footprints;
 	const hit = resolvePlanSceneHit(eligible, input.point, input.edgeHaloMeters);
 	if (hit === null) return null;
@@ -234,6 +239,7 @@ export function pickPlanSceneSubject(input: {
 	}
 	return {
 		entityId: hit.entityId,
+		...(hit.footprint.componentId === undefined ? {} : { componentId: hit.footprint.componentId }),
 		distanceMeters: drawn?.distanceMeters ?? input.datumDistanceMeters,
 		cssDistance,
 	};

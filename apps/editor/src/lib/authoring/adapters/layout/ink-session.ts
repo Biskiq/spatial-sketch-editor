@@ -70,8 +70,9 @@ import { parsePlacementXZ } from './precision';
 import type { LayoutSessionPorts } from './session-ports';
 import type { createSpaceCreateSession } from './space-create-session';
 import { type LayoutSnapWinner } from './snap';
+import { wallHorizonOf } from './ink-horizon';
 import { pointerDatumPoint } from './stage-pointer';
-import { wallHorizonRefusalFor } from './wall-horizon';
+
 import { createRegionInkSession } from './region-ink-session';
 import { createVoidInkSession } from './void-ink-session';
 import { createContributedInkReader } from './ink-contributed';
@@ -86,6 +87,7 @@ import {
 } from './ink-circle';
 import { inkTargetAt as inkTargetAtOf } from './ink-targeting';
 import { commitCircle as commitCircleOf } from './ink-circle-commit';
+
 import {
 	arcApexAt as arcApexAtOf,
 	boxAnchor as boxAnchorOf,
@@ -97,7 +99,6 @@ import {
 } from './ink-preview';
 
 const _EMPTY_CANDIDATE_GEOMETRY: CandidatePaperGeometry = { polygons: [], segments: [] };
-
 /** The Ink task as the binding drives it, across every reading it carries. */
 export type InkSession = {
 	/** The Ink pointer contract: contributed reading, Opening reading or Wall reading. */
@@ -136,7 +137,6 @@ export type InkSession = {
 	 */
 	release(): void;
 };
-
 export function createInkSession(
 	ports: Omit<LayoutSessionPorts, 'publish'> & {
 		readonly opening: OpeningPlacementSession;
@@ -206,19 +206,23 @@ export function createInkSession(
 	} | null = null;
 	const linePreviewBase = (): ChainDraft => linePreviewBaseOf(draft, inkPress);
 	const linePreviewDraft = (): ChainDraft => linePreviewDraftOf(draft, inkPress, inkHover);
+	const wallHorizon = () => wallHorizonOf(services.stage.heightSheet());
+	const typedChainPoint = (point: LayoutVec2) =>
+		classifyTypedChainPoint(document, point, wallHorizon().baseOffset, levelId);
 	const planInkDraft = (target: ChainDraft, arc?: WallChainArc): ChainPlanPreview =>
-		planInkDraftOf(document, target, chainCapture, levelId, memory, arc);
+		planInkDraftOf(document, target, chainCapture, levelId, memory, wallHorizon(), arc);
 	const arcApexAt = (point: LayoutVec2): LayoutVec2 | null => arcApexAtOf(point, draft);
 	const circlePreviewPoints = () => circlePreviewPointsOf(draft, inkPress, inkHover);
 	const boxAnchor = () => boxAnchorOf(draft, inkPress);
-	const boxPreviewDraft = () => boxPreviewDraftOf(document, draft, inkPress, inkHover);
-
+	const boxPreviewDraft = () =>
+		boxPreviewDraftOf(document, draft, inkPress, inkHover, wallHorizon().baseOffset, levelId);
 	const circlePlanInput = {
 		document: () => document,
 		capture: () => chainCapture,
 		memory,
 		presenter,
 		levelId,
+		horizon: wallHorizon,
 	};
 	const circleDraftPreview = (circle: { center: ChainDraftPoint; rim: ChainDraftPoint }) =>
 		circleDraftPreviewOf(circlePlanInput, circle);
@@ -248,7 +252,6 @@ export function createInkSession(
 	};
 	const previews = (adapterContext: StageAdapterContext, y: number) =>
 		previewsOf(previewState, adapterContext, y);
-
 	const paletteState = {
 		get memory() {
 			return memory;
@@ -272,25 +275,25 @@ export function createInkSession(
 	};
 	const paletteReadings = () => paletteReadingsOf(services.stage.inkReadings());
 	const snapshotForPalette = () => snapshotForPaletteOf(paletteState);
-
 	const targetState = {
 		memory,
 		draft: () => draft,
 		document,
-		datumMeters: ports.datumMeters,
+		workingBaseMeters: () => ports.datumMeters + wallHorizon().baseOffset,
 		linePreviewBase,
 		setSnap: (winner: LayoutSnapWinner | null) => {
 			inkSnapWinner = winner;
 		},
 	};
 	const arcHoverAt = (context: StageAdapterContext, css: readonly [number, number]) =>
-		(pointerDatumPoint(context, css, ports.datumMeters)?.slice(0, 2) ?? null) as LayoutVec2 | null;
+		(pointerDatumPoint(context, css, targetState.workingBaseMeters())?.slice(0, 2) ??
+			null) as LayoutVec2 | null;
 	const inkTargetAt = (adapterContext: StageAdapterContext, css: readonly [number, number]) =>
 		inkTargetAtOf(targetState, adapterContext, css);
-
 	const circleCommitInput = {
 		services,
 		memory,
+		horizon: wallHorizon,
 		levelId,
 		inFlight: () => chainCommitInFlight,
 		setInFlight: (value: boolean) => {
@@ -306,7 +309,6 @@ export function createInkSession(
 	};
 	const commitCircle = (center: ChainDraftPoint, rim: ChainDraftPoint) =>
 		commitCircleOf(circleCommitInput, center, rim);
-
 	/** Re-plan the draft (with the hover point, when there is one). */
 	function refreshInkPreview(): void {
 		if (inkHover === null) inkSnapWinner = null;
@@ -366,21 +368,19 @@ export function createInkSession(
 		inkNotice =
 			inkPreview.kind === 'refused' && points.points.length >= 2 ? inkPreview.message : null;
 	}
-
 	/**
 	 * Commit one Box through the same Wall-chain acceptance four Lines use. A
 	 * degenerate box refuses in words and writes nothing; a tapped first corner
 	 * stays so the creator can name another opposite corner.
 	 */
 	function commitBox(first: ChainDraftPoint, opposite: ChainDraftPoint): void {
-		const box = boxChainDraft(document, first, opposite);
+		const box = boxChainDraft(document, first, opposite, wallHorizon().baseOffset, levelId);
 		if (!('points' in box)) {
 			inkNotice = box.message;
 			return;
 		}
 		void commitChain(box);
 	}
-
 	/** Begin the live chain: one capture and one proposal lease per operation. */
 	function beginChain(point: ChainDraftPoint): void {
 		draft = { points: [point], closed: false };
@@ -413,7 +413,6 @@ export function createInkSession(
 		refreshInkPreview();
 		publish();
 	}
-
 	/** Drop the live chain and its proposal, exactly once. */
 	function clearChain(): void {
 		draft = EMPTY_CHAIN_DRAFT;
@@ -428,7 +427,6 @@ export function createInkSession(
 		inkProposal = null;
 		publish();
 	}
-
 	/** The chapter the palette reads: the live binding's own state. */
 	function publish(): void {
 		if (!ports.inkTaskOpen()) {
@@ -599,7 +597,7 @@ export function createInkSession(
 					publish();
 					return;
 				}
-				const next = classifyTypedChainPoint(document, parsed.point);
+				const next = typedChainPoint(parsed.point);
 				appendInkPoint(next);
 			},
 			setOptions: (options) => {
@@ -716,6 +714,7 @@ export function createInkSession(
 	async function commitChainOnce(target: ChainDraft, arc?: WallChainArc): Promise<void> {
 		const capture = chainCapture ?? mintLayoutIdCapture();
 		const request = chainPlanRequest(target);
+		const horizon = wallHorizon();
 		const payload = {
 			points: request.points,
 			close: request.close,
@@ -723,6 +722,8 @@ export function createInkSession(
 			hostSnaps: request.endpointHostSnaps,
 			thickness: memory.thickness,
 			height: memory.height,
+			baseOffset: horizon.baseOffset,
+			...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 			...(arc === undefined ? {} : { arc }),
 		};
 		const planned = planChainDraft({
@@ -730,6 +731,8 @@ export function createInkSession(
 			draft: target,
 			capture,
 			levelId,
+			baseOffset: horizon.baseOffset,
+			...(horizon.maxHeight === undefined ? {} : { maxHeight: horizon.maxHeight }),
 			...(memory.thickness === null ? {} : { thickness: memory.thickness }),
 			...(memory.height === null ? {} : { height: memory.height }),
 			...(arc === undefined ? {} : { arc }),
@@ -801,9 +804,6 @@ export function createInkSession(
 	/** The Ink half of the pointer contract. */
 	function inkPointer(intent: StagePointerIntent, adapterContext: StageAdapterContext): boolean {
 		if (intent.phase === 'down') {
-			const startOfStroke = memory.reading === 'wall' && draft.points.length === 0;
-			const refused = startOfStroke ? wallHorizonRefusalFor(services.stage) : null;
-			if (refused !== null) return refuseInk(refused);
 			const target = inkTargetAt(adapterContext, intent.css);
 			if (target === null) return refuseInk('That press does not land on the working plane.');
 			const acquisition = services.stage.acquireGesture({
