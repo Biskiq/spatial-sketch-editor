@@ -562,6 +562,10 @@ describe('card and history', () => {
 			'scene-compose',
 			// T5.2: the Studio-only outline revision, opened from the root's Card.
 			'revise-form-profile',
+			// T5.4: the Studio-only assembly Tasks, opened from an assembly's Card and
+			// declining to open for any other subject (the instrument returns null).
+			'edit-assembly-parameters',
+			'edit-assembly-repeat',
 			'place-object',
 			'import-model'
 		]);
