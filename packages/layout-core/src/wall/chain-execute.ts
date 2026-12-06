@@ -1,9 +1,4 @@
-import type {
-	LayoutDocumentFields,
-	LayoutWall,
-	LayoutWallOpening,
-	OrientedWallRef,
-} from './types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallOpening, OrientedWallRef } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import type { LayoutSurfaceLineage } from '../plan/surface-reference';
 import {

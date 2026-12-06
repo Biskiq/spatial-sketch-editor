@@ -149,7 +149,9 @@ export function overheadRegionsOverRoom(
 		.filter((region) => ringOverlapArea(envelope, region.footprint.points) > POSITIVE_AREA)
 		.filter(({ id }) => {
 			const region = compiledRegions.get(id);
-			return region !== undefined && overheadRegionRisesAbove(region, envelope, room.floorElevation);
+			return (
+				region !== undefined && overheadRegionRisesAbove(region, envelope, room.floorElevation)
+			);
 		})
 		.map((region) => ({
 			regionId: region.id,

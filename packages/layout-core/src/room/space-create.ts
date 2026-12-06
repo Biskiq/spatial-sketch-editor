@@ -855,10 +855,7 @@ function createOutlineQuery(baseline: LayoutDocumentFields) {
 }
 
 /** One binding's lazy reading of one accepted source. Cached work counts on every lookup. */
-export function createSpaceCreationOutlineQuery(
-	baseline: LayoutDocumentFields,
-	levelId: string,
-) {
+export function createSpaceCreationOutlineQuery(baseline: LayoutDocumentFields, levelId: string) {
 	let query: ReturnType<typeof createOutlineQuery> | undefined;
 	return (point: LayoutVec2): SpaceCreationOutline => {
 		if (levelId !== baseline.levels[0]?.id || !point.every(Number.isFinite))

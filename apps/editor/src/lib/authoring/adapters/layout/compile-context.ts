@@ -182,9 +182,7 @@ export function createLayoutCompileContext(): LayoutCompileContext {
  * The compile itself stays in this seam so no planner module reaches a compiler
  * (E4); callers receive only compiled geometry.
  */
-export function compileLayoutGeometryNow(
-	document: LayoutDocumentFields,
-): CompiledLayoutGeometry {
+export function compileLayoutGeometryNow(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	return compileWallFirstLayoutGeometryFresh(document).geometry;
 }
 

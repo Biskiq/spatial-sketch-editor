@@ -99,9 +99,7 @@ export function layoutWallSpanMeters(
  * deterministic document order. Used by the canonical read validator, so an
  * imported source is refused before the compiler or the Stage samples it.
  */
-export function layoutDimensionLimitIssues(
-	document: LayoutDocumentFields,
-): LayoutDocumentIssue[] {
+export function layoutDimensionLimitIssues(document: LayoutDocumentFields): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	document.walls.forEach((wall, index) => {

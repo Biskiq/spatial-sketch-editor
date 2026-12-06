@@ -41,11 +41,7 @@
  * Pure and read-only: no allocation, no document mutation, no persistence.
  */
 import type { LayoutObject } from '../wall/types';
-import type {
-	LayoutDocumentFields,
-	LayoutWallFirstRoom,
-	LayoutWallOpening,
-} from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom, LayoutWallOpening } from '../wall/types';
 
 export type RoomIsolationRejectionCode =
 	| 'unknown_room'

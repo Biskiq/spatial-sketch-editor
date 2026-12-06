@@ -2,10 +2,7 @@ import { previewOpeningRepeat } from './opening-repeat';
 import { openingRepeatProposal } from './opening-repeat-proposal';
 import type { LayoutCandidatePresenter } from './candidate-presenter';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import {
-	planUpdateWallFirstOpening,
-	type LayoutDocumentFields,
-} from '@portfolio/layout-core/wall';
+import { planUpdateWallFirstOpening, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	type StageAdapterContext,

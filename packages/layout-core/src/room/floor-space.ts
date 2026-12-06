@@ -50,10 +50,7 @@ export function floorSpaceShapeRefusal(
  * The document without one Space and with every Layout reference to it
  * cleared. A portal relation is a pair, so clearing one endpoint removes it.
  */
-export function withoutSpace(
-	document: LayoutDocumentFields,
-	roomId: string,
-): LayoutDocumentFields {
+export function withoutSpace(document: LayoutDocumentFields, roomId: string): LayoutDocumentFields {
 	return {
 		...document,
 		rooms: document.rooms.filter((room) => room.id !== roomId),

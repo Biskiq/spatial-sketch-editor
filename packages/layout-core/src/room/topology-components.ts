@@ -90,9 +90,7 @@ export function topologyComponentKeyByWallId(
 }
 
 /** All components of the document's Wall graph, in first-member document order. */
-export function wallJunctionComponents(
-	document: LayoutDocumentFields,
-): LayoutTopologyComponent[] {
+export function wallJunctionComponents(document: LayoutDocumentFields): LayoutTopologyComponent[] {
 	const keyByWallId = topologyComponentKeyByWallId(document);
 	const wallIdsByKey = new Map<string, string[]>();
 	const junctionIdsByKey = new Map<string, string[]>();

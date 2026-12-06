@@ -17,11 +17,7 @@ import {
 } from '@portfolio/layout-core/room';
 import { layoutVoidWorldSpan } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type {
-	LayoutDocumentFields,
-	LayoutRegion,
-	LayoutVoid,
-} from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutRegion, LayoutVoid } from '@portfolio/layout-core/wall';
 import type {
 	StageAdapterServices,
 	StageCardAction,

@@ -68,10 +68,7 @@ export function layoutLevelSubjectOf(subject: {
 	return subject.sourceKind === 'level' ? { kind: 'level', id: subject.sourceId } : null;
 }
 
-export function layoutLevelOf(
-	document: LayoutDocumentFields,
-	levelId: string,
-): LayoutLevel | null {
+export function layoutLevelOf(document: LayoutDocumentFields, levelId: string): LayoutLevel | null {
 	return document.levels.find((level) => level.id === levelId) ?? null;
 }
 

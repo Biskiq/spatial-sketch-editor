@@ -462,10 +462,7 @@ export function teeThroughJunction(
 	return undefined;
 }
 
-export function wallById(
-	document: LayoutDocumentFields,
-	wallId: string,
-): LayoutWall | undefined {
+export function wallById(document: LayoutDocumentFields, wallId: string): LayoutWall | undefined {
 	return document.walls.find((wall) => wall.id === wallId);
 }
 

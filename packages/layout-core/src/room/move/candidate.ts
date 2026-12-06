@@ -1,10 +1,6 @@
 import { translateWallCenterline } from '../../wall/centerline';
 import { buildRoundRoomGeometryFromCertified, certifyRoundRoom } from '../round-room';
-import type {
-	LayoutDocumentFields,
-	LayoutRoomRound,
-	LayoutWallCenterline,
-} from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRoomRound, LayoutWallCenterline } from '../../wall/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { rotatePointAbout, sampleMovedWallProposals, transformWallCenterline } from './shared';
 

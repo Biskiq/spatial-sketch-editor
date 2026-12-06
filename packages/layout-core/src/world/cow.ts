@@ -69,9 +69,7 @@ export function areEquivalentLayoutClones(
 	return left === right || canonicalCloneRoot(left) === canonicalCloneRoot(right);
 }
 
-export function getCowDocumentDelta(
-	document: LayoutDocumentFields,
-): CowDocumentDelta | undefined {
+export function getCowDocumentDelta(document: LayoutDocumentFields): CowDocumentDelta | undefined {
 	const stored = COW_DELTA_BY_DOC.get(document);
 	const baseline = stored?.parent.deref();
 	if (!stored || !baseline) return undefined;

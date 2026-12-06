@@ -262,9 +262,7 @@ export function planReleaseRoundRoom(options: {
 	const normalizeLineage = releaseLineageFor(document, closedWall.id, secondWallId);
 
 	// Helper to validate a candidate document through all canonical gates.
-	const tryValidateCandidate = (
-		candidate: LayoutDocumentFields,
-	): LayoutDocumentFields | null => {
+	const tryValidateCandidate = (candidate: LayoutDocumentFields): LayoutDocumentFields | null => {
 		if (validateWallFirstOpeningSet(candidate).length > 0) return null;
 		if (validateWallFirstPortalRelations(candidate).length > 0) return null;
 		if (validateWallFirstTopology(candidate, { openingSet: 'defer' }) !== undefined) return null;

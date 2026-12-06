@@ -387,9 +387,7 @@ function projectedAuthoredEndpointTee(
  * component through a third Wall, and two Walls whose endpoints merely coincide are
  * in different components. Labelling is the S2 general Wall/Junction test.
  */
-export function validateChainTopology(
-	document: LayoutDocumentFields,
-): WallChainRejection | null {
+export function validateChainTopology(document: LayoutDocumentFields): WallChainRejection | null {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	const entries: Array<{ wall: LayoutWall; segment: TopologySegment }> = [];
 	for (const wall of document.walls) {

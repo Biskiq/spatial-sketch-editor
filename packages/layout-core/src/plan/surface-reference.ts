@@ -445,10 +445,7 @@ function surfacesOfSpaceFrom(
 }
 
 /** Expand the Wall sides and face identities owned by one authored Space. */
-export function surfacesOfSpace(
-	document: LayoutDocumentFields,
-	roomId: string,
-): SurfacesOfSpace {
+export function surfacesOfSpace(document: LayoutDocumentFields, roomId: string): SurfacesOfSpace {
 	if (!document.rooms.some((candidate) => candidate.id === roomId))
 		return { surfaces: [], excluded: [] };
 	return surfacesOfSpaceFrom(document, roomId, compileWallFirstLayoutGeometry(document).geometry);

@@ -23,10 +23,7 @@
  * settled placement never reuses it.
  */
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import {
-	planCreateWallFirstOpening,
-	type LayoutDocumentFields,
-} from '@portfolio/layout-core/wall';
+import { planCreateWallFirstOpening, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import {

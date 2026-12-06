@@ -28,10 +28,7 @@ export function voidReject(
 	};
 }
 
-export function findVoid(
-	document: LayoutDocumentFields,
-	voidId: string,
-): LayoutVoid | undefined {
+export function findVoid(document: LayoutDocumentFields, voidId: string): LayoutVoid | undefined {
 	return document.voids.find((voidRecord) => voidRecord.id === voidId);
 }
 
