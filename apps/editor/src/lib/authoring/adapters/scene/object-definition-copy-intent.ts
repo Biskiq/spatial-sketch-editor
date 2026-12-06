@@ -10,6 +10,7 @@ import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
 import type {
 	ObjectComponentRemap,
+	ObjectIdRemap,
 	SceneSupportChoice,
 } from '@portfolio/project-model/scene-planning';
 import { PLACE_OBJECT_DEFINITION_COPY } from '@portfolio/project-model/scene-planning';
@@ -22,6 +23,9 @@ export type ObjectDefinitionCopyIntentInput = {
 	readonly yaw: number;
 	readonly contactMinY: number;
 	readonly componentRemap: readonly ObjectComponentRemap[];
+	readonly parameterRemap?: readonly ObjectIdRemap[];
+	readonly bindingRemap?: readonly ObjectIdRemap[];
+	readonly repeatRemap?: readonly ObjectIdRemap[];
 	readonly supportChoice?: SceneSupportChoice;
 	readonly entityId: string;
 	readonly definitionId: string;
@@ -49,6 +53,15 @@ export function objectDefinitionCopyIntent(
 				from: pair.from,
 				to: pair.to,
 			})),
+			...(input.parameterRemap !== undefined && input.parameterRemap.length > 0
+				? { parameterRemap: input.parameterRemap.map((pair) => ({ from: pair.from, to: pair.to })) }
+				: {}),
+			...(input.bindingRemap !== undefined && input.bindingRemap.length > 0
+				? { bindingRemap: input.bindingRemap.map((pair) => ({ from: pair.from, to: pair.to })) }
+				: {}),
+			...(input.repeatRemap !== undefined && input.repeatRemap.length > 0
+				? { repeatRemap: input.repeatRemap.map((pair) => ({ from: pair.from, to: pair.to })) }
+				: {}),
 			...(input.supportChoice === undefined ? {} : { supportChoice: input.supportChoice }),
 		},
 		capturedInputs: [],

@@ -33,6 +33,7 @@ import type {
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
 import { createProfileRevisionBinding } from './scene/profile-revision-binding';
+import { createParametricBinding } from './scene/parametric-binding';
 import { publishProfileRevision } from './scene/profile-revision';
 import {
 	NATIVE_PLACEMENT_PRIMITIVES,
@@ -43,6 +44,7 @@ import {
 	createFinishPlanners,
 	createScenePlanners,
 	createObjectDefinitionPlanner,
+	createObjectDefinitionParametricPlanner,
 	createArtworkPlanners,
 	type NormalizedPlacementDefinition,
 } from '@portfolio/project-model/scene-planning';
@@ -70,8 +72,10 @@ import { createSceneContributions } from './scene/scene-contributions';
 import {
 	SCENE_COMPOSE_TASK,
 	SCENE_IMPORT_KIND,
+	SCENE_PARAMETERS_KIND,
 	SCENE_PLACE_KIND,
 	SCENE_PROFILE_REVISION_KIND,
+	SCENE_REPEAT_KIND,
 } from './scene/scene-task-ids';
 
 const catalogueLabel = (id: MaterialId): string =>
@@ -104,9 +108,30 @@ function primePlacementDefinitions(admitted: NormalizedPlacementDefinition[]): v
 function createSceneScopePlanners() {
 	return [
 		createObjectDefinitionPlanner(),
+		createObjectDefinitionParametricPlanner(),
 		createSceneEnvironmentSetPlanner(),
 		...createArtworkPlanners(),
 	];
+}
+
+function openSceneParametric(
+	parametric: ReturnType<typeof createParametricBinding>,
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	context: StageAdapterContext,
+	kind: typeof SCENE_PARAMETERS_KIND | typeof SCENE_REPEAT_KIND,
+	fallbackId?: string,
+) {
+	if (profile.active()) {
+		profile.taskClosed();
+		publishProfileRevision(null, profile.session);
+	}
+	const primary = context.selectionState().primary;
+	const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
+	return parametric.open(
+		kind === SCENE_PARAMETERS_KIND ? 'parameters' : 'repeat',
+		liveTarget ?? fallbackId ?? null,
+		primary?.componentId ?? null,
+	);
 }
 
 function openSceneProfile(
@@ -163,179 +188,198 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 	}
 	primePlacementDefinitions(admitted);
 
-	const adapter: StageAdapter = {
+	return {
 		id: 'scene',
 		// Handle admission refuses a grip that names anything outside this set. The
 		// Scene marks name place-on-floor, set-yaw and resize-on-floor, all of which
 		// are registered here; no mark introduces a fourth planner.
 		plannerKinds: planners.map((planner) => planner.kind),
 		requiredCapabilities: ['stage-instrument-v1'],
-		bind(context): StageAdapterBinding {
-			const placement = createPlacementBinding(services, context);
-			const marks = createObjectMarkSession(services);
-			const group = createSceneGroupSession(services, presentMarkOutline);
-			const groupCopy = createGroupCopyBinding(services, admitted, groupCopyOutline);
-			const contributions = createSceneContributions(services, context, marks, group);
-			const profile = createProfileRevisionBinding(services);
+		bind: (context) => createSceneBinding(services, context, admitted),
+	};
+};
 
-			function resetPlacementAndMarks(): void {
-				marks.reset();
-				group.reset();
-				placement.selectionChanged();
+function createSceneBinding(
+	services: StageAdapterServices,
+	context: StageAdapterContext,
+	admitted: NormalizedPlacementDefinition[],
+): StageAdapterBinding {
+	const placement = createPlacementBinding(services, context);
+	const marks = createObjectMarkSession(services);
+	const group = createSceneGroupSession(services, presentMarkOutline);
+	const groupCopy = createGroupCopyBinding(services, admitted, groupCopyOutline);
+	const contributions = createSceneContributions(services, context, marks, group);
+	const profile = createProfileRevisionBinding(services);
+	const parametric = createParametricBinding(services);
+
+	function resetPlacementAndMarks(): void {
+		marks.reset();
+		group.reset();
+		placement.selectionChanged();
+	}
+
+	return {
+		...contributions,
+		pointerWhenNoSelection: () => groupCopy.armed(),
+		// The pointer claim is offered before host navigation and only while this
+		// adapter's task owns the press (or a mark is live). A refused clamp or a
+		// missing selection refuses the claim rather than starting a drag.
+		pointerIntent(intent, adapterContext) {
+			if (profile.active()) return profile.pointer(intent, adapterContext);
+			// An armed group copy owns the pointer outright: its preview, refusal
+			// and one-release commit never mix with Place's held-release state.
+			if (groupCopy.armed()) return groupCopy.pointer(intent, adapterContext);
+			if (placement.pointerPrelude(intent)) return true;
+			const taskKind = placement.taskKind();
+			// Compose is a typed command surface. It claims no pointer: a press over
+			// the Stage during Compose is ordinary navigation, never an accidental
+			// move/yaw of the selected entity.
+			if (taskKind === SCENE_COMPOSE_TASK) return false;
+			// With no contributed task open this binding is the selection's direct
+			// manipulation surface: an admitted group mark (or the group's own body)
+			// claims its rigid drag, then an object or form mark claims its own.
+			if (taskKind === null)
+				return group.pointer(intent, adapterContext) || marks.pointer(intent, adapterContext);
+			return placement.pointerInTask(intent, adapterContext);
+		},
+		/**
+		 * Escape during a live mark gesture cancels that writer before the host
+		 * unwinds the selection. No task is open, so this is reached through the
+		 * host's gesture-key path, not the contributed-task key path.
+		 */
+		keyIntent(intent) {
+			if (groupCopy.key(intent)) return true;
+			if (placement.key(intent)) return true;
+			if (placement.taskKind() !== null) return false;
+			return group.key(intent) || marks.key(intent);
+		},
+		hoverIntent(intent, adapterContext) {
+			// The outline task owns the surface; placement proposes no placement.
+			if (profile.active()) return false;
+			if (groupCopy.armed()) return groupCopy.hover(intent, adapterContext);
+			return placement.hover(intent, adapterContext);
+		},
+		// An armed group copy is a no-task tool: its ghost follows the idle
+		// pointer before the first press. The Scene adapter stays the binding
+		// that owns the surface, and the claim is a preview only.
+		idleHoverIntent(intent, adapterContext) {
+			if (profile.active()) return false;
+			return groupCopy.idleHover(intent, adapterContext);
+		},
+		selectionChanged() {
+			// A mark belongs to the subject it was drawn for; a new subject's
+			// descriptors replace it, and a stale refusal would name the old one.
+			resetPlacementAndMarks();
+		},
+		// Closing the task (Esc at the shell, replacement) uses the one cancel path.
+		taskClosed() {
+			if (profile.active()) {
+				profile.taskClosed();
+				publishProfileRevision(null, profile.session);
 			}
-
+			if (parametric.active()) parametric.taskClosed();
+			resetPlacementAndMarks();
+			placement.taskClosed();
+		},
+		candidatePreview(adapterContext): readonly StageCandidatePreview[] {
+			if (profile.active()) return profile.candidatePreview();
+			if (groupCopy.armed()) return groupCopy.candidatePreviews(adapterContext);
+			if (placement.drawing()) {
+				return presentDrawnCandidate(
+					placement.drawPreview(adapterContext),
+					adapterContext.snapshot.domain.datumMeters,
+				);
+			}
+			const groupOutlines = group.candidatePreviews(adapterContext);
+			if (groupOutlines.length > 0) return groupOutlines;
+			// Plan hides the Canvas ghost, so a mark gesture's proposal is drawn
+			// there as its dashed footprint in the ghost colour.
+			if (adapterContext.evaluation.settledReading === 'plan') {
+				marks.prune();
+				const markOutline = presentMarkOutline(adapterContext, marks.candidate());
+				if (markOutline !== null) return [markOutline];
+			}
+			if (
+				adapterContext.evaluation.settledReading !== 'plan' ||
+				adapterContext.evaluation.renderedReading !== 'plan'
+			)
+				return [];
+			return presentPlacementPreview(
+				adapterContext,
+				placement.view(adapterContext),
+				marks.candidate(),
+			);
+		},
+		// The captured candidate is shown through the existing overlay surface,
+		// so Plan and 3D present the same pose the planner would commit.
+		overlay(adapterContext) {
+			if (profile.active()) return [];
+			if (groupCopy.armed()) return groupCopy.overlays(adapterContext);
+			if (placement.drawing()) return placement.drawOverlay(adapterContext);
+			return presentOverlay(adapterContext, placement.view(adapterContext));
+		},
+		// The candidate is drawn as the object's own body at the captured pose,
+		// in the one Canvas, so Plan and 3D show what Commit will install.
+		ghosts(adapterContext): readonly StageGhostMesh[] {
+			if (profile.active()) {
+				const candidate = profile.ghost();
+				return candidate === null ? [] : [candidate];
+			}
+			if (parametric.active()) return parametric.ghosts();
+			if (groupCopy.armed()) return groupCopy.ghosts(adapterContext);
+			const object = marks.ghost(adapterContext);
+			const leading: StageGhostMesh[] = [];
+			if (placement.drawing()) leading.push(...placement.drawGhosts());
+			// Every group member proposes its own rigid pose: the ghost set is the
+			// same candidate acceptance installs, never one proxy for the group.
+			leading.push(...group.ghosts(adapterContext));
+			if (object !== null) leading.push(object);
+			return presentGhosts(adapterContext, placement.view(adapterContext), leading);
+		},
+		instrument(task) {
+			if (task.kind === SCENE_PROFILE_REVISION_KIND) {
+				if (parametric.active()) parametric.taskClosed();
+				return openSceneProfile(profile, context, task.targetRef?.sourceId);
+			}
+			if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND)
+				return openSceneParametric(
+					parametric,
+					profile,
+					context,
+					task.kind,
+					task.targetRef?.sourceId,
+				);
+			if (profile.active()) {
+				profile.taskClosed();
+				publishProfileRevision(null, profile.session);
+			}
+			if (parametric.active()) parametric.taskClosed();
+			if (task.kind === 'artwork-trim') return null;
+			placement.openTask(task.kind);
+			if (task.kind === SCENE_IMPORT_KIND) {
+				return {
+					summary: 'Import a model',
+					view: { component: ImportModelInstrumentLazy, services },
+				};
+			}
 			return {
-				...contributions,
-				pointerWhenNoSelection: () => groupCopy.armed(),
-				// The pointer claim is offered before host navigation and only while this
-				// adapter's task owns the press (or a mark is live). A refused clamp or a
-				// missing selection refuses the claim rather than starting a drag.
-				pointerIntent(intent, adapterContext) {
-					if (profile.active()) return profile.pointer(intent, adapterContext);
-					// An armed group copy owns the pointer outright: its preview, refusal
-					// and one-release commit never mix with Place's held-release state.
-					if (groupCopy.armed()) return groupCopy.pointer(intent, adapterContext);
-					if (placement.pointerPrelude(intent)) return true;
-					const taskKind = placement.taskKind();
-					// Compose is a typed command surface. It claims no pointer: a press over
-					// the Stage during Compose is ordinary navigation, never an accidental
-					// move/yaw of the selected entity.
-					if (taskKind === SCENE_COMPOSE_TASK) return false;
-					// With no contributed task open this binding is the selection's direct
-					// manipulation surface: an admitted group mark (or the group's own body)
-					// claims its rigid drag, then an object or form mark claims its own.
-					if (taskKind === null)
-						return group.pointer(intent, adapterContext) || marks.pointer(intent, adapterContext);
-					return placement.pointerInTask(intent, adapterContext);
-				},
-				/**
-				 * Escape during a live mark gesture cancels that writer before the host
-				 * unwinds the selection. No task is open, so this is reached through the
-				 * host's gesture-key path, not the contributed-task key path.
-				 */
-				keyIntent(intent) {
-					if (groupCopy.key(intent)) return true;
-					if (placement.key(intent)) return true;
-					if (placement.taskKind() !== null) return false;
-					return group.key(intent) || marks.key(intent);
-				},
-				hoverIntent(intent, adapterContext) {
-					// The outline task owns the surface; placement proposes no placement.
-					if (profile.active()) return false;
-					if (groupCopy.armed()) return groupCopy.hover(intent, adapterContext);
-					return placement.hover(intent, adapterContext);
-				},
-				// An armed group copy is a no-task tool: its ghost follows the idle
-				// pointer before the first press. The Scene adapter stays the binding
-				// that owns the surface, and the claim is a preview only.
-				idleHoverIntent(intent, adapterContext) {
-					if (profile.active()) return false;
-					return groupCopy.idleHover(intent, adapterContext);
-				},
-				selectionChanged() {
-					// A mark belongs to the subject it was drawn for; a new subject's
-					// descriptors replace it, and a stale refusal would name the old one.
-					resetPlacementAndMarks();
-				},
-				// Closing the task (Esc at the shell, replacement) uses the one cancel path.
-				taskClosed() {
-					if (profile.active()) {
-						profile.taskClosed();
-						publishProfileRevision(null, profile.session);
-					}
-					resetPlacementAndMarks();
-					placement.taskClosed();
-				},
-				candidatePreview(adapterContext): readonly StageCandidatePreview[] {
-					if (profile.active()) return profile.candidatePreview();
-					if (groupCopy.armed()) return groupCopy.candidatePreviews(adapterContext);
-					if (placement.drawing()) {
-						return presentDrawnCandidate(
-							placement.drawPreview(adapterContext),
-							adapterContext.snapshot.domain.datumMeters,
-						);
-					}
-					const groupOutlines = group.candidatePreviews(adapterContext);
-					if (groupOutlines.length > 0) return groupOutlines;
-					// Plan hides the Canvas ghost, so a mark gesture's proposal is drawn
-					// there as its dashed footprint in the ghost colour.
-					if (adapterContext.evaluation.settledReading === 'plan') {
-						marks.prune();
-						const markOutline = presentMarkOutline(adapterContext, marks.candidate());
-						if (markOutline !== null) return [markOutline];
-					}
-					if (
-						adapterContext.evaluation.settledReading !== 'plan' ||
-						adapterContext.evaluation.renderedReading !== 'plan'
-					)
-						return [];
-					return presentPlacementPreview(
-						adapterContext,
-						placement.view(adapterContext),
-						marks.candidate(),
-					);
-				},
-				// The captured candidate is shown through the existing overlay surface,
-				// so Plan and 3D present the same pose the planner would commit.
-				overlay(adapterContext) {
-					if (profile.active()) return [];
-					if (groupCopy.armed()) return groupCopy.overlays(adapterContext);
-					if (placement.drawing()) return placement.drawOverlay(adapterContext);
-					return presentOverlay(adapterContext, placement.view(adapterContext));
-				},
-				// The candidate is drawn as the object's own body at the captured pose,
-				// in the one Canvas, so Plan and 3D show what Commit will install.
-				ghosts(adapterContext): readonly StageGhostMesh[] {
-					if (profile.active()) {
-						const candidate = profile.ghost();
-						return candidate === null ? [] : [candidate];
-					}
-					if (groupCopy.armed()) return groupCopy.ghosts(adapterContext);
-					const object = marks.ghost(adapterContext);
-					const leading: StageGhostMesh[] = [];
-					if (placement.drawing()) leading.push(...placement.drawGhosts());
-					// Every group member proposes its own rigid pose: the ghost set is the
-					// same candidate acceptance installs, never one proxy for the group.
-					leading.push(...group.ghosts(adapterContext));
-					if (object !== null) leading.push(object);
-					return presentGhosts(adapterContext, placement.view(adapterContext), leading);
-				},
-				instrument(task) {
-					if (task.kind === SCENE_PROFILE_REVISION_KIND) {
-						return openSceneProfile(profile, context, task.targetRef?.sourceId);
-					}
-					if (profile.active()) {
-						profile.taskClosed();
-						publishProfileRevision(null, profile.session);
-					}
-					if (task.kind === 'artwork-trim') return null;
-					placement.openTask(task.kind);
-					if (task.kind === SCENE_IMPORT_KIND) {
-						return {
-							summary: 'Import a model',
-							view: { component: ImportModelInstrumentLazy, services },
-						};
-					}
-					return {
-						summary:
-							task.kind === SCENE_PLACE_KIND
-								? 'Objects'
-								: task.kind === SCENE_COMPOSE_TASK
-									? 'Compose'
-									: 'Import model',
-						view: { component: SceneTransformInstrument, services },
-					};
-				},
-				dispose() {
-					marks.reset();
-					group.reset();
-					groupCopy.dispose();
-					placement.dispose();
-					profile.dispose();
-					publishProfileRevision(null, profile.session);
-				},
+				summary:
+					task.kind === SCENE_PLACE_KIND
+						? 'Objects'
+						: task.kind === SCENE_COMPOSE_TASK
+							? 'Compose'
+							: 'Import model',
+				view: { component: SceneTransformInstrument, services },
 			};
 		},
+		dispose() {
+			marks.reset();
+			group.reset();
+			groupCopy.dispose();
+			placement.dispose();
+			profile.dispose();
+			parametric.dispose();
+			publishProfileRevision(null, profile.session);
+		},
 	};
-	return adapter;
-};
+}

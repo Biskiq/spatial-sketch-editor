@@ -241,13 +241,30 @@ function resolver(
 				const root = envelope.units.scene.data.entities.find(
 					(entity) => entity.id === reference.subject.id,
 				);
-				if (
-					root?.kind === 'assembly' &&
-					objectDefinitionOf(envelope, root)?.objectDefinition?.components.some(
+				const def =
+					root?.kind === 'assembly'
+						? objectDefinitionOf(envelope, root)?.objectDefinition
+						: undefined;
+				if (def !== undefined) {
+					const isLiteral = def.components.some(
 						(component) => component.id === reference.componentId,
-					)
-				) {
-					return scoped(subjects, { ...reference, componentId: null }, request.contentRevision);
+					);
+					if (isLiteral) {
+						return scoped(subjects, { ...reference, componentId: null }, request.contentRevision);
+					}
+					for (const repeat of def.repeats ?? []) {
+						const member = repeat.members.find((entry) => entry.id === reference.componentId);
+						if (member !== undefined) {
+							if (member.suppressed) {
+								return {
+									kind: 'repair-required',
+									message: `Repeat member "${reference.componentId}" is suppressed`,
+									repairs: REACQUIRE,
+								};
+							}
+							return scoped(subjects, { ...reference, componentId: null }, request.contentRevision);
+						}
+					}
 				}
 			}
 			return scoped(subjects, reference, request.contentRevision);

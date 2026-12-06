@@ -556,11 +556,18 @@ export async function installPartProfile(
 	if (candidate === null) return { kind: 'refused', message: refusal ?? 'The outline is invalid.' };
 	const snapshot = services.stage.snapshot();
 	const { rootId, componentId } = address;
-	const part = assemblyPartOf(snapshot, rootId, componentId)?.part;
-	if (part === undefined) return { kind: 'refused', message: 'The part is unavailable.' };
+	const source = assemblyPartOf(snapshot, rootId, componentId)?.source ?? null;
+	if (source === null) return { kind: 'refused', message: 'The part is unavailable.' };
 	const outcome = await changeAssemblyPart(services, snapshot, rootId, componentId, 'revise', {
-		...part,
-		leaf: { ...part.leaf, form: candidate.form },
+		...source,
+		leaf: {
+			...source.leaf,
+			form: {
+				...source.leaf.form,
+				generator: candidate.form.generator,
+				nextKey: candidate.form.nextKey,
+			},
+		},
 	});
 	return outcome.kind === 'refused'
 		? outcome

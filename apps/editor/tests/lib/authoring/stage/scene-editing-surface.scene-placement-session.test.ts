@@ -116,7 +116,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 6 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 7 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -703,7 +703,7 @@ describe('Scene placement session', () => {
 	it('previews and commits a saved assembly through the same Place session', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'object-definition',
 			name: 'Saved table',
 			components: [
@@ -785,7 +785,7 @@ describe('Scene placement session', () => {
 	it('cancels an armed saved assembly without writing or leaving a candidate', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'object-definition',
 			name: 'Cancelled table',
 			components: [
