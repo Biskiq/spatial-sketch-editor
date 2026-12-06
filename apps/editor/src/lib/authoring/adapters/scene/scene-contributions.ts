@@ -41,7 +41,7 @@ import { planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprin
 import { pickPlanSceneSubject, planSceneReading } from '$lib/authoring/scene/plan-scene-hit';
 import SceneAssemblyCard from './SceneAssemblyCard.svelte';
 import {
-	assemblyOf,
+	assemblyActiveComponents,
 	assemblyPartOf,
 	changeAssemblyPart,
 	objectPartReference,
@@ -93,6 +93,7 @@ import {
 	SCENE_PLACE_TASK,
 	SCENE_PROFILE_REVISION_KIND,
 	SCENE_PROFILE_REVISION_TASK,
+	sceneParametricTaskEntries,
 } from './scene-task-ids';
 
 const FORM_PLAN_HEIGHT_MARKER_GAP_CSS_PX = 24;
@@ -270,11 +271,31 @@ function formScreenHeight(
 	};
 }
 
-const artworkTrimTask = {
-	id: 'artwork-trim',
-	taskKind: 'artwork-trim',
-	label: 'Crop and Straighten',
-};
+const artworkTrimTask = { id: 'artwork-trim', taskKind: 'artwork-trim', label: 'Crop and Straighten' };
+
+function objectMarkLive(marks: ObjectMarkReading, entity: SceneEntity): SceneObjectMarkLive | null {
+	const current = marks.gesture();
+	if (current !== null && current.entityId === entity.id) {
+		return {
+			markId: current.markId,
+			position: current.candidate?.position ?? entity.position,
+			yaw: current.candidate?.yaw ?? entity.rotation[1],
+			scale: current.candidate?.scale ?? sceneObjectScale(entity),
+			refusal: current.refusal,
+		};
+	}
+	const refusal = marks.refusal();
+	if (refusal !== null && refusal.entityId === entity.id) {
+		return {
+			markId: refusal.markId,
+			position: entity.position,
+			yaw: entity.rotation[1],
+			scale: sceneObjectScale(entity),
+			refusal: refusal.message,
+		};
+	}
+	return null;
+}
 
 export function createSceneContributions(
 	services: StageAdapterServices,
@@ -287,30 +308,6 @@ export function createSceneContributions(
 	const footprints = planSceneFootprintsFor(runtimeScene, runtimeScene.modelFootprints).footprints;
 	const clusterById = (clusterId: string) =>
 		sceneClusterById(stageScene(services.stage.snapshot()), clusterId);
-
-	function objectMarkLive(entity: SceneEntity): SceneObjectMarkLive | null {
-		const current = marks.gesture();
-		if (current !== null && current.entityId === entity.id) {
-			return {
-				markId: current.markId,
-				position: current.candidate?.position ?? entity.position,
-				yaw: current.candidate?.yaw ?? entity.rotation[1],
-				scale: current.candidate?.scale ?? sceneObjectScale(entity),
-				refusal: current.refusal,
-			};
-		}
-		const refusal = marks.refusal();
-		if (refusal !== null && refusal.entityId === entity.id) {
-			return {
-				markId: refusal.markId,
-				position: entity.position,
-				yaw: entity.rotation[1],
-				scale: sceneObjectScale(entity),
-				refusal: refusal.message,
-			};
-		}
-		return null;
-	}
 
 	function objectMarkDescriptors(
 		adapterContext: StageAdapterContext,
@@ -326,7 +323,7 @@ export function createSceneContributions(
 		const support = sceneComposeSupport(entity, contactMinY);
 		if (!support.resize && !(entity.kind === 'form' && support.duplicate)) return [];
 		const lift = sceneEntityLift(sizePlannerContext(adapterContext), entity, contactMinY);
-		const live = objectMarkLive(entity);
+		const live = objectMarkLive(marks, entity);
 		if (entity.kind === 'form') {
 			const gesture = marks.gesture();
 			const current = gesture?.entityId === entity.id ? gesture : null;
@@ -376,16 +373,16 @@ export function createSceneContributions(
 					reference: sceneEntityReference(entity.id, context.snapshot.domain.unitRevisions.scene),
 					worldPoint: entity.kind !== 'form' ? entity.position : formCenter(entity),
 				})),
-			...source.entities.flatMap((entity) => {
-				if (entity.kind !== 'assembly' || !services.stage.postureScoped()) return [];
-				const assembly = assemblyOf(context.snapshot, entity.id);
-				return (assembly?.definition.components ?? []).map((part) => ({
-					id: `scene:part:${JSON.stringify([entity.id, part.id])}`,
-					label: part.name,
-					worldPoint: formCenter(componentForm(entity, part)),
-					reference: objectPartReference(context.snapshot, entity.id, part.id),
-				}));
-			}),
+			...source.entities.flatMap((entity) =>
+				entity.kind !== 'assembly' || !services.stage.postureScoped()
+					? []
+					: assemblyActiveComponents(context.snapshot, entity.id).map((part) => ({
+							id: `scene:part:${JSON.stringify([entity.id, part.id])}`,
+							label: part.name,
+							worldPoint: formCenter(componentForm(entity, part)),
+							reference: objectPartReference(context.snapshot, entity.id, part.id),
+						})),
+			),
 			...(source.clusters ?? []).map((cluster) => ({
 				id: `scene:cluster:${cluster.id}`,
 				label: cluster.name,
@@ -580,6 +577,7 @@ export function createSceneContributions(
 				targetRef: context.selection()?.ref ?? null,
 				order: 6,
 			},
+			...sceneParametricTaskEntries(context.selection()?.ref ?? null),
 			{
 				id: SCENE_IMPORT_TASK,
 				taskKind: SCENE_IMPORT_KIND,
@@ -729,8 +727,9 @@ export function createSceneContributions(
 			if (entity === undefined || entity.kind === 'light') return null;
 			const componentId = subject.reference.componentId;
 			if (entity.kind === 'assembly' && componentId !== null) {
-				const part = assemblyPartOf(services.stage.snapshot(), entity.id, componentId)?.part;
-				if (part === undefined) return null;
+				const partInfo = assemblyPartOf(services.stage.snapshot(), entity.id, componentId);
+				if (partInfo === null || partInfo.kind !== 'literal') return null;
+				const part = partInfo.part;
 				return {
 					value: part.name,
 					async commit(name: string) {

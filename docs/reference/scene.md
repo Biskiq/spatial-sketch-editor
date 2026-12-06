@@ -59,10 +59,21 @@ Camera Views and connectivity live in the Camera unit; Experience owns editorial
 
 A native form can become an assembly in place. The placed root keeps its Scene ID and
 world pose. Its original form becomes the first part at the identity pose. An assembly
-stores its pivot, upright pose and exact definition reference in Scene. The local resource
-owns 1–128 named parts with opaque IDs, a rigid pose in the root frame, and a tagged
-native form with a catalogue Finish. Each part stores its own shape scale. The root
-has rigid movement and yaw with no scale field.
+stores its pivot, upright pose and exact definition reference in Scene. The local resource owns 1–128 total literal parts and linear repeat members with opaque IDs,
+a rigid pose in the root frame, and a tagged native form with a catalogue Finish. Each part
+stores its own shape scale. The root has rigid movement and yaw with no scale field.
+
+**Parametric assemblies and stable repetition (`edit-object-parametric`).** An object definition
+may declare up to 16 typed parameters (`length` in metres or bounded `integer`), up to 128
+local port bindings (`affine-length` sums `c + Σ(k_i · p_i)` in canonical parameter-ID order, or
+direct `integer-parameter` count), and up to 16 linear repeats (axis X/Y/Z, origin, spacing
+≥ 1 mm, and ordered member records with opaque IDs and suppression state). A bound port is its
+sole writer; **Make binding independent** captures the evaluated value into the literal source
+and removes the binding atomically. Repeat count increases append fresh IDs and decreases retire
+tail records; suppressing keeps the slot and makes F.1 return `repair-required`; **Make member
+independent** suppresses the slot and creates a literal part at its evaluated pose with `replaced`
+correspondence. Evaluating an assembly checks leaf (≤ 100,000) and expanded (≤ 1,000,000)
+triangle budgets before allocation.
 
 Stage, Plan and Preview draw the same evaluated form bodies. A part is addressed by its
 root entity ID and F.1 component ID. Part edits preserve the root pivot and other part IDs.

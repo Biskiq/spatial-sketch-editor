@@ -1,4 +1,7 @@
 import { assemblyOf, objectPartReference } from '$lib/authoring/adapters/scene/assembly-commands';
+import { requestParametricFocus } from '$lib/authoring/adapters/scene/parametric-session';
+import { SCENE_REPEAT_TASK } from '$lib/authoring/adapters/scene/scene-task-ids';
+import { evaluateObjectDefinition } from '@portfolio/project-model/scene-planning';
 import {
 	stageWorldCardView,
 	type StageSelectionView,
@@ -77,12 +80,44 @@ function readPartsIndex(input: StageRegionInput) {
 		const snapshot = stage.snapshot();
 		const assembly = assemblyOf(snapshot, rootId);
 		if (assembly === null) return null;
+		const evaluated = evaluateObjectDefinition(assembly.definition);
+		const rows: readonly {
+			readonly id: string;
+			readonly name: string;
+			readonly suppressed: boolean;
+			readonly repeatId?: string;
+		}[] =
+			evaluated.kind === 'evaluated'
+				? evaluated.parts.map((part) => ({
+						id: part.id,
+						name: part.suppressed ? `${part.component.name} (Suppressed)` : part.component.name,
+						suppressed: part.suppressed,
+						...(part.repeatId === undefined ? {} : { repeatId: part.repeatId }),
+					}))
+				: assembly.definition.components.map(({ id, name }) => ({
+						id,
+						name,
+						suppressed: false,
+					}));
 		return {
 			root: assembly.root.name,
-			rows: assembly.definition.components.map(({ id, name }) => ({ id, name })),
+			rows,
 			selected: selected?.subject.id === rootId ? selected.componentId : null,
-			onSelect: (id: string | null) =>
-				input.commands.selectStageReference(objectPartReference(stage.snapshot(), rootId, id)),
+			onSelect: (id: string | null) => {
+				if (id !== null) {
+					const row = rows.find((entry) => entry.id === id);
+					if (row?.suppressed) {
+						requestParametricFocus({
+							kind: 'repeat',
+							...(row.repeatId === undefined ? {} : { repeatId: row.repeatId }),
+							componentId: row.id,
+						});
+						stage.openContributedTask(SCENE_REPEAT_TASK, 'scene');
+						return;
+					}
+				}
+				input.commands.selectStageReference(objectPartReference(stage.snapshot(), rootId, id));
+			},
 		};
 	})();
 }

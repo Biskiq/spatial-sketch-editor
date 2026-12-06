@@ -4,7 +4,7 @@
 		"filesOver600": 120,
 		"filesOver1000": 12,
 		"filesOver1500": 0,
-		"functionsOver200": 93,
+		"functionsOver200": 92,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -367,7 +367,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 800,
+			"lines": 799,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -791,7 +791,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 274,
-			"lines": 522,
+			"lines": 500,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{
@@ -1213,13 +1213,6 @@
 			"line": 44,
 			"lines": 214,
 			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"file": "apps/editor/src/lib/authoring/adapters/scene.adapter.ts",
-			"name": "createAdapter",
-			"line": 105,
-			"lines": 208,
-			"reason": "The Scene adapter's one registration, composition and dispatch surface; D8p routes the armed group-copy binding beside Place, Mark, Group and Profile."
 		},
 		{
 			"file": "packages/layout-core/src/wall/development/mesh.ts",

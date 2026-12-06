@@ -5,9 +5,11 @@ import {
 	type ObjectDefinitionLibraryPayload,
 } from '../library/object-definition-library';
 import {
+	allObjectDefinitionMemberIds,
+	evaluateObjectDefinition,
 	objectDefinitionBounds,
-	remapObjectDefinitionComponents,
-	type ObjectComponentRemap,
+	remapObjectDefinition,
+	type ObjectIdRemap,
 	type SceneAssemblyEntity,
 } from '../object-definition';
 import { ShapeReader } from '../strict-shape';
@@ -33,6 +35,9 @@ const COPY_PAYLOAD_KEYS = [
 	'contactMinY',
 	'supportChoice',
 	'componentRemap',
+	'parameterRemap',
+	'bindingRemap',
+	'repeatRemap',
 ] as const;
 
 /** Read one library item through the shared codec, keeping its typed issue. */
@@ -49,16 +54,16 @@ function readLibraryItem(
 	return null;
 }
 
-function readComponentRemap(
+function readIdRemap(
 	reader: ShapeReader,
 	input: unknown,
 	path: string,
-): readonly ObjectComponentRemap[] | null {
+): readonly ObjectIdRemap[] | null {
 	if (!Array.isArray(input)) {
-		reader.problem(path, 'invalid-remap', 'Capture one explicit part remap entry per part.');
+		reader.problem(path, 'invalid-remap', 'Capture one explicit remap entry per item.');
 		return null;
 	}
-	const pairs: ObjectComponentRemap[] = [];
+	const pairs: ObjectIdRemap[] = [];
 	for (const [index, entry] of input.entries()) {
 		const entryPath = `${path}[${index}]`;
 		const record = reader.object(entry, entryPath, ['from', 'to']);
@@ -108,7 +113,19 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 	const choice = readSupportChoice(reader, payload.supportChoice, '$.payload.supportChoice', {
 		allowFreePlacement: true,
 	});
-	const remap = readComponentRemap(reader, payload.componentRemap, '$.payload.componentRemap');
+	const remap = readIdRemap(reader, payload.componentRemap, '$.payload.componentRemap');
+	const parameterRemap =
+		payload.parameterRemap === undefined
+			? []
+			: readIdRemap(reader, payload.parameterRemap, '$.payload.parameterRemap');
+	const bindingRemap =
+		payload.bindingRemap === undefined
+			? []
+			: readIdRemap(reader, payload.bindingRemap, '$.payload.bindingRemap');
+	const repeatRemap =
+		payload.repeatRemap === undefined
+			? []
+			: readIdRemap(reader, payload.repeatRemap, '$.payload.repeatRemap');
 	if (
 		item === null ||
 		name === null ||
@@ -116,7 +133,10 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 		yaw === null ||
 		contactMinY === null ||
 		choice === undefined ||
-		remap === null
+		remap === null ||
+		parameterRemap === null ||
+		bindingRemap === null ||
+		repeatRemap === null
 	) {
 		return refuse('invalid-payload', 'Check the saved object and its destination.', reader.issues);
 	}
@@ -152,23 +172,33 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 	}
 
 	const definition = objectDefinitionLibraryDefinition(item);
-	const remapped = remapObjectDefinitionComponents(definition, remap);
+	const remapped = remapObjectDefinition(definition, {
+		components: remap,
+		parameters: parameterRemap,
+		bindings: bindingRemap,
+		repeats: repeatRemap,
+	});
 	if (remapped.kind === 'refused') return refuse(remapped.code, remapped.message);
 	const usedComponentIds = new Set<string>();
 	for (const resource of source.units.resources.data.resources) {
-		for (const component of resource.objectDefinition?.components ?? []) {
-			usedComponentIds.add(component.id);
+		if (resource.objectDefinition === undefined) continue;
+		for (const id of allObjectDefinitionMemberIds(resource.objectDefinition)) {
+			usedComponentIds.add(id);
 		}
 	}
-	for (const component of remapped.definition.components) {
-		if (usedComponentIds.has(component.id)) {
+	for (const id of allObjectDefinitionMemberIds(remapped.definition)) {
+		if (usedComponentIds.has(id)) {
 			return refuse(
 				'duplicate-component-id',
-				`Part id "${component.id}" is already in use; capture fresh part identities.`,
+				`Part id "${id}" is already in use; capture fresh part identities.`,
 			);
 		}
 	}
 
+	const evaluated = evaluateObjectDefinition(remapped.definition);
+	if (evaluated.kind === 'invalid') {
+		return refuse(evaluated.code, evaluated.message);
+	}
 	const bounds = objectDefinitionBounds(remapped.definition);
 	if (Math.abs(contactMinY - bounds.min[1]) > CONTACT_TOLERANCE_METERS) {
 		return refuse(
@@ -228,7 +258,7 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 		],
 		[
 			{ relation: 'created', before: null, after: rootRef },
-			...validated.components.map((component) => ({
+			...evaluated.activeComponents.map((component) => ({
 				relation: 'created' as const,
 				before: null,
 				after: { ...rootRef, componentId: component.id },

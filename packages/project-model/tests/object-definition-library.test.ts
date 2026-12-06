@@ -171,7 +171,16 @@ describe('object-definition library payload — canonical identity', () => {
 describe('object-definition library payload — strict admission', () => {
 	it('refuses another format version before it reads the parts', () => {
 		expect(
-			readObjectDefinitionLibraryPayload({ ...payload(), formatVersion: 3 }),
+			readObjectDefinitionLibraryPayload({ ...payload(), formatVersion: 2 }),
+		).toMatchObject({
+			success: false,
+			issues: [{ path: '$.formatVersion', code: 'unsupported_format_version' }],
+		});
+		expect(
+			readObjectDefinitionLibraryPayload({
+				...payload(),
+				formatVersion: OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION + 1,
+			}),
 		).toMatchObject({
 			success: false,
 			issues: [{ path: '$.formatVersion', code: 'unsupported_format_version' }],

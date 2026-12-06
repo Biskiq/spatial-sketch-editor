@@ -31,3 +31,15 @@ export const SCENE_PROFILE_REVISION_TASK = 'scene-profile-revision';
 export const SCENE_PROFILE_REVISION_KIND = 'revise-form-profile';
 /** The Card action that opens it; the Studio scope admits this root action. */
 export const SCENE_PROFILE_REVISION_ACTION = 'scene-object-edit-outline';
+/** Parametric assembly tasks in Object Studio. */
+export const SCENE_PARAMETERS_TASK = 'scene-parameters';
+export const SCENE_PARAMETERS_KIND = 'edit-assembly-parameters';
+export const SCENE_REPEAT_TASK = 'scene-repeat';
+export const SCENE_REPEAT_KIND = 'edit-assembly-repeat';
+
+export function sceneParametricTaskEntries<T>(targetRef: T) {
+	return [
+		{ id: SCENE_PARAMETERS_TASK, taskKind: SCENE_PARAMETERS_KIND, label: 'Parameters', targetRef, order: 7 },
+		{ id: SCENE_REPEAT_TASK, taskKind: SCENE_REPEAT_KIND, label: 'Repeat', targetRef, order: 8 },
+	];
+}

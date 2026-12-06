@@ -12,7 +12,11 @@ import type {
 } from '@portfolio/project-model/scene';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import type { Asset } from '$lib/types/assets';
-import { componentForm, type ObjectDefinition } from '@portfolio/project-model/scene-planning';
+import {
+	componentForm,
+	evaluateObjectDefinition,
+	type ObjectDefinition,
+} from '@portfolio/project-model/scene-planning';
 import type { Vec3 } from '$lib/types/scene';
 import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { geometryId } from '@portfolio/layout-core/geometry';
@@ -92,7 +96,12 @@ export function buildPlanSceneFootprintProjection(
 	for (const entity of document.entities) {
 		if (entity.kind === 'light' || entity.kind === 'artwork') continue;
 		if (entity.kind === 'assembly') {
-			for (const component of document.objectDefinitions?.get(entity.id)?.components ?? []) {
+			const definition = document.objectDefinitions?.get(entity.id);
+			if (definition === undefined) continue;
+			const evaluated = evaluateObjectDefinition(definition);
+			const activeComponents =
+				evaluated.kind === 'evaluated' ? evaluated.activeComponents : definition.components;
+			for (const component of activeComponents) {
 				const form = componentForm(entity, component);
 				const projected = projectFormFootprint(form);
 				if (projected === null) continue;

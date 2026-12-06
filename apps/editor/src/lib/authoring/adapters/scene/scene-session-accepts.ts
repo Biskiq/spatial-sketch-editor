@@ -8,6 +8,7 @@
  */
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
+	allObjectDefinitionMemberIds,
 	creatorModelResourcePayload,
 	type SceneSupportChoice,
 } from '@portfolio/project-model/scene-planning';
@@ -196,9 +197,27 @@ export async function acceptAssemblyCopyPlacement(
 	const entityId = `entity-${ctx.mint()}`;
 	const definitionId = `object-definition-${ctx.mint()}`;
 	const revisionId = `object-definition-revision-${ctx.mint()}`;
-	const componentRemap = copy.item.components.map((component) => ({
-		from: component.id,
+	const itemDef = {
+		components: copy.item.components,
+		...(copy.item.parameters !== undefined ? { parameters: copy.item.parameters } : {}),
+		...(copy.item.bindings !== undefined ? { bindings: copy.item.bindings } : {}),
+		...(copy.item.repeats !== undefined ? { repeats: copy.item.repeats } : {}),
+	};
+	const componentRemap = allObjectDefinitionMemberIds(itemDef).map((id) => ({
+		from: id,
 		to: `object-component-${ctx.mint()}`,
+	}));
+	const parameterRemap = (copy.item.parameters ?? []).map((p) => ({
+		from: p.id,
+		to: `object-parameter-${ctx.mint()}`,
+	}));
+	const bindingRemap = (copy.item.bindings ?? []).map((b) => ({
+		from: b.id,
+		to: `object-binding-${ctx.mint()}`,
+	}));
+	const repeatRemap = (copy.item.repeats ?? []).map((r) => ({
+		from: r.id,
+		to: `object-repeat-${ctx.mint()}`,
 	}));
 	const intentToAccept = objectDefinitionCopyIntent({
 		expectedRevision: {
@@ -211,6 +230,9 @@ export async function acceptAssemblyCopyPlacement(
 		yaw: 0,
 		contactMinY: copy.contactMinY,
 		componentRemap,
+		parameterRemap,
+		bindingRemap,
+		repeatRemap,
 		...(choice === undefined ? {} : { supportChoice: choice }),
 		entityId,
 		definitionId,

@@ -33,13 +33,17 @@ the Resources unit and every project envelope.
 
 ## Local object definitions
 
-Resources 6 admits `object-definition` records used by a Scene 18 assembly. Their exact
+Resources 7 admits `object-definition` records used by a Scene 18 assembly. Their exact
 `resource:object-definition` lock has capability `scene.object-definition@1` and refers
-to in-project source. The definition carries no external byte pin or unresolved payload.
+to in-project source. The definition carries no external byte pin or unresolved payload,
+and may define up to 16 typed parameters (`length` in metres or bounded `integer`), 128
+local port bindings (affine sums for length ports, direct parameter references for repeat
+count), and 16 linear repeats (1–128 member records with opaque IDs and suppression state),
+bounded to 128 total literal parts plus repeat members and 1,000,000 expanded triangles.
 An edit installs a fresh revision with its Scene reference and lock together. The accepted
 envelope keeps the revision in use. Undo and saved versions retain their earlier closure.
 Editing a definition used by multiple roots is refused. Ordinary duplication makes an
-independent definition with fresh part IDs.
+independent definition with fresh part, parameter, binding and repeat IDs.
 
 ## Images
 
@@ -250,9 +254,11 @@ misread.
   other. Project Finish instances are dropped with a disclosure, while catalogue `materialId` values
   and model materials remain. A shipped model member adds or reuses its immutable project asset
   grant as described below.
-- **Object-definition item.** Payload `{formatVersion: 1, kind:'object-definition', name,
-  components}` carries one assembly definition: 1–128 ordered parts with opaque IDs, names, local
-  poses and tagged native forms with catalogue Finishes. Save captures the accepted definition
+- **Object-definition item.** Payload `{formatVersion: 3, kind:'object-definition', name,
+  components, parameters?, bindings?, repeats?}` carries one assembly definition: 1–128 total
+  literal parts and linear repeat members with opaque IDs, names, local poses, tagged native
+  forms with catalogue Finishes, and optional typed parameters, affine/count bindings and linear
+  repeats. Save captures the accepted definition
   revision only. It has no image dependency, receipt, staging, transfer route or thumbnail: an
   imported model, a nested definition, a component-level lock, a project Finish instance or any
   other private dependency refuses through the shared reader instead of being copied incompletely.

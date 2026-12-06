@@ -33,6 +33,7 @@ import type {
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
 import { createProfileRevisionBinding } from './scene/profile-revision-binding';
+import { createParametricBinding } from './scene/parametric-binding';
 import { publishProfileRevision } from './scene/profile-revision';
 import {
 	NATIVE_PLACEMENT_PRIMITIVES,
@@ -43,6 +44,7 @@ import {
 	createFinishPlanners,
 	createScenePlanners,
 	createObjectDefinitionPlanner,
+	createObjectDefinitionParametricPlanner,
 	createArtworkPlanners,
 	type NormalizedPlacementDefinition,
 } from '@portfolio/project-model/scene-planning';
@@ -70,8 +72,10 @@ import { createSceneContributions } from './scene/scene-contributions';
 import {
 	SCENE_COMPOSE_TASK,
 	SCENE_IMPORT_KIND,
+	SCENE_PARAMETERS_KIND,
 	SCENE_PLACE_KIND,
 	SCENE_PROFILE_REVISION_KIND,
+	SCENE_REPEAT_KIND,
 } from './scene/scene-task-ids';
 
 const catalogueLabel = (id: MaterialId): string =>
@@ -104,9 +108,30 @@ function primePlacementDefinitions(admitted: NormalizedPlacementDefinition[]): v
 function createSceneScopePlanners() {
 	return [
 		createObjectDefinitionPlanner(),
+		createObjectDefinitionParametricPlanner(),
 		createSceneEnvironmentSetPlanner(),
 		...createArtworkPlanners(),
 	];
+}
+
+function openSceneParametric(
+	parametric: ReturnType<typeof createParametricBinding>,
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	context: StageAdapterContext,
+	kind: typeof SCENE_PARAMETERS_KIND | typeof SCENE_REPEAT_KIND,
+	fallbackId?: string,
+) {
+	if (profile.active()) {
+		profile.taskClosed();
+		publishProfileRevision(null, profile.session);
+	}
+	const primary = context.selectionState().primary;
+	const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
+	return parametric.open(
+		kind === SCENE_PARAMETERS_KIND ? 'parameters' : 'repeat',
+		liveTarget ?? fallbackId ?? null,
+		primary?.componentId ?? null,
+	);
 }
 
 function openSceneProfile(
@@ -163,20 +188,29 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 	}
 	primePlacementDefinitions(admitted);
 
-	const adapter: StageAdapter = {
+	return {
 		id: 'scene',
 		// Handle admission refuses a grip that names anything outside this set. The
 		// Scene marks name place-on-floor, set-yaw and resize-on-floor, all of which
 		// are registered here; no mark introduces a fourth planner.
 		plannerKinds: planners.map((planner) => planner.kind),
 		requiredCapabilities: ['stage-instrument-v1'],
-		bind(context): StageAdapterBinding {
+		bind: (context) => createSceneBinding(services, context, admitted),
+	};
+};
+
+function createSceneBinding(
+	services: StageAdapterServices,
+	context: StageAdapterContext,
+	admitted: NormalizedPlacementDefinition[],
+): StageAdapterBinding {
 			const placement = createPlacementBinding(services, context);
 			const marks = createObjectMarkSession(services);
 			const group = createSceneGroupSession(services, presentMarkOutline);
 			const groupCopy = createGroupCopyBinding(services, admitted, groupCopyOutline);
 			const contributions = createSceneContributions(services, context, marks, group);
 			const profile = createProfileRevisionBinding(services);
+			const parametric = createParametricBinding(services);
 
 			function resetPlacementAndMarks(): void {
 				marks.reset();
@@ -243,6 +277,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 						profile.taskClosed();
 						publishProfileRevision(null, profile.session);
 					}
+					if (parametric.active()) parametric.taskClosed();
 					resetPlacementAndMarks();
 					placement.taskClosed();
 				},
@@ -290,6 +325,7 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 						const candidate = profile.ghost();
 						return candidate === null ? [] : [candidate];
 					}
+					if (parametric.active()) return parametric.ghosts();
 					if (groupCopy.armed()) return groupCopy.ghosts(adapterContext);
 					const object = marks.ghost(adapterContext);
 					const leading: StageGhostMesh[] = [];
@@ -302,12 +338,16 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 				},
 				instrument(task) {
 					if (task.kind === SCENE_PROFILE_REVISION_KIND) {
+						if (parametric.active()) parametric.taskClosed();
 						return openSceneProfile(profile, context, task.targetRef?.sourceId);
 					}
+					if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND)
+						return openSceneParametric(parametric, profile, context, task.kind, task.targetRef?.sourceId);
 					if (profile.active()) {
 						profile.taskClosed();
 						publishProfileRevision(null, profile.session);
 					}
+					if (parametric.active()) parametric.taskClosed();
 					if (task.kind === 'artwork-trim') return null;
 					placement.openTask(task.kind);
 					if (task.kind === SCENE_IMPORT_KIND) {
@@ -332,10 +372,8 @@ export const createAdapter: StageAdapterFactory = (services: StageAdapterService
 					groupCopy.dispose();
 					placement.dispose();
 					profile.dispose();
+					parametric.dispose();
 					publishProfileRevision(null, profile.session);
 				},
 			};
-		},
-	};
-	return adapter;
-};
+}
