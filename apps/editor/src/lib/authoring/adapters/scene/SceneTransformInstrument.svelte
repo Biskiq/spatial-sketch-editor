@@ -100,7 +100,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 		choosePrimitive(projectIdNow(), session, primitive);
 		services.stage.notifySurfaceChange();
 		armedFormCopy = session?.armedFormCopy() ?? null;
-		armedAssemblyCopy = session?.armedAssemblyCopy() ?? null;
+		armedAssemblyCopy = session?.armedAssemblyCopy?.() ?? null;
 		armedModelPresent = false;
 		readyMessage = null;
 		message = '';
@@ -252,7 +252,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 			// must not leave the panel saying it is ready when the next click would
 			// place a native primitive instead.
 			const previousCopy = previous?.armedFormCopy() ?? null;
-			const previousAssemblyCopy = previous?.armedAssemblyCopy() ?? null;
+			const previousAssemblyCopy = previous?.armedAssemblyCopy?.() ?? null;
 			// A reading change replaces the session without rebuilding the adapter
 			// binding, so the persistent-Place listener the adapter installed is carried
 			// to whichever session carries the creator's next typed commit.
@@ -317,7 +317,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 				// arm the creator still believes is live.
 				armedFormCopy = null;
 				message = 'The saved copy is no longer armed; choose Insert again.';
-			} else if (previousAssemblyCopy !== null && session?.armedAssemblyCopy() === null) {
+			} else if (previousAssemblyCopy !== null && session?.armedAssemblyCopy?.() === null) {
 				armedAssemblyCopy = null;
 				bumpArmEpoch();
 				message = 'The saved object is no longer armed; choose Insert again.';
@@ -523,7 +523,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 			return;
 		}
 		current.setSnapStep(appliedSnap);
-		const assemblyArmed = current.armedAssemblyCopy();
+		const assemblyArmed = current.armedAssemblyCopy?.() ?? null;
 		const copyArmed = assemblyArmed === null ? current.armedFormCopy() : null;
 		const modelArmed = assemblyArmed === null && copyArmed === null && current.armedModel() !== null;
 		const outcome = await current.place(primitive, Number(x), Number(z));
@@ -603,7 +603,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 		},
 		restoreActiveTile: () => armTile(projectIdNow(), activeTile),
 		setSessionFormCopy: (copy) => session?.setArmedFormCopy(copy),
-		setSessionAssemblyCopy: (copy) => session?.setArmedAssemblyCopy(copy),
+		setSessionAssemblyCopy: (copy) => session?.setArmedAssemblyCopy?.(copy),
 		bumpEpoch: bumpArmEpoch,
 		setArmedFormCopy: (copy) => void (armedFormCopy = copy),
 		setArmedAssemblyCopy: (copy) => void (armedAssemblyCopy = copy),
@@ -715,7 +715,7 @@ import { applySceneOutcome } from './scene-outcome-message';
 				}
 				armedFormCopy = liveCopy;
 			}
-			const liveAssembly = session?.armedAssemblyCopy() ?? null;
+			const liveAssembly = session?.armedAssemblyCopy?.() ?? null;
 			if (liveAssembly !== armedAssemblyCopy) {
 				if (liveAssembly === null && armedAssemblyCopy !== null && message === readyMessage) {
 					message = 'The saved object is no longer armed; choose Insert again.';
