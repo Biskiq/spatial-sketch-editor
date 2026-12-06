@@ -27,12 +27,27 @@ import {
 	FORM_NEXT_KEY_SCOPE_FIELD,
 } from './types';
 
-function planHoleRevision(input: {
+/** The normalised hole list and advanced allocator for one profile revision. */
+export type FormHoleRevision =
+	| { readonly holes: SceneFormHole[]; readonly nextKey: number }
+	| { readonly message: string };
+
+/**
+ * Apply the one identity rule for a profile revision to its hole list.
+ *
+ * Both the root `set-form-profile` planner and the Studio's component part
+ * candidate call this function: existing loops keep their keys, anchor order
+ * and relative order; new loops and anchors take fresh keys at or above
+ * `nextKey`; every key is unique across the outer outline and all loops; and
+ * the returned `nextKey` is above every admitted key. Deletion retires an
+ * identity because it is absent from the returned list.
+ */
+export function planFormHoleRevision(input: {
 	readonly existing: readonly SceneFormHole[];
 	readonly incoming: readonly SceneFormHole[];
 	readonly outlineKeys: ReadonlySet<number>;
 	readonly nextKey: number;
-}): { readonly holes: SceneFormHole[]; readonly nextKey: number } | { readonly message: string } {
+}): FormHoleRevision {
 	const existingByKey = new Map(input.existing.map((hole) => [hole.key, hole]));
 	const used = new Set<number>(input.outlineKeys);
 	const holes: SceneFormHole[] = [];
@@ -200,7 +215,7 @@ export function planSetFormProfile(input: {
 		v: anchor.v,
 		smooth: anchor.smooth,
 	}));
-	const revision = planHoleRevision({
+	const revision = planFormHoleRevision({
 		existing: entity.form.generator.holes,
 		incoming: input.holes,
 		outlineKeys: new Set(outline.map((anchor) => anchor.key)),

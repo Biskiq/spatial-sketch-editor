@@ -98,6 +98,11 @@ export function buildPlanSceneFootprintProjection(
 				if (projected === null) continue;
 				const presentation = options.presentationForEntity?.(entity.id);
 				const tilted = form.rotation[0] !== 0 || form.rotation[2] !== 0;
+				// A tilted body's Plan reading is the union of its projected triangles,
+				// not the upright footprint. Its upright hole rings are not holes of that
+				// projection: the body's own far side may cover them, or the aperture may
+				// lie elsewhere entirely. Subtracting them would punch a false opening.
+				const holes = tilted ? [] : projected.holes;
 				footprints.push({
 					key: geometryId(['plan', 'scene-footprint', entity.id, component.id]),
 					entityId: entity.id,
@@ -105,7 +110,7 @@ export function buildPlanSceneFootprintProjection(
 					kind: 'form',
 					worldY: form.position[1],
 					points: projected.points,
-					...(projected.holes.length > 0 ? { holes: projected.holes } : {}),
+					...(holes.length > 0 ? { holes } : {}),
 					...(tilted ? { polygons: tiltedFormPolygons(form) } : {}),
 					...(presentation ? { presentation } : {}),
 				});
@@ -120,13 +125,16 @@ export function buildPlanSceneFootprintProjection(
 			if (projected === null) continue;
 			const formPresentation = options.presentationForEntity?.(entity.id);
 			const tilted = entity.rotation[0] !== 0 || entity.rotation[2] !== 0;
+			// See the assembly part above: a tilted projection's openings come from
+			// the projected triangles, never from the untransformed hole contours.
+			const holes = tilted ? [] : projected.holes;
 			footprints.push({
 				key: geometryId(['plan', 'scene-footprint', entity.id]),
 				entityId: entity.id,
 				kind: 'form',
 				worldY: entity.position[1],
 				points: projected.points,
-				...(projected.holes.length > 0 ? { holes: projected.holes } : {}),
+				...(holes.length > 0 ? { holes } : {}),
 				...(tilted ? { polygons: tiltedFormPolygons(entity) } : {}),
 				...(formPresentation ? { presentation: formPresentation } : {}),
 			});

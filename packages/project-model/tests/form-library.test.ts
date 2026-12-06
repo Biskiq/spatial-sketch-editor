@@ -148,7 +148,7 @@ describe('form library payload', () => {
 					{ key: 17, u: 0.5, v: 1, smooth: false }
 				]
 			}
-		] as const;
+		];
 		const item = payload({
 			form: {
 				...FORM,

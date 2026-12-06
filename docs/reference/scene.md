@@ -106,11 +106,16 @@ the outer outline and all holes share the 256-control limit, with at most 8 hole
 strictly inside the outer profile and at least 1 mm from it and every other hole after `form.scale`;
 crossing, touching, nesting and zero-area loops refuse before triangulation. Moving anchors preserves
 a loop's key, order and count. Deleting and redrawing a hole retires its identity: a new loop and
-its anchors take fresh keys at or above `nextKey`, and `nextKey` advances. The caps use profile-plane
-coordinates, each loop's sides use its own arclength and depth UVs, and a closing seam duplicates
-the final UV. Stage, Plan and Preview draw the opening empty; the Plan footprint carries the hole
-rings for picking and Paper draws them as outlines, never as filled proxies. Whole-object Size
-revalidates separation at the new scale.
+its anchors take fresh keys at or above `nextKey`, and `nextKey` advances. The same identity rule
+applies whether the form is a Scene root or a part inside an assembly. Cap triangles are made
+conforming before admission: any cap edge that passes through a retained loop vertex is subdivided
+at that vertex, so the cap's boundary chain and each loop's own side run use the identical loop
+vertices. The caps use profile-plane coordinates, each loop's sides use its own arclength and depth
+UVs, and a closing seam duplicates the final UV. Stage, Plan and Preview draw the opening empty;
+an upright form's Plan footprint carries the hole rings for picking and Paper draws them as
+outlines, never as filled proxies. A non-upright form's Plan reading is its projected triangle
+union, which has no untransformed hole rings. Whole-object Size revalidates separation at the new
+scale.
 
 - `create-form` creates one form. `set-form-size` writes a full per-axis scale resting on the
   evaluated contact. Move, Turn, Place on floor, Duplicate and Delete use existing planners.

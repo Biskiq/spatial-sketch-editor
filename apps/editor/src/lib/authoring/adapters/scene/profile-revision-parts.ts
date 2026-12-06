@@ -11,6 +11,7 @@ import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import { PROFILE_LIMITS } from '@portfolio/geometry-core';
 import type { SceneFormEntity, Vec3 } from '@portfolio/project-model/scene';
 import {
+	planFormHoleRevision,
 	planSetFormProfile,
 	type SceneOperationContext,
 } from '@portfolio/project-model/scene-planning';
@@ -458,13 +459,19 @@ export function sameCapturedSource(left: SceneFormEntity, right: SceneFormEntity
 	);
 }
 
+/** One candidate body plus its refusal, shared by the root and part paths. */
+export type ProfileCandidateResult = {
+	readonly candidate: SceneFormEntity | null;
+	readonly refusal: string | null;
+};
+
 export function rootProfileCandidate(
 	context: SceneOperationContext,
 	entity: SceneFormEntity,
 	anchors: readonly ProfileRevisionAnchor[],
 	holes: readonly ProfileRevisionHole[],
 	extent: number,
-) {
+): ProfileCandidateResult {
 	const result = planSetFormProfile({
 		context,
 		entityId: entity.id,
@@ -479,22 +486,53 @@ export function rootProfileCandidate(
 	return { candidate: null, refusal: result.code === 'no_op' ? null : result.message };
 }
 
+/**
+ * One assembly part's candidate. The part path applies the **same** hole
+ * identity rule as the root planner (`planFormHoleRevision`): fresh loops take
+ * keys from the captured `nextKey`, existing loops keep their keys and order,
+ * and the accepted form's allocator advances above every admitted key. Without
+ * that shared rule a component could author a hole once, keep `nextKey`, and
+ * collide the next loop with the first one.
+ */
 export function partProfileCandidate(
 	entity: SceneFormEntity,
 	anchors: readonly ProfileRevisionAnchor[],
 	holes: readonly ProfileRevisionHole[],
 	extent: number,
-): SceneFormEntity | null {
+): ProfileCandidateResult {
+	// The same outer identity rule the root planner applies: a profile revision
+	// moves existing anchors only, so every captured key stays in its ring order.
+	const existingOutline = entity.form.generator.outline;
+	if (
+		anchors.length !== existingOutline.length ||
+		anchors.some((anchor, index) => anchor.key !== existingOutline[index]!.key)
+	) {
+		return {
+			candidate: null,
+			refusal:
+				'A profile revision keeps every existing outline key in its existing ring order; keys are never added, removed or reordered.',
+		};
+	}
+	const revision = planFormHoleRevision({
+		existing: entity.form.generator.holes,
+		incoming: holesForPayload(holes),
+		outlineKeys: new Set(anchors.map((anchor) => anchor.key)),
+		nextKey: entity.form.nextKey,
+	});
+	if ('message' in revision) return { candidate: null, refusal: revision.message };
 	const form = {
 		...entity.form,
 		generator: {
 			...entity.form.generator,
 			outline: anchors.map((anchor) => ({ ...anchor })),
-			holes: holesForPayload(holes),
+			holes: revision.holes,
 			extent,
 		},
+		nextKey: revision.nextKey,
 	};
-	return evaluateFormMesh(form) === null ? null : { ...entity, form };
+	return evaluateFormMesh(form) === null
+		? { candidate: null, refusal: 'Check the outline and extent. The revised part must evaluate.' }
+		: { candidate: { ...entity, form }, refusal: null };
 }
 
 export function profileGhost(candidate: SceneFormEntity | null): StageGhostMesh | null {

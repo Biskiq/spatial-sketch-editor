@@ -7,6 +7,7 @@
  * identically twice and that feature separation is an evaluated-metre promise.
  */
 import { describe, expect, it } from 'vitest';
+import { capConformityIssue } from '../src/profile-holes';
 import {
 	GeometryCoreError,
 	evaluatePiercedProfile,
@@ -118,6 +119,94 @@ function triangleOrientation(mesh: FormMesh, a: number, b: number, c: number): n
 	const vz = mesh.positions[c * 3 + 2]! - az;
 	return (uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2;
 }
+
+function orientation(points: Float64Array, a: number, b: number, p: number): number {
+	return (
+		(points[b * 2]! - points[a * 2]!) * (points[p * 2 + 1]! - points[a * 2 + 1]!) -
+		(points[b * 2 + 1]! - points[a * 2 + 1]!) * (points[p * 2]! - points[a * 2]!)
+	);
+}
+
+function strictlyBetween(points: Float64Array, a: number, b: number, p: number): boolean {
+	const u = points[p * 2]!;
+	const v = points[p * 2 + 1]!;
+	// Endpoints are excluded by the caller; with exact collinearity the closed
+	// coordinate box is the whole closed segment.
+	return (
+		u >= Math.min(points[a * 2]!, points[b * 2]!) &&
+		u <= Math.max(points[a * 2]!, points[b * 2]!) &&
+		v >= Math.min(points[a * 2 + 1]!, points[b * 2 + 1]!) &&
+		v <= Math.max(points[a * 2 + 1]!, points[b * 2 + 1]!)
+	);
+}
+
+/**
+ * The cap is a conforming mesh over **every** retained vertex: no triangle edge
+ * passes through another source/evaluated point, and no retained point is
+ * missing from the triangulation. The evaluator itself enforces the boundary
+ * and coverage halves of the promise.
+ */
+function expectConformingCap(profile: EvaluatedProfile): void {
+	const count = profile.points.length / 2;
+	const used = new Set<number>();
+	const edgeKey = (first: number, second: number) =>
+		first < second ? `${first}:${second}` : `${second}:${first}`;
+	const counts = new Map<string, number>();
+	for (let index = 0; index < profile.triangles.length; index += 3) {
+		const a = profile.triangles[index]!;
+		const b = profile.triangles[index + 1]!;
+		const c = profile.triangles[index + 2]!;
+		used.add(a).add(b).add(c);
+		for (const [first, second] of [
+			[a, b],
+			[b, c],
+			[c, a],
+		] as const) {
+			const key = edgeKey(first, second);
+			counts.set(key, (counts.get(key) ?? 0) + 1);
+			for (let point = 0; point < count; point += 1) {
+				if (point === first || point === second) continue;
+				const collinear = orientation(profile.points, first, second, point) === 0;
+				expect(
+					collinear && strictlyBetween(profile.points, first, second, point),
+					`cap edge ${first}:${second} passes through retained point ${point}`,
+				).toBe(false);
+			}
+		}
+	}
+	expect(used.size).toBe(count);
+	// The cap uses the loops' own boundary chain exactly once; every other cap
+	// edge is shared by two triangles. This is the cap/side boundary agreement.
+	const boundary = new Set<string>();
+	for (const loop of profile.loops) {
+		for (let point = 0; point < loop.pointCount; point += 1) {
+			boundary.add(edgeKey(loop.pointStart + point, loop.pointStart + ((point + 1) % loop.pointCount)));
+		}
+	}
+	for (const [key, countOf] of counts) expect(countOf).toBe(boundary.has(key) ? 1 : 2);
+	for (const key of boundary) expect(counts.get(key)).toBe(1);
+}
+
+describe('profile holes — conformity diagnostics', () => {
+	it('names genuine source anchors, not coordinates', () => {
+		const points = new Float64Array([0, 0, 2, 0, 2, 2, 0, 2]);
+		const issue = capConformityIssue(
+			points,
+			new Float64Array([11, 12, 13, 14]),
+			[{ kind: 'outer', key: 0, pointStart: 0, pointCount: 4 }],
+			new Uint32Array(0),
+		);
+		expect(issue).toEqual({ code: 'cap-not-conforming', anchorKeys: [11, 12] });
+	});
+});
+
+/** A 10 m square: room for several loops with metre-scale separation. */
+const LARGE: ProfileAnchor[] = [
+	{ key: 1, u: 0, v: 0, smooth: false },
+	{ key: 2, u: 10, v: 0, smooth: false },
+	{ key: 3, u: 10, v: 10, smooth: false },
+	{ key: 4, u: 0, v: 10, smooth: false },
+];
 
 function refusal(run: () => unknown): string {
 	try {
@@ -242,6 +331,54 @@ describe('profile holes — evaluated body', () => {
 		});
 		expect(() => extrude(near, 'plan', 0.2, [1, 1, 1])).not.toThrow();
 		expect(refusal(() => extrude(near, 'plan', 0.2, [0.5, 1, 0.5]))).toBe('hole-touching');
+	});
+});
+
+describe('profile holes — conforming cap subdivision', () => {
+	it('conforms aligned holes whose boundary edges share a collinear line', () => {
+		// Both loops have horizontal edges on v = 4 and v = 6. Earcut bridges one
+		// loop to the other along that line, so its cap edge passes through the
+		// other loop's retained vertices; the subdivision restores them.
+		const profile = evaluatePiercedProfile({
+			outer: LARGE,
+			holes: [squareHole(5, 2, 4, 4, 6), squareHole(6, 6, 4, 8, 6)],
+		});
+		expectConformingCap(profile);
+		expect(profile.loops.map((loop) => loop.pointCount)).toEqual([4, 4, 4]);
+		const mesh = extrude(profile, 'plan', 0.2);
+		expectClosedOutward(mesh);
+		expect(signedVolume(mesh)).toBeCloseTo((100 - 8) * 0.2, 12);
+	});
+
+	it('conforms three collinear holes without dropping a boundary vertex', () => {
+		const holes = [
+			squareHole(5, 2, 4, 3, 6),
+			squareHole(6, 4, 4, 5, 6),
+			squareHole(7, 6, 4, 7, 6),
+		];
+		const profile = evaluatePiercedProfile({ outer: LARGE, holes });
+		expectConformingCap(profile);
+		const mesh = extrude(profile, 'plan', 0.2);
+		expectClosedOutward(mesh);
+		expect(signedVolume(mesh)).toBeCloseTo((100 - 6) * 0.2, 12);
+	});
+
+	it('conforms a curved outer boundary to every sampled boundary vertex', () => {
+		const curved: ProfileAnchor[] = [
+			{ key: 1, u: 0, v: -2, smooth: true },
+			{ key: 2, u: 2, v: 0, smooth: true },
+			{ key: 3, u: 0, v: 2, smooth: true },
+			{ key: 4, u: -2, v: 0, smooth: true },
+		];
+		const profile = evaluatePiercedProfile({
+			outer: curved,
+			holes: [squareHole(5, -0.3, -0.3, 0.3, 0.3)],
+		});
+		expect(profile.loops[0]!.pointCount).toBeGreaterThan(curved.length);
+		expectConformingCap(profile);
+		const mesh = extrude(profile, 'plan', 0.2);
+		expectClosedOutward(mesh);
+		expect(signedVolume(mesh)).toBeGreaterThan(0);
 	});
 });
 

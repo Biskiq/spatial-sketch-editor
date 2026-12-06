@@ -1,14 +1,15 @@
-/// <reference path="./earcut.d.ts" />
 /**
  * Pierced profiles: authored inner loops, their exact placement rules, the
  * combined cap triangulation and the evaluated-metre separation promise.
  *
  * The outer outline remains owned by `evaluateProfile`; this module only adds
- * explicit holes. It never repairs, reorders or drops source.
+ * explicit holes. It never repairs, reorders or drops source. Cap triangles are
+ * made conforming by `triangulatePiercedCap`, which subdivides any cap edge at
+ * the retained vertices lying on it before this module accepts the result.
  */
-import earcut from 'earcut';
 import { GeometryCoreError } from './errors';
 import { orient2dExact } from './predicates';
+import { triangulatePiercedCap } from './profile-triangulation';
 import {
 	PROFILE_LIMITS,
 	canonicalizeWinding,
@@ -165,10 +166,8 @@ export function evaluatePiercedProfile(input: {
 	pointEdgeKeys.set(outer.pointEdgeKeys, 0);
 	pointCreases.set(outer.pointCreases, 0);
 	const loopList: EvaluatedLoop[] = [{ kind: 'outer', key: 0, pointStart: 0, pointCount }];
-	const holeIndices: number[] = [];
 	let cursor = pointCount;
 	for (const hole of evaluated) {
-		holeIndices.push(cursor);
 		points.set(hole.points, cursor * 2);
 		pointEdgeKeys.set(hole.pointEdgeKeys, cursor);
 		pointCreases.set(hole.pointCreases, cursor);
@@ -177,13 +176,27 @@ export function evaluatePiercedProfile(input: {
 		cursor += count;
 	}
 
-	const triangles = triangulatePierced(points, holeIndices);
-	if (triangles === null) {
+	const cap = triangulatePiercedCap(points, loopList);
+	if (cap.kind === 'degenerate') {
 		throw new GeometryCoreError('Profile refuses: self-intersecting ()', [
 			{ code: 'self-intersecting', anchorKeys: keysOf(input.outer) },
 		]);
 	}
-	const conformity = capConformityIssue(points, loopList, triangles);
+	if (cap.kind === 'unconformed') {
+		// A retained source vertex could not be placed on the cap. Its genuine
+		// anchor key names the exact source control that the triangulation lost.
+		throw new GeometryCoreError('Profile refuses: cap-not-conforming ()', [
+			{
+				code: 'cap-not-conforming',
+				anchorKeys:
+					cap.pointIndex >= 0 && Number.isFinite(pointEdgeKeys[cap.pointIndex])
+						? [pointEdgeKeys[cap.pointIndex]!]
+						: [],
+			},
+		]);
+	}
+	const triangles = cap.triangles;
+	const conformity = capConformityIssue(points, pointEdgeKeys, loopList, triangles);
 	if (conformity !== null)
 		throw new GeometryCoreError(`Profile refuses: ${conformity.code}`, [conformity]);
 	const coverage = capCoverageIssue(points, loopList, triangles);
@@ -351,73 +364,20 @@ function segmentsTouch(
 	);
 }
 
-/**
- * `earcut` over the combined rings. A polygon with `h` holes and `n` points has
- * `n + 2h − 2` triangles; every one must be non-degenerate and positively
- * oriented in the combined `(u, v)` frame.
- */
-function triangulatePierced(
-	points: Float64Array,
-	holeIndices: readonly number[],
-): Uint32Array | null {
-	const count = points.length / 2;
-	let raw: number[];
-	try {
-		raw = earcut(points, holeIndices as number[], 2);
-	} catch {
-		return null;
-	}
-	const expected = count + holeIndices.length * 2 - 2;
-	if (raw.length !== expected * 3) return null;
-	const triangles = new Uint32Array(raw.length);
-	for (let index = 0; index < raw.length; index += 3) {
-		const a = raw[index]!;
-		const b = raw[index + 1]!;
-		const c = raw[index + 2]!;
-		if (
-			!Number.isInteger(a) ||
-			!Number.isInteger(b) ||
-			!Number.isInteger(c) ||
-			a < 0 ||
-			b < 0 ||
-			c < 0 ||
-			a >= count ||
-			b >= count ||
-			c >= count ||
-			a === b ||
-			b === c ||
-			a === c
-		) {
-			return null;
-		}
-		const orientation = orient2dExact(
-			points[a * 2]!,
-			points[a * 2 + 1]!,
-			points[b * 2]!,
-			points[b * 2 + 1]!,
-			points[c * 2]!,
-			points[c * 2 + 1]!,
-		);
-		if (orientation <= 0) return null;
-		triangles[index] = a;
-		triangles[index + 1] = b;
-		triangles[index + 2] = c;
-	}
-	return triangles;
-}
-
 function edgeKey(first: number, second: number): string {
 	return first < second ? `${first}:${second}` : `${second}:${first}`;
 }
 
 /**
  * Every source boundary edge must be a triangle edge exactly once, and every
- * other triangle edge must be shared by exactly two triangles. This rejects a
- * cap gap, a T-junction and a non-conforming diagonal before any caller can
- * draw or pick the body.
+ * other triangle edge must be shared by exactly two triangles. Every retained
+ * point must also be a cap vertex. This rejects a cap gap, a dropped boundary
+ * vertex and a non-conforming diagonal before any caller can draw or pick the
+ * body.
  */
-function capConformityIssue(
+export function capConformityIssue(
 	points: Float64Array,
+	pointEdgeKeys: Float64Array,
 	loops: readonly EvaluatedLoop[],
 	triangles: Uint32Array,
 ): ProfileIssue | null {
@@ -429,10 +389,14 @@ function capConformityIssue(
 		}
 	}
 	const counts = new Map<string, number>();
+	const used = new Uint8Array(points.length / 2);
 	for (let index = 0; index < triangles.length; index += 3) {
 		const a = triangles[index]!;
 		const b = triangles[index + 1]!;
 		const c = triangles[index + 2]!;
+		used[a] = 1;
+		used[b] = 1;
+		used[c] = 1;
 		for (const [first, second] of [
 			[a, b],
 			[b, c],
@@ -444,19 +408,34 @@ function capConformityIssue(
 	}
 	for (const [key, count] of counts) {
 		if (boundary.has(key) ? count !== 1 : count !== 2) {
-			return { code: 'cap-not-conforming', anchorKeys: pointsOfEdgeKey(key, points) };
+			return {
+				code: 'cap-not-conforming',
+				anchorKeys: keysOfEdgeKey(key, pointEdgeKeys),
+			};
 		}
 	}
 	for (const key of boundary) {
 		if (!counts.has(key))
-			return { code: 'cap-not-conforming', anchorKeys: pointsOfEdgeKey(key, points) };
+			return {
+				code: 'cap-not-conforming',
+				anchorKeys: keysOfEdgeKey(key, pointEdgeKeys),
+			};
+	}
+	for (let index = 0; index < used.length; index += 1) {
+		if (used[index] === 0) {
+			return { code: 'cap-not-conforming', anchorKeys: [pointEdgeKeys[index]!] };
+		}
 	}
 	return null;
 }
 
-function pointsOfEdgeKey(key: string, points: Float64Array): readonly number[] {
+/** The genuine source anchor key of each endpoint of one cap edge. */
+function keysOfEdgeKey(key: string, pointEdgeKeys: Float64Array): readonly number[] {
 	const [first, second] = key.split(':').map(Number);
-	return [first!, second!].map((index) => points[index * 2] ?? 0);
+	const keys = [pointEdgeKeys[first!], pointEdgeKeys[second!]].filter(
+		(value): value is number => value !== undefined && Number.isFinite(value),
+	);
+	return [...new Set(keys)];
 }
 
 /** The cap triangles must cover the outer area minus every hole exactly. */

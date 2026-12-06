@@ -350,6 +350,7 @@ export {
 	FORM_GENERATOR_SCOPE_FIELD,
 	FORM_NEXT_KEY_SCOPE_FIELD,
 	FORM_SCALE_SCOPE_FIELD,
+	planFormHoleRevision,
 	planCreateForm,
 	planDeleteOne,
 	planDuplicateOne,

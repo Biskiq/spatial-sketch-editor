@@ -133,6 +133,19 @@ describe('Plan projection of native forms', () => {
 		expect(resolvePlanSceneHit(projection.footprints, [2.1, 2.5])?.reason).toBe('containment');
 	});
 
+	it('projects a tilted pierced form from its triangles, not its upright hole rings', () => {
+		// A panel stood on edge: the upright hole ring still projects inside the
+		// body's plan shadow, but it is not an opening in that shadow. Subtracting
+		// the untransformed ring would make the centre of the standing body
+		// unpickable.
+		const projection = projectionOf([piercedForm({ rotation: [Math.PI / 2, 0, 0] })]);
+		const footprint = projection.footprints[0]!;
+		expect(footprint.polygons?.length).toBeGreaterThan(0);
+		expect(footprint.holes).toBeUndefined();
+		expect(resolvePlanSceneHit(projection.footprints, [2.5, 3.5])?.reason).toBe('containment');
+		expect(resolvePlanSceneHit(projection.footprints, [1.5, 3.5])).toBeNull();
+	});
+
 	it('keeps an elevation extrusion solid in Plan: a hole through the face is not a plan hole', () => {
 		const elevation = piercedForm();
 		const projection = projectionOf([

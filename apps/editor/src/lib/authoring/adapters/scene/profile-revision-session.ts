@@ -188,11 +188,9 @@ export class ProfileRevisionSessionController implements ProfileRevisionSession 
 			return;
 		}
 		if (this.addressedPart !== null) {
-			this.candidate = partProfileCandidate(entity, this.anchors, this.holes, this.extent);
-			this.refusal =
-				this.candidate === null
-					? 'Check the outline and extent. The revised part must evaluate.'
-					: null;
+			const revisedPart = partProfileCandidate(entity, this.anchors, this.holes, this.extent);
+			this.candidate = revisedPart.candidate;
+			this.refusal = revisedPart.refusal;
 			this.notify();
 			this.services.stage.notifySurfaceChange();
 			return;
@@ -260,15 +258,7 @@ export class ProfileRevisionSessionController implements ProfileRevisionSession 
 			v: anchor.v,
 			smooth: anchor.smooth,
 		}));
-		this.holes = entity.form.generator.holes.map((hole) => ({
-			key: hole.key,
-			anchors: hole.outline.map((anchor) => ({
-				key: anchor.key,
-				u: anchor.u,
-				v: anchor.v,
-				smooth: false,
-			})),
-		}));
+		this.holes = cloneHolesFromSource(entity);
 		this.extent = entity.form.generator.extent;
 		this.nextKey = entity.form.nextKey;
 		this.activeLoop = { kind: 'outer' };

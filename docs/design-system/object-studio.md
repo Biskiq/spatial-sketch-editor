@@ -183,8 +183,11 @@ creator selects a loop on the Stage or in the task, drags any of its anchors, an
 body update without changing another loop's keys or order. **Draw hole** collects source-plane clicks
 until three or more points close a straight loop; Finish commits fresh loop and anchor keys at or
 above the form's `nextKey`, Cancel discards the draft, and Delete retires the selected hole's
-identity. A hole or a moved anchor that leaves the outer profile, touches another contour or loses
-the 1 mm separation is refused with its issue code before Apply; the candidate never silently
+identity. The rule is the same for a form inside an assembly part: the part uses the form's own
+`nextKey`, and an applied part revision advances it, so redrawing after Delete never reuses a
+retired loop or anchor key. A hole or a moved anchor that leaves the outer profile, touches
+another contour or loses the 1 mm separation is refused with its issue code before Apply; the
+candidate never silently
 repairs the source. The opening stays empty in Stage, Plan and Preview, Plan's footprint excludes
 its interior while keeping the hole edge selectable, and Paper outlines the opening. Apply writes
 one accepted revision; Discard restores the accepted source and draft; Continue editing keeps the
