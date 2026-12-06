@@ -4,11 +4,7 @@ How a creator picks, applies, edits, inspects, repairs and reuses colours and ma
 merged S8 material foundation, in the Light & Sky language. Competing directions, one recommended
 end-to-end instrument, a thumbnail lab measured with E7's method, and a responsive board.
 
-**Status:** Approved production UX target ([#399](https://github.com/Biskiq/spatial-sketch-editor/pull/399),
-2026-11-22, D1–D12). The [#408](https://github.com/Biskiq/spatial-sketch-editor/pull/408) amendment
-adds the 1024 px Index coexistence rule: with the Index open, Library and draft editors yield the
-left lane. See the [catalogue scope](../README.md) and [owner decisions](./index.html#decisions).
-Visual language: [Light & Sky](../light-and-sky-ux/index.html).
+**Status:** Retained historical design donor and QA dependency. The previous [#399](https://github.com/Biskiq/spatial-sketch-editor/pull/399) approval and [#408](https://github.com/Biskiq/spatial-sketch-editor/pull/408) coexistence rule record prior decisions, not the visual target for the upcoming redesign. Preserve the material, swatch, Quick Finish and reach discoveries; see [Forest Atelier](../../docs/design-system/README.md) and [Appearance](../../docs/design-system/disciplines/appearance.md).
 
 ## Open it
 

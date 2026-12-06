@@ -1,0 +1,52 @@
+# Forest Atelier — instruments and workspace arrangements
+
+**Status: proposed foundation, not a claim that flexible panels or a first-class Studio shell are implemented.** The definitive owner-approved design will resolve exact mechanics and visual dimensions. Domain contracts and source remain authoritative about what is owned and what can be edited.
+
+## A workbench with an open centre
+
+The Stage is the centre of the application; panels are integrated instruments along its edges, not a pile of floating cards. Forest greens carry the chassis, headers and status edge; warm ivory and parchment carry reading and editing surfaces. A little moss, brass, terracotta or celestial colour has meaning rather than becoming a border system. The 60–30–10 relationship applies to interface composition, **not to authored World colours** and not as a pixel quota. Use flat adjoining surfaces, hairline tonal separators, concise headings and aligned property rows. Expressive type belongs in identity and selective titles; controls are readable, values tabular. No decorative coloured resize bar, shadows around every region or nested cards.
+
+| Workspace | Recommended starting composition | Character |
+| --- | --- | --- |
+| **World** | Dominant Stage; pointer and viewing controls distinct from a bottom pictorial creation palette; **Hierarchy over Properties on the right** | Welcoming, low ceremony. Hierarchy stays visible when it helps and disappears without taking selection with it. Properties begin with the selected subject’s spatial meaning, not permanent generic XYZ. |
+| **Studio** | Large construction Stage with active plane/constraint context; **Construction** and assembly Hierarchy available beside Properties; local tool shelf for shape work | Denser and more technical than World, with local frame, profiles and precise values where supported. Do not imply every illustrated tool is implemented. |
+| **Experience** | Framed Stage and View controls above a **Sequence** work area; Hierarchy or content inspector on the right | Sustained editorial composition, timing and playback deserve a horizontal instrument rather than a borrowed World palette. Present the current linear Guide truth, not a fictitious branching timeline. |
+
+World, Studio and Experience share one application identity and project source. Studio is proposed as a first-class workspace; current code has a focused Studio scope, while the existing Head switches World and Experience lenses. Switching workspace must settle or cancel pending work without silently writing, preserve canonical identity where eligible, and revalidate the return context. [Architecture](../reference/architecture.md), [Studio implementation](../../apps/editor/src/lib/authoring/studio/studio-controller.svelte.ts).
+
+## Panel anatomy and behavior
+
+A panel has a short title and optional contextual subject, a minimal header action or overflow, and a content area. Related instruments can share a tab strip; sections use disclosure and spacing rather than containers within containers. Selection is visible independently of keyboard focus. Icons support—not replace—labels when their meaning is not obvious. In compact widths, prefer collapsing a secondary instrument or exposing it through Window over concealing the working surface or placing controls beneath another panel.
+
+The following are **proposed interactions** for the future shell:
+
+- **Resize:** drag the existing vertical edge for width or horizontal divider for stacked height. The hit area is forgiving; the visual affordance is a subtle separator and cursor, not a brass or brown grip. Provide keyboard-accessible resizing with announced values, minimum usable dimensions and a way to cancel. Resizing affects workspace arrangement, not project source.
+- **Collapse / hide:** collapse preserves the panel’s title and a quick return; hide removes its strip. **Window** lists hidden applicable panels and restores them. Collapsing or hiding never clears the canonical selection, subject, authored data or unfinished source; a task that cannot remain valid must explicitly settle or cancel first.
+- **Dock / tab:** drag a header to a highlighted edge or onto a compatible tab group; a clear preview shows the destination before release. Provide equivalent menu actions for keyboard and touch. A drop changes arrangement, not data ownership. Require no arbitrary subdivision to create an ordinary room.
+- **Pin / float:** a pinned panel remains visible within its arrangement; an unpinned temporary instrument can yield space and return on demand. Float only deliberately, with a visible title, accessible close/dock action, no off-screen loss and no concealment of required task controls. Floating is a proposal, not a claim about a current platform window implementation.
+- **Save / recover:** remember arrangement per workspace as user interface preference, separate from the authored project, selection, operation history and Camera source. Restore default arrangement resets placement, size, visibility and tabs for the current workspace without changing the project. Window → Panels reopens a single instrument; Window → Restore default arrangement recovers the whole workspace. If a stored arrangement cannot be used on a smaller display, clamp it into view and explain the fallback rather than losing controls. A deliberate reset can restore defaults without destroying other workspace arrangements.
+
+## Instruments: content and availability
+
+| Instrument | Role and context | What it must not imply |
+| --- | --- | --- |
+| **Hierarchy** | In World, locate architectural subjects, world-local Scene entities and their real relationships. In Studio, show the scoped root and supported assembly parts. In Experience, show Views and Experience content with references visibly distinguished from containment. | A Room owns a placed Scene entity, or a nearby object is attached. A flat cluster is a nested assembly. A Stop is a Presentation or Camera View. A grouped display is not ownership. |
+| **Properties** | One eligible selection and its supported editable facts; identity, units, reach and refusal stay clear. Stage marks and fields invoke the same qualified operation. | An inspector can create alternate property truth or silently update multiple unsupported subjects. |
+| **Library** | Browse and place available materials and object resources. Explain copy versus edit and show target/reach before applying. | A placed detached library copy stays linked to a library item. |
+| **Environment** | Make supported Sky and light-related controls accessible in World; show relevant context from other workspaces without taking over the Stage. | Every atmospheric, geographic or weather control exists today. |
+| **Surface** | Shared task context from World or Studio for the selected Finish and its supported controls; an expandable home for future mapping, coatings, procedural layers, masks and texture painting. | A fourth permanent workspace or a new material source authority. Future material systems are not existing controls. |
+| **Construction** | Studio’s active plane, supported local frame, profile and constraint context, with relevant numeric fields and a clear exit. | General constraint types, revolve or parametric history exist solely because the panel can accommodate them. Supported profile holes do not imply general boolean modeling. |
+| **Sequence** | Experience’s Views, Presentation composition, Guide Stops, Cut/Travel, stay and playback in a legible editorial instrument. Show order and current position. | A Stop owns the View, Travel is a free-standing path, or a future branching/cinematic timeline exists today. |
+| **Optical instrument** | A task-specific inspection surface for advanced lighting, atmosphere and optics when supported. | A disabled placeholder array or already available geographic/celestial authoring. |
+
+## Hierarchy is a working instrument
+
+Use a tree only for real containment and membership; use labeled reference rows or relationship badges where identity crosses an authority boundary. A possible World tree can group **Layout** and **Scene** for navigation, but those are explicitly display groupings, not invented authored folders. Walls and hosted Openings expose their actual Layout relationships; Room enclosure is derived from its walls. Scene entities are world-local rather than Room-owned. A cluster’s membership may be shown as such, with no nested or prefab implication. Studio can expand an assembly root to the parts of its definition, preserving part identity; local resources and detached copies must not be represented as live shared instances. Experience may list Guides containing Stops, with each Stop **referencing** a Presentation and entry View; a Presentation has an ordered View list, while Camera owns each View and its connections.
+
+A row selects its actual subject; reveal/focus actions navigate to the existing selection rather than creating a second selection. Expand/collapse and filtering are view preferences. Make source and reach clear before a deletion, especially when a cross-domain consequence is real. Do not infer attachment, parentage or persistence from proximity, a displayed group, or visual indentation. See [Scene](../reference/scene.md), [Layout](../reference/layout.md), [Experience](../reference/experience.md) and [Camera](../reference/camera.md).
+
+## Quiet technical status
+
+A continuous dark-green status edge supports work without competing with it. Show only the relevant context: active workspace and Level or local construction plane, current tool and gesture, meaningful measurement and unit, snap state and spacing, or an explicit active constraint. In Experience, replace geometric noise with selected View/Stop, sequence time and playback state as applicable. A live value appears when it helps an action, not as a dashboard of permanent coordinates. A constraint must be named by shape, direction or text, never only by colour. These are proposed presentations of available state; a status label must not assert a lock or snap that the operation cannot enforce.
+
+Current Grid/Snap and gesture guidance exist in the editor; their presence does not establish a new status bar or customizable panel system. See [StageDraftingControl](../../apps/editor/src/lib/authoring/stage/shell/StageDraftingControl.svelte). The [command reference](./commands.md) connects Window recovery, contextual commands and shared operations.

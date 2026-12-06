@@ -94,15 +94,16 @@ export const REQUIRED_WALKED_DOCUMENTS = [
 	'docs/reference/rendering.md',
 	'docs/reference/persistence.md',
 	'docs/plans/README.md',
-	'docs/design-system/object-studio.md',
+	'docs/design-system/README.md',
+	'docs/design-system/disciplines/object-studio.md',
 	'prototypes/README.md',
 	'apps/editor/tests/README.md',
 	'tools/harness/README.md'
 ] as const;
 
-/** A protected prototype evidence file (§8.3): the walk must reach it. */
-export const PROTECTED_PROTOTYPE_SENTINEL =
-	'prototypes/spatial-authoring/qa/EXPERIENCE-UX-EVIDENCE.md';
+/** Retained Experience design knowledge: the walk must reach it. */
+export const PROTECTED_DESIGN_SENTINEL =
+	'docs/design-system/disciplines/experience.md';
 
 /**
  * The documents a walk of `walked` failed to reach, as repository-relative
@@ -114,7 +115,7 @@ export function missingWalkedDocuments(
 	root: string = REPO_ROOT
 ): string[] {
 	const present = new Set(walked.map((file) => file.slice(root.length + 1)));
-	return [...REQUIRED_WALKED_DOCUMENTS, PROTECTED_PROTOTYPE_SENTINEL].filter(
+	return [...REQUIRED_WALKED_DOCUMENTS, PROTECTED_DESIGN_SENTINEL].filter(
 		(required) => !present.has(required)
 	);
 }

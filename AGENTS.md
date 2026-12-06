@@ -1,8 +1,10 @@
 # Agent context — Biskiq
 
-**Start:** [documentation router](./docs/README.md), [approved visual targets](./prototypes/README.md),
+**Start:** [documentation router](./docs/README.md), [Forest Atelier creative foundation](./docs/design-system/README.md),
 [local development](./README.md#development). Read the smallest owning contract. Code and tests
-establish landed behavior; approved designs set scoped UX targets; contracts state invariants.
+establish landed behavior; contracts state invariants. Forest Atelier is the owner's direction and a
+proposed foundation, not an approved definitive interface; retained specimens are donors. A later
+owner-approved specialist design will set the target for implementation.
 
 ## Core invariants
 
@@ -45,8 +47,8 @@ establish landed behavior; approved designs set scoped UX targets; contracts sta
 | Need | Read |
 | --- | --- |
 | Domain contracts and planning guidance | [docs/README.md](./docs/README.md) |
-| Shared shell and Stage marks | [docs/design-system.md](./docs/design-system.md) |
-| Feature layout and states | [prototypes/README.md](./prototypes/README.md) |
+| Creative foundation, proposed shell and Stage marks | [docs/design-system/README.md](./docs/design-system/README.md) |
+| Retained studies and technical research | [prototypes/README.md](./prototypes/README.md) |
 | Test lanes and browser QA | [apps/editor/tests/README.md](./apps/editor/tests/README.md) |
 | API auth, Save and DB gate | [apps/api/AGENTS.md](./apps/api/AGENTS.md) |
 | Local stack | [README.md#development](./README.md#development) |

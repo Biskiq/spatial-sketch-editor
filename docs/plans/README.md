@@ -2,8 +2,8 @@
 
 Multi-PR programmes and approved unbuilt designs only. A programme folder exists while it has
 unshipped scope and is deleted in its closing PR; single-PR plans and closeout evidence live on their
-GitHub PR. Semantic authority is [docs/reference](../reference/architecture.md); enduring design
-authority is [docs/design-system](../design-system.md).
+GitHub PR. Semantic authority is [docs/reference](../reference/architecture.md); the proposed
+creative foundation and retained design knowledge are in [Forest Atelier](../design-system/README.md).
 
 | Programme | Remaining scope | Deletion condition |
 | --- | --- | --- |
@@ -16,6 +16,6 @@ A blueprint states technical design and unresolved choices; it grants no impleme
 beyond its approved slices and creates no second authority beside the contracts. Research and
 [prototype donors](../../prototypes/README.md) are opt-in inputs.
 
-Design authorities that outlive a programme live in [docs/design-system](../design-system.md), not
-in a programme folder. T1's interaction sketches and T5's Object Studio journeys are already there;
-closing a programme never deletes them.
+Curated design knowledge that outlives a programme lives in [Forest Atelier](../design-system/README.md),
+not in a programme folder. The proposal and its donors are distinct from the future owner-approved
+definitive visual and interaction target.

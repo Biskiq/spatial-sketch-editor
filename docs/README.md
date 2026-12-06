@@ -1,9 +1,12 @@
 # Biskiq documentation
 
 **Start here.** Code and tests establish landed behavior. The eight `docs/reference/` contracts state
-semantic authority, invariants and tolerances. [design-system.md](./design-system.md) owns the shared
-shell and Stage grammar. [prototypes/README.md](../prototypes/README.md) routes each surface to its
-approved visual target. [plans/README.md](./plans/README.md) holds active multi-PR blueprints only.
+semantic authority, invariants and tolerances. [Forest Atelier](./design-system/README.md) records the
+owner's creative direction, proposed foundation and curated design knowledge; its application study
+is not the implemented editor or an approved definitive target. Historical specimens in
+[prototypes/README.md](../prototypes/README.md) are donors and technical evidence, not current visual
+authority. A subsequent owner-approved specialist design establishes the definitive interface target.
+[plans/README.md](./plans/README.md) holds active multi-PR blueprints only.
 
 ## Contract and visual router
 
@@ -18,8 +21,8 @@ approved visual target. [plans/README.md](./plans/README.md) holds active multi-
 | `apps/editor/src/lib/render`, `lib/visitor`, renderer and frame work | [rendering.md](./reference/rendering.md) |
 | `apps/api`, codecs, Save/Load, source admission, release baselines | [persistence.md](./reference/persistence.md) |
 | `apps/editor/src/lib/authoring`, Stage route, workspace composition, adapters | [architecture.md](./reference/architecture.md#shared-stage-seam) · [authoring README](../apps/editor/src/lib/authoring/README.md) |
-| UI surfaces and responsive states | [prototypes/README.md](../prototypes/README.md) |
-| Shared shell, coexistence, marks | [design-system.md](./design-system.md) |
+| Creative foundation, proposed application and Stage marks | [Forest Atelier](./design-system/README.md) · [application study](./design-system/atelier.html) |
+| Retained design donors and technical research | [prototypes/README.md](../prototypes/README.md) |
 | T1/T2/T4/T5 remaining work | [plans/README.md](./plans/README.md) |
 | Tests, lanes and browser QA | [apps/editor/tests/README.md](../apps/editor/tests/README.md) |
 | Harness profiles, CI and merge automation | [tools/harness/README.md](../tools/harness/README.md) |
@@ -63,8 +66,10 @@ history. Put a single-PR plan on its PR; keep a multi-PR blueprint here only whi
 - **Authored / evaluated / session.** Authored source persists; evaluated geometry, routes, meshes and
   descriptors are derived and reproducible; selection, clocks, runs, proposals and history are
   session-only. The three lifetimes never collapse into one storage layer.
-- **Approved visual target.** A runnable specimen that owns feature layout, controls and responsive
-  states for its surface. A donor or study preserves evidence but is not current UX authority.
+- **Design authority.** Domain contracts preserve product semantics; code and tests show current
+  behavior. Forest Atelier expresses the owner's creative direction and a proposed foundation;
+  retained studies preserve knowledge, not visual authority. The future owner-approved definitive
+  design will set the interaction and visual target.
 
 ## Planning non-trivial work
 
@@ -85,8 +90,8 @@ process gate.
   not wait for a visual decision, and a visual target does not promise an unimplemented operation.
 4. **Keep multi-PR blueprints only while active.** Plans live in `docs/plans/<programme>/` with their
   remaining scope and deletion condition; single-PR plans, closeout reports and screenshots live on
-  the GitHub PR. Keep enduring design authorities in `docs/design-system/`, not in a programme
-  folder: T1's interaction sketches and T5's Object Studio journeys live there. T4's unbuilt release
+  the GitHub PR. Keep curated design knowledge in `docs/design-system/`, clearly distinguishing
+  historical donors and the proposed foundation from a later approved target. T4's unbuilt release
   design stays with its active programme until the capability lands or the owner retires it.
 5. **Preserve the non-obvious.** When consolidating, keep tolerances, rationale, named exceptions and
   open seams even when the implementation detail moves. A contract that merely restates a destination

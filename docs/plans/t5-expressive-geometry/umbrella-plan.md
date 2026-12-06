@@ -2,7 +2,7 @@
 
 **Status.** The four Study slices and integration cut are owner-accepted. The 3 December revision updates the planning direction after that checkpoint for review. Implementation and product acceptance remain per capability.
 
-**Planning baseline** · editor main `c85203f8d`, Asset Factory [WP-1 at `7333026`](https://github.com/Biskiq/3d-asset-factory/blob/7333026/docs/workbench/wp1_results.md) and the consolidated [Romantic Artisan visual reference (`dba26cb`)](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md). The [Studio journeys](../../design-system/object-studio.md) own the UX. This blueprint owns the native implementation order and the single-level Study acceptance cut. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns offline instruments and handoffs. The visual reference guides artistic quality inside the planned scope without adding engineering commitments beyond it. Pending slices below require implementation and acceptance in their owning repository. Acceptance of this roadmap does not admit a dependency, authorize a format change, or record shipped capability.
+**Planning baseline** · editor main `c85203f8d`, Asset Factory [WP-1 at `7333026`](https://github.com/Biskiq/3d-asset-factory/blob/7333026/docs/workbench/wp1_results.md) and the consolidated [Romantic Artisan visual reference (`dba26cb`)](https://github.com/Biskiq/3d-asset-factory/blob/dba26cb/docs/art-direction/romantic-artisan/README.md). The [Studio design knowledge](../../design-system/disciplines/object-studio.md) preserves journey findings; [Forest Atelier](../../design-system/README.md) is a proposed foundation, not the definitive UX. This blueprint owns the native implementation order and the single-level Study acceptance cut. The [Factory transfer map](https://github.com/Biskiq/3d-asset-factory/blob/main/docs/programme/05_biskiq_transfer_map.md) owns offline instruments and handoffs. The visual reference guides artistic quality inside the planned scope without adding engineering commitments beyond it. Pending slices below require implementation and acceptance in their owning repository. Acceptance of this roadmap does not admit a dependency, authorize a format change, or record shipped capability.
 
 ## Direction and ceiling
 
@@ -66,7 +66,7 @@ T1 ML0, ML1 and ML6a and T2 P1–P3 have merged. T2 P10 and [integrated acceptan
 | Pure profile, solid, deformation and validation algorithms | **T5 / geometry-core.** Plain numeric input/output, no Scene IDs, resources, renderer, DOM, selection or history. Add a separate package/subpath only when a real dependency boundary requires it. |
 | Library identities, immutable revisions, closure and access | **Typed resources / T2**, with shared project-model and API readers. Scene defines the meaning of an object-definition payload. Do not duplicate the resource service for Studio. |
 | Architectural elements, host surfaces, support and compiled geometry | **Layout / T1.** One compiler and owner-qualified frame queries. A Scene form cannot be used as a hidden architectural wall or opening. |
-| Stage host, picking, gesture lease, readings and shell composition | **Shared editor / T1 and approved shell.** Domain adapters own legal edits; Studio scopes exposure and context, not domain validity. |
+| Stage host, picking, gesture lease, readings and shell composition | **Shared editor / T1 and current shell.** Domain adapters own legal edits; Studio scopes exposure and context, not domain validity. |
 | Framing, inspection, projection, spatial return | **Camera.** Camera-owned viewing intents through the existing session/facade. Never a Studio orbit controller or pose tween. |
 | Atomic installation, revisions, history, Save | **F4 and persistence.** Reuse the shared coordinator; cross-unit operations register their actual scope. Async geometry does not create an alternate acceptance path. |
 | Future interactions, timed use and visitor composition | **Experience and shared F.3 execution.** Scene exposes intrinsic capabilities; Experience binds/invokes them. Studio does not introduce a private animation loop. |
@@ -454,7 +454,7 @@ Stop the focus period here. Shared definition edits, general booleans, joint pla
 
 Use the following order for native modeling depth. This is a capability order after the accepted native slices, not a dependency on the deferred Factory convergence checkpoint. Set showcase-polish priorities from deficiencies observed in the constructed Study.
 
-1. First deliver **reference-guided profile authoring** once the extrusion, holes and full-turn writers have landed. One visible workplane and a dimension suffice for a frontal tracing or rectified planar drawing. Offer direct sketch or keyed numeric input for the same body. For a turned form expose axis, scale and the fitted meridian, with an explicit measure or chosen dimension and editable closure. Oblique fitting follows when a forward-projected visible surface and an independent dimension/view support it. Reuse this interaction as each subsequent family lands. [Reference journey](../../design-system/object-studio.md#working-from-a-reference)
+1. First deliver **reference-guided profile authoring** once the extrusion, holes and full-turn writers have landed. One visible workplane and a dimension suffice for a frontal tracing or rectified planar drawing. Offer direct sketch or keyed numeric input for the same body. For a turned form expose axis, scale and the fitted meridian, with an explicit measure or chosen dimension and editable closure. Oblique fitting follows when a forward-projected visible surface and an independent dimension/view support it. Reuse this interaction as each subsequent family lands. Reference-guided authoring remains a proposed journey, not a shipped UI.
 
 2. Extend generators to bounded keyed sweeps. Factory owns period profiles, Bishop transport and join/miter witnesses on furniture. Harvest its validated pure function or run the same pinned evaluator offline. Use lab frame-anchor/reversal counterexamples. T5 owns sampled path bounds, refusing ambiguous reversals or self-intersection, source revision, role/UV continuity, picking and persistence.
 
@@ -490,11 +490,10 @@ before a cross-project switch (kept in place if Save fails). The destination is 
 new project, and a cancelled placement, a destination that fails to load or a refresh offers
 **Return to object**.
 
-**Temporary deviation — owner-approved for T5.1:** the journey specification transports the object
+**Temporary deviation — owner-approved for T5.1:** the earlier journey proposed transporting the object
 as a frozen session payload with no library item. The landed capability carries it through a My
 Objects item (the existing verified payload, codec and Place path) because that reuses the form
-library instead of adding a second transport. This is recorded as an explicit temporary deviation
-from `docs/design-system/object-studio.md`, with these ruled bounds:
+library instead of adding a second transport. The historical deviation has these ruled bounds:
 
 - Each **Place copy in World creates one durable My Objects item**, removable from My Objects.
 - **Session-only transfer** (the way-back record and armed insertion) is **later cleanup, not a
@@ -505,8 +504,8 @@ from `docs/design-system/object-studio.md`, with these ruled bounds:
 The way back, cancel, refresh and "not one transaction" contract are unchanged — only the carrier
 differs.
 
-The [journey specification](../../design-system/object-studio.md) fixes visible actions, pending-edit policy,
-same-project and cross-project placement, direct URL behavior, scope and responsive acceptance.
+The [Studio design knowledge](../../design-system/disciplines/object-studio.md) retains journey findings;
+the definitive interface and pending-edit presentation await owner-approved specialist design.
 Do not create a schema field saying a project “is Studio.” Every project remains discoverable in
 Projects; `Open in Studio` chooses a posture. No persisted primary-object guess or mutable draft
 library is required. Multiple canonical roots can coexist; Studio edits one explicit root at a time.

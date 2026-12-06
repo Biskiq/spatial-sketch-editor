@@ -1,8 +1,7 @@
 # Architecture — ownership and boundaries
 
 **Owns:** semantic authorities, source/unit boundaries, product routes, platform responsibilities,
-shared composition (F.1–F.4) and the Stage adapter seam. Approved visual targets own their feature
-UX; this contract owns cross-feature technical authority.
+shared composition (F.1–F.4) and the Stage adapter seam. This contract owns cross-feature technical authority; the future owner-approved specialist design will set the definitive visual and interaction target.
 
 ## Product and frozen lanes
 
@@ -110,8 +109,9 @@ never becomes a second authority.
 World creation, composition and Object Studio refinement operate on the same domain-owned subjects
 through the shared Stage, selection, F4 acceptance/history and Save path. Object Studio is a
 focused editing scope, not another Scene, persisted domain or renderer. Its dual entry and profile
-revision are implemented; later journeys follow the
-[T5 Studio specification](../design-system/object-studio.md).
+revision are implemented. The [Studio design knowledge](../design-system/disciplines/object-studio.md)
+retains useful journey findings; the proposed [Forest Atelier foundation](../design-system/README.md)
+does not establish the subsequent owner-approved definitive interface.
 
 Admitted form edits retain sufficient authored controls, meaningful dependencies, binding policies
 and source resources to support the promised revision. Evaluated presentation geometry stays
