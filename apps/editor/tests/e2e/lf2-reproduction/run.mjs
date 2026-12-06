@@ -10,6 +10,8 @@ import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { litRun } from './lit-run.mjs';
+import { accountingRun } from './accounting-run.mjs';
 import { calibrated8, deltaE00, shoulder, spatial8, toSrgb8 } from './reference.mjs';
 
 const port = process.env.LF2_PORT ?? '5341';
@@ -25,8 +27,8 @@ function check(backend, name, ok, detail) {
 	console.log(`${ok ? 'PASS' : 'FAIL'} [${backend}] ${name}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}`);
 }
 
-async function open(browser, backend, params, errors) {
-	const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
+async function open(browser, backend, params, errors, view = { width: 960, height: 600, dpr: 1 }) {
+	const page = await browser.newPage({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr });
 	if (backend === 'webgl2') {
 		await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true }));
 	}
@@ -36,7 +38,7 @@ async function open(browser, backend, params, errors) {
 		if (m.type() === 'error' && !/lf2 witness|Device Lost/.test(m.text())) errors.push(m.text());
 	});
 	await page.goto(`${base}?${new URLSearchParams(params)}`);
-	await page.waitForFunction(() => window.lf2Ready === true, null, { timeout: 30_000 });
+	await page.waitForFunction(() => window.lf2Ready === true && window.lf2ContentReady === true, null, { timeout: 30_000 });
 	await settle(page);
 	return page;
 }
@@ -121,6 +123,16 @@ async function chartChecks(backend, label, page, ev, content) {
 async function backendRun(browser, backend) {
 	const errors = [];
 	const evidence = { backend, requested: backend };
+	if (process.env.LF2_ACCOUNTING_ONLY === '1') {
+		await accountingRun({ backend, check, open, settle, errors, browser, evidence });
+		check(backend, 'no page or console errors', errors.length === 0, errors.slice(0, 5));
+		return evidence;
+	}
+	if (process.env.LF2_LIT_ONLY === '1') {
+		await litRun({ backend, check, open, frame, mean, px, errors, browser, evidence });
+		check(backend, 'no page or console errors', errors.length === 0, errors.slice(0, 5));
+		return evidence;
+	}
 
 	// A. Stage-style mixed frame (editor ink bound), exposure 0.
 	let page = await open(browser, backend, { scene: 'chart', ev: '0', ink: '1' }, errors);
@@ -163,6 +175,21 @@ async function backendRun(browser, backend) {
 		const dh = content.hot.map((_, i) => deltaE00(at(content.regions.hot[i]), mixed.hot[i].rgb));
 		check(backend, `snapshot matches the Stage (patches max ΔE00 ${Math.max(...dE).toFixed(3)}, hot max ${Math.max(...dh).toFixed(3)})`, Math.max(...dE, ...dh) <= 2, { patches: dE.map((d) => +d.toFixed(3)), hot: dh.map((d) => +d.toFixed(3)) });
 		evidence.snapshot = { width: snap.width, height: snap.height };
+	}
+
+	// Snapshot qualification: state restoration, lifecycle and cost of the output-target mechanism.
+	{
+		const liveBefore = await frame(page, null);
+		const audit = await page.evaluate(() => window.lf2.snapshotAudit(20));
+		await settle(page);
+		const liveAfter = await frame(page, null);
+		evidence.snapshotAudit = audit;
+		check(backend, 'snapshot restores every renderer field it touches (tone mapping, exposure, targets, viewport, scissor, clear, autoClear)', audit.rows.every((r) => r.restored), audit.rows.map((r) => ({ ev: r.ev, restored: r.restored })));
+		check(backend, 'snapshot leaves the renderer restored even before its target is disposed', audit.rows.every((r) => r.restoredBeforeDispose));
+		check(backend, 'spatial snapshots are display-encoded and Calibrated stays linear8 for the host encoder', audit.rows[0].encoding === 'srgb8' && audit.rows[1].encoding === 'srgb8' && audit.rows[2].encoding === 'linear8', audit.rows.map((r) => r.encoding));
+		check(backend, `${audit.runs} repeated snapshots leave the texture ledger flat`, audit.textures[0] === audit.textures[1], audit.textures);
+		check(backend, 'the live Stage frame is unchanged by snapshots', regionDiff(liveBefore, liveAfter, { x: 0, y: 0, w: 960, h: 600 }).max <= 0, regionDiff(liveBefore, liveAfter, { x: 0, y: 0, w: 960, h: 600 }));
+		check(backend, `snapshot cost is bounded (median ${audit.medianMs.toFixed(1)} ms, p95 ${audit.p95Ms.toFixed(1)} ms, ${audit.rows[0].bytes} B target)`, audit.medianMs < 250, { medianMs: audit.medianMs, p95Ms: audit.p95Ms, maxMs: audit.maxMs });
 	}
 
 	// Device loss: a new generation recovers and still reads correctly.
@@ -239,6 +266,9 @@ async function backendRun(browser, backend) {
 	check(backend, 'ink in front of a World quad is visible and ungraded', maxDiff(front, calibrated8(content.inkRed)) <= 1, front);
 	check(backend, 'World beside the front ink is unchanged', maxDiff(mean(sp, R.frontWorld).rgb, calibrated8(grey(content.frontWorld))) <= 1);
 	await page.close();
+
+	await litRun({ backend, check, open, frame, mean, px, errors, browser, evidence });
+	await accountingRun({ backend, check, open, settle, errors, browser, evidence });
 
 	check(backend, 'no page or console errors', errors.length === 0, errors.slice(0, 5));
 	return evidence;

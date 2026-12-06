@@ -25,7 +25,6 @@ import {
 	PerspectiveCamera,
 	RenderTarget,
 	Scene,
-	HalfFloatType,
 	UnsignedByteType,
 	Vector3,
 	type Material,
@@ -34,8 +33,8 @@ import {
 } from 'three';
 import { SRGBColorSpace } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
-import type { DisplayResponse } from '$lib/render/presentation/reproduction';
-import { encodeSpatialSnapshotPixels } from '$lib/render/presentation/readback-encode';
+import { displayGain, type DisplayResponse } from '$lib/render/presentation/reproduction';
+import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
 import {
 	createViewportCameraState,
 	evaluateViewport,
@@ -270,10 +269,9 @@ export async function renderInspectionFrame(input: {
 	readonly exposure?: number;
 	readonly signal?: AbortSignal;
 	/**
-	 * A World inspection's display response. Spatial draws scene-linear into a
-	 * half-float target and shoulders on readback (the snapshot's one writer), so a
-	 * highlight above 1 is not lost to an 8-bit target; absent or Calibrated is the
-	 * unchanged sRGB-tagged 8-bit frame.
+	 * A World inspection's display response. Spatial sets the output target and lets
+	 * Three's output pass apply the shoulder and the sRGB transfer; absent or
+	 * Calibrated is the unchanged sRGB-tagged 8-bit frame.
 	 */
 	readonly response?: DisplayResponse;
 }): Promise<InspectionFrame | null> {
@@ -282,11 +280,11 @@ export async function renderInspectionFrame(input: {
 	const height = Math.max(1, Math.round(input.height ?? input.size));
 	const spatial = input.response?.kind === 'spatial-v1' ? input.response : null;
 	const target = new RenderTarget(width, height, {
-		type: spatial === null ? UnsignedByteType : HalfFloatType,
+		type: UnsignedByteType,
 		samples: 0,
 		depthBuffer: true,
 	});
-	if (spatial === null) target.texture.colorSpace = SRGBColorSpace;
+	target.texture.colorSpace = SRGBColorSpace;
 	// The two backends share this surface but disagree in their TypeScript
 	// signatures (WebGL targets vs the common RenderTarget). A narrow local
 	// `any` keeps one implementation without changing either renderer's types.
@@ -296,16 +294,27 @@ export async function renderInspectionFrame(input: {
 	const previousAlpha = renderer.getClearAlpha();
 	const previousAutoClear = renderer.autoClear;
 	const previousExposure = renderer.toneMappingExposure;
+	// Output-target state is touched only for Spatial; Calibrated stays as it was.
+	const previousOutput = spatial !== null ? renderer.getOutputRenderTarget() : null;
+	const previousMapping = renderer.toneMapping;
 	let copy: Promise<ArrayLike<number>> | null = null;
 	try {
 		target.viewport.set(0, 0, width, height);
 		target.scissor.set(0, 0, width, height);
 		target.scissorTest = false;
-		renderer.setRenderTarget(target);
 		if (input.exposure !== undefined) renderer.toneMappingExposure = input.exposure;
 		renderer.setClearColor(input.background ?? INSPECTION_THUMBNAIL_BACKGROUND, 1);
 		renderer.autoClear = true;
-		renderer.clear();
+		if (spatial !== null) {
+			// Three's output pass writes the shoulder and the sRGB transfer into the 8-bit target.
+			renderer.toneMapping = SPATIAL_TONE_MAPPING;
+			renderer.toneMappingExposure = displayGain(spatial);
+			renderer.setRenderTarget(null);
+			renderer.setOutputRenderTarget(target);
+		} else {
+			renderer.setRenderTarget(target);
+			renderer.clear();
+		}
 		renderer.render(input.scene, input.camera);
 		copy = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height) as Promise<
 			ArrayLike<number>
@@ -314,7 +323,9 @@ export async function renderInspectionFrame(input: {
 		target.dispose();
 		return null;
 	} finally {
+		if (spatial !== null) renderer.setOutputRenderTarget(previousOutput);
 		renderer.setRenderTarget(previousTarget);
+		if (spatial !== null) renderer.toneMapping = previousMapping;
 		renderer.setClearColor(previousColor, previousAlpha);
 		renderer.autoClear = previousAutoClear;
 		renderer.toneMappingExposure = previousExposure;
@@ -329,22 +340,6 @@ export async function renderInspectionFrame(input: {
 		const pixels = await settledOrAborted(copy, input.signal);
 		if (pixels === null || input.signal?.aborted) return null;
 		const backend = backendOf(renderer);
-		if (spatial !== null) {
-			const half =
-				pixels instanceof Uint16Array ? pixels : Uint16Array.from(pixels as ArrayLike<number>);
-			const rowLength = width * 4;
-			const topDown = new Uint16Array(half.length);
-			for (let y = 0; y < height; y += 1) {
-				const from = backend === 'webgpu' ? y : height - 1 - y;
-				topDown.set(half.subarray(from * rowLength, (from + 1) * rowLength), y * rowLength);
-			}
-			return {
-				pixels: encodeSpatialSnapshotPixels(topDown, width, height, spatial.exposureEV),
-				width,
-				height,
-				backend,
-			};
-		}
 		return {
 			pixels: normalizeInspectionRows(pixels, width, height, backend),
 			width,

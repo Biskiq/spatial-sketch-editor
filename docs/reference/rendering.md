@@ -94,6 +94,8 @@ Snapshots and **This World** use the same transform; Studio and Paper stay Calib
   literal/resolved follower; raw data maps (normal, roughness, metalness, occlusion, ORM) stay
   linear. Byte 128 used simultaneously as a tint-free colour and as raw data reads approximately
   **0.216** and **0.502** respectively, in either load order.
+- **Spatial snapshot.** The spatial tone mapping is applied through the output target and the result is
+  `srgb8`; no CPU half-float readback exists (`StageSnapshotRenderer`).
 - **Snapshot path.** Three renders a non-XR target in the linear working space whatever
   `texture.colorSpace` says, so `authoring/stage/snapshot-image.ts` maps every channel through the
   exact sRGB encode and flips WebGL's bottom-up rows before `putImageData`. Linear 55 (0.2157)

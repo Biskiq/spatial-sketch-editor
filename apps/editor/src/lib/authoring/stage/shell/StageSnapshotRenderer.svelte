@@ -25,7 +25,6 @@
 		Color,
 		PerspectiveCamera,
 		RenderTarget,
-		HalfFloatType,
 		UnsignedByteType,
 		Vector4,
 		type Scene
@@ -36,8 +35,8 @@
 	import type { SnapshotRequest } from '../stage-snapshots';
 	import { realizeEvaluatedCamera } from '$lib/render/camera-realization';
 	import type { RendererBackend } from '$lib/render/renderer-backend';
-	import { CALIBRATED_RESPONSE, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
-	import { encodeSpatialSnapshotPixels } from '$lib/render/presentation/readback-encode';
+	import { CALIBRATED_RESPONSE, displayGain, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
+	import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
 
 	export const SNAPSHOT_WIDTH = 640;
 
@@ -149,22 +148,25 @@
 		camera.layers.enable(STAGE_LIFTED_LAYER);
 
 		const spatial = response.kind === 'spatial-v1';
-		const targetType = spatial ? HalfFloatType : UnsignedByteType;
 		let target = reuse;
 		if (
 			target === null ||
 			target.width !== SNAPSHOT_WIDTH ||
 			target.height !== height ||
-			target.texture.type !== targetType
+			target.texture.type !== UnsignedByteType
 		) {
 			target?.dispose();
 			target = new RenderTarget(SNAPSHOT_WIDTH, height, {
-				type: targetType,
+				type: UnsignedByteType,
 				// Target-local pixels, independent of canvas DPR and with no MSAA.
 				samples: 0
 			});
 		}
 		const previousTarget = renderer.getRenderTarget();
+		// Output-target state is touched only for Spatial; Calibrated stays as it was.
+		const previousOutput = spatial ? renderer.getOutputRenderTarget() : null;
+		const previousMapping = renderer.toneMapping;
+		const previousExposure = renderer.toneMappingExposure;
 		const previousColor = renderer.getClearColor(new Color());
 		const previousAlpha = renderer.getClearAlpha();
 		const previousAutoClear = renderer.autoClear;
@@ -176,11 +178,20 @@
 			target.viewport.set(0, 0, SNAPSHOT_WIDTH, height);
 			target.scissor.set(0, 0, SNAPSHOT_WIDTH, height);
 			target.scissorTest = false;
-			renderer.setRenderTarget(target);
 			// Snapshots read as the Stage: Paper behind the World, never the mat.
 			renderer.setClearColor(PAPER_GROUND_INK, 1);
 			renderer.autoClear = true;
-			renderer.clear();
+			if (spatial) {
+				// Three's own output pass: the shoulder and the sRGB transfer land in the
+				// 8-bit target, so the bytes are already display-encoded.
+				renderer.toneMapping = SPATIAL_TONE_MAPPING;
+				renderer.toneMappingExposure = displayGain(response);
+				renderer.setRenderTarget(null);
+				renderer.setOutputRenderTarget(target);
+			} else {
+				renderer.setRenderTarget(target);
+				renderer.clear();
+			}
 			if (asBuilt === null) renderer.render(scene, camera);
 			else asBuilt(() => renderer.render(scene, camera));
 			// Start the packed copy while the target is still current, then restore all
@@ -190,7 +201,10 @@
 		} catch {
 			return null;
 		} finally {
+			if (spatial) renderer.setOutputRenderTarget(previousOutput);
 			renderer.setRenderTarget(previousTarget);
+			if (spatial) renderer.toneMapping = previousMapping;
+			renderer.toneMappingExposure = previousExposure;
 			renderer.setScissorTest(previousScissorTest);
 			renderer.setViewport(previousViewport);
 			renderer.setScissor(previousScissor);
@@ -200,20 +214,12 @@
 		if (copy === null) return null;
 		try {
 			const raw = await copy;
-			if (spatial) {
-				const half = raw instanceof Uint16Array ? raw : new Uint16Array(raw as ArrayLike<number>);
-				const count = SNAPSHOT_WIDTH * height * 4;
-				const halfRows = half.length === count ? half : half.subarray(0, count);
-				const topDown = backend === 'webgpu' ? halfRows.slice() : flipRows(halfRows, SNAPSHOT_WIDTH, height);
-				const pixels = encodeSpatialSnapshotPixels(topDown, SNAPSHOT_WIDTH, height, response.exposureEV);
-				return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: 'srgb8', target };
-			}
 			const read = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
 			const rows = read.length === SNAPSHOT_WIDTH * height * 4
 				? read
 				: read.subarray(0, SNAPSHOT_WIDTH * height * 4);
 			const pixels = backend === 'webgpu' ? rows.slice() : flipRows(rows, SNAPSHOT_WIDTH, height);
-			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: 'linear8', target };
+			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: spatial ? 'srgb8' : 'linear8', target };
 		} catch {
 			return null;
 		}

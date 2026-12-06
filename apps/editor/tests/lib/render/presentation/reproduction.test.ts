@@ -17,7 +17,6 @@ import {
 	sameDisplayResponse,
 	shoulderLinear,
 } from '$lib/render/presentation/reproduction';
-import { encodeSpatialSnapshotPixels, halfToFloat } from '$lib/render/presentation/readback-encode';
 
 const srgb8 = (v: number) => {
 	const c = Math.min(1, Math.max(0, v));
@@ -95,25 +94,5 @@ describe('display response resolution', () => {
 		expect(sameDisplayResponse(rep, CALIBRATED_RESPONSE)).toBe(false);
 		expect(displayResponseIdentity(CALIBRATED_RESPONSE)).toBe('calibrated');
 		expect(displayResponseIdentity(rep)).not.toBe(displayResponseIdentity({ kind: 'spatial-v1', exposureEV: 0 }));
-	});
-});
-
-describe('Spatial snapshot encode', () => {
-	it('decodes half floats exactly', () => {
-		expect(halfToFloat(0x3c00)).toBe(1);
-		expect(halfToFloat(0x4000)).toBe(2);
-		expect(halfToFloat(0x4800)).toBe(8);
-		expect(halfToFloat(0xc000)).toBe(-2);
-		expect(halfToFloat(0x0000)).toBe(0);
-		expect(halfToFloat(0x7c00)).toBe(Infinity);
-		expect(Number.isNaN(halfToFloat(0x7e00))).toBe(true);
-	});
-	it('shoulders then sRGB-encodes, forces opaque alpha and zeroes non-finite', () => {
-		const px = new Uint16Array([0x3c00, 0x4000, 0x4800, 0, 0x7e00, 0x7c00, 0x0000, 0, 0x3555, 0x3555, 0x3555, 0x3c00]);
-		const out = encodeSpatialSnapshotPixels(px, 3, 1, 0);
-		expect([...out.subarray(0, 4)]).toEqual([...reproduceSrgb8([1, 2, 8], { kind: 'spatial-v1', exposureEV: 0 }), 255]);
-		expect([...out.subarray(4, 8)]).toEqual([0, 0, 0, 255]);
-		expect(out[8]).toBe(reproduceSrgb8([0.333251953125, 0.333251953125, 0.333251953125], { kind: 'spatial-v1', exposureEV: 0 })[0]);
-		expect(() => encodeSpatialSnapshotPixels(px, 4, 1, 0)).toThrow();
 	});
 });
