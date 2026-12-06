@@ -121,7 +121,9 @@ oracles (18 files, 222 tests) are unchanged.
 The guarantee given up is the frozen cross-runtime digest. Under the pre-beta single-format rule,
 the format guarantee is now the current-format equivalence.
 
-The retired type alias became a mechanical `LayoutDocumentFields` replacement. Formatting-only
+Product code moved mechanically from the `LayoutDocumentWallFirst` alias to `LayoutDocumentFields`.
+The alias stays exported only for the base-overlaid verifier helpers (`apps/editor/tests/kit`,
+`tests/helpers`), so this PR is not a verifier change. It retires with those helpers in one. Formatting-only
 edits in `packages/layout-core` and the layout adapters are separate from the behavioural changes
 listed above. The behavioural edits are:
 - cutaway caps;

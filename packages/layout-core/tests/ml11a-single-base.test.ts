@@ -97,7 +97,8 @@ describe('Single-base Layout topology', () => {
 			}
 		});
 
-		it(`${id}: Wall Chain and Delete preserve outcomes for implicit and explicit zero`, () => {
+		// The scale fixtures plan every Delete twice; CI runners take ~6 s on scale-medium.
+		it(`${id}: Wall Chain and Delete preserve outcomes for implicit and explicit zero`, { timeout: 60_000 }, () => {
 			const implicit = readSingleBase(() => singleBasePlannerRuns(document));
 			const explicit = readSingleBase(() => singleBasePlannerRuns(withUniformBase(document, 0), 0));
 			expect(explicit.deletions.map(planWithoutExplicitZero)).toStrictEqual(

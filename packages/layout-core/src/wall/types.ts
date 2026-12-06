@@ -497,6 +497,13 @@ export type LayoutDocumentFields = {
 };
 
 /**
+ * Compatibility name kept only for the verifier helpers (`apps/editor/tests/kit`,
+ * `tests/helpers`), which CI overlays from the base. Product code uses
+ * `LayoutDocumentFields`; retire this with those helpers in a verifier change.
+ */
+export type LayoutDocumentWallFirst = LayoutDocumentFields;
+
+/**
  * A stored Layout document: the shape identity promotion accepts. The brand is
  * `projectionOf?: never`, so `LayoutLevelProjection` cannot be passed as one.
  */
