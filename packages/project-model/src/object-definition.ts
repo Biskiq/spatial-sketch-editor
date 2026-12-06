@@ -16,7 +16,6 @@ import type { ProjectEnvelope, TypedResource } from './units/types';
 
 export const OBJECT_DEFINITION_KIND = 'object-definition';
 export const OBJECT_DEFINITION_CAPABILITY = { id: 'scene.object-definition', version: '1' };
-export const MAX_OBJECT_COMPONENTS = 128;
 
 export type SceneAssemblyEntity = {
 	kind: 'assembly';
@@ -169,6 +168,7 @@ export type {
 };
 export {
 	MAX_EXPANDED_DEFINITION_TRIANGLES,
+	MAX_OBJECT_COMPONENTS,
 	MAX_LEAF_TRIANGLES,
 	MAX_OBJECT_BINDINGS,
 	MAX_OBJECT_PARAMETERS,

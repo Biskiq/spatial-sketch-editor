@@ -5,7 +5,6 @@ import {
 	MAX_EXPANDED_DEFINITION_TRIANGLES,
 	MAX_LEAF_TRIANGLES,
 	MAX_OBJECT_COMPONENTS,
-	MAX_REPEAT_COUNT,
 	MIN_REPEAT_SPACING_METERS,
 	bindingTargetKey,
 	type ObjectBinding,
@@ -420,10 +419,10 @@ export function evaluateObjectDefinition(definition: ObjectDefinition): ObjectDe
 	const repeats = definition.repeats ?? [];
 	const totalMembers =
 		definition.components.length + repeats.reduce((sum, repeat) => sum + repeat.members.length, 0);
-	if (totalMembers < 1 || totalMembers > MAX_REPEAT_COUNT) {
+	if (totalMembers < 1 || totalMembers > MAX_OBJECT_COMPONENTS) {
 		return fail(
 			'component-count',
-			`An object must have 1–${MAX_REPEAT_COUNT} total parts and repeat members.`,
+			`An object must have 1–${MAX_OBJECT_COMPONENTS} total parts and repeat members.`,
 			'$.components',
 		);
 	}
@@ -462,12 +461,10 @@ export function evaluateObjectDefinition(definition: ObjectDefinition): ObjectDe
 	};
 }
 
-/** Whether `definition` has at least `MAX_OBJECT_COMPONENTS` total literal + repeat members. */
+/** The total literal parts plus repeat members in `definition`. */
 export function totalObjectDefinitionMembers(definition: ObjectDefinition): number {
 	return (
 		definition.components.length +
 		(definition.repeats ?? []).reduce((sum, repeat) => sum + repeat.members.length, 0)
 	);
 }
-
-export { MAX_OBJECT_COMPONENTS };

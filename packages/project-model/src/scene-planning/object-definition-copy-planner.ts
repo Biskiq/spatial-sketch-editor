@@ -7,7 +7,6 @@ import {
 import {
 	allObjectDefinitionMemberIds,
 	evaluateObjectDefinition,
-	objectDefinitionBounds,
 	remapObjectDefinition,
 	type ObjectIdRemap,
 	type SceneAssemblyEntity,
@@ -199,11 +198,10 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 	if (evaluated.kind === 'invalid') {
 		return refuse(evaluated.code, evaluated.message);
 	}
-	const bounds = objectDefinitionBounds(remapped.definition);
-	if (Math.abs(contactMinY - bounds.min[1]) > CONTACT_TOLERANCE_METERS) {
+	if (Math.abs(contactMinY - evaluated.bounds.min[1]) > CONTACT_TOLERANCE_METERS) {
 		return refuse(
 			'contact-mismatch',
-			`The captured contact ${contactMinY} disagrees with the saved object's evaluated contact ${bounds.min[1]}.`,
+			`The captured contact ${contactMinY} disagrees with the saved object's evaluated contact ${evaluated.bounds.min[1]}.`,
 		);
 	}
 	const support = resolveSupport(
@@ -224,7 +222,7 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 		kind: 'assembly',
 		id: entityId,
 		name,
-		position: [worldXZ[0], support.support.elevation - bounds.min[1], worldXZ[1]],
+		position: [worldXZ[0], support.support.elevation - evaluated.bounds.min[1], worldXZ[1]],
 		rotation: [0, yaw, 0],
 		definitionId,
 		definitionRevision: revision,

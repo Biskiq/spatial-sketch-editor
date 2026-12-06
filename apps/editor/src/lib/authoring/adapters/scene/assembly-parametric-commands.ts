@@ -2,9 +2,7 @@ import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import {
 	EDIT_OBJECT_PARAMETRIC,
-	type ObjectBinding,
 	type ObjectLinearRepeat,
-	type ObjectParameter,
 	type ObjectRepeatAxis,
 } from '@portfolio/project-model/scene-planning';
 import type {
@@ -33,49 +31,6 @@ export function parametricIntent(
 		capturedInputs: [],
 		allocatedIds: [allocate('object-definition-revision'), ...allocations],
 	};
-}
-
-export async function updateAssemblyParametric(
-	services: StageAdapterServices,
-	snapshot: StageReadSnapshot,
-	rootId: string,
-	parameters: readonly ObjectParameter[],
-	bindings: readonly ObjectBinding[],
-) {
-	const assembly = assemblyOf(snapshot, rootId);
-	if (assembly === null) return { kind: 'refused' as const, message: 'The object is unavailable.' };
-	const prevParamIds = new Set((assembly.definition.parameters ?? []).map((p) => p.id));
-	const prevBindingIds = new Set((assembly.definition.bindings ?? []).map((b) => b.id));
-	const allocations: AuthoringIntent['allocatedIds'][number][] = [];
-	for (const p of parameters) {
-		if (!prevParamIds.has(p.id)) allocations.push(allocate('object-parameter', p.id));
-	}
-	for (const b of bindings) {
-		if (!prevBindingIds.has(b.id)) allocations.push(allocate('object-binding', b.id));
-	}
-	for (const repeat of assembly.definition.repeats ?? []) {
-		const countBinding = bindings.find(
-			(b) =>
-				b.target.scope === 'repeat' && b.target.repeatId === repeat.id && b.target.port === 'count',
-		);
-		const expr = countBinding?.expression;
-		if (expr?.kind === 'integer-parameter') {
-			const param = parameters.find((p) => p.id === expr.parameterId);
-			if (param?.type === 'integer' && param.value > repeat.members.length) {
-				for (let i = repeat.members.length; i < param.value; i += 1) {
-					allocations.push(allocate('object-component'));
-				}
-			}
-		}
-	}
-	return services.authoring.accept(
-		parametricIntent(
-			snapshot,
-			rootId,
-			{ action: 'update-parametric', parameters, bindings },
-			allocations,
-		),
-	);
 }
 
 export async function makeBindingIndependent(

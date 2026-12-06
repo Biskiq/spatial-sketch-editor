@@ -297,6 +297,7 @@ async function createParametricHarness() {
 	const adapterListeners = new Set<() => void>();
 	const openedTasks: Array<{ id: string; adapterId?: string }> = [];
 	let taskClosedCount = 0;
+	const inFlight = new Set<Promise<unknown>>();
 
 	const services = {
 		stage: {
@@ -331,17 +332,31 @@ async function createParametricHarness() {
 		},
 		authoring: {
 			accept: async (intent: AuthoringIntent) => {
-				const outcome = await coordinator.accept(intent);
-				if (outcome.kind === 'accepted') {
-					snapshot = createStageReadSnapshot(coordinator.acceptedSnapshot());
-					for (const fn of adapterListeners) fn();
-					return { kind: 'installed' as const };
+				const task = coordinator.accept(intent).then((outcome) => {
+					if (outcome.kind === 'accepted') {
+						snapshot = createStageReadSnapshot(coordinator.acceptedSnapshot());
+						for (const fn of adapterListeners) fn();
+						return { kind: 'installed' as const };
+					}
+					if (outcome.kind === 'no-op') return { kind: 'no-op' as const };
+					return { kind: 'refused' as const, message: outcome.message };
+				});
+				inFlight.add(task);
+				try {
+					return await task;
+				} finally {
+					inFlight.delete(task);
 				}
-				if (outcome.kind === 'no-op') return { kind: 'no-op' as const };
-				return { kind: 'refused' as const, message: outcome.message };
 			},
 		},
 	} as unknown as StageAdapterServices;
+
+	/** Await every acceptance this surface started, then let the mounted UI settle. */
+	const settle = async () => {
+		while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await tick();
+	};
 
 	const readDefinition = (): ObjectDefinition => {
 		const env = coordinator.acceptedSnapshot().domain.source;
@@ -352,6 +367,7 @@ async function createParametricHarness() {
 
 	return {
 		services,
+		settle,
 		snapshot: () => snapshot,
 		readDefinition,
 		openedTasks,
@@ -392,17 +408,15 @@ describe('parametric assembly mounted UI and ordinary-edit regressions', () => {
 		expect(depthInput).not.toBeNull();
 
 		submitNumberInput(yInput!, '0.85');
-		await new Promise((r) => setTimeout(r, 10));
-		await tick();
+		await h.settle();
 		submitNumberInput(yawInput!, '45');
-		await new Promise((r) => setTimeout(r, 10));
-		await tick();
+		await h.settle();
 		submitNumberInput(depthInput!, '0.9');
-		await new Promise((r) => setTimeout(r, 10));
-		await tick();
+		await h.settle();
 
-		// No refusal message shown
+		// No refusal message shown on either channel
 		expect(target.querySelector('[role="alert"]')?.textContent ?? '').toBe('');
+		expect(target.querySelector('[role="status"]')?.textContent ?? '').toBe('');
 
 		// Literal source updated on unbound fields, bound ports untouched (position[0] === 0, scale[0] === 1)
 		let literal = h.readDefinition().components.find((c) => c.id === 'top')!;
@@ -474,8 +488,7 @@ describe('parametric assembly mounted UI and ordinary-edit regressions', () => {
 		expect(applyBtn.disabled).toBe(false);
 
 		applyBtn.click();
-		await new Promise((r) => setTimeout(r, 10));
-		await tick();
+		await h.settle();
 
 		const updatedParam = h.readDefinition().parameters!.find((p) => p.id === 'p-w')!;
 		expect(updatedParam.min).toBe(0.5);
@@ -539,8 +552,7 @@ describe('parametric assembly mounted UI and ordinary-edit regressions', () => {
 			(b) => b.textContent === 'Apply and open Parameters',
 		)!;
 		applyAndNavBtn.click();
-		await new Promise((r) => setTimeout(r, 10));
-		await tick();
+		await h.settle();
 
 		expect(h.readDefinition().repeats![0]!.name).toBe('Custom Slat');
 		expect(h.openedTasks).toEqual([{ id: SCENE_PARAMETERS_TASK, adapterId: 'scene' }]);

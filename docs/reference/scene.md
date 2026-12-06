@@ -73,7 +73,12 @@ and removes the binding atomically. Repeat count increases append fresh IDs and 
 tail records; suppressing keeps the slot and makes F.1 return `repair-required`; **Make member
 independent** suppresses the slot and creates a literal part at its evaluated pose with `replaced`
 correspondence. Evaluating an assembly checks leaf (≤ 100,000) and expanded (≤ 1,000,000)
-triangle budgets before allocation.
+triangle budgets before allocation. F.1 resolution answers a member-qualified `componentId`:
+an active member resolves to the root entity, a suppressed member returns `repair-required` and a
+retired member `missing`. No admitted persisted reference owner authors such a reference yet — an
+Experience Presentation subject names a whole Scene entity or Layout element and refuses a
+component (`component-not-admitted`) — so member qualification is a read-and-resolve capability,
+not a promised consumer.
 
 Stage, Plan and Preview draw the same evaluated form bodies. A part is addressed by its
 root entity ID and F.1 component ID. Part edits preserve the root pivot and other part IDs.
@@ -83,11 +88,12 @@ the final use removes its definition and exact lock in the same accepted operati
 
 **Reuse (`place-object-definition-copy`).** One saved object-definition item inserts as a
 detached assembly: the payload carries the strict library item, its display name, world X/Z,
-yaw, the captured union contact and an explicit `componentRemap` of old-to-new part IDs. The
-planner re-reads the item through the shared codec, re-evaluates its contact and refuses a
-disagreement, proves each destination root/definition/revision/part ID is fresh, re-resolves
-support from the accepted Layout and writes the root, definition resource and exact lock in one
-accepted result. `Insert copy` arms this planner on the ordinary Place session, so the ghost is
+yaw, the captured union contact and complete explicit remaps of old-to-new part/member,
+parameter, binding and repeat IDs. The planner re-reads the item through the shared codec,
+re-evaluates its contact and refuses a disagreement, proves each destination
+root/definition/revision/part ID is fresh, re-resolves support from the accepted Layout and writes
+the root, definition resource and exact lock in one accepted result. `Insert copy` arms this
+planner on the ordinary Place session, so the ghost is
 every authored part at the destination's resolved support and Escape, Cancel or a reading change
 disarms without writing; `Open editable copy` inserts at a new project's datum. The root stays
 upright with yaw and a support-owned Y, matching the landed placement family. A copy holds no

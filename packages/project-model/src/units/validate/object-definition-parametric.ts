@@ -1,7 +1,6 @@
 import { PROFILE_LIMITS } from '@portfolio/geometry-core';
 import {
 	MAX_OBJECT_BINDINGS,
-	MAX_OBJECT_COMPONENTS,
 	MAX_OBJECT_PARAMETERS,
 	MAX_OBJECT_REPEATS,
 	MAX_REPEAT_COUNT,
@@ -497,5 +496,3 @@ function readExpression(
 	}
 	return { kind: 'affine-length', constant, terms };
 }
-
-export { MAX_OBJECT_COMPONENTS };

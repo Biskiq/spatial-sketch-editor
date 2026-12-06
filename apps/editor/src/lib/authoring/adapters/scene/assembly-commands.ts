@@ -1,5 +1,8 @@
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
-import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
+import {
+	objectDefinitionLibraryDefinition,
+	type ObjectDefinitionLibraryPayload,
+} from '@portfolio/project-model/library';
 import {
 	EDIT_OBJECT_DEFINITION,
 	allObjectDefinitionMemberIds,
@@ -195,12 +198,7 @@ export async function insertObjectDefinitionCopy(
 	} = {},
 ) {
 	const snapshot = services.stage.snapshot();
-	const definition = {
-		components: item.components,
-		...(item.parameters !== undefined ? { parameters: item.parameters } : {}),
-		...(item.bindings !== undefined ? { bindings: item.bindings } : {}),
-		...(item.repeats !== undefined ? { repeats: item.repeats } : {}),
-	};
+	const definition = objectDefinitionLibraryDefinition(item);
 	const contactMinY = objectDefinitionBounds(definition).min[1];
 	const entity = allocate('scene-entity');
 	const definitionId = allocate('object-definition');

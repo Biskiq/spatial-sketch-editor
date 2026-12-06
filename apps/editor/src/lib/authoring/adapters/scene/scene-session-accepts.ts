@@ -7,6 +7,7 @@
  * outcome; no provisional state is read or written here.
  */
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import { objectDefinitionLibraryDefinition } from '@portfolio/project-model/library';
 import {
 	allObjectDefinitionMemberIds,
 	creatorModelResourcePayload,
@@ -197,12 +198,7 @@ export async function acceptAssemblyCopyPlacement(
 	const entityId = `entity-${ctx.mint()}`;
 	const definitionId = `object-definition-${ctx.mint()}`;
 	const revisionId = `object-definition-revision-${ctx.mint()}`;
-	const itemDef = {
-		components: copy.item.components,
-		...(copy.item.parameters !== undefined ? { parameters: copy.item.parameters } : {}),
-		...(copy.item.bindings !== undefined ? { bindings: copy.item.bindings } : {}),
-		...(copy.item.repeats !== undefined ? { repeats: copy.item.repeats } : {}),
-	};
+	const itemDef = objectDefinitionLibraryDefinition(copy.item);
 	const componentRemap = allObjectDefinitionMemberIds(itemDef).map((id) => ({
 		from: id,
 		to: `object-component-${ctx.mint()}`,

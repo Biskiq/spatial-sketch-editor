@@ -1,3 +1,4 @@
+import { objectDefinitionLibraryDefinition } from '@portfolio/project-model/library';
 import {
 	evaluateObjectDefinition,
 	type SceneSupportChoice,
@@ -150,12 +151,7 @@ export function assemblyCopyCandidate(
 	sink.setAssemblyCopy(copy);
 	sink.setAssemblyCopyChoice(choice ?? null);
 	sink.setPlaceChoice(null);
-	const evaluated = evaluateObjectDefinition({
-		components: copy.item.components,
-		...(copy.item.parameters !== undefined ? { parameters: copy.item.parameters } : {}),
-		...(copy.item.bindings !== undefined ? { bindings: copy.item.bindings } : {}),
-		...(copy.item.repeats !== undefined ? { repeats: copy.item.repeats } : {}),
-	});
+	const evaluated = evaluateObjectDefinition(objectDefinitionLibraryDefinition(copy.item));
 	const components =
 		evaluated.kind === 'evaluated' ? evaluated.activeComponents : copy.item.components;
 	const next: SceneCandidate = {

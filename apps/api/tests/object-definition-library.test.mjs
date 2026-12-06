@@ -76,7 +76,7 @@ function part(id, name, x, z) {
 
 function payload(overrides = {}) {
 	return canonicalObjectDefinitionLibraryPayload({
-		formatVersion: 2,
+		formatVersion: OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		kind: 'object-definition',
 		name: 'Saved table',
 		components: [part('top', 'Top', 0, 0), part('leg', 'Leg', -0.5, 0.3)],
