@@ -36,10 +36,11 @@ import {
 	WebGLCoordinateSystem,
 	WebGPUCoordinateSystem,
 } from 'three';
-import type { Camera, Matrix4, WebGPURenderer } from 'three/webgpu';
+import type { Camera, Matrix4, Object3D, WebGPURenderer } from 'three/webgpu';
 import { WebGPURenderer as ThreeWebGPURenderer } from 'three/webgpu';
 import { countWork } from '@portfolio/layout-core/kernel';
 import { perfRenderer } from '$lib/platform/perf-marks';
+import { registerSpatialToneMapping } from './presentation/spatial-shoulder';
 
 /** An observed, initialized backend. */
 export type RendererBackend = 'webgpu' | 'webgl2';
@@ -61,6 +62,16 @@ export type RendererSurface = 'stage' | 'preview';
  * `<Canvas>` assigns `AgXToneMapping` unless a Canvas names this value.
  */
 export const CANVAS_TONE_MAPPING = NoToneMapping;
+
+type RawRender = (scene: Object3D, camera: Camera) => void;
+const RAW_RENDER = new WeakMap<object, RawRender>();
+
+/** The renderer's own draw, before any counting or observing wrapper. */
+export function rawRenderOf(renderer: WebGPURenderer): RawRender {
+	const raw = RAW_RENDER.get(renderer);
+	if (raw === undefined) throw new Error('renderer was not created by the product factory');
+	return raw;
+}
 
 /** The evaluated camera convention every authored matrix uses. */
 export const AUTHORED_COORDINATE_SYSTEM = 'webgl' as const;
@@ -102,6 +113,12 @@ export function createProductRenderer(
 	renderer.outputColorSpace = SRGBColorSpace;
 	renderer.toneMapping = NoToneMapping;
 	renderer.toneMappingExposure = 1;
+	// The named `spatial-v1` shoulder, registered once on this generation's real
+	// renderer. Calibrated frames never select it, so the default is unchanged.
+	registerSpatialToneMapping(renderer);
+	// Internal presentation passes (grade, write-back, ink, present) must not be
+	// counted as frames or seen as enclosing renders: keep the unwrapped draw.
+	RAW_RENDER.set(renderer, renderer.render.bind(renderer) as RawRender);
 	// Threlte still owns the `shadows` prop; the factory does not pre-enable it,
 	// so a dev bench that disables shadows keeps its existing policy.
 	return countSurfaceFrames(perfRenderer(renderer, surface), surface);

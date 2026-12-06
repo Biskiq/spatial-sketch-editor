@@ -25,7 +25,8 @@ vi.mock('$lib/render/renderer-backend', () => ({
 	initProductRenderer: () => Promise.resolve(),
 	disposeProductRenderer: () => Promise.resolve(),
 	observeRendererDeviceLoss: () => () => undefined,
-	rendererBackendOf: () => 'webgpu'
+	rendererBackendOf: () => 'webgpu',
+	rawRenderOf: () => harness.render
 }));
 
 import { createRendererGeneration } from '$lib/render/renderer-generation';

@@ -26,7 +26,11 @@
 	import { PCFShadowMap } from 'three';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { CANVAS_TONE_MAPPING, type RendererBackend, type RendererSurface } from './renderer-backend';
+	import PresentationBinding from './presentation/PresentationBinding.svelte';
+	import { CALIBRATED_RESPONSE, type DisplayResponse } from './presentation/reproduction';
+	import { SPATIAL_TONE_MAPPING } from './presentation/spatial-shoulder';
 	import { CanvasLifecycle, type LifecycleSnapshot } from './canvas-lifecycle';
+	import type { FramePresenter } from './presentation/frame-presenter';
 	import { createRendererGeneration, type GenerationSnapshot } from './renderer-generation';
 	import { provideCanvasRendererState, type CanvasRendererState } from './renderer-context';
 	import { setFinishViewGeneration } from './resources/finish-views';
@@ -41,7 +45,9 @@
 		onReady = null,
 		onRendererState = null,
 		placeholder = null,
-		capturedPointers = null
+		capturedPointers = null,
+		response = CALIBRATED_RESPONSE,
+		inkLayer = null
 	}: {
 		surface: RendererSurface;
 		children: Snippet;
@@ -58,7 +64,15 @@
 		 * generation is replaced. A surface that has no captured gesture omits it.
 		 */
 		capturedPointers?: (() => readonly number[]) | null;
+		/**
+		 * The World's resolved display response. One value sets both Threlte's
+		 * tone-mapping prop and the real renderer's state, so they cannot disagree.
+		 */
+		response?: DisplayResponse;
+		/** The layer editor ink draws on, when this surface has any. */
+		inkLayer?: number | null;
 	} = $props();
+	const toneMapping = $derived(response.kind === 'calibrated' ? CANVAS_TONE_MAPPING : SPATIAL_TONE_MAPPING);
 
 	const rendererState = provideCanvasRendererState();
 	/** Stable for this host; a replacement canvas advances only this owner. */
@@ -82,6 +96,7 @@
 	let host = $state<HTMLDivElement | undefined>(undefined);
 	/** The real renderer of the live generation; the facade is what Threlte holds. */
 	let currentRenderer: WebGPURenderer | null = null;
+	let currentPresenter: FramePresenter | null = null;
 
 	const lifecycle = new CanvasLifecycle({
 		onChange(next) {
@@ -100,6 +115,12 @@
 			if (nextReady !== ready) {
 				rendererState.backend = nextReady ? next.backend : null;
 				rendererState.renderer = nextReady ? currentRenderer : null;
+				rendererState.presenter = nextReady ? currentPresenter : null;
+				if (nextReady) {
+					// The accepted response is in place before the first frame draws.
+					currentPresenter?.setInkLayer(inkLayer);
+					currentPresenter?.setResponse(response);
+				}
 				onReady?.(nextReady);
 				onRendererState?.(nextReady ? rendererState : null);
 			}
@@ -157,6 +178,7 @@
 			onChange: ownerChanged
 		});
 		currentRenderer = generationOwner.renderer;
+		currentPresenter = generationOwner.presenter;
 		generationOwner.start();
 		return generationOwner.facade as never;
 	}
@@ -189,10 +211,11 @@
 				renderMode={renderMode}
 				autoRender={ready}
 				shadows={PCFShadowMap}
-				toneMapping={CANVAS_TONE_MAPPING}
+				toneMapping={toneMapping}
 			>
 				{#if ready}
 					{@render children()}
+					<PresentationBinding {response} {inkLayer} />
 					<CanvasCameraProbe {surface} />
 				{/if}
 			</Canvas>

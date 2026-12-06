@@ -247,10 +247,33 @@ export type SceneSky = {
 	readonly groundColor: string;
 };
 
-/** Authored world presentation: the Sky and the resolve-time Treatment. */
+/** The one named display response a World may select besides Calibrated. */
+export const SCENE_REPRODUCTION_KINDS = ['spatial-v1'] as const;
+
+export type SceneReproductionKind = (typeof SCENE_REPRODUCTION_KINDS)[number];
+
+/** Display exposure compensation bounds, in stops, inclusive. */
+export const SCENE_REPRODUCTION_EV_MIN = -12 as const;
+export const SCENE_REPRODUCTION_EV_MAX = 12 as const;
+
+/**
+ * Opt-in highlight reproduction. Absence is **Calibrated**, never a tag.
+ *
+ * It pins the display response only (the shoulder and the exposure compensation
+ * applied at presentation). It never selects, admits or qualifies an optical
+ * producer, and no optical product key may contain `exposureEV`.
+ */
+export type SceneReproduction = {
+	readonly kind: SceneReproductionKind;
+	/** Finite stops in [-12, 12]; distinct from the Sky source `exposure`. */
+	readonly exposureEV: number;
+};
+
+/** Authored world presentation: the Sky, the resolve-time Treatment and the display response. */
 export type SceneEnvironment = {
 	readonly sky?: SceneSky;
 	readonly treatment?: SceneTreatment;
+	readonly reproduction?: SceneReproduction;
 };
 
 export type ScenePrimitiveKind = 'box' | 'plane' | 'cylinder' | 'sphere';

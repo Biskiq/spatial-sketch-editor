@@ -12,6 +12,7 @@
 	import { useRenderResources } from '$lib/render/resources/render-resources';
 	import type { MaterialStoreStats } from '$lib/render/resources/material-store';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 
 	type StageStatsGlobal = typeof globalThis & {
 		__BISKIQ_STAGE_STATS__?: () => {
@@ -20,12 +21,15 @@
 			readonly textures: number;
 			readonly programs: number;
 			readonly calls: number;
+			/** The World reflection store's PMREM build ledger; `null` when no Sky is shown. */
+			readonly reflections: ReturnType<NonNullable<ReturnType<typeof useWorldReflections>>['stats']> | null;
 		};
 	};
 
 	if (perfMarksEnabled()) {
 		const resources = useRenderResources();
 		const rendererState = tryUseCanvasRendererState();
+		const reflections = useWorldReflections();
 		const target = globalThis as StageStatsGlobal;
 		target.__BISKIQ_STAGE_STATS__ = () => {
 			const info = rendererState?.renderer?.info;
@@ -38,7 +42,8 @@
 				geometries: info?.memory?.geometries ?? 0,
 				textures: info?.memory?.textures ?? 0,
 				programs: memory?.programs ?? legacy?.programs?.length ?? 0,
-				calls: info?.render?.calls ?? 0
+				calls: info?.render?.calls ?? 0,
+				reflections: reflections?.stats() ?? null
 			};
 		};
 		onDestroy(() => {

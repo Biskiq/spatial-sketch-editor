@@ -728,9 +728,9 @@ export function createInspectionHost(options: {
 				background: backdrop,
 				exposure: INSPECTION_THUMBNAIL_EXPOSURE,
 				signal,
+				response: world?.display,
 			});
 			if (signal.aborted) return null;
-			// The background is opaque, so a transparent first pixel is a lost device's empty read.
 			if (frame === null || frame.pixels[3] !== 255)
 				return refused('readback-failed', 'Retry the inspection.');
 			draws += 1;

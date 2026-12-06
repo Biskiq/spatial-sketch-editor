@@ -33,7 +33,7 @@ the Resources unit and every project envelope.
 
 ## Local object definitions
 
-Resources 7 admits `object-definition` records used by a Scene 18 assembly. Their exact
+Resources 7 admits `object-definition` records used by a Scene 19 assembly. Their exact
 `resource:object-definition` lock has capability `scene.object-definition@1` and refers
 to in-project source. The definition carries no external byte pin or unresolved payload,
 and may define up to 16 typed parameters (`length` in metres or bounded `integer`), 128

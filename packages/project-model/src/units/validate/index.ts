@@ -9,7 +9,11 @@ export { validateProjectEnvelope } from './envelope';
 export { validateUnresolvedBinding } from './shared';
 export { validateDependencyLock } from './lock';
 export { validateLayoutPayload, validateUnitPayload } from './payload';
-export { validateCameraFreeScenePayload, validateSceneSky } from './scene';
+export {
+	validateCameraFreeScenePayload,
+	validateSceneReproduction,
+	validateSceneSky,
+} from './scene';
 export { validateCameraPayload } from './camera';
 export {
 	readExperienceText,

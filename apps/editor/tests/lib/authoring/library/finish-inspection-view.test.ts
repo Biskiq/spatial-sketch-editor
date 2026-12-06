@@ -11,6 +11,8 @@ import { flushSync, mount, unmount } from 'svelte';
 import FinishInspectionView from '$lib/authoring/library/FinishInspectionView.svelte';
 import { FINISH_TILES_CONTEXT_KEY } from '$lib/authoring/look/finish-tiles-context';
 import type { InspectionRequest, InspectionState } from '$lib/render/materials/inspection-host';
+import type { WorldLightSample } from '$lib/render/materials/inspection-world';
+import { CALIBRATED_RESPONSE } from '$lib/render/presentation/reproduction';
 import { reactiveProps } from '../__fixtures__/reactive-props.svelte';
 import { settle } from '../../../kit/dom';
 
@@ -94,16 +96,16 @@ function render(initial: Record<string, unknown> = {}) {
 	};
 }
 
-const world = (targetKey: string) =>
-	({
-		acceptedRevision: 'revision-1',
-		targetKey,
-		anchorWorld: [0, 0, 0],
-		sky: null,
-		frame: {},
-		lights: [],
-		treatment: undefined,
-	}) as never;
+const world = (targetKey: string): WorldLightSample => ({
+	acceptedRevision: 'revision-1',
+	targetKey,
+	anchorWorld: [0, 0, 0],
+	sky: null,
+	frame: { bounds: null, shadowBounds: null, groundY: 0, flatGround: false },
+	lights: [],
+	treatment: undefined,
+	display: CALIBRATED_RESPONSE,
+});
 
 describe('T2.S8 U5 Library inspection', () => {
 	it("draws Import's two finite slots through preview, never the live observer", () => {
