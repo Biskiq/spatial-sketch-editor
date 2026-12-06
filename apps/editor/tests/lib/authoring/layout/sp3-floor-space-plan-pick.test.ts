@@ -126,9 +126,7 @@ describe('SP3 §11 · a 3D click on the drawn floor selects the Space', () => {
 	const { geometry, mezzanineId } = hallWithMezzanine();
 	const regionId = geometry.rooms.find((room) => room.roomId === mezzanineId)!.floorRegionId!;
 	// The rendered top's piece is the Space's published claim on its floor.
-	const claim = geometry.surfaces!.find(
-		(surface) => surface.ref.kind === 'room-floor' && surface.ref.roomId === mezzanineId,
-	)!.ref;
+	const claim = { kind: 'room-floor' as const, roomId: mezzanineId };
 	const drawn = {
 		region: { kind: 'region-face' as const, regionId, face: 'top' as const },
 		surfaceRef: claim,
@@ -136,6 +134,11 @@ describe('SP3 §11 · a 3D click on the drawn floor selects the Space', () => {
 	};
 
 	it('names the Space for a selection, with the floor as its carrier', () => {
+		expect(
+			geometry.surfaces!.some(
+				({ ref }) => ref.kind === 'room-floor' && ref.roomId === mezzanineId,
+			),
+		).toBe(true);
 		expect(drawnRegionHit(drawn, geometry, 'g', true)).toMatchObject({
 			sourceKind: 'room-floor',
 			sourceId: mezzanineId,

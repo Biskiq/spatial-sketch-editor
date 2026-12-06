@@ -479,8 +479,7 @@ export function compileRoom(
 			'room',
 			floor.id,
 			floor.elevation,
-			// Conditional so a document with no raised class keeps
-			// format-14 keys byte for byte (G0).
+			// Conditional: a document with no raised class keeps its keys byte for byte (G0).
 			...(baseOffset !== 0 ? [baseOffset] : []),
 			floor.height ?? roomSource.ceilingElevation,
 			room.id,

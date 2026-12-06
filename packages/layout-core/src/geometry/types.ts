@@ -121,8 +121,7 @@ export type CompilerOpeningHeightLimit =
 			readonly reversed: boolean;
 	  };
 
-export type CompilerRoomSource = CompiledRoomFloorFacts &
-	BaseOffsetField & {
+export type CompilerRoomSource = CompiledRoomFloorFacts & BaseOffsetField & {
 	room: CompilerRoomShell;
 	boundary: CompilerBoundarySource;
 	openings: readonly CompilerOpening[];
@@ -258,8 +257,7 @@ export type CompiledSpaceEdge = {
 };
 
 export type CompiledRoom = CompiledIdentity &
-	CompiledRoomFloorFacts & // SP3 floor-backed facts
-	BaseOffsetField & {
+	CompiledRoomFloorFacts & BaseOffsetField & {
 		roomId: string;
 		/** The Level this Room stands on; its base lifts the Room's values into world metres. */
 		floorId: string;

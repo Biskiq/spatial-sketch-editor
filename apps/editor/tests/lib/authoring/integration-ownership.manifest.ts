@@ -177,7 +177,7 @@ export const SINGLETONS = [
 		constructor: 'InteriorLiftStore', owners: [readings + 'lift-host.svelte.ts'],
 		consumers: {
 			[layoutAdapter + 'layout-contributions.ts']: ['reading', 'lift', 'putBack'],
-			[layoutAdapter + 'layout-card-actions.ts']: ['reading', 'lift', 'putBack']
+			[layoutAdapter + 'room-lift-action.ts']: ['reading', 'lift', 'putBack']
 		}
 	},
 	{

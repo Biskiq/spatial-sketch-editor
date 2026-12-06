@@ -95,12 +95,9 @@ export type LayoutObject = {
  * Wall's Level datum. Absent means zero, so a document without offsets keeps
  * the preceding format's bytes apart from the version and its compiler output
  * is byte-identical (G0). Only the current version admits the key; earlier
- * versions are refused whole as unsupported.
- *
- * Format 16 adds an optional Room `floorRegionId`: a floor-backed Space whose
- * outline follows one floor Region (SP3). A document without one is
- * byte-identical to format 15 apart from the version; there is no format-15
- * reader.
+ * versions are refused whole as unsupported. Format 16 adds the optional Room
+ * `floorRegionId` (SP3); a document without one keeps format 15's bytes apart
+ * from the version, and there is no format-15 reader.
  * Other versions fail as `unsupported_format_version`.
  */
 export const LAYOUT_WALL_FIRST_FORMAT_VERSION = 16 as const;
@@ -367,10 +364,7 @@ export type LayoutRoomRound = {
 export type LayoutWallFirstRoom = {
 	id: string;
 	name: string;
-	/**
-	 * Wall sides only, in cycle order. At least one, except on a floor-backed
-	 * Space, where it is empty (I1′: Walls or a floor, never both).
-	 */
+	/** Wall sides only, in cycle order. At least one, or none if floor-backed (I1′). */
 	boundary: OrientedWallRef[];
 	/**
 	 * Stated straight segments that close the gaps between consecutive boundary
@@ -389,10 +383,8 @@ export type LayoutWallFirstRoom = {
 	 */
 	round?: LayoutRoomRound;
 	/**
-	 * SP3 floor-backed Space: the floor Region whose footprint is this Space's
-	 * outline. Outline only — material, support, finish and cover come from the
-	 * surface stage. Present exactly when `boundary` and `virtualEdges` are empty,
-	 * `round` is absent and `overhead` is `open-to-sky`.
+	 * SP3: the floor Region whose footprint is this Space's outline (outline only;
+	 * FB1–FB4 in the Layout reference fix the record's other fields).
 	 */
 	floorRegionId?: string;
 };
