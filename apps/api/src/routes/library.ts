@@ -11,6 +11,7 @@ import {
 	saveGroupLibraryItem,
 	saveMaterialLibraryItem,
 	saveMaterialLibraryThumbnail,
+	saveObjectDefinitionLibraryItem,
 	transferMaterialLibraryItem,
 } from '../form-library/index.js';
 import { type DatabasePool } from '../database.js';
@@ -46,17 +47,16 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 	app.get('/library/items', { onRequest: requireLibrarySession }, async (request, reply) => {
 		const userId = sessionUserId(request, sessionsEnabled);
 		if (!userId) return unauthorized(reply);
-		const rawKind = (request.query as { kind?: unknown }).kind;
-		if (
-			rawKind !== undefined &&
-			rawKind !== 'form' &&
-			rawKind !== 'material' &&
-			rawKind !== 'group' &&
-			rawKind !== 'all'
-		) {
+		const rawKind = readLibraryListKind(request.query);
+		if (rawKind === null) {
 			return reply
 				.code(400)
-				.send(errorBody('invalid_library_item', 'Expected kind=form, material, group or all'));
+				.send(
+					errorBody(
+						'invalid_library_item',
+						'Expected kind=form, material, group, object-definition or all',
+					),
+				);
 		}
 		try {
 			await expireAbandonedLibraryStaging(pool, objectStore, userId);
@@ -67,7 +67,7 @@ export function registerLibraryRoutes(deps: RouteDeps): void {
 			// Owner names and ids are as private as the bytes; never let a browser
 			// retain them across a sign-out or owner switch.
 			reply.header('Cache-Control', 'private, no-store');
-			return { items: await listLibraryItems(pool, userId, rawKind ?? 'form') };
+			return { items: await listLibraryItems(pool, userId, rawKind) };
 		} catch (error) {
 			return libraryFailure(app, reply, error, 'Library list failed');
 		}
@@ -319,7 +319,22 @@ async function saveLibraryItem(
 		return saveMaterialLibraryItem(pool, userId, body, objectStore, objectNamespace);
 	}
 	if (kind === 'group') return saveGroupLibraryItem(pool, userId, body);
+	if (kind === 'object-definition') return saveObjectDefinitionLibraryItem(pool, userId, body);
 	return saveFormLibraryItem(pool, userId, body);
+}
+
+function readLibraryListKind(
+	query: unknown,
+): 'form' | 'material' | 'group' | 'object-definition' | 'all' | null {
+	const kind = (query as { kind?: unknown }).kind;
+	if (kind === undefined) return 'form';
+	return kind === 'form' ||
+		kind === 'material' ||
+		kind === 'group' ||
+		kind === 'object-definition' ||
+		kind === 'all'
+		? kind
+		: null;
 }
 
 function libraryFailure(

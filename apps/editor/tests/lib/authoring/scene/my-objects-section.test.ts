@@ -198,6 +198,7 @@ describe('My Objects panel', () => {
 		await tick();
 		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 		myObjectsReveal.consume('groups');
+		myObjectsReveal.consume('objects');
 	});
 
 	it('loads lazily and lists usable and older items with the right affordances', async () => {

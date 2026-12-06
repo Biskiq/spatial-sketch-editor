@@ -29,6 +29,7 @@ export function createStudioFeature(deps: {
 		readonly studio: boolean;
 		readonly objectId: string | null;
 		readonly copyId: string | null;
+		readonly copyKind: 'form' | 'object-definition';
 	};
 	readonly placeCopyItem: string | null;
 	readonly projectId: string;

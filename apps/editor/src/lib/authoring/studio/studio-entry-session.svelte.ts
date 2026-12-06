@@ -1,7 +1,10 @@
 import { untrack } from 'svelte';
 import { goto, replaceState } from '$app/navigation';
 import { PLACE_COPY_PARAM, studioProjectUrl } from '$lib/platform/studio-entry';
-import { requestFormCopyIntake } from '../adapters/scene/library/intake';
+import {
+	requestFormCopyIntake,
+	requestObjectDefinitionCopyIntake,
+} from '../adapters/scene/library/intake';
 import {
 	copyLanded,
 	endFormCopyTransfer,
@@ -27,6 +30,7 @@ export function createStudioEntrySession(input: {
 		readonly studio: boolean;
 		readonly objectId: string | null;
 		readonly copyId: string | null;
+		readonly copyKind: 'form' | 'object-definition';
 	};
 	readonly placeCopyItem: string | null;
 	readonly renderRootsRevision: () => number;
@@ -114,10 +118,18 @@ export function createStudioEntrySession(input: {
 			if (!input.entry.studio || opened) return;
 			if (!input.ready()) return;
 			opened = true;
-			// Open editable copy: only a freshly minted project takes it, at the datum, through
-			// the Place instrument's ordinary typed Place.
+			// Open editable copy: only a freshly minted project takes it, at the datum.
+			// A saved form arms the ordinary typed Place; an assembly inserts through
+			// its own one-result planner.
 			if (input.entry.copyId !== null && input.intent === 'create') {
-				requestFormCopyIntake(input.projectId, { itemId: input.entry.copyId, mode: 'datum' });
+				if (input.entry.copyKind === 'object-definition') {
+					requestObjectDefinitionCopyIntake(input.projectId, {
+						itemId: input.entry.copyId,
+						mode: 'datum',
+					});
+				} else {
+					requestFormCopyIntake(input.projectId, { itemId: input.entry.copyId, mode: 'datum' });
+				}
 			}
 			untrack(() =>
 				input

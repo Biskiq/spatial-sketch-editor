@@ -272,7 +272,12 @@ describe('group library payload — strict refusals', () => {
 
 describe('library kind dispatch', () => {
 	it('admits every declared kind', () => {
-		expect([...LIBRARY_ITEM_KINDS]).toEqual(['form', 'material', 'group']);
+		expect([...LIBRARY_ITEM_KINDS]).toEqual([
+			'form',
+			'material',
+			'group',
+			'object-definition',
+		]);
 	});
 
 	it('dispatches a form payload to the form reader', () => {

@@ -319,7 +319,7 @@
 						</article>
 					{/each}
 					<div class="lb-g">My objects</div><!-- Saved forms and groups are placed from the Objects panel. -->
-					<article class="mc simple"><button type="button" class="choose" data-library-show-my-objects onclick={() => { myObjectsReveal.request(); onObject(''); }}><span class="th glyph" aria-hidden="true">☆</span><span class="mt"><span class="mn"><span class="mnt">Show My objects</span></span><span class="ms">Saved forms, groups</span></span></button></article>
+					<article class="mc simple"><button type="button" class="choose" data-library-show-my-objects onclick={() => { myObjectsReveal.request(); onObject(''); }}><span class="th glyph" aria-hidden="true">☆</span><span class="mt"><span class="mn"><span class="mnt">Show My objects</span></span><span class="ms">Saved forms, groups, objects</span></span></button></article>
 				</div>
 			{:else if kind === 'artwork'}
 				<ArtworkShelf {artwork} entries={filteredArtwork} {openArtworkImport} {onClearSearch}

@@ -30,6 +30,83 @@ export type ObjectComponent = {
 
 export type ObjectDefinition = { components: readonly ObjectComponent[] };
 
+/**
+ * One explicit internal-reference remap: an old part identity and the fresh
+ * identity its use takes in the destination. Names, order and equal geometry
+ * never supply this mapping; the caller captures both sides before planning.
+ */
+export type ObjectComponentRemap = {
+	readonly from: string;
+	readonly to: string;
+};
+
+/**
+ * Re-identify every part from an explicit, complete remap.
+ *
+ * The source identities and the destination identities must each be unique, and
+ * the pairs must name every part exactly once. A malformed remap refuses as a
+ * whole rather than leaving one part under an inherited identity.
+ */
+export function remapObjectDefinitionComponents(
+	definition: ObjectDefinition,
+	remap: readonly ObjectComponentRemap[],
+):
+	| {
+			readonly kind: 'remapped';
+			readonly definition: ObjectDefinition;
+			readonly mapping: ReadonlyMap<string, string>;
+	  }
+	| { readonly kind: 'refused'; readonly code: string; readonly message: string } {
+	if (remap.length !== definition.components.length) {
+		return {
+			kind: 'refused',
+			code: 'invalid-remap',
+			message: 'Capture exactly one destination id for every part.',
+		};
+	}
+	const sources = new Set<string>();
+	const destinations = new Set<string>();
+	const mapping = new Map<string, string>();
+	for (const pair of remap) {
+		if (sources.has(pair.from) || destinations.has(pair.to)) {
+			return {
+				kind: 'refused',
+				code: 'invalid-remap',
+				message: 'Part identities must be remapped once each and uniquely.',
+			};
+		}
+		sources.add(pair.from);
+		destinations.add(pair.to);
+		mapping.set(pair.from, pair.to);
+	}
+	if (definition.components.some((component) => !sources.has(component.id))) {
+		return {
+			kind: 'refused',
+			code: 'invalid-remap',
+			message: 'The remap must name every part in the definition.',
+		};
+	}
+	// A destination that equals any source identity would leave one part under
+	// another part's old identity. Every part must be re-identified.
+	if ([...destinations].some((identity) => sources.has(identity))) {
+		return {
+			kind: 'refused',
+			code: 'invalid-remap',
+			message: 'Every part identity must change, not move to another part.',
+		};
+	}
+	return {
+		kind: 'remapped',
+		definition: {
+			components: definition.components.map((component) => ({
+				...component,
+				id: mapping.get(component.id)!,
+			})),
+		},
+		mapping,
+	};
+}
+
 export function objectDefinitionOf(
 	envelope: ProjectEnvelope,
 	root: SceneAssemblyEntity,

@@ -28,36 +28,6 @@
  *  installed Y cannot disagree.
  */
 
-/**
- * The Scene editing surface: placement plus the bounded uniform Resize,
- * duplicate and delete commands.
- *
- * A framework-free placement session over the pure Scene planners and the
- * Stage's one gesture lease:
- *
- * - **Arming is session state only.** No document, history or view changes when
- *  Place/Move/Yaw is armed; Place stays armed after a success until Select or
- *  Esc disarms it.
- * - **The displayed candidate is the committed candidate.** Preview and commit
- *  call the **same** pure planner with the same captured inputs; the last
- *  displayed pose is what the intent carries, so there is no post-preview Y
- *  correction.
- * - **Snap is the shared Stage fact.** The session applies the increment its
- *  adapter supplies from `StageAdapterContext.drafting`; it owns no switch
- *  and no default. The step is applied to the captured candidate and reported
- *  in feedback. It never becomes a hidden commit-time correction.
- * - **One cancel path.** The lease policy is `cancel-on-reading-change`; Esc,
- *  blur, capture loss, replacement and adapter unmount all use `cancel`,
- *  which restores the accepted baseline and releases the lease exactly once.
- * - **Scene mutates Scene only.** Support is resolved by the retained planner
- *  from compiled Layout; this session never writes Layout.
- * - **Compose adds no second writer.** Resize, duplicate and delete all build the
- *  same F.4 intent shape the move/yaw paths use, and each previews through the
- *  same retained planner that commit calls. Resize resolves its contact on the
- *  entity's own accepted X/Z inside the planner, so the shown Y and the
- *  installed Y cannot disagree.
- */
-
 import {
 	planMoveHorizontal,
 	planResizeOnFloor,
@@ -69,16 +39,11 @@ import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import { snapDraftingPlacement } from '$lib/authoring/stage/stage-adapter-host';
+import { type NativePlacementPrimitive } from '../../scene/object-definition-policy';
+import { candidateFrom as candidateFromOf, createSceneSessionReads } from './scene-session-reads';
+import * as candidates from './scene-session-candidates';
 import {
-	nativePlacementContactMinY,
-	type NativePlacementPrimitive,
-} from '../../scene/object-definition-policy';
-import {
-	candidateFrom as candidateFromOf,
-	createSceneSessionReads,
-	footprintOf,
-} from './scene-session-reads';
-import {
+	acceptAssemblyCopyPlacement as acceptAssemblyCopyPlacementOf,
 	acceptFormCopyPlacement as acceptFormCopyPlacementOf,
 	acceptModelPlacement as acceptModelPlacementOf,
 	acceptOne as acceptOneOf,
@@ -92,6 +57,7 @@ import {
 	sceneComposeSupport,
 } from './scene-placement-support';
 import type {
+	ArmedAssemblyCopy,
 	ArmedFormCopy,
 	ArmedModelPlacement,
 	SceneCandidate,
@@ -139,6 +105,9 @@ export function createSceneSession(input: {
 	let candidateFormCopy: ArmedFormCopy | null = null;
 	/** The support the pointer preview showed, pinned for this commit. */
 	let candidateFormCopyChoice: SceneSupportChoice | null = null;
+	let armedAssemblyCopyPlacement: ArmedAssemblyCopy | null = null;
+	let candidateAssemblyCopy: ArmedAssemblyCopy | null = null;
+	let candidateAssemblyCopyChoice: SceneSupportChoice | null = null;
 	/** The support a native primitive or model pointer preview stood on. */
 	let candidatePlaceChoice: SceneSupportChoice | null = null;
 	let placementCommitted: ((placedEntityId: string | null) => void) | null = null;
@@ -314,144 +283,87 @@ export function createSceneSession(input: {
 		candidate = null;
 		candidateModel = null;
 		candidateFormCopy = null;
+		candidateAssemblyCopy = null;
+		candidateAssemblyCopyChoice = null;
 		candidatePlaceChoice = null;
 		entryError = null;
 	}
 
-	/** One placement preview and commit path share this captured proposal. */
-	function placeCandidate(
+	const candidateSink: candidates.CandidateSink = {
+		setCandidate(next) {
+			candidate = next;
+		},
+		setModel(model) {
+			candidateModel = model;
+		},
+		setFormCopy(copy) {
+			candidateFormCopy = copy;
+		},
+		setFormCopyChoice(choice) {
+			candidateFormCopyChoice = choice;
+		},
+		setAssemblyCopy(copy) {
+			candidateAssemblyCopy = copy;
+		},
+		setAssemblyCopyChoice(choice) {
+			candidateAssemblyCopyChoice = choice;
+		},
+		setPlaceChoice(choice) {
+			candidatePlaceChoice = choice;
+		},
+	};
+
+	const placeCandidate = (
 		primitive: NativePlacementPrimitive,
 		x: number,
 		z: number,
 		supportElevation: number,
 		choice: SceneSupportChoice | undefined,
 		snappedStep: number | null,
-	): SceneSessionOutcome {
-		if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(supportElevation)) {
-			candidate = null;
-			return {
-				kind: 'invalid',
-				code: 'non-finite',
-				message: 'X/Z and the support elevation must be finite meters.',
-			};
-		}
-		// The caller already snapped and resolved floor support at this exact X/Z.
-		// Re-rounding here would move a supported pose off the floor whose
-		// elevation it displays, so the coordinates and the reported step are
-		// authoritative inputs, not a second application of session state.
-		const step = snappedStep !== null && snappedStep > 0 ? snappedStep : null;
-		const worldXZ: [number, number] = [x, z];
-		const contactMinY = nativePlacementContactMinY(primitive);
-		candidateFormCopy = null;
-		candidateFormCopyChoice = null;
-		candidatePlaceChoice = choice ?? null;
-		const next: SceneCandidate = {
-			kind: 'place',
-			entityId: null,
+	) =>
+		candidates.nativeCandidate(
+			candidateSink,
 			primitive,
-			position: [worldXZ[0], supportElevation - contactMinY, worldXZ[1]],
-			rotation: [0, 0, 0],
-			worldXZ,
-			yaw: 0,
-			scale: 1,
-			snappedStep: step,
-		};
-		candidate = next;
-		return { kind: 'candidate', candidate: next };
-	}
-
-	/**
-	 * One My Objects preview: the ghost is the item's own source and the shown Y
-	 * is the item's evaluated contact over the resolved support. Commit re-runs
-	 * the retained `place-form-copy` planner with the same captured inputs.
-	 */
-	function placeFormCopyCandidate(
+			x,
+			z,
+			supportElevation,
+			choice,
+			snappedStep,
+		);
+	const placeFormCopyCandidate = (
 		copy: ArmedFormCopy,
 		x: number,
 		z: number,
 		supportElevation: number,
 		choice: SceneSupportChoice | undefined,
 		snappedStep: number | null,
-	): SceneSessionOutcome {
-		if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(supportElevation)) {
-			candidate = null;
-			candidateFormCopy = null;
-			candidateFormCopyChoice = null;
-			return {
-				kind: 'invalid',
-				code: 'non-finite',
-				message: 'X/Z and the support elevation must be finite meters.',
-			};
-		}
-		// One rounding layer: the caller's X/Z is the pose support was resolved
-		// against, and the pinned floor choice belongs to it.
-		const step = snappedStep !== null && snappedStep > 0 ? snappedStep : null;
-		const worldXZ: [number, number] = [x, z];
-		candidateModel = null;
-		candidateFormCopy = copy;
-		candidateFormCopyChoice = choice ?? null;
-		const next: SceneCandidate = {
-			kind: 'place',
-			entityId: null,
-			primitive: null,
-			form: copy.item.form,
-			position: [worldXZ[0], supportElevation - copy.contactMinY, worldXZ[1]],
-			rotation: [0, 0, 0],
-			worldXZ,
-			yaw: 0,
-			scale: 1,
-			snappedStep: step,
-		};
-		candidate = next;
-		return { kind: 'candidate', candidate: next };
-	}
-
-	/** One creator-model placement preview; the same candidate is committed. */
-	function placeModelCandidate(
+	) =>
+		candidates.formCopyCandidate(candidateSink, copy, x, z, supportElevation, choice, snappedStep);
+	const placeAssemblyCopyCandidate = (
+		copy: ArmedAssemblyCopy,
+		x: number,
+		z: number,
+		supportElevation: number,
+		choice: SceneSupportChoice | undefined,
+		snappedStep: number | null,
+	) =>
+		candidates.assemblyCopyCandidate(
+			candidateSink,
+			copy,
+			x,
+			z,
+			supportElevation,
+			choice,
+			snappedStep,
+		);
+	const placeModelCandidate = (
 		model: ArmedModelPlacement,
 		x: number,
 		z: number,
 		supportElevation: number,
 		choice: SceneSupportChoice | undefined,
 		snappedStep: number | null,
-	): SceneSessionOutcome {
-		if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(supportElevation)) {
-			candidate = null;
-			candidateModel = null;
-			candidatePlaceChoice = null;
-			return {
-				kind: 'invalid',
-				code: 'non-finite',
-				message: 'X/Z and the support elevation must be finite meters.',
-			};
-		}
-		// One rounding layer: the caller's X/Z is the pose support was resolved
-		// against, and the pinned floor choice belongs to it.
-		const step = snappedStep !== null && snappedStep > 0 ? snappedStep : null;
-		const worldXZ: [number, number] = [x, z];
-		candidateFormCopy = null;
-		candidateFormCopyChoice = null;
-		candidatePlaceChoice = choice ?? null;
-		const next: SceneCandidate = {
-			kind: 'place',
-			entityId: null,
-			primitive: null,
-			position: [worldXZ[0], supportElevation - model.definition.contactMinY, worldXZ[1]],
-			rotation: [0, 0, 0],
-			worldXZ,
-			yaw: 0,
-			scale: 1,
-			snappedStep: step,
-			footprint: footprintOf(model.definition),
-			modelContactMinY: model.definition.contactMinY,
-			...(model.definition.creationDefaults.kind === 'model'
-				? { modelAssetId: model.definition.creationDefaults.assetId }
-				: {}),
-		};
-		candidate = next;
-		candidateModel = model;
-		return { kind: 'candidate', candidate: next };
-	}
+	) => candidates.modelCandidate(candidateSink, model, x, z, supportElevation, choice, snappedStep);
 
 	const acceptContext = {
 		snapshot: input.snapshot,
@@ -481,6 +393,11 @@ export function createSceneSession(input: {
 		worldXZ: Parameters<typeof acceptFormCopyPlacementOf>[2],
 		choice?: Parameters<typeof acceptFormCopyPlacementOf>[3],
 	) => acceptFormCopyPlacementOf(acceptContext, copy, worldXZ, choice);
+	const acceptAssemblyCopyPlacement = (
+		copy: Parameters<typeof acceptAssemblyCopyPlacementOf>[1],
+		worldXZ: Parameters<typeof acceptAssemblyCopyPlacementOf>[2],
+		choice?: Parameters<typeof acceptAssemblyCopyPlacementOf>[3],
+	) => acceptAssemblyCopyPlacementOf(acceptContext, copy, worldXZ, choice);
 
 	const session: ScenePlacementSession = {
 		armed: () => mode,
@@ -633,13 +550,15 @@ export function createSceneSession(input: {
 		beginPlace(primitive) {
 			release();
 			// An explicit native primitive is the placement this gesture will show;
-			// neither an armed creator model nor a saved My Objects copy silently
-			// substitutes itself.
+			// neither an armed creator model, a saved form nor a saved assembly
+			// silently substitutes itself.
 			armedModelPlacement = null;
 			candidateModel = null;
 			candidatePlaceChoice = null;
 			armedFormCopyPlacement = null;
 			candidateFormCopy = null;
+			armedAssemblyCopyPlacement = null;
+			candidateAssemblyCopy = null;
 			lease = input.port.acquireGesture({
 				owner: 'scene-transform',
 				evaluationId: evaluationIdNow(),
@@ -672,7 +591,8 @@ export function createSceneSession(input: {
 			if (
 				placePrimitive === primitive &&
 				armedModelPlacement === null &&
-				armedFormCopyPlacement === null
+				armedFormCopyPlacement === null &&
+				armedAssemblyCopyPlacement === null
 			)
 				return;
 			placePrimitive = primitive;
@@ -683,6 +603,8 @@ export function createSceneSession(input: {
 			candidatePlaceChoice = null;
 			armedFormCopyPlacement = null;
 			candidateFormCopy = null;
+			armedAssemblyCopyPlacement = null;
+			candidateAssemblyCopy = null;
 		},
 		setArmedModel(model) {
 			armedModelPlacement = model;
@@ -692,6 +614,8 @@ export function createSceneSession(input: {
 			if (model !== null) {
 				armedFormCopyPlacement = null;
 				candidateFormCopy = null;
+				armedAssemblyCopyPlacement = null;
+				candidateAssemblyCopy = null;
 			}
 		},
 		setArmedFormCopy(copy) {
@@ -702,9 +626,25 @@ export function createSceneSession(input: {
 			if (copy !== null) {
 				armedModelPlacement = null;
 				candidateModel = null;
+				armedAssemblyCopyPlacement = null;
+				candidateAssemblyCopy = null;
 			}
 		},
 		armedFormCopy: () => armedFormCopyPlacement,
+		setArmedAssemblyCopy(copy) {
+			armedAssemblyCopyPlacement = copy;
+			candidateAssemblyCopy = null;
+			candidateAssemblyCopyChoice = null;
+			candidatePlaceChoice = null;
+			// Choosing a saved assembly is an explicit replacement of the other arms.
+			if (copy !== null) {
+				armedModelPlacement = null;
+				candidateModel = null;
+				armedFormCopyPlacement = null;
+				candidateFormCopy = null;
+			}
+		},
+		armedAssemblyCopy: () => armedAssemblyCopyPlacement,
 		beginPlaceFormCopy(copy) {
 			// The lease comes from the same begin path a native placement uses; the
 			// copy is re-armed afterwards because that path clears an armed copy on
@@ -721,6 +661,23 @@ export function createSceneSession(input: {
 			mode = 'place';
 			armedFormCopyPlacement = copy;
 			return placeFormCopyCandidate(copy, x, z, supportElevation, choice, snappedStep);
+		},
+		beginPlaceAssemblyCopy(copy) {
+			// The lease comes from the same begin path a native placement uses; the
+			// saved assembly is re-armed afterwards because that path clears every
+			// other arm on purpose.
+			const outcome = session.beginPlace('box');
+			if (outcome.kind === 'refused') return outcome;
+			armedAssemblyCopyPlacement = copy;
+			candidateAssemblyCopyChoice = null;
+			candidatePlaceChoice = null;
+			mode = 'place';
+			return outcome;
+		},
+		previewPlaceAssemblyCopy(copy, x, z, supportElevation, choice, snappedStep = null) {
+			mode = 'place';
+			armedAssemblyCopyPlacement = copy;
+			return placeAssemblyCopyCandidate(copy, x, z, supportElevation, choice, snappedStep);
 		},
 		async placeFormCopy(copy, x, z, choice) {
 			if (!Number.isFinite(x) || !Number.isFinite(z)) {
@@ -773,6 +730,8 @@ export function createSceneSession(input: {
 			// being committable; the lease and the armed tool stay as they are.
 			candidate = null;
 			candidateFormCopy = null;
+			candidateAssemblyCopy = null;
+			candidateAssemblyCopyChoice = null;
 			candidatePlaceChoice = null;
 			entryError = null;
 		},
@@ -783,6 +742,8 @@ export function createSceneSession(input: {
 			entityId = null;
 			candidate = null;
 			candidateFormCopy = null;
+			candidateAssemblyCopy = null;
+			candidateAssemblyCopyChoice = null;
 			candidatePlaceChoice = null;
 			entryError = null;
 		},
@@ -918,7 +879,10 @@ export function createSceneSession(input: {
 			if (
 				candidate === null ||
 				candidate.kind !== 'place' ||
-				(candidate.primitive === null && candidateModel === null && candidateFormCopy === null)
+				(candidate.primitive === null &&
+					candidateModel === null &&
+					candidateFormCopy === null &&
+					candidateAssemblyCopy === null)
 			) {
 				release();
 				return {
@@ -941,20 +905,24 @@ export function createSceneSession(input: {
 			const worldXZ = candidate.worldXZ;
 			const model = candidateModel;
 			const copy = candidateFormCopy;
+			const assembly = candidateAssemblyCopy;
 			const copyChoice = candidateFormCopyChoice ?? undefined;
+			const assemblyChoice = candidateAssemblyCopyChoice ?? undefined;
 			const placeChoice = candidatePlaceChoice ?? undefined;
 			const outcome =
-				copy !== null
-					? await acceptFormCopyPlacement(copy, worldXZ, copyChoice)
-					: model === null
-						? candidate.primitive === null
-							? {
-									kind: 'refused' as const,
-									code: 'no-candidate',
-									message: 'Preview a valid placement before committing.',
-								}
-							: await acceptPlacement(candidate.primitive, worldXZ, placeChoice)
-						: await acceptModelPlacement(model, worldXZ, placeChoice);
+				assembly !== null
+					? await acceptAssemblyCopyPlacement(assembly, worldXZ, assemblyChoice)
+					: copy !== null
+						? await acceptFormCopyPlacement(copy, worldXZ, copyChoice)
+						: model === null
+							? candidate.primitive === null
+								? {
+										kind: 'refused' as const,
+										code: 'no-candidate',
+										message: 'Preview a valid placement before committing.',
+									}
+								: await acceptPlacement(candidate.primitive, worldXZ, placeChoice)
+							: await acceptModelPlacement(model, worldXZ, placeChoice);
 			if (outcome.kind !== 'committed') {
 				withdraw();
 				return outcome;
@@ -969,18 +937,21 @@ export function createSceneSession(input: {
 			armedModelPlacement = null;
 			candidateFormCopy = null;
 			candidateFormCopyChoice = null;
+			candidateAssemblyCopy = null;
+			candidateAssemblyCopyChoice = null;
 			candidatePlaceChoice = null;
 			armedFormCopyPlacement = null;
+			armedAssemblyCopyPlacement = null;
 			notifyPlacementCommitted();
 			return { kind: 'committed' };
 		},
 		async place(primitive, x, z) {
-			// An armed My Objects copy or approved model is what these coordinates
-			// place. Choosing a primitive is the one explicit replacement
-			// (`setPlacePrimitive`), so the typed form can no longer install a box
-			// behind a model approval or a saved copy.
-			const copy = armedFormCopyPlacement;
-			const model = copy === null ? armedModelPlacement : null;
+			// An armed saved assembly, My Objects copy or approved model is what these
+			// coordinates place. Choosing a primitive is the one explicit replacement
+			// (`setPlacePrimitive`), so typed entry cannot install a box behind an arm.
+			const assembly = armedAssemblyCopyPlacement;
+			const copy = assembly === null ? armedFormCopyPlacement : null;
+			const model = assembly === null && copy === null ? armedModelPlacement : null;
 			lastPlacedEntityId = null;
 			if (!Number.isFinite(x) || !Number.isFinite(z)) {
 				return { kind: 'invalid', code: 'non-finite', message: 'X/Z must be finite meters.' };
@@ -988,17 +959,20 @@ export function createSceneSession(input: {
 			const placement = snapDraftingPlacement([x, z], snap);
 			const worldXZ: [number, number] = [placement.x, placement.z];
 			const outcome =
-				copy !== null
-					? await acceptFormCopyPlacement(copy, worldXZ)
-					: model === null
-						? await acceptPlacement(primitive, worldXZ)
-						: await acceptModelPlacement(model, worldXZ);
+				assembly !== null
+					? await acceptAssemblyCopyPlacement(assembly, worldXZ)
+					: copy !== null
+						? await acceptFormCopyPlacement(copy, worldXZ)
+						: model === null
+							? await acceptPlacement(primitive, worldXZ)
+							: await acceptModelPlacement(model, worldXZ);
 			if (outcome.kind === 'committed') {
 				candidate = null;
 				candidatePlaceChoice = null;
 				candidateFormCopyChoice = null;
-				// The model or copy is consumed by its placement; a failed attempt keeps
-				// the arm so the creator can retry the same object.
+				candidateAssemblyCopyChoice = null;
+				// The model or saved copy is consumed by its placement; a failed attempt
+				// keeps the arm so the creator can retry the same object.
 				if (model !== null) {
 					candidateModel = null;
 					armedModelPlacement = null;
@@ -1006,6 +980,10 @@ export function createSceneSession(input: {
 				if (copy !== null) {
 					candidateFormCopy = null;
 					armedFormCopyPlacement = null;
+				}
+				if (assembly !== null) {
+					candidateAssemblyCopy = null;
+					armedAssemblyCopyPlacement = null;
 				}
 				notifyPlacementCommitted();
 			}
@@ -1030,6 +1008,8 @@ export function createSceneSession(input: {
 			entityId = null;
 			candidate = null;
 			candidateFormCopy = null;
+			candidateAssemblyCopy = null;
+			candidateAssemblyCopyChoice = null;
 			candidatePlaceChoice = null;
 			entryError = null;
 			// Esc/Select disarms Place per the editing-surface contract, and the armed
@@ -1038,6 +1018,7 @@ export function createSceneSession(input: {
 			candidateModel = null;
 			armedModelPlacement = null;
 			armedFormCopyPlacement = null;
+			armedAssemblyCopyPlacement = null;
 		},
 		baseline: () =>
 			baseline === null

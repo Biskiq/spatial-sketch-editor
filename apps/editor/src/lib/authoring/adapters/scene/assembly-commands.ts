@@ -1,4 +1,5 @@
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
 import {
 	EDIT_OBJECT_DEFINITION,
 	objectDefinitionBounds,
@@ -12,6 +13,7 @@ import type {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import { sceneEntityReference } from './placement';
+import { objectDefinitionCopyIntent } from './object-definition-copy-intent';
 import { standardOutline } from './shape/outline';
 
 export function assemblyOf(snapshot: StageReadSnapshot, rootId: string) {
@@ -133,6 +135,65 @@ export async function addAssemblyPart(
 		assemblyIntent(snapshot, rootId, null, 'add', [id], component),
 	);
 	if (outcome.kind === 'installed') selectObjectPart(services, rootId, id.id);
+	return outcome;
+}
+
+/**
+ * Insert one detached saved assembly at a support-resolved world X/Z.
+ *
+ * The item is the source: the new root, definition and definition revision are
+ * captured before planning, and every part gets an explicit fresh identity in
+ * `componentRemap`. The one `place-object-definition-copy` intent installs the
+ * root, definition resource and exact lock as one accepted result, so a refusal
+ * leaves the project unchanged. The copy holds no link to the library item.
+ */
+export async function insertObjectDefinitionCopy(
+	services: StageAdapterServices,
+	item: ObjectDefinitionLibraryPayload,
+	options: {
+		readonly worldXZ?: readonly [number, number];
+		readonly yaw?: number;
+		/** The destination still owns this request; a retired task writes nothing. */
+		readonly isCurrent?: () => boolean;
+	} = {},
+) {
+	const snapshot = services.stage.snapshot();
+	const definition = { components: item.components };
+	const contactMinY = objectDefinitionBounds(definition).min[1];
+	const entity = allocate('scene-entity');
+	const definitionId = allocate('object-definition');
+	const revision = allocate('object-definition-revision');
+	const componentRemap = item.components.map((component) => ({
+		from: component.id,
+		to: crypto.randomUUID(),
+	}));
+	const worldXZ = options.worldXZ ?? [0, 0];
+	const intent = objectDefinitionCopyIntent({
+		expectedRevision: snapshot.acceptedRevision,
+		item,
+		name: item.name,
+		worldXZ,
+		yaw: options.yaw ?? 0,
+		contactMinY,
+		componentRemap,
+		entityId: entity.id,
+		definitionId: definitionId.id,
+		revisionId: revision.id,
+		operationId: crypto.randomUUID(),
+	});
+	// The read that produced this item awaited the network. Check the destination
+	// immediately before acceptance, so a cancelled task or replaced project
+	// cannot install the source it was still reading.
+	if (options.isCurrent !== undefined && !options.isCurrent()) {
+		return {
+			kind: 'refused' as const,
+			code: 'cancelled',
+			message: 'The Stage changed before the saved object could be inserted.',
+		};
+	}
+	const outcome = await services.authoring.accept(intent);
+	if (outcome.kind === 'installed' && options.isCurrent?.() !== false)
+		selectObjectPart(services, entity.id, null);
 	return outcome;
 }
 

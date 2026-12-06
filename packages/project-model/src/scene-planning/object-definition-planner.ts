@@ -22,7 +22,7 @@ import { sameSceneValues } from './record-scope';
 
 export const EDIT_OBJECT_DEFINITION = 'edit-object-definition';
 
-function writeDefinition(
+export function writeDefinition(
 	source: ProjectEnvelope,
 	id: string,
 	revision: string,

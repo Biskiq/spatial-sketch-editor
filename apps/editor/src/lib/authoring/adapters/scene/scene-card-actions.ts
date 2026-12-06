@@ -151,6 +151,22 @@ export function sceneCardActions(
 					},
 				]
 			: []),
+		...(entity.kind === 'assembly'
+			? [
+					{
+						id: 'scene-object-save-to-my-objects',
+						label: 'Save to My Objects',
+						group: 'secondary' as const,
+						detail: 'Save this object’s part source as an immutable item.',
+						async run() {
+							const { saveObjectDefinitionToMyObjects } = await import(
+								'./library/object-definition-save'
+							);
+							return saveObjectDefinitionToMyObjects(services, entity.id);
+						},
+					},
+				]
+			: []),
 		{
 			id: 'scene-object-duplicate',
 			label: 'Duplicate',
