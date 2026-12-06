@@ -65,8 +65,9 @@ function elevationForm(): Extract<SceneEntity, { kind: 'form' }> {
 					{ key: 2, u: 0.5, v: 0, smooth: false },
 					{ key: 3, u: 0.5, v: 1, smooth: false },
 					{ key: 4, u: -0.5, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1.25, 1.6, 0.8],
 			nextKey: 5
 		}
@@ -93,10 +94,36 @@ function nativeForm(): Extract<SceneEntity, { kind: 'form' }> {
 					{ key: 2, u: 0.5, v: 0, smooth: false },
 					{ key: 3, u: 0.5, v: 1, smooth: false },
 					{ key: 4, u: -0.5, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1.3, 1, 1],
 			nextKey: 5
+		}
+	};
+}
+
+function piercedForm(): Extract<SceneEntity, { kind: 'form' }> {
+	const base = nativeForm();
+	return {
+		...base,
+		form: {
+			...base.form,
+			generator: {
+				...base.form.generator,
+				holes: [
+					{
+						key: 5,
+						outline: [
+							{ key: 6, u: -0.2, v: 0.2, smooth: false },
+							{ key: 7, u: 0.2, v: 0.2, smooth: false },
+							{ key: 8, u: 0.2, v: 0.5, smooth: false },
+							{ key: 9, u: -0.2, v: 0.5, smooth: false }
+						]
+					}
+				]
+			},
+			nextKey: 10
 		}
 	};
 }
@@ -479,6 +506,99 @@ describe('studio.profile-revision — outline task', () => {
 		expect(session.ghost()).toBeNull();
 		expect(await session.apply()).toEqual({ kind: 'refused', message: stale });
 		expect(accept).not.toHaveBeenCalled();
+	});
+
+	it('moves, deletes and draws holes with stable and fresh identities', async () => {
+		const { facade, host } = await mounted(piercedForm());
+		const session = await openOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 20);
+
+		let state = session.state()!;
+		expect(state.holes.map((hole) => hole.key)).toEqual([5]);
+		expect(state.holes[0]?.anchors.map((anchor) => anchor.key)).toEqual([6, 7, 8, 9]);
+		session.selectLoop({ kind: 'hole', key: 5 });
+		expect(session.state()?.activeLoop).toEqual({ kind: 'hole', key: 5 });
+		session.setHoleAnchor(5, 0, { u: -0.3 });
+		expect(session.state()?.refusal).toBeNull();
+		// Four outer segments plus four hole segments; the selected loop is editable.
+		expect(session.candidatePreview()?.segments).toHaveLength(8);
+		expect(await session.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		let accepted = formEntity(facade);
+		expect(accepted.form.generator.holes[0]?.key).toBe(5);
+		expect(accepted.form.generator.holes[0]?.outline[0]).toMatchObject({ key: 6, u: -0.3 });
+		expect(accepted.form.nextKey).toBe(10);
+
+		// Undo/redo round-trip the hole edit as one accepted F4 entry.
+		await host.undo();
+		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.2);
+		await host.redo();
+		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.3);
+
+		// Remove the loop; its identity is retired and never reused.
+		const deleting = await openOutline(facade);
+		deleting.selectLoop({ kind: 'hole', key: 5 });
+		expect(deleting.deleteActiveHole()).toBe(true);
+		expect(deleting.state()?.holes).toHaveLength(0);
+		expect(await deleting.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		accepted = formEntity(facade);
+		expect(accepted.form.generator.holes).toEqual([]);
+		expect(accepted.form.nextKey).toBe(10);
+
+		// Draw a new hole with pointer clicks. Each click is a source-plane point;
+		// Finish allocates the loop and anchor keys from the form's allocator.
+		const drawing = await openOutline(facade);
+		facade.camera.applyIntent({ kind: 'set-reading', reading: 'plan' }, 2);
+		facade.camera.evaluate(RECT, 30);
+		expect(drawing.beginHole()).toBe(true);
+		expect(drawing.state()?.drawingHole).toBe(true);
+		const entity = formEntity(facade);
+		const evaluationId = facade.evaluationId()!;
+		for (const [u, v] of [
+			[-0.2, 0.6],
+			[0.2, 0.6],
+			[0.2, 0.9],
+			[-0.2, 0.9]
+		] as const) {
+			const world = worldOf(entity, [u * 1.3, 0, v]);
+			expect(
+				facade.pointerIntent({ phase: 'down', css: cssOf(facade, world), evaluationId }).claimed
+			).toBe(true);
+		}
+		expect(drawing.state()?.draftPoints).toHaveLength(4);
+		expect(drawing.finishHole()).toBe(true);
+		const drawn = drawing.state()!.holes[0]!;
+		expect(drawn.key).toBe(10);
+		expect(drawn.anchors.map((anchor) => anchor.key)).toEqual([11, 12, 13, 14]);
+		// A hole loop is straight by construction, so the kernel admits it.
+		expect(drawn.anchors.every((anchor) => anchor.smooth === false)).toBe(true);
+		expect(drawing.state()?.refusal).toBeNull();
+		expect(await drawing.apply()).toEqual({ kind: 'installed' });
+		facade.closeTask();
+		accepted = formEntity(facade);
+		expect(accepted.form.generator.holes.map((hole) => hole.key)).toEqual([10]);
+		expect(accepted.form.generator.holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
+			11, 12, 13, 14
+		]);
+		expect(accepted.form.nextKey).toBe(15);
+		// The retired hole key 5 is not present in the redrawn source.
+		expect(accepted.form.generator.holes.some((hole) => hole.key === 5)).toBe(false);
+	});
+
+	it('refuses a moved hole that leaves the outer profile and writes nothing', async () => {
+		const { facade, host } = await mounted(piercedForm());
+		const session = await openOutline(facade);
+		session.selectLoop({ kind: 'hole', key: 5 });
+		session.setHoleAnchor(5, 1, { u: 0.6 });
+		expect(session.state()?.refusal).not.toBeNull();
+		const before = facade.snapshot().canonicalJson;
+		const beforeHistory = host.history();
+		expect((await session.apply()).kind).toBe('refused');
+		expect(facade.snapshot().canonicalJson).toBe(before);
+		expect(host.history()).toEqual(beforeHistory);
+		facade.closeTask();
 	});
 
 	it('draws the revised source in Paper from one fresh evaluation', async () => {

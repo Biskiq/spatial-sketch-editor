@@ -1,4 +1,3 @@
-/// <reference path="./earcut.d.ts" />
 /**
  * Profile source rules and canonical evaluation.
  *
@@ -19,9 +18,10 @@
  * `Math` rounding helpers and the exact predicate below. No trigonometric,
  * exponential or random function is part of a canonical path.
  */
-import earcut from 'earcut';
 import { GeometryCoreError } from './errors';
 import { orient2dExact } from './predicates';
+import { triangulate } from './profile-triangulation';
+import type { EvaluatedHole, EvaluatedLoop } from './profile-holes';
 
 /** The canonical evaluation contract this module implements. */
 export const GEOMETRY_CORE_EVALUATOR_VERSION = 1;
@@ -61,7 +61,16 @@ export type ProfileIssueCode =
 	| 'edge-too-short'
 	| 'collinear'
 	| 'self-intersecting'
-	| 'clockwise';
+	| 'clockwise'
+	| 'too-many-holes'
+	| 'too-many-vertices'
+	| 'too-few-hole-anchors'
+	| 'curved-hole'
+	| 'hole-outside'
+	| 'hole-touching'
+	| 'hole-nesting'
+	| 'cap-not-conforming'
+	| 'cap-coverage-mismatch';
 
 export type ProfileIssue = {
 	readonly code: ProfileIssueCode;
@@ -78,13 +87,9 @@ export type ProfileBounds = {
 /**
  * One canonical profile result.
  *
- * `points` is a closed ring (the final point is never repeated). Point `i`
- * starts the segment that ends at point `i + 1`, and `pointEdgeKeys[i]` is the
- * outline edge key that owns it. Keys are positive safe integers, so the array
- * is `Float64Array`: a 32-bit store would silently truncate an admitted key.
- * `pointCreases[i] === 1` marks a straight
- * anchor, where side normals must crease; a smooth-anchor sample is shared so
- * ordinary vertex normals stay smooth along the curve.
+ * `points` is the combined closed rings (outer first, then each hole in source
+ * order; no final repeated point). `triangles` covers the whole cap region and
+ * indexes `points`; `bounds` describes the outer outline.
  */
 export type EvaluatedProfile = {
 	readonly points: Float64Array;
@@ -92,6 +97,10 @@ export type EvaluatedProfile = {
 	readonly pointCreases: Uint8Array;
 	readonly triangles: Uint32Array;
 	readonly bounds: ProfileBounds;
+	/** Evaluated inner loops in source order; empty for an unmodified form. */
+	readonly holes: readonly EvaluatedHole[];
+	/** The outer loop first, then one loop per hole. */
+	readonly loops: readonly EvaluatedLoop[];
 };
 
 /** Bounded numerical memoization; callers always own fresh mutable output buffers. */
@@ -105,6 +114,13 @@ function copyProfile(profile: EvaluatedProfile): EvaluatedProfile {
 		pointCreases: profile.pointCreases.slice(),
 		triangles: profile.triangles.slice(),
 		bounds: { ...profile.bounds },
+		holes: profile.holes.map((hole) => ({
+			key: hole.key,
+			points: hole.points.slice(),
+			pointEdgeKeys: hole.pointEdgeKeys.slice(),
+			pointCreases: hole.pointCreases.slice(),
+		})),
+		loops: profile.loops.map((loop) => ({ ...loop })),
 	};
 }
 
@@ -349,6 +365,15 @@ export function evaluateProfile(anchors: readonly ProfileAnchor[]): EvaluatedPro
 		pointCreases: ring.pointCreases,
 		triangles,
 		bounds: ring.bounds,
+		holes: [] as readonly EvaluatedHole[],
+		loops: [
+			{
+				kind: 'outer' as const,
+				key: 0,
+				pointStart: 0,
+				pointCount: ring.points.length / 2,
+			},
+		],
 	};
 	if (key !== null) {
 		evaluatedProfiles.set(key, copyProfile(result));
@@ -670,51 +695,3 @@ function onSegment(u: number, v: number, aU: number, aV: number, bU: number, bV:
  * `earcut` over the evaluated `(u, v)` points. Returns `null` unless the result
  * has exactly `pointCount − 2` non-degenerate, positively oriented triangles.
  */
-function triangulate(points: Float64Array): Uint32Array | null {
-	const count = points.length / 2;
-	let raw: number[];
-	try {
-		raw = earcut(points, undefined, 2);
-	} catch {
-		return null;
-	}
-	if (raw.length !== (count - 2) * 3) return null;
-	const triangles = new Uint32Array(raw.length);
-	for (let index = 0; index < raw.length; index += 3) {
-		const a = raw[index]!;
-		const b = raw[index + 1]!;
-		const c = raw[index + 2]!;
-		if (
-			!Number.isInteger(a) ||
-			!Number.isInteger(b) ||
-			!Number.isInteger(c) ||
-			a < 0 ||
-			b < 0 ||
-			c < 0 ||
-			a >= count ||
-			b >= count ||
-			c >= count ||
-			a === b ||
-			b === c ||
-			a === c
-		) {
-			return null;
-		}
-		const orientation = orient2dExact(
-			points[a * 2]!,
-			points[a * 2 + 1]!,
-			points[b * 2]!,
-			points[b * 2 + 1]!,
-			points[c * 2]!,
-			points[c * 2 + 1]!,
-		);
-		// Earcut must return the ring's own counter-clockwise orientation. A
-		// negative or zero triangle is not repaired here: the profile refuses as
-		// self-intersecting, so every accepted body has one canonical triangulation.
-		if (orientation <= 0) return null;
-		triangles[index] = a;
-		triangles[index + 1] = b;
-		triangles[index + 2] = c;
-	}
-	return triangles;
-}

@@ -18,6 +18,14 @@ export type SceneOperationPayload =
 				readonly v: number;
 				readonly smooth: boolean;
 			}[];
+			/** Drawn inner loops, captured without identities; the planner allocates. */
+			readonly holes?: readonly {
+				readonly outline: readonly {
+					readonly u: number;
+					readonly v: number;
+					readonly smooth: boolean;
+				}[];
+			}[];
 			readonly extent: number;
 			readonly position: Vec3;
 			readonly yaw: number;
@@ -75,6 +83,15 @@ export type SceneOperationPayload =
 				readonly u: number;
 				readonly v: number;
 				readonly smooth: boolean;
+			}[];
+			readonly holes: readonly {
+				readonly key: number;
+				readonly outline: readonly {
+					readonly key: number;
+					readonly u: number;
+					readonly v: number;
+					readonly smooth: boolean;
+				}[];
 			}[];
 			readonly extent: number;
 			readonly choice?: SceneSupportChoice;

@@ -15,7 +15,7 @@
 	 */
 	import { onDestroy } from 'svelte';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { PROFILE_LIMITS } from '@portfolio/geometry-core';
+	import { HOLE_LIMITS, PROFILE_LIMITS } from '@portfolio/geometry-core';
 	import {
 		profileRevisionSession,
 		type ProfileRevisionSession,
@@ -35,9 +35,17 @@
 	let extentText = $state('');
 	let alive = true;
 
+	function anchorsOf(state: ProfileRevisionState | null): ProfileRevisionState['anchors'] {
+		if (state === null) return [];
+		if (state.activeLoop.kind === 'outer') return state.anchors;
+		const key = state.activeLoop.key;
+		return state.holes.find((hole) => hole.key === key)?.anchors ?? [];
+	}
+
 	function numbers(state: ProfileRevisionState | null): void {
-		uText = (state?.anchors ?? []).map((anchor) => String(anchor.u));
-		vText = (state?.anchors ?? []).map((anchor) => String(anchor.v));
+		const anchors = anchorsOf(state);
+		uText = anchors.map((anchor) => String(anchor.u));
+		vText = anchors.map((anchor) => String(anchor.v));
 		extentText = state === null ? '' : String(round(state.physicalExtent));
 	}
 
@@ -68,12 +76,40 @@
 		if (axis === 'u') uText = uText.map((entry, at) => (at === index ? text : entry));
 		else vText = vText.map((entry, at) => (at === index ? text : entry));
 		const value = parse(text);
-		if (value === null) return;
-		session?.setAnchor(index, axis === 'u' ? { u: value } : { v: value });
+		if (value === null || view === null) return;
+		if (view.activeLoop.kind === 'outer') {
+			session?.setAnchor(index, axis === 'u' ? { u: value } : { v: value });
+			return;
+		}
+		session?.setHoleAnchor(
+			view.activeLoop.key,
+			index,
+			axis === 'u' ? { u: value } : { v: value },
+		);
 	}
 
 	function toggleSmooth(index: number, smooth: boolean): void {
-		session?.setAnchor(index, { smooth });
+		if (view?.activeLoop.kind === 'outer') session?.setAnchor(index, { smooth });
+	}
+
+	function selectLoop(loop: 'outer' | number): void {
+		session?.selectLoop(loop === 'outer' ? { kind: 'outer' } : { kind: 'hole', key: loop });
+	}
+
+	function drawHole(): void {
+		if (session?.beginHole() === true) message = '';
+	}
+
+	function finishHole(): void {
+		if (session?.finishHole() === true) message = '';
+	}
+
+	function cancelHole(): void {
+		session?.cancelHole();
+	}
+
+	function deleteHole(): void {
+		if (session?.deleteActiveHole() === true) message = '';
 	}
 
 	function editExtent(text: string): void {
@@ -83,6 +119,14 @@
 		session?.setExtentPhysical(value);
 	}
 
+	const activeAnchors = $derived(anchorsOf(view));
+	const activeHoleIndex = $derived.by(() => {
+		const active = view?.activeLoop;
+		if (active?.kind !== 'hole' || view === null) return -1;
+		const key = active.key;
+		return view.holes.findIndex((hole) => hole.key === key);
+	});
+
 	async function apply(): Promise<void> {
 		if (busy || session === null) return;
 		busy = true;
@@ -91,7 +135,7 @@
 			const outcome = await session.apply();
 			if (!alive) return;
 			if (outcome.kind === 'installed' || outcome.kind === 'no-op') {
-				message = outcome.kind === 'installed' ? 'Outline applied.' : 'Nothing changed.';
+				message = outcome.kind === 'installed' ? 'Profile applied.' : 'Nothing changed.';
 				services.stage.closeTask();
 				return;
 			}
@@ -119,13 +163,79 @@
 {#if session !== null && view !== null}
 	<div class="outline-task" data-profile-revision data-profile-plane={view.plane}>
 		<p class="hint">
-			{view.plane === 'plan' ? 'Plan profile' : 'Elevation profile'} · drag an anchor in the reading, or
-			type its U and V. Keys, plane and size stay as they are.
+			{view.plane === 'plan' ? 'Plan profile' : 'Elevation profile'} · drag a point in the reading, or
+			type its U and V. Holes are straight closed loops; keys, plane and size stay as they are.
 		</p>
-		<div class="anchors" role="list" aria-label="Outline anchors">
-			{#each view.anchors as anchor, index (anchor.key)}
+		<div class="loops" role="group" aria-label="Profile loops" data-profile-loops>
+			<button
+				type="button"
+				class="loop"
+				class:selected={view.activeLoop.kind === 'outer'}
+				aria-pressed={view.activeLoop.kind === 'outer'}
+				data-profile-select-loop="outer"
+				disabled={view.drawingHole}
+				onclick={() => selectLoop('outer')}
+			>
+				Outline
+			</button>
+			{#each view.holes as hole, index (hole.key)}
+				<button
+					type="button"
+					class="loop"
+					class:selected={view.activeLoop.kind === 'hole' && view.activeLoop.key === hole.key}
+					aria-pressed={view.activeLoop.kind === 'hole' && view.activeLoop.key === hole.key}
+					data-profile-select-hole={hole.key}
+					disabled={view.drawingHole}
+					onclick={() => selectLoop(hole.key)}
+				>
+					Hole {index + 1}
+				</button>
+			{/each}
+		</div>
+		<div class="loop-actions">
+			<button
+				type="button"
+				data-profile-draw-hole
+				disabled={view.drawingHole || view.holes.length >= HOLE_LIMITS.maxHoles}
+				onclick={drawHole}
+			>
+				Draw hole
+			</button>
+			<button
+				type="button"
+				data-profile-delete-hole
+				disabled={view.activeLoop.kind !== 'hole' || view.drawingHole}
+				onclick={deleteHole}
+			>
+				Delete hole
+			</button>
+		</div>
+		{#if view.drawingHole}
+			<div class="drawing" role="status" data-profile-drawing>
+				<p>
+					Click in the reading to place the hole's straight points ({view.draftPoints.length}
+					placed; {PROFILE_LIMITS.minAnchors} minimum).
+				</p>
+				<div class="drawing-actions">
+					<button
+						type="button"
+						class="primary"
+						data-profile-finish-hole
+						disabled={view.draftPoints.length < PROFILE_LIMITS.minAnchors}
+						onclick={finishHole}
+					>
+						Finish hole
+					</button>
+					<button type="button" data-profile-cancel-hole onclick={cancelHole}>Cancel</button>
+				</div>
+			</div>
+		{/if}
+		<div class="anchors" role="list" aria-label={activeHoleIndex < 0 ? 'Outline anchors' : `Hole ${activeHoleIndex + 1} anchors`} data-profile-active-loop={view.activeLoop.kind}>
+			{#each activeAnchors as anchor, index (anchor.key)}
 				<div class="anchor" role="listitem" data-profile-anchor={index}>
-					<span class="key" title={`Key ${anchor.key}`}>A{index + 1}</span>
+					<span class="key" title={`Key ${anchor.key}`}>
+						{activeHoleIndex < 0 ? `A${index + 1}` : `H${activeHoleIndex + 1}.${index + 1}`}
+					</span>
 					<label>
 						<span>U</span>
 						<input
@@ -156,15 +266,19 @@
 							}}
 						/>
 					</label>
-					<label class="smooth">
-						<input
-							type="checkbox"
-							data-profile-smooth={index}
-							checked={anchor.smooth}
-							onchange={(event) => toggleSmooth(index, event.currentTarget.checked)}
-						/>
-						<span>Smooth</span>
-					</label>
+					{#if view.activeLoop.kind === 'outer'}
+						<label class="smooth">
+							<input
+								type="checkbox"
+								data-profile-smooth={index}
+								checked={anchor.smooth}
+								onchange={(event) => toggleSmooth(index, event.currentTarget.checked)}
+							/>
+							<span>Smooth</span>
+						</label>
+					{:else}
+						<span class="straight">Straight</span>
+					{/if}
 				</div>
 			{/each}
 		</div>
@@ -214,7 +328,11 @@
 				{busy ? 'Applying…' : 'Apply'}
 			</button>
 			<button type="button" data-profile-discard disabled={busy} onclick={discard}>Discard</button>
-			<span class="status">{view.anchors.length} anchors · keys preserved</span>
+			<span class="status">
+				{view.anchors.length} outline points · {view.holes.length} hole{view.holes.length === 1
+					? ''
+					: 's'} · keys preserved
+			</span>
 		</div>
 	</div>
 {/if}
@@ -232,6 +350,32 @@
 	.note {
 		margin: 0;
 		color: var(--shell-ink-3);
+	}
+	.loops,
+	.loop-actions,
+	.drawing-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.loop.selected {
+		border-color: var(--shell-ink);
+		color: var(--shell-ink);
+	}
+	.drawing {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 6px 8px;
+		border: 1px solid var(--shell-hairline);
+		border-radius: 4px;
+	}
+	.drawing p {
+		margin: 0;
+	}
+	.straight {
+		color: var(--shell-ink-3);
+		font-size: 10px;
 	}
 	.anchors {
 		display: flex;

@@ -87,8 +87,9 @@ function nativeForm(): SceneEntity {
 					{ key: 2, u: 0.5, v: 0, smooth: false },
 					{ key: 3, u: 0.5, v: 1, smooth: false },
 					{ key: 4, u: -0.5, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		}
@@ -476,7 +477,7 @@ describe('X7 object-mark gesture lifetimes', () => {
 
 	function savedFormCopy(): ArmedFormCopy {
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'form',
 			name: 'Saved terrace plinth',
 			form: {
@@ -489,8 +490,9 @@ describe('X7 object-mark gesture lifetimes', () => {
 						{ key: 3, u: 1, v: 1, smooth: false },
 						{ key: 4, u: 0, v: 1, smooth: false }
 					],
-					extent: 0.8
-				},
+					extent: 0.8,
+					holes: []
+					},
 				scale: [1, 1, 1],
 				nextKey: 5
 			},

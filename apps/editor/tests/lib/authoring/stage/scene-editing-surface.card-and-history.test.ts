@@ -92,7 +92,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 5 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 6 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -163,7 +163,9 @@ describe('card and history', () => {
 			form: { generator: { kind: 'extrude', plane, extent: 1, outline: [
 				{ key: 1, u: -0.5, v: 0, smooth: false }, { key: 2, u: 0.5, v: 0, smooth: false },
 				{ key: 3, u: 0.5, v: 1, smooth: false }, { key: 4, u: -0.5, v: 1, smooth: false }
-			] }, scale: [1, 1, 1], nextKey: 5 } };
+			],
+			holes: []
+			}, scale: [1, 1, 1], nextKey: 5 } };
 	}
 
 	// Primitives and native forms share the object Card and common marks.

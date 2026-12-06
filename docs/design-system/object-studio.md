@@ -43,8 +43,9 @@ unsupported Edit shape or fabricate editable parts from Three children.
    reference-picking task may explicitly expose eligible context, with named purpose/owner and
    cancellation; it changes task focus, not canonical selection or edit reach.
 4. Use the existing name, Width/Height/Depth and supported transform writers. In the first capability
-   there are no empty advanced-tool promises. Later Edit outline, Draw hole, Stretch and Cut/Add
-   appear only for admitted source capabilities. Stage readouts open the one Card writer.
+   there are no empty advanced-tool promises. Edit outline and Draw hole appear for admitted native
+   forms; later Stretch and Cut/Add appear only for admitted source capabilities. Stage readouts open
+   the one Card writer.
 5. Back to World ends the scope, revalidates the saved Camera return intent against the current
    source/output context, restores the valid Index location, and selects the whole root in Select.
    Reopen an earlier Objects browser without an armed object choice. Return keyboard focus to the
@@ -168,7 +169,7 @@ assembly destination even when a leaf is selected. Breadcrumb Up changes the cur
 Back to World exits Studio. Selecting a part does not automatically move Camera. No transient local
 selection substitutes for the canonical F.1 component selection.
 
-For existing size rays, pointer release commits one valid edit and Escape cancels. Profile/holes,
+For existing size rays, pointer release commits one valid edit and Escape cancels. Profile/hole,
 control-surface, parameter/binding, Repeat, Stretch and Cut/Add edits use a reviewable pending task: **Apply**, **Discard**, and **Continue editing**
 on attempted exit. An exit may offer **Apply and return** only when the candidate is valid. Discard
 affects the pending change only; earlier accepted work remains in history. Apply is disabled during
@@ -176,6 +177,18 @@ validation and names a refusal when invalid. Escape unwinds pending gesture/task
 browser/project navigation uses the same pending-work policy. No invisible commit on blur or exit.
 Undo/Redo during a pending modeling task first asks for Apply/Discard/Continue through that same
 policy; it never operates an experimental task history or discards accepted edits invisibly.
+
+An admitted native form's profile task owns the outer outline and its explicit inner loops. The
+creator selects a loop on the Stage or in the task, drags any of its anchors, and sees the evaluated
+body update without changing another loop's keys or order. **Draw hole** collects source-plane clicks
+until three or more points close a straight loop; Finish commits fresh loop and anchor keys at or
+above the form's `nextKey`, Cancel discards the draft, and Delete retires the selected hole's
+identity. A hole or a moved anchor that leaves the outer profile, touches another contour or loses
+the 1 mm separation is refused with its issue code before Apply; the candidate never silently
+repairs the source. The opening stays empty in Stage, Plan and Preview, Plan's footprint excludes
+its interior while keeping the hole edge selectable, and Paper outlines the opening. Apply writes
+one accepted revision; Discard restores the accepted source and draft; Continue editing keeps the
+reviewable candidate. Whole-object Size revalidates the same separation at its new scale.
 
 Source operations remain editable without requiring construction-order knowledge for an ordinary
 edit. Supported source-role hits open the owning operation; an invoked **Refinements** list locates

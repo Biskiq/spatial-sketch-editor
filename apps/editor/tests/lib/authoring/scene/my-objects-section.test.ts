@@ -33,7 +33,7 @@ const OLDER_ID = '22222222-2222-4222-8222-222222222222';
 
 function payload(name = 'Saved plinth', scale: [number, number, number] = [1, 1, 1]): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'form',
 		name,
 		form: {
@@ -46,8 +46,9 @@ function payload(name = 'Saved plinth', scale: [number, number, number] = [1, 1,
 					{ key: 3, u: 1, v: 0.5, smooth: false },
 					{ key: 4, u: 0, v: 0.5, smooth: false }
 				],
-				extent: 0.4
-			},
+				extent: 0.4,
+				holes: []
+				},
 			scale,
 			nextKey: 5
 		},
@@ -65,7 +66,7 @@ const summaries: FormLibraryItemSummary[] = [
 		id: USABLE_ID,
 		name: 'Saved plinth',
 		kind: 'form',
-		formatVersion: 1,
+		formatVersion: 2,
 		contentId: `sha256-${'a'.repeat(64)}`,
 		createdAt: '2026-10-28T12:00:00.000Z'
 	},
@@ -73,7 +74,7 @@ const summaries: FormLibraryItemSummary[] = [
 		id: OLDER_ID,
 		name: 'Older plinth',
 		kind: 'form',
-		formatVersion: 2,
+		formatVersion: 1,
 		contentId: `sha256-${'b'.repeat(64)}`,
 		createdAt: '2026-10-27T12:00:00.000Z'
 	}
@@ -275,7 +276,7 @@ describe('My Objects panel', () => {
 		row.querySelector<HTMLButtonElement>('[data-my-objects-footprint]')!.click();
 		await tick();
 		await new Promise((resolve) => setTimeout(resolve, 10));
-		expect(row.querySelector('svg polygon')).not.toBeNull();
+		expect(row.querySelector('svg path')).not.toBeNull();
 		expect(row.textContent).toContain('1.000 × 0.500 m');
 	});
 

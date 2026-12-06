@@ -1,13 +1,13 @@
-import type { EvaluatedProfile } from '@portfolio/geometry-core';
 import {
 	GeometryCoreError,
 	PROFILE_LIMITS,
-	evaluateProfile,
+	evaluatePiercedProfile,
 	extrudeProfile,
 } from '@portfolio/geometry-core';
 import type {
 	SceneFormAnchor,
 	SceneFormEntity,
+	SceneFormHole,
 	SceneFormPlane,
 	SceneFormSource,
 } from '../../scene';
@@ -55,6 +55,41 @@ function parseFormAnchor(
 	return { key, u, v, smooth };
 }
 
+function parseFormHole(
+	input: unknown,
+	path: string,
+	issues: SceneDocumentIssue[],
+): SceneFormHole | undefined {
+	if (!isRecord(input)) {
+		addIssue(issues, path, 'invalid_type', 'Expected a hole loop object');
+		return undefined;
+	}
+	assertAllowedKeys(input, ['key', 'outline'], path, issues);
+	const key = readRequiredNumber(input, 'key', path, issues);
+	if (key !== undefined && (!Number.isSafeInteger(key) || key <= 0)) {
+		addIssue(
+			issues,
+			`${path}.key`,
+			'invalid_key',
+			'A hole loop key must be a positive safe integer',
+		);
+	}
+	const outlinePath = `${path}.outline`;
+	let outline: SceneFormAnchor[] | undefined;
+	if (!Array.isArray(input.outline)) {
+		addIssue(issues, outlinePath, 'invalid_type', 'Expected an array of hole anchors');
+	} else {
+		const parsed = input.outline.map((anchor: unknown, index: number) =>
+			parseFormAnchor(anchor, `${outlinePath}[${index}]`, issues),
+		);
+		outline = parsed.every((anchor): anchor is SceneFormAnchor => anchor !== undefined)
+			? parsed
+			: undefined;
+	}
+	if (key === undefined || outline === undefined) return undefined;
+	return { key, outline };
+}
+
 export function parseFormSource(
 	input: unknown,
 	path: string,
@@ -70,7 +105,12 @@ export function parseFormSource(
 		addIssue(issues, generatorPath, 'invalid_type', 'Expected a form generator object');
 		return undefined;
 	}
-	assertAllowedKeys(input.generator, ['kind', 'plane', 'outline', 'extent'], generatorPath, issues);
+	assertAllowedKeys(
+		input.generator,
+		['kind', 'plane', 'outline', 'extent', 'holes'],
+		generatorPath,
+		issues,
+	);
 	const kind = readRequiredString(input.generator, 'kind', generatorPath, issues);
 	if (kind !== undefined && kind !== 'extrude') {
 		addIssue(
@@ -102,6 +142,16 @@ export function parseFormSource(
 		outline = parsed.every((anchor): anchor is SceneFormAnchor => anchor !== undefined)
 			? parsed
 			: undefined;
+	}
+	const holesPath = `${generatorPath}.holes`;
+	let holes: SceneFormHole[] | undefined;
+	if (!Array.isArray(input.generator.holes)) {
+		addIssue(issues, holesPath, 'invalid_type', 'Expected an array of form hole loops');
+	} else {
+		const parsed = input.generator.holes.map((hole, index) =>
+			parseFormHole(hole, `${holesPath}[${index}]`, issues),
+		);
+		holes = parsed.every((hole): hole is SceneFormHole => hole !== undefined) ? parsed : undefined;
 	}
 	const extent = readRequiredNumber(input.generator, 'extent', generatorPath, issues);
 	if (
@@ -141,6 +191,7 @@ export function parseFormSource(
 		kind === 'extrude' &&
 		plane !== undefined &&
 		outline !== undefined &&
+		holes !== undefined &&
 		extent !== undefined &&
 		extent >= PROFILE_LIMITS.minExtentMeters &&
 		extent <= PROFILE_LIMITS.maxExtentMeters &&
@@ -153,11 +204,17 @@ export function parseFormSource(
 		nextKey > 0
 	) {
 		const issuesBeforeProfile = issues.length;
-		let profile: EvaluatedProfile | undefined;
+		let source: SceneFormSource | undefined;
 		try {
-			// evaluateProfile performs validation itself; retain its typed issues
-			// rather than validating and sampling the same outline twice.
-			profile = evaluateProfile(outline);
+			// The one pierced-profile evaluator validates every loop and its cap
+			// triangulation. Its typed issues are retained rather than re-validating.
+			const profile = evaluatePiercedProfile({ outer: outline, holes });
+			extrudeProfile({ profile, extent, scale, plane });
+			source = {
+				generator: { kind: 'extrude', plane, outline, extent, holes },
+				scale,
+				nextKey,
+			};
 		} catch (error) {
 			if (error instanceof GeometryCoreError && error.issues.length > 0) {
 				for (const issue of error.issues)
@@ -165,7 +222,7 @@ export function parseFormSource(
 						issues,
 						outlinePath,
 						issue.code,
-						`${issue.code} at outline anchors ${issue.anchorKeys.join(', ')}`,
+						`${issue.code} at profile controls ${issue.anchorKeys.join(', ')}`,
 					);
 			} else
 				addIssue(
@@ -175,42 +232,22 @@ export function parseFormSource(
 					error instanceof Error ? error.message : 'The form body cannot evaluate',
 				);
 		}
-		if (outline.some((anchor) => nextKey <= anchor.key)) {
-			addIssue(
-				issues,
-				`${path}.nextKey`,
-				'invalid_next_key',
-				'nextKey must be greater than every outline anchor key',
-			);
-		}
-		if (issues.length === issuesBeforeProfile && profile !== undefined) {
-			// Admission is the first reader: a source the renderer's own evaluator
-			// refuses (for example an extent and a scale whose product leaves the
-			// scaled-dimension limits) must not load and then draw nothing.
-			try {
-				extrudeProfile({
-					profile,
-					extent,
-					scale,
-					plane,
-				});
-			} catch (error) {
+		if (source !== undefined) {
+			const keys = [
+				...outline.map((anchor) => anchor.key),
+				...holes.flatMap((hole) => [hole.key, ...hole.outline.map((anchor) => anchor.key)]),
+			];
+			if (keys.some((key) => nextKey <= key)) {
 				addIssue(
 					issues,
-					outlinePath,
-					'invalid_form_body',
-					error instanceof GeometryCoreError
-						? error.message
-						: 'The form body is outside the admitted limits',
+					`${path}.nextKey`,
+					'invalid_next_key',
+					'nextKey must be greater than every outline, hole and hole-anchor key',
 				);
 			}
 		}
 		if (issues.length > issuesBeforeProfile) return undefined;
-		return {
-			generator: { kind: 'extrude', plane, outline, extent },
-			scale,
-			nextKey,
-		};
+		return source;
 	}
 	return undefined;
 }

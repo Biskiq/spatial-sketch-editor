@@ -56,7 +56,8 @@ describe('Scene candidate ghosts', () => {
 										{ key: 4, u: 0, v: 1, smooth: false },
 									],
 									extent: 0.2,
-								},
+									holes: []
+									},
 								scale: [1, 1, 1],
 								nextKey: 5,
 							},
@@ -82,7 +83,8 @@ describe('Scene candidate ghosts', () => {
 										{ key: 3, u: 0.2, v: 0.2, smooth: false },
 									],
 									extent: 0.1,
-								},
+									holes: []
+									},
 								scale: [1, 1, 1],
 								nextKey: 4,
 							},

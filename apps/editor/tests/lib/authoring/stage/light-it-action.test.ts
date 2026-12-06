@@ -92,8 +92,9 @@ function formEntity(id: string, position: Vec3): SceneEntity {
 					{ key: 2, u: 1, v: 0, smooth: false },
 					{ key: 3, u: 1, v: 1, smooth: false },
 					{ key: 4, u: 0, v: 1, smooth: false }
-				]
-			},
+				],
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		}
@@ -141,7 +142,7 @@ async function mounted(options: {
 			? {}
 			: {
 					resources: {
-						formatVersion: 5 as const,
+						formatVersion: 6 as const,
 						resources: [options.modelEntry.resource]
 					}
 				}),

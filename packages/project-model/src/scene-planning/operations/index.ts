@@ -8,6 +8,7 @@
 export {
 	DUPLICATE_OFFSET_METERS,
 	FORM_GENERATOR_SCOPE_FIELD,
+	FORM_NEXT_KEY_SCOPE_FIELD,
 	FORM_SCALE_SCOPE_FIELD,
 	SCENE_LIFT_LIMIT_METERS,
 	SCENE_NAME_LIMIT,
@@ -32,7 +33,8 @@ export {
 	planSetLift,
 	planSetYaw,
 } from './transform';
-export { planCreateForm, planPlaceFormCopy, planSetFormProfile, planSetFormSize } from './form';
+export { planCreateForm, planPlaceFormCopy, planSetFormSize } from './form';
+export { planSetFormProfile } from './form-profile';
 export { planDeleteOne, planDuplicateOne, planSetName } from './lifecycle';
 export { floorTransformSupport, resolveDestinationSupport, sceneEntityLift } from './support';
 export type { FloorTransformSupport } from './support';

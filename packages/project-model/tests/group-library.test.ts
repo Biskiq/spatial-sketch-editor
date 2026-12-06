@@ -90,7 +90,7 @@ function payload(overrides: Partial<GroupLibraryPayload> = {}): GroupLibraryPayl
 }
 
 const FORM_PAYLOAD = canonicalFormLibraryPayload({
-	formatVersion: 1,
+	formatVersion: 2,
 	kind: 'form',
 	name: 'Saved plinth',
 	form: {
@@ -104,6 +104,7 @@ const FORM_PAYLOAD = canonicalFormLibraryPayload({
 				{ key: 4, u: 0, v: 1, smooth: false },
 			],
 			extent: 0.5,
+			holes: [],
 		},
 		scale: [1, 1, 1],
 		nextKey: 5,
@@ -308,8 +309,8 @@ describe('library kind dispatch', () => {
 
 	it('refuses an unknown or absent kind instead of guessing', () => {
 		for (const input of [
-			{ formatVersion: 1, kind: 'fixture', name: 'Nope' },
-			{ formatVersion: 1, name: 'Nope' },
+			{ formatVersion: 2, kind: 'fixture', name: 'Nope' },
+			{ formatVersion: 2, name: 'Nope' },
 			null,
 			[],
 		]) {
@@ -335,7 +336,7 @@ describe('library kind dispatch', () => {
 		if (group.success) expect(group.kind).toBe('group');
 
 		const unknown = await readLibraryItemBytes(
-			new TextEncoder().encode(JSON.stringify({ formatVersion: 1, kind: 'fixture' })),
+			new TextEncoder().encode(JSON.stringify({ formatVersion: 2, kind: 'fixture' })),
 		);
 		expect(unknown.success).toBe(false);
 		if (!unknown.success) expect(unknown.issues[0]?.code).toBe('unsupported_kind');

@@ -163,7 +163,9 @@ describe('source admission', () => {
 				materialId: 'plaster-warm' as const, castShadow: true, receiveShadow: true,
 				form: { generator: { kind: 'extrude' as const, plane: 'plan' as const, extent: 1, outline: [
 					{ key: 1, u: 0, v: 0, smooth: false }, { key: 2, u: 1, v: 0, smooth: false }, { key: 3, u: 0, v: 1, smooth: false }
-				] }, scale: [1, 1, 1] as [number, number, number], nextKey: 4 } }))
+				],
+				holes: []
+				}, scale: [1, 1, 1] as [number, number, number], nextKey: 4 } }))
 		} });
 		const session = createStageSession({ sessionEpoch: CONTEXT.sessionEpoch });
 		session.replace(baseline.snapshot);

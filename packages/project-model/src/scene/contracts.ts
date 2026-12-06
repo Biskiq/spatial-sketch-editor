@@ -364,9 +364,22 @@ export type SceneFormAnchor = {
 };
 
 /**
+ * One authored inner loop: a straight closed polygon with its own stable
+ * identity. Hole keys and their anchor keys come from the same monotonic
+ * `nextKey` allocator as the outer outline; nothing is derived from position or
+ * label.
+ */
+export type SceneFormHole = {
+	key: number;
+	outline: SceneFormAnchor[];
+};
+
+/**
  * The authored source of one native form. The generator is the only admitted
- * kind; `scale` is per-axis source scale about the local origin, and `nextKey`
- * is the monotonic outline-key allocator. No generated geometry is stored.
+ * kind; `scale` is per-axis source scale about the local origin, `nextKey` is
+ * the monotonic key allocator for the outer outline, every hole loop and every
+ * hole anchor, and `holes` is empty for an unmodified form. No generated
+ * geometry is stored.
  */
 export type SceneFormSource = {
 	generator: {
@@ -374,6 +387,7 @@ export type SceneFormSource = {
 		plane: SceneFormPlane;
 		outline: SceneFormAnchor[];
 		extent: number;
+		holes: SceneFormHole[];
 	};
 	scale: Vec3;
 	nextKey: number;

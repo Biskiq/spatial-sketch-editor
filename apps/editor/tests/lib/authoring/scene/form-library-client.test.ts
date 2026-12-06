@@ -31,14 +31,14 @@ const SUMMARY = {
 	id: '11111111-1111-4111-8111-111111111111',
 	name: 'Saved plinth',
 	kind: 'form',
-	formatVersion: 1,
+	formatVersion: 2,
 	contentId: `sha256-${'a'.repeat(64)}`,
 	createdAt: '2026-10-28T12:00:00.000Z'
 };
 
 function payload(overrides: Partial<FormLibraryPayload> = {}): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: {
@@ -50,8 +50,9 @@ function payload(overrides: Partial<FormLibraryPayload> = {}): FormLibraryPayloa
 					{ key: 2, u: 1.2, v: 0, smooth: true },
 					{ key: 3, u: 1.2, v: 0.8, smooth: false }
 				],
-				extent: 0.6
-			},
+				extent: 0.6,
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 4
 		},
@@ -130,7 +131,7 @@ describe('My Objects client', () => {
 				status: 200,
 				headers: {
 					ETag: `"${contentId}"`,
-					'X-Library-Format-Version': '1',
+					'X-Library-Format-Version': '2',
 					'Content-Type': 'application/json'
 				}
 			});
@@ -141,16 +142,16 @@ describe('My Objects client', () => {
 		(fetchImpl as unknown as { next: () => Response }).next = () =>
 			new Response(body, {
 				status: 200,
-				headers: { ETag: `"sha256-${'0'.repeat(64)}"`, 'X-Library-Format-Version': '1' }
+				headers: { ETag: `"sha256-${'0'.repeat(64)}"`, 'X-Library-Format-Version': '2' }
 			});
 		await expect(client.read(summary)).rejects.toMatchObject({ code: 'refused' });
 
 		(fetchImpl as unknown as { next: () => Response }).next = () =>
 			new Response(body, {
 				status: 200,
-				headers: { ETag: `"${contentId}"`, 'X-Library-Format-Version': '2' }
+				headers: { ETag: `"${contentId}"`, 'X-Library-Format-Version': '3' }
 			});
-		await expect(client.read({ ...summary, formatVersion: 2 })).rejects.toMatchObject({
+		await expect(client.read({ ...summary, formatVersion: 3 })).rejects.toMatchObject({
 			code: 'refused'
 		});
 	});

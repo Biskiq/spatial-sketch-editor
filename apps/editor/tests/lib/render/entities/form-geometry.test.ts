@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+	evaluatePiercedProfile,
 	evaluateProfile,
 	extrudeProfile,
 	type FormMesh
@@ -122,13 +123,60 @@ describe('buildFormGeometry', () => {
 			const u = uv.getX(vertex);
 			expect(u).toBeGreaterThanOrEqual(0);
 			expect(u).toBeLessThanOrEqual(perimeter + 1e-6);
-			expect(u).toBeGreaterThanOrEqual(previous - 1e-6);
+			// The outer loop keeps its landed seam: the closing quad runs from the
+			// perimeter back to zero. Every other step runs forward along arclength.
+			if (u < previous - 1e-6) {
+				// Only the landed closing seam may step back, and it steps to zero.
+				expect(u).toBe(0);
+			}
+			expect(uValues.length === 0 || u >= 0).toBe(true);
 			previous = u;
 			uValues.push(Number(u.toFixed(6)));
 		}
 		// One value per profile point: the smooth run adds samples, not repeats.
 		expect(new Set(uValues).size).toBeGreaterThanOrEqual(points);
 		expect([...new Set(uValues)].sort((a, b) => a - b)[0]).toBe(0);
+		expect(uValues.at(-1)).toBe(0);
+		geometry.dispose();
+	});
+
+	it('gives every hole loop its own arclength and duplicated closing seam', () => {
+		const outline = [
+			{ key: 1, u: 0, v: 0, smooth: false },
+			{ key: 2, u: 4, v: 0, smooth: false },
+			{ key: 3, u: 4, v: 4, smooth: false },
+			{ key: 4, u: 0, v: 4, smooth: false }
+		];
+		const profile = evaluatePiercedProfile({
+			outer: outline,
+			holes: [
+				{
+					key: 5,
+					outline: [
+						{ key: 6, u: 1, v: 1, smooth: false },
+						{ key: 7, u: 2, v: 1, smooth: false },
+						{ key: 8, u: 2, v: 2, smooth: false },
+						{ key: 9, u: 1, v: 2, smooth: false }
+					]
+				}
+			]
+		});
+		const mesh = extrudeProfile({ profile, extent: 1, scale: [1, 1, 1], plane: 'plan' });
+		const geometry = buildFormGeometry(mesh, 'plan');
+		const uv = geometry.getAttribute('uv');
+		const hole = mesh.loops.findIndex((loop) => loop.kind === 'hole');
+		expect(hole).toBeGreaterThan(0);
+		const values: number[] = [];
+		for (let vertex = 0; vertex < uv.count; vertex += 1) {
+			if (mesh.vertexLoop[vertex] !== hole) continue;
+			values.push(Number(uv.getX(vertex).toFixed(6)));
+		}
+		expect(values.length).toBeGreaterThan(0);
+		expect(values[0]).toBe(0);
+		// A 1 m square hole has a 4 m perimeter; the closing quad ends there, not
+		// at zero, so its texture seam is duplicated rather than mirrored.
+		expect(Math.max(...values)).toBeCloseTo(4, 6);
+		expect(values.every((value) => value >= 0 && value <= 4 + 1e-6)).toBe(true);
 		geometry.dispose();
 	});
 
