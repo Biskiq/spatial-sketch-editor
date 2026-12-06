@@ -28,6 +28,8 @@
         "-m",
         "http.server",
         "8861",
+        "--bind",
+        "127.0.0.1",
         "--directory",
         "docs/design-system"
       ],
