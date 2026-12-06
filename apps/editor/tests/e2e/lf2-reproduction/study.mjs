@@ -31,9 +31,11 @@ const VIEWS = ['Doorway', 'Brass and parquet', 'Artwork and lamp'];
 const EXPOSURE = 1.5;
 const results = {};
 const failures = [];
+const checks = [];
 
 function check(seed, name, ok, detail) {
 	console.log(`${ok ? 'PASS' : 'FAIL'} [${seed}] ${name}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}`);
+	checks.push({ backend: seed, name, ok, detail });
 	if (!ok) failures.push(`${seed}: ${name}`);
 	return ok;
 }
@@ -363,6 +365,6 @@ try {
 } finally {
 	await browser.close();
 }
-writeFileSync(join(out, 'study-results.json'), JSON.stringify(results, null, 1));
+writeFileSync(join(out, 'study-results.json'), JSON.stringify({ results, checks }, null, 1));
 console.log(failures.length === 0 ? 'ALL PASS' : `FAILED (${failures.length}): ${failures.join('; ')}`);
 process.exit(failures.length === 0 ? 0 : 1);

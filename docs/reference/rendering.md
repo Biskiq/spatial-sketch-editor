@@ -82,6 +82,9 @@ decision and stands as the **Calibrated** default.
 transfer once. Plain frames use Three's custom tone mapping in the single draw; the Stage's World-plus-
 ink frame grades the World in a half-float MSAA target and draws editor ink afterwards on the preserved
 depth, so ink is never graded. Exposure is a uniform: no optical key, capture or shadow rebuild.
+The mixed attachments (64 B per drawing-buffer pixel at 4× MSAA; 186.6 MB = 177.98 MiB at the clamped
+2160×1350 maximum) are allocated at the first mixed frame, resized with the buffer and **retained after
+returning to Calibrated until the renderer generation is disposed**.
 Snapshots and **This World** use the same transform; Studio and Paper stay Calibrated.
 
 - The material store reads that record and sets no tone mapping, exposure or output colour space.

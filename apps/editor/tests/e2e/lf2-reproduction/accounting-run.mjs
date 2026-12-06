@@ -42,7 +42,7 @@ export async function accountingRun(ctx) {
 		check(backend, `${label}: one mixed frame is five internal draws`, p.lastFrameDraws === 5 && p.path === 'spatial-mixed', { draws: p.lastFrameDraws, path: p.path });
 		const baseTextures = base.memory?.textures ?? 0;
 		const mixedTextures = first.memory?.textures ?? 0;
-		const row = { label, view, buffer: first.drawingBuffer, samples: p.attachmentSamples, attachmentBytes: p.attachmentBytes, megabytes: +(p.attachmentBytes / 2 ** 20).toFixed(2), draws: p.lastFrameDraws, calibratedCalls: base.calls, mixedCalls: first.calls, texturesCalibrated: baseTextures, texturesMixed: mixedTextures };
+		const row = { label, view, buffer: first.drawingBuffer, samples: p.attachmentSamples, attachmentBytes: p.attachmentBytes, mib: +(p.attachmentBytes / 2 ** 20).toFixed(2), decimalMB: +(p.attachmentBytes / 1e6).toFixed(2), draws: p.lastFrameDraws, calibratedCalls: base.calls, mixedCalls: first.calls, texturesCalibrated: baseTextures, texturesMixed: mixedTextures };
 		rows.push(row);
 		check(backend, `${label}: the mixed frame adds the three presenter targets and nothing else`, mixedTextures - baseTextures <= 6 && mixedTextures >= baseTextures, { baseTextures, mixedTextures });
 
@@ -55,6 +55,14 @@ export async function accountingRun(ctx) {
 		check(backend, `${label}: exposure edits reallocate nothing`, later.presenter.attachmentBytes === p.attachmentBytes && later.memory?.textures === first.memory?.textures, { bytes: [p.attachmentBytes, later.presenter.attachmentBytes], textures: [first.memory?.textures, later.memory?.textures] });
 		check(backend, `${label}: each edit drew the five-draw frame`, later.presenter.lastFrameDraws === 5 && later.presenter.mixedFrames - p.mixedFrames === 2, { frames: later.presenter.mixedFrames - p.mixedFrames });
 		row.afterEdits = { attachmentBytes: later.presenter.attachmentBytes, textures: later.memory?.textures };
+
+		// Returning to Calibrated does not release the mixed attachments: they are kept until the
+		// renderer generation is disposed (the next Spatial choice then reuses them).
+		await page.evaluate(() => window.lf2.setResponse({ kind: 'calibrated' }));
+		await sleep(500);
+		const back = await page.evaluate(() => window.lf2.stats());
+		check(backend, `${label}: back on Calibrated the mixed attachments are retained, not released`, back.presenter.path === 'calibrated' && back.presenter.attachmentBytes === p.attachmentBytes && back.memory?.textures === first.memory?.textures, { path: back.presenter.path, bytes: back.presenter.attachmentBytes, textures: back.memory?.textures });
+		row.afterReturnToCalibrated = { path: back.presenter.path, attachmentBytes: back.presenter.attachmentBytes, textures: back.memory?.textures };
 		await page.close();
 	}
 	const bytes = rows.map((r) => r.attachmentBytes);

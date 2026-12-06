@@ -193,9 +193,9 @@
           5,
           5
         ],
-        "medianMs": 2.599999964237213,
-        "p95Ms": 5.199999988079071,
-        "maxMs": 5.199999988079071
+        "medianMs": 1.9000000357627869,
+        "p95Ms": 2.699999988079071,
+        "maxMs": 2.699999988079071
       },
       "recovered": {
         "path": "spatial-mixed",
@@ -414,13 +414,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 9216000,
-          "megabytes": 8.79,
+          "mib": 8.79,
+          "decimalMB": 9.22,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 9216000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 9216000,
             "textures": 5
           }
@@ -439,13 +445,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 36864000,
-          "megabytes": 35.16,
+          "mib": 35.16,
+          "decimalMB": 36.86,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 36864000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 36864000,
             "textures": 5
           }
@@ -464,13 +476,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 82944000,
-          "megabytes": 79.1,
+          "mib": 79.1,
+          "decimalMB": 82.94,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 82944000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 82944000,
             "textures": 5
           }
@@ -489,13 +507,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 139334400,
-          "megabytes": 132.88,
+          "mib": 132.88,
+          "decimalMB": 139.33,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 139334400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 139334400,
             "textures": 5
           }
@@ -514,13 +538,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 132710400,
-          "megabytes": 126.56,
+          "mib": 126.56,
+          "decimalMB": 132.71,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 132710400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 132710400,
             "textures": 5
           }
@@ -539,13 +569,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 186624000,
-          "megabytes": 177.98,
+          "mib": 177.98,
+          "decimalMB": 186.62,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 186624000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 186624000,
             "textures": 5
           }
@@ -564,13 +600,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 104878080,
-          "megabytes": 100.02,
+          "mib": 100.02,
+          "decimalMB": 104.88,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 104878080,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 104878080,
             "textures": 5
           }
@@ -769,9 +811,9 @@
           5,
           5
         ],
-        "medianMs": 16.5,
-        "p95Ms": 17.700000047683716,
-        "maxMs": 17.700000047683716
+        "medianMs": 16.600000023841858,
+        "p95Ms": 17.599999964237213,
+        "maxMs": 17.599999964237213
       },
       "recovered": {
         "path": "spatial-mixed",
@@ -990,13 +1032,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 9216000,
-          "megabytes": 8.79,
+          "mib": 8.79,
+          "decimalMB": 9.22,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 9216000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 9216000,
             "textures": 5
           }
@@ -1015,13 +1063,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 36864000,
-          "megabytes": 35.16,
+          "mib": 35.16,
+          "decimalMB": 36.86,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 36864000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 36864000,
             "textures": 5
           }
@@ -1040,13 +1094,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 82944000,
-          "megabytes": 79.1,
+          "mib": 79.1,
+          "decimalMB": 82.94,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 82944000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 82944000,
             "textures": 5
           }
@@ -1065,13 +1125,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 139334400,
-          "megabytes": 132.88,
+          "mib": 132.88,
+          "decimalMB": 139.33,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 139334400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 139334400,
             "textures": 5
           }
@@ -1090,13 +1156,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 132710400,
-          "megabytes": 126.56,
+          "mib": 126.56,
+          "decimalMB": 132.71,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 132710400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 132710400,
             "textures": 5
           }
@@ -1115,13 +1187,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 186624000,
-          "megabytes": 177.98,
+          "mib": 177.98,
+          "decimalMB": 186.62,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 186624000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 186624000,
             "textures": 5
           }
@@ -1140,13 +1218,19 @@
           ],
           "samples": 4,
           "attachmentBytes": 104878080,
-          "megabytes": 100.02,
+          "mib": 100.02,
+          "decimalMB": 104.88,
           "draws": 5,
           "calibratedCalls": 2,
           "mixedCalls": 6,
           "texturesCalibrated": 2,
           "texturesMixed": 5,
           "afterEdits": {
+            "attachmentBytes": 104878080,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
             "attachmentBytes": 104878080,
             "textures": 5
           }
@@ -1568,12 +1652,12 @@
     },
     {
       "backend": "webgpu",
-      "name": "snapshot cost is bounded (median 2.6 ms, p95 5.2 ms, 1024000 B target)",
+      "name": "snapshot cost is bounded (median 1.9 ms, p95 2.7 ms, 1024000 B target)",
       "ok": true,
       "detail": {
-        "medianMs": 2.599999964237213,
-        "p95Ms": 5.199999988079071,
-        "maxMs": 5.199999988079071
+        "medianMs": 1.9000000357627869,
+        "p95Ms": 2.699999988079071,
+        "maxMs": 2.699999988079071
       }
     },
     {
@@ -2446,6 +2530,16 @@
     },
     {
       "backend": "webgpu",
+      "name": "small pane 480×300@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 9216000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
       "name": "laptop 960×600@1: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -2524,6 +2618,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 36864000,
+        "textures": 5
       }
     },
     {
@@ -2610,6 +2714,16 @@
     },
     {
       "backend": "webgpu",
+      "name": "laptop retina 960×600@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 82944000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
       "name": "iPad landscape 1180×820@2: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -2688,6 +2802,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 139334400,
+        "textures": 5
       }
     },
     {
@@ -2774,6 +2898,16 @@
     },
     {
       "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 132710400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
       "name": "desktop 1440p retina 1440×900@2: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -2856,6 +2990,16 @@
     },
     {
       "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 186624000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
       "name": "fractional 1366×768@1.25: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -2934,6 +3078,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 104878080,
+        "textures": 5
       }
     },
     {
@@ -3369,12 +3523,12 @@
     },
     {
       "backend": "webgl2",
-      "name": "snapshot cost is bounded (median 16.5 ms, p95 17.7 ms, 1024000 B target)",
+      "name": "snapshot cost is bounded (median 16.6 ms, p95 17.6 ms, 1024000 B target)",
       "ok": true,
       "detail": {
-        "medianMs": 16.5,
-        "p95Ms": 17.700000047683716,
-        "maxMs": 17.700000047683716
+        "medianMs": 16.600000023841858,
+        "p95Ms": 17.599999964237213,
+        "maxMs": 17.599999964237213
       }
     },
     {
@@ -4252,6 +4406,16 @@
     },
     {
       "backend": "webgl2",
+      "name": "small pane 480×300@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 9216000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
       "name": "laptop 960×600@1: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -4330,6 +4494,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 36864000,
+        "textures": 5
       }
     },
     {
@@ -4416,6 +4590,16 @@
     },
     {
       "backend": "webgl2",
+      "name": "laptop retina 960×600@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 82944000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
       "name": "iPad landscape 1180×820@2: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -4494,6 +4678,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 139334400,
+        "textures": 5
       }
     },
     {
@@ -4580,6 +4774,16 @@
     },
     {
       "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 132710400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
       "name": "desktop 1440p retina 1440×900@2: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -4662,6 +4866,16 @@
     },
     {
       "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 186624000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
       "name": "fractional 1366×768@1.25: drawing buffer is the clamped pixel ratio",
       "ok": true,
       "detail": {
@@ -4740,6 +4954,16 @@
       "ok": true,
       "detail": {
         "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 104878080,
+        "textures": 5
       }
     },
     {

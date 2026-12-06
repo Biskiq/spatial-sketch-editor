@@ -1,138 +1,1051 @@
 {
- "webgpu": {
-  "backend": "webgpu",
-  "requested": "webgpu",
-  "calibrated": {
-   "view1": {
-    "file": "webgpu-calibrated-view1.png",
-    "saturatedPixels": 1671,
-    "distinctValuesAbove234": 11
+ "results": {
+  "webgpu": {
+   "requested": "webgpu",
+   "backend": "webgpu",
+   "positiveControl": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 9,
+    "geometries": 7,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
    },
-   "view2": {
-    "file": "webgpu-calibrated-view2.png",
-    "saturatedPixels": 292,
-    "distinctValuesAbove234": 21
+   "presetControl": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 1,
+    "reflections.ready": 0,
+    "reflections.failures": 0
    },
-   "view3": {
-    "file": "webgpu-calibrated-view3.png",
-    "saturatedPixels": 246,
-    "distinctValuesAbove234": 21
+   "modeBefore": "calibrated",
+   "calibrated": {
+    "view1": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-calibrated-view1.png",
+     "saturatedPixels": 5779,
+     "distinctValuesAbove234": 20
+    },
+    "view2": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-calibrated-view2.png",
+     "saturatedPixels": 23,
+     "distinctValuesAbove234": 21
+    },
+    "view3": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-calibrated-view3.png",
+     "saturatedPixels": 243,
+     "distinctValuesAbove234": 21
+    }
+   },
+   "modeAfterChoose": "spatial-v1",
+   "chooseDelta": {
+    "shadow.passes": 0,
+    "shadow.maps": 0,
+    "shadow.invalidations": 0,
+    "work.render:shadow-update": 0,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 2,
+    "geometries": 0,
+    "textures": 3,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "spatial": {
+    "view1": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-spatial-view1.png",
+     "saturatedPixels": 0,
+     "distinctValuesAbove234": 10
+    },
+    "view2": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-spatial-view2.png",
+     "saturatedPixels": 0,
+     "distinctValuesAbove234": 17
+    },
+    "view3": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgpu-spatial-view3.png",
+     "saturatedPixels": 7,
+     "distinctValuesAbove234": 20
+    }
+   },
+   "recovered": {
+    "view1": {
+     "formerlySaturatedPixels": 5779,
+     "distinctSpatialValues": 4,
+     "spatialRange": [
+      241,
+      244
+     ]
+    },
+    "view2": {
+     "formerlySaturatedPixels": 23,
+     "distinctSpatialValues": 12,
+     "spatialRange": [
+      240,
+      253
+     ]
+    },
+    "view3": {
+     "formerlySaturatedPixels": 243,
+     "distinctSpatialValues": 15,
+     "spatialRange": [
+      240,
+      254
+     ]
+    }
+   },
+   "exposureDelta": {
+    "shadow.passes": 0,
+    "shadow.maps": 0,
+    "shadow.invalidations": 0,
+    "work.render:shadow-update": 0,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "exposureRead": "+1.5 EV",
+   "save": {
+    "wasUnsaved": true,
+    "status": "saved"
+   },
+   "coldMode": "spatial-v1",
+   "coldExposure": "+1.5 EV",
+   "coldCompare": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   },
+   "afterUndo": "+1.5 EV",
+   "afterRedo": "-1.0 EV",
+   "afterSecondUndo": "+1.5 EV",
+   "recoveredMode": "spatial-v1",
+   "recoveredExposure": "+1.5 EV",
+   "recoveredCompare": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   },
+   "errors": []
+  },
+  "webgl2": {
+   "requested": "webgl2",
+   "backend": "webgl2",
+   "positiveControl": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 9,
+    "geometries": 7,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "presetControl": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 1,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "modeBefore": "calibrated",
+   "calibrated": {
+    "view1": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-calibrated-view1.png",
+     "saturatedPixels": 5770,
+     "distinctValuesAbove234": 20
+    },
+    "view2": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-calibrated-view2.png",
+     "saturatedPixels": 23,
+     "distinctValuesAbove234": 20
+    },
+    "view3": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-calibrated-view3.png",
+     "saturatedPixels": 253,
+     "distinctValuesAbove234": 21
+    }
+   },
+   "modeAfterChoose": "spatial-v1",
+   "chooseDelta": {
+    "shadow.passes": 0,
+    "shadow.maps": 0,
+    "shadow.invalidations": 0,
+    "work.render:shadow-update": 0,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 2,
+    "geometries": 0,
+    "textures": 3,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "spatial": {
+    "view1": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-spatial-view1.png",
+     "saturatedPixels": 0,
+     "distinctValuesAbove234": 10
+    },
+    "view2": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-spatial-view2.png",
+     "saturatedPixels": 0,
+     "distinctValuesAbove234": 15
+    },
+    "view3": {
+     "file": "tests/e2e/lf2-reproduction/evidence/study/webgl2-spatial-view3.png",
+     "saturatedPixels": 7,
+     "distinctValuesAbove234": 20
+    }
+   },
+   "recovered": {
+    "view1": {
+     "formerlySaturatedPixels": 5770,
+     "distinctSpatialValues": 5,
+     "spatialRange": [
+      240,
+      244
+     ]
+    },
+    "view2": {
+     "formerlySaturatedPixels": 23,
+     "distinctSpatialValues": 10,
+     "spatialRange": [
+      240,
+      252
+     ]
+    },
+    "view3": {
+     "formerlySaturatedPixels": 253,
+     "distinctSpatialValues": 15,
+     "spatialRange": [
+      240,
+      254
+     ]
+    }
+   },
+   "exposureDelta": {
+    "shadow.passes": 0,
+    "shadow.maps": 0,
+    "shadow.invalidations": 0,
+    "work.render:shadow-update": 0,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   },
+   "exposureRead": "+1.5 EV",
+   "save": {
+    "wasUnsaved": true,
+    "status": "saved"
+   },
+   "coldMode": "spatial-v1",
+   "coldExposure": "+1.5 EV",
+   "coldCompare": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   },
+   "afterUndo": "+1.5 EV",
+   "afterRedo": "-1.0 EV",
+   "afterSecondUndo": "+1.5 EV",
+   "recoveredMode": "spatial-v1",
+   "recoveredExposure": "+1.5 EV",
+   "recoveredCompare": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   },
+   "errors": []
+  }
+ },
+ "checks": [
+  {
+   "backend": "webgpu",
+   "name": "observed backend equals the requested backend",
+   "ok": true,
+   "detail": "webgpu"
+  },
+  {
+   "backend": "webgpu",
+   "name": "perf-gated counters are live (shadow stats, work ledger, stage stats, reflection ledger)",
+   "ok": true,
+   "detail": {
+    "shadow": {
+     "passes": 4,
+     "maps": 4,
+     "invalidations": 7
+    },
+    "reflections": {
+     "builds": 1,
+     "failures": 0,
+     "running": 0,
+     "ready": 1,
+     "peakReady": 1,
+     "staleResults": 0
+    }
    }
   },
-  "modeBefore": "calibrated",
-  "modeAfterChoose": "spatial-v1",
-  "spatial": {
-   "view1": {
-    "file": "webgpu-spatial-view1.png",
-    "saturatedPixels": 0,
-    "distinctValuesAbove234": 11
-   },
-   "view2": {
-    "file": "webgpu-spatial-view2.png",
-    "saturatedPixels": 0,
-    "distinctValuesAbove234": 19
-   },
-   "view3": {
-    "file": "webgpu-spatial-view3.png",
-    "saturatedPixels": 7,
-    "distinctValuesAbove234": 20
+  {
+   "backend": "webgpu",
+   "name": "positive control: a real Sky edit moves the shadow counters",
+   "ok": true,
+   "detail": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 9,
+    "geometries": 7,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
    }
   },
-  "modeAfterUndo": "calibrated",
-  "errors": [],
-  "recovered": {
-   "view1": {
-    "formerlySaturatedPixels": 1671,
+  {
+   "backend": "webgpu",
+   "name": "positive control: a different Sky preset moves the PMREM build counter",
+   "ok": true,
+   "detail": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 1,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   }
+  },
+  {
+   "backend": "webgpu",
+   "name": "the Study starts Calibrated",
+   "ok": true,
+   "detail": "calibrated"
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: response reads spatial-v1",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: shadow.passes unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: shadow.maps unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: shadow.invalidations unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: work.render:shadow-update unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: reflections.builds unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: reflections.ready unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "Calibrated → Spatial: reflections.failures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "view1: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 5779,
     "distinctSpatialValues": 4,
     "spatialRange": [
-     240,
-     246
+     241,
+     244
     ]
-   },
-   "view2": {
-    "formerlySaturatedPixels": 292,
-    "distinctSpatialValues": 14,
+   }
+  },
+  {
+   "backend": "webgpu",
+   "name": "view1: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    5779,
+    0
+   ]
+  },
+  {
+   "backend": "webgpu",
+   "name": "view2: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 23,
+    "distinctSpatialValues": 12,
     "spatialRange": [
      240,
      253
     ]
-   },
-   "view3": {
-    "formerlySaturatedPixels": 246,
+   }
+  },
+  {
+   "backend": "webgpu",
+   "name": "view2: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    23,
+    0
+   ]
+  },
+  {
+   "backend": "webgpu",
+   "name": "view3: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 243,
     "distinctSpatialValues": 15,
     "spatialRange": [
      240,
      254
     ]
    }
-  }
- },
- "webgl2": {
-  "backend": "webgl2",
-  "requested": "webgl2",
-  "calibrated": {
-   "view1": {
-    "file": "webgl2-calibrated-view1.png",
-    "saturatedPixels": 1729,
-    "distinctValuesAbove234": 11
-   },
-   "view2": {
-    "file": "webgl2-calibrated-view2.png",
-    "saturatedPixels": 294,
-    "distinctValuesAbove234": 21
-   },
-   "view3": {
-    "file": "webgl2-calibrated-view3.png",
-    "saturatedPixels": 252,
-    "distinctValuesAbove234": 21
+  },
+  {
+   "backend": "webgpu",
+   "name": "view3: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    243,
+    7
+   ]
+  },
+  {
+   "backend": "webgpu",
+   "name": "at least one View carried a clipped highlight to recover",
+   "ok": true
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: shadow.passes unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: shadow.maps unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: shadow.invalidations unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: work.render:shadow-update unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: materials.created unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: materials.disposed unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: programs unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: geometries unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: textures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: reflections.builds unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: reflections.ready unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "two exposure edits: reflections.failures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgpu",
+   "name": "exposure edit leaves the renderer generation alone",
+   "ok": true,
+   "detail": [
+    4,
+    4
+   ]
+  },
+  {
+   "backend": "webgpu",
+   "name": "exposure reads +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "the accepted revision is saved",
+   "ok": true,
+   "detail": {
+    "wasUnsaved": true,
+    "status": "saved"
    }
   },
-  "modeBefore": "calibrated",
-  "modeAfterChoose": "spatial-v1",
-  "spatial": {
-   "view1": {
-    "file": "webgl2-spatial-view1.png",
-    "saturatedPixels": 0,
-    "distinctValuesAbove234": 11
-   },
-   "view2": {
-    "file": "webgl2-spatial-view2.png",
-    "saturatedPixels": 0,
-    "distinctValuesAbove234": 18
-   },
-   "view3": {
-    "file": "webgl2-spatial-view3.png",
-    "saturatedPixels": 7,
-    "distinctValuesAbove234": 20
+  {
+   "backend": "webgpu",
+   "name": "cold Load: accepted response is Spatial",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgpu",
+   "name": "cold Load: accepted exposure is +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "cold Load: the lamp View matches the pre-save frame",
+   "ok": true,
+   "detail": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
    }
   },
-  "modeAfterUndo": "calibrated",
-  "errors": [],
-  "recovered": {
-   "view1": {
-    "formerlySaturatedPixels": 1729,
-    "distinctSpatialValues": 4,
+  {
+   "backend": "webgpu",
+   "name": "edit after cold Load reads −1.0 EV",
+   "ok": true,
+   "detail": "-1.0 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "Undo returns the accepted exposure",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "Redo reapplies the edit",
+   "ok": true,
+   "detail": "-1.0 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "a second Undo returns to the accepted exposure",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "renderer-generation recovery after webgpu loss builds a new generation",
+   "ok": true,
+   "detail": [
+    3,
+    4
+   ]
+  },
+  {
+   "backend": "webgpu",
+   "name": "the recovered generation is the requested backend",
+   "ok": true
+  },
+  {
+   "backend": "webgpu",
+   "name": "recovered World reads the accepted Spatial response",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgpu",
+   "name": "recovered World reads the accepted +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgpu",
+   "name": "recovered World frame matches the pre-loss frame",
+   "ok": true,
+   "detail": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   }
+  },
+  {
+   "backend": "webgpu",
+   "name": "recovery and Undo/Redo leave nothing unsaved",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "backend": "webgpu",
+   "name": "no page or console errors",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "backend": "webgl2",
+   "name": "observed backend equals the requested backend",
+   "ok": true,
+   "detail": "webgl2"
+  },
+  {
+   "backend": "webgl2",
+   "name": "perf-gated counters are live (shadow stats, work ledger, stage stats, reflection ledger)",
+   "ok": true,
+   "detail": {
+    "shadow": {
+     "passes": 4,
+     "maps": 4,
+     "invalidations": 7
+    },
+    "reflections": {
+     "builds": 1,
+     "failures": 0,
+     "running": 0,
+     "ready": 1,
+     "peakReady": 1,
+     "staleResults": 0
+    }
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "positive control: a real Sky edit moves the shadow counters",
+   "ok": true,
+   "detail": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 9,
+    "geometries": 7,
+    "textures": 0,
+    "reflections.builds": 0,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "positive control: a different Sky preset moves the PMREM build counter",
+   "ok": true,
+   "detail": {
+    "shadow.passes": 1,
+    "shadow.maps": 1,
+    "shadow.invalidations": 1,
+    "work.render:shadow-update": 1,
+    "materials.created": 0,
+    "materials.disposed": 0,
+    "programs": 0,
+    "geometries": 0,
+    "textures": 0,
+    "reflections.builds": 1,
+    "reflections.ready": 0,
+    "reflections.failures": 0
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "the Study starts Calibrated",
+   "ok": true,
+   "detail": "calibrated"
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: response reads spatial-v1",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: shadow.passes unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: shadow.maps unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: shadow.invalidations unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: work.render:shadow-update unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: reflections.builds unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: reflections.ready unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "Calibrated → Spatial: reflections.failures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "view1: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 5770,
+    "distinctSpatialValues": 5,
     "spatialRange": [
      240,
-     246
+     244
     ]
-   },
-   "view2": {
-    "formerlySaturatedPixels": 294,
-    "distinctSpatialValues": 13,
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "view1: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    5770,
+    0
+   ]
+  },
+  {
+   "backend": "webgl2",
+   "name": "view2: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 23,
+    "distinctSpatialValues": 10,
     "spatialRange": [
      240,
      252
     ]
-   },
-   "view3": {
-    "formerlySaturatedPixels": 252,
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "view2: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    23,
+    0
+   ]
+  },
+  {
+   "backend": "webgl2",
+   "name": "view3: at least two formerly saturated values are distinguishable",
+   "ok": true,
+   "detail": {
+    "formerlySaturatedPixels": 253,
     "distinctSpatialValues": 15,
     "spatialRange": [
      240,
      254
     ]
    }
+  },
+  {
+   "backend": "webgl2",
+   "name": "view3: Spatial no more clipped than Calibrated",
+   "ok": true,
+   "detail": [
+    253,
+    7
+   ]
+  },
+  {
+   "backend": "webgl2",
+   "name": "at least one View carried a clipped highlight to recover",
+   "ok": true
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: shadow.passes unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: shadow.maps unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: shadow.invalidations unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: work.render:shadow-update unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: materials.created unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: materials.disposed unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: programs unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: geometries unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: textures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: reflections.builds unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: reflections.ready unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "two exposure edits: reflections.failures unchanged",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "backend": "webgl2",
+   "name": "exposure edit leaves the renderer generation alone",
+   "ok": true,
+   "detail": [
+    4,
+    4
+   ]
+  },
+  {
+   "backend": "webgl2",
+   "name": "exposure reads +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "the accepted revision is saved",
+   "ok": true,
+   "detail": {
+    "wasUnsaved": true,
+    "status": "saved"
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "cold Load: accepted response is Spatial",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgl2",
+   "name": "cold Load: accepted exposure is +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "cold Load: the lamp View matches the pre-save frame",
+   "ok": true,
+   "detail": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "edit after cold Load reads −1.0 EV",
+   "ok": true,
+   "detail": "-1.0 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "Undo returns the accepted exposure",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "Redo reapplies the edit",
+   "ok": true,
+   "detail": "-1.0 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "a second Undo returns to the accepted exposure",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "WebGL2 loss presents the designed Retry",
+   "ok": true
+  },
+  {
+   "backend": "webgl2",
+   "name": "renderer-generation recovery after webgl2 loss builds a new generation",
+   "ok": true,
+   "detail": [
+    3,
+    4
+   ]
+  },
+  {
+   "backend": "webgl2",
+   "name": "the recovered generation is the requested backend",
+   "ok": true
+  },
+  {
+   "backend": "webgl2",
+   "name": "recovered World reads the accepted Spatial response",
+   "ok": true,
+   "detail": "spatial-v1"
+  },
+  {
+   "backend": "webgl2",
+   "name": "recovered World reads the accepted +1.5 EV",
+   "ok": true,
+   "detail": "+1.5 EV"
+  },
+  {
+   "backend": "webgl2",
+   "name": "recovered World frame matches the pre-loss frame",
+   "ok": true,
+   "detail": {
+    "meanAbsMax": 0,
+    "fractionOver2": 0
+   }
+  },
+  {
+   "backend": "webgl2",
+   "name": "recovery and Undo/Redo leave nothing unsaved",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "backend": "webgl2",
+   "name": "no page or console errors",
+   "ok": true,
+   "detail": []
   }
- }
+ ]
 }
