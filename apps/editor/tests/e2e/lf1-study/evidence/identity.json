@@ -1,0 +1,532 @@
+[
+  {
+    "backend": "webgpu",
+    "projectId": "af7bd885-5e26-457b-96e3-2799378ef431",
+    "artworkAssetId": "a0b56905-966d-4709-b412-a9211e7432db",
+    "sourceContentId": "sha256-d2899ef4b0008b7af30422186eca88b529afd1daf24de2b95c1a294e96e1281f",
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "62f0deb4b58fd23e5cdeb96e923a273894d79e8604675ca6b1ee5231ac640e3c",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d",
+    "optics": {
+      "window": {
+        "id": "lf1-window",
+        "along": [
+          0,
+          1
+        ],
+        "inward": [
+          -1,
+          0
+        ],
+        "start": [
+          6,
+          0
+        ],
+        "thickness": 0.2,
+        "span": [
+          1,
+          2.4
+        ],
+        "heightSpan": [
+          0.55,
+          2.45
+        ],
+        "innerFace": -5.9,
+        "outerFace": -6.1
+      },
+      "door": {
+        "id": "lf1-door",
+        "along": [
+          -1,
+          0
+        ],
+        "inward": [
+          0,
+          -1
+        ],
+        "start": [
+          6,
+          5
+        ],
+        "thickness": 0.2,
+        "span": [
+          3.9,
+          4.85
+        ],
+        "heightSpan": [
+          0,
+          2.2
+        ],
+        "innerFace": -4.9,
+        "outerFace": -5.1
+      },
+      "sun": {
+        "azimuth": 90,
+        "elevation": 62,
+        "toSun": [
+          0.46947156278589086,
+          0.8829475928589269,
+          -2.874684233282235e-17
+        ]
+      },
+      "doorwayAdmitsSunBeam": false,
+      "sunPatchFloor": {
+        "x": [
+          4.797311892429376,
+          5.605510228554825
+        ],
+        "z": [
+          1,
+          2.4
+        ]
+      },
+      "controlFloor": {
+        "x": [
+          4.797311892429376,
+          5.605510228554825
+        ],
+        "z": [
+          0.15000000000000002,
+          0.85
+        ]
+      },
+      "shutter": {
+        "closedCentreZ": 1.7,
+        "closedBox": {
+          "min": [
+            5.78,
+            0.44999999999999996,
+            0.8999999999999999
+          ],
+          "max": [
+            5.819999999999999,
+            2.55,
+            2.5
+          ]
+        },
+        "openBox": {
+          "min": [
+            5.78,
+            0.44999999999999996,
+            3.2
+          ],
+          "max": [
+            5.819999999999999,
+            2.55,
+            4.8
+          ]
+        },
+        "closedCoverage": {
+          "alongMargin": [
+            0.10000000000000009,
+            0.10000000000000009
+          ],
+          "heightMargin": [
+            0.10000000000000009,
+            0.09999999999999964
+          ],
+          "clearanceFromInnerFace": 0.08000000000000096,
+          "covers": true
+        },
+        "openCoverage": {
+          "alongMargin": [
+            -2.2,
+            2.4
+          ],
+          "heightMargin": [
+            0.10000000000000009,
+            0.09999999999999964
+          ],
+          "clearanceFromInnerFace": 0.08000000000000096,
+          "covers": false
+        },
+        "openInsideRoom": true,
+        "closedInsideRoom": true
+      },
+      "view1": {
+        "patch": [
+          [
+            663,
+            607
+          ],
+          [
+            769,
+            577
+          ],
+          [
+            986,
+            638
+          ],
+          [
+            882,
+            683
+          ]
+        ],
+        "control": [
+          [
+            568,
+            574
+          ],
+          [
+            673,
+            550
+          ],
+          [
+            751,
+            572
+          ],
+          [
+            645,
+            600
+          ]
+        ],
+        "window": [
+          [
+            805,
+            477
+          ],
+          [
+            1024,
+            515
+          ],
+          [
+            1044,
+            106
+          ],
+          [
+            810,
+            143
+          ]
+        ]
+      },
+      "view3": {
+        "lamp": [
+          [
+            370,
+            142
+          ],
+          [
+            530,
+            142
+          ],
+          [
+            530,
+            410
+          ],
+          [
+            370,
+            410
+          ]
+        ]
+      }
+    },
+    "variants": {
+      "sealed": {
+        "variant": "shutter-closed",
+        "projectId": "8c0c3828-7d8c-4fdf-b17a-b2cdde380fd7",
+        "artworkAssetId": "1039715d-91d3-43a3-8812-43c7552b2cd1",
+        "sourceContentId": "sha256-97bdcbb3859b3e782f7de08e057d0622eb01fb5f1e627d41a55e4115631d648e",
+        "portableSceneSha256": "83ae9df4b8001804d752c2a382b7f277634bb91f8bf023abe570c6bbe33624da"
+      },
+      "zero": {
+        "variant": "practical-zero",
+        "projectId": "e8c26a7e-ecf2-4dec-9071-0608ed5f5a9d",
+        "artworkAssetId": "12c372a8-a085-4a7d-9222-7e06b53a0abe",
+        "sourceContentId": "sha256-54a410471cd808c20b1d969a88a113fef7dedee2fa6aed32d873264a5dba4e5b",
+        "portableSceneSha256": "f9db4cad9e945f762897ae1bd654152f411a2be83b2fd117955a818195773c30"
+      },
+      "drag": {
+        "variant": null,
+        "projectId": "3b3ce5a5-d01b-47b1-ad88-cb57aa663993",
+        "artworkAssetId": "f818db05-3bd9-4463-a54d-38d5babd8adb",
+        "sourceContentId": "sha256-bd4eed68a9d000dca76ab67cf63a8c2aef8f98d128ae945b4047a305fdc7c346",
+        "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+      }
+    }
+  },
+  {
+    "backend": "webgl2",
+    "projectId": "3fd4317a-056f-46fa-b001-d94ad0dd523f",
+    "artworkAssetId": "4b72e311-7a54-42ac-ac6e-d9d85453e167",
+    "sourceContentId": "sha256-9d407b3770d5fef8a5ca890437e521a330075371d0e1883a8e1faea2c8ee6b3b",
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "085613a04db80eedf6dc375b85c82d5439551f88d23d428ede33957c4a701772",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d",
+    "optics": {
+      "window": {
+        "id": "lf1-window",
+        "along": [
+          0,
+          1
+        ],
+        "inward": [
+          -1,
+          0
+        ],
+        "start": [
+          6,
+          0
+        ],
+        "thickness": 0.2,
+        "span": [
+          1,
+          2.4
+        ],
+        "heightSpan": [
+          0.55,
+          2.45
+        ],
+        "innerFace": -5.9,
+        "outerFace": -6.1
+      },
+      "door": {
+        "id": "lf1-door",
+        "along": [
+          -1,
+          0
+        ],
+        "inward": [
+          0,
+          -1
+        ],
+        "start": [
+          6,
+          5
+        ],
+        "thickness": 0.2,
+        "span": [
+          3.9,
+          4.85
+        ],
+        "heightSpan": [
+          0,
+          2.2
+        ],
+        "innerFace": -4.9,
+        "outerFace": -5.1
+      },
+      "sun": {
+        "azimuth": 90,
+        "elevation": 62,
+        "toSun": [
+          0.46947156278589086,
+          0.8829475928589269,
+          -2.874684233282235e-17
+        ]
+      },
+      "doorwayAdmitsSunBeam": false,
+      "sunPatchFloor": {
+        "x": [
+          4.797311892429376,
+          5.605510228554825
+        ],
+        "z": [
+          1,
+          2.4
+        ]
+      },
+      "controlFloor": {
+        "x": [
+          4.797311892429376,
+          5.605510228554825
+        ],
+        "z": [
+          0.15000000000000002,
+          0.85
+        ]
+      },
+      "shutter": {
+        "closedCentreZ": 1.7,
+        "closedBox": {
+          "min": [
+            5.78,
+            0.44999999999999996,
+            0.8999999999999999
+          ],
+          "max": [
+            5.819999999999999,
+            2.55,
+            2.5
+          ]
+        },
+        "openBox": {
+          "min": [
+            5.78,
+            0.44999999999999996,
+            3.2
+          ],
+          "max": [
+            5.819999999999999,
+            2.55,
+            4.8
+          ]
+        },
+        "closedCoverage": {
+          "alongMargin": [
+            0.10000000000000009,
+            0.10000000000000009
+          ],
+          "heightMargin": [
+            0.10000000000000009,
+            0.09999999999999964
+          ],
+          "clearanceFromInnerFace": 0.08000000000000096,
+          "covers": true
+        },
+        "openCoverage": {
+          "alongMargin": [
+            -2.2,
+            2.4
+          ],
+          "heightMargin": [
+            0.10000000000000009,
+            0.09999999999999964
+          ],
+          "clearanceFromInnerFace": 0.08000000000000096,
+          "covers": false
+        },
+        "openInsideRoom": true,
+        "closedInsideRoom": true
+      },
+      "view1": {
+        "patch": [
+          [
+            663,
+            607
+          ],
+          [
+            769,
+            577
+          ],
+          [
+            986,
+            638
+          ],
+          [
+            882,
+            683
+          ]
+        ],
+        "control": [
+          [
+            568,
+            574
+          ],
+          [
+            673,
+            550
+          ],
+          [
+            751,
+            572
+          ],
+          [
+            645,
+            600
+          ]
+        ],
+        "window": [
+          [
+            805,
+            477
+          ],
+          [
+            1024,
+            515
+          ],
+          [
+            1044,
+            106
+          ],
+          [
+            810,
+            143
+          ]
+        ]
+      },
+      "view3": {
+        "lamp": [
+          [
+            370,
+            142
+          ],
+          [
+            530,
+            142
+          ],
+          [
+            530,
+            410
+          ],
+          [
+            370,
+            410
+          ]
+        ]
+      }
+    },
+    "variants": {
+      "sealed": {
+        "variant": "shutter-closed",
+        "projectId": "7619be97-8e65-4c1a-92cb-16c72c9b26e6",
+        "artworkAssetId": "0fe2530b-94b5-45f1-951c-62e700b1a868",
+        "sourceContentId": "sha256-f576a958729674bda974d44f9ff2b374cc5d118c3b389757c3ed6196cdb57d71",
+        "portableSceneSha256": "83ae9df4b8001804d752c2a382b7f277634bb91f8bf023abe570c6bbe33624da"
+      },
+      "zero": {
+        "variant": "practical-zero",
+        "projectId": "efb6d3ef-7f82-4d2a-b17a-c92acdf818c9",
+        "artworkAssetId": "fa818bb7-8ec7-4b68-98b5-76e62e52025f",
+        "sourceContentId": "sha256-04daad31460a6adc96d3a70d7547128c01dd2332831a7b170550befc31f7c0f7",
+        "portableSceneSha256": "f9db4cad9e945f762897ae1bd654152f411a2be83b2fd117955a818195773c30"
+      },
+      "drag": {
+        "variant": null,
+        "projectId": "84840252-9399-41ae-a8c1-7c3c13a61c5b",
+        "artworkAssetId": "8fc912e4-9e1d-4473-8250-1d7d83127b96",
+        "sourceContentId": "sha256-5af2876b0e00907669ad39077ac803a318387d8681c2b0fd288b3b386f2eaab8",
+        "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+      }
+    }
+  }
+]

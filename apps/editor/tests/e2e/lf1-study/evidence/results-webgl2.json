@@ -1,0 +1,658 @@
+{
+  "backend": "webgl2",
+  "seedIdentity": {
+    "recipe": "lf1-study@1",
+    "entityIds": [
+      "lf1-cabinet-body",
+      "lf1-cabinet-top",
+      "lf1-cabinet-fitting",
+      "lf1-plinth",
+      "lf1-sculpture",
+      "lf1-drape",
+      "lf1-rail",
+      "lf1-shutter",
+      "lf1-exterior-patch",
+      "lf1-artwork",
+      "lf1-practical",
+      "lf1-practical-emitter"
+    ],
+    "resourcePins": [
+      "fixture-lantern-chandelier-01"
+    ],
+    "lock": [
+      "resource:asset:fixture-lantern-chandelier-01@sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361"
+    ],
+    "sceneSha256": "085613a04db80eedf6dc375b85c82d5439551f88d23d428ede33957c4a701772",
+    "portableSceneSha256": "17ac2bb165caa07d44fdf1e06246a5ffd59032614bd60755e198d0df559ec78d"
+  },
+  "seedSourceContentId": "sha256-9d407b3770d5fef8a5ca890437e521a330075371d0e1883a8e1faea2c8ee6b3b",
+  "steps": {
+    "as-built Stage": true,
+    "as-built Views (Preview)": true,
+    "cold reload of as-built matches": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ],
+    "diagnostic: Shutter closed, exact source variant": true,
+    "diagnostic: Shutter closed by a Plan drag (disposable copy)": true,
+    "diagnostic: practical at zero intensity, exact source variant": true,
+    "diagnostic: Stage dimming floor (authoring evidence, reversible)": true,
+    "measurements: receiver, enclosure, linked lamp": {
+      "frameDefinition": "top 1400 x 720 px of the 1400 x 900 Preview canvas; Rec. 709 luma of sRGB-coded pixels",
+      "sunReceiver": {
+        "predictedPatchFloor": {
+          "x": [
+            4.797311892429376,
+            5.605510228554825
+          ],
+          "z": [
+            1,
+            2.4
+          ]
+        },
+        "controlFloor": {
+          "x": [
+            4.797311892429376,
+            5.605510228554825
+          ],
+          "z": [
+            0.15000000000000002,
+            0.85
+          ]
+        },
+        "doorwayAdmitsSunBeam": false,
+        "open": {
+          "patch": {
+            "pixels": 15371,
+            "mean": 106.93,
+            "p99": 129.19
+          },
+          "control": {
+            "pixels": 4552,
+            "mean": 117,
+            "p99": 153.48
+          },
+          "patchOverControl": 0.914
+        },
+        "sealed": {
+          "patch": {
+            "pixels": 15371,
+            "mean": 92.54,
+            "p99": 111.13
+          },
+          "control": {
+            "pixels": 4552,
+            "mean": 117,
+            "p99": 153.48
+          },
+          "patchOverControl": 0.791
+        },
+        "patchChangeWhenSealed": 14.39
+      },
+      "sealedVersusOpen": [
+        {
+          "view": 1,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 11.6009,
+            "fractionOver12": 0.1678
+          },
+          "outsideWindow": {
+            "equalSize": true,
+            "meanAbsDiff": 10.7001,
+            "fractionOver12": 0.16216
+          }
+        },
+        {
+          "view": 2,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 0,
+            "fractionOver12": 0
+          },
+          "outsideWindow": null
+        },
+        {
+          "view": 3,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 0,
+            "fractionOver12": 0
+          },
+          "outsideWindow": null
+        }
+      ],
+      "windowAperture": {
+        "open": {
+          "pixels": 84154,
+          "mean": 141.93,
+          "p99": 253.48
+        },
+        "sealed": {
+          "pixels": 84154,
+          "mean": 141.69,
+          "p99": 148.12
+        },
+        "pixelDifference": {
+          "equalSize": true,
+          "meanAbsDiff": 21.4893,
+          "fractionOver12": 0.22975
+        }
+      },
+      "lamp": {
+        "authored": {
+          "pixels": 43309,
+          "mean": 85.13,
+          "p99": 165.43
+        },
+        "zero": {
+          "pixels": 43309,
+          "mean": 52.62,
+          "p99": 94.62
+        },
+        "wholeFrameByView": [
+          {
+            "view": 1,
+            "equalSize": true,
+            "meanAbsDiff": 3.0189,
+            "fractionOver12": 0.06085
+          },
+          {
+            "view": 2,
+            "equalSize": true,
+            "meanAbsDiff": 5.4492,
+            "fractionOver12": 0.1243
+          },
+          {
+            "view": 3,
+            "equalSize": true,
+            "meanAbsDiff": 18.4534,
+            "fractionOver12": 0.46479
+          }
+        ]
+      }
+    },
+    "orbit past the cabinet (video + frames)": true,
+    "cancel a drag": true,
+    "accept: relocate the prop": true,
+    "accept: move the Opening along its host": true,
+    "accept: change the cabinet Finish": true,
+    "accept: operate the practical": true,
+    "Undo and redo": true,
+    "live detached Preview of the edited room": true,
+    "Save": true,
+    "saved source: exactly the intended edits, nothing else": {
+      "changedPathCount": 11
+    },
+    "cold Load of the saved edit": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ]
+  },
+  "failures": [],
+  "asBuilt": {
+    "sourceId": "3fd4317a-056f-46fa-b001-d94ad0dd523f",
+    "acceptedRevision": {
+      "projectId": "3fd4317a-056f-46fa-b001-d94ad0dd523f",
+      "revisionId": "5a21470c-3557-4c39-a58a-524fe6c4ebe0"
+    },
+    "pins": {
+      "lock": {
+        "formatVersion": 1,
+        "entries": [
+          {
+            "domain": "resource:asset",
+            "subjectKind": "resource",
+            "subjectId": "fixture-lantern-chandelier-01",
+            "instancePath": [],
+            "contentRevision": "sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+            "requiredCapabilities": [],
+            "pin": null
+          }
+        ]
+      },
+      "resources": {
+        "header": {
+          "domain": "resources",
+          "unitId": "3fd4317a-056f-46fa-b001-d94ad0dd523f:resources",
+          "formatVersion": 5,
+          "contentRevision": "sha256-64c3a751f32b09e3565c643d586cfc0b1e44f365c4017b123fcf246163979319"
+        },
+        "data": {
+          "formatVersion": 5,
+          "resources": [
+            {
+              "kind": "asset",
+              "id": "fixture-lantern-chandelier-01",
+              "contentRevision": "sha256-6bdbd824618c21a450340a080edc99535af23456710425641fa8fcf4c3ccb361",
+              "pin": null,
+              "unresolved": null
+            }
+          ]
+        }
+      },
+      "artworkLibrary": [
+        {
+          "assetId": "4b72e311-7a54-42ac-ac6e-d9d85453e167",
+          "pixelWidth": 480,
+          "pixelHeight": 600,
+          "name": "Study in Ochre and Slate.png"
+        }
+      ],
+      "models": [
+        [
+          "lf1-practical",
+          "fixture-lantern-chandelier-01"
+        ]
+      ]
+    },
+    "viewFrames": [
+      "webgl2-asbuilt-view1",
+      "webgl2-asbuilt-view2",
+      "webgl2-asbuilt-view3"
+    ],
+    "reloadCompare": [
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      },
+      {
+        "equalSize": true,
+        "meanAbsDiff": 0,
+        "fractionOver12": 0
+      }
+    ]
+  },
+  "actualBackend": "webgl2",
+  "diagnostics": {
+    "shutterClosed": {
+      "position": [
+        5.8,
+        1.5,
+        1.7
+      ],
+      "coverage": {
+        "position": [
+          5.8,
+          1.5,
+          1.7
+        ],
+        "alongMargin": [
+          0.1,
+          0.1
+        ],
+        "heightMargin": [
+          0.1,
+          0.1
+        ],
+        "clearanceFromInnerFace": 0.08,
+        "covers": true
+      },
+      "changedScenePaths": [
+        "$.entities.7.position.2"
+      ]
+    },
+    "sealed": [
+      "webgl2-diag-sealed-view1",
+      "webgl2-diag-sealed-view2",
+      "webgl2-diag-sealed-view3"
+    ],
+    "dragSealed": {
+      "before": [
+        5.8,
+        1.5,
+        4
+      ],
+      "accepted": [
+        6,
+        1.5,
+        1.5
+      ],
+      "coverage": {
+        "position": [
+          6,
+          1.5,
+          1.5
+        ],
+        "alongMargin": [
+          0.3,
+          -0.1
+        ],
+        "heightMargin": [
+          0.1,
+          0.1
+        ],
+        "clearanceFromInnerFace": -0.12,
+        "covers": false
+      },
+      "acceptedMovedBy": [
+        0.2,
+        0,
+        -2.5
+      ],
+      "versusExactVariant": [
+        {
+          "equalSize": true,
+          "meanAbsDiff": 3.0284,
+          "fractionOver12": 0.04104
+        },
+        {
+          "equalSize": true,
+          "meanAbsDiff": 0,
+          "fractionOver12": 0
+        },
+        {
+          "equalSize": true,
+          "meanAbsDiff": 0,
+          "fractionOver12": 0
+        }
+      ]
+    },
+    "practicalZero": {
+      "emitterIntensity": [
+        1.5707963267948966,
+        0
+      ],
+      "glowLink": {
+        "emitterId": "lf1-practical-emitter"
+      },
+      "groupMembers": [
+        "lf1-practical",
+        "lf1-practical-emitter"
+      ],
+      "changedScenePaths": [
+        "$.entities.11.intensity"
+      ]
+    },
+    "zero": [
+      "webgl2-diag-zero-view1",
+      "webgl2-diag-zero-view2",
+      "webgl2-diag-zero-view3"
+    ],
+    "stageDimReadout": "0.125×",
+    "stageDim": [
+      "webgl2-stage-dim-view1",
+      "webgl2-stage-dim-view2",
+      "webgl2-stage-dim-view3"
+    ],
+    "measurements": {
+      "frameDefinition": "top 1400 x 720 px of the 1400 x 900 Preview canvas; Rec. 709 luma of sRGB-coded pixels",
+      "sunReceiver": {
+        "predictedPatchFloor": {
+          "x": [
+            4.797311892429376,
+            5.605510228554825
+          ],
+          "z": [
+            1,
+            2.4
+          ]
+        },
+        "controlFloor": {
+          "x": [
+            4.797311892429376,
+            5.605510228554825
+          ],
+          "z": [
+            0.15000000000000002,
+            0.85
+          ]
+        },
+        "doorwayAdmitsSunBeam": false,
+        "open": {
+          "patch": {
+            "pixels": 15371,
+            "mean": 106.93,
+            "p99": 129.19
+          },
+          "control": {
+            "pixels": 4552,
+            "mean": 117,
+            "p99": 153.48
+          },
+          "patchOverControl": 0.914
+        },
+        "sealed": {
+          "patch": {
+            "pixels": 15371,
+            "mean": 92.54,
+            "p99": 111.13
+          },
+          "control": {
+            "pixels": 4552,
+            "mean": 117,
+            "p99": 153.48
+          },
+          "patchOverControl": 0.791
+        },
+        "patchChangeWhenSealed": 14.39
+      },
+      "sealedVersusOpen": [
+        {
+          "view": 1,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 11.6009,
+            "fractionOver12": 0.1678
+          },
+          "outsideWindow": {
+            "equalSize": true,
+            "meanAbsDiff": 10.7001,
+            "fractionOver12": 0.16216
+          }
+        },
+        {
+          "view": 2,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 0,
+            "fractionOver12": 0
+          },
+          "outsideWindow": null
+        },
+        {
+          "view": 3,
+          "wholeFrame": {
+            "equalSize": true,
+            "meanAbsDiff": 0,
+            "fractionOver12": 0
+          },
+          "outsideWindow": null
+        }
+      ],
+      "windowAperture": {
+        "open": {
+          "pixels": 84154,
+          "mean": 141.93,
+          "p99": 253.48
+        },
+        "sealed": {
+          "pixels": 84154,
+          "mean": 141.69,
+          "p99": 148.12
+        },
+        "pixelDifference": {
+          "equalSize": true,
+          "meanAbsDiff": 21.4893,
+          "fractionOver12": 0.22975
+        }
+      },
+      "lamp": {
+        "authored": {
+          "pixels": 43309,
+          "mean": 85.13,
+          "p99": 165.43
+        },
+        "zero": {
+          "pixels": 43309,
+          "mean": 52.62,
+          "p99": 94.62
+        },
+        "wholeFrameByView": [
+          {
+            "view": 1,
+            "equalSize": true,
+            "meanAbsDiff": 3.0189,
+            "fractionOver12": 0.06085
+          },
+          {
+            "view": 2,
+            "equalSize": true,
+            "meanAbsDiff": 5.4492,
+            "fractionOver12": 0.1243
+          },
+          {
+            "view": 3,
+            "equalSize": true,
+            "meanAbsDiff": 18.4534,
+            "fractionOver12": 0.46479
+          }
+        ]
+      }
+    }
+  },
+  "orbitVideo": {
+    "startSeconds": 20.08,
+    "durationSeconds": 9.62,
+    "dragPxPerSecond": 90,
+    "rafCallbacksPerSecond": 60.1
+  },
+  "openingOffset": {
+    "was": 1,
+    "requested": 1.5,
+    "shown": 1.5
+  },
+  "practical": {
+    "wasStops": -1,
+    "nowStops": 0,
+    "readout": "1×"
+  },
+  "undoRedo": {
+    "canUndoBefore": true,
+    "practicalAfterUndo": "-0.25",
+    "practicalAfterRedo": "0"
+  },
+  "liveFrames": [
+    "webgl2-edited-live-view1",
+    "webgl2-edited-live-view2",
+    "webgl2-edited-live-view3"
+  ],
+  "savedRevision": {
+    "projectId": "3fd4317a-056f-46fa-b001-d94ad0dd523f",
+    "revisionId": "9e2b49b5-ae62-4e41-b01f-09201e39d668"
+  },
+  "changedPaths": [
+    "$.acceptedRevision.revisionId",
+    "$.units.layout.header.contentRevision",
+    "$.units.layout.data.openings.0.offset",
+    "$.units.scene.header.contentRevision",
+    "$.units.scene.data.materials.0",
+    "$.units.scene.data.entities.0.materialInstanceId",
+    "$.units.scene.data.entities.3.position.0",
+    "$.units.scene.data.entities.3.position.2",
+    "$.units.scene.data.entities.4.position.0",
+    "$.units.scene.data.entities.4.position.2",
+    "$.units.scene.data.entities.11.intensity"
+  ],
+  "savedSource": {
+    "changedPaths": [
+      "$.acceptedRevision.revisionId",
+      "$.units.layout.header.contentRevision",
+      "$.units.layout.data.openings.0.offset",
+      "$.units.scene.header.contentRevision",
+      "$.units.scene.data.materials.0",
+      "$.units.scene.data.entities.0.materialInstanceId",
+      "$.units.scene.data.entities.3.position.0",
+      "$.units.scene.data.entities.3.position.2",
+      "$.units.scene.data.entities.4.position.0",
+      "$.units.scene.data.entities.4.position.2",
+      "$.units.scene.data.entities.11.intensity"
+    ],
+    "opening": {
+      "id": "lf1-window",
+      "offset": [
+        1,
+        1.5
+      ]
+    },
+    "propDelta": [
+      1.387635129,
+      0,
+      1.051150189
+    ],
+    "finish": {
+      "id": "0f063064-be9c-492b-9e3d-6aa02402ffba",
+      "name": "Painted Plaster · Gloss",
+      "base": {
+        "catalogue": "plaster-painted"
+      },
+      "overrides": {
+        "roughness": 0.218
+      }
+    },
+    "practical": {
+      "before": 1.5707963267948966,
+      "after": 3.141592653589793,
+      "ratio": 2
+    },
+    "checkedUnchanged": [
+      "camera",
+      "experience",
+      "resources",
+      "dependencyLock",
+      "artworkLibrary",
+      "environment",
+      "surfaceFinishes",
+      "clusters"
+    ]
+  },
+  "coldLoadCompare": [
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    },
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    },
+    {
+      "equalSize": true,
+      "meanAbsDiff": 0,
+      "fractionOver12": 0
+    }
+  ]
+}
