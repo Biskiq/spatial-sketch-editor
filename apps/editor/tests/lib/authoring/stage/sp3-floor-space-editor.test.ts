@@ -172,6 +172,9 @@ describe('SP3 · Make a space and the floor-backed Space Card', () => {
 		const space = mounted.layout().rooms.find((room) => room.floorRegionId === slabId)!;
 		expect(space).toMatchObject({ name: 'Open Space 1', boundary: [], virtualEdges: [] });
 		expect(mounted.selectedId()).toBe(space.id);
+		// The new selection carries the Space's floor representation, so its Card
+		// reads the Space at once rather than after a reselect.
+		expect(mounted.facade.selection()).toMatchObject({ sourceKind: 'room-floor', sourceId: space.id });
 
 		// The Region no longer offers it, and its Delete names what it retires.
 		expect(mounted.actionIds('region', slabId)).not.toContain('layout-region-make-space');
@@ -218,6 +221,7 @@ describe('SP3 · Make a space and the floor-backed Space Card', () => {
 		expect(mounted.layout().regions).toHaveLength(2);
 		expect(copy.floorRegionId).not.toBe(slabId);
 		expect(mounted.selectedId()).toBe(copy.id);
+		expect(mounted.facade.selection()).toMatchObject({ sourceKind: 'room-floor', sourceId: copy.id });
 
 		const removed = await mounted.action('room-floor', spaceId, 'layout-space-remove').run();
 		expect(removed.kind).toBe('accepted');

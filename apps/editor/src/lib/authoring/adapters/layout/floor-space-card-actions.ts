@@ -25,23 +25,34 @@ import { regionDuplicateIntent, regionIdFromCapture } from './region-planners';
 
 /**
  * Select a Space a gesture just created and ready its name field, as SP2 does
- * for an open Space.
+ * for an open Space. The selection carries the Space's `room-floor`
+ * representation, as a Plan pick does, so the Card's writer reads the Space at
+ * once rather than after a reselect.
  */
 export function selectCreatedSpace(
 	services: StageAdapterServices,
 	roomId: string,
 	levelId: string,
 ): void {
+	const snapshot = services.stage.snapshot();
 	const reference = layoutSubjectReference({
 		kind: 'room',
 		id: roomId,
-		contentRevision: stageUnitRevision(services.stage.snapshot(), 'layout'),
+		contentRevision: stageUnitRevision(snapshot, 'layout'),
 		levelId,
 	});
+	const generationId = snapshot.compileGeneration;
+	const representation = {
+		sourceId: roomId,
+		sourceKind: 'room-floor',
+		generationId,
+		stream: 'projected',
+		subRef: null,
+	} as const;
 	services.stage.closeTask();
 	if (
-		services.stage.setSelection({ ordered: [{ reference }], primary: reference }).kind ===
-		'selected'
+		services.stage.setSelection({ ordered: [{ reference, representation }], primary: reference })
+			.kind === 'selected'
 	) {
 		services.openSpaceCreated?.(reference);
 	}
