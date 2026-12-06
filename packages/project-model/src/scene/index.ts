@@ -18,6 +18,9 @@ export {
 	resolveSceneDocument,
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_SKY_PRESETS,
+	SCENE_REPRODUCTION_EV_MAX,
+	SCENE_REPRODUCTION_EV_MIN,
+	SCENE_REPRODUCTION_KINDS,
 	SCENE_TREATMENTS,
 	SCENE_WORLD_LOCAL_FORMAT_VERSION,
 } from '../scene';
@@ -82,6 +85,8 @@ export type {
 	SceneSurfaceFinish,
 	SceneSurfaceRef,
 	SceneTextureAsset,
+	SceneReproduction,
+	SceneReproductionKind,
 	SceneTreatment,
 	SceneViewKeyframeTiming,
 	SceneWaypoint,

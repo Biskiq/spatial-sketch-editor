@@ -90,8 +90,14 @@ export function encodeSnapshotPixels(
  * page has no 2D canvas). Encoding happens before `putImageData`, so the
  * canvas never sees a linear byte.
  */
-export function snapshotDataUrl(pixels: Uint8Array, width: number, height: number): string | null {
-	const encoded = encodeSnapshotPixels(pixels, width, height);
+export function snapshotDataUrl(
+	pixels: Uint8Array,
+	width: number,
+	height: number,
+	/** Already sRGB-encoded RGBA (the Spatial path); skips the linear-byte encode. */
+	alreadyEncoded = false,
+): string | null {
+	const encoded = alreadyEncoded ? pixels : encodeSnapshotPixels(pixels, width, height);
 	if (typeof document === 'undefined') return null;
 	const canvas = document.createElement('canvas');
 	canvas.width = width;

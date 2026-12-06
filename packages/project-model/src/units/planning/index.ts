@@ -13,6 +13,7 @@ import {
 	createSceneTreatmentSetPlanner,
 	createSceneLookRestorePlanner,
 } from '../../scene-planning/look';
+import { createSceneReproductionSetPlanner } from '../../scene-planning/reproduction';
 import { createUnitAcceptanceAdapter, createUnitAcceptancePreparation } from '../acceptance';
 import { type StagedUnitResource } from '../acceptance-staging';
 import {
@@ -48,6 +49,7 @@ export function createUnitCandidatePlanners(
 		createSceneSkyUpdatePlanner(),
 		createSceneLookApplyPlanner(),
 		createSceneTreatmentSetPlanner(),
+		createSceneReproductionSetPlanner(),
 		createSceneLookRestorePlanner(),
 		createCameraViewUpdatePlanner(),
 		createCameraConnectionCreatePlanner(),
@@ -201,4 +203,9 @@ export type {
 	SceneLookRestorePayload,
 	SceneTreatmentSetPayload,
 } from '../../scene-planning/look';
+export {
+	SCENE_REPRODUCTION_SET_KIND,
+	createSceneReproductionSetPlanner,
+} from '../../scene-planning/reproduction';
+export type { SceneReproductionSetPayload } from '../../scene-planning/reproduction';
 export { STAGED_RESOURCES_INPUT } from './shared';

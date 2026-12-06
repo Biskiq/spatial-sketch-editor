@@ -19,6 +19,7 @@ function fake(): LookAuthoring & { panelTab: 'sky' | 'looks' } {
 			look.panelTab = tab;
 		}),
 		shownSky: skyFromPreset('dusk', 0),
+		display: { shown: undefined, preview: vi.fn(), cancel: vi.fn(), commit: vi.fn() },
 		edited: false,
 		busy: false,
 		gesture: {

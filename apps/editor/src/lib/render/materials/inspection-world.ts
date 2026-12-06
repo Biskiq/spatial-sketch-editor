@@ -36,6 +36,12 @@ import {
 	STAGE_NEUTRAL_DIRECTIONALS,
 } from '$lib/render/stage-neutral-lighting';
 
+import {
+	displayResponseIdentity,
+	resolveDisplayResponse,
+	type DisplayResponse,
+} from '$lib/render/presentation/reproduction';
+
 export type InspectionVec3 = readonly [number, number, number];
 
 export type WorldLightSample = {
@@ -65,6 +71,8 @@ export type WorldLightSample = {
 	/** Authored Point/Spot items, already filtered by the Stage inclusion rule. */
 	readonly lights: readonly SceneLightItem[];
 	readonly treatment: SceneTreatment | undefined;
+	/** The World's accepted display response at this revision (Calibrated unless a recipe applies). */
+	readonly display: DisplayResponse;
 };
 
 /** Whether the Stage shows the World environment for this Sky. */
@@ -98,6 +106,9 @@ export function worldLightSampleFor(input: {
 		frame: input.frame,
 		lights: input.sky === null ? [] : describeSceneLights(input.scene).items,
 		treatment: input.scene.environment?.treatment,
+		display: resolveDisplayResponse(input.scene.environment, {
+			worldShown: worldEnvironmentShown(input.sky),
+		}),
 	};
 }
 
@@ -112,6 +123,7 @@ export function worldLightSampleKey(sample: WorldLightSample): string {
 		frame: sample.frame,
 		lights: sample.lights.map((item) => [item.key, item.placementKey]),
 		treatment: sample.treatment ?? null,
+		display: displayResponseIdentity(sample.display),
 	});
 }
 

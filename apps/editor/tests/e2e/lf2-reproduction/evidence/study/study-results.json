@@ -1,0 +1,138 @@
+{
+ "webgpu": {
+  "backend": "webgpu",
+  "requested": "webgpu",
+  "calibrated": {
+   "view1": {
+    "file": "webgpu-calibrated-view1.png",
+    "saturatedPixels": 1671,
+    "distinctValuesAbove234": 11
+   },
+   "view2": {
+    "file": "webgpu-calibrated-view2.png",
+    "saturatedPixels": 292,
+    "distinctValuesAbove234": 21
+   },
+   "view3": {
+    "file": "webgpu-calibrated-view3.png",
+    "saturatedPixels": 246,
+    "distinctValuesAbove234": 21
+   }
+  },
+  "modeBefore": "calibrated",
+  "modeAfterChoose": "spatial-v1",
+  "spatial": {
+   "view1": {
+    "file": "webgpu-spatial-view1.png",
+    "saturatedPixels": 0,
+    "distinctValuesAbove234": 11
+   },
+   "view2": {
+    "file": "webgpu-spatial-view2.png",
+    "saturatedPixels": 0,
+    "distinctValuesAbove234": 19
+   },
+   "view3": {
+    "file": "webgpu-spatial-view3.png",
+    "saturatedPixels": 7,
+    "distinctValuesAbove234": 20
+   }
+  },
+  "modeAfterUndo": "calibrated",
+  "errors": [],
+  "recovered": {
+   "view1": {
+    "formerlySaturatedPixels": 1671,
+    "distinctSpatialValues": 4,
+    "spatialRange": [
+     240,
+     246
+    ]
+   },
+   "view2": {
+    "formerlySaturatedPixels": 292,
+    "distinctSpatialValues": 14,
+    "spatialRange": [
+     240,
+     253
+    ]
+   },
+   "view3": {
+    "formerlySaturatedPixels": 246,
+    "distinctSpatialValues": 15,
+    "spatialRange": [
+     240,
+     254
+    ]
+   }
+  }
+ },
+ "webgl2": {
+  "backend": "webgl2",
+  "requested": "webgl2",
+  "calibrated": {
+   "view1": {
+    "file": "webgl2-calibrated-view1.png",
+    "saturatedPixels": 1729,
+    "distinctValuesAbove234": 11
+   },
+   "view2": {
+    "file": "webgl2-calibrated-view2.png",
+    "saturatedPixels": 294,
+    "distinctValuesAbove234": 21
+   },
+   "view3": {
+    "file": "webgl2-calibrated-view3.png",
+    "saturatedPixels": 252,
+    "distinctValuesAbove234": 21
+   }
+  },
+  "modeBefore": "calibrated",
+  "modeAfterChoose": "spatial-v1",
+  "spatial": {
+   "view1": {
+    "file": "webgl2-spatial-view1.png",
+    "saturatedPixels": 0,
+    "distinctValuesAbove234": 11
+   },
+   "view2": {
+    "file": "webgl2-spatial-view2.png",
+    "saturatedPixels": 0,
+    "distinctValuesAbove234": 18
+   },
+   "view3": {
+    "file": "webgl2-spatial-view3.png",
+    "saturatedPixels": 7,
+    "distinctValuesAbove234": 20
+   }
+  },
+  "modeAfterUndo": "calibrated",
+  "errors": [],
+  "recovered": {
+   "view1": {
+    "formerlySaturatedPixels": 1729,
+    "distinctSpatialValues": 4,
+    "spatialRange": [
+     240,
+     246
+    ]
+   },
+   "view2": {
+    "formerlySaturatedPixels": 294,
+    "distinctSpatialValues": 13,
+    "spatialRange": [
+     240,
+     252
+    ]
+   },
+   "view3": {
+    "formerlySaturatedPixels": 252,
+    "distinctSpatialValues": 15,
+    "spatialRange": [
+     240,
+     254
+    ]
+   }
+  }
+ }
+}

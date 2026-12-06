@@ -115,6 +115,10 @@ export function createSkyHost(input: {
 		get acceptedSky() {
 			return look.studioWhileEditing ? null : look.sky;
 		},
+		/** The display response shown now (the preview while its control is dragged). */
+		get reproduction() {
+			return look.display.shown;
+		},
 	});
 	const overlay = contribution<'sky', 'overlay'>()({
 		get celestial() {

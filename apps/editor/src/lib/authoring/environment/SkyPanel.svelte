@@ -15,6 +15,22 @@
 	const keys = new Set<string>();
 	let colorFrame: number | undefined;
 	let more = $state(readMore());
+	const reproduction = $derived(look.display.shown);
+	const displayEv = $derived(reproduction?.exposureEV ?? 0);
+
+	/** Calibrated removes only the display recipe; Spatial opts in at the last EV (or 0). */
+	function chooseDisplay(spatial: boolean) {
+		if (look.busy) return;
+		void look.display.commit(spatial ? { kind: 'spatial-v1', exposureEV: 0 } : undefined);
+	}
+
+	function displayInput(input: HTMLInputElement) {
+		look.display.preview({ kind: 'spatial-v1', exposureEV: input.valueAsNumber });
+	}
+
+	function displayCommit() {
+		void look.display.commit();
+	}
 
 	function readMore() {
 		try { return localStorage.getItem('biskiq:sky-more') === 'true'; }
@@ -262,6 +278,27 @@
 				{@render range('Moon strength', sky.moon.strength, 0, 1, 0.05, `${Math.round(sky.moon.strength * 100)}%`, (strength) => ({ moon: { strength } }))}
 				{@render range('Sun shadow softness', sky.softness, 0, 1, 0.05, sky.softness.toFixed(2), (softness) => ({ softness }))}
 			</details>
+			<div class="display" data-display-response={reproduction?.kind ?? 'calibrated'}>
+				<span class="label">Display response</span>
+				<div class="choice" role="group" aria-label="Display response">
+					<button type="button" aria-pressed={reproduction === undefined} disabled={look.busy}
+						onclick={() => chooseDisplay(false)}>Calibrated</button>
+					<button type="button" aria-pressed={reproduction !== undefined} disabled={look.busy}
+						onclick={() => chooseDisplay(true)}>Spatial</button>
+				</div>
+				{#if reproduction !== undefined}
+					<label class="range">
+						<span>Display exposure<output data-display-exposure>{displayEv > 0 ? '+' : ''}{displayEv.toFixed(1)} EV</output></span>
+						<input type="range" min="-12" max="12" step="0.5" value={displayEv} disabled={look.busy}
+							aria-describedby="{id}-display-note"
+							oninput={(event) => displayInput(event.currentTarget)}
+							onchange={displayCommit} onblur={() => look.display.cancel()} />
+					</label>
+					<small id="{id}-display-note">Highlights roll off smoothly. This is how the World is shown, not the Sky's light.</small>
+				{:else}
+					<small>Spatial reproduction opts this World in to a highlight shoulder.</small>
+				{/if}
+			</div>
 		{/if}
 	</div>
 	</div>
@@ -298,6 +335,11 @@
 	.color small { display: block; }
 	.color input[type=color] { width: 42px; height: 26px; }
 	.dim { opacity: .2; }
+	.display { display: grid; gap: 4px; border-top: 1px solid var(--shell-hairline); margin-top: 8px; padding-top: 6px; }
+	.display .label { font-size: 12px; color: var(--shell-ink); }
+	.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+	.choice button { padding: 4px 0; font: 11px var(--shell-sans); color: inherit; background: transparent; border: 1px solid var(--shell-hairline); border-radius: 5px; cursor: pointer; }
+	.choice button[aria-pressed=true] { border-color: var(--shell-forest); box-shadow: inset 0 0 0 1px var(--shell-forest); }
 	p { margin: 8px 0 0; }
 	.tabs { display: flex; gap: 2px; margin: -4px 0 2px; border-bottom: 1px solid var(--shell-hairline); }
 	.tabs button { padding: 4px 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--shell-ink-2); font: 11px var(--shell-sans); cursor: pointer; }

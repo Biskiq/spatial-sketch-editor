@@ -25,6 +25,7 @@
 		Color,
 		PerspectiveCamera,
 		RenderTarget,
+		HalfFloatType,
 		UnsignedByteType,
 		Vector4,
 		type Scene
@@ -35,6 +36,8 @@
 	import type { SnapshotRequest } from '../stage-snapshots';
 	import { realizeEvaluatedCamera } from '$lib/render/camera-realization';
 	import type { RendererBackend } from '$lib/render/renderer-backend';
+	import { CALIBRATED_RESPONSE, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
+	import { encodeSpatialSnapshotPixels } from '$lib/render/presentation/readback-encode';
 
 	export const SNAPSHOT_WIDTH = 640;
 
@@ -50,6 +53,8 @@
 		readonly height: number;
 		/** The target's linear readback, **top-down**, normalized for this writer. */
 		readonly pixels: Uint8Array;
+		/** `linear8`: calibrated linear bytes for the shared encode; `srgb8`: already display-encoded (Spatial). */
+		readonly encoding: 'linear8' | 'srgb8';
 		readonly target: RenderTarget;
 	};
 
@@ -62,9 +67,9 @@
 	}
 
 	/** Reverse the rows of a tightly packed RGBA buffer. */
-	function flipRows(pixels: Uint8Array, width: number, height: number): Uint8Array {
+	function flipRows<T extends Uint8Array | Uint16Array>(pixels: T, width: number, height: number): T {
 		const rowBytes = width * 4;
-		const flipped = new Uint8Array(pixels.length);
+		const flipped = new (pixels.constructor as new (length: number) => T)(pixels.length);
 		for (let y = 0; y < height; y += 1) {
 			flipped.set(pixels.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes), y * rowBytes);
 		}
@@ -94,7 +99,13 @@
 		 * seam parks every plane for the duration of the draw and puts the live reading
 		 * back afterwards, so a thumbnail taken during a Slice is the world, not the cut.
 		 */
-		asBuilt: (<T>(render: () => T) => T) | null = null
+		asBuilt: (<T>(render: () => T) => T) | null = null,
+		/**
+		 * The Stage's display response. Spatial draws the World scene-linear into a
+		 * half-float target (no hardware tone mapping, so highlights above 1 survive)
+		 * and shoulders on readback; Calibrated keeps the 8-bit linear target.
+		 */
+		response: DisplayResponse = CALIBRATED_RESPONSE
 	): Promise<StageSnapshotFrame | null> {
 		const pose = inspectionPoseFromView({
 			eye: [request.pose.eye[0], request.pose.eye[1], request.pose.eye[2]],
@@ -137,11 +148,18 @@
 		camera.layers.set(STAGE_WORLD_LAYER);
 		camera.layers.enable(STAGE_LIFTED_LAYER);
 
+		const spatial = response.kind === 'spatial-v1';
+		const targetType = spatial ? HalfFloatType : UnsignedByteType;
 		let target = reuse;
-		if (target === null || target.width !== SNAPSHOT_WIDTH || target.height !== height) {
+		if (
+			target === null ||
+			target.width !== SNAPSHOT_WIDTH ||
+			target.height !== height ||
+			target.texture.type !== targetType
+		) {
 			target?.dispose();
 			target = new RenderTarget(SNAPSHOT_WIDTH, height, {
-				type: UnsignedByteType,
+				type: targetType,
 				// Target-local pixels, independent of canvas DPR and with no MSAA.
 				samples: 0
 			});
@@ -182,12 +200,20 @@
 		if (copy === null) return null;
 		try {
 			const raw = await copy;
+			if (spatial) {
+				const half = raw instanceof Uint16Array ? raw : new Uint16Array(raw as ArrayLike<number>);
+				const count = SNAPSHOT_WIDTH * height * 4;
+				const halfRows = half.length === count ? half : half.subarray(0, count);
+				const topDown = backend === 'webgpu' ? halfRows.slice() : flipRows(halfRows, SNAPSHOT_WIDTH, height);
+				const pixels = encodeSpatialSnapshotPixels(topDown, SNAPSHOT_WIDTH, height, response.exposureEV);
+				return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: 'srgb8', target };
+			}
 			const read = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
 			const rows = read.length === SNAPSHOT_WIDTH * height * 4
 				? read
 				: read.subarray(0, SNAPSHOT_WIDTH * height * 4);
 			const pixels = backend === 'webgpu' ? rows.slice() : flipRows(rows, SNAPSHOT_WIDTH, height);
-			return { camera, width: SNAPSHOT_WIDTH, height, pixels, target };
+			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: 'linear8', target };
 		} catch {
 			return null;
 		}
@@ -221,12 +247,15 @@
 	let {
 		revision = 0,
 		bounds = null,
-		environment = 'paper'
+		environment = 'paper',
+		response = CALIBRATED_RESPONSE
 	}: {
 		revision?: number;
 		/** The Sky the Stage shows, by content (an edited Sky differs from its preset); a change owes every snapshot a new image. */
 		environment?: string;
 		bounds?: StageSnapshotBounds | null;
+		/** The Stage's display response; a change owes every snapshot a new image. */
+		response?: DisplayResponse;
 	} = $props();
 
 	const { scene, renderer } = useThrelte();
@@ -253,13 +282,14 @@
 				bounds,
 				target,
 				rendererState.backend ?? 'webgl2',
-				stageClip === null ? null : (draw) => stageClip.asBuilt(draw)
+				stageClip === null ? null : (draw) => stageClip.asBuilt(draw),
+				response
 			);
 			if (frame === null || disposed) return null;
 			target = frame.target;
 			// The target renders linear bytes; the shared writer is the one sRGB encode.
 			// Its input is already normalized to top-down by the backend-aware read.
-			return snapshotDataUrl(frame.pixels, frame.width, frame.height);
+			return snapshotDataUrl(frame.pixels, frame.width, frame.height, frame.encoding === 'srgb8');
 		} finally {
 			inFlight = false;
 		}
@@ -279,7 +309,7 @@
 	let pendingFrame = 0;
 	onMount(() => () => cancelAnimationFrame(pendingFrame));
 	$effect(() => {
-		const next = `${revision}:${environment}:${reflections?.revision ?? 0}`;
+		const next = `${revision}:${environment}:${displayResponseIdentity(response)}:${reflections?.revision ?? 0}`;
 		untrack(() => {
 			if (lastRevision === null) {
 				lastRevision = next;

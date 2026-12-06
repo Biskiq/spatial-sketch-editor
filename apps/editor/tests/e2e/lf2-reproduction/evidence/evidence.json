@@ -1,0 +1,1987 @@
+{
+  "chromium": "153.0.8010.12",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "requested": "webgpu",
+      "mixed": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "snapshot": {
+        "width": 640,
+        "height": 400
+      },
+      "recovered": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "inkStats": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "requested": "webgl2",
+      "mixed": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "snapshot": {
+        "width": 640,
+        "height": 400
+      },
+      "recovered": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "inkStats": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    }
+  },
+  "results": [
+    {
+      "backend": "webgpu",
+      "name": "observed backend matches the request",
+      "ok": true,
+      "detail": "webgpu"
+    },
+    {
+      "backend": "webgpu",
+      "name": "chart took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "no idle frames after settle",
+      "ok": true,
+      "detail": [
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "an exposure edit draws exactly one frame",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        31,
+        53,
+        74,
+        95,
+        117,
+        138,
+        160,
+        181,
+        202,
+        224,
+        237,
+        243,
+        246,
+        248,
+        249,
+        250,
+        254,
+        255
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        11,
+        23,
+        35,
+        47,
+        59,
+        71,
+        83,
+        95,
+        107,
+        119,
+        131,
+        143,
+        155,
+        167,
+        176,
+        184,
+        250,
+        253
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot matches the Stage (patches max ΔE00 0.000, hot max 0.000)",
+      "ok": true,
+      "detail": {
+        "patches": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "renderer-generation recovery after webgpu loss",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1,
+        "backend": "webgpu"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "plain chart took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgpu",
+      "name": "plain path allocates no presentation attachments",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "Stage (mixed), Stage (plain) and Preview agree (max ΔE00 0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated frame takes the calibrated path with no attachments",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "mixedFrames": 0,
+        "attachmentBytes": 0,
+        "attachmentSamples": 0,
+        "attachmentSize": null,
+        "lastFrameDraws": 0,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        240,
+        250,
+        255,
+        255
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink scene took the mixed path with five internal draws",
+      "ok": true,
+      "detail": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "antialiased ink over black matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 25300
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "antialiased ink over a sub-knee World matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 10608
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "solid ink is ungraded",
+      "ok": true,
+      "detail": {
+        "got": [
+          231,
+          63,
+          63
+        ],
+        "want": [
+          231,
+          63,
+          63
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "translucent ink composites over the graded World",
+      "ok": true,
+      "detail": {
+        "got": [
+          248,
+          248,
+          194
+        ],
+        "want": [
+          248,
+          248,
+          194
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "World above the knee is shouldered",
+      "ok": true,
+      "detail": {
+        "got": [
+          253,
+          253,
+          253
+        ],
+        "want": [
+          253,
+          253,
+          253
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "World below the knee is unchanged",
+      "ok": true,
+      "detail": [
+        188,
+        188,
+        188
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink behind a nearer World quad stays hidden",
+      "ok": true,
+      "detail": {
+        "occluder": [
+          250,
+          250,
+          250
+        ],
+        "hidden": [
+          250,
+          250,
+          250
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink in front of a World quad is visible and ungraded",
+      "ok": true,
+      "detail": [
+        231,
+        63,
+        63
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "World beside the front ink is unchanged",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "no page or console errors",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "observed backend matches the request",
+      "ok": true,
+      "detail": "webgl2"
+    },
+    {
+      "backend": "webgl2",
+      "name": "chart took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "no idle frames after settle",
+      "ok": true,
+      "detail": [
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "an exposure edit draws exactly one frame",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        31,
+        53,
+        74,
+        95,
+        117,
+        138,
+        160,
+        181,
+        202,
+        224,
+        237,
+        243,
+        246,
+        248,
+        249,
+        250,
+        254,
+        255
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        11,
+        23,
+        35,
+        47,
+        59,
+        71,
+        83,
+        95,
+        107,
+        119,
+        131,
+        143,
+        155,
+        167,
+        176,
+        184,
+        250,
+        253
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot matches the Stage (patches max ΔE00 0.000, hot max 0.000)",
+      "ok": true,
+      "detail": {
+        "patches": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "webgl2 loss presents Retry (designed behaviour)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "renderer-generation recovery after webgl2 loss",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1,
+        "backend": "webgl2"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "plain chart took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgl2",
+      "name": "plain path allocates no presentation attachments",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "Stage (mixed), Stage (plain) and Preview agree (max ΔE00 0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated frame takes the calibrated path with no attachments",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "mixedFrames": 0,
+        "attachmentBytes": 0,
+        "attachmentSamples": 0,
+        "attachmentSize": null,
+        "lastFrameDraws": 0,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        240,
+        250,
+        255,
+        255
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink scene took the mixed path with five internal draws",
+      "ok": true,
+      "detail": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "antialiased ink over black matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 25300
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "antialiased ink over a sub-knee World matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 10608
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "solid ink is ungraded",
+      "ok": true,
+      "detail": {
+        "got": [
+          231,
+          63,
+          63
+        ],
+        "want": [
+          231,
+          63,
+          63
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "translucent ink composites over the graded World",
+      "ok": true,
+      "detail": {
+        "got": [
+          248,
+          248,
+          194
+        ],
+        "want": [
+          248,
+          248,
+          194
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "World above the knee is shouldered",
+      "ok": true,
+      "detail": {
+        "got": [
+          253,
+          253,
+          253
+        ],
+        "want": [
+          253,
+          253,
+          253
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "World below the knee is unchanged",
+      "ok": true,
+      "detail": [
+        188,
+        188,
+        188
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink behind a nearer World quad stays hidden",
+      "ok": true,
+      "detail": {
+        "occluder": [
+          250,
+          250,
+          250
+        ],
+        "hidden": [
+          250,
+          250,
+          250
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink in front of a World quad is visible and ungraded",
+      "ok": true,
+      "detail": [
+        231,
+        63,
+        63
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "World beside the front ink is unchanged",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "no page or console errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "passed": true
+}

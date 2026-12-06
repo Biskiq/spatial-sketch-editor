@@ -14,7 +14,7 @@ const PIN = {
 
 function scene(overrides: Partial<CameraFreeSceneDocument> = {}): CameraFreeSceneDocument {
 	return {
-		formatVersion: 18,
+		formatVersion: 19,
 		textures: [],
 		materials: [],
 		entities: [],

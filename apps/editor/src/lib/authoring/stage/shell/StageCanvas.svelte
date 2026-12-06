@@ -43,7 +43,10 @@ import type { PaperVoid } from '../paper-plan';
 	import type { StageGhostMesh } from '$lib/authoring/stage/stage-facade';
 	import type { StageSelectionEntry } from '$lib/authoring/stage/semantic-selection';
 	import { planSceneDrawn, planSceneFootprintsFor } from '$lib/authoring/scene/plan-scene-footprint';
-import { paperStageComposition, PAPER_GROUND_INK } from '../paper-plan';
+import { liftRoomIdOf } from '../lift-room-id';
+import { paperStageComposition, PAPER_GROUND_INK, STAGE_OVERLAY_LAYER } from '../paper-plan';
+	import { resolveDisplayResponse } from '$lib/render/presentation/reproduction';
+	import type { SceneReproduction } from '@portfolio/project-model/units';
 import { workspaceRectFor } from '../stage-grid';
 import { STAGE_DRAFTING_DEFAULTS, type StageDraftingState } from '../stage-drafting';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
@@ -117,6 +120,7 @@ import StageMatGround from './StageMatGround.svelte';
 		snapshotBounds = null,
 		sky = null,
 		acceptedSky = null,
+		reproduction = undefined,
 		framedViewport = null,
 		/** The live candidate's extent; the sheet grows to include it. */
 		datumMeters = 0,
@@ -193,6 +197,8 @@ import StageMatGround from './StageMatGround.svelte';
 		/** The Sky the Stage shows; `null` is Paper (and is what editing on Paper passes). */
 		sky?: SceneSky | null;
 		acceptedSky?: SceneSky | null;
+		/** The display response the World shows now: the accepted recipe or its live preview. */
+		reproduction?: SceneReproduction | undefined;
 		/** A Look-through capture frame in Stage-local CSS; null draws the whole Stage. */
 		framedViewport?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | null;
 		/** The level datum the mat ground sits at. */
@@ -342,20 +348,8 @@ import StageMatGround from './StageMatGround.svelte';
 	 * A lifted overhead is selected through its Room, so the Lift ink reads the same
 	 * subject a floor click selects. No ceiling-specific selection exists in Lift.
 	 */
-	const liftSelectedRoomId = $derived(
-		selection !== null &&
-			selection.reference.domain === 'layout' &&
-			(selection.reference.subject.kind === 'room' || selection.reference.subject.kind === 'region')
-			? selection.reference.subject.id
-			: null
-	);
-	const liftHoveredRoomId = $derived(
-		hover !== null &&
-			hover.reference.domain === 'layout' &&
-			(hover.reference.subject.kind === 'room' || hover.reference.subject.kind === 'region')
-			? hover.reference.subject.id
-			: null
-	);
+	const liftSelectedRoomId = $derived(liftRoomIdOf(selection));
+	const liftHoveredRoomId = $derived(liftRoomIdOf(hover));
 	/** The compiled virtual boundaries the open-side ink draws; no authored re-composition. */
 	const openSideSources = $derived(
 		geometry.rooms
@@ -408,6 +402,10 @@ import StageMatGround from './StageMatGround.svelte';
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
 	const environmentShown = $derived(sky !== null && sky.preset !== 'studio' && !paperCovers);
+	/** Calibrated unless a World is shown and a recipe is chosen. */
+	const displayResponse = $derived(
+		resolveDisplayResponse({ reproduction, treatment: scene.environment?.treatment }, { worldShown: environmentShown && studio === null }),
+	);
 
 	const workspace = $derived(workspaceRectFor(contentBounds));
 	const shadowBounds = $derived({
@@ -437,7 +435,7 @@ import StageMatGround from './StageMatGround.svelte';
 	};
 </script>
 
-<CanvasHost surface="stage" {capturedPointers}>
+<CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER}>
 	{#snippet children()}
 	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null}>
 	<StagePerfBridge />
@@ -703,6 +701,7 @@ import StageMatGround from './StageMatGround.svelte';
 		revision={sceneRootRevision + entityRenderRevision}
 		bounds={snapshotBounds}
 		environment={environmentShown && sky ? JSON.stringify(sky) : 'paper'}
+		response={displayResponse}
 	/>
 	<!-- The Finish picture host: the inspection host on this renderer, drawing only when a shelf asks. -->
 	<FinishTileRenderer />

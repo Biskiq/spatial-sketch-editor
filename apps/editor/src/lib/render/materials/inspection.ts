@@ -25,6 +25,7 @@ import {
 	PerspectiveCamera,
 	RenderTarget,
 	Scene,
+	HalfFloatType,
 	UnsignedByteType,
 	Vector3,
 	type Material,
@@ -33,6 +34,8 @@ import {
 } from 'three';
 import { SRGBColorSpace } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import type { DisplayResponse } from '$lib/render/presentation/reproduction';
+import { encodeSpatialSnapshotPixels } from '$lib/render/presentation/readback-encode';
 import {
 	createViewportCameraState,
 	evaluateViewport,
@@ -266,16 +269,24 @@ export async function renderInspectionFrame(input: {
 	readonly background?: string;
 	readonly exposure?: number;
 	readonly signal?: AbortSignal;
+	/**
+	 * A World inspection's display response. Spatial draws scene-linear into a
+	 * half-float target and shoulders on readback (the snapshot's one writer), so a
+	 * highlight above 1 is not lost to an 8-bit target; absent or Calibrated is the
+	 * unchanged sRGB-tagged 8-bit frame.
+	 */
+	readonly response?: DisplayResponse;
 }): Promise<InspectionFrame | null> {
 	if (input.signal?.aborted) return null;
 	const width = Math.max(1, Math.round(input.width ?? input.size));
 	const height = Math.max(1, Math.round(input.height ?? input.size));
+	const spatial = input.response?.kind === 'spatial-v1' ? input.response : null;
 	const target = new RenderTarget(width, height, {
-		type: UnsignedByteType,
+		type: spatial === null ? UnsignedByteType : HalfFloatType,
 		samples: 0,
 		depthBuffer: true,
 	});
-	target.texture.colorSpace = SRGBColorSpace;
+	if (spatial === null) target.texture.colorSpace = SRGBColorSpace;
 	// The two backends share this surface but disagree in their TypeScript
 	// signatures (WebGL targets vs the common RenderTarget). A narrow local
 	// `any` keeps one implementation without changing either renderer's types.
@@ -318,6 +329,22 @@ export async function renderInspectionFrame(input: {
 		const pixels = await settledOrAborted(copy, input.signal);
 		if (pixels === null || input.signal?.aborted) return null;
 		const backend = backendOf(renderer);
+		if (spatial !== null) {
+			const half =
+				pixels instanceof Uint16Array ? pixels : Uint16Array.from(pixels as ArrayLike<number>);
+			const rowLength = width * 4;
+			const topDown = new Uint16Array(half.length);
+			for (let y = 0; y < height; y += 1) {
+				const from = backend === 'webgpu' ? y : height - 1 - y;
+				topDown.set(half.subarray(from * rowLength, (from + 1) * rowLength), y * rowLength);
+			}
+			return {
+				pixels: encodeSpatialSnapshotPixels(topDown, width, height, spatial.exposureEV),
+				width,
+				height,
+				backend,
+			};
+		}
 		return {
 			pixels: normalizeInspectionRows(pixels, width, height, backend),
 			width,

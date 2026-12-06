@@ -67,11 +67,16 @@ export function createSceneLookApplyPlanner(): DomainPlanner<ProjectEnvelope> {
 			const treatment = look.treatment;
 			const seedsPalette =
 				(scene.palette === undefined || scene.palette.length === 0) && look.palette.length > 0;
-			if (!seedsPalette && sameEnvironment(previous, buildEnvironment(valid.value, treatment))) {
+			// The display response is not part of a Look: applying one keeps it.
+			const reproduction = previous?.reproduction;
+			if (
+				!seedsPalette &&
+				sameEnvironment(previous, buildEnvironment(valid.value, treatment, reproduction))
+			) {
 				return refuse('no-change', 'The World already uses this Look.');
 			}
 
-			let data = sceneWithEnvironment(scene, valid.value, treatment);
+			let data = sceneWithEnvironment(scene, valid.value, treatment, reproduction);
 			if (seedsPalette) data = { ...data, palette: [...sceneLookPaletteSlots(look)] };
 			return prepared(
 				request,
@@ -117,7 +122,12 @@ export function createSceneTreatmentSetPlanner(): DomainPlanner<ProjectEnvelope>
 			if (previous?.treatment === treatment) {
 				return refuse('no-change', 'The World already uses this Treatment.');
 			}
-			const data = sceneWithEnvironment(scene, previous?.sky ?? null, treatment);
+			const data = sceneWithEnvironment(
+				scene,
+				previous?.sky ?? null,
+				treatment,
+				previous?.reproduction,
+			);
 			return prepared(
 				request,
 				unitSceneCandidate(request, data),
@@ -165,11 +175,13 @@ export function createSceneLookRestorePlanner(): DomainPlanner<ProjectEnvelope> 
 			if (reader.issues.length !== 0) {
 				return refuse('invalid-payload', 'The saved environment is not valid', reader.issues);
 			}
-			const next = buildEnvironment(sky, treatment);
+			// Previous (A/B) restores the Look; the display response stays as chosen.
+			const reproduction = scene.environment?.reproduction;
+			const next = buildEnvironment(sky, treatment, reproduction);
 			if (sameEnvironment(scene.environment, next)) {
 				return refuse('no-change', 'That Environment is already in place.');
 			}
-			const data = sceneWithEnvironment(scene, sky, treatment);
+			const data = sceneWithEnvironment(scene, sky, treatment, reproduction);
 			return prepared(
 				request,
 				unitSceneCandidate(request, data),

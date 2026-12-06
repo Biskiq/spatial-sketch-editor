@@ -11,11 +11,15 @@ import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import { sameSky, SCENE_SKY_DEFAULT } from '../sky-presets';
 import {
 	SCENE_PALETTE_MAX_SLOTS,
+	SCENE_REPRODUCTION_EV_MAX,
+	SCENE_REPRODUCTION_EV_MIN,
+	SCENE_REPRODUCTION_KINDS,
 	SCENE_SKY_PRESETS,
 	SCENE_TREATMENTS,
 	SCENE_UNIT_FORMAT_VERSION,
 	type SceneEnvironment,
 	type ScenePaletteSlot,
+	type SceneReproduction,
 	type SceneSky,
 	type SceneTreatment,
 	type CameraFreeSceneDocument,
@@ -131,9 +135,57 @@ export function validateSceneSky(
 		: { success: true, value, ignoredOptionalExtensions: [] };
 }
 
+/**
+ * The opt-in display response. Unknown keys and kinds, non-finite numbers and
+ * exposure outside the inclusive stop range are refused; `-0` reads as `0`.
+ */
+export function readReproduction(
+	reader: ShapeReader,
+	input: unknown,
+	path = '$.environment.reproduction',
+): SceneReproduction | null {
+	const record = reader.object(input, path, ['kind', 'exposureEV']);
+	if (record === null) return null;
+	const first = reader.issues.length;
+	const kind = record.kind;
+	if (typeof kind !== 'string' || !(SCENE_REPRODUCTION_KINDS as readonly string[]).includes(kind)) {
+		reader.problem(
+			`${path}.kind`,
+			'invalid_reproduction',
+			`${path}.kind must be one of ${SCENE_REPRODUCTION_KINDS.join(', ')}`,
+		);
+	}
+	const ev = record.exposureEV;
+	if (
+		typeof ev !== 'number' ||
+		!Number.isFinite(ev) ||
+		ev < SCENE_REPRODUCTION_EV_MIN ||
+		ev > SCENE_REPRODUCTION_EV_MAX
+	) {
+		reader.problem(
+			`${path}.exposureEV`,
+			'invalid_reproduction',
+			`${path}.exposureEV must be finite within [${SCENE_REPRODUCTION_EV_MIN}, ${SCENE_REPRODUCTION_EV_MAX}]`,
+		);
+	}
+	if (reader.issues.length !== first) return null;
+	return { kind: kind as SceneReproduction['kind'], exposureEV: (ev as number) + 0 };
+}
+
+export function validateSceneReproduction(
+	input: unknown,
+	path = '$.environment.reproduction',
+): ShapeValidation<SceneReproduction> {
+	const reader = new ShapeReader();
+	const value = readReproduction(reader, input, path);
+	return value === null || reader.issues.length !== 0
+		? { success: false, issues: reader.issues }
+		: { success: true, value, ignoredOptionalExtensions: [] };
+}
+
 export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvironment | undefined {
 	const path = '$.environment';
-	const record = reader.object(input, path, ['sky', 'treatment']);
+	const record = reader.object(input, path, ['sky', 'treatment', 'reproduction']);
 	if (record === null) return undefined;
 	let sky: SceneSky | undefined;
 	if ('sky' in record) {
@@ -151,10 +203,16 @@ export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvir
 			);
 		} else treatment = raw as SceneTreatment;
 	}
-	if (sky === undefined && treatment === undefined) return undefined;
+	let reproduction: SceneReproduction | undefined;
+	if ('reproduction' in record) {
+		reproduction =
+			readReproduction(reader, record.reproduction, `${path}.reproduction`) ?? undefined;
+	}
+	if (sky === undefined && treatment === undefined && reproduction === undefined) return undefined;
 	return {
 		...(sky === undefined ? {} : { sky }),
 		...(treatment === undefined ? {} : { treatment }),
+		...(reproduction === undefined ? {} : { reproduction }),
 	};
 }
 

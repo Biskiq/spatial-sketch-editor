@@ -75,7 +75,14 @@ entry, so the list only shrinks.
 
 Every world surface renders with `NoToneMapping` at exposure 1.0, sRGB output and an `srgb-linear`
 working space, with `MeshLambertMaterial` as the artwork baseline. This is the accepted Gate A
-decision and stands.
+decision and stands as the **Calibrated** default.
+
+**Spatial reproduction (opt-in, `environment.reproduction`).** One presenter per renderer generation
+(`render/presentation/`) applies exposure `2^EV` and the registered max-channel shoulder, then the sRGB
+transfer once. Plain frames use Three's custom tone mapping in the single draw; the Stage's World-plus-
+ink frame grades the World in a half-float MSAA target and draws editor ink afterwards on the preserved
+depth, so ink is never graded. Exposure is a uniform: no optical key, capture or shadow rebuild.
+Snapshots and **This World** use the same transform; Studio and Paper stay Calibrated.
 
 - The material store reads that record and sets no tone mapping, exposure or output colour space.
 - `CANVAS_TONE_MAPPING` is named once and passed by the one shared Canvas host. That attribute is

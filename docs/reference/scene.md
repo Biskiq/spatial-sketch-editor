@@ -190,9 +190,10 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-The current Scene unit is format 18; format 17 lacked authored holes and format 18 requires every
-form generator's `holes` array. Another Scene version refuses with `unsupported_format_version`; no
-reader converts a Scene 12 cluster into a group or a pre-18 form into a pierced one.
+The current Scene unit is format 19; format 17 lacked authored holes, format 18 lacked the optional
+`environment.reproduction` display response, and format 19 reads both (every form generator's `holes`
+array is required). Another Scene version refuses with `unsupported_format_version`; no
+reader converts a Scene 12 cluster into a group or a pre-17 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;
 `penumbra` in `[0, 1]`. Point lights reject angle/penumbra; spot lights require angle. Editor-only
@@ -209,6 +210,10 @@ degrees against canonical radians.
 - Primitive dimensions must be finite and greater than zero (`invalid_dimension`).
 - **Allowed keys only.** An unknown property on a document, entity, cluster or resource is rejected,
   so a document carrying a retired field does not silently load.
+- **Display response** is optional `environment.reproduction`: absent is Calibrated; `{ kind: 'spatial-v1',
+  exposureEV }` (finite, `[-12,12]`, unknown keys refused) opts into the Spatial shoulder (`k = 0.75`) at
+  presentation. It is not an optical input. `scene-reproduction-set` writes it; Calibrated removes only
+  the field, and every Sky, Look and Treatment writer carries it through. Scene format is 19.
 - **World presentation** is optional `environment`. Sky records provenance (`preset`), time in
   `[0,24)`, noon heading in `[0,360)` clockwise from world −Z, noon elevation (`arcHeight`) in
   `[20,80]`, haze percentage `[0,100]`, exposure EV `[-2,2]`, softness and Moon strength `[0,1]`.

@@ -179,7 +179,7 @@ describe('the interactive inspection', () => {
 	it('refuses without a frame', async () => {
 		rig = harness();
 		const world = (anchorWorld: readonly [number, number, number] | null, acceptedRevision = '1') => ({
-			world: { acceptedRevision, anchorWorld, sky: null, frame: {}, lights: [], treatment: undefined } as never
+			world: { acceptedRevision, anchorWorld, sky: null, frame: {}, lights: [], treatment: undefined, display: { kind: 'calibrated' } } as never
 		});
 		const cases: [Partial<InspectionRequest>, string][] = [
 			[{ sizePx: [0, 8] }, 'invalid-size'],

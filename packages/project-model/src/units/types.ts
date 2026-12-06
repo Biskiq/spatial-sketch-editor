@@ -12,7 +12,7 @@
  * imported by the project-model root barrel: an F.2 envelope is reached through
  * its own package subpath.
  *
- * The Scene unit is Camera-free Scene 18: the world-local record grammar
+ * The Scene unit is Camera-free Scene 19: the world-local record grammar
  * (textures, materials, entities, clusters), the authored Look (palette, Sky and
  * Treatment) with the navigation graph moved out to the Camera and Experience
  * units, and native forms admitted as entities. The Camera unit keeps the
@@ -42,15 +42,31 @@ import type {
 	SceneTextureAsset,
 } from '../scene';
 import type { SceneSurfaceFinish } from '../scene';
-import { SCENE_PALETTE_MAX_SLOTS, SCENE_SKY_PRESETS, SCENE_TREATMENTS } from '../scene';
+import {
+	SCENE_PALETTE_MAX_SLOTS,
+	SCENE_REPRODUCTION_EV_MAX,
+	SCENE_REPRODUCTION_EV_MIN,
+	SCENE_REPRODUCTION_KINDS,
+	SCENE_SKY_PRESETS,
+	SCENE_TREATMENTS,
+} from '../scene';
 
-export { SCENE_PALETTE_MAX_SLOTS, SCENE_SKY_PRESETS, SCENE_TREATMENTS };
+export {
+	SCENE_PALETTE_MAX_SLOTS,
+	SCENE_REPRODUCTION_EV_MAX,
+	SCENE_REPRODUCTION_EV_MIN,
+	SCENE_REPRODUCTION_KINDS,
+	SCENE_SKY_PRESETS,
+	SCENE_TREATMENTS,
+};
 export type {
 	SceneColor,
 	SceneEnvironment,
 	ScenePaletteSlot,
 	SceneSky,
 	SceneSkyPreset,
+	SceneReproduction,
+	SceneReproductionKind,
 	SceneTreatment,
 } from '../scene';
 
@@ -59,7 +75,7 @@ export const UNIT_ENVELOPE_FORMAT_VERSION = 1 as const;
 
 /** Admitted unit versions (AM-2). Layout tracks the landed wall-first format. */
 export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-export const SCENE_UNIT_FORMAT_VERSION = 18 as const;
+export const SCENE_UNIT_FORMAT_VERSION = 19 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
 export const RESOURCE_UNIT_FORMAT_VERSION = 6 as const;
