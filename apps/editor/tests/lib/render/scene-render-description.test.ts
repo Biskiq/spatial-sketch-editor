@@ -73,8 +73,9 @@ const FORM_ENTITY: SceneEntity = {
 				{ key: 2, u: 1, v: 0, smooth: false },
 				{ key: 3, u: 1, v: 0.5, smooth: false },
 				{ key: 4, u: 0, v: 0.5, smooth: false }
-			]
-		},
+			],
+			holes: []
+			},
 		scale: [1, 1, 1],
 		nextKey: 5
 	}

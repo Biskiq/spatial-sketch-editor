@@ -50,6 +50,7 @@
 
 	type Footprint = {
 		readonly outline: readonly (readonly [number, number])[];
+		readonly holes: readonly (readonly (readonly [number, number])[])[];
 		readonly width: number;
 		readonly depth: number;
 	};
@@ -118,10 +119,17 @@
 			maxZ = Math.max(maxZ, z);
 		}
 		if (![minX, maxX, minZ, maxZ].every(Number.isFinite)) return null;
-		return { outline, width: maxX - minX, depth: maxZ - minZ };
+		return {
+			outline,
+			holes: mesh.footprintHoles.map((ring) =>
+				ring.map(([x, z]) => [x, z] as const),
+			),
+			width: maxX - minX,
+			depth: maxZ - minZ,
+		};
 	}
 
-	function silhouettePoints(footprint: Footprint): string {
+	function silhouettePath(footprint: Footprint): string {
 		let minX = Infinity;
 		let maxX = -Infinity;
 		let minZ = Infinity;
@@ -135,8 +143,15 @@
 		const span = Math.max(maxX - minX, maxZ - minZ, 0.001);
 		const pad = span * 0.08;
 		const scale = 100 / (span + pad * 2);
-		return footprint.outline
-			.map(([x, z]) => `${((x - minX + pad) * scale).toFixed(2)},${((z - minZ + pad) * scale).toFixed(2)}`)
+		const ring = (points: readonly (readonly [number, number])[]): string =>
+			points
+				.map(
+					([x, z]) =>
+						`${((x - minX + pad) * scale).toFixed(2)},${((z - minZ + pad) * scale).toFixed(2)}`,
+				)
+				.join(' ');
+		return [ring(footprint.outline), ...footprint.holes.map(ring)]
+			.map((points) => `M${points.replaceAll(' ', ' L')} Z`)
 			.join(' ');
 	}
 
@@ -324,7 +339,7 @@
 						{#if footprint}
 							<div class="footprint">
 								<svg viewBox="0 0 100 100" role="img" aria-label={`Footprint ${footprint.width.toFixed(3)} by ${footprint.depth.toFixed(3)} metres`}>
-									<polygon points={silhouettePoints(footprint)} />
+									<path d={silhouettePath(footprint)} fill-rule="evenodd" />
 								</svg>
 								<span>{footprint.width.toFixed(3)} × {footprint.depth.toFixed(3)} m</span>
 							</div>
@@ -460,7 +475,7 @@
 		border: 1px solid #3d3747;
 		border-radius: 0.25rem;
 	}
-	.footprint polygon {
+	.footprint path {
 		fill: rgb(201 169 255 / 35%);
 		stroke: #c9a9ff;
 		stroke-width: 1.5;

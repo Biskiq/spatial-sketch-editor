@@ -47,7 +47,8 @@ const FORM: SceneFormSource = {
 			{ key: 11, u: 2.25, v: 1.5, smooth: false },
 			{ key: 12, u: 0, v: 1.5, smooth: true }
 		],
-		extent: 0.75
+		extent: 0.75,
+		holes: []
 	},
 	scale: [1, 1.7, 0.8],
 	nextKey: 13
@@ -55,7 +56,7 @@ const FORM: SceneFormSource = {
 
 function payload(overrides: Partial<FormLibraryPayload> = {}): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: FORM,
@@ -136,6 +137,33 @@ describe('form library payload', () => {
 		);
 	});
 
+	it('round-trips authored hole loops through the canonical payload', () => {
+		const holes = [
+			{
+				key: 13,
+				outline: [
+					{ key: 14, u: 0.5, v: 0.4, smooth: false },
+					{ key: 15, u: 1.5, v: 0.4, smooth: false },
+					{ key: 16, u: 1.5, v: 1, smooth: false },
+					{ key: 17, u: 0.5, v: 1, smooth: false }
+				]
+			}
+		];
+		const item = payload({
+			form: {
+				...FORM,
+				generator: { ...FORM.generator, holes: [...holes] },
+				nextKey: 18
+			}
+		});
+		const read = readFormLibraryPayload(JSON.parse(JSON.stringify(item)));
+		expect(read.success).toBe(true);
+		if (!read.success) return;
+		expect(read.payload.form.generator.holes).toEqual(holes);
+		expect(read.payload.form.nextKey).toBe(18);
+		expect(canonicalFormLibraryPayload(read.payload).form.generator.holes).toEqual(holes);
+	});
+
 	it('copies an accepted form entity source exactly, including smooth anchors and scale', () => {
 		const item = formLibraryPayloadFromEntity(source());
 		expect(item.form).toEqual(FORM);
@@ -150,7 +178,7 @@ describe('form library payload', () => {
 		expect(unknown.success).toBe(false);
 		if (!unknown.success) expect(unknown.issues.map((issue) => issue.code)).toContain('unknown_property');
 
-		const other = readFormLibraryPayload({ ...payload(), formatVersion: 2 });
+		const other = readFormLibraryPayload({ ...payload(), formatVersion: 3 });
 		expect(other.success).toBe(false);
 		if (!other.success) expect(other.issues.map((issue) => issue.code)).toContain('unsupported_format_version');
 

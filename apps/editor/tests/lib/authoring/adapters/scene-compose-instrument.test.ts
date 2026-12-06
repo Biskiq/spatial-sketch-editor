@@ -122,9 +122,9 @@ const MODEL_SNAPSHOT = attachUnitStageSource(
 				data: { formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials: [], entities: [MODEL] }
 			},
 			resources: {
-				header: { formatVersion: 5, contentRevision: 'sha256-resources' },
+				header: { formatVersion: 6, contentRevision: 'sha256-resources' },
 				data: {
-					formatVersion: 5,
+					formatVersion: 6,
 					resources: [MODEL_RESOURCE, shippedModelResourceEntry('paris-salon-chair')!.resource]
 				}
 			}
@@ -289,8 +289,10 @@ describe('Scene Compose — truthful capability and captured subject', () => {
 	});
 
 	it('keeps a catalogue arm across readings until a saved form explicitly replaces it', async () => {
-		const payload = canonicalFormLibraryPayload({formatVersion: 1, kind: 'form', name: 'Saved plinth', form: {generator: {kind: 'extrude', plane: 'plan', extent: 0.4, outline: [{key:1,u:0,v:0,smooth:false},{key:2,u:1,v:0,smooth:false},{key:3,u:1,v:1,smooth:false},{key:4,u:0,v:1,smooth:false}]},scale:[1,1,1],nextKey:5},materialId:'plaster-warm',castShadow:true,receiveShadow:true});
-		const item = {id:'11111111-1111-4111-8111-111111111111',name:payload.name,kind:'form' as const,formatVersion:1,contentId:`sha256-${'a'.repeat(64)}`,createdAt:'2026-10-31T12:00:00Z'};
+		const payload = canonicalFormLibraryPayload({formatVersion: 2, kind: 'form', name: 'Saved plinth', form: {generator: {kind: 'extrude', plane: 'plan', extent: 0.4, outline: [{key:1,u:0,v:0,smooth:false},{key:2,u:1,v:0,smooth:false},{key:3,u:1,v:1,smooth:false},{key:4,u:0,v:1,smooth:false}],
+		holes: []
+		},scale:[1,1,1],nextKey:5},materialId:'plaster-warm',castShadow:true,receiveShadow:true});
+		const item = {id:'11111111-1111-4111-8111-111111111111',name:payload.name,kind:'form' as const,formatVersion:2,contentId:`sha256-${'a'.repeat(64)}`,createdAt:'2026-10-31T12:00:00Z'};
 		vi.spyOn(formLibrary, 'createFormLibraryClient').mockReturnValue({list:vi.fn(async()=>[item]),read:vi.fn(async()=>({payload,contentId:item.contentId})),save:vi.fn(),remove:vi.fn()});
 		const first = composeSpies().session;
 		const second = composeSpies().session;

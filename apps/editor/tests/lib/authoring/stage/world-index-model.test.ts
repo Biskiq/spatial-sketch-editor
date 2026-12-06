@@ -138,7 +138,7 @@ it('groups accepted resting and lifted Scene contacts and restores Free visibili
 	const { acceptedSceneRoomMembership } = await import('$lib/authoring/adapters/scene/room-membership');
 	const layout = twoRooms();
 	const box = (id: string, y: number) => ({ id, kind: 'primitive', name: id, primitive: 'box', dimensions: { width: 1, height: 1, depth: 1 }, position: [1, y, 1], rotation: [0,0,0] });
-	const native = { id: 'native', kind: 'form', name: 'Native', position: [1,0,1], rotation:[0,0,0], form: { generator: { kind:'extrude', plane:'plan', extent:1, outline:[{key:1,u:0,v:0,smooth:false},{key:2,u:1,v:0,smooth:false},{key:3,u:1,v:1,smooth:false},{key:4,u:0,v:1,smooth:false}] }, scale:[1,1,1], nextKey:5 } };
+	const native = { id: 'native', kind: 'form', name: 'Native', position: [1,0,1], rotation:[0,0,0], form: { generator: { kind:'extrude', plane:'plan', extent:1, outline:[{key:1,u:0,v:0,smooth:false},{key:2,u:1,v:0,smooth:false},{key:3,u:1,v:1,smooth:false},{key:4,u:0,v:1,smooth:false}], holes: [] }, scale:[1,1,1], nextKey:5 } };
 	const envelope = {
 		units: {
 			layout: { header: { contentRevision: 'accepted-layout' }, data: layout },

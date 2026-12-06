@@ -1,11 +1,13 @@
 import {
+	canonicalizeHoleWinding,
 	canonicalizeWinding,
 	evaluateProfile,
-	extrudeProfile,
 	GeometryCoreError,
+	HOLE_LIMITS,
 	PROFILE_LIMITS,
 	validateProfile,
 	type ProfileAnchor,
+	type ProfileHole,
 } from '@portfolio/geometry-core';
 import { type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { evaluateSceneForm, sceneFormContactMinY } from '../../form';
@@ -15,6 +17,7 @@ import {
 	type MaterialId,
 	type SceneEntity,
 	type SceneFormEntity,
+	type SceneFormHole,
 	type SceneFormPlane,
 	type Vec3,
 } from '../../scene';
@@ -27,6 +30,7 @@ import {
 	CONTACT_TOLERANCE_METERS,
 	FORM_SCALE_SCOPE_FIELD,
 	FORM_GENERATOR_SCOPE_FIELD,
+	FORM_NEXT_KEY_SCOPE_FIELD,
 } from './types';
 import { finalizeSceneCandidate } from '../record-scope';
 import { type SceneSupportChoice } from '../support';
@@ -48,6 +52,13 @@ export function planCreateForm(input: {
 	readonly entityId: string;
 	readonly plane: SceneFormPlane;
 	readonly outline: readonly { readonly u: number; readonly v: number; readonly smooth: boolean }[];
+	readonly holes?: readonly {
+		readonly outline: readonly {
+			readonly u: number;
+			readonly v: number;
+			readonly smooth: boolean;
+		}[];
+	}[];
 	readonly extent: number;
 	readonly position: Vec3;
 	readonly yaw: number;
@@ -64,6 +75,12 @@ export function planCreateForm(input: {
 			`A form outline needs ${PROFILE_LIMITS.minAnchors}–${PROFILE_LIMITS.maxAnchors} anchors.`,
 			['outline'],
 		);
+	}
+	if (
+		input.holes !== undefined &&
+		(!Array.isArray(input.holes) || input.holes.length > HOLE_LIMITS.maxHoles)
+	) {
+		return invalid(`A form admits at most ${HOLE_LIMITS.maxHoles} holes.`, ['holes']);
 	}
 	if (
 		input.position.length !== 3 ||
@@ -103,9 +120,9 @@ export function planCreateForm(input: {
 			...first.anchorKeys.map((key) => String(key)),
 		]);
 	}
-	let evaluated;
+	let outer: ReturnType<typeof evaluateProfile>;
 	try {
-		evaluated = evaluateProfile(canonical);
+		outer = evaluateProfile(canonical);
 	} catch (error) {
 		return invalid(
 			error instanceof GeometryCoreError
@@ -115,33 +132,76 @@ export function planCreateForm(input: {
 		);
 	}
 
-	const centreU = (evaluated.bounds.minU + evaluated.bounds.maxU) / 2;
+	// New hole loops and their anchors receive fresh keys from the form's one
+	// monotonic allocator, after the outer ring's ring-order keys. A clockwise
+	// drawn hole is canonicalized before allocation, never inferred.
+	const holes: ProfileHole[] = [];
+	let nextKey = canonical.length + 1;
+	for (const [index, hole] of (input.holes ?? []).entries()) {
+		if (!Array.isArray(hole.outline) || hole.outline.length < PROFILE_LIMITS.minAnchors) {
+			return invalid(`Hole ${index + 1} needs at least three anchors.`, ['holes']);
+		}
+		if (hole.outline.length > PROFILE_LIMITS.maxAnchors) {
+			return invalid(`Hole ${index + 1} has too many anchors.`, ['holes']);
+		}
+		const holeProvisional: ProfileAnchor[] = hole.outline.map(
+			(
+				anchor: { readonly u: number; readonly v: number; readonly smooth: boolean },
+				anchorIndex: number,
+			) => ({
+				key: anchorIndex + 1,
+				u: anchor.u,
+				v: anchor.v,
+				smooth: anchor.smooth,
+			}),
+		);
+		const canonicalHole = canonicalizeHoleWinding(holeProvisional).map((anchor, anchorIndex) => ({
+			...anchor,
+			key: nextKey + 1 + anchorIndex,
+		}));
+		holes.push({ key: nextKey, outline: canonicalHole });
+		nextKey += 1 + canonicalHole.length;
+	}
+
+	// The outer ring alone supplies the recentring bounds; every hole is shifted
+	// by the same plane offset so it keeps its drawn position.
+	const centreU = (outer.bounds.minU + outer.bounds.maxU) / 2;
 	const centreV =
-		input.plane === 'plan'
-			? (evaluated.bounds.minV + evaluated.bounds.maxV) / 2
-			: evaluated.bounds.minV;
-	const outline = canonical.map((anchor) => ({
+		input.plane === 'plan' ? (outer.bounds.minV + outer.bounds.maxV) / 2 : outer.bounds.minV;
+	const shiftedOuter = canonical.map((anchor) => ({
 		...anchor,
 		u: anchor.u - centreU,
 		v: anchor.v - centreV,
 	}));
-	let shifted;
-	try {
-		shifted = evaluateProfile(outline);
-		// The same limits the renderer and every resize enforce; a form that could
-		// never render must not become accepted source.
-		extrudeProfile({
-			profile: shifted,
-			extent: input.extent,
-			scale: [1, 1, 1],
+	const shiftedHoles: SceneFormHole[] = holes.map((hole) => ({
+		key: hole.key,
+		outline: hole.outline.map((anchor) => ({
+			...anchor,
+			u: anchor.u - centreU,
+			v: anchor.v - centreV,
+		})),
+	}));
+
+	const form: SceneFormEntity['form'] = {
+		generator: {
+			kind: 'extrude',
 			plane: input.plane,
-		});
+			outline: shiftedOuter,
+			extent: input.extent,
+			holes: shiftedHoles,
+		},
+		scale: [1, 1, 1],
+		nextKey,
+	};
+	let mesh;
+	try {
+		mesh = evaluateSceneForm(form);
 	} catch (error) {
 		return invalid(
 			error instanceof GeometryCoreError
 				? error.message
 				: 'The form body is outside the admitted limits.',
-			['outline', 'extent'],
+			['outline', 'extent', 'holes'],
 		);
 	}
 
@@ -158,23 +218,13 @@ export function planCreateForm(input: {
 	const support = resolveSupport(input.context, point, null, input.choice);
 	if (support.kind !== 'resolved') return support;
 
-	const contact = input.plane === 'plan' ? 0 : shifted.bounds.minV;
 	const entity: SceneFormEntity = {
 		kind: 'form',
 		id: input.entityId,
 		name: input.name,
-		position: [point[0], support.support.elevation - contact, point[1]],
+		position: [point[0], support.support.elevation - mesh.contactMinY, point[1]],
 		rotation: [0, input.yaw, 0],
-		form: {
-			generator: {
-				kind: 'extrude',
-				plane: input.plane,
-				outline,
-				extent: input.extent,
-			},
-			scale: [1, 1, 1],
-			nextKey: outline.length + 1,
-		},
+		form,
 		materialId: input.materialId,
 		castShadow: true,
 		receiveShadow: true,
@@ -364,15 +414,11 @@ export function planSetFormSize(input: {
 			'scale',
 		]);
 	}
-	let profile;
+	let mesh;
 	try {
-		profile = evaluateProfile(entity.form.generator.outline);
-		extrudeProfile({
-			profile,
-			extent: entity.form.generator.extent,
-			scale,
-			plane: entity.form.generator.plane,
-		});
+		// The whole-object size is validated at the *new* scale: feature separation
+		// is an evaluated-metre promise, so a scale that collapses it refuses.
+		mesh = evaluateSceneForm({ ...entity.form, scale: [scale[0], scale[1], scale[2]] });
 	} catch (error) {
 		return invalid(
 			error instanceof GeometryCoreError
@@ -381,9 +427,15 @@ export function planSetFormSize(input: {
 			['scale'],
 		);
 	}
-	const contact = entity.form.generator.plane === 'plan' ? 0 : profile.bounds.minV;
-	const currentContact = contact * entity.form.scale[1];
-	const nextContact = contact * scale[1];
+	const currentContact = sceneFormContactMinY(entity.form);
+	if (currentContact === null) {
+		return refusal(
+			'unsupported-transform',
+			`Entity "${entity.id}" has no honest floor contact, so a size edit cannot own its placement.`,
+			[entity.id],
+		);
+	}
+	const nextContact = entity.form.generator.plane === 'plan' ? 0 : mesh.contactMinY;
 	const rest = restSupport(input.context, entity, currentContact, input.choice);
 	if (rest.kind !== 'resolved') return rest;
 	const support = { support: rest.support };
@@ -429,144 +481,12 @@ export function planSetFormSize(input: {
  * later capabilities; a payload that tries either refuses instead of allocating
  * a key or inventing a new source.
  */
-export function planSetFormProfile(input: {
-	readonly context: SceneOperationContext;
-	readonly entityId: string;
-	readonly outline: readonly {
-		readonly key: number;
-		readonly u: number;
-		readonly v: number;
-		readonly smooth: boolean;
-	}[];
-	readonly extent: number;
-	readonly choice?: SceneSupportChoice | undefined;
-}): SceneOperationResult {
-	const target = readObject(input.context.scene, input.entityId);
-	if (target.kind !== 'object') return target;
-	if (target.entity.kind !== 'form') {
-		return refusal(
-			'unsupported-transform',
-			`Entity "${input.entityId}" is not a native form; only a form has an editable outline.`,
-			[input.entityId],
-		);
-	}
-	const entity = target.entity;
-	const existingOutline = entity.form.generator.outline;
-	if (!Array.isArray(input.outline) || input.outline.length !== existingOutline.length) {
-		return invalid(
-			`A profile revision keeps the form's ${existingOutline.length} existing anchors; adding or removing anchors is later work.`,
-			['outline', 'anchor-count'],
-		);
-	}
-	for (let index = 0; index < input.outline.length; index += 1) {
-		const anchor = input.outline[index];
-		const existing = existingOutline[index]!;
-		if (anchor === null || typeof anchor !== 'object' || anchor.key !== existing.key) {
-			return invalid(
-				'A profile revision keeps every existing outline key in its existing ring order; keys are never added, removed or reordered.',
-				['outline', 'keys'],
-			);
-		}
-	}
-	if (
-		!Number.isFinite(input.extent) ||
-		input.extent < PROFILE_LIMITS.minExtentMeters ||
-		input.extent > PROFILE_LIMITS.maxExtentMeters
-	) {
-		return invalid(
-			`A form extent must be finite and within [${PROFILE_LIMITS.minExtentMeters}, ${PROFILE_LIMITS.maxExtentMeters}] m.`,
-			['extent'],
-		);
-	}
-
-	const outline: ProfileAnchor[] = input.outline.map((anchor) => ({
-		key: anchor.key,
-		u: anchor.u,
-		v: anchor.v,
-		smooth: anchor.smooth,
-	}));
-	if (
-		input.extent === entity.form.generator.extent &&
-		outline.every((anchor, index) => {
-			const existing = existingOutline[index]!;
-			return (
-				anchor.u === existing.u && anchor.v === existing.v && anchor.smooth === existing.smooth
-			);
-		})
-	) {
-		return refusal('no_op', `Entity "${entity.id}" already has this outline and extent.`, [
-			'outline',
-			'extent',
-		]);
-	}
-
-	const issues = validateProfile(outline);
-	if (issues.length > 0) {
-		const first = issues[0]!;
-		return invalid(`The form outline refuses: ${first.code}.`, [
-			first.code,
-			...first.anchorKeys.map((key) => String(key)),
-		]);
-	}
-	let profile;
-	try {
-		profile = evaluateProfile(outline);
-		extrudeProfile({
-			profile,
-			extent: input.extent,
-			scale: entity.form.scale,
-			plane: entity.form.generator.plane,
-		});
-	} catch (error) {
-		return invalid(
-			error instanceof GeometryCoreError
-				? error.message
-				: 'The revised form body is outside the admitted limits.',
-			['outline', 'extent'],
-		);
-	}
-
-	const plane = entity.form.generator.plane;
-	const currentContact = sceneFormContactMinY(entity.form);
-	if (currentContact === null) {
-		return refusal(
-			'unsupported-transform',
-			`Entity "${entity.id}" has no honest floor contact, so a profile revision cannot own its placement.`,
-			[entity.id],
-		);
-	}
-	const nextContact = plane === 'plan' ? 0 : profile.bounds.minV * entity.form.scale[1];
-	const rest = restSupport(input.context, entity, currentContact, input.choice);
-	if (rest.kind !== 'resolved') return rest;
-
-	const next: SceneEntity = {
-		...entity,
-		position: [
-			entity.position[0],
-			rest.support.elevation + rest.lift - nextContact,
-			entity.position[2],
-		],
-		form: {
-			...entity.form,
-			generator: {
-				...entity.form.generator,
-				outline: outline.map((anchor) => ({ ...anchor })),
-				extent: input.extent,
-			},
-		},
-	};
-	return finalize({
-		context: input.context,
-		operationKind: 'set-form-profile',
-		next,
-		fields: ['form', 'position'],
-		scope: {
-			changedEntityIds: [entity.id],
-			changedEntityFields: [FORM_GENERATOR_SCOPE_FIELD, 'position[1]'],
-			createdEntityIds: [],
-			removedEntityIds: [],
-		},
-		correspondence: [{ relation: 'preserved', entityId: entity.id }],
-		support: rest.support,
-	});
-}
+/**
+ * Resolve a complete replacement hole list against the accepted source.
+ *
+ * Existing loops keep their identity, anchor keys and ring order; a loop's
+ * vertices may move. Removing a loop is admitted. A new loop and every one of
+ * its anchors must use keys at or above the accepted `nextKey`, so a redraw
+ * never reuses an identity, and existing loops stay before new ones so source
+ * order stays canonical.
+ */

@@ -192,8 +192,9 @@ const NATIVE_FORM = {
 				{ key: 3, u: 1, v: 1, smooth: false },
 				{ key: 4, u: 0, v: 1, smooth: false }
 			],
-			extent: 0.6
-		},
+			extent: 0.6,
+			holes: []
+			},
 		scale: [1, 1, 1],
 		nextKey: 5
 	},
@@ -216,8 +217,8 @@ test('a Scene unit carrying a native form saves canonically and reloads identica
 		[projectId]
 	);
 	// Save stores the captured canonical bytes at the admitted unit versions.
-	assert.equal(SCENE_UNIT_FORMAT_VERSION, 17);
-	assert.equal(RESOURCE_UNIT_FORMAT_VERSION, 5);
+	assert.equal(SCENE_UNIT_FORMAT_VERSION, 18);
+	assert.equal(RESOURCE_UNIT_FORMAT_VERSION, 6);
 	const storedScene = stored.rows[0].document.units.scene;
 	const canonicalScene = JSON.parse(request.capture.canonicalJson).units.scene;
 	assert.equal(storedScene.header.formatVersion, SCENE_UNIT_FORMAT_VERSION);

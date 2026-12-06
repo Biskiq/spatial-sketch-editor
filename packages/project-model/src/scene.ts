@@ -52,6 +52,7 @@ export type {
 	ScenePrimitiveEntity,
 	SceneFormPlane,
 	SceneFormAnchor,
+	SceneFormHole,
 	SceneFormSource,
 	SceneFormEntity,
 	SceneLightEntity,

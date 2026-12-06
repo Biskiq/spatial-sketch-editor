@@ -136,8 +136,9 @@ function rotatedForm(): SceneEntity {
 					{ key: 3, u: 1, v: 1, smooth: false },
 					{ key: 4, u: 0, v: 1, smooth: false }
 				],
-				extent: 1
-			},
+				extent: 1,
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		},

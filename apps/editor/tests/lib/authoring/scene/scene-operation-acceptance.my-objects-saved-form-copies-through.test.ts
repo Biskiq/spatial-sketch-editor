@@ -683,7 +683,7 @@ describe('My Objects saved form copies through the F.4 coordinator', () => {
 			);
 
 		expect((await attempt({ item, contactMinY: contactMinY + 0.25 })).kind).toBe('rejected');
-		expect((await attempt({ item: { ...item, formatVersion: 2 } })).kind).toBe('rejected');
+		expect((await attempt({ item: { ...item, formatVersion: 3 } })).kind).toBe('rejected');
 		expect(
 			(
 				await attempt({

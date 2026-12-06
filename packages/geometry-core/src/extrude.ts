@@ -4,15 +4,37 @@
  * The result is source-independent output: positions are local metres, indices
  * form a closed outward-oriented 2-manifold, `regions` names the base cap, the
  * top cap and one side run per profile segment, and the result carries bounds,
- * an XZ footprint ring and the floor contact. Normals and UVs are render
- * derivatives computed outside this package.
+ * an XZ footprint ring (with explicit hole rings), the closed-loop metadata and
+ * the floor contact. Normals and UVs are render derivatives computed outside
+ * this package.
+ *
+ * A profile may carry authored holes. Caps are triangulated over the combined
+ * rings, each loop's sides use that loop's own winding and arclength, and the
+ * result is checked for exact boundary conformity, one-shot analytic volume and
+ * geometric edge closure before it is admitted. An unmodified form evaluates to
+ * the same positions, indices and regions as before holes existed.
  */
 import { GeometryCoreError } from './errors';
 import { PROFILE_LIMITS, type EvaluatedProfile } from './profile';
+import { firstLoopSeparationIssue, HOLE_LIMITS } from './profile-holes';
+import { appendSideMesh } from './extrude-sides';
 
 export type FormBounds = {
 	readonly min: readonly [number, number, number];
 	readonly max: readonly [number, number, number];
+};
+
+/** One closed loop of the evaluated body, in emitted-vertex terms. */
+export type FormMeshLoop = {
+	readonly kind: 'outer' | 'hole';
+	/** The hole identity; `0` for the outer outline. */
+	readonly key: number;
+	/** First combined cap point of this loop. */
+	readonly pointStart: number;
+	readonly pointCount: number;
+	/** First side triangle of this loop, and how many it owns. */
+	readonly triangleStart: number;
+	readonly triangleCount: number;
 };
 
 export type FormMesh = {
@@ -21,15 +43,31 @@ export type FormMesh = {
 	/** Triangles into `positions`. */
 	readonly indices: Uint32Array;
 	/**
-	 * One region per triangle: `0` base cap, `1` top cap, `2 + segmentIndex` a
-	 * side. `segmentKeys[segmentIndex]` is the outline edge key it belongs to.
+	 * One region per triangle: `0` base cap, `1` top cap, `2 + runIndex` a
+	 * side. Runs follow loop order (outer first, then each hole); a run is one
+	 * segment of its loop in that loop's own direction.
 	 */
 	readonly regions: Uint32Array;
-	/** One outline edge key per profile point; safe integers, never truncated. */
+	/** One outline edge key per combined cap point; safe integers, never truncated. */
 	readonly segmentKeys: Float64Array;
+	/** Combined cap points: outer ring first, then each hole ring. */
+	readonly profilePointCount: number;
+	/** Base plus top cap vertices; every later vertex is a side vertex. */
+	readonly capVertexCount: number;
+	/** The outer loop first, then one loop per hole. */
+	readonly loops: readonly FormMeshLoop[];
+	/**
+	 * Per emitted vertex: its loop index, or `-1` for a cap vertex. Side UVs
+	 * read `vertexArclength` in metres; caps use their profile-plane position.
+	 */
+	readonly vertexLoop: Int32Array;
+	/** Per emitted vertex: the loop arclength at that side vertex, in metres. */
+	readonly vertexArclength: Float64Array;
 	readonly bounds: FormBounds;
 	/** XZ footprint ring in local metres, counter-clockwise. */
 	readonly footprint: readonly (readonly [number, number])[];
+	/** Inner XZ rings of the plan footprint; empty for elevation forms. */
+	readonly footprintHoles: readonly (readonly (readonly [number, number])[])[];
 	/** Lowest local Y of the body. */
 	readonly contactMinY: number;
 };
@@ -60,17 +98,39 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 	if (count < PROFILE_LIMITS.minAnchors) {
 		throw new GeometryCoreError('An evaluated profile needs at least three points.');
 	}
+	if (count > PROFILE_LIMITS.maxEvaluatedPoints) {
+		throw new GeometryCoreError('An evaluated profile exceeds the admitted point count.');
+	}
+	const loops = profile.loops;
+	if (loops.length === 0 || loops[0]!.kind !== 'outer') {
+		throw new GeometryCoreError('An evaluated profile needs its outer loop.');
+	}
 
 	const [scaleX, scaleY, scaleZ] = scale;
+	const [scaleU, scaleV] = plane === 'plan' ? [scaleX, scaleZ] : [scaleX, scaleY];
 	const width = (profile.bounds.maxU - profile.bounds.minU) * scaleX;
-	const depth = (profile.bounds.maxV - profile.bounds.minV) * scaleZ;
+	if (profile.holes.length > 0) {
+		const separation = firstLoopSeparationIssue(
+			profile.points,
+			loops,
+			profile.pointEdgeKeys,
+			scaleU,
+			scaleV,
+		);
+		if (separation !== null) {
+			throw new GeometryCoreError(
+				`The pierced profile refuses: ${HOLE_LIMITS.minSeparationMeters} m feature separation (${separation.join(', ')}).`,
+				[{ code: 'hole-touching', anchorKeys: separation }],
+			);
+		}
+	}
 	const height =
 		plane === 'plan' ? extent * scaleY : (profile.bounds.maxV - profile.bounds.minV) * scaleY;
-	const thickness = plane === 'plan' ? depth : height;
+	const thickness = plane === 'plan' ? scaleZ : height;
 	assertScaledDimension(width, 'width');
 	if (plane === 'plan') {
 		assertScaledDimension(height, 'height');
-		assertScaledDimension(depth, 'depth');
+		assertScaledDimension((profile.bounds.maxV - profile.bounds.minV) * scaleZ, 'depth');
 	} else {
 		assertScaledDimension(height, 'height');
 		assertScaledDimension(extent * scaleZ, 'depth');
@@ -82,6 +142,8 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 	const positions: number[] = [];
 	const indices: number[] = [];
 	const regions: number[] = [];
+	const vertexLoop: number[] = [];
+	const vertexArclength: number[] = [];
 
 	// Cap vertices are separate from side vertices so ordinary vertex normals
 	// stay flat on each cap and crease only where the source requires it.
@@ -93,6 +155,8 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		} else {
 			positions.push(u * scaleX, v * scaleY, 0);
 		}
+		vertexLoop.push(-1);
+		vertexArclength.push(0);
 	}
 	const topStart = count;
 	for (let index = 0; index < count; index += 1) {
@@ -103,12 +167,14 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		} else {
 			positions.push(u * scaleX, v * scaleY, extent * scaleZ);
 		}
+		vertexLoop.push(-1);
+		vertexArclength.push(0);
 	}
 
-	// Plan: a positively oriented profile triangle faces −Y at the base, so the
+	// Plan: a positively oriented outer triangle faces −Y at the base, so the
 	// base keeps profile order and the top reverses it. Elevation: it faces +Z,
-	// so the top keeps profile order and the base reverses it.
-	const baseStart = 0;
+	// so the top keeps profile order and the base reverses it. Hole rings share
+	// the outer ring's orientation after `earcut`.
 	const topIndexStart = topStart;
 	for (let triangle = 0; triangle < profile.triangles.length; triangle += 3) {
 		const a = profile.triangles[triangle]!;
@@ -120,69 +186,31 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 			indices.push(topIndexStart + a, topIndexStart + c, topIndexStart + b);
 			regions.push(1);
 		} else {
-			indices.push(a + baseStart, c + baseStart, b + baseStart);
+			indices.push(a, c, b);
 			regions.push(0);
 			indices.push(topIndexStart + a, topIndexStart + b, topIndexStart + c);
 			regions.push(1);
 		}
 	}
 
-	// Side vertices: shared along smooth-anchor samples, duplicated at straight
-	// anchors so normals crease at corners and stay smooth along curves.
-	const startBottom = new Uint32Array(count);
-	const startTop = new Uint32Array(count);
-	const endBottom = new Uint32Array(count);
-	const endTop = new Uint32Array(count);
-	for (let index = 0; index < count; index += 1) {
-		const u = profile.points[index * 2]!;
-		const v = profile.points[index * 2 + 1]!;
-		const bottom = plane === 'plan' ? [u * scaleX, 0, v * scaleZ] : [u * scaleX, v * scaleY, 0];
-		const top =
-			plane === 'plan'
-				? [u * scaleX, extent * scaleY, v * scaleZ]
-				: [u * scaleX, v * scaleY, extent * scaleZ];
-		const crease = profile.pointCreases[index] === 1;
-		const startBottomIndex = positions.length / 3;
-		positions.push(...bottom);
-		const startTopIndex = positions.length / 3;
-		positions.push(...top);
-		if (crease) {
-			const endBottomIndex = positions.length / 3;
-			positions.push(...bottom);
-			const endTopIndex = positions.length / 3;
-			positions.push(...top);
-			startBottom[index] = startBottomIndex;
-			startTop[index] = startTopIndex;
-			endBottom[index] = endBottomIndex;
-			endTop[index] = endTopIndex;
-		} else {
-			startBottom[index] = startBottomIndex;
-			startTop[index] = startTopIndex;
-			endBottom[index] = startBottomIndex;
-			endTop[index] = startTopIndex;
-		}
-	}
+	const meshLoops = appendSideMesh({
+		profile,
+		loops,
+		plane,
+		scaleX,
+		scaleY,
+		scaleZ,
+		scaleU,
+		scaleV,
+		extent,
+		positions,
+		indices,
+		regions,
+		vertexLoop,
+		vertexArclength,
+	});
 
-	for (let segment = 0; segment < count; segment += 1) {
-		const next = (segment + 1) % count;
-		const bs = startBottom[segment]!;
-		const ts = startTop[segment]!;
-		const be = endBottom[next]!;
-		const te = endTop[next]!;
-		if (plane === 'plan') {
-			indices.push(bs, ts, te);
-			regions.push(2 + segment);
-			indices.push(bs, te, be);
-			regions.push(2 + segment);
-		} else {
-			indices.push(bs, be, te);
-			regions.push(2 + segment);
-			indices.push(bs, te, ts);
-			regions.push(2 + segment);
-		}
-	}
-
-	const volume = signedVolume(positions, indices);
+	let volume = signedVolume(positions, indices);
 	if (!Number.isFinite(volume) || volume === 0) {
 		throw new GeometryCoreError('The extruded body has no positive signed volume.');
 	}
@@ -192,12 +220,33 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 			indices[index + 1] = indices[index + 2]!;
 			indices[index + 2] = swap;
 		}
+		volume = -volume;
 	}
+	const expectedVolume =
+		piercedArea(profile, scaleU, scaleV) * (plane === 'plan' ? extent * scaleY : extent * scaleZ);
+	if (
+		!Number.isFinite(expectedVolume) ||
+		!(expectedVolume > 0) ||
+		Math.abs(volume - expectedVolume) > 1e-9 * Math.max(1, expectedVolume)
+	) {
+		throw new GeometryCoreError('The extruded body disagrees with its analytic volume.');
+	}
+	assertClosedGeometricEdges(positions, indices);
 
 	const footprint =
 		plane === 'plan'
 			? footprintOfPlan(profile, scaleX, scaleZ)
 			: footprintOfElevation(profile, scaleX, extent, scaleZ);
+	const footprintHoles =
+		plane === 'plan'
+			? profile.holes.map((hole) => {
+					const ring: (readonly [number, number])[] = [];
+					for (let point = 0; point < hole.points.length / 2; point += 1) {
+						ring.push([hole.points[point * 2]! * scaleX, hole.points[point * 2 + 1]! * scaleZ]);
+					}
+					return ring;
+				})
+			: [];
 	const contactMinY = plane === 'plan' ? 0 : profile.bounds.minV * scaleY;
 
 	return {
@@ -205,10 +254,34 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		indices: new Uint32Array(indices),
 		regions: new Uint32Array(regions),
 		segmentKeys: new Float64Array(profile.pointEdgeKeys),
+		profilePointCount: count,
+		capVertexCount: count * 2,
+		loops: meshLoops,
+		vertexLoop: new Int32Array(vertexLoop),
+		vertexArclength: new Float64Array(vertexArclength),
 		bounds: boundsOf(positions),
 		footprint,
+		footprintHoles,
 		contactMinY,
 	};
+}
+
+/** The pierced profile area in evaluated object metres. */
+function piercedArea(profile: EvaluatedProfile, scaleU: number, scaleV: number): number {
+	let area = 0;
+	for (const loop of profile.loops) {
+		let loopArea = 0;
+		for (let point = 0; point < loop.pointCount; point += 1) {
+			const next = (point + 1) % loop.pointCount;
+			const aU = profile.points[(loop.pointStart + point) * 2]!;
+			const aV = profile.points[(loop.pointStart + point) * 2 + 1]!;
+			const bU = profile.points[(loop.pointStart + next) * 2]!;
+			const bV = profile.points[(loop.pointStart + next) * 2 + 1]!;
+			loopArea += aU * bV - bU * aV;
+		}
+		area += loop.kind === 'outer' ? loopArea / 2 : -loopArea / 2;
+	}
+	return area * scaleU * scaleV;
 }
 
 function footprintOfPlan(
@@ -217,8 +290,10 @@ function footprintOfPlan(
 	scaleZ: number,
 ): readonly (readonly [number, number])[] {
 	const points: (readonly [number, number])[] = [];
-	for (let index = 0; index < profile.points.length; index += 2) {
-		points.push([profile.points[index]! * scaleX, profile.points[index + 1]! * scaleZ]);
+	const outer = profile.loops[0]!;
+	for (let point = 0; point < outer.pointCount; point += 1) {
+		const index = outer.pointStart + point;
+		points.push([profile.points[index * 2]! * scaleX, profile.points[index * 2 + 1]! * scaleZ]);
 	}
 	return points;
 }
@@ -280,6 +355,45 @@ function signedVolume(positions: readonly number[], indices: readonly number[]):
 		total += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 	}
 	return total / 6;
+}
+
+/**
+ * Every geometric edge — keyed by its two endpoint positions, not its vertex
+ * indices — must be used by exactly two triangles. Render-vertex duplication at
+ * normal and UV seams is intentional and disappears in this test; a cap gap,
+ * T-junction or open side cannot.
+ */
+function assertClosedGeometricEdges(
+	positions: readonly number[],
+	indices: readonly number[],
+): void {
+	const pointKey = (vertex: number): string => {
+		const x = positions[vertex * 3]!;
+		const y = positions[vertex * 3 + 1]!;
+		const z = positions[vertex * 3 + 2]!;
+		return `${Object.is(x, -0) ? 0 : x},${Object.is(y, -0) ? 0 : y},${Object.is(z, -0) ? 0 : z}`;
+	};
+	const counts = new Map<string, number>();
+	for (let index = 0; index < indices.length; index += 3) {
+		const a = indices[index]!;
+		const b = indices[index + 1]!;
+		const c = indices[index + 2]!;
+		for (const [first, second] of [
+			[a, b],
+			[b, c],
+			[c, a],
+		] as const) {
+			const firstKey = pointKey(first);
+			const secondKey = pointKey(second);
+			const key = firstKey < secondKey ? `${firstKey}|${secondKey}` : `${secondKey}|${firstKey}`;
+			counts.set(key, (counts.get(key) ?? 0) + 1);
+		}
+	}
+	for (const [key, count] of counts) {
+		if (count !== 2) {
+			throw new GeometryCoreError(`The extruded body is not a closed manifold at ${key}.`);
+		}
+	}
 }
 
 function assertFiniteRange(value: number, minimum: number, maximum: number, name: string): void {

@@ -65,7 +65,9 @@ const FORM: SceneEntity = {
 	form: { generator: { kind: 'extrude', plane: 'plan', extent: 1, outline: [
 		{ key: 1, u: -0.5, v: 0, smooth: false }, { key: 2, u: 0.5, v: 0, smooth: false },
 		{ key: 3, u: 0.5, v: 1, smooth: false }, { key: 4, u: -0.5, v: 1, smooth: false }
-	] }, scale: [1, 1, 1], nextKey: 5 }
+	],
+	holes: []
+	}, scale: [1, 1, 1], nextKey: 5 }
 };
 
 type Mounted = {
@@ -116,7 +118,7 @@ async function mount(reading: 'plan' | '3d' = 'plan', entities: readonly SceneEn
 		id: PROJECT_ID,
 		name: 'S10 host tools',
 		layout: document,
-		...(modelEntry === null ? {} : { resources: { formatVersion: 5 as const, resources: [modelEntry.resource] } }),
+		...(modelEntry === null ? {} : { resources: { formatVersion: 6 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	if (modelEntry !== null) project = { ...project, dependencyLock: { ...project.dependencyLock, entries: [modelEntry.lock] } };

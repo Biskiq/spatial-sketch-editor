@@ -37,6 +37,8 @@ export type PlanSceneFootprint = {
 	worldY?: number;
 	primitive?: ScenePrimitiveEntity['primitive'];
 	points: LayoutVec2[];
+	/** Inner rings the evaluated footprint excludes from the material. */
+	holes?: readonly (readonly LayoutVec2[])[];
 	/** Projected triangle union for a tilted form; upright forms keep their concave ring. */
 	polygons?: readonly LayoutVec2[][];
 	presentation?: PlanSceneFootprintPresentation;
@@ -92,19 +94,24 @@ export function buildPlanSceneFootprintProjection(
 		if (entity.kind === 'assembly') {
 			for (const component of document.objectDefinitions?.get(entity.id)?.components ?? []) {
 				const form = componentForm(entity, component);
-				const points = projectFormFootprint(form);
-				if (points === null) continue;
+				const projected = projectFormFootprint(form);
+				if (projected === null) continue;
 				const presentation = options.presentationForEntity?.(entity.id);
+				const tilted = form.rotation[0] !== 0 || form.rotation[2] !== 0;
+				// A tilted body's Plan reading is the union of its projected triangles,
+				// not the upright footprint. Its upright hole rings are not holes of that
+				// projection: the body's own far side may cover them, or the aperture may
+				// lie elsewhere entirely. Subtracting them would punch a false opening.
+				const holes = tilted ? [] : projected.holes;
 				footprints.push({
 					key: geometryId(['plan', 'scene-footprint', entity.id, component.id]),
 					entityId: entity.id,
 					componentId: component.id,
 					kind: 'form',
 					worldY: form.position[1],
-					points,
-					...(form.rotation[0] !== 0 || form.rotation[2] !== 0
-						? { polygons: tiltedFormPolygons(form) }
-						: {}),
+					points: projected.points,
+					...(holes.length > 0 ? { holes } : {}),
+					...(tilted ? { polygons: tiltedFormPolygons(form) } : {}),
 					...(presentation ? { presentation } : {}),
 				});
 			}
@@ -114,18 +121,21 @@ export function buildPlanSceneFootprintProjection(
 			// A form's ring is already the evaluated, source-scaled footprint, so it
 			// is transformed by yaw and translation only: applying the entity scale
 			// again would draw a double-sized form.
-			const formPoints = projectFormFootprint(entity);
-			if (formPoints === null) continue;
+			const projected = projectFormFootprint(entity);
+			if (projected === null) continue;
 			const formPresentation = options.presentationForEntity?.(entity.id);
+			const tilted = entity.rotation[0] !== 0 || entity.rotation[2] !== 0;
+			// See the assembly part above: a tilted projection's openings come from
+			// the projected triangles, never from the untransformed hole contours.
+			const holes = tilted ? [] : projected.holes;
 			footprints.push({
 				key: geometryId(['plan', 'scene-footprint', entity.id]),
 				entityId: entity.id,
 				kind: 'form',
 				worldY: entity.position[1],
-				points: formPoints,
-				...(entity.rotation[0] !== 0 || entity.rotation[2] !== 0
-					? { polygons: tiltedFormPolygons(entity) }
-					: {}),
+				points: projected.points,
+				...(holes.length > 0 ? { holes } : {}),
+				...(tilted ? { polygons: tiltedFormPolygons(entity) } : {}),
 				...(formPresentation ? { presentation: formPresentation } : {}),
 			});
 			continue;
@@ -250,8 +260,10 @@ function footprintForEntity(
 	}
 }
 
-/** The evaluated XZ ring of one form, in Plan world coordinates. */
-function projectFormFootprint(entity: SceneFormEntity): LayoutVec2[] | null {
+/** The evaluated XZ ring and inner rings of one form, in Plan world coordinates. */
+function projectFormFootprint(
+	entity: SceneFormEntity,
+): { points: LayoutVec2[]; holes: LayoutVec2[][] } | null {
 	const mesh = evaluateFormMesh(entity.form);
 	if (mesh === null || mesh.footprint.length < 3) return null;
 	if (
@@ -262,13 +274,14 @@ function projectFormFootprint(entity: SceneFormEntity): LayoutVec2[] | null {
 	}
 	const cos = Math.cos(entity.rotation[1]);
 	const sin = Math.sin(entity.rotation[1]);
-	return mesh.footprint.map(
-		([x, z]) =>
-			[
-				entity.position[0] + x * cos + z * sin,
-				entity.position[2] - x * sin + z * cos,
-			] as LayoutVec2,
-	);
+	const project = ([x, z]: readonly [number, number]): LayoutVec2 => [
+		entity.position[0] + x * cos + z * sin,
+		entity.position[2] - x * sin + z * cos,
+	];
+	return {
+		points: mesh.footprint.map(project),
+		holes: mesh.footprintHoles.map((ring) => ring.map(project)),
+	};
 }
 
 function positiveDimensions(first: number, second: number): boolean {

@@ -12,6 +12,7 @@ export function readCreateFormPayload(
 	const record = reader.object(raw, path, [
 		'plane',
 		'outline',
+		'holes',
 		'extent',
 		'position',
 		'yaw',
@@ -51,6 +52,50 @@ export function readCreateFormPayload(
 		}
 		if (valid) outline = parsed;
 	}
+	// Drawn inner loops carry no identity: the create planner allocates every
+	// hole key and anchor key from the new form's monotonic allocator.
+	let holes: { outline: { u: number; v: number; smooth: boolean }[] }[] | undefined;
+	if (record.holes !== undefined) {
+		if (!Array.isArray(record.holes)) {
+			reader.problem(`${path}.holes`, 'not-an-array', `${path}.holes must be an array`);
+		} else {
+			const parsedHoles: { outline: { u: number; v: number; smooth: boolean }[] }[] = [];
+			let valid = true;
+			for (const [holeIndex, entry] of record.holes.entries()) {
+				const holePath = `${path}.holes[${holeIndex}]`;
+				const hole = reader.object(entry, holePath, ['outline']);
+				if (hole === null || !Array.isArray(hole.outline)) {
+					reader.problem(
+						`${holePath}.outline`,
+						'not-an-array',
+						`${holePath}.outline must be an array`,
+					);
+					valid = false;
+					break;
+				}
+				const anchors: { u: number; v: number; smooth: boolean }[] = [];
+				for (const [anchorIndex, anchorEntry] of hole.outline.entries()) {
+					const anchorPath = `${holePath}.outline[${anchorIndex}]`;
+					const anchor = reader.object(anchorEntry, anchorPath, ['u', 'v', 'smooth']);
+					if (anchor === null) {
+						valid = false;
+						break;
+					}
+					const u = reader.number(anchor.u, `${anchorPath}.u`);
+					const v = reader.number(anchor.v, `${anchorPath}.v`);
+					const smooth = reader.boolean(anchor.smooth, `${anchorPath}.smooth`);
+					if (u === null || v === null || smooth === null) {
+						valid = false;
+						break;
+					}
+					anchors.push({ u, v, smooth });
+				}
+				if (!valid) break;
+				parsedHoles.push({ outline: anchors });
+			}
+			if (valid) holes = parsedHoles;
+		}
+	}
 	if (
 		plane === null ||
 		extent === null ||
@@ -59,7 +104,8 @@ export function readCreateFormPayload(
 		materialId === null ||
 		name === null ||
 		choice === undefined ||
-		outline === null
+		outline === null ||
+		(record.holes !== undefined && holes === undefined)
 	) {
 		return null;
 	}
@@ -67,6 +113,7 @@ export function readCreateFormPayload(
 		kind: 'create-form',
 		plane: plane as SceneFormPlane,
 		outline,
+		...(holes === undefined ? {} : { holes }),
 		extent,
 		position,
 		yaw,
@@ -172,7 +219,13 @@ export function readSetFormProfilePayload(
 	raw: unknown,
 ): SceneOperationPayload | null {
 	const path = '$.payload';
-	const record = reader.object(raw, path, ['entityId', 'outline', 'extent', 'supportChoice']);
+	const record = reader.object(raw, path, [
+		'entityId',
+		'outline',
+		'holes',
+		'extent',
+		'supportChoice',
+	]);
 	if (record === null) return null;
 	const entityId = reader.opaqueId(record.entityId, `${path}.entityId`);
 	const extent = reader.number(record.extent, `${path}.extent`);
@@ -202,13 +255,77 @@ export function readSetFormProfilePayload(
 		}
 		if (valid) outline = parsed;
 	}
-	if (entityId === null || outline === null || extent === null || choice === undefined) {
+	// The complete replacement hole list. Existing loops keep their identity and
+	// anchor keys; the planner separately proves that order and freshness.
+	let holes:
+		| {
+				key: number;
+				outline: { key: number; u: number; v: number; smooth: boolean }[];
+		  }[]
+		| null = null;
+	if (!Array.isArray(record.holes)) {
+		reader.problem(`${path}.holes`, 'not-an-array', `${path}.holes must be an array`);
+	} else {
+		const parsedHoles: {
+			key: number;
+			outline: { key: number; u: number; v: number; smooth: boolean }[];
+		}[] = [];
+		let valid = true;
+		for (const [holeIndex, entry] of record.holes.entries()) {
+			const holePath = `${path}.holes[${holeIndex}]`;
+			const hole = reader.object(entry, holePath, ['key', 'outline']);
+			if (hole === null) {
+				valid = false;
+				break;
+			}
+			const key = reader.integerAtLeast(hole.key, `${holePath}.key`, 1);
+			if (key === null || !Array.isArray(hole.outline)) {
+				if (!Array.isArray(hole.outline))
+					reader.problem(
+						`${holePath}.outline`,
+						'not-an-array',
+						`${holePath}.outline must be an array`,
+					);
+				valid = false;
+				break;
+			}
+			const anchors: { key: number; u: number; v: number; smooth: boolean }[] = [];
+			for (const [anchorIndex, anchorEntry] of hole.outline.entries()) {
+				const anchorPath = `${holePath}.outline[${anchorIndex}]`;
+				const anchor = reader.object(anchorEntry, anchorPath, ['key', 'u', 'v', 'smooth']);
+				if (anchor === null) {
+					valid = false;
+					break;
+				}
+				const anchorKey = reader.integerAtLeast(anchor.key, `${anchorPath}.key`, 1);
+				const u = reader.number(anchor.u, `${anchorPath}.u`);
+				const v = reader.number(anchor.v, `${anchorPath}.v`);
+				const smooth = reader.boolean(anchor.smooth, `${anchorPath}.smooth`);
+				if (anchorKey === null || u === null || v === null || smooth === null) {
+					valid = false;
+					break;
+				}
+				anchors.push({ key: anchorKey, u, v, smooth });
+			}
+			if (!valid) break;
+			parsedHoles.push({ key, outline: anchors });
+		}
+		if (valid) holes = parsedHoles;
+	}
+	if (
+		entityId === null ||
+		outline === null ||
+		holes === null ||
+		extent === null ||
+		choice === undefined
+	) {
 		return null;
 	}
 	return {
 		kind: 'set-form-profile',
 		entityId,
 		outline,
+		holes,
 		extent,
 		...(choice.choice === undefined ? {} : { choice: choice.choice }),
 	};

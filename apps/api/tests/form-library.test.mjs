@@ -42,7 +42,7 @@ const projects = new Set();
 
 function payload(overrides = {}) {
 	return canonicalFormLibraryPayload({
-		formatVersion: 1,
+		formatVersion: 2,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: {
@@ -55,8 +55,9 @@ function payload(overrides = {}) {
 					{ key: 3, u: 1.4, v: 0.9, smooth: false },
 					{ key: 4, u: 0, v: 0.9, smooth: false }
 				],
-				extent: 0.8
-			},
+				extent: 0.8,
+				holes: []
+				},
 			scale: [1, 1.5, 0.75],
 			nextKey: 5
 		},
@@ -155,7 +156,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	trackItem(summary.id);
 	assert.equal(summary.name, 'Saved plinth');
 	assert.equal(summary.kind, 'form');
-	assert.equal(summary.formatVersion, 1);
+	assert.equal(summary.formatVersion, 2);
 	assert.equal(summary.contentId, await formLibraryContentId(item));
 
 	const listed = await listItems(owner.cookie);
@@ -180,7 +181,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers['content-type'], 'application/json; charset=utf-8');
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '1');
+	assert.equal(read.headers['x-library-format-version'], '2');
 	// Remove must be immediate and a later session must re-authorize; owner bytes
 	// are never served from a long-lived or shared cache.
 	assert.equal(read.headers['cache-control'], 'private, no-store');
@@ -191,7 +192,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	);
 	assert.equal(Buffer.compare(stored.rows[0].canonical_bytes, expected), 0);
 	assert.equal(stored.rows[0].content_id, summary.contentId);
-	assert.equal(stored.rows[0].format_version, 1);
+	assert.equal(stored.rows[0].format_version, 2);
 
 	const removed = await app.inject({
 		method: 'DELETE',
@@ -267,7 +268,7 @@ test('malformed, wrong-format and content-id-mismatched payloads store nothing',
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 
@@ -359,27 +360,27 @@ test('deleting a project leaves the item, and removing the item leaves the proje
 
 test('an item stored by another development format stays listed, readable and removable', async () => {
 	const owner = await newOwner('older-format');
-	const bytes = Buffer.from(JSON.stringify({ formatVersion: 2, kind: 'form', name: 'Older' }), 'utf8');
+	const bytes = Buffer.from(JSON.stringify({ formatVersion: 1, kind: 'form', name: 'Older' }), 'utf8');
 	const contentId = `sha256-${createHash('sha256').update(bytes).digest('hex')}`;
 	const id = randomUUID();
 	await pool.query(
 		`INSERT INTO form_library_items
 			(id, owner_id, kind, name, format_version, content_id, canonical_bytes)
-		 VALUES ($1::uuid, $2, 'form', 'Older', 2, $3, $4)`,
+		 VALUES ($1::uuid, $2, 'form', 'Older', 1, $3, $4)`,
 		[id, owner.id, contentId, bytes]
 	);
 
 	const listed = await listItems(owner.cookie);
 	const item = listed.find((candidate) => candidate.id === id);
 	assert.ok(item);
-	assert.equal(item.formatVersion, 2);
+	assert.equal(item.formatVersion, 1);
 	const read = await app.inject({
 		method: 'GET',
 		url: `/library/items/${id}`,
 		headers: { cookie: owner.cookie }
 	});
 	assert.equal(read.statusCode, 200);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], '1');
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), bytes), 0);
 
 	const removed = await app.inject({

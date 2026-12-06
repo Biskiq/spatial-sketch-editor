@@ -33,7 +33,7 @@ the Resources unit and every project envelope.
 
 ## Local object definitions
 
-Resources 5 admits `object-definition` records used by a Scene 17 assembly. Their exact
+Resources 6 admits `object-definition` records used by a Scene 18 assembly. Their exact
 `resource:object-definition` lock has capability `scene.object-definition@1` and refers
 to in-project source. The definition carries no external byte pin or unresolved payload.
 An edit installs a fresh revision with its Scene reference and lock together. The accepted
@@ -215,8 +215,8 @@ with an earlier development version, and are refused at insertion; they are neve
 misread.
 
 - **Form item.** Payload `{formatVersion, kind:'form', name, form, materialId, castShadow,
-  receiveShadow}`; `form` is the Scene native-form source verbatim, including controls, keys,
-  per-axis scale and `nextKey`. Source only: no mesh, footprint, normal, UV or cache. Inserting
+  receiveShadow}`; `form` is the Scene native-form source verbatim, including the outer controls,
+  every hole loop, keys, per-axis scale and `nextKey`. Source only: no mesh, footprint, normal, UV or cache. Inserting
   creates a **detached authored copy** through `place-form-copy`: a new entity id, the saved source
   written verbatim, and no resource, lock entry, reference or other link to the item. Editing either
   side never reaches the other. The form-only transfer keeps its catalogue fallback and discloses a

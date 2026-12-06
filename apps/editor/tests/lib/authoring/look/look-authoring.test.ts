@@ -25,7 +25,7 @@ const RISO_SKY: SceneSky = {
 
 function sceneOf(environment?: SceneEnvironment): LookScene {
 	return {
-		formatVersion: 17,
+		formatVersion: 18,
 		textures: [],
 		materials: [],
 		entities: [],

@@ -239,6 +239,7 @@ function sculpture(): SceneFormEntity {
 				plane: 'elevation',
 				extent: 0.16,
 				outline: outline.map(([u, v, smooth], index) => ({ key: index + 1, u, v, smooth })),
+				holes: [],
 			},
 			scale: [1, 1, 1],
 			nextKey: outline.length + 1,

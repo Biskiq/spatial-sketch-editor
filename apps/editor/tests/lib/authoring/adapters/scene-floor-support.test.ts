@@ -86,8 +86,9 @@ function form(
 				kind: 'extrude',
 				plane: 'plan',
 				outline: outline.map(([u, v], index) => ({ key: index + 1, u, v, smooth: false })),
-				extent: 1
-			},
+				extent: 1,
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: outline.length + 1
 		},
